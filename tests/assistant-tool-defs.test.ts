@@ -310,6 +310,35 @@ describe("buildTools", () => {
     }
   });
 
+  it("ranks the history and draft tools after the older ones in the strict budget", () => {
+    // The pre-history tools keep exactly the strict set they had before
+    // list_commits, get_commit and the draft tools were added.
+    const nonStrict = (ctx: typeof adminCtx) =>
+      Object.entries(buildTools(ctx, noRecord, { strictBudget: STRICT_BUDGET }))
+        .filter(
+          ([name, t]) =>
+            !NEWER_TOOLS.includes(name) &&
+            (t as { strict?: boolean }).strict !== true
+        )
+        .map(([name]) => name);
+    const NEWER_TOOLS = [
+      "list_commits",
+      "get_commit",
+      "propose_brd_draft",
+      "propose_jira_draft",
+    ];
+    expect(nonStrict(adminCtx)).toEqual([
+      "list_issues",
+      "get_overview",
+      "list_servers",
+    ]);
+    const qa = viewerAs("qa");
+    expect(nonStrict({ ...adminCtx, viewer: qa, data: dataFor(qa) })).toEqual([
+      "list_issues",
+      "get_overview",
+    ]);
+  });
+
   it("offers get_overview to every viewer, unstrict", () => {
     for (const role of ["qa", "engineer", "admin"] as const) {
       const v = viewerAs(role);

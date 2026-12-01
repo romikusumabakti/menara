@@ -541,6 +541,17 @@ function jsonSchemaOf(schema: FlexibleSchema<unknown>): unknown {
 }
 
 /**
+ * Tools added after the data tools shipped: they rank last for strict mode,
+ * so the older tools keep the strict set they already had.
+ */
+const STRICT_LAST = new Set<string>([
+  "list_commits",
+  "get_commit",
+  "propose_brd_draft",
+  "propose_jira_draft",
+]);
+
+/**
  * The tools marked strict: those that take input, the database tools first
  * (their SQL argument matters most), then in offered order, greedily within
  * the provider's budgets (tool count, union-typed and optional parameters
@@ -558,7 +569,10 @@ function strictTools(
   );
   const ordered = [
     ...withInput.filter(([name]) => isDatabaseTool(name)),
-    ...withInput.filter(([name]) => !isDatabaseTool(name)),
+    ...withInput.filter(
+      ([name]) => !isDatabaseTool(name) && !STRICT_LAST.has(name)
+    ),
+    ...withInput.filter(([name]) => STRICT_LAST.has(name)),
   ];
   if (budget === null) return new Set(ordered.map(([name]) => name));
   const strict = new Set<ToolName>();

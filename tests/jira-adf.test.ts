@@ -321,3 +321,70 @@ describe("adfToMarkdown edge whitespace in marked text", () => {
     expect(render("  ", "strong")).toBe("<  >");
   });
 });
+
+describe("attachment media", () => {
+  const attachments = [
+    { id: "10001", filename: "shot.png" },
+    { id: "10002", filename: "odd ]name_(1)*.png" },
+  ];
+  const single = (alt?: string): AdfNode => ({
+    type: "mediaSingle",
+    content: [
+      {
+        type: "media",
+        attrs: { type: "file", id: "uuid", ...(alt ? { alt } : {}) },
+      },
+    ],
+  });
+
+  it("renders a known media node as an inline image", () => {
+    expect(richTextToMarkdown(doc(single("shot.png")), { attachments })).toBe(
+      "![shot.png](/api/issues/jira-attachments/10001/content?inline=1)"
+    );
+  });
+
+  it("renders every media node of a group", () => {
+    const group: AdfNode = {
+      type: "mediaGroup",
+      content: [
+        { type: "media", attrs: { alt: "shot.png" } },
+        { type: "media", attrs: { alt: "other.png" } },
+      ],
+    };
+    expect(richTextToMarkdown(doc(group), { attachments })).toBe(
+      "![shot.png](/api/issues/jira-attachments/10001/content?inline=1)\n\n_[attachment: other.png]_"
+    );
+  });
+
+  it("names an unknown attachment", () => {
+    expect(richTextToMarkdown(doc(single("gone.png")), { attachments })).toBe(
+      "_[attachment: gone.png]_"
+    );
+    expect(richTextToMarkdown(doc(single("gone.png")))).toBe(
+      "_[attachment: gone.png]_"
+    );
+  });
+
+  it("keeps the generic marker when the media has no alt", () => {
+    expect(richTextToMarkdown(doc(single()), { attachments })).toBe(
+      "_[attachment in Jira]_"
+    );
+  });
+
+  it("escapes a filename so it cannot break out of the construct", () => {
+    expect(
+      richTextToMarkdown(doc(single("odd ]name_(1)*.png")), { attachments })
+    ).toBe(
+      "![odd \\]name\\_(1)\\*.png](/api/issues/jira-attachments/10002/content?inline=1)"
+    );
+    expect(richTextToMarkdown(doc(single("a]_b*c\\d")))).toBe(
+      "_[attachment: a\\]\\_b\\*c\\\\d]_"
+    );
+  });
+
+  it("leaves Data Center wiki markup untouched", () => {
+    expect(richTextToMarkdown("!shot.png!", { attachments })).toBe(
+      "!shot.png!"
+    );
+  });
+});

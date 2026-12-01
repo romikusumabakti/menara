@@ -82,6 +82,37 @@ function renderInline(nodes: AdfNode[] | undefined): string {
     .join("");
 }
 
+export type AttachmentRef = { id: string; filename: string };
+
+export type RichTextOptions = { attachments?: AttachmentRef[] };
+
+/** Backslash-escape what could end a link label or start emphasis. */
+function escapeLabel(value: string): string {
+  return value.replace(/[\\[\]_*`]/g, "\\$&");
+}
+
+/**
+ * `mediaSingle` / `mediaGroup` hold `media` children; the filename Jira shows
+ * is in `attrs.alt`. A match against the issue's attachments becomes an inline
+ * image through Menara's proxy (keyed by the Jira attachment id); anything else
+ * is named rather than rendered as a broken image.
+ */
+function renderMedia(node: AdfNode, attachments: AttachmentRef[]): string {
+  const media = (node.content ?? []).filter((child) => child.type === "media");
+  if (media.length === 0) return "_[attachment in Jira]_";
+  return media
+    .map((item) => {
+      const alt = item.attrs?.alt;
+      if (typeof alt !== "string" || alt.length === 0) {
+        return "_[attachment in Jira]_";
+      }
+      const match = attachments.find((a) => a.filename === alt);
+      if (!match) return `_[attachment: ${escapeLabel(alt)}]_`;
+      return `![${escapeLabel(alt)}](/api/issues/jira-attachments/${encodeURIComponent(match.id)}/content?inline=1)`;
+    })
+    .join("\n\n");
+}
+
 /** Table cells must stay on one line and not break the pipe delimiters. */
 function renderCell(node: AdfNode): string {
   return (node.content ?? [])
@@ -116,7 +147,12 @@ function renderTable(node: AdfNode): string {
  * Render a list, recursing for nesting. `marker` returns the bullet or number
  * for an item; `indent` is the accumulated prefix of enclosing levels.
  */
-function renderList(node: AdfNode, ordered: boolean, indent: string): string {
+function renderList(
+  node: AdfNode,
+  ordered: boolean,
+  indent: string,
+  attachments: AttachmentRef[]
+): string {
   const items = (node.content ?? []).filter((n) => n.type === "listItem");
   return items
     .map((item, index) => {
@@ -129,12 +165,13 @@ function renderList(node: AdfNode, ordered: boolean, indent: string): string {
             renderList(
               child,
               child.type === "orderedList",
-              `${indent}${" ".repeat(marker.length)}`
+              `${indent}${" ".repeat(marker.length)}`,
+              attachments
             )
           );
           continue;
         }
-        const rendered = renderBlock(child, indent);
+        const rendered = renderBlock(child, indent, attachments);
         if (rendered.length > 0) lines.push(rendered);
       }
       const [first = "", ...rest] = lines.join("\n").split("\n");
@@ -148,7 +185,11 @@ function renderList(node: AdfNode, ordered: boolean, indent: string): string {
     .join("\n");
 }
 
-function renderBlock(node: AdfNode, indent = ""): string {
+function renderBlock(
+  node: AdfNode,
+  indent: string,
+  attachments: AttachmentRef[]
+): string {
   switch (node.type) {
     case "paragraph":
       return indent + renderInline(node.content);
@@ -158,9 +199,9 @@ function renderBlock(node: AdfNode, indent = ""): string {
       return `${hashes} ${renderInline(node.content)}`;
     }
     case "bulletList":
-      return renderList(node, false, indent);
+      return renderList(node, false, indent, attachments);
     case "orderedList":
-      return renderList(node, true, indent);
+      return renderList(node, true, indent, attachments);
     case "codeBlock": {
       const language = node.attrs?.language;
       const lang = typeof language === "string" ? language : "";
@@ -169,7 +210,7 @@ function renderBlock(node: AdfNode, indent = ""): string {
     }
     case "blockquote":
       return (node.content ?? [])
-        .map((child) => renderBlock(child))
+        .map((child) => renderBlock(child, "", attachments))
         .join("\n")
         .split("\n")
         .map((line) => `> ${line}`.trimEnd())
@@ -180,25 +221,33 @@ function renderBlock(node: AdfNode, indent = ""): string {
       return renderTable(node);
     case "mediaGroup":
     case "mediaSingle":
-      // Attachments are not mirrored (they stay in Jira); leave a marker rather
-      // than a broken image reference.
-      return "_[attachment in Jira]_";
+      return renderMedia(node, attachments);
     default: {
       // Panels, expands, layouts, and anything Atlassian ships next: keep the
       // content, drop the container.
       const children = node.content ?? [];
       if (children.length === 0) return node.text ?? "";
-      return children.map((child) => renderBlock(child, indent)).join("\n\n");
+      return children
+        .map((child) => renderBlock(child, indent, attachments))
+        .join("\n\n");
     }
   }
 }
 
-/** Convert an ADF document to Markdown. */
-export function adfToMarkdown(doc: AdfNode | null | undefined): string {
+/**
+ * Convert an ADF document to Markdown. `attachments` is the issue's attachment
+ * list: a media node whose `alt` equals one of the filenames becomes an inline
+ * image served by the Jira attachment proxy.
+ */
+export function adfToMarkdown(
+  doc: AdfNode | null | undefined,
+  options: RichTextOptions = {}
+): string {
   if (!doc) return "";
+  const attachments = options.attachments ?? [];
   const blocks = doc.type === "doc" ? (doc.content ?? []) : [doc];
   return blocks
-    .map((block) => renderBlock(block))
+    .map((block) => renderBlock(block, "", attachments))
     .filter((text) => text.length > 0)
     .join("\n\n")
     .trim();
@@ -211,11 +260,12 @@ export function adfToMarkdown(doc: AdfNode | null | undefined): string {
  * and lossless in the round trip since we send it back unchanged.
  */
 export function richTextToMarkdown(
-  value: string | AdfNode | null | undefined
+  value: string | AdfNode | null | undefined,
+  options: RichTextOptions = {}
 ): string {
   if (value == null) return "";
   if (typeof value === "string") return value;
-  return adfToMarkdown(value);
+  return adfToMarkdown(value, options);
 }
 
 // ---------------------------------------------------------------- MD → ADF

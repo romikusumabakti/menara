@@ -1615,6 +1615,35 @@ export const issueAttachments = pgTable(
   (t) => [index("issue_attachments_issue_idx").on(t.issueId)]
 );
 
+// Metadata of the attachments on a mirrored Jira issue. The bytes stay in Jira
+// and are streamed through Menara on demand, so there is no storage key. Keyed
+// by the Jira attachment id, which is what inline image URLs carry.
+export const issueJiraAttachments = pgTable(
+  "issue_jira_attachments",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    issueId: uuid("issue_id")
+      .notNull()
+      .references(() => issues.id, {
+        name: "issue_jira_attachments_issue_id_issues_id_fk",
+        onDelete: "cascade",
+      }),
+    jiraAttachmentId: text("jira_attachment_id").notNull(),
+    filename: text("filename").notNull(),
+    mime: text("mime").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    jiraCreatedAt: timestamp("jira_created_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("issue_jira_attachments_issue_jira_id_idx").on(
+      t.issueId,
+      t.jiraAttachmentId
+    ),
+    index("issue_jira_attachments_jira_id_idx").on(t.jiraAttachmentId),
+  ]
+);
+
 // Workspace-wide issue labels (shared across all projects so the global issue
 // view can filter by one taxonomy). `color` is a hex string rendered as a chip.
 export const labels = pgTable("labels", {

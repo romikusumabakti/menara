@@ -80,6 +80,21 @@ export const jiraStatusSchema = z
   })
   .loose();
 
+/**
+ * One entry of an issue's `attachment` field. Cloud and Data Center return the
+ * same shape; `id` is a numeric string on both, coerced in case a version
+ * returns a number.
+ */
+export const jiraAttachmentSchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    filename: z.string(),
+    mimeType: z.string().nullish(),
+    size: z.number().nullish(),
+    created: z.string().nullish(),
+  })
+  .loose();
+
 export const jiraIssueSchema = z
   .object({
     id: z.string(),
@@ -97,6 +112,7 @@ export const jiraIssueSchema = z
         assignee: jiraUserSchema.nullish(),
         reporter: jiraUserSchema.nullish(),
         labels: z.array(z.string()).nullish(),
+        attachment: z.array(jiraAttachmentSchema).nullish(),
         parent: z.object({ id: z.string(), key: z.string() }).loose().nullish(),
       })
       .loose(),
@@ -180,22 +196,8 @@ export const ISSUE_FIELDS = [
   "reporter",
   "labels",
   "parent",
+  "attachment",
 ] as const;
-
-/**
- * One entry of an issue's `attachment` field. Cloud and Data Center return the
- * same shape; `id` is a numeric string on both, coerced in case a version
- * returns a number.
- */
-export const jiraAttachmentSchema = z
-  .object({
-    id: z.union([z.string(), z.number()]).transform(String),
-    filename: z.string(),
-    mimeType: z.string().nullish(),
-    size: z.number().nullish(),
-    created: z.string().nullish(),
-  })
-  .loose();
 
 export const jiraIssueAttachmentsSchema = z
   .object({

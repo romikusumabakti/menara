@@ -5,6 +5,7 @@ import {
   type IssueStatus,
   type IssueType,
   issueComments,
+  issueJiraAttachments,
   issueLabels,
   issuePriorityEnum,
   issueStatusEnum,
@@ -19,11 +20,13 @@ import {
 } from "@/lib/db/schema";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import { decryptSecret } from "@/lib/secrets";
-import { richTextToMarkdown } from "./adf";
+import { type AttachmentRef, richTextToMarkdown } from "./adf";
 import { stripAttribution } from "./attribution";
 import { JiraClient, type JiraCredentials } from "./client";
 import { mapPriority, mapStatus, mapType } from "./mapping";
 import type { JiraIssue } from "./types";
+
+type RemoteAttachment = NonNullable<JiraIssue["fields"]["attachment"]>[number];
 
 /**
  * The pull half of the Jira integration: fetch remote issues and fold them into
@@ -248,6 +251,14 @@ type MappedFields = {
   priority: IssuePriority;
 };
 
+/** The id and filename of each attachment, for resolving inline media. */
+function attachmentRefs(remote: JiraIssue): AttachmentRef[] {
+  return (remote.fields.attachment ?? []).map(({ id, filename }) => ({
+    id,
+    filename,
+  }));
+}
+
 /** The local column values of a remote issue under a link's overrides. */
 export function mapRemoteFields(
   remote: JiraIssue,
@@ -257,7 +268,9 @@ export function mapRemoteFields(
     // A remote summary is never empty in practice, but a null would violate
     // NOT NULL — fall back to the key so the row is still identifiable.
     title: remote.fields.summary?.trim() || remote.key,
-    description: richTextToMarkdown(remote.fields.description),
+    description: richTextToMarkdown(remote.fields.description, {
+      attachments: attachmentRefs(remote),
+    }),
     status: mapStatus(
       {
         name: remote.fields.status?.name ?? "",
@@ -346,6 +359,56 @@ async function syncLabels(
 }
 
 /**
+ * Mirror an issue's attachment metadata: upsert by Jira attachment id and drop
+ * rows whose attachment is gone from Jira. The bytes are never copied.
+ */
+export async function syncAttachments(
+  issueId: string,
+  attachments: RemoteAttachment[]
+): Promise<void> {
+  if (attachments.length === 0) {
+    await db
+      .delete(issueJiraAttachments)
+      .where(eq(issueJiraAttachments.issueId, issueId));
+    return;
+  }
+  await db
+    .insert(issueJiraAttachments)
+    .values(
+      // A repeated id would hit the same row twice in one upsert statement.
+      [...new Map(attachments.map((a) => [a.id, a])).values()].map((a) => ({
+        issueId,
+        jiraAttachmentId: a.id,
+        filename: a.filename,
+        mime: a.mimeType || "application/octet-stream",
+        sizeBytes: a.size ?? 0,
+        jiraCreatedAt: a.created ? new Date(a.created) : null,
+      }))
+    )
+    .onConflictDoUpdate({
+      target: [
+        issueJiraAttachments.issueId,
+        issueJiraAttachments.jiraAttachmentId,
+      ],
+      set: {
+        filename: sql`excluded.filename`,
+        mime: sql`excluded.mime`,
+        sizeBytes: sql`excluded.size_bytes`,
+        jiraCreatedAt: sql`excluded.jira_created_at`,
+      },
+    });
+  await db.delete(issueJiraAttachments).where(
+    and(
+      eq(issueJiraAttachments.issueId, issueId),
+      notInArray(
+        issueJiraAttachments.jiraAttachmentId,
+        attachments.map((a) => a.id)
+      )
+    )
+  );
+}
+
+/**
  * Mirror the remote comment thread. Upsert by `jiraCommentId`, and delete local
  * mirrors whose remote counterpart is gone — but never touch comments written
  * in Menara (those have a null `jiraCommentId`), which is the whole reason the
@@ -354,7 +417,8 @@ async function syncLabels(
 async function syncComments(
   ctx: SyncContext,
   issueId: string,
-  remoteIssueId: string
+  remoteIssueId: string,
+  attachments: AttachmentRef[]
 ): Promise<void> {
   const { comments: remote, complete } =
     await ctx.client.getComments(remoteIssueId);
@@ -364,7 +428,9 @@ async function syncComments(
     seen.push(comment.id);
     // A comment pushed from Menara comes back with its attribution line and
     // the token owner as author; drop the line and keep the local author.
-    const body = stripAttribution(richTextToMarkdown(comment.body));
+    const body = stripAttribution(
+      richTextToMarkdown(comment.body, { attachments })
+    );
     const authorId = await resolveUser(ctx, comment.author);
     const createdAt = comment.created ? new Date(comment.created) : new Date();
     await db
@@ -460,7 +526,8 @@ export async function applyRemoteIssue(
   }
 
   await syncLabels(ctx, issueId, remote.fields.labels ?? []);
-  await syncComments(ctx, issueId, remote.id);
+  await syncAttachments(issueId, remote.fields.attachment ?? []);
+  await syncComments(ctx, issueId, remote.id, attachmentRefs(remote));
 
   // Parents are linked after the sweep: a child often arrives before its epic.
   if (remote.fields.parent) {

@@ -11,6 +11,7 @@ import { applyBranding } from "@/i18n/branding";
 import { locales } from "@/i18n/locales";
 import { TOOL_NAMES } from "@/lib/assistant/tool-defs";
 import { DATA_TOOL_NAMES } from "@/lib/assistant/tools/data";
+import { LANDING_TOP } from "@/lib/landing";
 import { ME_QUERY_KEY } from "@/web/query-client";
 import enMessages from "../messages/en.json";
 
@@ -4183,10 +4184,11 @@ describe("context picker", () => {
     const dock = () =>
       container.querySelector<HTMLElement>("[data-composer-dock]");
 
-    it("a new chat centres a greeting and the composer; the old empty state is gone", async () => {
+    it("a new chat shows a greeting and the composer at the shared landing height; the old empty state is gone", async () => {
       await renderWorkspace();
       expect(dock()?.dataset.composerDock).toBe("center");
-      expect(dock()?.className).toContain("my-auto");
+      expect(dock()?.className).toContain(LANDING_TOP);
+      expect(dock()?.className).not.toContain("my-auto");
       expect(dock()?.querySelector("h2")?.textContent).toBe(t.greeting);
       expect(dock()?.contains(container.querySelector("textarea"))).toBe(true);
       expect(text()).not.toContain("Start asking");
@@ -4195,7 +4197,7 @@ describe("context picker", () => {
     it("the composer dock keeps max-w-3xl in both the centred and docked states", async () => {
       await renderWorkspace();
       expect(dock()?.className).toContain("max-w-3xl");
-      expect(dock()?.className).toContain("pb-[12vh]");
+      expect(dock()?.className).toContain(LANDING_TOP);
       await act(async () => root.unmount());
       container.innerHTML = "";
       root = createRoot(container);

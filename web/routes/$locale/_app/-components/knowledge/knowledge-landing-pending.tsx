@@ -1,10 +1,17 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { LANDING_TOP } from "@/lib/landing";
+import { cn } from "@/lib/utils";
 
 // Shaped like the landing: title, search box, then the recently updated rows.
 export function KnowledgeLandingPending() {
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 pt-10 pb-[12vh]">
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-3xl flex-col gap-6 pt-18 pb-10",
+          LANDING_TOP
+        )}
+      >
         <div className="flex flex-col items-center gap-4">
           <Skeleton className="h-8 w-56" />
           <Skeleton className="h-12 w-full rounded-xl" />

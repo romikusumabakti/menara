@@ -4,6 +4,7 @@ import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LANDING_TOP } from "@/lib/landing";
 import messages from "../messages/en.json";
 
 const state = vi.hoisted(() => ({
@@ -150,21 +151,32 @@ describe("knowledge landing", () => {
     );
   });
 
-  it("matches the assistant landing block: max-w-3xl, centred vertically, list at the search width", async () => {
+  it("matches the assistant landing block: max-w-3xl at the shared top offset, list at the search width", async () => {
     state.collections = [COLLECTION];
     await render();
     const scroller = container.firstElementChild as HTMLElement;
     const column = scroller.firstElementChild as HTMLElement;
     expect([...column.classList]).toEqual(
-      expect.arrayContaining([
-        "max-w-3xl",
-        "min-h-full",
-        "justify-center",
-        "gap-6",
-        "pb-[12vh]",
-      ])
+      expect.arrayContaining(["max-w-3xl", "gap-6", "pt-18", LANDING_TOP])
     );
+    // Not centred: a long "Recently updated" list must not push the hero up.
+    expect([...column.classList]).not.toContain("justify-center");
     expect([...column.classList]).not.toContain("max-w-2xl");
+  });
+
+  it("places the pending skeleton's hero where the landing's will be", async () => {
+    const Pending = Route.options.pendingComponent as React.ComponentType;
+    const holder = document.createElement("div");
+    document.body.append(holder);
+    const r = createRoot(holder);
+    await act(async () => r.render(<Pending />));
+    const column = holder.firstElementChild?.firstElementChild as HTMLElement;
+    expect([...column.classList]).toEqual(
+      expect.arrayContaining(["pt-18", LANDING_TOP])
+    );
+    expect([...column.classList]).not.toContain("justify-center");
+    await act(async () => r.unmount());
+    holder.remove();
   });
 
   it("has its own pending skeleton instead of the app-wide spinner", async () => {

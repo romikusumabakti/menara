@@ -400,11 +400,11 @@ describe("environment settings tabs", () => {
 
   it("renders the danger zone at the end of General", async () => {
     await mount();
-    const panel = document.querySelector<HTMLElement>('[role="tabpanel"]');
-    const danger = panel?.querySelector<HTMLElement>("#danger-zone");
+    const general = document.querySelector<HTMLElement>('[role="tabpanel"]');
+    const danger = general?.querySelector<HTMLElement>("#danger-zone");
     expect(danger?.textContent).toContain(t.dangerZoneTitle);
     const cards = [
-      ...(panel?.querySelectorAll<HTMLElement>("[data-slot=card]") ?? []),
+      ...(general?.querySelectorAll<HTMLElement>("[data-slot=card]") ?? []),
     ].filter((c) => !c.parentElement?.closest("[data-slot=card]"));
     expect(cards.at(-1)).toBe(danger);
   });

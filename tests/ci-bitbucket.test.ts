@@ -5,7 +5,11 @@ import {
   downloadArchive,
   FILE_TOO_LARGE,
   getBranchHead,
+  getCommit,
+  getDiff,
+  getDiffstat,
   listBranches,
+  listCommits,
   listRepoDir,
   readRepoFile,
   readRepoFileOrLarge,
@@ -537,5 +541,191 @@ describe("bitbucket downloadArchive", () => {
     await expect(
       downloadArchive(AUTH, REPO, "../main", m.impl)
     ).rejects.toThrow("Invalid");
+  });
+});
+
+const PREFIX = "https://api.bitbucket.org/2.0/repositories/acme/widgets";
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+
+function sequenceFetch(responses: Response[]) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const queue = [...responses];
+  const impl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), init: init ?? {} });
+    const next = queue.shift();
+    if (!next) throw new Error("unexpected extra request");
+    return next;
+  });
+  return { impl: impl as unknown as typeof fetch, calls };
+}
+
+const rawCommit = (over: Record<string, unknown> = {}) => ({
+  hash: "abc1234def",
+  date: "2026-11-30T10:00:00+00:00",
+  message: "fix: thing\n\nbody",
+  author: {
+    raw: "Jane Doe <jane@example.com>",
+    user: { display_name: "Jane D." },
+  },
+  ...over,
+});
+
+describe("bitbucket history reads", () => {
+  it("listCommits builds the URL with an encoded revision, limit and path", async () => {
+    const m = sequenceFetch([json({ values: [rawCommit()] })]);
+    const out = await listCommits(
+      AUTH,
+      REPO,
+      "feature/x#y",
+      { path: "src/a b.ts", limit: 15 },
+      m.impl
+    );
+    expect(m.calls[0]?.url).toBe(
+      `${PREFIX}/commits/feature/x%23y?pagelen=15&path=src%2Fa%20b.ts`
+    );
+    expect(out).toEqual([
+      {
+        hash: "abc1234def",
+        date: "2026-11-30T10:00:00+00:00",
+        authorName: "Jane D.",
+        message: "fix: thing\n\nbody",
+      },
+    ]);
+  });
+
+  it("listCommits omits path when absent and rejects a bad revision", async () => {
+    const m = sequenceFetch([json({ values: [] })]);
+    await listCommits(AUTH, REPO, "main", { limit: 5 }, m.impl);
+    expect(m.calls[0]?.url).toBe(`${PREFIX}/commits/main?pagelen=5`);
+    await expect(
+      listCommits(AUTH, REPO, "a/../b", { limit: 5 }, m.impl)
+    ).rejects.toThrow();
+  });
+
+  it("takes the author name from raw without the e-mail", async () => {
+    const m = sequenceFetch([
+      json({
+        values: [
+          rawCommit({ author: { raw: "Jane Doe <jane@example.com>" } }),
+          rawCommit({ author: { raw: "<ghost@example.com>" } }),
+          rawCommit({ author: { raw: "ghost@example.com" } }),
+          rawCommit({ author: undefined }),
+        ],
+      }),
+    ]);
+    const out = await listCommits(AUTH, REPO, "main", { limit: 4 }, m.impl);
+    expect(out.map((c) => c.authorName)).toEqual([
+      "Jane Doe",
+      "Unknown",
+      "Unknown",
+      "Unknown",
+    ]);
+    expect(JSON.stringify(out)).not.toContain("@");
+  });
+
+  it("getCommit reads /commit/{sha} and validates the sha", async () => {
+    const m = sequenceFetch([json(rawCommit())]);
+    const out = await getCommit(AUTH, REPO, "abc1234def", m.impl);
+    expect(m.calls[0]?.url).toBe(`${PREFIX}/commit/abc1234def`);
+    expect(out.authorName).toBe("Jane D.");
+    await expect(getCommit(AUTH, REPO, "../x", m.impl)).rejects.toThrow();
+  });
+
+  it("getDiffstat follows next links and caps at 500 files", async () => {
+    const entry = (n: number) => ({
+      status: "modified",
+      lines_added: n,
+      lines_removed: 1,
+      new: { path: `f${n}.ts` },
+    });
+    const m = sequenceFetch([
+      json({
+        values: [
+          entry(1),
+          {
+            status: "removed",
+            lines_added: 0,
+            lines_removed: 9,
+            old: { path: "gone.ts" },
+          },
+        ],
+        next: `${PREFIX}/diffstat/abc1234def?page=2`,
+      }),
+      json({ values: [entry(3)] }),
+    ]);
+    const out = await getDiffstat(AUTH, REPO, "abc1234def", m.impl);
+    expect(m.calls.map((c) => c.url)).toEqual([
+      `${PREFIX}/diffstat/abc1234def?pagelen=100`,
+      `${PREFIX}/diffstat/abc1234def?page=2`,
+    ]);
+    expect(out).toEqual([
+      { path: "f1.ts", status: "modified", added: 1, removed: 1 },
+      { path: "gone.ts", status: "removed", added: 0, removed: 9 },
+      { path: "f3.ts", status: "modified", added: 3, removed: 1 },
+    ]);
+
+    const big = Array.from({ length: 100 }, (_, i) => entry(i));
+    const pages = Array.from({ length: 6 }, () =>
+      json({ values: big, next: `${PREFIX}/diffstat/abc1234def?page=n` })
+    );
+    const m2 = sequenceFetch(pages);
+    const capped = await getDiffstat(AUTH, REPO, "abc1234def", m2.impl);
+    expect(capped).toHaveLength(500);
+    expect(m2.calls).toHaveLength(5);
+  });
+
+  it("getDiffstat refuses a next link outside the API", async () => {
+    const m = sequenceFetch([
+      json({ values: [], next: "https://evil.example.com/x" }),
+    ]);
+    await expect(
+      getDiffstat(AUTH, REPO, "abc1234def", m.impl)
+    ).rejects.toBeInstanceOf(CiProviderError);
+  });
+
+  it("getDiff follows an API redirect with credentials and reads the text", async () => {
+    const m = sequenceFetch([
+      new Response(null, {
+        status: 302,
+        headers: { location: `${PREFIX}/diff/acme/widgets:abc1234def..p?x=1` },
+      }),
+      new Response("diff --git a/x b/x\n", { status: 200 }),
+    ]);
+    const out = await getDiff(AUTH, REPO, "abc1234def", m.impl);
+    expect(out).toEqual({ text: "diff --git a/x b/x\n", truncated: false });
+    expect(m.calls[0]?.url).toBe(`${PREFIX}/diff/abc1234def`);
+    expect(new Headers(m.calls[1]?.init.headers).get("authorization")).toBe(
+      basic(AUTH.username, AUTH.token)
+    );
+  });
+
+  it("getDiff does not send credentials to a redirect outside the API", async () => {
+    const m = sequenceFetch([
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://evil.example.com/d" },
+      }),
+    ]);
+    await expect(
+      getDiff(AUTH, REPO, "abc1234def", m.impl)
+    ).rejects.toBeInstanceOf(CiProviderError);
+    expect(m.calls).toHaveLength(1);
+  });
+
+  it("getDiff caps the read at 2 MiB and marks truncation", async () => {
+    const chunk = new Uint8Array(1024 * 1024).fill(97);
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(chunk);
+      },
+    });
+    const m = sequenceFetch([new Response(body, { status: 200 })]);
+    const out = await getDiff(AUTH, REPO, "abc1234def", m.impl);
+    expect(out.truncated).toBe(true);
+    expect(out.text.length).toBe(2 * 1024 * 1024);
   });
 });

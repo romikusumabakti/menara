@@ -1,4 +1,4 @@
-import { ciFetch } from "@/lib/ci/http";
+import { CI_FETCH_TIMEOUT_MS, ciFetch } from "@/lib/ci/http";
 import { CiProviderError } from "@/lib/ci/types";
 
 const API = "https://api.bitbucket.org/2.0/repositories";
@@ -469,4 +469,246 @@ export async function downloadArchive(
     return res.body;
   }
   throw new CiProviderError(`${label} redirected too many times`, 0);
+}
+
+export type BitbucketCommit = {
+  hash: string;
+  date: string;
+  authorName: string;
+  message: string;
+};
+
+export type BitbucketDiffstatEntry = {
+  path: string;
+  status: string;
+  added: number;
+  removed: number;
+};
+
+type RawCommit = {
+  hash?: unknown;
+  date?: unknown;
+  message?: unknown;
+  author?: { raw?: unknown; user?: { display_name?: unknown } };
+};
+
+const SHA_PATTERN = /^[0-9a-f]{7,64}$/;
+const UNKNOWN_AUTHOR = "Unknown";
+
+function assertSha(sha: string): void {
+  if (!SHA_PATTERN.test(sha)) {
+    throw new Error("Invalid commit sha for a Bitbucket read");
+  }
+}
+
+// The display name, else the part of "Name <mail>" before "<"; the e-mail
+// never leaves this function.
+function authorNameOf(author: RawCommit["author"]): string {
+  const display = author?.user?.display_name;
+  if (typeof display === "string" && display.trim() !== "") {
+    return display.trim();
+  }
+  const raw = author?.raw;
+  if (typeof raw === "string") {
+    const name = raw.split("<")[0]?.trim() ?? "";
+    if (name !== "" && !name.includes("@")) return name;
+  }
+  return UNKNOWN_AUTHOR;
+}
+
+function toCommit(raw: RawCommit): BitbucketCommit {
+  return {
+    hash: typeof raw.hash === "string" ? raw.hash : "",
+    date: typeof raw.date === "string" ? raw.date : "",
+    authorName: authorNameOf(raw.author),
+    message: typeof raw.message === "string" ? raw.message : "",
+  };
+}
+
+/** Newest-first commits reachable from a branch, tag or sha, optionally of one path. */
+export async function listCommits(
+  auth: BitbucketAuth,
+  repoFullName: string,
+  revision: string,
+  opts: { path?: string; limit: number },
+  fetchImpl: typeof fetch = fetch
+): Promise<BitbucketCommit[]> {
+  assertRepo(repoFullName);
+  assertBranch(revision);
+  const query = new URLSearchParams({ pagelen: String(opts.limit) });
+  if (opts.path) {
+    assertReadPath(opts.path);
+    query.set("path", opts.path);
+  }
+  const res = await request(
+    auth,
+    "GET",
+    repoFullName,
+    `/commits/${encodePath(revision)}?${query.toString().replaceAll("+", "%20")}`,
+    undefined,
+    fetchImpl
+  );
+  const listing = (await res.json()) as { values?: RawCommit[] };
+  return (listing.values ?? []).map(toCommit);
+}
+
+/** One commit by sha. */
+export async function getCommit(
+  auth: BitbucketAuth,
+  repoFullName: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<BitbucketCommit> {
+  assertRepo(repoFullName);
+  assertSha(sha);
+  const res = await request(
+    auth,
+    "GET",
+    repoFullName,
+    `/commit/${sha}`,
+    undefined,
+    fetchImpl
+  );
+  return toCommit((await res.json()) as RawCommit);
+}
+
+type DiffstatListing = {
+  values?: {
+    status?: unknown;
+    lines_added?: unknown;
+    lines_removed?: unknown;
+    new?: { path?: unknown } | null;
+    old?: { path?: unknown } | null;
+  }[];
+  next?: string;
+};
+
+const DIFFSTAT_PAGE_LENGTH = 100;
+const MAX_DIFFSTAT_FILES = 500;
+
+/** Per-file changes of a commit, following `next` links, at most 500 files. */
+export async function getDiffstat(
+  auth: BitbucketAuth,
+  repoFullName: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<BitbucketDiffstatEntry[]> {
+  assertRepo(repoFullName);
+  assertSha(sha);
+  const prefix = `${API}/${repoFullName}`;
+  let suffix = `/diffstat/${sha}?pagelen=${DIFFSTAT_PAGE_LENGTH}`;
+  const files: BitbucketDiffstatEntry[] = [];
+  while (files.length < MAX_DIFFSTAT_FILES) {
+    const res = await request(
+      auth,
+      "GET",
+      repoFullName,
+      suffix,
+      undefined,
+      fetchImpl
+    );
+    const listing = (await res.json()) as DiffstatListing;
+    for (const value of listing.values ?? []) {
+      const path = value.new?.path ?? value.old?.path;
+      if (typeof path !== "string" || path === "") continue;
+      files.push({
+        path,
+        status: typeof value.status === "string" ? value.status : "unknown",
+        added: Number(value.lines_added) || 0,
+        removed: Number(value.lines_removed) || 0,
+      });
+    }
+    if (!listing.next) break;
+    // The credentials only go to the Bitbucket API, whatever `next` says.
+    if (!listing.next.startsWith(`${prefix}/`)) {
+      throw new CiProviderError(
+        `Bitbucket GET ${repoFullName}/diffstat paged to another location`,
+        0
+      );
+    }
+    suffix = listing.next.slice(prefix.length);
+  }
+  return files.slice(0, MAX_DIFFSTAT_FILES);
+}
+
+const MAX_DIFF_BYTES = 2 * 1024 * 1024;
+const MAX_DIFF_REDIRECTS = 3;
+
+/**
+ * The unified diff of a commit as text, at most 2 MiB (`truncated` marks a
+ * cut). Bitbucket redirects /diff/{sha} to a spec URL; that redirect is
+ * followed only inside the Bitbucket API, so the credentials never leave it.
+ */
+export async function getDiff(
+  auth: BitbucketAuth,
+  repoFullName: string,
+  sha: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ text: string; truncated: boolean }> {
+  assertRepo(repoFullName);
+  assertSha(sha);
+  const prefix = `${API}/${repoFullName}/`;
+  const label = `Bitbucket GET ${repoFullName}/diff/${sha}`;
+  const headers = {
+    Authorization: `Basic ${Buffer.from(`${auth.username}:${auth.token}`).toString("base64")}`,
+  };
+  let url = `${API}/${repoFullName}/diff/${sha}`;
+  for (let hop = 0; hop <= MAX_DIFF_REDIRECTS; hop++) {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        method: "GET",
+        headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(CI_FETCH_TIMEOUT_MS),
+      });
+    } catch {
+      throw new CiProviderError(`${label} unreachable`, 0);
+    }
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
+      const location = res.headers.get("location");
+      const next = location ? new URL(location, url).toString() : null;
+      if (!next?.startsWith(prefix)) {
+        throw new CiProviderError(
+          `${label} redirected to an unusable location`,
+          res.status
+        );
+      }
+      url = next;
+      continue;
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new CiProviderError(
+        `${label} failed with ${res.status}`,
+        res.status
+      );
+    }
+    return await readCapped(res);
+  }
+  throw new CiProviderError(`${label} redirected too many times`, 0);
+}
+
+async function readCapped(
+  res: Response
+): Promise<{ text: string; truncated: boolean }> {
+  const reader = res.body?.getReader();
+  if (!reader) return { text: "", truncated: false };
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let truncated = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (size + value.byteLength > MAX_DIFF_BYTES) {
+      chunks.push(value.subarray(0, MAX_DIFF_BYTES - size));
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
+    size += value.byteLength;
+    chunks.push(value);
+  }
+  return { text: Buffer.concat(chunks).toString("utf8"), truncated };
 }

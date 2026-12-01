@@ -1399,8 +1399,10 @@ export async function bulkSetAssignee(
         data: {
           keys: joinNames(await issueKeysOf(updated)),
           count: updated.length,
-          // Empty when the issues were unassigned.
+          // No assigneeId when the issues were unassigned; the name can be
+          // empty when it could not be read.
           assignee: await userNameOf(assigneeId),
+          ...(assigneeId ? { assigneeId } : {}),
         },
       });
     }

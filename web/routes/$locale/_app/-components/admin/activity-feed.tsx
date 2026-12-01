@@ -161,12 +161,13 @@ function message(
         status: tIssues(`status.${d.status}`),
       });
     case "issue.bulkAssigned":
-      return d.assignee
+      // Rows from before assigneeId only have the name.
+      return d.assigneeId || d.assignee
         ? t("issueBulkAssigned", {
             actor,
             count: Number(d.count),
             keys: String(d.keys),
-            assignee: String(d.assignee),
+            assignee: String(d.assignee || t("someone")),
           })
         : t("issueBulkUnassigned", {
             actor,

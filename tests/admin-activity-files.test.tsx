@@ -652,6 +652,12 @@ describe("activity page issue events", () => {
         count: 1,
         assignee: "",
       }),
+      row("4b", "issue.bulkAssigned", {
+        keys: "ACME-8",
+        count: 1,
+        assignee: "",
+        assigneeId: "u9",
+      }),
       row("5", "issue.deleted", {
         key: "ACME-9",
         title: "Doomed",
@@ -677,6 +683,8 @@ describe("activity page issue events", () => {
     expect(text).toContain("Rina moved 2 issues to Closed: ACME-1, ACME-2");
     expect(text).toContain("Rina assigned 1 issue to Raka: ACME-1");
     expect(text).toContain("Rina unassigned 1 issue: ACME-1");
+    // An assignee id with no readable name is still an assignment.
+    expect(text).toContain("Rina assigned 1 issue to Someone: ACME-8");
     expect(text).toContain("Rina deleted ACME-9 (Doomed) from ACME Shop");
     expect(text).toContain("Rina deleted 2 issues: ACME-3, ACME-4");
     expect(text).toContain("Rina attached trace.log to ACME-7");

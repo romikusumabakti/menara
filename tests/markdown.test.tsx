@@ -317,6 +317,23 @@ describe("issue keys in markdown", () => {
     expect(keyLinks(el).map((a) => a.textContent)).toEqual(["ACME-12"]);
   });
 
+  it("links keys once the project keys load after the first render", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    const ui = (prefixes: ReadonlySet<string>) => (
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <IssueKeyPrefixesContext value={prefixes}>
+          <Markdown content="see ACME-12" mode="static" />
+        </IssueKeyPrefixesContext>
+      </IntlProvider>
+    );
+    await act(async () => root.render(ui(new Set())));
+    expect(keyLinks(container)).toHaveLength(0);
+    await act(async () => root.render(ui(PREFIXES)));
+    expect(keyLinks(container).map((a) => a.textContent)).toEqual(["ACME-12"]);
+  });
+
   it("links nothing when no project keys are known", async () => {
     container = document.createElement("div");
     document.body.append(container);

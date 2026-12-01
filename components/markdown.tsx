@@ -313,12 +313,20 @@ export function Markdown({
       ? [...base, [remarkIssueKeys, { prefixes }] as Pluggable]
       : base;
   }, [lineBreaks, prefixes]);
+  // Streamdown's memo compares content, not plugins: remount it when the
+  // known keys change (they load after the first render), or the keys stay
+  // plain text.
+  const pluginsKey = React.useMemo(
+    () => [...prefixes].sort().join(","),
+    [prefixes]
+  );
   const translations = React.useMemo(
     () => ({ copyCode: t("copyCode"), copied: tCommon("copied") }),
     [t, tCommon]
   );
   return (
     <Streamdown
+      key={pluginsKey}
       data-markdown=""
       dir="auto"
       mode={mode}

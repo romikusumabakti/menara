@@ -57,3 +57,26 @@ test("an unknown key shows the not-found page", async ({ page }) => {
   await expect(page.getByText("Key target")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
+
+test("a key in a comment links to its issue; other tokens stay text", async ({
+  page,
+}) => {
+  const sql = postgres(process.env.DATABASE_URL ?? "", { max: 1 });
+  let issueId = "";
+  try {
+    const [row] =
+      await sql`select i.id from issues i join projects p on p.id = i.project_id
+      where p.key = ${KEY} and i.number = 1`;
+    issueId = row?.id;
+  } finally {
+    await sql.end();
+  }
+  const added = await page.request.post("/api/issues/add-comment", {
+    data: { issueId, body: `Same as ${KEY}-1, saved as UTF-8.` },
+  });
+  expect(added.ok()).toBe(true);
+  await page.goto(`/en/${KEY}/issues/1`);
+  const link = page.getByRole("link", { name: `${KEY}-1`, exact: true });
+  await expect(link).toHaveAttribute("href", `/en/issues/key/${KEY}-1`);
+  await expect(page.getByRole("link", { name: "UTF-8" })).toHaveCount(0);
+});

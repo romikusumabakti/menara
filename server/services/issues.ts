@@ -55,6 +55,7 @@ import {
   projects,
   users as userTable,
 } from "@/lib/db/schema";
+import { parseIssueKey } from "@/lib/issue-key";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import {
   type IssueSort,
@@ -339,6 +340,53 @@ export async function getIssueDetailFor(
     console.error("Failed to load issue detail:", error);
     return null;
   }
+}
+
+/**
+ * Where an issue key people wrote points: a Panel key (project key + number)
+ * first, else a Jira key mirrored on an issue, newest sync first when two
+ * issues carry the same one. Only projects the viewer sees count, so a hidden
+ * key answers like a missing one.
+ */
+export async function resolveIssueKeyFor(
+  scope: AccessScope,
+  raw: string
+): Promise<{ projectKey: string; number: number } | null> {
+  const parsed = parseIssueKey(raw);
+  if (!parsed) return null;
+  const project = await db.query.projects.findFirst({
+    where: { key: parsed.prefix },
+    columns: { id: true, key: true },
+  });
+  if (project && roleOn(scope, project.id)) {
+    const issue = await db.query.issues.findFirst({
+      where: { projectId: project.id, number: parsed.number },
+      columns: { number: true },
+    });
+    if (issue) return { projectKey: project.key, number: issue.number };
+  }
+  const visible = Object.keys(scope.projectRoles);
+  if (!scope.seesAllProjects && visible.length === 0) return null;
+  const [mirrored] = await db
+    .select({ projectKey: projects.key, number: issues.number })
+    .from(issues)
+    .innerJoin(projects, eq(projects.id, issues.projectId))
+    .where(
+      and(
+        eq(issues.jiraKey, parsed.key),
+        scope.seesAllProjects ? undefined : inArray(issues.projectId, visible)
+      )
+    )
+    .orderBy(sql`${issues.jiraSyncedAt} desc nulls last`, desc(issues.number))
+    .limit(1);
+  return mirrored ?? null;
+}
+
+/** resolveIssueKeyFor for the signed-in user. */
+export async function resolveIssueKey(
+  raw: string
+): Promise<{ projectKey: string; number: number } | null> {
+  return resolveIssueKeyFor(await accessScopeFromSession(), raw);
 }
 
 export async function addComment(

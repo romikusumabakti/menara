@@ -20,6 +20,7 @@ import {
   getOpenIssueCounts,
   listAllIssues,
   listIssues,
+  resolveIssueKey,
   setIssueStatus,
   updateIssue,
 } from "@/server/services/issues";
@@ -54,6 +55,11 @@ export const issuesRouter = sessionRouter()
   )
   .get("/get-assigned-issue-counts", async (c) =>
     c.json(await getAssignedIssueCounts())
+  )
+  .get(
+    "/resolve-issue-key",
+    query(z.object({ key: z.string().trim().min(1).max(64) })),
+    async (c) => c.json(await resolveIssueKey(c.req.valid("query").key))
   )
   .get(
     "/get-issue-detail",

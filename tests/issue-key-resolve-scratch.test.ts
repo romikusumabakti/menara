@@ -1,0 +1,141 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// Resolving an issue key (Panel key, then Jira key) against a real Postgres,
+// within the projects the viewer can see.
+// Same setup as knowledge-writes-scratch.test.ts: the local menara-postgres
+// container, a scratch database migrated with `menara migrate` and dropped
+// afterwards; no other database is touched.
+//
+//   ISSUE_KEY_SCRATCH_DB=1 env -u SECRETS_KEY bun --bun vitest run tests/issue-key-resolve-scratch.test.ts
+const enabled = process.env.ISSUE_KEY_SCRATCH_DB === "1";
+const CONTAINER = "menara-postgres";
+const DB_NAME = "issue_key_resolve_scratch";
+
+vi.mock("@/lib/auth", () => ({
+  auth: { api: { getSession: async () => null }, handler: vi.fn() },
+}));
+
+function psql(db: string, args: string[]) {
+  return execFileSync(
+    "podman",
+    [
+      "exec",
+      CONTAINER,
+      "psql",
+      "-U",
+      "postgres",
+      "-d",
+      db,
+      "-q",
+      "-v",
+      "ON_ERROR_STOP=1",
+      ...args,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+  );
+}
+
+const ACME = "00000000-0000-7000-8000-0000000000a1";
+const BETA = "00000000-0000-7000-8000-0000000000b1";
+const USER = "00000000-0000-7000-8000-0000000000c1";
+
+describe.skipIf(!enabled)("issue key resolution on Postgres", () => {
+  let client: ReturnType<typeof postgres>;
+  let previousUrl: string | undefined;
+  let service: typeof import("@/server/services/issues");
+
+  const scope = (projectIds: string[]) => ({
+    userId: USER,
+    orgRole: "engineer" as const,
+    projectRoles: Object.fromEntries(
+      projectIds.map((id) => [id, "engineer" as const])
+    ),
+    seesAllProjects: false,
+  });
+
+  beforeAll(async () => {
+    const password = encodeURIComponent(
+      execFileSync("podman", [
+        "exec",
+        CONTAINER,
+        "printenv",
+        "POSTGRES_PASSWORD",
+      ])
+        .toString()
+        .trim()
+    );
+    const url = `postgres://postgres:${password}@127.0.0.1:5432/${DB_NAME}`;
+    psql("postgres", [
+      "-c",
+      `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`,
+      "-c",
+      `CREATE DATABASE ${DB_NAME}`,
+    ]);
+    const result = spawnSync("bun", ["scripts/cli.ts", "migrate"], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        DATABASE_URL: url,
+      },
+    });
+    if (result.status !== 0)
+      throw new Error(`migrate failed: ${result.stderr}`);
+    previousUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = url;
+    client = postgres(url, { max: 1, onnotice: () => {} });
+    service = await import("@/server/services/issues");
+
+    await client`insert into projects (id, name, key) values
+      (${ACME}::uuid, 'ACME', 'ACME'), (${BETA}::uuid, 'BETA', 'BETA')`;
+    // ACME-1 mirrors Jira BETA-7 (synced later than ACME-2, which also
+    // carries BETA-7: the duplicate a missing unique index allows).
+    await client`insert into issues (project_id, number, title, jira_key, jira_synced_at) values
+      (${ACME}::uuid, 1, 'one', 'BETA-7', '2026-03-02'),
+      (${ACME}::uuid, 2, 'two', 'BETA-7', '2026-03-01'),
+      (${ACME}::uuid, 3, 'three', 'ZED-3', null),
+      (${BETA}::uuid, 7, 'seven', null, null)`;
+  }, 120_000);
+
+  afterAll(async () => {
+    await client?.end();
+    process.env.DATABASE_URL = previousUrl;
+    psql("postgres", ["-c", `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`]);
+  });
+
+  it("resolves a Panel key", async () => {
+    expect(
+      await service.resolveIssueKeyFor(scope([ACME, BETA]), "acme-3")
+    ).toEqual({ projectKey: "ACME", number: 3 });
+  });
+
+  it("resolves a Jira key to its mirrored issue", async () => {
+    expect(await service.resolveIssueKeyFor(scope([ACME]), "ZED-3")).toEqual({
+      projectKey: "ACME",
+      number: 3,
+    });
+  });
+
+  it("prefers the Panel key when both match", async () => {
+    expect(
+      await service.resolveIssueKeyFor(scope([ACME, BETA]), "BETA-7")
+    ).toEqual({ projectKey: "BETA", number: 7 });
+  });
+
+  it("picks the newest synced issue for a duplicated Jira key", async () => {
+    expect(await service.resolveIssueKeyFor(scope([ACME]), "BETA-7")).toEqual({
+      projectKey: "ACME",
+      number: 1,
+    });
+  });
+
+  it("hides keys of invisible projects", async () => {
+    expect(
+      await service.resolveIssueKeyFor(scope([BETA]), "ACME-1")
+    ).toBeNull();
+    expect(await service.resolveIssueKeyFor(scope([BETA]), "ZED-3")).toBeNull();
+    expect(await service.resolveIssueKeyFor(scope([]), "BETA-7")).toBeNull();
+  });
+});

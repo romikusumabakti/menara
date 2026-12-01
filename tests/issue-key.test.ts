@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { parseIssueKey } from "@/lib/issue-key";
+
+describe("parseIssueKey", () => {
+  it("normalises a key", () => {
+    expect(parseIssueKey(" acme-12 ")).toEqual({
+      prefix: "ACME",
+      number: 12,
+      key: "ACME-12",
+    });
+    expect(parseIssueKey("BETA2-7")).toEqual({
+      prefix: "BETA2",
+      number: 7,
+      key: "BETA2-7",
+    });
+  });
+
+  it("rejects what is not a key", () => {
+    for (const raw of [
+      "A-1",
+      "ACME-0",
+      "ACME-",
+      "ACME12",
+      "-12",
+      "2ACME-1",
+      "",
+    ]) {
+      expect(parseIssueKey(raw), raw).toBeNull();
+    }
+  });
+});

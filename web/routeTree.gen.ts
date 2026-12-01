@@ -80,6 +80,7 @@ import { Route as LocaleAppAdminTunnelsIndexRouteImport } from './routes/$locale
 import { Route as LocaleAppAdminTunnelsNewRouteImport } from './routes/$locale/_app/admin.tunnels.new'
 import { Route as LocaleAppAppsAppKeyIndexRouteImport } from './routes/$locale/_app/apps.$appKey.index'
 import { Route as LocaleAppAppsAppKeyVariablesRouteImport } from './routes/$locale/_app/apps.$appKey.variables'
+import { Route as LocaleAppIssuesKeyKeyRouteImport } from './routes/$locale/_app/issues_.key.$key'
 import { Route as LocaleAppKnowledgeSlugIndexRouteImport } from './routes/$locale/_app/knowledge.$slug.index'
 import { Route as LocaleAppKnowledgeSlugEditRouteImport } from './routes/$locale/_app/knowledge.$slug.edit'
 import { Route as LocaleAppKnowledgeSlugHistoryRouteImport } from './routes/$locale/_app/knowledge.$slug.history'
@@ -496,6 +497,11 @@ const LocaleAppAppsAppKeyVariablesRoute =
     path: '/apps/$appKey/variables',
     getParentRoute: () => LocaleAppRouteRoute,
   } as any)
+const LocaleAppIssuesKeyKeyRoute = LocaleAppIssuesKeyKeyRouteImport.update({
+  id: '/issues_/key/$key',
+  path: '/issues/key/$key',
+  getParentRoute: () => LocaleAppRouteRoute,
+} as any)
 const LocaleAppKnowledgeSlugIndexRoute =
   LocaleAppKnowledgeSlugIndexRouteImport.update({
     id: '/$slug/',
@@ -723,6 +729,7 @@ export interface FileRoutesByFullPath {
   '/$locale/admin/services/$serviceKey': typeof LocaleAppAdminServicesServiceKeyRoute
   '/$locale/admin/tunnels/new': typeof LocaleAppAdminTunnelsNewRoute
   '/$locale/apps/$appKey/variables': typeof LocaleAppAppsAppKeyVariablesRoute
+  '/$locale/issues/key/$key': typeof LocaleAppIssuesKeyKeyRoute
   '/$locale/knowledge/$slug/edit': typeof LocaleAppKnowledgeSlugEditRoute
   '/$locale/knowledge/$slug/history': typeof LocaleAppKnowledgeSlugHistoryRoute
   '/$locale/projects/$key/$': typeof LocaleAppProjectsKeySplatRoute
@@ -819,6 +826,7 @@ export interface FileRoutesByTo {
   '/$locale/admin/services/$serviceKey': typeof LocaleAppAdminServicesServiceKeyRoute
   '/$locale/admin/tunnels/new': typeof LocaleAppAdminTunnelsNewRoute
   '/$locale/apps/$appKey/variables': typeof LocaleAppAppsAppKeyVariablesRoute
+  '/$locale/issues/key/$key': typeof LocaleAppIssuesKeyKeyRoute
   '/$locale/knowledge/$slug/edit': typeof LocaleAppKnowledgeSlugEditRoute
   '/$locale/knowledge/$slug/history': typeof LocaleAppKnowledgeSlugHistoryRoute
   '/$locale/projects/$key/$': typeof LocaleAppProjectsKeySplatRoute
@@ -921,6 +929,7 @@ export interface FileRoutesById {
   '/$locale/_app/admin/services/$serviceKey': typeof LocaleAppAdminServicesServiceKeyRoute
   '/$locale/_app/admin/tunnels/new': typeof LocaleAppAdminTunnelsNewRoute
   '/$locale/_app/apps/$appKey/variables': typeof LocaleAppAppsAppKeyVariablesRoute
+  '/$locale/_app/issues_/key/$key': typeof LocaleAppIssuesKeyKeyRoute
   '/$locale/_app/knowledge/$slug/edit': typeof LocaleAppKnowledgeSlugEditRoute
   '/$locale/_app/knowledge/$slug/history': typeof LocaleAppKnowledgeSlugHistoryRoute
   '/$locale/_app/projects/$key/$': typeof LocaleAppProjectsKeySplatRoute
@@ -1023,6 +1032,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/services/$serviceKey'
     | '/$locale/admin/tunnels/new'
     | '/$locale/apps/$appKey/variables'
+    | '/$locale/issues/key/$key'
     | '/$locale/knowledge/$slug/edit'
     | '/$locale/knowledge/$slug/history'
     | '/$locale/projects/$key/$'
@@ -1119,6 +1129,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/services/$serviceKey'
     | '/$locale/admin/tunnels/new'
     | '/$locale/apps/$appKey/variables'
+    | '/$locale/issues/key/$key'
     | '/$locale/knowledge/$slug/edit'
     | '/$locale/knowledge/$slug/history'
     | '/$locale/projects/$key/$'
@@ -1220,6 +1231,7 @@ export interface FileRouteTypes {
     | '/$locale/_app/admin/services/$serviceKey'
     | '/$locale/_app/admin/tunnels/new'
     | '/$locale/_app/apps/$appKey/variables'
+    | '/$locale/_app/issues_/key/$key'
     | '/$locale/_app/knowledge/$slug/edit'
     | '/$locale/_app/knowledge/$slug/history'
     | '/$locale/_app/projects/$key/$'
@@ -1763,6 +1775,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleAppAppsAppKeyVariablesRouteImport
       parentRoute: typeof LocaleAppRouteRoute
     }
+    '/$locale/_app/issues_/key/$key': {
+      id: '/$locale/_app/issues_/key/$key'
+      path: '/issues/key/$key'
+      fullPath: '/$locale/issues/key/$key'
+      preLoaderRoute: typeof LocaleAppIssuesKeyKeyRouteImport
+      parentRoute: typeof LocaleAppRouteRoute
+    }
     '/$locale/_app/knowledge/$slug/': {
       id: '/$locale/_app/knowledge/$slug/'
       path: '/$slug'
@@ -2149,6 +2168,7 @@ interface LocaleAppRouteRouteChildren {
   LocaleAppProjectKeyEnvironmentsNewRoute: typeof LocaleAppProjectKeyEnvironmentsNewRoute
   LocaleAppProjectKeyIssuesNumberRoute: typeof LocaleAppProjectKeyIssuesNumberRoute
   LocaleAppAppsAppKeyVariablesRoute: typeof LocaleAppAppsAppKeyVariablesRoute
+  LocaleAppIssuesKeyKeyRoute: typeof LocaleAppIssuesKeyKeyRoute
   LocaleAppProjectsKeySplatRoute: typeof LocaleAppProjectsKeySplatRoute
   LocaleAppServersIdFilesRoute: typeof LocaleAppServersIdFilesRoute
   LocaleAppServersIdTerminalRoute: typeof LocaleAppServersIdTerminalRoute
@@ -2192,6 +2212,7 @@ const LocaleAppRouteRouteChildren: LocaleAppRouteRouteChildren = {
     LocaleAppProjectKeyEnvironmentsNewRoute,
   LocaleAppProjectKeyIssuesNumberRoute: LocaleAppProjectKeyIssuesNumberRoute,
   LocaleAppAppsAppKeyVariablesRoute: LocaleAppAppsAppKeyVariablesRoute,
+  LocaleAppIssuesKeyKeyRoute: LocaleAppIssuesKeyKeyRoute,
   LocaleAppProjectsKeySplatRoute: LocaleAppProjectsKeySplatRoute,
   LocaleAppServersIdFilesRoute: LocaleAppServersIdFilesRoute,
   LocaleAppServersIdTerminalRoute: LocaleAppServersIdTerminalRoute,

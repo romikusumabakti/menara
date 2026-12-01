@@ -500,3 +500,51 @@ describe("activity page issue label events", () => {
     expect(text).toContain("Rina changed the labels of ACME-8 via Acme Agent");
   });
 });
+
+describe("activity page instance backup and update events", () => {
+  it("renders each instance backup, restore and update action as a sentence", async () => {
+    const text = await renderEvents([
+      row("1", "instance.backupSettingsSaved", {
+        changed: "time,keepWeekly",
+        timeFrom: "02:30",
+        timeTo: "04:00",
+        keepWeeklyFrom: "8",
+        keepWeeklyTo: "12",
+      }),
+      row("2", "instance.backupRequested", { trigger: "manual" }),
+      row("3", "instance.backupAcknowledged", {
+        backupDate: "2026-11-09T19:30:00.000Z",
+        errorCode: "uploadFailed",
+      }),
+      row("4", "instance.restoreRequested", {
+        backupDate: "2026-11-09T19:30:00.000Z",
+        location: "s3",
+        version: "1.1.0",
+      }),
+      row("5", "instance.safetyRestoreRequested", {
+        safetyBackup: "x",
+        location: "local",
+        version: "1.1.0",
+      }),
+      row("6", "instance.updateSettingsSaved", {
+        changed: "channel",
+        channelFrom: "stable",
+        channelTo: "beta",
+      }),
+      row("7", "instance.updateApplied", { from: "1.1.0", to: "1.2.0" }),
+    ]);
+    expect(text).toContain(
+      "Rina changed the backup settings: backup time: 02:30 → 04:00, weekly backups kept: 8 → 12"
+    );
+    expect(text).toContain("Rina started a manual instance backup");
+    expect(text).toContain("Rina dismissed the failed backup of");
+    expect(text).toContain("requested a restore of the backup of");
+    expect(text).toContain("(version 1.1.0)");
+    expect(text).toContain("restore of the safety backup (version 1.1.0)");
+    expect(text).toContain(
+      "Rina changed the update settings: update channel: stable → beta"
+    );
+    expect(text).toContain("Rina requested an update from 1.1.0 to 1.2.0");
+    expect(text).not.toContain("unknown");
+  });
+});

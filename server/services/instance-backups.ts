@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
+import { bestEffort } from "@/lib/activity-names";
 import { ForbiddenError, requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import {
@@ -154,7 +157,8 @@ export async function getInstanceBackups(): Promise<InstanceBackupsPage> {
 export async function saveInstanceBackupSettings(
   input: InstanceBackupSettingsInput
 ): Promise<{ success: true }> {
-  await requireInstanceManage();
+  const session = await requireInstanceManage();
+  const before = await bestEffort(loadSettingsRow, null);
   await db
     .update(instanceSettings)
     .set({
@@ -163,6 +167,25 @@ export async function saveInstanceBackupSettings(
       backupKeepWeekly: input.keepWeekly,
     })
     .where(eq(instanceSettings.id, 1));
+  if (before) {
+    const changes = changedFields(
+      {
+        time: before.backupTime,
+        keepDaily: before.backupKeepDaily,
+        keepWeekly: before.backupKeepWeekly,
+      },
+      input,
+      { show: ["time", "keepDaily", "keepWeekly"], secret: [] }
+    );
+    if (Object.keys(changes).length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "instance.backupSettingsSaved",
+        entityType: "instance",
+        data: changes,
+      });
+    }
+  }
   try {
     await scheduleInstanceBackup(input.time);
   } catch (error) {
@@ -175,7 +198,7 @@ export async function saveInstanceBackupSettings(
 
 /** Queues a manual backup; refused while one is running. */
 export async function requestInstanceBackup(): Promise<{ queued: true }> {
-  await requireInstanceManage();
+  const session = await requireInstanceManage();
   if (await isBackupRunning()) throw await coded(409, "backupAlreadyRunning");
   // A fixed job id: a second click while the first still waits is dropped.
   await enqueue(
@@ -183,6 +206,12 @@ export async function requestInstanceBackup(): Promise<{ queued: true }> {
     { trigger: "manual" },
     { jobId: INSTANCE_BACKUP_MANUAL_JOB_ID }
   );
+  await recordActivity({
+    actorId: session.user.id,
+    action: "instance.backupRequested",
+    entityType: "instance",
+    data: { trigger: "manual" },
+  });
   return { queued: true };
 }
 
@@ -190,7 +219,7 @@ export async function requestInstanceBackup(): Promise<{ queued: true }> {
 export async function acknowledgeInstanceBackup(
   id: string
 ): Promise<{ success: true }> {
-  await requireInstanceManage();
+  const session = await requireInstanceManage();
   const acked = await db
     .update(instanceBackups)
     .set({ acknowledgedAt: new Date() })
@@ -201,8 +230,24 @@ export async function acknowledgeInstanceBackup(
         isNull(instanceBackups.acknowledgedAt)
       )
     )
-    .returning({ id: instanceBackups.id });
-  if (acked.length === 0) {
+    .returning({
+      id: instanceBackups.id,
+      startedAt: instanceBackups.startedAt,
+      errorCode: instanceBackups.errorCode,
+    });
+  const [done] = acked;
+  if (done) {
+    await recordActivity({
+      actorId: session.user.id,
+      action: "instance.backupAcknowledged",
+      entityType: "instanceBackup",
+      entityId: done.id,
+      data: {
+        backupDate: done.startedAt.toISOString(),
+        errorCode: done.errorCode ?? "",
+      },
+    });
+  } else {
     // Already acknowledged (or not a failure) is fine; unknown is a 404.
     const [exists] = await db
       .select({ id: instanceBackups.id })
@@ -293,7 +338,12 @@ async function readBackupManifest(key: string): Promise<BackupManifest | null> {
  */
 export async function submitRestoreRequest(
   backup: { location: "s3" | "local"; objectKey: string },
-  confirm: string
+  confirm: string,
+  audit: {
+    action: "instance.restoreRequested" | "instance.safetyRestoreRequested";
+    entityId?: string;
+    data: Record<string, string>;
+  }
 ): Promise<{ requested: true }> {
   const session = await requireInstanceManage();
   if (confirm !== instanceName()) {
@@ -315,6 +365,19 @@ export async function submitRestoreRequest(
   if (liveFingerprint() !== manifest.secretsKeyFingerprint) {
     throw await updateRefusal(409, "restoreKeyMismatch");
   }
+  // Recorded first: a restore may replace the database, and the row would go
+  // with it. A request file that then fails to write leaves a "requested" row.
+  await recordActivity({
+    actorId: session.user.id,
+    action: audit.action,
+    entityType: audit.entityId ? "instanceBackup" : "instance",
+    ...(audit.entityId && { entityId: audit.entityId }),
+    data: {
+      ...audit.data,
+      location: backup.location,
+      version: manifest.version,
+    },
+  });
   await writeUpdateRequest(UPDATES_DIR, {
     action: "restore",
     objectKey: key,
@@ -336,6 +399,7 @@ export async function requestInstanceRestore(
       status: instanceBackups.status,
       location: instanceBackups.location,
       objectKey: instanceBackups.objectKey,
+      startedAt: instanceBackups.startedAt,
     })
     .from(instanceBackups)
     .where(eq(instanceBackups.id, id))
@@ -346,6 +410,11 @@ export async function requestInstanceRestore(
   }
   return submitRestoreRequest(
     { location: row.location, objectKey: row.objectKey },
-    confirm
+    confirm,
+    {
+      action: "instance.restoreRequested",
+      entityId: id,
+      data: { backupDate: row.startedAt.toISOString() },
+    }
   );
 }

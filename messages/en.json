@@ -2494,7 +2494,13 @@
       "stackDir": "stack directory",
       "configPath": "config path",
       "containerName": "container name",
-      "serverId": "server"
+      "serverId": "server",
+      "time": "backup time",
+      "keepDaily": "daily backups kept",
+      "keepWeekly": "weekly backups kept",
+      "channel": "update channel",
+      "autoUpdate": "auto-update",
+      "window": "update window"
     },
     "serverCreated": "{actor} added the server {server} ({host})",
     "serverUpdated": "{actor} changed the server {server} ({changes})",
@@ -2543,7 +2549,14 @@
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {let the Assistant query the database of {environment} (read-only)} other {turned off the Assistant's access to the database of {environment}}}",
     "mcpGrantApproved": "{actor} allowed {client} to use their account over MCP",
     "mcpGrantRevoked": "{actor} revoked the access of {client} for {userName}",
-    "instanceMcpToggled": "{enabled, select, true {{actor} allowed MCP clients on this instance} other {{actor} turned off MCP clients on this instance}}"
+    "instanceMcpToggled": "{enabled, select, true {{actor} allowed MCP clients on this instance} other {{actor} turned off MCP clients on this instance}}",
+    "instanceBackupSettingsSaved": "{actor} changed the backup settings: {changes}",
+    "instanceBackupRequested": "{actor} started a manual instance backup",
+    "instanceBackupAcknowledged": "{actor} dismissed the failed backup of {date}",
+    "instanceRestoreRequested": "{actor} requested a restore of the backup of {date} (version {version})",
+    "instanceSafetyRestoreRequested": "{actor} requested a restore of the safety backup (version {version})",
+    "instanceUpdateSettingsSaved": "{actor} changed the update settings: {changes}",
+    "instanceUpdateApplied": "{actor} requested an update from {from} to {to}"
   },
   "jira": {
     "title": "Jira",

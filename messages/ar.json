@@ -2494,7 +2494,13 @@
       "stackDir": "مجلد stack",
       "configPath": "مسار الإعداد",
       "containerName": "اسم الحاوية",
-      "serverId": "الخادم"
+      "serverId": "الخادم",
+      "time": "وقت النسخ الاحتياطي",
+      "keepDaily": "النسخ اليومية المحتفظ بها",
+      "keepWeekly": "النسخ الأسبوعية المحتفظ بها",
+      "channel": "قناة التحديث",
+      "autoUpdate": "التحديث التلقائي",
+      "window": "نافذة التحديث"
     },
     "serverCreated": "أضاف {actor} الخادم {server} ({host})",
     "serverUpdated": "غيّر {actor} الخادم {server} ({changes})",
@@ -2543,7 +2549,14 @@
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {سمح للمساعد بالاستعلام في قاعدة بيانات {environment} (قراءة فقط)} other {أوقف وصول المساعد إلى قاعدة بيانات {environment}}}",
     "mcpGrantApproved": "سمح {actor} لـ {client} باستخدام حسابه عبر MCP",
     "mcpGrantRevoked": "ألغى {actor} وصول {client} للمستخدم {userName}",
-    "instanceMcpToggled": "{enabled, select, true {سمح {actor} بعملاء MCP على هذا المثيل} other {أوقف {actor} عملاء MCP على هذا المثيل}}"
+    "instanceMcpToggled": "{enabled, select, true {سمح {actor} بعملاء MCP على هذا المثيل} other {أوقف {actor} عملاء MCP على هذا المثيل}}",
+    "instanceBackupSettingsSaved": "غيّر {actor} إعدادات النسخ الاحتياطي: {changes}",
+    "instanceBackupRequested": "بدأ {actor} نسخًا احتياطيًا يدويًا للمثيل",
+    "instanceBackupAcknowledged": "تجاهل {actor} النسخة الاحتياطية الفاشلة بتاريخ {date}",
+    "instanceRestoreRequested": "طلب {actor} استعادة النسخة الاحتياطية بتاريخ {date} (الإصدار {version})",
+    "instanceSafetyRestoreRequested": "طلب {actor} استعادة النسخة الاحتياطية الأمنية (الإصدار {version})",
+    "instanceUpdateSettingsSaved": "غيّر {actor} إعدادات التحديث: {changes}",
+    "instanceUpdateApplied": "طلب {actor} التحديث من {from} إلى {to}"
   },
   "jira": {
     "title": "Jira",

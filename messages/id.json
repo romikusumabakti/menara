@@ -2494,7 +2494,13 @@
       "stackDir": "direktori stack",
       "configPath": "path konfigurasi",
       "containerName": "nama container",
-      "serverId": "server"
+      "serverId": "server",
+      "time": "jam backup",
+      "keepDaily": "backup harian disimpan",
+      "keepWeekly": "backup mingguan disimpan",
+      "channel": "kanal pembaruan",
+      "autoUpdate": "pembaruan otomatis",
+      "window": "jendela pembaruan"
     },
     "serverCreated": "{actor} menambahkan server {server} ({host})",
     "serverUpdated": "{actor} mengubah server {server} ({changes})",
@@ -2543,7 +2549,14 @@
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {mengizinkan Asisten mengkueri basis data {environment} (baca-saja)} other {menonaktifkan akses Asisten ke basis data {environment}}}",
     "mcpGrantApproved": "{actor} mengizinkan {client} memakai akunnya lewat MCP",
     "mcpGrantRevoked": "{actor} mencabut akses {client} untuk {userName}",
-    "instanceMcpToggled": "{enabled, select, true {{actor} mengizinkan klien MCP di instans ini} other {{actor} mematikan klien MCP di instans ini}}"
+    "instanceMcpToggled": "{enabled, select, true {{actor} mengizinkan klien MCP di instans ini} other {{actor} mematikan klien MCP di instans ini}}",
+    "instanceBackupSettingsSaved": "{actor} mengubah pengaturan backup: {changes}",
+    "instanceBackupRequested": "{actor} memulai backup instans secara manual",
+    "instanceBackupAcknowledged": "{actor} menutup backup gagal tanggal {date}",
+    "instanceRestoreRequested": "{actor} meminta pemulihan dari backup tanggal {date} (versi {version})",
+    "instanceSafetyRestoreRequested": "{actor} meminta pemulihan dari backup pengaman (versi {version})",
+    "instanceUpdateSettingsSaved": "{actor} mengubah pengaturan pembaruan: {changes}",
+    "instanceUpdateApplied": "{actor} meminta pembaruan dari {from} ke {to}"
   },
   "jira": {
     "title": "Jira",

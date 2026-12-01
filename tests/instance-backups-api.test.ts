@@ -158,7 +158,13 @@ beforeEach(() => {
     [`select:${T.settings}`]: [settingsRow()],
     [`select:${T.backups}`]: [backupRow()],
     [`select:${T.connections}`]: [{ id: DEST_ID, name: "R2", bucket: "b" }],
-    [`update:${T.backups}`]: [{ id: BACKUP_ID }],
+    [`update:${T.backups}`]: [
+      {
+        id: BACKUP_ID,
+        startedAt: new Date("2026-11-09T19:30:00Z"),
+        errorCode: null,
+      },
+    ],
   };
   state.writes = [];
   state.scheduled = [];

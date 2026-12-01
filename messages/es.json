@@ -2494,7 +2494,13 @@
       "stackDir": "directorio del stack",
       "configPath": "ruta de configuración",
       "containerName": "nombre del contenedor",
-      "serverId": "servidor"
+      "serverId": "servidor",
+      "time": "hora de la copia",
+      "keepDaily": "copias diarias conservadas",
+      "keepWeekly": "copias semanales conservadas",
+      "channel": "canal de actualización",
+      "autoUpdate": "actualización automática",
+      "window": "ventana de actualización"
     },
     "serverCreated": "{actor} añadió el servidor {server} ({host})",
     "serverUpdated": "{actor} cambió el servidor {server} ({changes})",
@@ -2543,7 +2549,14 @@
     "environmentAssistantDbAccess": "{actor} {enabled, select, true {permitió que el asistente consulte la base de datos de {environment} (solo lectura)} other {desactivó el acceso del asistente a la base de datos de {environment}}}",
     "mcpGrantApproved": "{actor} permitió a {client} usar su cuenta por MCP",
     "mcpGrantRevoked": "{actor} revocó el acceso de {client} para {userName}",
-    "instanceMcpToggled": "{enabled, select, true {{actor} permitió los clientes MCP en esta instancia} other {{actor} desactivó los clientes MCP en esta instancia}}"
+    "instanceMcpToggled": "{enabled, select, true {{actor} permitió los clientes MCP en esta instancia} other {{actor} desactivó los clientes MCP en esta instancia}}",
+    "instanceBackupSettingsSaved": "{actor} cambió la configuración de copias de seguridad: {changes}",
+    "instanceBackupRequested": "{actor} inició una copia de seguridad manual de la instancia",
+    "instanceBackupAcknowledged": "{actor} descartó la copia de seguridad fallida del {date}",
+    "instanceRestoreRequested": "{actor} solicitó restaurar la copia de seguridad del {date} (versión {version})",
+    "instanceSafetyRestoreRequested": "{actor} solicitó restaurar la copia de seguridad de seguridad previa (versión {version})",
+    "instanceUpdateSettingsSaved": "{actor} cambió la configuración de actualizaciones: {changes}",
+    "instanceUpdateApplied": "{actor} solicitó una actualización de {from} a {to}"
   },
   "jira": {
     "title": "Jira",

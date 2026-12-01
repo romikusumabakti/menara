@@ -357,6 +357,47 @@ function message(
     // Admin › Instance › MCP: the instance switch.
     case "instance.mcpToggled":
       return t("instanceMcpToggled", { actor, enabled: String(d.enabled) });
+    // Admin › Instance › Backups and Updates.
+    case "instance.backupSettingsSaved":
+      return t("instanceBackupSettingsSaved", {
+        actor,
+        changes: changesSummary(t, d),
+      });
+    case "instance.backupRequested":
+      return t("instanceBackupRequested", { actor });
+    case "instance.backupAcknowledged":
+      return t("instanceBackupAcknowledged", {
+        actor,
+        date: format.dateTime(new Date(String(d.backupDate)), {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+      });
+    case "instance.restoreRequested":
+      return t("instanceRestoreRequested", {
+        actor,
+        date: format.dateTime(new Date(String(d.backupDate)), {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }),
+        version: String(d.version),
+      });
+    case "instance.safetyRestoreRequested":
+      return t("instanceSafetyRestoreRequested", {
+        actor,
+        version: String(d.version),
+      });
+    case "instance.updateSettingsSaved":
+      return t("instanceUpdateSettingsSaved", {
+        actor,
+        changes: changesSummary(t, d),
+      });
+    case "instance.updateApplied":
+      return t("instanceUpdateApplied", {
+        actor,
+        from: String(d.from),
+        to: String(d.to),
+      });
     // An MCP grant approved on the consent page, or revoked (by its user on
     // Account › Connected apps, or by an admin).
     case "mcp.grantApproved":

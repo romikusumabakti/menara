@@ -1,5 +1,8 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
+import { bestEffort } from "@/lib/activity-names";
 import { db } from "@/lib/db";
 import { instanceSettings } from "@/lib/db/schema";
 import { instanceName } from "@/lib/instance-backup/archive";
@@ -144,7 +147,8 @@ export async function getInstanceUpdates(
 export async function saveInstanceUpdateSettings(
   input: UpdateSettingsInput
 ): Promise<{ success: true }> {
-  await requireInstanceManage();
+  const session = await requireInstanceManage();
+  const before = await bestEffort(loadSettings, null);
   await db
     .update(instanceSettings)
     .set({
@@ -153,6 +157,25 @@ export async function saveInstanceUpdateSettings(
       autoUpdateWindow: input.window,
     })
     .where(eq(instanceSettings.id, 1));
+  if (before) {
+    const changes = changedFields(
+      {
+        channel: before.updateChannel,
+        autoUpdate: before.autoUpdate,
+        window: before.autoUpdateWindow,
+      },
+      input,
+      { show: ["channel", "autoUpdate", "window"], secret: [] }
+    );
+    if (Object.keys(changes).length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "instance.updateSettingsSaved",
+        entityType: "instance",
+        data: changes,
+      });
+    }
+  }
   return { success: true };
 }
 
@@ -176,6 +199,13 @@ export async function applyInstanceUpdate(
   }
   if (belowMinFrom(available)) throw await updateRefusal(409, "belowMinFrom");
   await assertUpdaterReady();
+  // Recorded first, like a restore: the update restarts the app.
+  await recordActivity({
+    actorId: session.user.id,
+    action: "instance.updateApplied",
+    entityType: "instance",
+    data: { from: MENARA_VERSION, to: version },
+  });
   await writeUpdateRequest(UPDATES_DIR, {
     action: "update",
     version,
@@ -204,7 +234,10 @@ export async function restoreSafetyBackup(
   ) {
     throw await updateRefusal(409, "restoreNotFound");
   }
-  return submitRestoreRequest(status.safetyBackup, confirm);
+  return submitRestoreRequest(status.safetyBackup, confirm, {
+    action: "instance.safetyRestoreRequested",
+    data: { safetyBackup: status.safetyBackup.objectKey },
+  });
 }
 
 /** Minutes since midnight of `at` in `timeZone`. */

@@ -66,10 +66,12 @@ export function MyIssuesList({ items }: { items: MyIssue[] }) {
               value={i.status as Status}
               onChange={(s) => changeStatus(i.id, s)}
               variant="compact"
-              className="shrink-0"
+              // One fixed width, as in the Issues table, so the controls line
+              // up down the list whatever the status label.
+              className="w-32 shrink-0 justify-between"
             />
           ) : (
-            <span className="flex h-7 shrink-0 items-center gap-2 px-2 text-sm">
+            <span className="flex h-7 w-32 shrink-0 items-center gap-2 px-2 text-sm">
               <span
                 className={cn(
                   "size-2 rounded-full",

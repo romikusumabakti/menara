@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Link } from "@/i18n/navigation";
+import { issueKey } from "@/lib/issue-key";
 import { cn } from "@/lib/utils";
 import type { getPerson } from "@/web/api/users";
 
@@ -107,7 +108,7 @@ export function ProfileOpenIssuesCard({
                   href={`/${i.projectKey}/issues/${i.number}`}
                   className="font-mono text-muted-foreground hover:underline"
                 >
-                  {i.projectKey}-{i.number}
+                  {issueKey(i)}
                 </Link>
                 <span className="truncate">{i.title}</span>
                 <span className="ms-auto flex shrink-0 items-center gap-2 text-muted-foreground">

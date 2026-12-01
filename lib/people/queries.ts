@@ -170,6 +170,8 @@ export async function getPersonProjects(
 export type PersonIssue = {
   id: string;
   number: number;
+  /** The mirrored Jira key, if any. */
+  jiraKey: string | null;
   title: string;
   status: string;
   projectKey: string;
@@ -189,6 +191,7 @@ export async function listPersonOpenIssues(
       .select({
         id: issues.id,
         number: issues.number,
+        jiraKey: issues.jiraKey,
         title: issues.title,
         status: issues.status,
         projectKey: projects.key,

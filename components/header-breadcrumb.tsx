@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { EnvironmentSwitcher } from "@/components/nav/environment-switcher";
@@ -5,6 +6,7 @@ import { ProjectSwitcher } from "@/components/nav/project-switcher";
 import { Separator } from "@/components/ui/separator";
 import { useViewTransitionRouter } from "@/hooks/use-view-transition-router";
 import { Link, usePathname, useSearchParams } from "@/i18n/navigation";
+import { issueKey } from "@/lib/issue-key";
 import {
   environmentSwitchHref,
   environmentsOf,
@@ -23,6 +25,7 @@ import {
 } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import type { EnvironmentListItem } from "@/web/api/environments";
+import { getIssueDetailQuery } from "@/web/api/issues";
 
 export type StaticSegment = {
   kind: "static";
@@ -129,7 +132,10 @@ function getEnvironmentSubKey(slug: string | undefined): string | null {
 // the project-level page's own name.
 export function getTrailingSegments(
   nav: NavPath,
-  activeEnv: EnvironmentListItem | null
+  activeEnv: EnvironmentListItem | null,
+  // The issue's shown key once known (its Jira key when mirrored); until then
+  // the Menara key from the URL.
+  shownIssueKey?: string | null
 ): StaticSegment[] {
   if (nav.scope === "env" && activeEnv) {
     if (nav.logs) {
@@ -151,7 +157,10 @@ export function getTrailingSegments(
             href: `/${nav.projectKey}/issues`,
             labelKey: "breadcrumbs.issues",
           },
-          { kind: "static", label: `${nav.projectKey}-${nav.issueNumber}` },
+          {
+            kind: "static",
+            label: shownIssueKey ?? `${nav.projectKey}-${nav.issueNumber}`,
+          },
         ];
       case "settings":
         return [{ kind: "static", labelKey: "breadcrumbs.settings" }];
@@ -234,6 +243,26 @@ export function HeaderBreadcrumb({
   const router = useViewTransitionRouter();
 
   const nav = parseNavPath(pathname);
+  // The route loader has already cached this; the query only fills the crumb
+  // with the Jira key of a mirrored issue.
+  const issueNumber =
+    nav.scope === "project" && nav.page === "issue"
+      ? Number(nav.issueNumber)
+      : 0;
+  const { data: crumbIssue } = useQuery({
+    ...getIssueDetailQuery(
+      nav.scope === "project" ? nav.projectKey : "",
+      issueNumber
+    ),
+    enabled: issueNumber > 0,
+  });
+  const shownIssueKey = crumbIssue
+    ? issueKey({
+        projectKey: crumbIssue.project.key,
+        number: crumbIssue.number,
+        jiraKey: crumbIssue.jiraKey,
+      })
+    : null;
   // An unknown key (stale bookmark, revoked access) resolves to no project: the
   // page itself 404s, the header just falls back to static crumbs.
   const activeProject =
@@ -284,7 +313,7 @@ export function HeaderBreadcrumb({
   }
 
   const role = projectRoles[activeProject.id] ?? null;
-  const trailing = getTrailingSegments(nav, activeEnv);
+  const trailing = getTrailingSegments(nav, activeEnv, shownIssueKey);
 
   return (
     <Crumbs>

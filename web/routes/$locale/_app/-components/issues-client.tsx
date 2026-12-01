@@ -54,6 +54,7 @@ import {
   useRouter,
   useSearchParams,
 } from "@/i18n/navigation";
+import { issueKey } from "@/lib/issue-key";
 import { DEFAULT_PAGE_SIZE, STATUS_ALL } from "@/lib/issue-query";
 import { stripProjectPrefix } from "@/lib/nav-path";
 import type { UserRef } from "@/lib/types";
@@ -154,7 +155,8 @@ export function IssuesClient({
       if (!q) return true;
       return (
         i.title.toLowerCase().includes(q) ||
-        `${projectKey}-${i.number}`.toLowerCase().includes(q)
+        `${projectKey}-${i.number}`.toLowerCase().includes(q) ||
+        (i.jiraKey?.toLowerCase().includes(q) ?? false)
       );
     });
   }, [issues, query, projectKey]);
@@ -440,6 +442,7 @@ export function IssuesClient({
               type: i.type as IssueType,
               priority: i.priority as Priority,
               keyPrefix: projectKey,
+              jiraKey: i.jiraKey,
               envName: i.environment
                 ? stripProjectPrefix(i.environment.name, projectName)
                 : null,
@@ -547,10 +550,18 @@ export function IssuesClient({
                     <TableCell className="truncate font-mono text-sm text-muted-foreground">
                       <Link
                         href={`/${projectKey}/issues/${issue.number}`}
-                        title={`${projectKey}-${issue.number}`}
+                        title={issueKey({
+                          projectKey,
+                          number: issue.number,
+                          jiraKey: issue.jiraKey,
+                        })}
                         className="hover:text-foreground hover:underline"
                       >
-                        {projectKey}-{issue.number}
+                        {issueKey({
+                          projectKey,
+                          number: issue.number,
+                          jiraKey: issue.jiraKey,
+                        })}
                       </Link>
                     </TableCell>
                     <TableCell className="overflow-hidden font-medium">

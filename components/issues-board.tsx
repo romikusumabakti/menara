@@ -31,6 +31,7 @@ import {
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
 import type { LabelLite } from "@/lib/db/schema";
+import { issueKey } from "@/lib/issue-key";
 import type { UserRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -80,6 +81,8 @@ export type BoardIssue = {
   type?: IssueType;
   priority?: Priority;
   keyPrefix: string;
+  /** The mirrored Jira key, shown instead of `keyPrefix-number`. */
+  jiraKey?: string | null;
   envName?: string | null;
   assignee?: UserRef | null;
   projectName?: string | null;
@@ -380,7 +383,11 @@ function IssueCard({
           draggable={false}
           className="font-mono text-sm text-muted-foreground hover:text-foreground hover:underline"
         >
-          {issue.keyPrefix}-{issue.number}
+          {issueKey({
+            projectKey: issue.keyPrefix,
+            number: issue.number,
+            jiraKey: issue.jiraKey,
+          })}
         </Link>
         {showProject && issue.projectName ? (
           <span className="truncate text-[11px] text-muted-foreground">

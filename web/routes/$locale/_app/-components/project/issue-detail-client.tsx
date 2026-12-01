@@ -31,6 +31,7 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
 import { Link, useRouter } from "@/i18n/navigation";
 import type { LabelLite } from "@/lib/db/schema";
+import { issueKey } from "@/lib/issue-key";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   deleteIssueAttachment,
@@ -92,7 +93,12 @@ type IssueDetailProps = {
   issue: IssueDetail;
   users: AssignableUser[];
   environments: EnvOption[];
-  siblings: { id: string; number: number; title: string }[];
+  siblings: {
+    id: string;
+    number: number;
+    jiraKey: string | null;
+    title: string;
+  }[];
   attachments: IssueAttachmentRow[];
   testRuns: TestRunRow[];
   allLabels: LabelLite[];
@@ -564,7 +570,11 @@ function IssueDetailView({
                   >
                     <TypeIcon type={c.type as IssueType} />
                     <span className="font-mono text-sm text-muted-foreground">
-                      {projectKey}-{c.number}
+                      {issueKey({
+                        projectKey,
+                        number: c.number,
+                        jiraKey: c.jiraKey,
+                      })}
                     </span>
                     <span className="flex-1 truncate text-sm">{c.title}</span>
                     <span className="text-xs text-muted-foreground">

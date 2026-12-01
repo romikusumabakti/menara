@@ -54,6 +54,15 @@ const ISSUES = {
       number: 7,
       title: "Fix the export",
       status: "in_progress",
+      jiraKey: null,
+    },
+    {
+      id: "i2",
+      projectKey: "ACME",
+      number: 8,
+      title: "Mirrored task",
+      status: "open",
+      jiraKey: "BETA-7",
     },
   ],
 } as unknown as Issues;
@@ -74,6 +83,17 @@ describe("profile lists", () => {
     expect(dot).not.toBeNull();
     expect(row?.textContent).toContain("In progress");
     expect(row?.querySelector("[data-slot=badge]")).toBeNull();
+  });
+
+  it("shows the Jira key of a mirrored issue, the Menara key otherwise", async () => {
+    await render(<ProfileOpenIssuesCard userId="u1" openIssues={ISSUES} />);
+    const rows = [...container.querySelectorAll("li")];
+    expect(rows[0]?.textContent).toContain("ACME-7");
+    expect(rows[1]?.textContent).toContain("BETA-7");
+    expect(rows[1]?.textContent).not.toContain("ACME-8");
+    expect(rows[1]?.querySelector("a")?.getAttribute("href")).toBe(
+      "/ACME/issues/8"
+    );
   });
 
   it("puts View all in the card header", async () => {

@@ -7,6 +7,7 @@ import { PageHeaderSkeleton } from "@/components/skeletons/page-header-skeleton"
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "@/i18n/navigation";
+import { issueKey } from "@/lib/issue-key";
 import { canProject } from "@/lib/permissions";
 import { listIssueAttachmentsQuery } from "@/web/api/issue-attachments";
 import { getIssueDetailQuery, listIssuesQuery } from "@/web/api/issues";
@@ -97,12 +98,21 @@ function IssueDetailPage() {
   // are filtered client-side to keep the tree acyclic).
   const siblings = allIssues
     .filter((i) => i.id !== issue.id)
-    .map((i) => ({ id: i.id, number: i.number, title: i.title }));
+    .map((i) => ({
+      id: i.id,
+      number: i.number,
+      jiraKey: i.jiraKey,
+      title: i.title,
+    }));
 
   return (
     <>
       <PageHeader
-        title={`${issue.project.key}-${issue.number}`}
+        title={issueKey({
+          projectKey: issue.project.key,
+          number: issue.number,
+          jiraKey: issue.jiraKey,
+        })}
         subtitle={t("createdBy", {
           name: issue.createdBy?.name ?? t("unknownUser"),
         })}

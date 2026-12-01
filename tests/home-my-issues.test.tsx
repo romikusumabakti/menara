@@ -32,10 +32,16 @@ afterEach(() => {
   container.remove();
 });
 
-const item = (n: number, status: string, canWrite: boolean) =>
+const item = (
+  n: number,
+  status: string,
+  canWrite: boolean,
+  jiraKey: string | null = null
+) =>
   ({
     id: `i${n}`,
     number: n,
+    jiraKey,
     title: `Issue ${n}`,
     status,
     projectKey: "ACME",
@@ -78,5 +84,28 @@ describe("MyIssuesList", () => {
     for (const trigger of triggers) {
       expect(trigger.className).toContain("justify-between");
     }
+  });
+
+  it("shows the Jira key of a mirrored issue and the Menara key of the rest", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <IntlProvider locale="en" messages={messages}>
+          <MyIssuesList
+            items={[item(7, "open", true, "BETA-7"), item(12, "open", true)]}
+          />
+        </IntlProvider>
+      );
+    });
+    const rows = [...container.querySelectorAll("li")];
+    expect(rows[0]?.textContent).toContain("BETA-7");
+    expect(rows[0]?.textContent).not.toContain("ACME-7");
+    expect(rows[1]?.textContent).toContain("ACME-12");
+    // The link still targets the Menara URL.
+    expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(
+      "/ACME/issues/7"
+    );
   });
 });

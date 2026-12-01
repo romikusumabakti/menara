@@ -34,7 +34,12 @@ type PropertiesProps = {
   readOnly: boolean;
   users: AssignableUser[];
   environments: { id: string; name: string }[];
-  parentCandidates: { id: string; number: number; title: string }[];
+  parentCandidates: {
+    id: string;
+    number: number;
+    jiraKey: string | null;
+    title: string;
+  }[];
   allLabels: LabelLite[];
   labelIds: string[];
   onPatch: (patch: IssuePatch) => void;

@@ -298,7 +298,9 @@ describe("issue page layout", () => {
 
   it("shows the Parent row when there are candidates", async () => {
     await mount({
-      siblings: [{ id: OTHER, number: 3, title: "Checkout epic" }],
+      siblings: [
+        { id: OTHER, number: 3, jiraKey: null, title: "Checkout epic" },
+      ],
     });
     expect(spoken(sidebar())).toContain("Parent: No parent");
   });
@@ -671,6 +673,36 @@ describe("a description the editor would rewrite", () => {
         '[data-slot="save-status"][data-field="description"]'
       )?.textContent ?? ""
     ).toBe("");
+  });
+});
+
+describe("issue keys of related issues", () => {
+  it("shows a mirrored child by its Jira key and a Menara-only one by its own", async () => {
+    await mount({
+      issue: issueFixture({
+        children: [
+          {
+            id: "c1",
+            number: 7,
+            jiraKey: "BETA-7",
+            title: "Mirrored child",
+            status: "open",
+            type: "task",
+          },
+          {
+            id: "c2",
+            number: 12,
+            jiraKey: null,
+            title: "Menara child",
+            status: "open",
+            type: "task",
+          },
+        ],
+      }),
+    });
+    expect(text()).toContain("BETA-7");
+    expect(text()).not.toContain("SHOP-7");
+    expect(text()).toContain("SHOP-12");
   });
 });
 

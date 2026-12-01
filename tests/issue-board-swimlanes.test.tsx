@@ -55,6 +55,26 @@ function board(swimlane: Swimlane) {
   );
 }
 
+describe("issue board card key", () => {
+  it("shows the Jira key of a mirrored issue and the Menara key of the rest", () => {
+    const html = renderToString(
+      <IntlProvider locale="en" messages={en} timeZone="UTC">
+        <IssueBoard
+          issues={[
+            { ...issues[0]!, number: 7, keyPrefix: "ACME", jiraKey: "BETA-7" },
+            { ...issues[1]!, number: 12, keyPrefix: "ACME" },
+          ]}
+          onStatusChange={() => {}}
+          swimlane="none"
+        />
+      </IntlProvider>
+    );
+    expect(html).toContain("BETA-7");
+    expect(html).not.toContain("ACME-7<");
+    expect(html).toContain("ACME-12");
+  });
+});
+
 describe("issue board swimlanes", () => {
   it("an unknown swimlane (a stale group=milestone) renders the flat status board", () => {
     expect(board("milestone" as never)).toBe(board("none"));

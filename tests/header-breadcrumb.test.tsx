@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type * as React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -67,6 +69,17 @@ describe("getTrailingSegments on project pages", () => {
   });
 });
 
+describe("getTrailingSegments on an issue page", () => {
+  it("names the issue by its shown key when one is known", () => {
+    expect(
+      getTrailingSegments(parseNavPath("/ACME/issues/7"), null, "BETA-7")
+    ).toMatchObject([{}, { label: "BETA-7" }]);
+    expect(
+      getTrailingSegments(parseNavPath("/ACME/issues/12"), null, null)
+    ).toMatchObject([{}, { label: "ACME-12" }]);
+  });
+});
+
 describe("getTrailingSegments on a logs page", () => {
   it("a logs page trails with Logs alone", () => {
     expect(
@@ -94,14 +107,16 @@ describe("HeaderBreadcrumb", () => {
     root = createRoot(container);
     await act(async () => {
       root.render(
-        <IntlProvider locale="en" messages={messages}>
-          <HeaderBreadcrumb
-            environments={[]}
-            projects={[{ id: "p1", key: "HMEM", name: "CRM Banking" }]}
-            orgRole={"admin" as never}
-            projectRoles={{ p1: "engineer" }}
-          />
-        </IntlProvider>
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlProvider locale="en" messages={messages}>
+            <HeaderBreadcrumb
+              environments={[]}
+              projects={[{ id: "p1", key: "HMEM", name: "CRM Banking" }]}
+              orgRole={"admin" as never}
+              projectRoles={{ p1: "engineer" }}
+            />
+          </IntlProvider>
+        </QueryClientProvider>
       );
     });
     const text = container.textContent ?? "";
@@ -117,26 +132,28 @@ describe("HeaderBreadcrumb", () => {
     root = createRoot(container);
     await act(async () => {
       root.render(
-        <IntlProvider locale="en" messages={messages}>
-          <HeaderBreadcrumb
-            environments={[
-              {
-                id: "e1",
-                projectId: "p1",
-                key: "HMEM",
-                slug: "dev",
-                name: "Dev",
-                kind: "dev",
-                hasMailpit: false,
-                serviceRoles: [],
-                projectReleasable: true,
-              } as never,
-            ]}
-            projects={[{ id: "p1", key: "HMEM", name: "CRM Banking" }]}
-            orgRole={"admin" as never}
-            projectRoles={{ p1: "engineer" }}
-          />
-        </IntlProvider>
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlProvider locale="en" messages={messages}>
+            <HeaderBreadcrumb
+              environments={[
+                {
+                  id: "e1",
+                  projectId: "p1",
+                  key: "HMEM",
+                  slug: "dev",
+                  name: "Dev",
+                  kind: "dev",
+                  hasMailpit: false,
+                  serviceRoles: [],
+                  projectReleasable: true,
+                } as never,
+              ]}
+              projects={[{ id: "p1", key: "HMEM", name: "CRM Banking" }]}
+              orgRole={"admin" as never}
+              projectRoles={{ p1: "engineer" }}
+            />
+          </IntlProvider>
+        </QueryClientProvider>
       );
     });
     const text = container.textContent ?? "";
@@ -155,14 +172,16 @@ describe("HeaderBreadcrumb", () => {
     root = createRoot(container);
     await act(async () => {
       root.render(
-        <IntlProvider locale="en" messages={messages}>
-          <HeaderBreadcrumb
-            environments={[]}
-            projects={[]}
-            orgRole={"admin" as never}
-            projectRoles={{}}
-          />
-        </IntlProvider>
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlProvider locale="en" messages={messages}>
+            <HeaderBreadcrumb
+              environments={[]}
+              projects={[]}
+              orgRole={"admin" as never}
+              projectRoles={{}}
+            />
+          </IntlProvider>
+        </QueryClientProvider>
       );
     });
     const text = container.textContent ?? "";

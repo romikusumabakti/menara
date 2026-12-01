@@ -51,6 +51,7 @@ import {
   useRouter,
   useSearchParams,
 } from "@/i18n/navigation";
+import { issueKey } from "@/lib/issue-key";
 import { BOARD_LIMIT, TABLE_URL_KEY } from "@/lib/issue-query";
 import { stripProjectPrefix } from "@/lib/nav-path";
 import type { UserRef } from "@/lib/types";
@@ -96,6 +97,13 @@ export function assignableIn(
 }
 
 /** Issue detail lives under the project key, not under the global list. */
+const shownKey = (issue: GlobalIssue) =>
+  issueKey({
+    projectKey: issue.project.key,
+    number: issue.number,
+    jiraKey: issue.jiraKey,
+  });
+
 const issueHref = (issue: GlobalIssue) =>
   `/${issue.project.key}/issues/${issue.number}`;
 
@@ -304,17 +312,17 @@ export function GlobalIssuesClient({
     () => [
       {
         id: "key",
-        accessorFn: (i) => `${i.project.key}-${i.number}`,
+        accessorFn: (i) => shownKey(i),
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("columnKey")} />
         ),
         cell: ({ row }) => (
           <Link
             href={issueHref(row.original)}
-            title={`${row.original.project.key}-${row.original.number}`}
+            title={shownKey(row.original)}
             className="font-mono text-sm text-muted-foreground hover:text-foreground hover:underline"
           >
-            {row.original.project.key}-{row.original.number}
+            {shownKey(row.original)}
           </Link>
         ),
         enableHiding: false,
@@ -591,7 +599,7 @@ export function GlobalIssuesClient({
                   href={issueHref(issue)}
                   className="font-mono text-sm text-muted-foreground"
                 >
-                  {issue.project.key}-{issue.number}
+                  {shownKey(issue)}
                 </Link>
               </div>
               <Link href={issueHref(issue)} className="font-medium">

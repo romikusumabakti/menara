@@ -27,6 +27,7 @@ import { SearchSelect } from "@/components/search-select";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/user/user-avatar";
 import type { LabelLite } from "@/lib/db/schema";
+import { issueKey } from "@/lib/issue-key";
 import { cn } from "@/lib/utils";
 
 /**
@@ -393,11 +394,11 @@ export function EnvironmentProperty({
 
 /** `KEY-12 · Title`, or `#12 · Title` without a project key. */
 export function parentOptionLabel(
-  parent: { number: number; title: string },
+  parent: { number: number; jiraKey?: string | null; title: string },
   projectKey?: string
 ) {
   const ref = projectKey
-    ? `${projectKey}-${parent.number}`
+    ? issueKey({ projectKey, number: parent.number, jiraKey: parent.jiraKey })
     : `#${parent.number}`;
   return `${ref} · ${parent.title}`;
 }
@@ -407,7 +408,12 @@ export function ParentProperty({
   projectKey,
   ...rest
 }: Common & {
-  parents: { id: string; number: number; title: string }[];
+  parents: {
+    id: string;
+    number: number;
+    jiraKey?: string | null;
+    title: string;
+  }[];
   projectKey?: string;
   value: string | null;
   onChange: (id: string | null) => void;
@@ -423,7 +429,7 @@ export function ParentProperty({
       options={parents.map((p) => ({
         value: p.id,
         label: parentOptionLabel(p, projectKey),
-        keywords: String(p.number),
+        keywords: p.jiraKey ? `${p.number} ${p.jiraKey}` : String(p.number),
       }))}
     />
   );

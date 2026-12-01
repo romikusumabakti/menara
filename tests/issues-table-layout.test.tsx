@@ -63,13 +63,12 @@ describe("issue tables use a fixed layout", () => {
       "utf8"
     );
     expect(project).toContain('<TableHead className="w-32">{t("columnKey")}');
-    expect(project).toMatch(/title=\{`\$\{projectKey\}-\$\{issue\.number\}`\}/);
+    expect(project).toMatch(/title=\{issueKey\(\{\s*projectKey,/);
     const global = readFileSync("components/global-issues-client.tsx", "utf8");
     expect(global).toMatch(
       /headClassName: "w-32",\s*cellClassName: "truncate",\s*label: t\("columnKey"\)/
     );
-    expect(global).toMatch(
-      /title=\{`\$\{row\.original\.project\.key\}-\$\{row\.original\.number\}`\}/
-    );
+    expect(global).toMatch(/title=\{shownKey\(row\.original\)\}/);
+    expect(global).toMatch(/accessorFn: \(i\) => shownKey\(i\)/);
   });
 });

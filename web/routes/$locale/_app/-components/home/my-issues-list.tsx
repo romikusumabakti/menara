@@ -7,6 +7,7 @@ import {
   StatusSelect,
 } from "@/components/issues-board";
 import { Link } from "@/i18n/navigation";
+import { issueKey } from "@/lib/issue-key";
 import { cn } from "@/lib/utils";
 import type { MyIssue } from "@/web/api/home";
 import { setIssueStatus } from "@/web/api/issues";
@@ -52,7 +53,7 @@ export function MyIssuesList({ items }: { items: MyIssue[] }) {
             className="flex min-w-0 flex-1 items-center gap-3 hover:underline"
           >
             <span className="shrink-0 font-mono text-sm text-muted-foreground">
-              {i.projectKey}-{i.number}
+              {issueKey(i)}
             </span>
             <span className="truncate text-sm" title={i.title}>
               {i.title}

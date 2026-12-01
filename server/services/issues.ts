@@ -636,7 +636,8 @@ export async function listAllIssuesFor(
       ilike(issues.description, pattern),
       // The key the user sees ("CMEM-42") exists only as a composite, so match
       // it as one — searching "CMEM-42" should find exactly that issue.
-      sql`(${projects.key} || '-' || ${issues.number}) ILIKE ${pattern}`
+      sql`(${projects.key} || '-' || ${issues.number}) ILIKE ${pattern}`,
+      ilike(issues.jiraKey, pattern)
     );
     if (search) conditions.push(search);
   }
@@ -1306,7 +1307,12 @@ export type IssueFormOptions = {
   users: AssignableUserRow[];
   labels: LabelLite[];
   /** The project's open (open + in progress) issues, newest first. */
-  parents: { id: string; number: number; title: string }[];
+  parents: {
+    id: string;
+    number: number;
+    jiraKey: string | null;
+    title: string;
+  }[];
 };
 
 /**
@@ -1326,7 +1332,12 @@ export async function getIssueFormOptions(
       .from(labels)
       .orderBy(asc(labels.name)),
     db
-      .select({ id: issues.id, number: issues.number, title: issues.title })
+      .select({
+        id: issues.id,
+        number: issues.number,
+        jiraKey: issues.jiraKey,
+        title: issues.title,
+      })
       .from(issues)
       .where(
         and(

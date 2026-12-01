@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   returned: [] as unknown[][],
   deleteResults: [] as (unknown[] | Error)[],
   txSelects: [] as unknown[][],
+  // Order of the db operations, to prove a name is read before its delete.
+  ops: [] as string[],
 }));
 
 vi.mock("@/lib/activity", () => ({
@@ -51,6 +53,11 @@ vi.mock("@/lib/authz", async (importOriginal) => ({
     },
     role: "engineer",
   }),
+}));
+const loaded = vi.hoisted(() => ({ env: undefined as unknown }));
+vi.mock("@/lib/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/environments")>()),
+  loadEnvironmentWithServers: async () => loaded.env,
 }));
 vi.mock("@/lib/ssh-keys", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ssh-keys")>()),
@@ -77,7 +84,13 @@ function query(result: () => unknown) {
   });
   return q;
 }
-const nextSelect = (queue: unknown[][]) => () => queue.shift() ?? [];
+// A queued Error makes that select throw (a failing name lookup).
+const nextSelect = (queue: unknown[][]) => () => {
+  state.ops.push("select");
+  const next = queue.shift() ?? [];
+  if (next instanceof Error) throw next;
+  return next;
+};
 vi.mock("@/lib/db", () => {
   const executor = {
     select: () => query(nextSelect(state.selects)),
@@ -88,8 +101,10 @@ vi.mock("@/lib/db", () => {
       },
     }),
     update: () => query(() => state.returned.shift() ?? []),
+    execute: async () => [],
     delete: () =>
       query(() => {
+        state.ops.push("delete");
         const next = state.deleteResults.shift() ?? [{ id: "x" }];
         if (next instanceof Error) throw next;
         return next;
@@ -109,9 +124,8 @@ vi.mock("@/lib/db", () => {
 
 const { createServer, updateServer, deleteServer, bulkDeleteServers } =
   await import("@/server/services/servers");
-const { createEnvironment, recordEnvironmentUpdate } = await import(
-  "@/server/services/environments"
-);
+const { createEnvironment, updateEnvironment, recordEnvironmentUpdate } =
+  await import("@/server/services/environments");
 
 function noSecrets() {
   const all = JSON.stringify(state.recorded);
@@ -132,6 +146,7 @@ beforeEach(() => {
   state.inserted.length = 0;
   state.returned.length = 0;
   state.deleteResults.length = 0;
+  state.ops.length = 0;
 });
 
 describe("server activity", () => {
@@ -247,6 +262,18 @@ describe("server activity", () => {
     ]);
   });
 
+  it("reads the name before the delete", async () => {
+    state.selects.push([{ name: "ACME Host" }]);
+    await deleteServer(SERVER_ID);
+    expect(state.ops).toEqual(["select", "delete"]);
+  });
+
+  it("bulk delete reads the names before the first delete", async () => {
+    state.selects.push([{ id: SERVER_ID, name: "ACME One" }]);
+    await bulkDeleteServers([SERVER_ID]);
+    expect(state.ops).toEqual(["select", "delete"]);
+  });
+
   it("records no row for a server still in use", async () => {
     state.selects.push([{ name: "ACME Host" }]);
     state.deleteResults.push(Object.assign(new Error("fk"), { code: "23503" }));
@@ -333,6 +360,86 @@ describe("environment.created", () => {
       },
     ]);
     noSecrets();
+  });
+});
+
+describe("failing name lookups", () => {
+  const input = {
+    projectId: PROJECT_A,
+    name: "ACME Staging",
+    hasDatabase: false,
+    hasFrontend: false,
+    backendServerId: SERVER_ID,
+    backendServiceType: "docker",
+    backendServiceName: "acme-api",
+  };
+
+  it("never fail a create that already landed", async () => {
+    state.returned.push([
+      {
+        id: ENV_ID,
+        name: "ACME Staging",
+        projectId: PROJECT_A,
+        ownerId: OWNER_A,
+      },
+    ]);
+    state.selects.push([], [], [], [], new Error("lookup down") as never);
+    const result = await createEnvironment(input);
+    expect(result.success).toBe(true);
+    expect(state.recorded[0]).toMatchObject({ action: "environment.created" });
+  });
+
+  it("never fail an update that already landed", async () => {
+    state.selects.push(new Error("lookup down") as never);
+    await expect(
+      recordEnvironmentUpdate({
+        actorId: USER_ID,
+        stored: {
+          id: ENV_ID,
+          name: "ACME Staging",
+          projectId: PROJECT_A,
+          ownerId: OWNER_A,
+          services: [],
+        } as never,
+        input: { ownerId: OWNER_B } as never,
+        updated: { id: ENV_ID, name: "ACME Staging" } as never,
+        addedRoles: [],
+        removedRoles: [],
+      })
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("updateEnvironment records its change", () => {
+  const stored = {
+    id: ENV_ID,
+    name: "ACME Staging",
+    slug: "acme",
+    kind: "dev",
+    url: null,
+    projectId: PROJECT_A,
+    ownerId: OWNER_A,
+    services: [{ role: "backend", serverId: SERVER_ID }],
+  };
+
+  it("writes exactly one environment.updated row for a rename", async () => {
+    loaded.env = stored;
+    state.returned.push([{ id: ENV_ID, name: "ACME QA", slug: "acme" }]);
+    const result = await updateEnvironment(ENV_ID, { name: "ACME QA" });
+    expect(result.success).toBe(true);
+    expect(state.recorded).toHaveLength(1);
+    expect(state.recorded[0]).toMatchObject({
+      action: "environment.updated",
+      entityId: ENV_ID,
+      data: { nameFrom: "ACME Staging", nameTo: "ACME QA" },
+    });
+  });
+
+  it("writes nothing when the environment is not found", async () => {
+    loaded.env = undefined;
+    const result = await updateEnvironment(ENV_ID, { name: "ACME QA" });
+    expect(result.success).toBe(false);
+    expect(state.recorded).toEqual([]);
   });
 });
 

@@ -58,21 +58,28 @@ const AUTH_METHODS: readonly SignInMethod[] = [
   "microsoft",
 ];
 
-// The changed fields of an "updated" row, from changedFields(): `name: old →
-// new` for a shown field, the bare field name for a secret (its value is never
+// The changed fields of an "updated" row, from changedFields(): `label: old →
+// new` for a shown field, the bare label for a secret (its value is never
 // stored), then the services added or removed and a cleared host key pin.
-function changesSummary(d: Record<string, string | number>): string {
+// Labels come from `activity.fields.<field>`; a field without one shows its
+// raw key.
+function changesSummary(
+  t: ReturnType<typeof useTranslations<"activity">>,
+  d: Record<string, string | number>
+): string {
+  const label = (key: string) =>
+    t.has(`fields.${key}` as never) ? t(`fields.${key}` as never) : key;
   const parts = String(d.changed ?? "")
     .split(",")
     .filter(Boolean)
     .map((key) =>
       `${key}From` in d
-        ? `${key}: ${d[`${key}From`] || "—"} → ${d[`${key}To`] || "—"}`
-        : key
+        ? `${label(key)}: ${d[`${key}From`] || "—"} → ${d[`${key}To`] || "—"}`
+        : label(key)
     );
   if (d.servicesAdded) parts.push(`+ ${d.servicesAdded}`);
   if (d.servicesRemoved) parts.push(`− ${d.servicesRemoved}`);
-  if (d.hostKeyCleared) parts.push("host key pin cleared");
+  if (d.hostKeyCleared) parts.push(t("hostKeyCleared"));
   return parts.join(", ");
 }
 
@@ -482,7 +489,7 @@ function message(
       return t("environmentUpdated", {
         actor,
         environment: String(d.environment),
-        changes: changesSummary(d),
+        changes: changesSummary(t, d),
       });
     case "environment.teardownStarted":
     case "environment.teardownRetried":
@@ -502,7 +509,7 @@ function message(
       return t("serverUpdated", {
         actor,
         server: String(d.server),
-        changes: changesSummary(d),
+        changes: changesSummary(t, d),
       });
     case "server.deleted":
       return t("serverDeleted", { actor, server: String(d.server) });

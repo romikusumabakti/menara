@@ -983,7 +983,6 @@
     "deleteEscrowedDescription": "Este entorno tiene variables en custodia (como una clave de cifrado de datos) que solo existen en {{APP_NAME}}. Eliminarlo las destruye para siempre: confirma solo si ya están guardadas en otro lugar.",
     "deleteFailed": "No se pudo eliminar el entorno",
     "deletedSuccess": "Entorno {name} eliminado",
-    "tabDanger": "Zona de peligro",
     "tabGeneral": "General",
     "tabVariables": "Variables",
     "tabSourceDeploy": "Origen y despliegue",

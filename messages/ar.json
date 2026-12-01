@@ -983,7 +983,6 @@
     "deleteEscrowedDescription": "تحتوي هذه البيئة على متغيرات محفوظة (مثل مفتاح تشفير البيانات) لا توجد إلا في {{APP_NAME}}. حذفها يتلفها نهائيًا: أكّد فقط إذا كانت محفوظة في مكان آخر.",
     "deleteFailed": "فشل حذف البيئة",
     "deletedSuccess": "تم حذف البيئة {name}",
-    "tabDanger": "منطقة الخطر",
     "tabGeneral": "عام",
     "tabVariables": "المتغيرات",
     "tabSourceDeploy": "المصدر والنشر",

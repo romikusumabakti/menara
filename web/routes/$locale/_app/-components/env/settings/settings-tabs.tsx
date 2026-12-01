@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FormProvider } from "react-hook-form";
 import { useTranslations } from "use-intl";
 import { useProjectCan } from "@/components/project-role";
@@ -39,7 +39,6 @@ export const SETTINGS_TABS = [
   "storage",
   "domain",
   "mail",
-  "danger",
 ] as const;
 export type SettingsTabId = (typeof SETTINGS_TABS)[number];
 
@@ -47,11 +46,20 @@ export type SettingsTabId = (typeof SETTINGS_TABS)[number];
  * The Settings page's search params: the open tab, and `add=target` to open
  * the add-target dialog (the Deploys page's empty state links there).
  */
-export type SettingsSearch = { tab?: SettingsTabId; add?: "target" };
+export type SettingsSearch = {
+  tab?: SettingsTabId;
+  add?: "target";
+  // The danger zone sits at the end of General (it used to be a tab):
+  // `?tab=danger` links land there with the card scrolled into view.
+  focus?: "danger";
+};
 
 export function settingsSearch(
   search: Record<string, unknown>
 ): SettingsSearch {
+  if (search.tab === "danger" || search.focus === "danger") {
+    return { tab: "general", focus: "danger" };
+  }
   return {
     ...(SETTINGS_TABS.includes(search.tab as SettingsTabId) && {
       tab: search.tab as SettingsTabId,
@@ -68,11 +76,10 @@ const TAB_LABELS = {
   storage: "tabStorage",
   domain: "tabDomain",
   mail: "tabMailMockTime",
-  danger: "tabDanger",
 } as const satisfies Record<SettingsTabId, string>;
 
 /**
- * The environment's Settings: eight tabs over one form state. Each tab saves on
+ * The environment's Settings: seven tabs over one form state. Each tab saves on
  * its own (Domain and Mailpit through their own APIs).
  */
 export function EnvironmentSettingsTabs({
@@ -89,6 +96,7 @@ export function EnvironmentSettingsTabs({
   onTabChange,
   addingTarget,
   onAddingTargetChange,
+  focusDanger = false,
 }: {
   environment: SettingsEnvironment;
   targets: DeployTargetState[];
@@ -106,6 +114,8 @@ export function EnvironmentSettingsTabs({
   // The add-target dialog of Source & Deploy, when the caller controls it.
   addingTarget?: boolean;
   onAddingTargetChange?: (open: boolean) => void;
+  // Scroll the danger zone into view once (an old `?tab=danger` link).
+  focusDanger?: boolean;
 }) {
   const t = useTranslations("environmentSettings");
   const [ownTab, setOwnTab] = useState<SettingsTabId>("general");
@@ -124,6 +134,14 @@ export function EnvironmentSettingsTabs({
   });
   const options = serverOptions(environment, servers);
   const router = useRouter();
+
+  useEffect(() => {
+    if (focusDanger) {
+      document
+        .getElementById("danger-zone")
+        ?.scrollIntoView({ block: "start" });
+    }
+  }, [focusDanger]);
 
   // A new URL name or project moves the page: open Settings at the new
   // address in place of the old one (which keeps redirecting there), with
@@ -158,7 +176,7 @@ export function EnvironmentSettingsTabs({
         }}
         className="w-full max-w-4xl"
       >
-        <TabsList className="h-auto flex-wrap">
+        <TabsList variant="line" className="h-auto flex-wrap">
           {SETTINGS_TABS.filter(
             (id) => id !== "variables" || canReadVariables
           ).map((id) => (
@@ -176,6 +194,27 @@ export function EnvironmentSettingsTabs({
             projectKey={projectKey}
             canDuplicate={canDuplicate}
             onSave={saveGeneral}
+            dangerZone={
+              <Card
+                id="danger-zone"
+                className="scroll-mt-6 ring-destructive/50"
+              >
+                <CardHeader>
+                  <CardTitle className="text-destructive">
+                    {t("dangerZoneTitle")}
+                  </CardTitle>
+                  <CardDescription>
+                    {t("dangerZoneDescription")}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <DeleteEnvironmentCard
+                    environment={environment}
+                    projectKey={projectKey}
+                  />
+                </CardContent>
+              </Card>
+            }
           />
         </TabsContent>
 
@@ -228,23 +267,6 @@ export function EnvironmentSettingsTabs({
               await saveTab("mail");
             }}
           />
-        </TabsContent>
-
-        <TabsContent value="danger">
-          <Card className="ring-destructive/50">
-            <CardHeader>
-              <CardTitle className="text-destructive">
-                {t("dangerZoneTitle")}
-              </CardTitle>
-              <CardDescription>{t("dangerZoneDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <DeleteEnvironmentCard
-                environment={environment}
-                projectKey={projectKey}
-              />
-            </CardContent>
-          </Card>
         </TabsContent>
       </Tabs>
     </FormProvider>

@@ -983,7 +983,6 @@
     "deleteEscrowedDescription": "This environment has escrowed variables (such as a data encryption key) that exist only in {{APP_NAME}}. Deleting it destroys them for good: confirm only once they are stored elsewhere.",
     "deleteFailed": "Failed to delete environment",
     "deletedSuccess": "Environment {name} deleted",
-    "tabDanger": "Danger zone",
     "tabGeneral": "General",
     "tabVariables": "Variables",
     "tabSourceDeploy": "Source & Deploy",

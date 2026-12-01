@@ -983,7 +983,6 @@
     "deleteEscrowedDescription": "Environment ini punya variabel escrow (misalnya kunci enkripsi data) yang hanya ada di {{APP_NAME}}. Menghapusnya memusnahkan variabel itu selamanya: konfirmasi hanya jika sudah disimpan di tempat lain.",
     "deleteFailed": "Gagal menghapus environment",
     "deletedSuccess": "Environment {name} dihapus",
-    "tabDanger": "Zona berbahaya",
     "tabGeneral": "Umum",
     "tabVariables": "Variabel",
     "tabSourceDeploy": "Sumber & Deploy",

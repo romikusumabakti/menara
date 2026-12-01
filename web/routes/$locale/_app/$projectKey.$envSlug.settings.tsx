@@ -55,7 +55,7 @@ export const Route = createFileRoute(
 
 function EnvironmentSettingsPage() {
   const { projectKey } = Route.useParams();
-  const { tab, add } = Route.useSearch();
+  const { tab, add, focus } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { environmentId, role } = Route.useRouteContext();
   const t = useTranslations("environmentSettings");
@@ -103,6 +103,7 @@ function EnvironmentSettingsPage() {
             replace: true,
           })
         }
+        focusDanger={focus === "danger"}
         addingTarget={add === "target"}
         onAddingTargetChange={(open) =>
           navigate({

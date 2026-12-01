@@ -379,7 +379,7 @@ describe("environment settings tabs", () => {
       el.textContent?.trim()
     );
 
-  it("renders eight tabs for an engineer, Variables after General, Storage after Database", async () => {
+  it("renders seven tabs for an engineer, Variables after General, Storage after Database", async () => {
     await mount();
     expect(tabLabels()).toEqual([
       t.tabGeneral,
@@ -389,8 +389,32 @@ describe("environment settings tabs", () => {
       t.tabStorage,
       t.tabDomain,
       t.tabMailMockTime,
-      t.tabDanger,
     ]);
+  });
+
+  it("uses line tabs, the page-level navigation look", async () => {
+    await mount();
+    const list = document.querySelector('[role="tablist"]');
+    expect(list?.getAttribute("data-variant")).toBe("line");
+  });
+
+  it("renders the danger zone at the end of General", async () => {
+    await mount();
+    const panel = document.querySelector<HTMLElement>('[role="tabpanel"]');
+    const danger = panel?.querySelector<HTMLElement>("#danger-zone");
+    expect(danger?.textContent).toContain(t.dangerZoneTitle);
+    const cards = [
+      ...(panel?.querySelectorAll<HTMLElement>("[data-slot=card]") ?? []),
+    ].filter((c) => !c.parentElement?.closest("[data-slot=card]"));
+    expect(cards.at(-1)).toBe(danger);
+  });
+
+  it("maps tab=danger to general", () => {
+    expect(settingsSearch({ tab: "danger" })).toEqual({
+      tab: "general",
+      focus: "danger",
+    });
+    expect(settingsSearch({ tab: "source" })).toEqual({ tab: "source" });
   });
 
   it("loads variables only when the tab opens", async () => {
@@ -424,7 +448,7 @@ describe("environment settings tabs", () => {
 
   it("an environment without services still opens Settings", async () => {
     await mount({ environment: { ...environment, services: [] } });
-    expect(document.querySelectorAll('[role="tab"]').length).toBe(8);
+    expect(document.querySelectorAll('[role="tab"]').length).toBe(7);
     await openTab(t.tabMailMockTime);
     expect(document.body.textContent).not.toContain("has no backend service");
   });

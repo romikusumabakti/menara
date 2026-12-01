@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Copy } from "lucide-react";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { useTranslations } from "use-intl";
 import { AdvancedOptions } from "@/components/advanced-options";
@@ -61,6 +61,7 @@ export function GeneralTab({
   projectKey,
   canDuplicate,
   onSave,
+  dangerZone,
 }: {
   environment: SettingsEnvironment;
   // The address of the environment's domain; null without one.
@@ -69,6 +70,9 @@ export function GeneralTab({
   projectKey: string;
   canDuplicate: boolean;
   onSave: () => Promise<void>;
+  // Rendered last: removing the environment ends the General settings, as
+  // on GitHub or Vercel, instead of being a tab of its own.
+  dangerZone?: ReactNode;
 }) {
   const t = useTranslations("environmentForm");
   const tSettings = useTranslations("environmentSettings");
@@ -354,6 +358,8 @@ export function GeneralTab({
           </CardContent>
         </Card>
       )}
+
+      {dangerZone}
     </div>
   );
 }

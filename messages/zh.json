@@ -983,7 +983,6 @@
     "deleteEscrowedDescription": "此环境包含仅存在于 {{APP_NAME}} 中的托管变量（例如数据加密密钥）。删除环境会永久销毁它们：仅在已保存到别处后再确认。",
     "deleteFailed": "删除环境失败",
     "deletedSuccess": "环境 {name} 已删除",
-    "tabDanger": "危险区域",
     "tabGeneral": "常规",
     "tabVariables": "变量",
     "tabSourceDeploy": "源码与部署",

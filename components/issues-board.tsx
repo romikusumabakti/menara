@@ -303,10 +303,26 @@ export function dropStatus(
   return target && target !== from ? target : null;
 }
 
-type CardDragData = { type: "issue-card"; id: string; status: Status };
+// `lane` is the swimlane band ("" without swimlanes): a card moves between
+// the status columns of its own band only, so a drop never looks like a
+// reassignment it is not.
+type CardDragData = {
+  type: "issue-card";
+  id: string;
+  status: Status;
+  lane: string;
+};
 
 function isCardDrag(data: Record<string | symbol, unknown>): boolean {
   return data.type === "issue-card";
+}
+
+/** Whether a column (in band `column.lane`) takes the dragged `source`. */
+export function acceptsCard(
+  source: Record<string | symbol, unknown>,
+  column: { lane: string }
+): boolean {
+  return isCardDrag(source) && source.lane === column.lane;
 }
 
 // Kanban-by-status board. Columns are the fixed status set; a card moves by
@@ -314,10 +330,12 @@ function isCardDrag(data: Record<string | symbol, unknown>): boolean {
 // screen-reader way).
 function IssueCard({
   issue,
+  lane,
   showProject,
   onStatusChange,
 }: {
   issue: BoardIssue;
+  lane: string;
   showProject: boolean;
   onStatusChange: (id: string, status: Status) => void;
 }) {
@@ -332,11 +350,12 @@ function IssueCard({
         type: "issue-card",
         id: issue.id,
         status: issue.status,
+        lane,
       }),
       onDragStart: () => setDragging(true),
       onDrop: () => setDragging(false),
     });
-  }, [issue.id, issue.status]);
+  }, [issue.id, issue.status, lane]);
 
   return (
     <div
@@ -400,10 +419,12 @@ function IssueCard({
 // The status-column kanban for one set of issues. Reused per swimlane band.
 function StatusColumns({
   issues,
+  lane = "",
   showProject,
   onStatusChange,
 }: {
   issues: BoardIssue[];
+  lane?: string;
   showProject: boolean;
   onStatusChange: (id: string, status: Status) => void;
 }) {
@@ -423,7 +444,7 @@ function StatusColumns({
                 {column.length}
               </span>
             </div>
-            <ColumnDropZone status={status}>
+            <ColumnDropZone status={status} lane={lane}>
               {column.length === 0 ? (
                 <p className="px-1 py-4 text-center text-xs text-muted-foreground">
                   {t("boardEmpty")}
@@ -433,6 +454,7 @@ function StatusColumns({
                   <IssueCard
                     key={issue.id}
                     issue={issue}
+                    lane={lane}
                     showProject={showProject}
                     onStatusChange={onStatusChange}
                   />
@@ -449,9 +471,11 @@ function StatusColumns({
 // A status column's card list, highlighted while a card is dragged over it.
 function ColumnDropZone({
   status,
+  lane,
   children,
 }: {
   status: Status;
+  lane: string;
   children: React.ReactNode;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
@@ -462,12 +486,12 @@ function ColumnDropZone({
     return dropTargetForElements({
       element,
       getData: () => ({ status }),
-      canDrop: ({ source }) => isCardDrag(source.data),
+      canDrop: ({ source }) => acceptsCard(source.data, { lane }),
       onDragEnter: () => setOver(true),
       onDragLeave: () => setOver(false),
       onDrop: () => setOver(false),
     });
-  }, [status]);
+  }, [status, lane]);
   return (
     <div
       ref={ref}
@@ -560,6 +584,7 @@ export function IssueBoard({
           </div>
           <StatusColumns
             issues={groups.get(group) ?? []}
+            lane={group}
             showProject={showProject}
             onStatusChange={onStatusChange}
           />

@@ -2389,8 +2389,11 @@
     "authUserBanned": "{actor} memblokir {user}",
     "authUserUnbanned": "{actor} mencabut blokir {user}",
     "authImpersonated": "{actor} mulai menyamar sebagai {user}",
+    "authImpersonationStopped": "{actor} berhenti menyamar sebagai {user}",
+    "authImpersonationSignedOut": "{actor} mengakhiri sesi penyamaran sebagai {user}",
     "authPasswordSetByAdmin": "{actor} menetapkan password baru untuk {user}",
     "authUserSessionsRevoked": "{actor} mengakhiri semua sesi {user}",
+    "authUserSessionRevoked": "{actor} mengakhiri salah satu sesi {user}",
     "authPasskeyAdded": "{actor} menambahkan passkey",
     "authPasskeyRemoved": "{actor} menghapus passkey",
     "authMethod": {

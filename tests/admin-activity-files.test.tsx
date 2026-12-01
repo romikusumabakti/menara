@@ -577,6 +577,15 @@ describe("activity page sign-out, password, session and onboarding events", () =
         invitationId: "inv1",
         inviter: "Ana",
       }),
+      row("17", "auth.signedOut", {
+        sessionId: "s3",
+        userId: "u2",
+        user: "Dana",
+        impersonatedById: "a1",
+        impersonatedBy: "Ana",
+      }),
+      row("18", "auth.impersonationStopped", { user: "Dana", userId: "u2" }),
+      row("19", "auth.userSessionRevoked", { user: "Dana", userId: "u2" }),
       row("16", "user.invitationAccepted", {
         user: "Rina",
         email: "rina@example.com",
@@ -605,6 +614,9 @@ describe("activity page sign-out, password, session and onboarding events", () =
       "Rina accepted the invitation from Ana and joined as qa"
     );
     expect(text).toContain("Rina accepted an invitation and joined as qa");
+    expect(text).toContain("Rina ended an impersonation session of Dana");
+    expect(text).toContain("Rina stopped impersonating Dana");
+    expect(text).toContain("Rina signed Dana out of one session");
     expect(text).not.toContain("unknown");
   });
 });

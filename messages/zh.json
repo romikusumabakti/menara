@@ -2389,8 +2389,11 @@
     "authUserBanned": "{actor} 封禁了 {user}",
     "authUserUnbanned": "{actor} 解除了对 {user} 的封禁",
     "authImpersonated": "{actor} 开始模拟 {user}",
+    "authImpersonationStopped": "{actor} 停止模拟 {user}",
+    "authImpersonationSignedOut": "{actor} 结束了模拟 {user} 的会话",
     "authPasswordSetByAdmin": "{actor} 为 {user} 设置了新密码",
     "authUserSessionsRevoked": "{actor} 让 {user} 退出了所有会话",
+    "authUserSessionRevoked": "{actor} 让 {user} 退出了一个会话",
     "authPasskeyAdded": "{actor} 添加了通行密钥",
     "authPasskeyRemoved": "{actor} 删除了通行密钥",
     "authMethod": {

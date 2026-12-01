@@ -102,16 +102,19 @@ const BRANDING_FIELDS = [
   "logoDark",
 ] as const;
 
-// Render one event to a localized sentence. `data` is the denormalized params
-// snapshotted at write time (see lib/activity.ts).
+// Admin-plugin actions on another user, each "{actor} … {user}".
 const ADMIN_AUTH_MESSAGES = {
   "auth.userBanned": "authUserBanned",
   "auth.userUnbanned": "authUserUnbanned",
   "auth.impersonated": "authImpersonated",
+  "auth.impersonationStopped": "authImpersonationStopped",
   "auth.passwordSetByAdmin": "authPasswordSetByAdmin",
   "auth.userSessionsRevoked": "authUserSessionsRevoked",
+  "auth.userSessionRevoked": "authUserSessionRevoked",
 } as const;
 
+// Render one event to a localized sentence. `data` is the denormalized params
+// snapshotted at write time (see lib/activity.ts).
 function message(
   t: ReturnType<typeof useTranslations<"activity">>,
   tIssues: ReturnType<typeof useTranslations<"issues">>,
@@ -1003,7 +1006,13 @@ function message(
     case "auth.two_factor_reset":
       return t("authTwoFactorReset", { actor, target: String(d.target) });
     case "auth.signedOut":
-      return t("authSignedOut", { actor });
+      // The end of an impersonation session is the admin's (the actor).
+      return d.impersonatedById
+        ? t("authImpersonationSignedOut", {
+            actor,
+            user: String(d.user || d.userId || "—"),
+          })
+        : t("authSignedOut", { actor });
     case "auth.passwordChanged":
       return t("authPasswordChanged", {
         actor,
@@ -1020,8 +1029,10 @@ function message(
     case "auth.userBanned":
     case "auth.userUnbanned":
     case "auth.impersonated":
+    case "auth.impersonationStopped":
     case "auth.passwordSetByAdmin":
     case "auth.userSessionsRevoked":
+    case "auth.userSessionRevoked":
       return t(ADMIN_AUTH_MESSAGES[row.action], {
         actor,
         user: String(d.user || d.userId || "—"),

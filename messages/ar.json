@@ -2389,8 +2389,11 @@
     "authUserBanned": "حظر {actor} {user}",
     "authUserUnbanned": "رفع {actor} الحظر عن {user}",
     "authImpersonated": "بدأ {actor} انتحال هوية {user}",
+    "authImpersonationStopped": "أوقف {actor} انتحال هوية {user}",
+    "authImpersonationSignedOut": "أنهى {actor} جلسة انتحال هوية {user}",
     "authPasswordSetByAdmin": "عيّن {actor} كلمة مرور جديدة لـ {user}",
     "authUserSessionsRevoked": "أنهى {actor} جميع جلسات {user}",
+    "authUserSessionRevoked": "أنهى {actor} إحدى جلسات {user}",
     "authPasskeyAdded": "أضاف {actor} مفتاح مرور",
     "authPasskeyRemoved": "أزال {actor} مفتاح مرور",
     "authMethod": {

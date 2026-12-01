@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -17,6 +18,7 @@ const enabled = process.env.ACTIVITY_SCRATCH_DB === "1";
 const CONTAINER = "menara-postgres";
 const DB_NAME = "auth_activity_scratch";
 const BASE = "http://localhost:3000";
+const AUTH_SECRET = "scratch-only-secret-0123456789abcdef";
 
 const ADMIN = "00000000-0000-7000-8000-00000000b001";
 const DANA = "00000000-0000-7000-8000-00000000b002";
@@ -62,7 +64,7 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
     path: string,
     body: unknown,
     cookie = ""
-  ): Promise<{ status: number; cookie: string }> {
+  ): Promise<{ status: number; cookie: string; cookies: string }> {
     const response = await auth.handler(
       new Request(`${BASE}/api/auth${path}`, {
         method: "POST",
@@ -76,12 +78,41 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
         body: JSON.stringify(body ?? {}),
       })
     );
-    const set = response.headers.getSetCookie?.() ?? [];
-    const session = set
+    const set = (response.headers.getSetCookie?.() ?? [])
       .map((c) => c.split(";")[0] ?? "")
-      .find((c) => c.includes("session_token=") && !c.endsWith("="));
-    return { status: response.status, cookie: session ?? "" };
+      .filter((c) => !c.endsWith("="));
+    const session = set.find((c) => c.includes("session_token="));
+    return {
+      status: response.status,
+      cookie: session ?? "",
+      // Every cookie set (impersonation also sets the admin_session cookie).
+      cookies: set.join("; "),
+    };
   }
+
+  // A session row that has already expired, with a validly signed cookie
+  // (better-call's format: `token.base64(hmac-sha256)`, URL-encoded).
+  async function expiredSession(userId: string, cookieName: string) {
+    const token = randomBytes(24).toString("hex");
+    const id = Bun.randomUUIDv7();
+    await d.insert(schema.sessions).values({
+      id,
+      userId,
+      token,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+    const signature = createHmac("sha256", AUTH_SECRET)
+      .update(token)
+      .digest("base64");
+    return {
+      id,
+      token,
+      cookie: `${cookieName}=${encodeURIComponent(`${token}.${signature}`)}`,
+    };
+  }
+
+  const impersonationSessions = async () =>
+    (await sessionsOf(DANA)).filter((s) => s.impersonatedBy === ADMIN);
 
   async function signIn(email: string, password: string) {
     const result = await call("/sign-in/email", { email, password });
@@ -131,7 +162,7 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
     };
     process.env.DATABASE_URL = url;
     process.env.BETTER_AUTH_URL = BASE;
-    process.env.BETTER_AUTH_SECRET = "scratch-only-secret-0123456789abcdef";
+    process.env.BETTER_AUTH_SECRET = AUTH_SECRET;
     client = postgres(url, { max: 1, onnotice: () => {} });
     d = drizzle({ client });
     ({ auth } = await import("@/lib/auth"));
@@ -169,6 +200,25 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
     await signIn("dana@example.com", PASSWORD);
     const [s1, s2] = await sessionsOf(DANA);
     if (!s1 || !s2) throw new Error("expected Dana's sessions");
+
+    // An expired session that getSession (or sign-out) deletes on these
+    // paths is not the user ending it: no row.
+    const cookieName = d1.split("=")[0] ?? "";
+    const staleOut = await expiredSession(DANA, cookieName);
+    expect((await call("/sign-out", {}, staleOut.cookie)).status).toBe(200);
+    const staleRevoke = await expiredSession(DANA, cookieName);
+    expect(
+      (
+        await call(
+          "/revoke-session",
+          { token: staleRevoke.token },
+          staleRevoke.cookie
+        )
+      ).status
+    ).toBe(401);
+    const left = (await sessionsOf(DANA)).map((s) => s.id);
+    expect(left).not.toContain(staleOut.id);
+    expect(left).not.toContain(staleRevoke.id);
 
     expect(
       (await call("/revoke-session", { token: s2.token }, d1)).status
@@ -231,28 +281,56 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
       ["/admin/revoke-user-sessions", { userId: DANA }],
       ["/admin/ban-user", { userId: DANA }],
       ["/admin/unban-user", { userId: DANA }],
-      ["/admin/impersonate-user", { userId: DANA }],
     ] as const) {
       expect((await call(path, body, a1)).status, path).toBe(200);
     }
 
-    // The rows are written without being awaited.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const rows = await d
-      .select()
-      .from(schema.activityLog)
-      .orderBy(asc(schema.activityLog.createdAt));
-    const logged = rows
-      .filter((r) => r.action !== "auth.signed_in")
-      .map((r) => ({
-        actorId: r.actorId,
-        action: r.action,
-        entityId: r.entityId,
-        data: r.data,
-      }));
+    const impersonate = async () => {
+      const result = await call(
+        "/admin/impersonate-user",
+        { userId: DANA },
+        a1
+      );
+      expect(result.status).toBe(200);
+      const [session] = await impersonationSessions();
+      if (!session) throw new Error("expected an impersonation session");
+      return { ...result, session };
+    };
+
+    // Stopping an impersonation. The app's strong-sign-in rule for /admin/*
+    // refuses it from the (method-less) impersonation session; upgrade it to
+    // reach the endpoint.
+    const imp1 = await impersonate();
+    expect(
+      (await call("/admin/stop-impersonating", {}, imp1.cookies)).status
+    ).toBe(403);
+    await d
+      .update(schema.sessions)
+      .set({ signInMethod: "passkey" })
+      .where(eq(schema.sessions.id, imp1.session.id));
+    expect(
+      (await call("/admin/stop-impersonating", {}, imp1.cookies)).status
+    ).toBe(200);
+
+    // Signing out of an impersonation session is the admin's doing.
+    const imp2 = await impersonate();
+    expect((await call("/sign-out", {}, imp2.cookie)).status).toBe(200);
+
+    // An admin revoking one session of Dana's.
+    const imp3 = await impersonate();
+    expect(
+      (
+        await call(
+          "/admin/revoke-user-session",
+          { sessionToken: imp3.session.token },
+          a1
+        )
+      ).status
+    ).toBe(200);
+
     const probe = { ip: "198.51.100.9", userAgent: "Probe/1" };
     const target = { user: "Dana", userId: DANA, ...probe };
-    expect(logged).toEqual([
+    const expected = [
       {
         actorId: DANA,
         action: "auth.sessionRevoked",
@@ -301,13 +379,66 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
         "auth.userBanned",
         "auth.userUnbanned",
         "auth.impersonated",
+        "auth.impersonated",
+        "auth.impersonated",
       ].map((action) => ({
         actorId: ADMIN,
         action,
         entityId: DANA,
         data: target,
       })),
-    ]);
+      {
+        actorId: ADMIN,
+        action: "auth.impersonationStopped",
+        entityId: DANA,
+        data: { sessionId: imp1.session.id, ...target },
+      },
+      {
+        actorId: ADMIN,
+        action: "auth.signedOut",
+        entityId: DANA,
+        data: {
+          sessionId: imp2.session.id,
+          impersonatedById: ADMIN,
+          impersonatedBy: "Ana",
+          ...target,
+        },
+      },
+      {
+        actorId: ADMIN,
+        action: "auth.userSessionRevoked",
+        entityId: DANA,
+        data: { sessionId: imp3.session.id, ...target },
+      },
+    ];
+
+    // The rows are written without being awaited, and the ones that read a
+    // name may land out of request order: wait for all, compare as a set.
+    const readLogged = async () =>
+      (
+        await d
+          .select()
+          .from(schema.activityLog)
+          .orderBy(asc(schema.activityLog.createdAt))
+      ).filter((r) => r.action !== "auth.signed_in");
+    await vi.waitFor(
+      async () =>
+        expect((await readLogged()).length).toBeGreaterThanOrEqual(
+          expected.length
+        ),
+      { timeout: 5_000, interval: 50 }
+    );
+    const rows = await d.select().from(schema.activityLog);
+    const logged = rows
+      .filter((r) => r.action !== "auth.signed_in")
+      .map((r) => ({
+        actorId: r.actorId,
+        action: r.action,
+        entityId: r.entityId,
+        data: r.data,
+      }));
+    expect(logged).toHaveLength(expected.length);
+    expect(logged).toEqual(expect.arrayContaining(expected));
 
     const json = JSON.stringify(rows);
     for (const secret of [
@@ -318,6 +449,11 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
       resetToken,
       s1.token,
       s2.token,
+      staleOut.token,
+      staleRevoke.token,
+      imp1.session.token,
+      imp2.session.token,
+      imp3.session.token,
       "nobody@example.com",
     ]) {
       expect(json).not.toContain(secret);

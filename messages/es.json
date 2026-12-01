@@ -2389,8 +2389,11 @@
     "authUserBanned": "{actor} bloqueó a {user}",
     "authUserUnbanned": "{actor} desbloqueó a {user}",
     "authImpersonated": "{actor} empezó a suplantar a {user}",
+    "authImpersonationStopped": "{actor} dejó de suplantar a {user}",
+    "authImpersonationSignedOut": "{actor} cerró una sesión de suplantación de {user}",
     "authPasswordSetByAdmin": "{actor} estableció una nueva contraseña para {user}",
     "authUserSessionsRevoked": "{actor} cerró todas las sesiones de {user}",
+    "authUserSessionRevoked": "{actor} cerró una sesión de {user}",
     "authPasskeyAdded": "{actor} añadió una passkey",
     "authPasskeyRemoved": "{actor} eliminó una passkey",
     "authMethod": {

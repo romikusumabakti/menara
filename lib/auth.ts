@@ -406,8 +406,9 @@ export const auth = betterAuth({
           return { data: { ...session, signInMethod } };
         },
       },
-      // Sign-out and revoking one session delete the row inside the
-      // endpoint, so the deleted row is where their user is still known
+      // Sign-out, revoking one session (own or, as an admin, someone
+      // else's) and stopping an impersonation delete the row inside the
+      // endpoint, so the deleted row is where its user is still known
       // (lib/auth-activity decides which deletes are logged). Not awaited,
       // and never fails the delete.
       delete: {
@@ -416,11 +417,26 @@ export const auth = betterAuth({
             const headers = ctx?.request?.headers;
             const row = sessionEndActivityFor({
               path: ctx?.path ?? "",
-              session,
+              session: {
+                id: session.id,
+                userId: session.userId,
+                expiresAt: session.expiresAt,
+                impersonatedBy:
+                  typeof session.impersonatedBy === "string"
+                    ? session.impersonatedBy
+                    : null,
+              },
+              requestUserId: ctx?.context.session?.user.id ?? null,
               ip: clientIpFrom(headers),
               userAgent: headers?.get("user-agent") ?? null,
             });
-            if (row) void recordActivity(row);
+            if (row) {
+              void withTargetName(row, userNameOf)
+                .then(recordActivity)
+                .catch((error) =>
+                  console.error("Auth activity logging failed:", error)
+                );
+            }
           } catch (error) {
             console.error("Auth activity logging failed:", error);
           }

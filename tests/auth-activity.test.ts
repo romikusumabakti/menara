@@ -442,6 +442,28 @@ describe("withTargetName", () => {
     });
   });
 
+  test("names the admin who ended an impersonation session", async () => {
+    const row = sessionEndActivityFor({
+      path: "/sign-out",
+      session: {
+        id: "s-imp",
+        userId: "u2",
+        expiresAt: new Date(Date.now() + 60_000),
+        impersonatedBy: "a1",
+      },
+      ip: null,
+      userAgent: null,
+    });
+    if (!row) throw new Error("expected a row");
+    const names: Record<string, string> = { a1: "Ana", u2: "Dana" };
+    const named = await withTargetName(row, async (id) => names[id] ?? "");
+    expect(named.data).toMatchObject({
+      user: "Dana",
+      impersonatedBy: "Ana",
+      impersonatedById: "a1",
+    });
+  });
+
   test("leaves a row about the actor themself untouched", async () => {
     const row = authActivityFor({
       ...base,
@@ -455,12 +477,21 @@ describe("withTargetName", () => {
 });
 
 describe("sessionEndActivityFor (session delete hook)", () => {
-  const ended = { id: "s-9", userId: "u1", token: "tok_SESSION_abc" };
+  const now = new Date("2026-12-01T10:00:00Z");
+  const ended = {
+    id: "s-9",
+    userId: "u1",
+    token: "tok_SESSION_abc",
+    expiresAt: new Date("2026-12-02T10:00:00Z"),
+    impersonatedBy: null,
+  };
+  const impersonation = { ...ended, id: "s-imp", impersonatedBy: "a1" };
 
   test("logs a sign-out with the session id, never its token", () => {
     const row = sessionEndActivityFor({
       path: "/sign-out",
       session: ended,
+      now,
       ip: "203.0.113.7",
       userAgent: "UA/1",
     });
@@ -478,6 +509,7 @@ describe("sessionEndActivityFor (session delete hook)", () => {
     const row = sessionEndActivityFor({
       path: "/revoke-session",
       session: ended,
+      now,
       ip: null,
       userAgent: null,
     });
@@ -489,6 +521,121 @@ describe("sessionEndActivityFor (session delete hook)", () => {
       data: { scope: "one", sessionId: "s-9", ip: "", userAgent: "" },
     });
     expect(JSON.stringify(row)).not.toContain("tok_SESSION_abc");
+  });
+
+  test("attributes the end of an impersonation session to the admin", () => {
+    const row = sessionEndActivityFor({
+      path: "/sign-out",
+      session: impersonation,
+      now,
+      ip: "203.0.113.7",
+      userAgent: "UA/1",
+    });
+    expect(row).toEqual({
+      actorId: "a1",
+      action: "auth.signedOut",
+      entityType: "access",
+      entityId: "u1",
+      data: {
+        sessionId: "s-imp",
+        userId: "u1",
+        impersonatedById: "a1",
+        ip: "203.0.113.7",
+        userAgent: "UA/1",
+      },
+    });
+    expect(JSON.stringify(row)).not.toContain("tok_SESSION_abc");
+  });
+
+  test("logs stopping an impersonation under the admin, on the target", () => {
+    const row = sessionEndActivityFor({
+      path: "/admin/stop-impersonating",
+      session: impersonation,
+      now,
+      ip: "203.0.113.7",
+      userAgent: "UA/1",
+    });
+    expect(row).toEqual({
+      actorId: "a1",
+      action: "auth.impersonationStopped",
+      entityType: "access",
+      entityId: "u1",
+      data: {
+        sessionId: "s-imp",
+        userId: "u1",
+        ip: "203.0.113.7",
+        userAgent: "UA/1",
+      },
+    });
+    expect(JSON.stringify(row)).not.toContain("tok_SESSION_abc");
+    // Not an impersonation session: the endpoint refuses it anyway.
+    expect(
+      sessionEndActivityFor({
+        path: "/admin/stop-impersonating",
+        session: ended,
+        now,
+        ip: null,
+        userAgent: null,
+      })
+    ).toBeNull();
+  });
+
+  test("logs an admin revoking one session of another user", () => {
+    const row = sessionEndActivityFor({
+      path: "/admin/revoke-user-session",
+      session: ended,
+      requestUserId: "a1",
+      now,
+      ip: "203.0.113.7",
+      userAgent: "UA/1",
+    });
+    expect(row).toEqual({
+      actorId: "a1",
+      action: "auth.userSessionRevoked",
+      entityType: "access",
+      entityId: "u1",
+      data: {
+        sessionId: "s-9",
+        userId: "u1",
+        ip: "203.0.113.7",
+        userAgent: "UA/1",
+      },
+    });
+    expect(JSON.stringify(row)).not.toContain("tok_SESSION_abc");
+    expect(
+      sessionEndActivityFor({
+        path: "/admin/revoke-user-session",
+        session: ended,
+        now,
+        ip: null,
+        userAgent: null,
+      })
+    ).toBeNull();
+  });
+
+  test("logs nothing for a session that had already expired", () => {
+    // getSession deletes a stale session on the same request path; that is
+    // not the user signing out or revoking it.
+    for (const path of [
+      "/sign-out",
+      "/revoke-session",
+      "/admin/stop-impersonating",
+      "/admin/revoke-user-session",
+    ]) {
+      for (const expiresAt of [now, new Date("2026-11-30T10:00:00Z")]) {
+        expect(
+          sessionEndActivityFor({
+            path,
+            session: { ...impersonation, expiresAt },
+            requestUserId: "a1",
+            now,
+            ip: null,
+            userAgent: null,
+          }),
+          path
+        ).toBeNull();
+      }
+    }
   });
 
   test("ignores session deletes from any other path", () => {
@@ -503,6 +650,7 @@ describe("sessionEndActivityFor (session delete hook)", () => {
         sessionEndActivityFor({
           path,
           session: ended,
+          now,
           ip: null,
           userAgent: null,
         })

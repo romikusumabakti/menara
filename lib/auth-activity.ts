@@ -173,48 +173,110 @@ function userRow(
 }
 
 // Adds the target user's display name (`user`) to a row an admin wrote about
-// someone else. `nameOf` is lib/activity-names' userNameOf in production; it
-// is best-effort, so a failed lookup leaves the name empty and the feed falls
-// back to the id.
+// someone else, and the admin's (`impersonatedBy`) to the end of an
+// impersonation session. `nameOf` is lib/activity-names' userNameOf in
+// production; it is best-effort, so a failed lookup leaves the name empty and
+// the feed falls back to the id.
 export async function withTargetName(
   row: ActivityInput,
   nameOf: (id: string) => Promise<string>
 ): Promise<ActivityInput> {
   if (row.entityType !== "access" || !row.entityId) return row;
-  return { ...row, data: { user: await nameOf(row.entityId), ...row.data } };
+  const adminId = row.data.impersonatedById;
+  return {
+    ...row,
+    data: {
+      user: await nameOf(row.entityId),
+      ...(typeof adminId === "string" && {
+        impersonatedBy: await nameOf(adminId),
+      }),
+      ...row.data,
+    },
+  };
 }
 
 // Pure: the row for a session better-auth deleted (its `session.delete`
 // database hook), or null. Sign-out deletes the session inside the endpoint,
 // so the `after` hook no longer knows whose it was; the deleted row does.
 // Only the session id is kept, never its token.
+//
+// A session that had already expired is skipped: getSession deletes a stale
+// row on whatever path presented it, which is not anyone ending it. An
+// impersonation session (`impersonatedBy`, set by the admin plugin) ended by
+// sign-out is the admin's doing, on the impersonated user.
 export function sessionEndActivityFor(input: {
   path: string;
-  session: { id: string; userId: string };
+  session: {
+    id: string;
+    userId: string;
+    expiresAt?: Date | string | null;
+    impersonatedBy?: string | null;
+  };
+  // The user the request ran under (`ctx.context.session`), for the admin
+  // endpoint that revokes someone else's session.
+  requestUserId?: string | null;
+  now?: Date;
   ip: string | null;
   userAgent: string | null;
 }): ActivityInput | null {
-  const { session } = input;
-  const base = {
+  const { session, path } = input;
+  const now = input.now ?? new Date();
+  if (
+    session.expiresAt != null &&
+    new Date(session.expiresAt).getTime() <= now.getTime()
+  ) {
+    return null;
+  }
+  const ip = input.ip ?? "";
+  const userAgent = input.userAgent ?? "";
+  const adminId = session.impersonatedBy ?? null;
+
+  // An admin's action on the session's user: the admin's row, on that user.
+  const onTarget = (action: string, actorId: string, extra = {}) => ({
+    actorId,
+    action,
+    entityType: "access",
+    entityId: session.userId,
+    data: {
+      sessionId: session.id,
+      userId: session.userId,
+      ...extra,
+      ip,
+      userAgent,
+    },
+  });
+  const own = {
     actorId: session.userId,
     entityType: "user",
     entityId: session.userId,
   };
-  const ip = input.ip ?? "";
-  const userAgent = input.userAgent ?? "";
-  if (input.path === "/sign-out") {
+
+  if (path === "/sign-out") {
+    if (adminId) {
+      return onTarget("auth.signedOut", adminId, {
+        impersonatedById: adminId,
+      });
+    }
     return {
-      ...base,
+      ...own,
       action: "auth.signedOut",
       data: { sessionId: session.id, ip, userAgent },
     };
   }
-  if (input.path === "/revoke-session") {
+  if (path === "/revoke-session") {
     return {
-      ...base,
+      ...own,
       action: "auth.sessionRevoked",
       data: { scope: "one", sessionId: session.id, ip, userAgent },
     };
+  }
+  if (path === "/admin/stop-impersonating") {
+    return adminId ? onTarget("auth.impersonationStopped", adminId) : null;
+  }
+  if (path === "/admin/revoke-user-session") {
+    return input.requestUserId
+      ? onTarget("auth.userSessionRevoked", input.requestUserId)
+      : null;
   }
   return null;
 }

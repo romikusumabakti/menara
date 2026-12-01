@@ -2389,8 +2389,11 @@
     "authUserBanned": "{actor} banned {user}",
     "authUserUnbanned": "{actor} lifted the ban on {user}",
     "authImpersonated": "{actor} started impersonating {user}",
+    "authImpersonationStopped": "{actor} stopped impersonating {user}",
+    "authImpersonationSignedOut": "{actor} ended an impersonation session of {user}",
     "authPasswordSetByAdmin": "{actor} set a new password for {user}",
     "authUserSessionsRevoked": "{actor} signed {user} out of all their sessions",
+    "authUserSessionRevoked": "{actor} signed {user} out of one session",
     "authPasskeyAdded": "{actor} added a passkey",
     "authPasskeyRemoved": "{actor} removed a passkey",
     "authMethod": {

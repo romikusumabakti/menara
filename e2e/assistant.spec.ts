@@ -171,11 +171,16 @@ test("asking for a ticket draft saves it and offers it in the draft pane", async
   const chip = page.locator("[data-draft-chip]");
   await expect(chip).toContainText("Draft ready");
 
-  // The pane may already have opened on the saved draft; the chip opens it.
+  // The answer streamed in this page, so the pane opens on its draft by itself.
   const selected = page.locator("article[data-selected]");
-  if ((await selected.count()) === 0) {
-    await chip.getByRole("button", { name: "Open draft" }).click();
-  }
+  await expect(selected).toBeVisible();
+  await expect(selected.getByLabel("Summary")).toHaveValue(DRAFT_SUMMARY);
+
+  // An answer read on a later visit does not open the pane: the chip does.
+  await page.reload();
+  await expect(chip).toContainText("Draft ready");
+  await expect(page.locator("article[data-selected]")).toHaveCount(0);
+  await chip.getByRole("button", { name: "Open draft" }).click();
   await expect(selected).toBeVisible();
   await expect(selected.getByLabel("Summary")).toHaveValue(DRAFT_SUMMARY);
 });

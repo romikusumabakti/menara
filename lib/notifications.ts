@@ -1,5 +1,11 @@
 import { db } from "@/lib/db";
-import { type NewNotification, notifications } from "@/lib/db/schema";
+import {
+  type NewNotification,
+  notifications,
+  type runKindEnum,
+} from "@/lib/db/schema";
+
+type RunKind = (typeof runKindEnum.enumValues)[number];
 
 // SERVER-ONLY write helpers. Emitting a notification must never break the action
 // that triggered it, so failures are logged and swallowed.
@@ -54,6 +60,8 @@ export async function notifyRunFailed(input: {
   envSlug: string;
   environmentName: string;
   description: string;
+  /** The run's kind; the bell titles the item by it ("Deploy failed"). */
+  kind: RunKind | null;
 }): Promise<void> {
   if (!input.userId) return;
   await createNotification({
@@ -62,6 +70,7 @@ export async function notifyRunFailed(input: {
     data: {
       environment: input.environmentName,
       description: input.description,
+      ...(input.kind && { kind: input.kind }),
     },
     href: `/${input.projectKey}/${input.envSlug}/history`,
   });

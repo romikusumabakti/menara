@@ -116,6 +116,7 @@ export async function failRun(
         userId: runs.userId,
         environmentId: runs.environmentId,
         description: runs.description,
+        kind: runs.kind,
       })
       .from(runs)
       .where(eq(runs.id, runId))
@@ -141,6 +142,7 @@ export async function failRun(
           envSlug: env.slug,
           environmentName: qualifiedEnvName(env.name, env.projectName),
           description: run.description,
+          kind: run.kind,
         });
       }
     }

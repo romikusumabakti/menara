@@ -11,7 +11,9 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-const { notifyJiraPushFailed } = await import("@/lib/notifications");
+const { notifyJiraPushFailed, notifyRunFailed } = await import(
+  "@/lib/notifications"
+);
 
 describe("notifyJiraPushFailed", () => {
   beforeEach(() => {
@@ -50,5 +52,41 @@ describe("notifyJiraPushFailed", () => {
       reason: "conflict",
     });
     expect(inserted).toEqual([]);
+  });
+});
+
+describe("notifyRunFailed", () => {
+  beforeEach(() => {
+    inserted.length = 0;
+  });
+
+  const base = {
+    userId: "u1",
+    projectKey: "ACME",
+    envSlug: "staging",
+    environmentName: "ACME · Staging",
+    description: "Deploy web v1 (manual)",
+  };
+
+  it("stores the run kind on run_failed", async () => {
+    await notifyRunFailed({ ...base, kind: "deploy" });
+    expect(inserted).toEqual([
+      {
+        userId: "u1",
+        type: "run_failed",
+        data: {
+          environment: "ACME · Staging",
+          description: "Deploy web v1 (manual)",
+          kind: "deploy",
+        },
+        href: "/ACME/staging/history",
+      },
+    ]);
+  });
+
+  it("stores no kind for a run without one", async () => {
+    await notifyRunFailed({ ...base, kind: null });
+    expect(inserted).toHaveLength(1);
+    expect((inserted[0] as { data: object }).data).not.toHaveProperty("kind");
   });
 });

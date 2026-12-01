@@ -1,0 +1,150 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { IntlProvider } from "use-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import messages from "../messages/en.json";
+
+const markNotificationRead = vi.fn(async () => {});
+vi.mock("@/web/api/notifications", () => ({
+  markNotificationRead: (id: string) => markNotificationRead(id),
+  markAllNotificationsRead: vi.fn(async () => {}),
+}));
+vi.mock("@/i18n/navigation", () => ({
+  Link: ({ href, children, ...rest }: React.ComponentProps<"a">) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+const { NotificationBell, groupNotifications } = await import(
+  "@/components/notification-bell"
+);
+type Notification = Parameters<
+  typeof NotificationBell
+>[0]["initialNotifications"][number];
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  document.body.innerHTML = "";
+  markNotificationRead.mockClear();
+});
+
+let seq = 0;
+function n(
+  data: Record<string, string>,
+  opts: { href?: string; read?: boolean; type?: string } = {}
+): Notification {
+  seq += 1;
+  return {
+    id: `n${seq}`,
+    userId: "u1",
+    type: opts.type ?? "run_failed",
+    data,
+    href: opts.href ?? "/ACME/staging/history",
+    readAt: opts.read ? new Date().toISOString() : null,
+    createdAt: new Date().toISOString(),
+  } as unknown as Notification;
+}
+
+const RUN = {
+  environment: "ACME · Staging",
+  description: "Deploy web v1 (manual)",
+};
+
+async function open(items: Notification[]) {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <NotificationBell
+          initialNotifications={items}
+          initialUnread={items.filter((i) => !i.readAt).length}
+        />
+      </IntlProvider>
+    );
+  });
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>("button")?.click();
+  });
+  const popup = document.querySelector<HTMLElement>(
+    "[data-slot=popover-content]"
+  );
+  if (!popup) throw new Error("popover did not open");
+  return popup;
+}
+
+describe("NotificationBell", () => {
+  it("renders new run_failed rows as title + muted detail", async () => {
+    const popup = await open([n({ ...RUN, kind: "deploy" })]);
+    const item = popup.querySelector("li a");
+    expect(item?.querySelector("[data-slot=title]")?.textContent).toBe(
+      "Deploy failed · ACME · Staging"
+    );
+    expect(item?.querySelector("[data-slot=detail]")?.textContent).toContain(
+      "Deploy web v1 (manual)"
+    );
+  });
+
+  it("renders legacy run_failed rows as one line", async () => {
+    const popup = await open([n(RUN)]);
+    expect(popup.querySelector("[data-slot=title]")?.textContent).toBe(
+      "Deploy web v1 (manual) failed in ACME · Staging"
+    );
+  });
+
+  it("renders each item as a link", async () => {
+    const popup = await open([n({ ...RUN, kind: "deploy" })]);
+    const link = popup.querySelector("li a");
+    expect(link?.getAttribute("href")).toBe("/ACME/staging/history");
+  });
+
+  it("is wide enough for two-line items", async () => {
+    const popup = await open([n({ ...RUN, kind: "deploy" })]);
+    expect(popup.className).toContain("w-96");
+  });
+
+  it("groups consecutive unread items with the same href", async () => {
+    const items = [
+      n({ ...RUN, kind: "deploy" }),
+      n({ ...RUN, kind: "deploy" }),
+      n({ ...RUN, kind: "deploy" }),
+      n({ ...RUN, kind: "deploy" }, { read: true }),
+    ];
+    const popup = await open(items);
+    const rows = popup.querySelectorAll("li");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("×3");
+    await act(async () => {
+      rows[0]?.querySelector("a")?.click();
+    });
+    expect(markNotificationRead.mock.calls.map((c) => c[0]).sort()).toEqual(
+      items
+        .slice(0, 3)
+        .map((i) => i.id)
+        .sort()
+    );
+  });
+});
+
+describe("groupNotifications", () => {
+  it("never merges read items", () => {
+    const items = [
+      n(RUN, { read: true }),
+      n(RUN, { read: true }),
+      n(RUN, { href: "/other" }),
+    ];
+    expect(groupNotifications(items).map((g) => g.count)).toEqual([1, 1, 1]);
+  });
+});

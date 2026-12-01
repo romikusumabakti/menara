@@ -119,7 +119,7 @@ describe("activity page server and environment events", () => {
     expect(text).toContain("deleted 2 servers: ACME One, ACME Two");
     expect(text).toContain("created ACME Staging in ACME Alpha");
     expect(text).toContain(
-      "changed ACME Staging (project: ACME Alpha → ACME Beta, database password, + frontend)"
+      "changed ACME Staging (project: ACME Alpha → ACME Beta, database password, + Frontend)"
     );
     expect(text).toContain("started deleting ACME Staging (production)");
     expect(text).toContain("resumed deleting ACME Dev");

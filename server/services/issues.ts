@@ -56,7 +56,7 @@ import {
   projects,
   users as userTable,
 } from "@/lib/db/schema";
-import { parseIssueKey } from "@/lib/issue-key";
+import { issueKey, parseIssueKey } from "@/lib/issue-key";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import {
   type IssueSort,
@@ -250,6 +250,7 @@ export type IssueRef = {
   title: string;
   status: string;
   type: string;
+  jiraKey: string | null;
 };
 
 export type IssueDetail = Issue & {
@@ -321,6 +322,7 @@ export async function getIssueDetailFor(
       title: issues.title,
       status: issues.status,
       type: issues.type,
+      jiraKey: issues.jiraKey,
     };
     const children = await db
       .select(refCols)
@@ -466,7 +468,7 @@ export async function addCommentFor(
     // the issue's key and title.
     const issue = await db.query.issues.findFirst({
       where: { id: issueId },
-      columns: { number: true, title: true, projectId: true },
+      columns: { number: true, title: true, projectId: true, jiraKey: true },
       with: { project: { columns: { key: true } } },
     });
     if (issue?.project) {
@@ -485,6 +487,7 @@ export async function addCommentFor(
           actorId,
           projectKey: issue.project.key,
           number: issue.number,
+          jiraKey: issue.jiraKey,
           title: issue.title,
         });
       }
@@ -494,7 +497,11 @@ export async function addCommentFor(
         entityType: "issue",
         entityId: issueId,
         data: {
-          key: `${issue.project.key}-${issue.number}`,
+          key: issueKey({
+            projectKey: issue.project.key,
+            number: issue.number,
+            jiraKey: issue.jiraKey,
+          }),
           ...(via && { viaClient: via.client, viaClientId: via.clientId }),
         },
       });
@@ -1012,6 +1019,7 @@ export async function createIssueFor(
         actorId,
         projectKey,
         number: created.number,
+        jiraKey: created.jiraKey,
         title: created.title,
       });
     }
@@ -1021,7 +1029,11 @@ export async function createIssueFor(
       entityType: "issue",
       entityId: created.id,
       data: {
-        key: `${projectKey}-${created.number}`,
+        key: issueKey({
+          projectKey,
+          number: created.number,
+          jiraKey: created.jiraKey,
+        }),
         title: created.title,
         ...(via && { viaClient: via.client, viaClientId: via.clientId }),
       },
@@ -1108,6 +1120,7 @@ export async function updateIssueFor(
         actorId,
         projectKey: await projectKeyOf(updated.projectId),
         number: updated.number,
+        jiraKey: updated.jiraKey,
         title: updated.title,
       });
     }
@@ -1130,7 +1143,11 @@ export async function updateIssueFor(
         entityType: "issue",
         entityId: updated.id,
         data: {
-          key: `${await projectKeyOf(updated.projectId)}-${updated.number}`,
+          key: issueKey({
+            projectKey: await projectKeyOf(updated.projectId),
+            number: updated.number,
+            jiraKey: updated.jiraKey,
+          }),
           status: parsed.data.status,
           ...(via && { viaClient: via.client, viaClientId: via.clientId }),
         },
@@ -1219,6 +1236,7 @@ export async function bulkSetAssignee(
         projectId: issues.projectId,
         number: issues.number,
         title: issues.title,
+        jiraKey: issues.jiraKey,
         jiraIssueId: issues.jiraIssueId,
       });
     const keys = new Map<string, string>();
@@ -1231,6 +1249,7 @@ export async function bulkSetAssignee(
         actorId: session.user.id,
         projectKey: keys.get(issue.projectId) ?? "",
         number: issue.number,
+        jiraKey: issue.jiraKey,
         title: issue.title,
       });
       if (issue.jiraIssueId) {

@@ -8,6 +8,7 @@ import { recordActivity, type WriteVia } from "@/lib/activity";
 import { requireSession } from "@/lib/auth-session";
 import { db } from "@/lib/db";
 import { issueLabels, type Label, labels } from "@/lib/db/schema";
+import { issueKey } from "@/lib/issue-key";
 
 /** All workspace labels, name-ordered — for chips and the label filter/picker. */
 export async function listLabels(): Promise<Label[]> {
@@ -54,7 +55,7 @@ export async function setIssueLabelsFor(
   }
   const issue = await db.query.issues.findFirst({
     where: { id: issueId },
-    columns: { number: true },
+    columns: { number: true, jiraKey: true },
     with: { project: { columns: { key: true } } },
   });
   if (issue?.project) {
@@ -64,7 +65,11 @@ export async function setIssueLabelsFor(
       entityType: "issue",
       entityId: issueId,
       data: {
-        key: `${issue.project.key}-${issue.number}`,
+        key: issueKey({
+          projectKey: issue.project.key,
+          number: issue.number,
+          jiraKey: issue.jiraKey,
+        }),
         ...(via && { viaClient: via.client, viaClientId: via.clientId }),
       },
     });

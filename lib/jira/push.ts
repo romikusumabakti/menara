@@ -3,6 +3,7 @@ import { recordActivity } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { issueComments, issues, projects, users } from "@/lib/db/schema";
 import { getBranding } from "@/lib/instance-branding";
+import { issueKey } from "@/lib/issue-key";
 import { notifyJiraPushFailed } from "@/lib/notifications";
 import { markdownToRichText } from "./adf";
 import { addAttribution } from "./attribution";
@@ -83,7 +84,11 @@ export async function pushIssue(
       entityType: "issue",
       entityId: issue.id,
       data: {
-        key: `${projectKey}-${issue.number}`,
+        key: issueKey({
+          projectKey,
+          number: issue.number,
+          jiraKey: issue.jiraKey,
+        }),
         fields: failed.join(", "),
         reason,
         ...data,
@@ -93,6 +98,7 @@ export async function pushIssue(
       userId: actorId,
       projectKey,
       number: issue.number,
+      jiraKey: issue.jiraKey,
       fields: failed.join(", "),
       reason,
     });

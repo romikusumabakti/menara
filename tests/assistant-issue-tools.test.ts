@@ -184,14 +184,14 @@ describe("list_issues", () => {
   it("shows the Jira key of a mirrored issue and redacts titles", async () => {
     const cores = fakeCores();
     cores.listIssues.mockResolvedValue({
-      rows: [issueRow({ jiraKey: "TKT-7", title: "password=hunter2" })],
+      rows: [issueRow({ jiraKey: "BETA-7", title: "password=hunter2" })],
       total: 1,
     });
     const result = await listIssuesTool(contextFor(cores), NO_FILTERS);
     expect(result).toMatchObject({
       ok: true,
       data: {
-        issues: [{ key: "ACME-12", jiraKey: "TKT-7", title: REDACTED_LINE }],
+        issues: [{ key: "BETA-7", jiraKey: "BETA-7", title: REDACTED_LINE }],
       },
       meta: { withheld: 1 },
     });
@@ -384,7 +384,7 @@ describe("get_issue", () => {
   const detail = (over: Record<string, unknown> = {}) => ({
     id: "row-45",
     number: 45,
-    jiraKey: "TKT-7",
+    jiraKey: "BETA-7",
     title: "Login fails",
     status: "open",
     type: "bug",
@@ -404,7 +404,7 @@ describe("get_issue", () => {
     ...over,
   });
   const mirrored = (over: Record<string, unknown> = {}) => ({
-    issue: { id: "row-45", projectId: BETA_ID, number: 45, jiraKey: "TKT-7" },
+    issue: { id: "row-45", projectId: BETA_ID, number: 45, jiraKey: "BETA-7" },
     link: null,
     ...over,
   });
@@ -423,7 +423,7 @@ describe("get_issue", () => {
       error: null,
     });
     jira.visible.mockImplementation(async (_v: unknown, key: string) =>
-      key === "TKT-7" ? mirrored() : null
+      key === "BETA-7" ? mirrored() : null
     );
 
     const byMenara = await getIssueTool(ctx, " beta-45 ", null);
@@ -431,21 +431,21 @@ describe("get_issue", () => {
     expect(byMenara).toMatchObject({
       ok: true,
       data: {
-        key: "BETA-45",
-        jiraKey: "TKT-7",
+        key: "BETA-7",
+        jiraKey: "BETA-7",
         project: "BETA",
         labels: ["auth"],
         description: `Steps:\n${REDACTED_LINE}\nthen it fails`,
         attachments: [{ id: "900" }],
       },
-      meta: { project: "BETA", issueKeys: ["BETA-45"], withheld: 1 },
+      meta: { project: "BETA", issueKeys: ["BETA-7"], withheld: 1 },
     });
     expect(byMenara.ok && "otherMatch" in byMenara.data).toBe(false);
 
-    const byJira = await getIssueTool(ctx, "TKT-7", null);
+    const byJira = await getIssueTool(ctx, "BETA-7", null);
     expect(byJira).toMatchObject({
       ok: true,
-      data: { key: "BETA-45", jiraKey: "TKT-7" },
+      data: { key: "BETA-7", jiraKey: "BETA-7" },
     });
     // Resolved through the visible Jira row's project and number.
     expect(cores.getIssueDetail).toHaveBeenLastCalledWith(
@@ -507,6 +507,33 @@ describe("get_issue", () => {
     expect(jira.attachments).not.toHaveBeenCalled();
   });
 
+  it("names a parent and children by their shown keys", async () => {
+    const cores = fakeCores();
+    cores.getIssueDetail.mockResolvedValue(
+      detail({
+        jiraKey: null,
+        parent: {
+          id: "p",
+          number: 7,
+          title: "Epic",
+          status: "open",
+          jiraKey: "BETA-7",
+        },
+        children: [
+          { id: "c", number: 8, title: "Task", status: "open", jiraKey: null },
+        ],
+      })
+    );
+    const result = await getIssueTool(contextFor(cores), "BETA-45", "menara");
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        parent: { key: "BETA-7" },
+        children: [{ key: "BETA-8" }],
+      },
+    });
+  });
+
   it("reports a colliding key's other match", async () => {
     const cores = fakeCores();
     cores.getIssueDetail.mockImplementation(
@@ -543,7 +570,7 @@ describe("get_issue", () => {
     });
     expect(await getIssueTool(ctx, "ACME-1", "jira")).toMatchObject({
       ok: true,
-      data: { key: "BETA-45" },
+      data: { key: "ACME-1", jiraKey: "ACME-1" },
     });
     expect(await getIssueTool(ctx, "ACME-1", "menara")).toMatchObject({
       ok: true,

@@ -33,6 +33,9 @@ vi.mock("@/lib/auth-session", () => ({
   getServerSession: vi.fn(async () => null),
 }));
 
+// The Jira key the stubbed issue mirrors, if any.
+const mirror = vi.hoisted(() => ({ jiraKey: null as string | null }));
+
 const activity = vi.hoisted(() => ({ rows: [] as unknown[] }));
 vi.mock("@/lib/activity", () => ({
   recordActivity: vi.fn(async (row: unknown) => {
@@ -97,6 +100,7 @@ vi.mock("@/lib/db", async () => {
           number: 7,
           title: "Login fails",
           projectId: PROJECT_ID,
+          jiraKey: mirror.jiraKey,
           project: { key: "ACME" },
         }),
       },
@@ -155,6 +159,7 @@ beforeEach(() => {
   vi.stubEnv("DEPLOY_REGISTRY", "registry.example.com:5000");
   session.calls = 0;
   activity.rows = [];
+  mirror.jiraKey = null;
   repo.getTarget.mockResolvedValue({
     id: TARGET_ID,
     environmentId: ENV_ID,
@@ -241,6 +246,20 @@ describe("issue write cores", () => {
       },
     ]);
     expect(session.calls).toBe(0);
+  });
+});
+
+describe("activity keys of a mirrored issue", () => {
+  it("addCommentFor records the Jira key instead of the Menara key", async () => {
+    mirror.jiraKey = "BETA-7";
+    await addCommentFor(engineerScope, ISSUE_ID, "Looks fixed", via);
+    expect(activity.rows).toMatchObject([{ data: { key: "BETA-7" } }]);
+  });
+
+  it("setIssueLabelsFor records the Jira key instead of the Menara key", async () => {
+    mirror.jiraKey = "BETA-7";
+    await setIssueLabelsFor(engineerScope, ISSUE_ID, ["label-1"], via);
+    expect(activity.rows).toMatchObject([{ data: { key: "BETA-7" } }]);
   });
 });
 

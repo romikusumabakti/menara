@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { issueKey } from "@/lib/issue-key";
 import { resolveLink } from "@/lib/jira/sync";
 import { zonedDayStart } from "@/lib/timezone";
 import type { IssueQuery } from "@/server/services/issues";
@@ -209,7 +210,11 @@ export async function listIssuesTool(
     const title = safeText(i.title);
     withheld += title.redacted;
     return compact({
-      key: `${i.project.key}-${i.number}`,
+      key: issueKey({
+        projectKey: i.project.key,
+        number: i.number,
+        jiraKey: i.jiraKey,
+      }),
       jiraKey: i.jiraKey,
       title: title.text,
       status: i.status,
@@ -246,9 +251,14 @@ function detailData(
     withheld.count += safe.redacted;
     return safe.text;
   };
-  const ref = (r: { number: number; title: string; status: string }) =>
+  const ref = (r: {
+    number: number;
+    title: string;
+    status: string;
+    jiraKey: string | null;
+  }) =>
     compact({
-      key: `${projectKey}-${r.number}`,
+      key: issueKey({ projectKey, number: r.number, jiraKey: r.jiraKey }),
       title: text(r.title),
       status: r.status,
     });
@@ -260,7 +270,11 @@ function detailData(
     })
   );
   return compact({
-    key: `${projectKey}-${issue.number}`,
+    key: issueKey({
+      projectKey,
+      number: issue.number,
+      jiraKey: issue.jiraKey,
+    }),
     jiraKey: issue.jiraKey,
     project: projectKey,
     title: text(issue.title),

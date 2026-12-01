@@ -16,6 +16,7 @@ import {
 } from "@/lib/db/schema";
 import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
 import { errorSummary } from "@/lib/error-summary";
+import { issueKey } from "@/lib/issue-key";
 import {
   issuePrioritySchema,
   issueStatusSchema,
@@ -26,6 +27,7 @@ import { deployTagFor, rollbackTargetFor } from "@/server/services/deploys";
 import {
   addCommentFor,
   createIssueFor,
+  resolveIssueKeyFor,
   updateIssueFor,
 } from "@/server/services/issues";
 import { setIssueLabelsFor } from "@/server/services/labels";
@@ -222,13 +224,22 @@ async function resolveTarget(
 
 const ISSUE_KEY = /^([A-Z][A-Z0-9_]*)-([1-9][0-9]{0,8})$/;
 
-/** An issue the viewer sees, by key ("ACME-12"). */
+/**
+ * An issue the viewer sees, by Menara key ("ACME-12") or the Jira key of a
+ * mirrored one ("BETA-7"). `key` is the key to show: the Jira key when mirrored.
+ */
 async function resolveIssue(
   caller: McpCaller,
   key: string
 ): Promise<{ id: string; projectId: string; key: string }> {
   const match = ISSUE_KEY.exec(key.trim().toUpperCase());
-  if (!match?.[1] || !match[2]) {
+  const resolved = await resolveIssueKeyFor(caller.viewer.scope, key);
+  const target =
+    resolved ??
+    (match?.[1] && match[2]
+      ? { projectKey: match[1], number: Number(match[2]) }
+      : null);
+  if (!target) {
     throw new ToolRefusal(
       "invalidIssueKey",
       `"${key}" is not an issue key like ACME-12.`,
@@ -239,20 +250,26 @@ async function resolveIssue(
     key,
   });
   const visible = visibleProjects(caller.viewer, await loadProjectEntries());
-  const project = visible.find((p) => p.key.toUpperCase() === match[1]);
+  const project = visible.find(
+    (p) => p.key.toUpperCase() === target.projectKey.toUpperCase()
+  );
   if (!project) throw notFound;
   const [issue] = await db
-    .select({ id: issues.id })
+    .select({ id: issues.id, jiraKey: issues.jiraKey })
     .from(issues)
     .where(
-      and(eq(issues.projectId, project.id), eq(issues.number, Number(match[2])))
+      and(eq(issues.projectId, project.id), eq(issues.number, target.number))
     )
     .limit(1);
   if (!issue) throw notFound;
   return {
     id: issue.id,
     projectId: project.id,
-    key: `${project.key}-${match[2]}`,
+    key: issueKey({
+      projectKey: project.key,
+      number: target.number,
+      jiraKey: issue.jiraKey,
+    }),
   };
 }
 
@@ -310,12 +327,12 @@ const projectKey = z
   .min(1)
   .max(40)
   .describe("Project key, e.g. ACME");
-const issueKey = z
+const issueKeyInput = z
   .string()
   .trim()
   .min(1)
   .max(60)
-  .describe("Issue key, e.g. ACME-12");
+  .describe("Issue key, e.g. ACME-12, or the Jira key of a mirrored issue");
 const environmentSlug = z
   .string()
   .trim()
@@ -339,7 +356,7 @@ const createIssueInput = z.object({
 });
 
 const updateIssueInput = z.object({
-  key: issueKey,
+  key: issueKeyInput,
   title: z.string().trim().min(1).max(300).optional(),
   description: z.string().max(20_000).optional(),
   status: issueStatusSchema.optional(),
@@ -358,7 +375,7 @@ const updateIssueInput = z.object({
 });
 
 const addCommentInput = z.object({
-  key: issueKey,
+  key: issueKeyInput,
   body: z.string().min(1).max(20_000).describe("Markdown, 1–20,000 characters"),
 });
 
@@ -457,7 +474,14 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
         const response = await createIssueFor(scope, data, via);
         if (!response.success) refuseAction(response);
         return toolOk(
-          issueSummary(`${project.key}-${response.data.number}`, response.data)
+          issueSummary(
+            issueKey({
+              projectKey: project.key,
+              number: response.data.number,
+              jiraKey: response.data.jiraKey,
+            }),
+            response.data
+          )
         );
       })
     );

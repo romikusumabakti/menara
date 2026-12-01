@@ -6,6 +6,7 @@ import {
   type MyIssue,
   type RecentEnvironment,
 } from "@/lib/home/queries";
+import { issueKey } from "@/lib/issue-key";
 import { qualifiedEnvName } from "@/lib/nav-path";
 
 // Starter questions for the assistant composer, built from the caller's own
@@ -56,7 +57,7 @@ export function buildSuggestions(input: {
       kind: "myIssues",
       params: {
         count: input.myIssues.total,
-        firstKey: `${firstIssue.projectKey}-${firstIssue.number}`,
+        firstKey: issueKey(firstIssue),
       },
       context: null,
     });

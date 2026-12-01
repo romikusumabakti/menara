@@ -139,6 +139,7 @@ const issueCores = vi.hoisted(() => ({
   createIssueFor: vi.fn(),
   updateIssueFor: vi.fn(),
   addCommentFor: vi.fn(),
+  resolveIssueKeyFor: vi.fn(),
 }));
 vi.mock("@/server/services/issues", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/services/issues")>()),
@@ -302,6 +303,7 @@ beforeEach(() => {
     },
   });
   issueCores.addCommentFor.mockResolvedValue({ success: true });
+  issueCores.resolveIssueKeyFor.mockResolvedValue(null);
   labelCores.setIssueLabelsFor.mockResolvedValue({ success: true });
 });
 
@@ -591,6 +593,39 @@ describe("MCP write tools", () => {
       [LABEL_INFRA],
       { client: "Acme Agent", clientId: CLIENT_ID }
     );
+  });
+
+  it("update_issue reports a Menara-only issue by its Menara key", async () => {
+    const result = await call("update_issue", { key: "ACME-12", title: "x" });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ key: "ACME-12" });
+  });
+
+  it("update_issue accepts the Jira key of a mirrored issue", async () => {
+    issueCores.resolveIssueKeyFor.mockResolvedValue({
+      projectKey: "BETA",
+      number: 7,
+    });
+    state.scope = {
+      ...scopeAs("engineer"),
+      projectRoles: { [BETA_ID]: "engineer" },
+    };
+    state.tables.set(schema.issues, [
+      { id: ISSUE_ID, number: 7, jiraKey: "BETA-7" },
+    ]);
+    const result = await call("update_issue", { key: "BETA-7", title: "x" });
+    expect(result.isError).toBeFalsy();
+    expect(issueCores.resolveIssueKeyFor).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID }),
+      "BETA-7"
+    );
+    expect(issueCores.updateIssueFor).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID }),
+      ISSUE_ID,
+      { title: "x" },
+      { client: "Acme Agent", clientId: CLIENT_ID }
+    );
+    expect(result.structuredContent).toMatchObject({ key: "BETA-7" });
   });
 
   it("returns a core's refusal as a tool error", async () => {

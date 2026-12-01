@@ -3,6 +3,7 @@ import { recordActivity } from "@/lib/activity";
 import { requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { runs } from "@/lib/db/schema";
+import { issueKey } from "@/lib/issue-key";
 import { testRunSchema } from "@/lib/validation";
 
 export type TestRunRow = {
@@ -55,7 +56,7 @@ export async function recordTestRun(
 
   const issue = await db.query.issues.findFirst({
     where: { id: input.issueId },
-    columns: { environmentId: true, number: true },
+    columns: { environmentId: true, number: true, jiraKey: true },
     with: { project: { columns: { key: true } } },
   });
   if (!issue) return { success: false, message: "Issue not found" };
@@ -83,7 +84,11 @@ export async function recordTestRun(
       entityType: "test",
       entityId: input.issueId,
       data: {
-        key: `${issue.project?.key ?? ""}-${issue.number}`,
+        key: issueKey({
+          projectKey: issue.project?.key ?? "",
+          number: issue.number,
+          jiraKey: issue.jiraKey,
+        }),
         result: input.passed ? "pass" : "fail",
       },
     });

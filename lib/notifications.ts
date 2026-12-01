@@ -4,6 +4,7 @@ import {
   notifications,
   type runKindEnum,
 } from "@/lib/db/schema";
+import { issueKey, parseIssueKey } from "@/lib/issue-key";
 
 type RunKind = (typeof runKindEnum.enumValues)[number];
 
@@ -19,19 +20,37 @@ async function createNotification(
   }
 }
 
+/**
+ * The key and number a notification stores so its `{key}-{number}` template
+ * renders the key people see: the Jira key for a mirrored issue, split with
+ * `parseIssueKey`, else Menara's own project key and number.
+ */
+function shownKeyParts(issue: {
+  projectKey: string;
+  number: number;
+  jiraKey?: string | null;
+}): { key: string; number: number } {
+  const parsed = parseIssueKey(issueKey(issue));
+  return parsed
+    ? { key: parsed.prefix, number: parsed.number }
+    : { key: issue.projectKey, number: issue.number };
+}
+
 /** Notify the assignee of an issue. No-op for self-assignment or no assignee. */
 export async function notifyIssueAssigned(input: {
   assigneeId: string | null | undefined;
   actorId: string;
   projectKey: string;
   number: number;
+  /** The mirrored Jira key, if any; the notification shows it instead. */
+  jiraKey?: string | null;
   title: string;
 }): Promise<void> {
   if (!input.assigneeId || input.assigneeId === input.actorId) return;
   await createNotification({
     userId: input.assigneeId,
     type: "issue_assigned",
-    data: { key: input.projectKey, number: input.number, title: input.title },
+    data: { ...shownKeyParts(input), title: input.title },
     href: `/${input.projectKey}/issues/${input.number}`,
   });
 }
@@ -42,13 +61,15 @@ export async function notifyIssueMention(input: {
   actorId: string;
   projectKey: string;
   number: number;
+  /** The mirrored Jira key, if any; the notification shows it instead. */
+  jiraKey?: string | null;
   title: string;
 }): Promise<void> {
   if (input.userId === input.actorId) return;
   await createNotification({
     userId: input.userId,
     type: "issue_mention",
-    data: { key: input.projectKey, number: input.number, title: input.title },
+    data: { ...shownKeyParts(input), title: input.title },
     href: `/${input.projectKey}/issues/${input.number}`,
   });
 }
@@ -84,6 +105,7 @@ export async function notifyJiraPushFailed(input: {
   userId: string | null | undefined;
   projectKey: string;
   number: number;
+  jiraKey?: string | null;
   fields: string;
   reason: "conflict" | "no_transition" | "no_matching_value";
 }): Promise<void> {
@@ -92,8 +114,7 @@ export async function notifyJiraPushFailed(input: {
     userId: input.userId,
     type: "jira_push_failed",
     data: {
-      key: input.projectKey,
-      number: input.number,
+      ...shownKeyParts(input),
       fields: input.fields,
       reason: input.reason,
     },

@@ -11,9 +11,12 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-const { notifyJiraPushFailed, notifyRunFailed } = await import(
-  "@/lib/notifications"
-);
+const {
+  notifyIssueAssigned,
+  notifyIssueMention,
+  notifyJiraPushFailed,
+  notifyRunFailed,
+} = await import("@/lib/notifications");
 
 describe("notifyJiraPushFailed", () => {
   beforeEach(() => {
@@ -52,6 +55,64 @@ describe("notifyJiraPushFailed", () => {
       reason: "conflict",
     });
     expect(inserted).toEqual([]);
+  });
+});
+
+describe("issue notifications show the key people see", () => {
+  beforeEach(() => {
+    inserted.length = 0;
+  });
+
+  it("stores the Jira key of a mirrored issue and links the Menara URL", async () => {
+    await notifyIssueAssigned({
+      assigneeId: "user-1",
+      actorId: "user-2",
+      projectKey: "ACME",
+      number: 12,
+      jiraKey: "BETA-7",
+      title: "Report empty",
+    });
+    expect(inserted).toEqual([
+      {
+        userId: "user-1",
+        type: "issue_assigned",
+        data: { key: "BETA", number: 7, title: "Report empty" },
+        href: "/ACME/issues/12",
+      },
+    ]);
+  });
+
+  it("keeps the Menara key of an issue that mirrors nothing", async () => {
+    await notifyIssueMention({
+      userId: "user-1",
+      actorId: "user-2",
+      projectKey: "ACME",
+      number: 12,
+      jiraKey: null,
+      title: "Report empty",
+    });
+    expect(inserted).toEqual([
+      {
+        userId: "user-1",
+        type: "issue_mention",
+        data: { key: "ACME", number: 12, title: "Report empty" },
+        href: "/ACME/issues/12",
+      },
+    ]);
+  });
+
+  it("stores the Jira key in a push failure", async () => {
+    await notifyJiraPushFailed({
+      userId: "user-1",
+      projectKey: "ACME",
+      number: 12,
+      jiraKey: "BETA-7",
+      fields: "status",
+      reason: "conflict",
+    });
+    expect(inserted).toMatchObject([
+      { data: { key: "BETA", number: 7 }, href: "/ACME/issues/12" },
+    ]);
   });
 });
 

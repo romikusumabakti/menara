@@ -13,6 +13,7 @@ import { type JiraDraft, jiraDraftSchema } from "@/lib/assistant/drafts";
 import { db } from "@/lib/db";
 import type { issues } from "@/lib/db/schema";
 import { getBranding } from "@/lib/instance-branding";
+import { issueKey } from "@/lib/issue-key";
 import {
   ISSUE_JIRA_ID_INDEX,
   insertIssueWithNextNumber,
@@ -348,7 +349,11 @@ export async function createJiraIssueFromDraft(
     entityType: "issue",
     entityId: created.issueId,
     data: {
-      key: `${created.projectKey ?? ""}-${created.number}`,
+      key: issueKey({
+        projectKey: created.projectKey ?? "",
+        number: created.number,
+        jiraKey: created.jiraKey,
+      }),
       jiraKey: created.jiraKey,
     },
   });

@@ -51,6 +51,7 @@ const group = (over: Partial<AttentionGroup> = {}): AttentionGroup =>
 const issue = (number: number): MyIssue => ({
   id: `i-${number}`,
   number,
+  jiraKey: null,
   title: "Fix it",
   status: "open",
   projectKey: "ACME",
@@ -114,6 +115,22 @@ describe("buildSuggestions", () => {
       },
       { kind: "general", params: { question: "changedToday" }, context: null },
     ]);
+  });
+
+  it("names a mirrored first issue by its Jira key", () => {
+    const out = buildSuggestions({
+      attention: [],
+      myIssues: {
+        items: [{ ...issue(12), jiraKey: "BETA-7" }],
+        total: 1,
+      },
+      recentEnvironments: [],
+    });
+    expect(out).toContainEqual({
+      kind: "myIssues",
+      params: { count: 1, firstKey: "BETA-7" },
+      context: null,
+    });
   });
 
   it("uses the most recent attention group", () => {

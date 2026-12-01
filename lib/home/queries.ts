@@ -118,6 +118,8 @@ export async function getAttentionGroups(): Promise<AttentionGroup[]> {
 export type MyIssue = {
   id: string;
   number: number;
+  /** The mirrored Jira key, if any. */
+  jiraKey: string | null;
   title: string;
   status: IssueStatus;
   projectKey: string;
@@ -144,6 +146,7 @@ export async function listMyOpenIssues(
       .select({
         id: issues.id,
         number: issues.number,
+        jiraKey: issues.jiraKey,
         title: issues.title,
         status: issues.status,
         projectId: issues.projectId,

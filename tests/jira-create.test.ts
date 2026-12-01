@@ -387,7 +387,7 @@ describe("createJiraIssueFromDraft", () => {
         action: "issue.created_from_assistant",
         entityType: "issue",
         entityId: "issue-1",
-        data: { key: "KMEM-43", jiraKey: "KST-901" },
+        data: { key: "KST-901", jiraKey: "KST-901" },
       },
     ]);
   });
@@ -550,7 +550,7 @@ describe("createJiraIssueFromDraft idempotency", () => {
     expect(state.linked).toEqual([{ draftId: DRAFT, issueId: "issue-synced" }]);
     expect(state.activity[0]).toMatchObject({
       entityId: "issue-synced",
-      data: { key: "KMEM-44", jiraKey: "KST-901" },
+      data: { key: "KST-901", jiraKey: "KST-901" },
     });
   });
 

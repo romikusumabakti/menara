@@ -256,6 +256,7 @@ function message(
         actor,
         project: String(d.project),
         key: String(d.key),
+        hasCounts: String(d.issueCount !== undefined),
         environmentCount: Number(d.environmentCount ?? 0),
         environments: String(d.environments ?? ""),
         hasEnvironments: String(Boolean(d.environments)),

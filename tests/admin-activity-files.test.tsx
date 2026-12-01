@@ -841,3 +841,18 @@ describe("activity page project lifecycle events", () => {
     expect(text).not.toContain("did something");
   });
 });
+
+describe("activity page project delete without counts", () => {
+  it("renders a deleted project without counts when they are unknown", async () => {
+    const text = await renderEvents([
+      row("1", "project.deleted", {
+        projectId: "p1",
+        project: "Lost Counts",
+        key: "LOST",
+      }),
+    ]);
+    expect(text).toContain("Rina deleted the project Lost Counts (LOST)");
+    expect(text).not.toContain("0 environments");
+    expect(text).not.toContain("0 issues");
+  });
+});

@@ -2483,7 +2483,7 @@
     "projectGroupReordered": "{actor} memindahkan urutan grup proyek {group}",
     "projectCreated": "{actor} membuat proyek {project} ({key}){hasGroup, select, true { di grup {group}} other {}}",
     "projectEdited": "{actor} mengubah proyek {project} ({changes})",
-    "projectDeleted": "{actor} menghapus proyek {project} ({key}) beserta {environmentCount, plural, other {# environment}}{hasEnvironments, select, true { ({environments})} other {}} dan {issueCount, plural, other {# isu}}{escrowConfirmed, select, true {, dengan konfirmasi kehilangan variabel escrow} other {}}",
+    "projectDeleted": "{actor} menghapus proyek {project} ({key}){hasCounts, select, true { beserta {environmentCount, plural, other {# environment}}{hasEnvironments, select, true { ({environments})} other {}} dan {issueCount, plural, other {# isu}}} other {}}{escrowConfirmed, select, true {, dengan konfirmasi kehilangan variabel escrow} other {}}",
     "projectGroupSet": "{actor} memindahkan {project} ke grup {group}",
     "projectGroupCleared": "{actor} mengeluarkan {project} dari grupnya",
     "projectSourceAdded": "{actor} menambahkan {app} ke sumber {project}",

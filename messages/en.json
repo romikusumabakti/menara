@@ -2483,7 +2483,7 @@
     "projectGroupReordered": "{actor} moved the project group {group}",
     "projectCreated": "{actor} created the project {project} ({key}){hasGroup, select, true { in the group {group}} other {}}",
     "projectEdited": "{actor} edited the project {project} ({changes})",
-    "projectDeleted": "{actor} deleted the project {project} ({key}) with {environmentCount, plural, one {# environment} other {# environments}}{hasEnvironments, select, true { ({environments})} other {}} and {issueCount, plural, one {# issue} other {# issues}}{escrowConfirmed, select, true {, confirming the loss of escrowed variables} other {}}",
+    "projectDeleted": "{actor} deleted the project {project} ({key}){hasCounts, select, true { with {environmentCount, plural, one {# environment} other {# environments}}{hasEnvironments, select, true { ({environments})} other {}} and {issueCount, plural, one {# issue} other {# issues}}} other {}}{escrowConfirmed, select, true {, confirming the loss of escrowed variables} other {}}",
     "projectGroupSet": "{actor} moved {project} to the group {group}",
     "projectGroupCleared": "{actor} removed {project} from its group",
     "projectSourceAdded": "{actor} added {app} to the sources of {project}",

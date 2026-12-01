@@ -2483,7 +2483,7 @@
     "projectGroupReordered": "{actor} 调整了项目分组 {group} 的顺序",
     "projectCreated": "{actor} 创建了项目 {project}（{key}）{hasGroup, select, true {，分组为 {group}} other {}}",
     "projectEdited": "{actor} 编辑了项目 {project}（{changes}）",
-    "projectDeleted": "{actor} 删除了项目 {project}（{key}），包含 {environmentCount} 个环境{hasEnvironments, select, true {（{environments}）} other {}}和 {issueCount} 个问题{escrowConfirmed, select, true {，并确认丢失托管变量} other {}}",
+    "projectDeleted": "{actor} 删除了项目 {project}（{key}）{hasCounts, select, true {，包含 {environmentCount} 个环境{hasEnvironments, select, true {（{environments}）} other {}}和 {issueCount} 个问题} other {}}{escrowConfirmed, select, true {，并确认丢失托管变量} other {}}",
     "projectGroupSet": "{actor} 将 {project} 移到分组 {group}",
     "projectGroupCleared": "{actor} 将 {project} 移出其分组",
     "projectSourceAdded": "{actor} 将 {app} 添加到 {project} 的来源",

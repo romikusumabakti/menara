@@ -2483,7 +2483,7 @@
     "projectGroupReordered": "نقل {actor} مجموعة المشاريع {group}",
     "projectCreated": "أنشأ {actor} المشروع {project} ({key}){hasGroup, select, true { في المجموعة {group}} other {}}",
     "projectEdited": "عدّل {actor} المشروع {project} ({changes})",
-    "projectDeleted": "حذف {actor} المشروع {project} ({key}) مع {environmentCount, plural, one {بيئة واحدة} other {# من البيئات}}{hasEnvironments, select, true { ({environments})} other {}} و{issueCount, plural, one {مشكلة واحدة} other {# من المشكلات}}{escrowConfirmed, select, true {، مع تأكيد فقدان المتغيرات المودعة} other {}}",
+    "projectDeleted": "حذف {actor} المشروع {project} ({key}){hasCounts, select, true { مع {environmentCount, plural, one {بيئة واحدة} other {# من البيئات}}{hasEnvironments, select, true { ({environments})} other {}} و{issueCount, plural, one {مشكلة واحدة} other {# من المشكلات}}} other {}}{escrowConfirmed, select, true {، مع تأكيد فقدان المتغيرات المودعة} other {}}",
     "projectGroupSet": "نقل {actor} {project} إلى المجموعة {group}",
     "projectGroupCleared": "أزال {actor} {project} من مجموعته",
     "projectSourceAdded": "أضاف {actor} {app} إلى مصادر {project}",

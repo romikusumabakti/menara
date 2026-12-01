@@ -514,13 +514,9 @@ export async function removeProject(
         )
       );
 
-  // Names and counts for the activity row: they are gone after the cascade.
-  const summary = await bestEffort(async () => {
-    const [project] = await db
-      .select({ name: projects.name, key: projects.key })
-      .from(projects)
-      .where(eq(projects.id, id))
-      .limit(1);
+  // Environment names and the issue count for the activity row: they are gone
+  // after the cascade. Best-effort; the row's name and key come from the delete.
+  const counts = await bestEffort(async () => {
     const envs = await db
       .select({ name: environments.name })
       .from(environments)
@@ -531,15 +527,13 @@ export async function removeProject(
       .from(issues)
       .where(eq(issues.projectId, id));
     return {
-      project: project?.name ?? "",
-      key: project?.key ?? "",
       environmentCount: envs.length,
       environments: joinNames(envs.map((e) => e.name)),
       issueCount: issueTotal?.total ?? 0,
     };
   }, null);
 
-  let deleted: { id: string } | undefined;
+  let deleted: { id: string; name: string; key: string } | undefined;
   try {
     deleted = await db.transaction(async (tx) => {
       // In id order, so two deletes never wait on each other's locks.
@@ -565,7 +559,7 @@ export async function removeProject(
             confirmed ? undefined : notExists(escrowed())
           )
         )
-        .returning({ id: projects.id });
+        .returning({ id: projects.id, name: projects.name, key: projects.key });
       // Refused (see below): undo the drains too.
       if (!row) throw new DeleteRefused();
       return row;
@@ -595,8 +589,14 @@ export async function removeProject(
     entityType: "project",
     entityId: id,
     data: {
-      ...(summary ?? { project: "", key: "" }),
-      ...(confirmed && { confirmEscrowedDeletion: "true" }),
+      projectId: deleted.id,
+      project: deleted.name,
+      key: deleted.key,
+      ...counts,
+      ...(confirmed &&
+        variables.some((v) => v.escrow) && {
+          confirmEscrowedDeletion: "true",
+        }),
     },
   });
   const byEnvironment = new Map<

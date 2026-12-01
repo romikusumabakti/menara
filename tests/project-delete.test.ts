@@ -30,13 +30,15 @@ const state = vi.hoisted(() => ({
   loginsAfter: null as { id: string }[] | null,
   environments: [] as { id: string }[],
   locked: [] as string[],
-  deleted: [] as { id: string }[],
+  deleted: [] as { id: string; name?: string; key?: string }[],
+  // The pre-delete summary read (environments, issue count) fails.
+  failSummary: false,
   deleteError: null as unknown,
   deletes: 0,
   activity: [] as unknown[],
   // project.created, project.edited and project.deleted rows (tested on Postgres in
   // project-activity-scratch.test.ts).
-  lifecycle: [] as { action: string }[],
+  lifecycle: [] as { action: string; data?: Record<string, unknown> }[],
   // drainLegacyConnections calls: the environment, whether inside the
   // transaction, and how many project deletes had run by then.
   drained: [] as { id: string; inTx: boolean; deletesBefore: number }[],
@@ -67,7 +69,7 @@ vi.mock("@/lib/activity", () => ({
         (entry as { action: string }).action
       )
     )
-      state.lifecycle.push(entry as { action: string });
+      state.lifecycle.push(entry as (typeof state.lifecycle)[number]);
     else state.activity.push(entry);
   },
 }));
@@ -84,12 +86,13 @@ vi.mock("@/server/i18n", () => ({
   getServerTranslator: async () => (key: string) => key,
 }));
 vi.mock("@/lib/db", async () => {
-  const { releases, environmentServices, environments } = await import(
+  const { releases, environmentServices, environments, issues } = await import(
     "@/lib/db/schema"
   );
   // A select on releases answers state.releases, on environment_services
   // state.logins, on environments state.environments, any other state.rows.
   const answer = (table: unknown) => {
+    if (table === issues && state.failSummary) throw new Error("read failed");
     if (table === releases) return state.releases;
     if (table === environmentServices) {
       return state.deletes > 0 && state.loginsAfter
@@ -167,7 +170,8 @@ beforeEach(() => {
   state.loginsAfter = null;
   state.environments = [];
   state.locked = [];
-  state.deleted = [{ id: PROJECT_ID }];
+  state.deleted = [{ id: PROJECT_ID, name: "ACME Shop", key: "ACME" }];
+  state.failSummary = false;
   state.deleteError = null;
   state.deletes = 0;
   state.activity = [];
@@ -182,6 +186,11 @@ describe("removeProject and escrowed variables", () => {
     expect(state.deletes).toBe(1);
     expect(state.activity).toEqual([]);
     expect(state.lifecycle.map((l) => l.action)).toEqual(["project.deleted"]);
+    expect(state.lifecycle[0]?.data).toMatchObject({
+      projectId: PROJECT_ID,
+      project: "ACME Shop",
+      key: "ACME",
+    });
   });
 
   it("refuses (409) while an environment has escrowed variables", async () => {
@@ -363,5 +372,36 @@ describe("removeProject and the environments' old connections", () => {
     });
     expect(state.drained).toHaveLength(1);
     expect(state.rolledBack).toBe(true);
+  });
+});
+
+describe("project.deleted when the summary read fails", () => {
+  it("still names the project and leaves the counts out", async () => {
+    state.failSummary = true;
+    expect(await removeProject(PROJECT_ID)).toMatchObject({ success: true });
+    const data = state.lifecycle[0]?.data;
+    expect(data).toEqual({
+      projectId: PROJECT_ID,
+      project: "ACME Shop",
+      key: "ACME",
+    });
+  });
+
+  it("flags the escrow confirmation only when escrowed variables were lost", async () => {
+    state.rows = [
+      { environmentId: ENV_A, environment: "Dev", name: "K", escrow: false },
+    ];
+    await removeProject(PROJECT_ID, { confirmEscrowedDeletion: true });
+    expect(state.lifecycle[0]?.data).not.toHaveProperty(
+      "confirmEscrowedDeletion"
+    );
+    state.lifecycle = [];
+    state.rows = [
+      { environmentId: ENV_A, environment: "Dev", name: "K", escrow: true },
+    ];
+    await removeProject(PROJECT_ID, { confirmEscrowedDeletion: true });
+    expect(state.lifecycle[0]?.data).toMatchObject({
+      confirmEscrowedDeletion: "true",
+    });
   });
 });

@@ -282,13 +282,15 @@ const RULE = /^(-{3,}|\*{3,}|_{3,})\s*$/;
  * same way we do; anything else stays literal text, which is what a Markdown
  * reader would show anyway.
  *
- * Order matters: code first (its contents are literal), then links, then the
- * emphasis marks by decreasing delimiter length so `**` never matches as two
- * `*`.
+ * Order matters: code first (its contents are literal), then images served by
+ * the Jira attachment proxy (a Menara-relative URL means nothing in Jira, so
+ * they go back as the plain `[attachment: <name>]` marker), then links, then
+ * the emphasis marks by decreasing delimiter length so `**` never matches as
+ * two `*`.
  */
 function parseInline(text: string): AdfNode[] {
   const pattern =
-    /(`[^`]+`)|(\[[^\]]*\]\([^)\s]+\))|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*]+\*)|(_[^_]+_)/;
+    /(`[^`]+`)|(!\[(?:\\.|[^\]\\])*\]\(\/api\/issues\/jira-attachments\/[^)\s]+\))|(\[[^\]]*\]\([^)\s]+\))|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*]+\*)|(_[^_]+_)/;
   const nodes: AdfNode[] = [];
   let rest = text;
 
@@ -305,6 +307,11 @@ function parseInline(text: string): AdfNode[] {
         text: token.slice(1, -1),
         marks: [{ type: "code" }],
       });
+    } else if (token.startsWith("![")) {
+      const alt = token
+        .slice(2, token.lastIndexOf("]("))
+        .replace(/\\(.)/g, "$1");
+      nodes.push({ type: "text", text: `[attachment: ${alt}]` });
     } else if (token.startsWith("[")) {
       const split = token.indexOf("](");
       const label = token.slice(1, split);

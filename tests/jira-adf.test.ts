@@ -388,3 +388,37 @@ describe("attachment media", () => {
     );
   });
 });
+
+describe("markdownToAdf proxied images", () => {
+  it("turns an image served by the attachment proxy into a plain marker", () => {
+    const result = markdownToAdf(
+      "see ![shot.png](/api/issues/jira-attachments/1/content?inline=1) here"
+    );
+    expect(result.content?.[0]?.content).toEqual([
+      { type: "text", text: "see " },
+      { type: "text", text: "[attachment: shot.png]" },
+      { type: "text", text: " here" },
+    ]);
+  });
+
+  it("unescapes the alt text", () => {
+    const result = markdownToAdf(
+      "![odd \\]name\\_(1)\\*.png](/api/issues/jira-attachments/10002/content?inline=1)"
+    );
+    expect(result.content?.[0]?.content).toEqual([
+      { type: "text", text: "[attachment: odd ]name_(1)*.png]" },
+    ]);
+  });
+
+  it("leaves other images as before", () => {
+    const result = markdownToAdf("![logo](https://x.test/logo.png)");
+    expect(result.content?.[0]?.content).toEqual([
+      { type: "text", text: "!" },
+      {
+        type: "text",
+        text: "logo",
+        marks: [{ type: "link", attrs: { href: "https://x.test/logo.png" } }],
+      },
+    ]);
+  });
+});

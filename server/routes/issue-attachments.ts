@@ -1,15 +1,23 @@
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { routeProjectGuard } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
-import { issueAttachments } from "@/lib/db/schema";
+import {
+  issueAttachments,
+  issueJiraAttachments,
+  issues,
+} from "@/lib/db/schema";
+import { JiraClient } from "@/lib/jira/client";
+import { resolveLink } from "@/lib/jira/sync";
 import { getObject, putObject } from "@/lib/storage";
 import {
   ISSUE_ATTACHMENT_MAX_BYTES,
   issueIdSchema,
   uuidSchema,
 } from "@/lib/validation";
+import { CodedHTTPException } from "@/server/errors";
 import { sessionRouter } from "@/server/router";
 import {
   deleteIssueAttachment,
@@ -38,6 +46,16 @@ function sanitizeFilename(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "file";
   const clean = base.replace(/[^\w.\- ]+/g, "_").trim();
   return (clean || "file").slice(0, 255);
+}
+
+const JIRA_ATTACHMENT_ID = /^\d{1,20}$/;
+
+function jiraUnavailable(status: 502 | 503) {
+  return new CodedHTTPException(
+    status,
+    "jira_unavailable",
+    "Jira is not available right now."
+  );
 }
 
 /**
@@ -148,6 +166,75 @@ export const issueAttachmentFilesRouter = sessionRouter()
           row.mime || obj.contentType || "application/octet-stream",
         "Content-Disposition": `attachment; filename="${row.filename}"; filename*=UTF-8''${encoded}`,
         "Cache-Control": "private, max-age=31536000, immutable",
+      },
+    });
+  })
+  /**
+   * Proxy a Jira attachment of a mirrored issue. Jira's own URLs need the
+   * link's credentials, so the bytes come through here: the caller must be able
+   * to read the issue (an invisible issue answers the same 404 as an unknown
+   * id), the server downloads with the stored credentials, and the response is
+   * locked down because the content is untrusted (sandboxed, never sniffed, and
+   * only a non-SVG image can render inline).
+   */
+  .get("/jira-attachments/:jiraAttachmentId/content", async (c) => {
+    const notFound = () => new Response("Not found", { status: 404 });
+    const jiraAttachmentId = c.req.param("jiraAttachmentId");
+    if (!JIRA_ATTACHMENT_ID.test(jiraAttachmentId)) return notFound();
+
+    // Jira ids are unique per Jira site, not across links, so the same id can
+    // sit on issues of different projects: serve the first one the caller sees.
+    const rows = await db
+      .select({
+        issueId: issueJiraAttachments.issueId,
+        projectId: issues.projectId,
+        filename: issueJiraAttachments.filename,
+        mime: issueJiraAttachments.mime,
+      })
+      .from(issueJiraAttachments)
+      .innerJoin(issues, eq(issues.id, issueJiraAttachments.issueId))
+      .where(eq(issueJiraAttachments.jiraAttachmentId, jiraAttachmentId));
+    let row: (typeof rows)[number] | undefined;
+    for (const candidate of rows) {
+      const guard = await routeProjectGuard(
+        { issueId: candidate.issueId },
+        { project: ["read"] }
+      );
+      if (guard.ok) {
+        row = candidate;
+        break;
+      }
+    }
+    if (!row) return notFound();
+
+    const resolved = await resolveLink(row.projectId);
+    if (!resolved?.link.enabled) throw jiraUnavailable(503);
+
+    let bytes: Uint8Array;
+    try {
+      ({ bytes } = await new JiraClient(
+        resolved.credentials
+      ).downloadAttachment(jiraAttachmentId));
+    } catch (error) {
+      // Name only: Jira's error text can carry request details.
+      console.error(
+        `Jira attachment ${jiraAttachmentId} download failed:`,
+        error instanceof Error ? error.name : "unknown error"
+      );
+      throw jiraUnavailable(502);
+    }
+
+    const inline =
+      c.req.query("inline") === "1" &&
+      row.mime.startsWith("image/") &&
+      row.mime !== "image/svg+xml";
+    return new Response(bytes as BodyInit, {
+      headers: {
+        "Content-Type": row.mime,
+        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${sanitizeFilename(row.filename)}"; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=300",
+        "Content-Security-Policy": "sandbox",
       },
     });
   });

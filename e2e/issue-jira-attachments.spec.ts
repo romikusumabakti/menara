@@ -1,0 +1,59 @@
+import { expect, test } from "@playwright/test";
+import postgres from "postgres";
+import { AUTH_FILE } from "./support";
+
+test.use({ storageState: AUTH_FILE });
+
+// A mirrored issue lists its Jira attachments next to Menara uploads, with a
+// Jira badge, a preview for images and no delete. The download itself is not
+// exercised: there is no Jira in e2e.
+
+const KEY = `J${Date.now().toString(36).slice(-5).toUpperCase()}`;
+
+test.beforeAll(async ({ browser, baseURL }) => {
+  const context = await browser.newContext({
+    baseURL,
+    storageState: AUTH_FILE,
+  });
+  let projectId: string;
+  try {
+    const project = await context.request.post(
+      "/api/project-catalog/add-project",
+      { data: { data: { name: `E2E ${KEY}`, key: KEY } } }
+    );
+    expect(project.ok()).toBe(true);
+    projectId = ((await project.json()) as { data: { id: string } }).data.id;
+    const issue = await context.request.post("/api/issues/create-issue", {
+      data: { data: { projectId, title: "Mirrored issue" } },
+    });
+    expect(issue.ok()).toBe(true);
+  } finally {
+    await context.close();
+  }
+  const sql = postgres(process.env.DATABASE_URL ?? "", { max: 1 });
+  try {
+    await sql`update issues set jira_key = ${`BETA-${KEY.length}`}, jira_synced_at = now()
+      where project_id = ${projectId} and number = 1`;
+    await sql`insert into issue_jira_attachments
+        (issue_id, jira_attachment_id, filename, mime, size_bytes)
+      select id, '910001', 'screenshot.png', 'image/png', 2048
+      from issues where project_id = ${projectId} and number = 1`;
+  } finally {
+    await sql.end();
+  }
+});
+
+test("a mirrored issue lists its Jira attachment with a badge and a preview", async ({
+  page,
+}) => {
+  await page.goto(`/en/${KEY}/issues/1`);
+  const row = page.getByRole("listitem").filter({ hasText: "screenshot.png" });
+  await expect(row).toBeVisible();
+  await expect(row.getByText("Jira", { exact: true })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await expect(row.getByRole("link", { name: "Download" })).toHaveAttribute(
+    "href",
+    "/api/issues/jira-attachments/910001/content"
+  );
+  await expect(row.getByRole("button", { name: "Preview" })).toBeVisible();
+});

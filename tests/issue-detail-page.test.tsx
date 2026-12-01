@@ -964,3 +964,67 @@ describe("comment composer", () => {
     expect(commentEditor().editor.getText()).toBe("Keep me");
   });
 });
+
+describe("attachments", () => {
+  const attachment = (over: Record<string, unknown>) => ({
+    id: "a1",
+    source: "menara",
+    filename: "log.txt",
+    mime: "text/plain",
+    sizeBytes: 10,
+    createdAt: T0,
+    href: "/api/issues/attachments/a1",
+    ...over,
+  });
+
+  it("lists Jira attachments with a badge and no delete", async () => {
+    await mount({
+      attachments: [
+        attachment({}),
+        attachment({
+          id: "j1",
+          source: "jira",
+          filename: "shot.png",
+          mime: "image/png",
+          href: "/api/issues/jira-attachments/10001/content",
+        }),
+        attachment({
+          id: "j2",
+          source: "jira",
+          filename: "vector.svg",
+          mime: "image/svg+xml",
+          href: "/api/issues/jira-attachments/10002/content",
+        }),
+      ] as unknown as Props["attachments"],
+    });
+    const items = [...document.querySelectorAll("li")].filter((li) =>
+      li.querySelector('a[aria-label="Download"]')
+    );
+    expect(items).toHaveLength(3);
+    const [own, shot, svg] = items as unknown as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(own.textContent).not.toContain("Jira");
+    expect(own.querySelector('button[aria-label="Delete"]')).not.toBeNull();
+    expect(shot.textContent).toContain("Jira");
+    expect(shot.querySelector('button[aria-label="Delete"]')).toBeNull();
+    expect(shot.querySelector("a")?.getAttribute("href")).toBe(
+      "/api/issues/jira-attachments/10001/content"
+    );
+    expect(shot.querySelector('button[aria-label="Preview"]')).not.toBeNull();
+    expect(svg.querySelector('button[aria-label="Preview"]')).toBeNull();
+    expect(own.querySelector('button[aria-label="Preview"]')).toBeNull();
+
+    await act(async () => {
+      (
+        shot.querySelector('button[aria-label="Preview"]') as HTMLElement
+      ).click();
+    });
+    const img = document.querySelector("img[alt='shot.png']");
+    expect(img?.getAttribute("src")).toBe(
+      "/api/issues/jira-attachments/10001/content?inline=1"
+    );
+  });
+});

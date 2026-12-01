@@ -1542,6 +1542,7 @@
     "noServerAvailable": "لا يتوفر خادم لهذا المشروع. اطلب من المسؤول تعيين خادم افتراضي أو فتح خادم."
   },
   "actionErrors": {
+    "jira_unavailable": "Jira غير متاح حاليًا.",
     "knowledgeVisibilityInvalid": "اختر الأدوار من القائمة فقط. يرى المسؤولون جميع المجموعات دائمًا.",
     "environmentKindProductionAdminOnly": "يمكن للمسؤول فقط تمييز بيئة على أنها بيئة إنتاج أو تغيير نوع بيئة إنتاج.",
     "environmentSlugInvalid": "استخدم من 1 إلى 40 حرفًا لاتينيًا صغيرًا وأرقامًا وشرطات مفردة، دون أن يبدأ أو ينتهي بشرطة.",
@@ -2239,6 +2240,8 @@
     "attachmentTooLarge": "الملف كبير جدًا (الحد 25 ميغابايت)",
     "attachmentDownload": "تنزيل",
     "attachmentDelete": "حذف",
+    "attachmentFromJira": "Jira",
+    "attachmentPreview": "معاينة",
     "testRuns": "عمليات الاختبار",
     "testNotePlaceholder": "ملاحظة (اختياري)",
     "testPass": "نجاح",

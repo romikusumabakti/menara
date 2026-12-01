@@ -1542,6 +1542,7 @@
     "noServerAvailable": "No server is available for this project. Ask an admin to set a default server or open one."
   },
   "actionErrors": {
+    "jira_unavailable": "Jira is not available right now.",
     "knowledgeVisibilityInvalid": "Choose only roles from the list. Admins always see every collection.",
     "environmentKindProductionAdminOnly": "Only an admin can mark an environment as production or change a production environment's kind.",
     "environmentSlugInvalid": "Use 1–40 lowercase letters, digits and single hyphens, not starting or ending with a hyphen.",
@@ -2239,6 +2240,8 @@
     "attachmentTooLarge": "File too large (max 25 MB)",
     "attachmentDownload": "Download",
     "attachmentDelete": "Delete",
+    "attachmentFromJira": "Jira",
+    "attachmentPreview": "Preview",
     "testRuns": "Test runs",
     "testNotePlaceholder": "Note (optional)",
     "testPass": "Pass",

@@ -1542,6 +1542,7 @@
     "noServerAvailable": "此项目没有可用的服务器。请让管理员设置默认服务器或开放一台服务器。"
   },
   "actionErrors": {
+    "jira_unavailable": "Jira 目前不可用。",
     "knowledgeVisibilityInvalid": "只能选择列表中的角色。管理员始终可以查看所有集合。",
     "environmentKindProductionAdminOnly": "只有管理员可以将环境标记为生产环境，或更改生产环境的类型。",
     "environmentSlugInvalid": "请使用 1–40 个小写字母、数字和单个连字符，且不能以连字符开头或结尾。",
@@ -2239,6 +2240,8 @@
     "attachmentTooLarge": "文件过大（上限 25 MB）",
     "attachmentDownload": "下载",
     "attachmentDelete": "删除",
+    "attachmentFromJira": "Jira",
+    "attachmentPreview": "预览",
     "testRuns": "测试记录",
     "testNotePlaceholder": "备注（可选）",
     "testPass": "通过",

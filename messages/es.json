@@ -1542,6 +1542,7 @@
     "noServerAvailable": "No hay ningún servidor disponible para este proyecto. Pida a un administrador que defina un servidor predeterminado o abra uno."
   },
   "actionErrors": {
+    "jira_unavailable": "Jira no está disponible ahora.",
     "knowledgeVisibilityInvalid": "Elige solo roles de la lista. Los administradores siempre ven todas las colecciones.",
     "environmentKindProductionAdminOnly": "Solo un administrador puede marcar un entorno como producción o cambiar el tipo de un entorno de producción.",
     "environmentSlugInvalid": "Usa de 1 a 40 letras minúsculas, dígitos y guiones simples, sin empezar ni terminar con guion.",
@@ -2239,6 +2240,8 @@
     "attachmentTooLarge": "Archivo demasiado grande (máx. 25 MB)",
     "attachmentDownload": "Descargar",
     "attachmentDelete": "Eliminar",
+    "attachmentFromJira": "Jira",
+    "attachmentPreview": "Vista previa",
     "testRuns": "Ejecuciones de prueba",
     "testNotePlaceholder": "Nota (opcional)",
     "testPass": "Correcta",

@@ -3,6 +3,7 @@ import {
   CircleCheck,
   CircleX,
   Download,
+  Eye,
   Paperclip,
   RotateCw,
   Trash2,
@@ -22,8 +23,15 @@ import { Markdown } from "@/components/markdown";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { RelativeTime } from "@/components/relative-time";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -85,6 +93,11 @@ const baseOf = (row: {
  * change (a Subtasks link), and no local state — text, labels, the base
  * version — may carry over to another issue.
  */
+/** Raster images only: SVG can carry script, so it is download-only. */
+function isPreviewable(a: IssueAttachmentRow) {
+  return a.mime.startsWith("image/") && a.mime !== "image/svg+xml";
+}
+
 export function IssueDetailClient(props: IssueDetailProps) {
   return <IssueDetailView key={props.issue.id} {...props} />;
 }
@@ -401,6 +414,8 @@ function IssueDetailView({
     }
   }
 
+  const [preview, setPreview] = React.useState<IssueAttachmentRow | null>(null);
+
   async function onDeleteAttachment(id: string) {
     const result = await deleteIssueAttachment(id);
     if (!result.success) toast.error(t("saveFailed"));
@@ -628,14 +643,30 @@ function IssueDetailView({
                   <span className="text-xs text-muted-foreground">
                     {formatBytes(a.sizeBytes)}
                   </span>
+                  {a.source === "jira" ? (
+                    <Badge variant="secondary">{t("attachmentFromJira")}</Badge>
+                  ) : null}
+                  {isPreviewable(a) ? (
+                    <TooltipHint label={t("attachmentPreview")}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={t("attachmentPreview")}
+                        onClick={() => setPreview(a)}
+                      >
+                        <Eye className="size-4" />
+                      </Button>
+                    </TooltipHint>
+                  ) : null}
                   <a
-                    href={`/api/issues/attachments/${a.id}`}
+                    href={a.href}
                     className="text-muted-foreground hover:text-foreground"
                     aria-label={t("attachmentDownload")}
                   >
                     <Download className="size-4" />
                   </a>
-                  {canEdit ? (
+                  {canEdit && a.source === "menara" ? (
                     <TooltipHint label={t("attachmentDelete")}>
                       <Button
                         variant="ghost"
@@ -652,6 +683,27 @@ function IssueDetailView({
               ))}
             </ul>
           ) : null}
+          <Dialog
+            open={preview !== null}
+            onOpenChange={(open) => {
+              if (!open) setPreview(null);
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle className="truncate">
+                  {preview?.filename}
+                </DialogTitle>
+              </DialogHeader>
+              {preview ? (
+                <img
+                  src={`${preview.href}?inline=1`}
+                  alt={preview.filename}
+                  className="max-h-[70vh] w-full object-contain"
+                />
+              ) : null}
+            </DialogContent>
+          </Dialog>
         </div>
 
         {/* Test runs */}

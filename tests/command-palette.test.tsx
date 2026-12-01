@@ -361,3 +361,35 @@ describe("command palette for staff", () => {
     }
   });
 });
+
+describe("command palette issue keys", () => {
+  const type = async (value: string) => {
+    const input = document.querySelector<HTMLInputElement>("[cmdk-input]");
+    if (!input) throw new Error("no input");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const openItem = () =>
+    [...document.querySelectorAll<HTMLElement>("[cmdk-item]")].find((item) =>
+      item.textContent?.startsWith("Open ")
+    );
+
+  it("offers Open <KEY> for a typed key", async () => {
+    await openPalette("engineer", "engineer");
+    await type(" beta-7 ");
+    expect(openItem()?.textContent).toBe("Open BETA-7");
+    await act(async () => openItem()?.click());
+    expect(push).toHaveBeenCalledWith("/issues/key/BETA-7");
+  });
+
+  it("offers nothing extra for plain text", async () => {
+    await openPalette("engineer", "engineer");
+    await type("deploy");
+    expect(openItem()).toBeUndefined();
+  });
+});

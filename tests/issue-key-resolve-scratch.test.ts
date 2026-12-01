@@ -153,6 +153,19 @@ describe.skipIf(!enabled)("issue key resolution on Postgres", () => {
     ).toBeNull();
   });
 
+  it("finds an issue by its Jira key", async () => {
+    const byKey = async (q: string, projectIds: string[]) =>
+      (await service.listAllIssuesFor(scope(projectIds), { q, status: "all" }))
+        .rows;
+    // ACME-1 mirrors Jira BETA-7; its own Menara key is ACME-1.
+    const found = await byKey("beta-7", [ACME]);
+    expect(found.map((row) => row.title)).toEqual(["one"]);
+    expect((await byKey("ZED-3", [ACME])).map((row) => row.title)).toEqual([
+      "three",
+    ]);
+    expect(await byKey("ZED-3", [BETA])).toEqual([]);
+  });
+
   it("hides keys of invisible projects", async () => {
     expect(
       await service.resolveIssueKeyFor(scope([BETA]), "ACME-1")

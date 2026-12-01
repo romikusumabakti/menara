@@ -116,6 +116,7 @@
     },
     "projects": "المشاريع",
     "askAssistant": "اسأل المساعد",
+    "openIssueKey": "فتح {key}",
     "chats": "الدردشات"
   },
   "nav": {

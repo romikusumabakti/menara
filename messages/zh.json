@@ -116,6 +116,7 @@
     },
     "projects": "项目",
     "askAssistant": "询问助手",
+    "openIssueKey": "打开 {key}",
     "chats": "聊天"
   },
   "nav": {

@@ -116,6 +116,7 @@
     },
     "projects": "Projects",
     "askAssistant": "Ask the assistant",
+    "openIssueKey": "Open {key}",
     "chats": "Chats"
   },
   "nav": {

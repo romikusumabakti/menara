@@ -116,6 +116,7 @@
     },
     "projects": "Proyek",
     "askAssistant": "Tanya asisten",
+    "openIssueKey": "Buka {key}",
     "chats": "Chat"
   },
   "nav": {

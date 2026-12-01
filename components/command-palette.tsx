@@ -54,6 +54,7 @@ import { type Locale, locales } from "@/i18n/locales";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { ACCENTS } from "@/lib/accents";
 import { authClient } from "@/lib/auth-client";
+import { parseIssueKey } from "@/lib/issue-key";
 import { MOTIFS } from "@/lib/motifs";
 import {
   groupEnvironmentsByProject,
@@ -86,8 +87,11 @@ const IDLE_CHATS = 5;
 const CHAT_PREFIX = "chat:";
 const chatValue = (id: string) => `${CHAT_PREFIX}${id}`;
 
+/** The "Open <KEY>" entry's cmdk value: it answers the typed key, so it always shows. */
+const ISSUE_KEY_PREFIX = "issue-key:";
+
 /**
- * cmdk's own score, except that a chat matches by its title (its keywords)
+ * cmdk's own score, except that the "Open <KEY>" entry always matches and a chat matches by its title (its keywords)
  * alone: its value only keeps entries apart, so typing "chat" or part of an
  * id finds nothing.
  */
@@ -96,6 +100,7 @@ export function paletteFilter(
   search: string,
   keywords?: string[]
 ): number {
+  if (value.startsWith(ISSUE_KEY_PREFIX)) return 1;
   if (value.startsWith(CHAT_PREFIX)) {
     return defaultFilter((keywords ?? []).join(" "), search);
   }
@@ -224,6 +229,8 @@ export function CommandPalette({
     close();
     fn();
   }
+  // A typed issue key (Menara's or Jira's) can be opened directly.
+  const typedKey = seesProjects ? parseIssueKey(search) : null;
   const showChats =
     open && seesProjects && assistantEnabled && projects.length > 0;
 
@@ -280,6 +287,20 @@ export function CommandPalette({
         />
         <CommandList>
           <CommandEmpty>{t("noResults")}</CommandEmpty>
+
+          {typedKey && (
+            <CommandGroup>
+              <CommandItem
+                value={`${ISSUE_KEY_PREFIX}${typedKey.key}`}
+                onSelect={() =>
+                  run(() => router.push(`/issues/key/${typedKey.key}`))
+                }
+              >
+                <CircleDot />
+                {t("openIssueKey", { key: typedKey.key })}
+              </CommandItem>
+            </CommandGroup>
+          )}
 
           <CommandGroup heading={t("navigation")}>
             <CommandItem

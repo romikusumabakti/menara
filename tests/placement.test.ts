@@ -118,6 +118,7 @@ const state = vi.hoisted(() => ({
   calls: [] as Call[],
 }));
 
+vi.mock("@/lib/activity", () => ({ recordActivity: async () => {} }));
 vi.mock("@/lib/auth-session", () => ({
   requireSession: async () => ({
     user: { id: state.userId, role: state.orgRole },
@@ -946,9 +947,10 @@ describe("server placement field", () => {
       placement: "restricted",
     });
     expect(result.success).toBe(true);
-    expect(state.calls.map((c) => c.op)).toEqual(["update"]);
-    expect(state.calls[0]?.table).toBe(schema.servers);
-    expect(state.calls[0]?.values).toMatchObject({ placement: "restricted" });
+    // The server is read once first (for its activity row), then updated.
+    expect(state.calls.map((c) => c.op)).toEqual(["select", "update"]);
+    expect(state.calls[1]?.table).toBe(schema.servers);
+    expect(state.calls[1]?.values).toMatchObject({ placement: "restricted" });
     const touched = state.calls.map((c) => c.table);
     expect(touched).not.toContain(schema.environments);
     expect(touched).not.toContain(schema.environmentServices);

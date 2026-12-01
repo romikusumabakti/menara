@@ -1,6 +1,8 @@
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { type OrgScope, requireOrgPermissionIn } from "@/lib/access-scope";
+import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
 import { requireSession } from "@/lib/auth-session";
 import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
@@ -163,7 +165,7 @@ export async function getServerFor(
 export async function createServer(
   data: ServerInput
 ): Promise<ActionResponse<Server>> {
-  await requireOrgPermission({ server: ["manage"] });
+  const session = await requireOrgPermission({ server: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   const parsed = serverInputSchema.safeParse(data);
   if (!parsed.success) {
@@ -206,6 +208,22 @@ export async function createServer(
       await db.insert(servers).values(values).returning(),
       "server"
     );
+    // Display fields only: never the password.
+    await recordActivity({
+      actorId: session.user.id,
+      action: "server.created",
+      entityType: "server",
+      entityId: created.id,
+      data: {
+        server: created.name,
+        host: created.host,
+        username: created.username,
+        auth: created.auth,
+        placement: created.placement,
+        infraOnly: String(created.infraOnly),
+        ...(created.sshFrom ? { sshFrom: created.sshFrom } : {}),
+      },
+    });
     return { success: true, data: created, message: t("serverCreated") };
   } catch (error) {
     console.error("Failed to create server:", error);
@@ -217,7 +235,7 @@ export async function updateServer(
   id: string,
   data: Partial<NewServer>
 ): Promise<ActionResponse> {
-  await requireOrgPermission({ server: ["manage"] });
+  const session = await requireOrgPermission({ server: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   const parsed = serverUpdateSchema.safeParse(data);
   if (!parsed.success) {
@@ -228,16 +246,23 @@ export async function updateServer(
   const patch = { ...parsed.data };
   const settingPassword = Boolean(patch.password);
   if (patch.password) patch.password = encryptSecret(patch.password);
-  if (settingPassword) {
-    const [current] = await db
-      .select({ auth: servers.auth })
-      .from(servers)
-      .where(eq(servers.id, id))
-      .limit(1);
-    if (current?.auth === "key") {
-      return { success: false, message: t("keyServerNoPassword") };
-    }
+  const [before] = await db
+    .select({
+      name: servers.name,
+      host: servers.host,
+      username: servers.username,
+      sftpRoot: servers.sftpRoot,
+      placement: servers.placement,
+      infraOnly: servers.infraOnly,
+      auth: servers.auth,
+    })
+    .from(servers)
+    .where(eq(servers.id, id))
+    .limit(1);
+  if (settingPassword && before?.auth === "key") {
+    return { success: false, message: t("keyServerNoPassword") };
   }
+  let hostKeyCleared = false;
   try {
     const write = (
       tx: Pick<typeof db, "update">,
@@ -267,10 +292,42 @@ export async function updateServer(
               .where(eq(servers.id, id))
               .for("update");
             const moved = current !== undefined && current.host !== newHost;
+            hostKeyCleared = moved;
             return write(tx, moved ? HOST_KEY_CLEARED : {});
           });
     if (!updated) {
       return { success: false, message: t("serverNotFound") };
+    }
+    // Shown fields as from -> to; the password only as "changed".
+    const changes = before
+      ? changedFields(
+          { ...before, password: null as string | null },
+          { ...parsed.data, password: patch.password },
+          {
+            show: [
+              "name",
+              "host",
+              "username",
+              "sftpRoot",
+              "placement",
+              "infraOnly",
+            ],
+            secret: ["password"],
+          }
+        )
+      : {};
+    if (Object.keys(changes).length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "server.updated",
+        entityType: "server",
+        entityId: id,
+        data: {
+          server: parsed.data.name ?? before?.name ?? "",
+          ...changes,
+          ...(hostKeyCleared ? { hostKeyCleared: "true" } : {}),
+        },
+      });
     }
     return { success: true, message: t("serverUpdated") };
   } catch (error) {
@@ -386,12 +443,19 @@ export type BulkDeleteServersResult =
 export async function bulkDeleteServers(
   ids: string[]
 ): Promise<BulkDeleteServersResult> {
-  await requireOrgPermission({ server: ["manage"] });
+  const session = await requireOrgPermission({ server: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   if (ids.length === 0) {
     return { success: true, deleted: 0, failed: [] };
   }
+  // Names are read first: the rows are gone after the delete.
+  const named = await db
+    .select({ id: servers.id, name: servers.name })
+    .from(servers)
+    .where(inArray(servers.id, ids));
+  const nameOf = new Map(named.map((row) => [row.id, row.name]));
   let deleted = 0;
+  const deletedNames: string[] = [];
   const failed: { id: string; message: string }[] = [];
   for (const id of ids) {
     try {
@@ -401,6 +465,7 @@ export async function bulkDeleteServers(
         .returning({ id: servers.id });
       if (result.length > 0) {
         deleted += 1;
+        deletedNames.push(nameOf.get(id) ?? id);
       } else {
         failed.push({ id, message: t("serverNotFound") });
       }
@@ -414,14 +479,36 @@ export async function bulkDeleteServers(
       failed.push({ id, message: t("serverDeleteFailed") });
     }
   }
+  if (deleted > 0) {
+    await recordActivity({
+      actorId: session.user.id,
+      action: "server.bulkDeleted",
+      entityType: "server",
+      data: { servers: deletedNames.join(", "), count: deleted },
+    });
+  }
   return { success: true, deleted, failed };
 }
 
 export async function deleteServer(id: string): Promise<ActionResponse> {
-  await requireOrgPermission({ server: ["manage"] });
+  const session = await requireOrgPermission({ server: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   try {
+    const [named] = await db
+      .select({ name: servers.name })
+      .from(servers)
+      .where(eq(servers.id, id))
+      .limit(1);
     await db.delete(servers).where(eq(servers.id, id));
+    if (named) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "server.deleted",
+        entityType: "server",
+        entityId: id,
+        data: { server: named.name },
+      });
+    }
     return { success: true, message: t("serverDeleted") };
   } catch (error) {
     // FK violation: server is referenced by at least one project.

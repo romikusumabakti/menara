@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
+import { recordActivity } from "@/lib/activity";
 import {
   orgGrantAllows,
   orgGrantRole,
@@ -120,6 +121,7 @@ function takenCode(
 }
 
 type Caller = {
+  userId: string;
   orgRole: string | null | undefined;
   projectRole: ProjectRole;
 };
@@ -149,7 +151,11 @@ async function authorize(input: NewEnvironmentInput): Promise<Caller> {
       "Choosing a pipeline needs integration:manage"
     );
   }
-  return { orgRole: orgGrantRole(session), projectRole: role };
+  return {
+    userId: session.user.id,
+    orgRole: orgGrantRole(session),
+    projectRole: role,
+  };
 }
 
 /** Runs a CI server call, turning its failure into a 502. */
@@ -315,6 +321,7 @@ async function loadContext(
         .select({
           id: projects.id,
           key: projects.key,
+          name: projects.name,
           defaultServerId: projects.defaultServerId,
         })
         .from(projects)
@@ -602,12 +609,23 @@ async function saveDefaultServer(
     return;
   }
   try {
-    await db
+    const saved = await db
       .update(projects)
       .set({ defaultServerId: serverId })
       .where(
         and(eq(projects.id, ctx.project.id), isNull(projects.defaultServerId))
-      );
+      )
+      .returning({ id: projects.id });
+    // Same row and data as editProject writes for this change.
+    if (saved.length > 0) {
+      await recordActivity({
+        actorId: caller.userId,
+        action: "project.defaultServerChanged",
+        entityType: "project",
+        entityId: ctx.project.id,
+        data: { project: ctx.project.name, server: server.name },
+      });
+    }
   } catch (error) {
     // The environment exists; the default can still be set in Settings.
     console.error("Saving the project default server failed:", error);

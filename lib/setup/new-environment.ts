@@ -138,7 +138,12 @@ export const newEnvironmentInputSchema = z
 export type NewEnvironmentInput = z.infer<typeof newEnvironmentInputSchema>;
 
 export type NewEnvironmentContext = {
-  project: { id: string; key: string; defaultServerId: string | null };
+  project: {
+    id: string;
+    key: string;
+    name: string;
+    defaultServerId: string | null;
+  };
   /** The servers the caller may place the environment on. */
   servers: {
     id: string;

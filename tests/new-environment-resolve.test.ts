@@ -57,7 +57,12 @@ function context(
   overrides: Partial<NewEnvironmentContext> = {}
 ): NewEnvironmentContext {
   return {
-    project: { id: PROJECT, key: "CNRY", defaultServerId: SERVER },
+    project: {
+      id: PROJECT,
+      key: "CNRY",
+      name: "Canary",
+      defaultServerId: SERVER,
+    },
     servers: [
       {
         id: SERVER,
@@ -260,7 +265,12 @@ describe("resolveNewEnvironment", () => {
     const plan = resolveNewEnvironment(
       input(),
       context({
-        project: { id: PROJECT, key: "CNRY", defaultServerId: null },
+        project: {
+          id: PROJECT,
+          key: "CNRY",
+          name: "Canary",
+          defaultServerId: null,
+        },
         servers: [],
       })
     );
@@ -273,14 +283,26 @@ describe("resolveNewEnvironment", () => {
   it("asks for a server when the project has no default but servers exist", () => {
     const plan = resolveNewEnvironment(
       input(),
-      context({ project: { id: PROJECT, key: "CNRY", defaultServerId: null } })
+      context({
+        project: {
+          id: PROJECT,
+          key: "CNRY",
+          name: "Canary",
+          defaultServerId: null,
+        },
+      })
     );
     expect(plan.issues).toContainEqual({ field: "serverId", code: "required" });
   });
 
   it("never uses a default server the caller may not place on", () => {
     const hidden = "0197f3a0-1b2c-7def-8000-0000000000ee";
-    const project = { id: PROJECT, key: "CNRY", defaultServerId: hidden };
+    const project = {
+      id: PROJECT,
+      key: "CNRY",
+      name: "Canary",
+      defaultServerId: hidden,
+    };
     const plan = resolveNewEnvironment(input(), context({ project }));
     expect(plan.issues).toContainEqual({ field: "serverId", code: "required" });
     expect(plan.setup.server.serverId).toBe("");

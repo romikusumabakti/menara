@@ -18,6 +18,7 @@ import {
   scopedProjectFilter,
 } from "@/lib/access-scope";
 import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
 import { assignableUsersWhere } from "@/lib/assignees";
 import { getServerSession } from "@/lib/auth-session";
 import {
@@ -1124,6 +1125,25 @@ export async function insertEnvironmentIn(
 
 export type EnvironmentServiceValues = ServiceValues;
 
+async function projectNameOf(projectId: string): Promise<string> {
+  const [row] = await db
+    .select({ name: projects.name })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  return row?.name ?? "";
+}
+
+async function userNameOf(userId: string | null | undefined): Promise<string> {
+  if (!userId) return "";
+  const [row] = await db
+    .select({ name: userTable.name })
+    .from(userTable)
+    .where(eq(userTable.id, userId))
+    .limit(1);
+  return row?.name ?? "";
+}
+
 export async function createEnvironment(
   data: unknown
 ): Promise<ActionResponse<Environment>> {
@@ -1152,6 +1172,20 @@ export async function createEnvironment(
         ownerId: input.ownerId ?? session.user.id,
       })
     );
+
+    // Display names only: never the database password or the clock API key.
+    await recordActivity({
+      actorId: session.user.id,
+      action: "environment.created",
+      entityType: "environment",
+      entityId: insertedEnvironment.id,
+      data: {
+        environment: insertedEnvironment.name,
+        project: await projectNameOf(insertedEnvironment.projectId),
+        kind: insertedEnvironment.kind ?? "",
+        owner: await userNameOf(insertedEnvironment.ownerId),
+      },
+    });
 
     return {
       success: true,
@@ -1475,6 +1509,14 @@ export async function updateEnvironment(
     if (!updatedEnvironment) {
       return { success: false, message: "Environment not found" };
     }
+    await recordEnvironmentUpdate({
+      actorId: session.user.id,
+      stored,
+      input,
+      updated: updatedEnvironment,
+      addedRoles: insertValues.map((v) => v.role),
+      removedRoles: removeRoles.filter((role) => hasService(stored, role)),
+    });
     if (slugChangedFrom !== null) {
       await recordActivity({
         actorId: session.user.id,
@@ -1505,6 +1547,85 @@ export async function updateEnvironment(
     console.error(`Failed to update environment ${id}:`, error);
     return { success: false, message: "Failed to update environment" };
   }
+}
+
+// The `environment.updated` row: shown fields as from -> to (owner and project
+// by display name), the two secrets only as "changed", and the roles of the
+// services added or removed. The URL name has its own row (slugChanged). Nothing
+// is recorded when none of this changed.
+export async function recordEnvironmentUpdate({
+  actorId,
+  stored,
+  input,
+  updated,
+  addedRoles,
+  removedRoles,
+}: {
+  actorId: string;
+  stored: EnvironmentWithServers;
+  input: EnvironmentUpdate;
+  updated: Environment;
+  addedRoles: string[];
+  removedRoles: string[];
+}): Promise<void> {
+  const storedDb = findService(stored, "db");
+  const storedBackend = findService(stored, "backend");
+  const [project, owner] = await Promise.all([
+    input.projectId !== undefined && input.projectId !== stored.projectId
+      ? Promise.all([
+          projectNameOf(stored.projectId),
+          projectNameOf(input.projectId),
+        ])
+      : undefined,
+    input.ownerId !== undefined && input.ownerId !== stored.ownerId
+      ? Promise.all([userNameOf(stored.ownerId), userNameOf(input.ownerId)])
+      : undefined,
+  ]);
+  const changes = changedFields(
+    {
+      name: stored.name,
+      kind: stored.kind,
+      url: stored.url,
+      owner: owner?.[0],
+      project: project?.[0],
+      dbPassword: storedDb?.dbPassword,
+      backendMockTimeApiKey: storedBackend?.mockTimeApiKey,
+    } as Record<string, string | null | undefined>,
+    {
+      name: input.name,
+      kind: input.kind,
+      url: input.url,
+      owner: owner?.[1],
+      project: project?.[1],
+      dbPassword: input.dbPassword,
+      backendMockTimeApiKey: input.backendMockTimeApiKey,
+    },
+    {
+      show: ["name", "kind", "url", "owner", "project"],
+      secret: ["dbPassword", "backendMockTimeApiKey"],
+    }
+  );
+  if (
+    Object.keys(changes).length === 0 &&
+    addedRoles.length === 0 &&
+    removedRoles.length === 0
+  ) {
+    return;
+  }
+  await recordActivity({
+    actorId,
+    action: "environment.updated",
+    entityType: "environment",
+    entityId: updated.id,
+    data: {
+      environment: updated.name,
+      ...changes,
+      ...(addedRoles.length > 0 ? { servicesAdded: addedRoles.join(",") } : {}),
+      ...(removedRoles.length > 0
+        ? { servicesRemoved: removedRoles.join(",") }
+        : {}),
+    },
+  });
 }
 
 // The db binding fields that move the database somewhere else: the

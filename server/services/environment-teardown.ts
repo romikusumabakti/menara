@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { recordActivity } from "@/lib/activity";
 import {
   orgGrantAllows,
   orgGrantRole,
@@ -93,6 +94,28 @@ async function queueRun(
   return { runId: started.runId };
 }
 
+/** The teardown rows: names and ids, `production` only when it is true. */
+async function recordTeardown(
+  actorId: string,
+  action: "teardownStarted" | "teardownRetried" | "teardownCancelled",
+  environmentId: string,
+  subject: { name: string },
+  production: boolean,
+  extra: Record<string, string> = {}
+): Promise<void> {
+  await recordActivity({
+    actorId,
+    action: `environment.${action}`,
+    entityType: "environment",
+    entityId: environmentId,
+    data: {
+      environment: subject.name,
+      ...(production ? { production: "true" } : {}),
+      ...extra,
+    },
+  });
+}
+
 /**
  * Starts a full teardown: checks the confirmations, plans the steps and
  * queues the job. A teardown that already got somewhere (a step is done) is
@@ -137,9 +160,21 @@ export async function startTeardown(
           : step
       )
     : plan.steps;
-  return queueRun(environmentId, session.user.id, "start", () =>
+  const run = await queueRun(environmentId, session.user.id, "start", () =>
     saveTeardownSteps(environmentId, steps)
   );
+  await recordTeardown(
+    session.user.id,
+    "teardownStarted",
+    environmentId,
+    subject,
+    production,
+    {
+      runId: run.runId,
+      ...(escrowConfirmed ? { confirmEscrowedDeletion: "true" } : {}),
+    }
+  );
+  return run;
 }
 
 /**
@@ -156,7 +191,10 @@ export async function retryTeardown(
     { environmentId },
     { environment: ["delete"] }
   );
-  await subjectFor(environmentId, orgGrantRole(session));
+  const { subject, production } = await subjectFor(
+    environmentId,
+    orgGrantRole(session)
+  );
   const confirmEscrow = input.confirmEscrowedDeletion === true;
   if (confirmEscrow && !orgGrantAllows(session, { integration: ["manage"] })) {
     throw await escrowRefusal();
@@ -165,7 +203,7 @@ export async function retryTeardown(
   if (!state.planned) notFound();
   if (state.running) refusal(409, "teardownRunning");
   if (await environmentBusy(environmentId)) refusal(409, "environmentBusy");
-  return queueRun(
+  const run = await queueRun(
     environmentId,
     session.user.id,
     "retry",
@@ -173,6 +211,18 @@ export async function retryTeardown(
       ? () => confirmTeardownEscrowedDeletion(environmentId)
       : undefined
   );
+  await recordTeardown(
+    session.user.id,
+    "teardownRetried",
+    environmentId,
+    subject,
+    production,
+    {
+      runId: run.runId,
+      ...(confirmEscrow ? { confirmEscrowedDeletion: "true" } : {}),
+    }
+  );
+  return run;
 }
 
 /**
@@ -188,10 +238,20 @@ export async function cancelTeardown(
     { environmentId },
     { environment: ["delete"] }
   );
-  await subjectFor(environmentId, orgGrantRole(session));
+  const { subject, production } = await subjectFor(
+    environmentId,
+    orgGrantRole(session)
+  );
   const result = await cancelTeardownSteps(environmentId);
   if ("nothing" in result) notFound();
   if ("refusal" in result) refusal(409, result.refusal);
+  await recordTeardown(
+    session.user.id,
+    "teardownCancelled",
+    environmentId,
+    subject,
+    production
+  );
   return { cancelled: true };
 }
 

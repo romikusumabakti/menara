@@ -27,6 +27,13 @@ const state = vi.hoisted(() => ({
   inserts: [] as string[],
   services: [] as Row[],
   calls: [] as string[],
+  activity: [] as Row[],
+}));
+
+vi.mock("@/lib/activity", () => ({
+  recordActivity: async (input: Row) => {
+    state.activity.push(input);
+  },
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -87,11 +94,15 @@ vi.mock("@/lib/db", async () => {
       select: () => ({ from: chain }),
       update: (table: unknown) => ({
         set: (values: Row) => ({
-          where: async (where: unknown) => {
+          where: (where: unknown) => {
             state.updates.push({
               table: getTableName(table as never),
               values,
               where,
+            });
+            // Awaited as is, or with .returning() (the conditional default).
+            return Object.assign(Promise.resolve(), {
+              returning: async () => [{ id: PROJECT_ID }],
             });
           },
         }),
@@ -290,7 +301,9 @@ beforeEach(() => {
   state.projectRole = "engineer";
   state.orgRole = "engineer";
   state.rows = {
-    projects: [{ id: PROJECT_ID, key: "CNRY", defaultServerId: null }],
+    projects: [
+      { id: PROJECT_ID, key: "CNRY", name: "Canary", defaultServerId: null },
+    ],
     servers: [
       { id: OPEN_SERVER, name: "dev-1", placement: "open" },
       { id: RESTRICTED_SERVER, name: "prod-1", placement: "restricted" },
@@ -304,6 +317,7 @@ beforeEach(() => {
   state.inserts = [];
   state.services = [];
   state.calls = [];
+  state.activity = [];
   detection.pipeline = { kind: "none" };
   for (const fn of [...Object.values(setup), ...Object.values(apps)]) {
     fn.mockReset();
@@ -410,6 +424,16 @@ describe("POST /api/setup/new-environment", () => {
       '(("projects"."id" = $1) and (("projects"."default_server_id" is null)))'
     );
     expect(params).toEqual([PROJECT_ID]);
+    // The same row and data editProject writes for a default server change.
+    expect(state.activity).toEqual([
+      {
+        actorId: "user-1",
+        action: "project.defaultServerChanged",
+        entityType: "project",
+        entityId: PROJECT_ID,
+        data: { project: "Canary", server: "dev-1" },
+      },
+    ]);
   });
 
   it("a server manager's restricted choice becomes the default", async () => {
@@ -447,6 +471,7 @@ describe("POST /api/setup/new-environment", () => {
     });
     expect(res.status).toBe(201);
     expect(state.updates).toEqual([]);
+    expect(state.activity).toEqual([]);
   });
 
   it("keeps an existing project default", async () => {

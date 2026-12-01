@@ -45,12 +45,36 @@ const VARIABLE_MESSAGES = {
   "variable.escrowRemoved": "variableEscrowRemoved",
 } as const;
 
+const TEARDOWN_MESSAGES = {
+  "environment.teardownStarted": "environmentTeardownStarted",
+  "environment.teardownRetried": "environmentTeardownRetried",
+  "environment.teardownCancelled": "environmentTeardownCancelled",
+} as const;
+
 const AUTH_METHODS: readonly SignInMethod[] = [
   "password",
   "password+totp",
   "passkey",
   "microsoft",
 ];
+
+// The changed fields of an "updated" row, from changedFields(): `name: old →
+// new` for a shown field, the bare field name for a secret (its value is never
+// stored), then the services added or removed and a cleared host key pin.
+function changesSummary(d: Record<string, string | number>): string {
+  const parts = String(d.changed ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map((key) =>
+      `${key}From` in d
+        ? `${key}: ${d[`${key}From`] || "—"} → ${d[`${key}To`] || "—"}`
+        : key
+    );
+  if (d.servicesAdded) parts.push(`+ ${d.servicesAdded}`);
+  if (d.servicesRemoved) parts.push(`− ${d.servicesRemoved}`);
+  if (d.hostKeyCleared) parts.push("host key pin cleared");
+  return parts.join(", ");
+}
 
 function authMethod(
   t: ReturnType<typeof useTranslations<"activity">>,
@@ -447,6 +471,46 @@ function message(
         environment: String(d.environment),
         from: String(d.from),
         to: String(d.to),
+      });
+    case "environment.created":
+      return t("environmentCreated", {
+        actor,
+        environment: String(d.environment),
+        project: String(d.project),
+      });
+    case "environment.updated":
+      return t("environmentUpdated", {
+        actor,
+        environment: String(d.environment),
+        changes: changesSummary(d),
+      });
+    case "environment.teardownStarted":
+    case "environment.teardownRetried":
+    case "environment.teardownCancelled":
+      return t(TEARDOWN_MESSAGES[row.action], {
+        actor,
+        environment: String(d.environment),
+        production: d.production ? "true" : "false",
+      });
+    case "server.created":
+      return t("serverCreated", {
+        actor,
+        server: String(d.server),
+        host: String(d.host),
+      });
+    case "server.updated":
+      return t("serverUpdated", {
+        actor,
+        server: String(d.server),
+        changes: changesSummary(d),
+      });
+    case "server.deleted":
+      return t("serverDeleted", { actor, server: String(d.server) });
+    case "server.bulkDeleted":
+      return t("serverBulkDeleted", {
+        actor,
+        count: Number(d.count),
+        servers: String(d.servers),
       });
     case "environment.provision":
       return t("environmentProvisioned", {

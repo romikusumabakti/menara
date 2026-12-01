@@ -264,6 +264,16 @@ describe.skipIf(!enabled)("knowledge activity on Postgres", () => {
     expect(edited.data.changed).toContain("content");
     expect(JSON.stringify(edited)).not.toContain("SECRET BODY");
 
+    // Saving the same text again changes nothing, so it logs nothing.
+    const updatedBefore = (await rows("knowledge.documentUpdated")).length;
+    await svc.updateDocumentFor(qa, docId, {
+      title: "Deploy Handbook",
+      content: "SECRET BODY TWO",
+    });
+    expect((await rows("knowledge.documentUpdated")).length).toBe(
+      updatedBefore
+    );
+
     await svc.moveDocumentFor(qa, {
       documentId: docId,
       collectionId: other.data.id,

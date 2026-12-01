@@ -754,6 +754,14 @@ async function recordDocumentUpdate(
     project: d.projectId,
     published: d.publishedAt ? "true" : "false",
   });
+  // A save that changes nothing (the editor re-saves unchanged text) is no
+  // event.
+  const changes = changedFields(
+    view(before, from?.name ?? ""),
+    view(doc, target?.name ?? ""),
+    { show: ["title", "slug", "collection"], secret: ["content"] }
+  );
+  if (Object.keys(changes).length === 0) return;
   await recordActivity({
     actorId: actor.userId,
     action: "knowledge.documentUpdated",
@@ -764,11 +772,7 @@ async function recordDocumentUpdate(
           title: doc.title,
           collection: target?.name ?? "",
           version: doc.version,
-          ...changedFields(
-            view(before, from?.name ?? ""),
-            view(doc, target?.name ?? ""),
-            { show: ["title", "slug", "collection"], secret: ["content"] }
-          ),
+          ...changes,
         }
       : { ...RESTRICTED, version: doc.version },
   });

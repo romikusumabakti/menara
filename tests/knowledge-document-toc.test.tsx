@@ -75,6 +75,6 @@ describe("DocumentTocRail", () => {
     await render("doc-1:t1");
     const aside = container.querySelector("aside");
     expect(aside?.className).toContain("self-start");
-    expect(aside?.querySelector(".sticky")).not.toBeNull();
+    expect(aside?.className).toContain("sticky");
   });
 });

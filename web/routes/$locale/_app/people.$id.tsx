@@ -26,10 +26,10 @@ import { uuidSchema } from "@/lib/validation";
 import { useMe } from "@/web/api/session";
 import { getPersonQuery } from "@/web/api/users";
 import { orNotFound } from "@/web/project-guard";
-
-// Both side-by-side lists show this many rows (projects collapse behind
-// "Show all", issues link to the filtered list) so the two cards stay level.
-const LIST_ROWS = 8;
+import {
+  ProfileOpenIssuesCard,
+  ProfileProjectsCard,
+} from "./-components/people/profile-lists";
 
 const RUN_STATUS_KEYS = {
   started: "statusRunning",
@@ -80,22 +80,11 @@ function PersonPage() {
   const me = useMe();
   const t = useTranslations("people");
   const tRole = useTranslations("users.role");
-  const tIssues = useTranslations("issues");
   const tHistory = useTranslations("history");
   const format = useFormatter();
   const relativeTimeText = useRelativeTimeText();
   const isMe = me?.user.id === id;
   const canManage = canOrg(me?.orgRole, { user: ["update"] });
-
-  const shownProjects = projects.slice(0, LIST_ROWS);
-  const moreProjects = projects.slice(LIST_ROWS);
-  const projectItem = (p: (typeof projects)[number]) => (
-    <li key={p.id} className="flex items-center justify-between gap-2">
-      <Link href={`/${p.key}`} className="truncate hover:underline">
-        {p.name}
-      </Link>
-    </li>
-  );
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
@@ -253,73 +242,8 @@ function PersonPage() {
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("projects")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {projects.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t("noSharedProjects")}
-              </p>
-            ) : (
-              <>
-                <ul className="flex flex-col gap-2 text-sm">
-                  {shownProjects.map(projectItem)}
-                </ul>
-                {moreProjects.length > 0 && (
-                  <details className="group mt-2">
-                    <summary className="cursor-pointer list-none text-sm underline underline-offset-2 group-open:hidden">
-                      {t("showAllProjects", { count: projects.length })}
-                    </summary>
-                    <ul className="flex flex-col gap-2 text-sm">
-                      {moreProjects.map(projectItem)}
-                    </ul>
-                  </details>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {t("openIssues", { count: openIssues.total })}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            {openIssues.items.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t("noOpenIssues")}
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {openIssues.items.map((i) => (
-                  <li key={i.id} className="flex items-center gap-2 text-sm">
-                    <Link
-                      href={`/${i.projectKey}/issues/${i.number}`}
-                      className="font-mono text-muted-foreground hover:underline"
-                    >
-                      {i.projectKey}-{i.number}
-                    </Link>
-                    <span className="truncate">{i.title}</span>
-                    <Badge variant="secondary" className="ms-auto shrink-0">
-                      {tIssues(`status.${i.status}`)}
-                    </Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {openIssues.total > openIssues.items.length && (
-              <Link
-                href={`/issues?assignee=${id}`}
-                className="text-sm underline underline-offset-2"
-              >
-                {t("viewAllIssues")}
-              </Link>
-            )}
-          </CardContent>
-        </Card>
+        <ProfileProjectsCard projects={projects} />
+        <ProfileOpenIssuesCard userId={id} openIssues={openIssues} />
       </div>
       <Card>
         <CardHeader>

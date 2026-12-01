@@ -64,7 +64,6 @@ function one<T>(rows: T[]): T {
 }
 
 const ADMIN = "00000000-0000-7000-8000-00000000e001";
-const RAKA = "00000000-0000-7000-8000-00000000e002";
 
 describe.skipIf(!enabled)("project activity on Postgres", () => {
   let client: ReturnType<typeof postgres>;

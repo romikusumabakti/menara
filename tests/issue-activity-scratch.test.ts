@@ -64,7 +64,7 @@ function one<T>(rows: T[]): T {
 }
 
 const ADMIN = "00000000-0000-7000-8000-00000000e001";
-const RAKA = "00000000-0000-7000-8000-00000000e002";
+const ALICE = "00000000-0000-7000-8000-00000000e002";
 
 describe.skipIf(!enabled)("issue activity on Postgres", () => {
   let client: ReturnType<typeof postgres>;
@@ -139,7 +139,7 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
     d = drizzle({ client });
     await d.insert(schema.users).values([
       { id: ADMIN, name: "Admin", email: "admin@example.com", role: "admin" },
-      { id: RAKA, name: "Raka", email: "raka@example.com", role: "admin" },
+      { id: ALICE, name: "Alice Example", email: "alice@example.com", role: "admin" },
     ]);
     ids.project = one(
       await d
@@ -173,7 +173,7 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
         description: "secret-looking body text",
         priority: "high",
         type: "bug",
-        assigneeId: RAKA,
+        assigneeId: ALICE,
         environmentId: ids.env,
         parentId: ids.parent,
       });
@@ -194,7 +194,7 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
           priorityFrom: "low",
           priorityTo: "high",
           assigneeFrom: "",
-          assigneeTo: "Raka",
+          assigneeTo: "Alice Example",
           environmentFrom: "",
           environmentTo: "ACME dev",
           parentFrom: "",
@@ -268,14 +268,14 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
 
     it("bulkSetAssignee records only the issues that changed, and an unassign", async () => {
       const { bulkSetAssignee } = await import("@/server/services/issues");
-      const a = await seed({ assigneeId: RAKA });
+      const a = await seed({ assigneeId: ALICE });
       const b = await seed();
-      await bulkSetAssignee([a.id, b.id], RAKA);
+      await bulkSetAssignee([a.id, b.id], ALICE);
       let rows = await allRows("issue.bulkAssigned");
       expect(rows.at(-1)?.data).toEqual({
         keys: `ACME-${b.number}`,
         count: 1,
-        assignee: "Raka",
+        assignee: "Alice Example",
       });
       await bulkSetAssignee([a.id, b.id], null);
       rows = await allRows("issue.bulkAssigned");

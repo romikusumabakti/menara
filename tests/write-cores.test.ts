@@ -384,7 +384,7 @@ describe("deploy write cores", () => {
 describe("activity feed", () => {
   it("the activity feed renders deploy.requested, deploy.rollbackRequested, issue.commented, issue.labelsChanged and the via suffix", () => {
     const page = readFileSync(
-      "web/routes/$locale/_app/admin.activity.tsx",
+      "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
       "utf8"
     );
     expect(page).toMatch(

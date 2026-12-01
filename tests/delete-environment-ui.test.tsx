@@ -524,7 +524,7 @@ describe("Teardown messages", () => {
 
   it("the activity page renders both actions", () => {
     const page = readFileSync(
-      "web/routes/$locale/_app/admin.activity.tsx",
+      "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
       "utf8"
     );
     expect(page).toContain('case "environment.deleted"');

@@ -82,7 +82,7 @@ describe("issue board swimlanes", () => {
 
   it("old milestone activity rows fall back to the generic sentence", () => {
     const page = readFileSync(
-      "web/routes/$locale/_app/admin.activity.tsx",
+      "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
       "utf8"
     );
     expect(page).not.toContain("milestone");

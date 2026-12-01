@@ -1,0 +1,953 @@
+import { useQuery, useSuspenseInfiniteQuery } from "@tanstack/react-query";
+import { Activity, CalendarRange, X } from "lucide-react";
+import * as React from "react";
+import { useFormatter, useLocale, useTranslations } from "use-intl";
+import { PersonPicker } from "@/components/person-picker";
+import { RelativeTime } from "@/components/relative-time";
+import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { tableWrapperClass } from "@/components/ui/table";
+import { UserAvatar } from "@/components/user/user-avatar";
+import { ACTIVITY_AREAS, type ActivityArea } from "@/lib/activity-areas";
+import { getDateFnsLocale } from "@/lib/date-fns-locale";
+import type { SignInMethod } from "@/lib/sign-in-method";
+import { cn } from "@/lib/utils";
+import {
+  type ActivityFilters,
+  type ActivityRow,
+  listActivityInfiniteQuery,
+} from "@/web/api/activity";
+import { listPeopleQuery } from "@/web/api/users";
+
+const VARIABLE_MESSAGES = {
+  "variable.created": "variableCreated",
+  "variable.updated": "variableUpdated",
+  "variable.deleted": "variableDeleted",
+  "variable.regenerated": "variableRegenerated",
+  "variable.escrowRemoved": "variableEscrowRemoved",
+} as const;
+
+const AUTH_METHODS: readonly SignInMethod[] = [
+  "password",
+  "password+totp",
+  "passkey",
+  "microsoft",
+];
+
+function authMethod(
+  t: ReturnType<typeof useTranslations<"activity">>,
+  method: string | number | undefined
+): string {
+  const value = String(method);
+  return AUTH_METHODS.includes(value as SignInMethod)
+    ? t(`authMethod.${value}` as "authMethod.password")
+    : value;
+}
+
+// instance.brandingChanged flags, in the order the sentence lists them.
+const BRANDING_FIELDS = [
+  "name",
+  "company",
+  "accent",
+  "logo",
+  "logoDark",
+] as const;
+
+// Render one event to a localized sentence. `data` is the denormalized params
+// snapshotted at write time (see lib/activity.ts).
+function message(
+  t: ReturnType<typeof useTranslations<"activity">>,
+  tIssues: ReturnType<typeof useTranslations<"issues">>,
+  format: ReturnType<typeof useFormatter>,
+  row: ActivityRow
+): string {
+  const actor = row.actorName ?? t("someone");
+  const d = row.data;
+  switch (row.action) {
+    case "issue.created":
+      return t("issueCreated", { actor, key: String(d.key) });
+    case "issue.created_from_assistant":
+      return t("issueCreatedFromAssistant", {
+        actor,
+        key: String(d.key),
+        jiraKey: String(d.jiraKey),
+      });
+    case "issue.jira_create_unlinked":
+      return t("issueJiraCreateUnlinked", {
+        actor,
+        jiraKey: String(d.jiraKey),
+      });
+    case "issue.commented":
+      return t("issueCommented", { actor, key: String(d.key) });
+    case "issue.labelsChanged":
+      return t("issueLabelsChanged", { actor, key: String(d.key) });
+    case "issue.status_changed":
+      return t("issueStatusChanged", {
+        actor,
+        key: String(d.key),
+        status: tIssues(`status.${d.status}`),
+      });
+    case "member.added":
+      // Rows written before memberships lost their role still name it.
+      return d.role
+        ? t("memberAdded", {
+            actor,
+            user: String(d.user),
+            project: String(d.project),
+            role: String(d.role),
+          })
+        : t("memberAddedToProject", {
+            actor,
+            user: String(d.user),
+            project: String(d.project),
+          });
+    case "member.removed":
+      return t("memberRemoved", {
+        actor,
+        user: String(d.user),
+        project: String(d.project),
+      });
+    case "member.roleChanged":
+      return t("memberRoleChanged", {
+        actor,
+        user: String(d.user),
+        project: String(d.project),
+        from: String(d.from),
+        to: String(d.to),
+      });
+    case "project.defaultServerChanged":
+      return d.server
+        ? t("projectDefaultServerSet", {
+            actor,
+            project: String(d.project),
+            server: String(d.server),
+          })
+        : t("projectDefaultServerCleared", {
+            actor,
+            project: String(d.project),
+          });
+    case "project.groupChanged":
+      return d.group
+        ? t("projectGroupSet", {
+            actor,
+            project: String(d.project),
+            group: String(d.group),
+          })
+        : t("projectGroupCleared", { actor, project: String(d.project) });
+    case "projectGroup.created":
+      return t("projectGroupCreated", { actor, group: String(d.group) });
+    case "projectGroup.renamed":
+      return t("projectGroupRenamed", {
+        actor,
+        from: String(d.from),
+        to: String(d.to),
+      });
+    case "projectGroup.merged":
+      return t("projectGroupMerged", {
+        actor,
+        from: String(d.from),
+        into: String(d.into),
+        count: Number(d.count),
+      });
+    case "projectGroup.deleted":
+      return t("projectGroupDeleted", {
+        actor,
+        group: String(d.group),
+        count: Number(d.count),
+      });
+    case "projectGroup.reordered":
+      return t("projectGroupReordered", { actor, group: String(d.group) });
+    case "project.sourceAdded":
+      return t("projectSourceAdded", {
+        actor,
+        project: String(d.project),
+        // A service key since Stage 8; older entries name the app.
+        app: String(d.service ?? d.app),
+      });
+    case "project.sourceRemoved":
+      return t("projectSourceRemoved", {
+        actor,
+        project: String(d.project),
+        // A service key since Stage 8; older entries name the app.
+        app: String(d.service ?? d.app),
+      });
+    case "project.defaultBranchChanged":
+      return d.from
+        ? t("projectDefaultBranchChanged", {
+            actor,
+            project: String(d.project),
+            component: String(d.component),
+            from: String(d.from),
+            to: String(d.to),
+          })
+        : t("projectDefaultBranchSet", {
+            actor,
+            project: String(d.project),
+            component: String(d.component),
+            to: String(d.to),
+          });
+    case "user.offboarded":
+      return t("userOffboarded", { actor, user: String(d.user) });
+    case "user.roleChanged":
+      return t("userRoleChanged", {
+        actor,
+        user: String(d.user),
+        from: String(d.from),
+        to: String(d.to),
+      });
+    case "user.invited":
+      return t("userInvited", {
+        actor,
+        email: String(d.email),
+        role: String(d.role),
+      });
+    case "profile.updated":
+      return t("profileUpdated", { actor, user: String(d.user) });
+    case "user.deleted":
+      return t("userDeleted", { actor, user: String(d.user) });
+    case "user.invitationRevoked":
+      return t("userInvitationRevoked", { actor, email: String(d.email) });
+    case "user.invitationResent":
+      return t("userInvitationResent", { actor, email: String(d.email) });
+    case "tunnel.route.created":
+      return t("tunnelRouteCreated", {
+        actor,
+        hostname: String(d.hostname),
+        origin: String(d.origin),
+      });
+    case "tunnel.route.deleted":
+      return t("tunnelRouteDeleted", { actor, hostname: String(d.hostname) });
+    case "tunnel.network.attached":
+      return t("tunnelNetworkAttached", {
+        actor,
+        network: String(d.network),
+        tunnel: String(d.tunnel),
+      });
+    case "cloudflare_account.update":
+      return t("cloudflareAccountUpdated", {
+        actor,
+        fields: String(d.fields),
+      });
+    case "environment.domain.update":
+      return t("environmentDomainUpdated", {
+        actor,
+        environment: String(d.environment),
+        hostname: String(d.hostname),
+      });
+    case "environment.domain.adopted":
+      return t("environmentDomainAdopted", {
+        actor,
+        environment: String(d.environment),
+        hostname: String(d.hostname),
+      });
+    case "environment.domain.delete":
+      return t("environmentDomainDeleted", {
+        actor,
+        environment: String(d.environment),
+        hostname: String(d.hostname),
+      });
+    // An environment's one storage, saved or removed (field names only).
+    case "storage.configured":
+      return t("storageConfigured", {
+        actor,
+        environment: String(d.environment),
+      });
+    case "storage.removed":
+      return t("storageRemoved", {
+        actor,
+        environment: String(d.environment),
+      });
+    // Older history: an environment's storage connections. An admin deleting
+    // an unassigned connection records an empty environment.
+    case "storage.created":
+      return t("storageCreated", {
+        actor,
+        name: String(d.name),
+        environment: String(d.environment),
+      });
+    case "storage.updated":
+      return t("storageUpdated", {
+        actor,
+        name: String(d.name),
+        environment: String(d.environment),
+      });
+    case "storage.deleted":
+      return d.environment
+        ? t("storageDeleted", {
+            actor,
+            name: String(d.name),
+            environment: String(d.environment),
+          })
+        : t("storageDeletedUnassigned", { actor, name: String(d.name) });
+    case "storage.assigned":
+      return t("storageAssigned", {
+        actor,
+        name: String(d.name),
+        environment: String(d.environment),
+      });
+    // Admin › Instance › Backups: the backup destination set or removed.
+    case "instance.backupDestinationChanged":
+      return d.state === "cleared"
+        ? t("backupDestinationCleared", { actor })
+        : t("backupDestinationSet", {
+            actor,
+            bucket: String(d.bucket),
+            endpoint: String(d.endpoint),
+          });
+    // Admin › Instance › Branding: which fields changed, never the logo.
+    case "instance.brandingChanged": {
+      const fields = BRANDING_FIELDS.filter(
+        (field) => String(d[`${field}Changed`]) === "true"
+      ).map((field) => t(`instanceBrandingField.${field}`));
+      return t("instanceBrandingChanged", {
+        actor,
+        hasFields: String(fields.length > 0),
+        fields: format.list(fields, { type: "conjunction" }),
+      });
+    }
+    // Admin › Instance › MCP: the instance switch.
+    case "instance.mcpToggled":
+      return t("instanceMcpToggled", { actor, enabled: String(d.enabled) });
+    // An MCP grant approved on the consent page, or revoked (by its user on
+    // Account › Connected apps, or by an admin).
+    case "mcp.grantApproved":
+      return t("mcpGrantApproved", { actor, client: String(d.client) });
+    case "mcp.grantRevoked":
+      return t("mcpGrantRevoked", {
+        actor,
+        client: String(d.client),
+        userName: String(d.userName),
+      });
+    case "mailpit.configured":
+      return t("mailpitConfigured", {
+        actor,
+        environment: String(d.environment),
+      });
+    case "assistant.configured":
+      return t("assistantConfigured", {
+        actor,
+        enabled: String(d.enabled),
+        model: String(d.model),
+        effort: String(d.effort),
+        dailyCapUsd: Number(d.dailyCapUsd),
+        keyChanged: String(d.keyChanged),
+        providerChanged: String(d.providerChanged),
+        pricesChanged: String(d.pricesChanged),
+        orgContextChanged: String(d.orgContextChanged),
+      });
+    case "assistant.databaseQuery":
+      return t("assistantDatabaseQuery", {
+        actor,
+        environment: String(d.environment),
+        sql: String(d.sql),
+        rows: Number(d.rows ?? 0),
+        outcome: String(d.outcome),
+        reason: String(d.reason),
+      });
+    case "variables.revealed":
+      return t("variablesRevealed", {
+        actor,
+        names: String(d.names) || "—",
+        environment: String(d.environment),
+      });
+    case "variable.created":
+    case "variable.updated":
+    case "variable.deleted":
+    case "variable.regenerated":
+    case "variable.escrowRemoved":
+      return t(VARIABLE_MESSAGES[row.action], {
+        actor,
+        name: String(d.name),
+        environment: String(d.environment),
+      });
+    // acknowledgedChanges: the preview changes confirmed when turning it on
+    // (client-reported); rows written before the preview have none.
+    case "variables.envFileManagedOn": {
+      const count =
+        typeof d.acknowledgedChanges === "number" ? d.acknowledgedChanges : -1;
+      return t("envFileManagedOn", {
+        actor,
+        environment: String(d.environment),
+        acknowledged: count < 0 ? "unknown" : count === 0 ? "none" : "some",
+        count: Math.max(count, 0),
+      });
+    }
+    case "variables.envFileManagedOff":
+      return t("envFileManagedOff", {
+        actor,
+        environment: String(d.environment),
+      });
+    case "variables.templateApplied":
+      return t("variablesTemplateApplied", {
+        actor,
+        names: String(d.names),
+        environment: String(d.environment),
+      });
+    case "variables.imported":
+      return t("variablesImported", {
+        actor,
+        environment: String(d.environment),
+        source: String(d.source),
+        dirs: String(d.dirs ?? ""),
+        names: String(d.names),
+        replaced: d.overwritten ? "yes" : "no",
+        overwritten: String(d.overwritten ?? ""),
+      });
+    case "variableTemplate.saved":
+      return t("variableTemplateSaved", {
+        actor,
+        name: String(d.name),
+        app: String(d.service ?? d.app),
+      });
+    case "variableTemplate.deleted":
+      return t("variableTemplateDeleted", {
+        actor,
+        name: String(d.name),
+        app: String(d.service ?? d.app),
+      });
+    case "environment.deletedWithVariables":
+      return t("environmentDeletedWithVariables", {
+        actor,
+        environment: String(d.environment),
+        count: Number(d.count),
+        names: String(d.names) || "—",
+      });
+    case "environment.deleted":
+      return t("environmentDeleted", {
+        actor,
+        environment: String(d.environment),
+      });
+    case "environment.assistantDbAccess":
+      return t("environmentAssistantDbAccess", {
+        actor,
+        environment: String(d.environment),
+        enabled: String(d.enabled),
+      });
+    case "environment.slugChanged":
+      return t("environmentSlugChanged", {
+        actor,
+        environment: String(d.environment),
+        from: String(d.from),
+        to: String(d.to),
+      });
+    case "environment.provision":
+      return t("environmentProvisioned", {
+        actor,
+        environment: String(d.environment),
+      });
+    case "environment.setup":
+      return t("environmentSetup", {
+        actor,
+        environment: String(d.environment),
+      });
+    case "app.build.trigger":
+      return t("appBuildTriggered", {
+        actor,
+        component: String(d.component),
+        branch: String(d.branch),
+      });
+    case "deployLock.locked":
+      return t("deployLockLocked", {
+        actor,
+        environment: String(d.environment),
+        reason: String(d.reason),
+      });
+    case "deployLock.updated":
+      return t("deployLockUpdated", {
+        actor,
+        environment: String(d.environment),
+        reason: String(d.reason),
+      });
+    case "deployLock.unlocked":
+      return t("deployLockUnlocked", {
+        actor,
+        environment: String(d.environment),
+        count: Number(d.count),
+      });
+    case "deployLock.forceUnlocked":
+      return t("deployLockForceUnlocked", {
+        actor,
+        environment: String(d.environment),
+        reason: String(d.reason),
+        count: Number(d.count),
+      });
+    case "deployLock.expired":
+      return t("deployLockExpired", {
+        environment: String(d.environment),
+        count: Number(d.count),
+      });
+    case "deploy.requested":
+      return t("deployRequested", {
+        actor,
+        tag: String(d.tag),
+        target: String(d.target),
+        environment: String(d.environment),
+      });
+    case "deploy.rollbackRequested":
+      return t("deployRollbackRequested", {
+        actor,
+        tag: String(d.tag),
+        target: String(d.target),
+        environment: String(d.environment),
+      });
+    case "deployTarget.created":
+      return t("deployTargetCreated", {
+        actor,
+        component: String(d.component),
+        environment: String(d.environment),
+      });
+    case "deployTarget.updated":
+      // `changes` lists each changed field (`name: old → new`, or
+      // `name: changed` for the server and the pre-start command).
+      return t("deployTargetUpdated", {
+        actor,
+        component: String(d.component),
+        environment: String(d.environment),
+        changes: String(d.changes),
+      });
+    case "deployTarget.deleted":
+      return t("deployTargetDeleted", {
+        actor,
+        component: String(d.component),
+        environment: String(d.environment),
+      });
+    case "release.created":
+      return t("releaseCreated", {
+        actor,
+        project: String(d.project),
+        component: String(d.component),
+        version: String(d.version),
+      });
+    case "release.downloaded":
+      return t("releaseDownloaded", {
+        actor,
+        project: String(d.project),
+        component: String(d.component),
+        version: String(d.version),
+      });
+    case "release.deleted":
+      return t("releaseDeleted", {
+        actor,
+        project: String(d.project),
+        component: String(d.component),
+        version: String(d.version),
+      });
+    case "mailpit.removed":
+      return t("mailpitRemoved", { actor, environment: String(d.environment) });
+    case "mail.deleted":
+      return t("mailDeleted", {
+        actor,
+        count: Number(d.count),
+        environment: String(d.environment),
+      });
+    case "mail.deleted_search":
+      return t("mailDeletedSearch", {
+        actor,
+        query: String(d.query),
+        environment: String(d.environment),
+      });
+    case "mail.cleared":
+      return t("mailCleared", { actor, environment: String(d.environment) });
+    case "server.preflight":
+      return t("serverPreflight", { actor, server: String(d.server) });
+    // Pinned by whichever connection reached the server first. A job has no
+    // actor, so that sentence is about the server.
+    case "server.hostKeyPinned":
+      return row.actorName
+        ? t("serverHostKeyPinnedBy", {
+            actor,
+            server: String(d.server),
+            fingerprint: String(d.fingerprint),
+          })
+        : t("serverHostKeyPinned", {
+            server: String(d.server),
+            fingerprint: String(d.fingerprint),
+          });
+    case "server.hostKeyMismatch":
+      return t("serverHostKeyMismatch", {
+        server: String(d.server),
+        fingerprint: String(d.fingerprint),
+        pinned: String(d.pinned),
+      });
+    case "server.hostKeyTrusted":
+      return t("serverHostKeyTrusted", {
+        actor,
+        server: String(d.server),
+        fingerprint: String(d.fingerprint),
+      });
+    case "server.keyInstalled":
+      return t("serverKeyInstalled", {
+        actor,
+        server: String(d.server),
+        from: String(d.from),
+      });
+    case "server.keyReinstalled":
+      return t("serverKeyReinstalled", {
+        actor,
+        server: String(d.server),
+        from: String(d.from),
+      });
+    case "server.keyFromChanged":
+      return t("serverKeyFromChanged", {
+        actor,
+        server: String(d.server),
+        before: String(d.before || "—"),
+        after: String(d.after),
+      });
+    case "server.keyRotated":
+      return t("serverKeyRotated", {
+        actor,
+        server: String(d.server),
+        from: String(d.from),
+      });
+    case "database_host.create":
+      return t("databaseHostCreated", {
+        actor,
+        label: String(d.label),
+        container: String(d.container),
+        server: String(d.server),
+      });
+    case "database_host.update":
+      return t("databaseHostUpdated", {
+        actor,
+        label: String(d.label),
+        container: String(d.container),
+        server: String(d.server),
+        network: d.network ? String(d.network) : "-",
+      });
+    case "database_host.delete":
+      return t("databaseHostDeleted", {
+        actor,
+        label: String(d.label),
+        container: String(d.container),
+        server: String(d.server),
+      });
+    case "terminal.open":
+      return t("terminalOpened", { actor, server: String(d.server) });
+    case "terminal.close":
+      return t("terminalClosed", {
+        actor,
+        server: String(d.server),
+        seconds: String(d.seconds),
+      });
+    case "terminal.denied":
+      // A denial from an unverifiable ticket names no server — there is no
+      // trustworthy id to attribute it to (see lib/terminal/server.ts).
+      return d.server
+        ? t("terminalDenied", {
+            actor,
+            server: String(d.server),
+            reason: String(d.reason),
+          })
+        : t("terminalDeniedUnknownServer", {
+            actor,
+            reason: String(d.reason),
+          });
+    // File explorer events. `path` is "" for the root; a selection carries its
+    // first path and a `count`.
+    case "files.read":
+    case "files.save":
+    case "files.createFolder":
+    case "files.delete":
+    case "files.upload":
+    case "files.rename":
+    case "files.move":
+    case "files.copy":
+    case "files.compress":
+    case "files.download": {
+      const verb = row.action.slice("files.".length);
+      const params = {
+        actor,
+        target: String(d.target),
+        path: String(d.path || "/"),
+        to: String(d.to ?? ""),
+        archive: String(d.archive ?? ""),
+        count: Number(d.count ?? 1),
+      };
+      return t(`files.${verb}${params.count > 1 ? "Many" : ""}`, params);
+    }
+    // Jira sync events have no actor — they are written by the worker, so the
+    // sentence is about the issue rather than a person.
+    case "issue.jira_conflict":
+      return t("issueJiraConflict", {
+        key: String(d.key),
+        fields: String(d.fields),
+      });
+    case "issue.jira_push_failed":
+      return t("issueJiraPushFailed", { field: String(d.field) });
+    case "test.recorded":
+      return t("testRecorded", {
+        actor,
+        key: String(d.key),
+        result: t(`result.${d.result}` as "result.pass" | "result.fail"),
+      });
+    case "run.acknowledged":
+      return t("runAcknowledged", {
+        actor,
+        count: Number(d.count),
+        environment: String(d.environment),
+      });
+    case "run.unacknowledged":
+      return t("runUnacknowledged", {
+        actor,
+        count: Number(d.count),
+        environment: String(d.environment),
+      });
+    // Sign-in events. A failed attempt has no actor, so its sentence names the
+    // email that was tried (empty for a failed second-factor check).
+    case "auth.signed_in":
+      return t("authSignedIn", {
+        actor,
+        method: authMethod(t, d.method),
+        ip: String(d.ip || "—"),
+      });
+    case "auth.sign_in_failed":
+      return t("authSignInFailed", {
+        email: String(d.email || "—"),
+        method: authMethod(t, d.method),
+        ip: String(d.ip || "—"),
+      });
+    case "auth.two_factor_enabled":
+      return t("authTwoFactorEnabled", { actor });
+    case "auth.two_factor_disabled":
+      return t("authTwoFactorDisabled", { actor });
+    case "auth.passkey_added":
+      return t("authPasskeyAdded", { actor });
+    case "auth.passkey_removed":
+      return t("authPasskeyRemoved", { actor });
+    case "auth.two_factor_reset":
+      return t("authTwoFactorReset", { actor, target: String(d.target) });
+    default:
+      return t("unknown", { actor });
+  }
+}
+
+// A write made through an OAuth client (an MCP tool call) names the client.
+function messageWithVia(
+  t: ReturnType<typeof useTranslations<"activity">>,
+  tIssues: ReturnType<typeof useTranslations<"issues">>,
+  format: ReturnType<typeof useFormatter>,
+  row: ActivityRow
+): string {
+  const text = message(t, tIssues, format, row);
+  const client = row.data.viaClient;
+  return client
+    ? t("viaClient", { message: text, client: String(client) })
+    : text;
+}
+
+const ALL_AREAS = "all";
+
+/** A calendar day as YYYY-MM-DD in local time (the picker's dates). */
+function dayString(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseDay(day: string | undefined): Date | undefined {
+  if (!day) return undefined;
+  const [y, m, d] = day.split("-").map(Number);
+  return y && m && d ? new Date(y, m - 1, d) : undefined;
+}
+
+/**
+ * The Activity page body: the filter bar, the feed newest first, and "Load
+ * more" while older events remain. Filters live in the page's URL.
+ */
+export function ActivityFeed({
+  filters,
+  onFiltersChange,
+}: {
+  filters: ActivityFilters;
+  onFiltersChange: (next: ActivityFilters) => void;
+}) {
+  const t = useTranslations("activity");
+  const tIssues = useTranslations("issues");
+  const format = useFormatter();
+  const feed = useSuspenseInfiniteQuery(listActivityInfiniteQuery(filters));
+  const events = feed.data.pages.flatMap((page) => page.items);
+  const filtered = Object.values(filters).some(Boolean);
+
+  return (
+    <>
+      <ActivityFilterBar filters={filters} onChange={onFiltersChange} />
+      {events.length === 0 ? (
+        <Empty className="shrink-0 border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Activity />
+            </EmptyMedia>
+            <EmptyTitle>
+              {filtered ? t("emptyFiltered") : t("empty")}
+            </EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <ul
+          className={cn(tableWrapperClass, "flex shrink-0 flex-col divide-y")}
+        >
+          {events.map((e) => (
+            <li
+              key={e.id}
+              className="flex items-center gap-3 px-3 py-2.5 text-sm"
+            >
+              {e.actorId && e.actorName ? (
+                <UserAvatar
+                  user={{
+                    id: e.actorId,
+                    name: e.actorName,
+                    image: e.actorImage,
+                  }}
+                  size="sm"
+                />
+              ) : (
+                <Activity className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              <span className="flex-1 min-w-0">
+                {messageWithVia(t, tIssues, format, e)}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                <RelativeTime date={e.createdAt} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {feed.hasNextPage ? (
+        <div className="flex shrink-0 justify-center">
+          <Button
+            variant="outline"
+            disabled={feed.isFetchingNextPage}
+            onClick={() => feed.fetchNextPage()}
+          >
+            {t("loadMore")}
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function ActivityFilterBar({
+  filters,
+  onChange,
+}: {
+  filters: ActivityFilters;
+  onChange: (next: ActivityFilters) => void;
+}) {
+  const t = useTranslations("activity.filters");
+  const format = useFormatter();
+  const locale = useLocale();
+  const people = useQuery(listPeopleQuery()).data ?? [];
+  const [datesOpen, setDatesOpen] = React.useState(false);
+  const set = (patch: ActivityFilters) => {
+    const next = { ...filters, ...patch };
+    for (const key of Object.keys(next) as (keyof ActivityFilters)[]) {
+      if (!next[key]) delete next[key];
+    }
+    onChange(next);
+  };
+  const from = parseDay(filters.from);
+  const to = parseDay(filters.to);
+  const dateLabel = from
+    ? format.dateTimeRange(from, to ?? from, { dateStyle: "medium" })
+    : t("anyDate");
+
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <PersonPicker
+        people={people}
+        value={filters.actor ?? null}
+        onChange={(id) => set({ actor: id ?? undefined })}
+        noneLabel={t("anyone")}
+        placeholder={t("anyone")}
+        aria-label={t("actor")}
+        className="w-48"
+      />
+      <Select
+        value={filters.area ?? ALL_AREAS}
+        onValueChange={(value: string | null) =>
+          set({
+            area:
+              value && value !== ALL_AREAS
+                ? (value as ActivityArea)
+                : undefined,
+          })
+        }
+      >
+        <SelectTrigger aria-label={t("area")} className="w-44">
+          <SelectValue>
+            {(value: string) =>
+              value === ALL_AREAS
+                ? t("allAreas")
+                : t(`areas.${value as ActivityArea}`)
+            }
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL_AREAS}>{t("allAreas")}</SelectItem>
+          {ACTIVITY_AREAS.map((area) => (
+            <SelectItem key={area} value={area}>
+              {t(`areas.${area}`)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Popover open={datesOpen} onOpenChange={setDatesOpen}>
+        <PopoverTrigger
+          render={
+            <Button
+              variant="outline"
+              aria-label={t("dates")}
+              className="font-normal"
+            />
+          }
+        >
+          <CalendarRange data-icon="inline-start" />
+          {dateLabel}
+        </PopoverTrigger>
+        <PopoverContent className="w-auto overflow-hidden p-0" align="start">
+          <Calendar
+            mode="range"
+            selected={from ? { from, to } : undefined}
+            defaultMonth={from}
+            disabled={{ after: new Date() }}
+            locale={getDateFnsLocale(locale)}
+            onSelect={(range) =>
+              set({
+                from: range?.from ? dayString(range.from) : undefined,
+                to: range?.to ? dayString(range.to) : undefined,
+              })
+            }
+          />
+        </PopoverContent>
+      </Popover>
+      {Object.values(filters).some(Boolean) ? (
+        <Button variant="ghost" onClick={() => onChange({})}>
+          <X data-icon="inline-start" />
+          {t("clear")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}

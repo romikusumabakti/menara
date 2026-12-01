@@ -1,9 +1,21 @@
-import { count, desc, eq, gte } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  like,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { type OrgScope, requireOrgPermissionIn } from "@/lib/access-scope";
+import { type ActivityArea, actionPrefixes } from "@/lib/activity-areas";
 import { requireSession } from "@/lib/auth-session";
 import { db } from "@/lib/db";
 import { activityLog, users } from "@/lib/db/schema";
 import { normalizeOrgRole } from "@/lib/permissions";
+import { APP_TIMEZONE } from "@/lib/timezone";
 
 export type ActivityRow = {
   id: string;
@@ -76,4 +88,124 @@ async function selectActivity(limit: number): Promise<ActivityRow[]> {
     console.error("Failed to list activity:", error);
     return [];
   }
+}
+
+/** The Activity page's filters and position in the feed. */
+export type ActivityPageQuery = {
+  /** Opaque: the `nextCursor` of the previous page. */
+  cursor?: string;
+  actorId?: string;
+  area?: ActivityArea;
+  /** Inclusive calendar days (YYYY-MM-DD) in the app's time zone. */
+  from?: string;
+  to?: string;
+  limit?: number;
+};
+
+export type ActivityPage = { items: ActivityRow[]; nextCursor: string | null };
+
+export const ACTIVITY_PAGE_SIZE = 50;
+const ACTIVITY_PAGE_MAX = 100;
+
+// The cursor is the last row's (created_at, id), with created_at as Postgres
+// prints it: a JS Date would drop the microseconds and skip or repeat rows
+// that share a millisecond.
+function encodeCursor(createdAt: string, id: string): string {
+  return Buffer.from(`${createdAt}|${id}`).toString("base64url");
+}
+
+function decodeCursor(
+  cursor: string
+): { createdAt: string; id: string } | null {
+  const [createdAt, id] = Buffer.from(cursor, "base64url")
+    .toString("utf8")
+    .split("|");
+  if (
+    !createdAt ||
+    !id ||
+    !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/.test(createdAt) ||
+    !/^[0-9a-f-]{36}$/i.test(id)
+  ) {
+    return null;
+  }
+  return { createdAt, id };
+}
+
+/** The Activity page's feed for the signed-in user. */
+export async function listActivityPage(
+  query: ActivityPageQuery
+): Promise<ActivityPage> {
+  const session = await requireSession();
+  return listActivityPageFor(
+    { orgRole: normalizeOrgRole(session.user.role) },
+    query
+  );
+}
+
+/**
+ * One page of the feed, newest first, keyset-paged on (created_at, id).
+ * created_at is naive UTC; `from`/`to` are days in the app's time zone.
+ */
+export async function listActivityPageFor(
+  scope: OrgScope,
+  query: ActivityPageQuery
+): Promise<ActivityPage> {
+  requireOrgPermissionIn(scope, { audit: ["read"] });
+  const limit = Math.min(
+    Math.max(1, Math.trunc(query.limit ?? ACTIVITY_PAGE_SIZE)),
+    ACTIVITY_PAGE_MAX
+  );
+  // The UTC instant a calendar day starts in the app's time zone.
+  const dayStart = (day: SQL) =>
+    sql`(${day}::timestamp at time zone ${APP_TIMEZONE}) at time zone 'UTC'`;
+  const conditions: SQL[] = [];
+  const cursor = query.cursor ? decodeCursor(query.cursor) : null;
+  if (cursor) {
+    conditions.push(
+      sql`(${activityLog.createdAt}, ${activityLog.id}) < (${cursor.createdAt}::timestamp, ${cursor.id}::uuid)`
+    );
+  }
+  if (query.actorId) conditions.push(eq(activityLog.actorId, query.actorId));
+  if (query.area) {
+    const matches = actionPrefixes(query.area).map((prefix) =>
+      like(activityLog.action, `${prefix}%`)
+    );
+    const area = or(...matches);
+    if (area) conditions.push(area);
+  }
+  if (query.from) {
+    conditions.push(
+      sql`${activityLog.createdAt} >= ${dayStart(sql`${query.from}::date`)}`
+    );
+  }
+  if (query.to) {
+    conditions.push(
+      sql`${activityLog.createdAt} < ${dayStart(sql`(${query.to}::date + 1)`)}`
+    );
+  }
+
+  const rows = await db
+    .select({
+      id: activityLog.id,
+      action: activityLog.action,
+      data: activityLog.data,
+      actorId: activityLog.actorId,
+      actorName: users.name,
+      actorImage: users.image,
+      createdAt: activityLog.createdAt,
+      position: sql<string>`${activityLog.createdAt}::text`,
+    })
+    .from(activityLog)
+    .leftJoin(users, eq(users.id, activityLog.actorId))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
+    .limit(limit + 1);
+
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map(({ position: _position, ...row }) => row as ActivityRow),
+    nextCursor:
+      rows.length > limit && last ? encodeCursor(last.position, last.id) : null,
+  };
 }

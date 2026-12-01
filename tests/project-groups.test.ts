@@ -178,7 +178,7 @@ describe("project groups messages", () => {
 
   it("the activity page renders every group action", () => {
     const page = readFileSync(
-      "web/routes/$locale/_app/admin.activity.tsx",
+      "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
       "utf8"
     );
     for (const action of [

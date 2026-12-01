@@ -58,7 +58,7 @@ describe("assistant database query messages", () => {
 
   it("the activity page renders assistant.databaseQuery", () => {
     const page = readFileSync(
-      "web/routes/$locale/_app/admin.activity.tsx",
+      "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
       "utf8"
     );
     expect(page).toMatch(

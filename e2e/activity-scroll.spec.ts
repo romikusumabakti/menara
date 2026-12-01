@@ -8,7 +8,8 @@ test.use({ storageState: AUTH_FILE });
 // `overflow-hidden` flex child of <main> without `shrink-0` collapses to the
 // viewport instead, which jsdom cannot see.
 
-const ROWS = 150;
+// More than one page (50), so "Load more" shows too.
+const ROWS = 60;
 const MARK = "e2e-activity-scroll";
 
 function db() {
@@ -50,5 +51,9 @@ test("a long activity feed scrolls inside main", async ({ page }) => {
   expect(overflows).toBe(true);
 
   await main.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-  await expect(feed.locator("li").last()).toBeInViewport();
+  const loadMore = page.getByRole("button", { name: "Load more" });
+  await expect(loadMore).toBeInViewport();
+  await loadMore.click();
+  // The second page arrives (other specs add rows too, so no exact count).
+  await expect.poll(() => feed.locator("li").count()).toBeGreaterThan(50);
 });

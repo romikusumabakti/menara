@@ -702,7 +702,10 @@ const ACCESS_AUDIT: Record<string, string> = {
 
 describe("access changes are recorded in the activity log", () => {
   const source = readFileSync("server/services/users.ts", "utf8");
-  const page = readFileSync(`${APP}/admin.activity.tsx`, "utf8");
+  const page = readFileSync(
+    `${APP}/-components/admin/activity-feed.tsx`,
+    "utf8"
+  );
   for (const [fn, action] of Object.entries(ACCESS_AUDIT)) {
     it(`${fn} records ${action}`, () => {
       const code = body(source, fn);
@@ -722,9 +725,9 @@ describe("revealing variables is recorded in the activity log", () => {
     );
     expect(code).toMatch(/if \(reveal\) \{\s*await recordActivity\(/);
     expect(code).toContain('action: "variables.revealed"');
-    expect(readFileSync(`${APP}/admin.activity.tsx`, "utf8")).toContain(
-      'case "variables.revealed":'
-    );
+    expect(
+      readFileSync(`${APP}/-components/admin/activity-feed.tsx`, "utf8")
+    ).toContain('case "variables.revealed":');
   });
 });
 

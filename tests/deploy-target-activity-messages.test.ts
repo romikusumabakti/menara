@@ -35,7 +35,7 @@ describe("deploy target activity messages", () => {
 
   it("the activity page renders the three actions", () => {
     const page = readFileSync(
-      "web/routes/$locale/_app/admin.activity.tsx",
+      "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
       "utf8"
     );
     for (const action of [

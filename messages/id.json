@@ -2300,6 +2300,26 @@
     "title": "Aktivitas",
     "subtitle": "Kejadian terbaru di seluruh ruang kerja.",
     "empty": "Belum ada aktivitas.",
+    "emptyFiltered": "Tidak ada aktivitas yang cocok dengan filter ini.",
+    "loadMore": "Muat lebih banyak",
+    "filters": {
+      "actor": "Orang",
+      "anyone": "Siapa saja",
+      "area": "Area",
+      "allAreas": "Semua area",
+      "dates": "Tanggal",
+      "anyDate": "Semua tanggal",
+      "clear": "Hapus filter",
+      "areas": {
+        "issues": "Issue",
+        "environments": "Environment",
+        "deploys": "Deploy",
+        "servers": "Server",
+        "people": "Orang & sign-in",
+        "projects": "Project",
+        "instance": "Instance"
+      }
+    },
     "someone": "Seseorang",
     "unknown": "{actor} melakukan sesuatu",
     "issueCreated": "{actor} membuat {key}",

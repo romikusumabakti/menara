@@ -2300,6 +2300,26 @@
     "title": "Actividad",
     "subtitle": "Eventos recientes en todo el espacio de trabajo.",
     "empty": "Aún no hay actividad.",
+    "emptyFiltered": "Ninguna actividad coincide con estos filtros.",
+    "loadMore": "Cargar más",
+    "filters": {
+      "actor": "Persona",
+      "anyone": "Cualquiera",
+      "area": "Área",
+      "allAreas": "Todas las áreas",
+      "dates": "Fechas",
+      "anyDate": "Cualquier fecha",
+      "clear": "Quitar filtros",
+      "areas": {
+        "issues": "Incidencias",
+        "environments": "Entornos",
+        "deploys": "Despliegues",
+        "servers": "Servidores",
+        "people": "Personas e inicio de sesión",
+        "projects": "Proyectos",
+        "instance": "Instancia"
+      }
+    },
     "someone": "Alguien",
     "unknown": "{actor} hizo algo",
     "issueCreated": "{actor} creó {key}",

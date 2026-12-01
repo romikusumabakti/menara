@@ -2300,6 +2300,26 @@
     "title": "Activity",
     "subtitle": "Recent events across the workspace.",
     "empty": "No activity yet.",
+    "emptyFiltered": "No activity matches these filters.",
+    "loadMore": "Load more",
+    "filters": {
+      "actor": "Person",
+      "anyone": "Anyone",
+      "area": "Area",
+      "allAreas": "All areas",
+      "dates": "Dates",
+      "anyDate": "Any date",
+      "clear": "Clear filters",
+      "areas": {
+        "issues": "Issues",
+        "environments": "Environments",
+        "deploys": "Deploys",
+        "servers": "Servers",
+        "people": "People & sign-in",
+        "projects": "Projects",
+        "instance": "Instance"
+      }
+    },
     "someone": "Someone",
     "unknown": "{actor} did something",
     "issueCreated": "{actor} created {key}",

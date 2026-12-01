@@ -2300,6 +2300,26 @@
     "title": "النشاط",
     "subtitle": "أحدث الأحداث عبر مساحة العمل.",
     "empty": "لا يوجد نشاط بعد.",
+    "emptyFiltered": "لا يوجد نشاط يطابق هذه المرشحات.",
+    "loadMore": "تحميل المزيد",
+    "filters": {
+      "actor": "الشخص",
+      "anyone": "أي شخص",
+      "area": "المجال",
+      "allAreas": "كل المجالات",
+      "dates": "التواريخ",
+      "anyDate": "أي تاريخ",
+      "clear": "مسح المرشحات",
+      "areas": {
+        "issues": "المشكلات",
+        "environments": "البيئات",
+        "deploys": "عمليات النشر",
+        "servers": "الخوادم",
+        "people": "الأشخاص وتسجيل الدخول",
+        "projects": "المشاريع",
+        "instance": "المثيل"
+      }
+    },
     "someone": "شخص ما",
     "unknown": "{actor} قام بإجراء ما",
     "issueCreated": "أنشأ {actor} {key}",

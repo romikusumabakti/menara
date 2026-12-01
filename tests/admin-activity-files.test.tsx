@@ -7,14 +7,30 @@ import { describe, expect, it, vi } from "vitest";
 import { applyBranding } from "@/i18n/branding";
 import enMessages from "../messages/en.json";
 
-vi.mock("@/web/api/activity", () => ({
-  listActivityQuery: () => ({
-    queryKey: ["activity", "listActivity"],
-    queryFn: async () => [],
-  }),
-}));
+vi.mock("@/web/api/activity", async () => {
+  const { infiniteQueryOptions } = await import("@tanstack/react-query");
+  return {
+    listActivityInfiniteQuery: () =>
+      infiniteQueryOptions({
+        queryKey: ["activity", "listActivityPage"],
+        initialPageParam: undefined as string | undefined,
+        queryFn: async () => ({ items: [], nextCursor: null }),
+        getNextPageParam: () => undefined,
+      }),
+  };
+});
+vi.mock("@/web/api/users", async () => {
+  const { queryOptions } = await import("@tanstack/react-query");
+  return {
+    listPeopleQuery: () =>
+      queryOptions({
+        queryKey: ["users", "listPeople"],
+        queryFn: async () => [],
+      }),
+  };
+});
 
-import { Route } from "../web/routes/$locale/_app/admin.activity";
+import { ActivityFeed } from "../web/routes/$locale/_app/-components/admin/activity-feed";
 
 const messages = applyBranding(enMessages, {
   appName: "Menara",
@@ -38,8 +54,10 @@ const row = (id: string, action: string, data: Record<string, unknown>) => ({
 
 async function renderEvents(events: ReturnType<typeof row>[]) {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(["activity", "listActivity"], events);
-  const Page = Route.options.component as React.ComponentType;
+  queryClient.setQueryData(["activity", "listActivityPage"], {
+    pages: [{ items: events, nextCursor: null }],
+    pageParams: [undefined],
+  });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -47,7 +65,7 @@ async function renderEvents(events: ReturnType<typeof row>[]) {
     root.render(
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={messages}>
-          <Page />
+          <ActivityFeed filters={{}} onFiltersChange={() => {}} />
         </IntlProvider>
       </QueryClientProvider>
     );
@@ -97,8 +115,10 @@ describe("activity page file explorer events", () => {
       row("5", "files.read", { target: "web-1", path: "app/.env" }),
     ];
     const queryClient = new QueryClient();
-    queryClient.setQueryData(["activity", "listActivity"], events);
-    const Page = Route.options.component as React.ComponentType;
+    queryClient.setQueryData(["activity", "listActivityPage"], {
+      pages: [{ items: events, nextCursor: null }],
+      pageParams: [undefined],
+    });
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -106,7 +126,7 @@ describe("activity page file explorer events", () => {
       root.render(
         <QueryClientProvider client={queryClient}>
           <IntlProvider locale="en" messages={messages}>
-            <Page />
+            <ActivityFeed filters={{}} onFiltersChange={() => {}} />
           </IntlProvider>
         </QueryClientProvider>
       );
@@ -148,8 +168,10 @@ describe("activity page file explorer events", () => {
       }),
     ];
     const queryClient = new QueryClient();
-    queryClient.setQueryData(["activity", "listActivity"], events);
-    const Page = Route.options.component as React.ComponentType;
+    queryClient.setQueryData(["activity", "listActivityPage"], {
+      pages: [{ items: events, nextCursor: null }],
+      pageParams: [undefined],
+    });
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -157,7 +179,7 @@ describe("activity page file explorer events", () => {
       root.render(
         <QueryClientProvider client={queryClient}>
           <IntlProvider locale="en" messages={messages}>
-            <Page />
+            <ActivityFeed filters={{}} onFiltersChange={() => {}} />
           </IntlProvider>
         </QueryClientProvider>
       );
@@ -390,8 +412,10 @@ describe("activity page backup destination events", () => {
       row("4", "variableTemplate.deleted", { app: "acme-legacy", name: "KEY" }),
     ];
     const queryClient = new QueryClient();
-    queryClient.setQueryData(["activity", "listActivity"], events);
-    const Page = Route.options.component as React.ComponentType;
+    queryClient.setQueryData(["activity", "listActivityPage"], {
+      pages: [{ items: events, nextCursor: null }],
+      pageParams: [undefined],
+    });
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -399,7 +423,7 @@ describe("activity page backup destination events", () => {
       root.render(
         <QueryClientProvider client={queryClient}>
           <IntlProvider locale="en" messages={messages}>
-            <Page />
+            <ActivityFeed filters={{}} onFiltersChange={() => {}} />
           </IntlProvider>
         </QueryClientProvider>
       );

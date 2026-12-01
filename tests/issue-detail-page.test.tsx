@@ -855,3 +855,29 @@ describe("no labels in the instance", () => {
     expect(spoken(chipRow() as HTMLElement)).not.toContain("Labels");
   });
 });
+
+describe("comments", () => {
+  const COMMENT = {
+    id: "c1",
+    issueId: "i1",
+    authorId: USER,
+    author: { id: USER, name: "Rina Hartono", image: null },
+    body: "**bold** and a [link](https://example.com/doc)\nnext line",
+    createdAt: T0,
+    jiraCommentId: null,
+  };
+
+  it("renders a comment as markdown", async () => {
+    await mount({ issue: issueFixture({ comments: [COMMENT] }) });
+    const card = [...document.querySelectorAll("li")].find((li) =>
+      li.textContent?.includes("next line")
+    );
+    expect(card?.querySelector("strong")?.textContent).toBe("bold");
+    expect(
+      card?.querySelector('a[href="https://example.com/doc"]')?.textContent
+    ).toBe("link");
+    // A single newline stays a line break, as the old pre-wrap text showed.
+    expect(card?.querySelector("br")).not.toBeNull();
+    expect(card?.textContent).not.toContain("**");
+  });
+});

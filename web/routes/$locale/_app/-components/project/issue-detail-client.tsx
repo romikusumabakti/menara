@@ -740,9 +740,14 @@ function IssueDetailView({
                         <RelativeTime date={c.createdAt} />
                       </span>
                     </div>
-                    <p className="text-sm whitespace-pre-wrap break-words">
-                      {c.body}
-                    </p>
+                    {/* Markdown like the description; a single newline stays
+                        a line break, as the comment box's text always did. */}
+                    <Markdown
+                      mode="static"
+                      lineBreaks
+                      content={c.body}
+                      className="text-sm"
+                    />
                   </Card>
                 </li>
               ))}

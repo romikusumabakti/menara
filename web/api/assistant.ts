@@ -218,11 +218,6 @@ export async function deleteUpload(id: string) {
   );
 }
 
-/** Has the model write a BRD or Jira draft from the conversation. */
-export async function generateDraft(input: Body<"generate-draft">) {
-  return parseResponse(routes["generate-draft"].$post({ json: input }));
-}
-
 /**
  * The projects a draft can be filed in (the caller's visible ones, by name),
  * each with its own Jira write-back switch and the caller's issue:write.

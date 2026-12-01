@@ -26,7 +26,6 @@ const api = vi.hoisted(() => ({
   saveDraft: vi.fn(),
   sendMessage: vi.fn(),
   createConversation: vi.fn(),
-  generateDraft: vi.fn(),
   renameConversation: vi.fn(),
   deleteConversation: vi.fn(),
   uploadFile: vi.fn(),
@@ -2355,24 +2354,31 @@ describe("draft panel", () => {
   };
   const key = ["assistant", "getConversation", ["c1"]];
 
-  it("refetches the conversation after a failed generate (the draft may exist) and shows the error", async () => {
+  it("has no generate buttons: drafts come from the assistant's answers", async () => {
     queryClient.setQueryData(key, conversation);
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-    // A proxy timeout: no problem+json body, so no code.
-    api.generateDraft.mockRejectedValue(new ApiError(504, "Gateway Timeout"));
-    await render(<DraftPanel conversationId="c1" disabled={false} />);
-    await act(async () => button(t.draftBrd)?.click());
-    // React Query notifies observers on a zero-delay timer.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    await render(<DraftPanel conversationId="c1" />);
+    expect(button(t.draftBrd)).toBeUndefined();
+    expect(button(t.draftJira)).toBeUndefined();
+  });
+
+  it("marks the selected draft", async () => {
+    queryClient.setQueryData(key, {
+      ...conversation,
+      drafts: ["d1", "d2"].map((id) => ({
+        id,
+        kind: "brd",
+        content: { title: id, sections: [] },
+        issueId: null,
+        jiraKey: null,
+        issueNumber: null,
+        createdAt: "2026-11-16T01:00:00Z",
+        updatedAt: "2026-11-16T01:00:00Z",
+      })),
     });
-    expect(api.generateDraft).toHaveBeenCalledWith({
-      conversationId: "c1",
-      kind: "brd",
-    });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
-    expect(text()).toContain(messages.assistantErrors.failed);
-    expect(text()).not.toContain("Gateway Timeout");
+    await render(<DraftPanel conversationId="c1" selectedId="d1" />);
+    const marked = [...document.querySelectorAll("article[data-selected]")];
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.querySelector("input")?.getAttribute("value")).toBe("d1");
   });
 });
 
@@ -2415,7 +2421,6 @@ describe("drafts panel in the workspace", () => {
 
   it("has no drafts toggle until a conversation is selected", async () => {
     await renderWorkspace();
-    expect(menuItem(t.newDraftBrd)).toBeUndefined();
     expect(toggle(0)).toBeUndefined();
     expect(panel()).toBeNull();
   });
@@ -2455,25 +2460,6 @@ describe("drafts panel in the workspace", () => {
     expect(panel()).not.toBeNull();
     await act(async () => toggle(1)?.click());
     expect(panel()).toBeNull();
-  });
-
-  it("opens when the conversation gains a draft", async () => {
-    await renderWorkspace();
-    const item = [...document.querySelectorAll("nav button")].find((b) =>
-      b.textContent?.includes("Iuran")
-    ) as HTMLButtonElement | undefined;
-    await act(async () => item?.click());
-    expect(panel()).toBeNull();
-    await act(async () => {
-      queryClient.setQueryData(conversationKey, {
-        ...conversation,
-        drafts: [draft("d1")],
-      });
-      // React Query notifies observers on a zero-delay timer.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(panel()).not.toBeNull();
-    expect(toggle(1)).toBeDefined();
   });
 
   it("titles the panel plain Drafts; only the toggle shows the count", async () => {
@@ -3277,7 +3263,6 @@ describe("context picker", () => {
     await settle();
     expect(api.deleteConversation).toHaveBeenCalledWith(CONV_ID);
     expect(onConversationChange).toHaveBeenLastCalledWith(null);
-    expect(menuItem(t.newDraftBrd)).toBeUndefined();
     expect(text()).toContain(t.greeting);
     expect(
       queryClient.getQueryData(["assistant", "getConversation", [CONV_ID]])
@@ -3367,21 +3352,26 @@ describe("context picker", () => {
     expect(showMeter({ ...base, enabled: false, usedFraction: 1 })).toBe(false);
   });
 
-  it("the More menu links to the Usage tab, with no draft items before a chat is open", async () => {
+  it("the More menu links to the Usage tab", async () => {
     await renderWorkspace();
     await act(async () => button(t.moreActions)?.click());
     await settle();
-    expect(menuItem(t.newDraftBrd)).toBeUndefined();
     expect(menuItem(t.usageMenu)?.getAttribute("href")).toBe(
       "/account?tab=usage"
     );
   });
 
-  it("at the cap the More menu still links to Usage while New draft is disabled", async () => {
+  it("the menu has no BRD or Issue; only Usage remains, also at the cap", async () => {
     await renderWorkspace({ conversationId: CONV_ID }, [
       userMessage("u1", contextOf("user", null, null)),
       answer,
     ]);
+    await act(async () => button(t.moreActions)?.click());
+    await settle();
+    const items = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    expect(items.map((el) => el.textContent?.trim())).toEqual([t.usageMenu]);
     await act(async () => {
       queryClient.setQueryData(["assistant", "getAllowance"], {
         enabled: true,
@@ -3391,9 +3381,6 @@ describe("context picker", () => {
         readsImages: true,
       });
     });
-    await act(async () => button(t.moreActions)?.click());
-    await settle();
-    expect(menuItem(t.newDraftBrd)?.getAttribute("aria-disabled")).toBe("true");
     expect(menuItem(t.usageMenu)?.getAttribute("href")).toBe(
       "/account?tab=usage"
     );
@@ -3402,16 +3389,12 @@ describe("context picker", () => {
     );
   });
 
-  it("the Drafts toggle shows only when the chat has drafts; New draft lives in the More menu", async () => {
+  it("the Drafts toggle shows only when the chat has drafts", async () => {
     await renderWorkspace({ conversationId: CONV_ID }, [
       userMessage("u1", contextOf("user", null, null)),
       answer,
     ]);
     expect(button(t.drafts.replace("{count}", "0"))).toBeUndefined();
-    await act(async () => button(t.moreActions)?.click());
-    await settle();
-    expect(menuItem(t.newDraftBrd)).toBeDefined();
-    expect(menuItem(t.newDraftIssue)).toBeDefined();
     await act(async () => {
       queryClient.setQueryData(["assistant", "getConversation", [CONV_ID]], {
         id: CONV_ID,
@@ -3715,75 +3698,134 @@ describe("context picker", () => {
     await renderWorkspace({ conversationId: missing, onConversationChange });
     await settle();
     expect(onConversationChange).toHaveBeenLastCalledWith(null);
-    expect(menuItem(t.newDraftBrd)).toBeUndefined();
   });
 
-  it("does not show an old draft error again after the panel is reopened", async () => {
-    api.generateDraft.mockRejectedValue(new ApiError(504, "Gateway Timeout"));
-    await renderWorkspace({ conversationId: CONV_ID }, [
-      userMessage("u1", contextOf("user", null, null)),
-      answer,
-    ]);
-    // A chat with a draft keeps the Drafts toggle while the panel is closed.
-    await act(async () => {
-      queryClient.setQueryData(["assistant", "getConversation", [CONV_ID]], {
-        id: CONV_ID,
-        title: "Iuran",
-        drafts: [
+  describe("drafts saved by the assistant", () => {
+    const draftRow = (id: string, kind: "brd" | "jira" = "jira") => ({
+      id,
+      kind,
+      content:
+        kind === "jira"
+          ? {
+              summary: `Summary ${id}`,
+              issueType: "Task",
+              description: "Details",
+              acceptanceCriteria: [],
+            }
+          : { title: `Title ${id}`, sections: [] },
+      issueId: null,
+      jiraKey: null,
+      issueNumber: null,
+      projectId: null,
+      createdAt: "2026-11-16T01:00:00Z",
+      updatedAt: "2026-11-16T01:00:00Z",
+    });
+    const draftToolPart = (draftId: string) => ({
+      type: "dynamic-tool" as const,
+      toolName: "propose_jira_draft",
+      toolCallId: `call-${draftId}`,
+      state: "output-available" as const,
+      input: { summary: "Summary" },
+      output: { ok: true, meta: { draftId } },
+    });
+    const withDraft = (status: string) => ({
+      ...answer,
+      status,
+      parts: [
+        { type: "step-start" as const },
+        draftToolPart("d2"),
+        { type: "text" as const, text: "Jawaban", state: "done" as const },
+      ],
+    });
+    const stored = (
+      messagesOf: unknown[],
+      drafts: ReturnType<typeof draftRow>[]
+    ) => ({ id: CONV_ID, title: "Iuran", drafts, messages: messagesOf });
+    const draftViewOpen = () =>
+      document.querySelector('section[aria-label="Drafts"]');
+
+    it("a draft tool result opens the draft view on that draft", async () => {
+      const question = userMessage("u1", contextOf("user", null, null));
+      await renderWorkspace({ conversationId: CONV_ID }, [
+        question,
+        { ...answer, status: "streaming" },
+      ]);
+      expect(draftViewOpen()).toBeNull();
+      // The stream ends: the refetched row is done and carries the result.
+      await act(async () => {
+        queryClient.setQueryData(
+          ["assistant", "getConversation", [CONV_ID]],
+          stored(
+            [question, withDraft("done")],
+            [draftRow("d1", "brd"), draftRow("d2")]
+          )
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await settle();
+      expect(draftViewOpen()).not.toBeNull();
+      const marked = document.querySelectorAll("article[data-selected]");
+      expect(marked).toHaveLength(1);
+      expect(marked[0]?.textContent).toContain(t.draftJira);
+    });
+
+    it("a reloaded conversation does not open the draft view", async () => {
+      const question = userMessage("u1", contextOf("user", null, null));
+      await renderWorkspace({ conversationId: CONV_ID }, [
+        question,
+        withDraft("done"),
+      ]);
+      await act(async () => {
+        queryClient.setQueryData(
+          ["assistant", "getConversation", [CONV_ID]],
+          stored([question, withDraft("done")], [draftRow("d2")])
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await settle();
+      expect(draftViewOpen()).toBeNull();
+    });
+
+    it("shows an open-draft chip on the message, which opens that draft", async () => {
+      const question = userMessage("u1", contextOf("user", null, null));
+      await renderWorkspace({ conversationId: CONV_ID }, [
+        question,
+        withDraft("done"),
+      ]);
+      await act(async () => {
+        queryClient.setQueryData(
+          ["assistant", "getConversation", [CONV_ID]],
+          stored(
+            [question, withDraft("done")],
+            [draftRow("d1", "brd"), draftRow("d2")]
+          )
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      const chip = document.querySelector("[data-draft-chip]");
+      expect(chip?.textContent).toContain(t.draftReady);
+      expect(draftViewOpen()).toBeNull();
+      await act(async () => button(t.openDraft)?.click());
+      await settle();
+      expect(draftViewOpen()).not.toBeNull();
+      expect(
+        document.querySelector("article[data-selected]")?.textContent
+      ).toContain(t.draftJira);
+    });
+
+    it("shows no chip when the draft tool failed", async () => {
+      const question = userMessage("u1", contextOf("user", null, null));
+      const failed = {
+        ...withDraft("done"),
+        parts: [
           {
-            id: "d1",
-            kind: "brd",
-            content: { title: "BRD", sections: [] },
-            issueId: null,
-            jiraKey: null,
-            issueNumber: null,
-            createdAt: "2026-11-16T01:00:00Z",
-            updatedAt: "2026-11-16T01:00:00Z",
+            ...draftToolPart("d2"),
+            output: { ok: false, meta: {} },
           },
         ],
-        messages: [userMessage("u1", contextOf("user", null, null)), answer],
-      });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await act(async () => button(t.drafts.replace("{count}", "1"))?.click());
-    await act(async () => button(t.moreActions)?.click());
-    await settle();
-    const brd = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].find((el) => el.textContent?.includes(t.newDraftBrd));
-    await act(async () => brd?.click());
-    await settle();
-    expect(text()).toContain(messages.assistantErrors.failed);
-    const toggle = () => button(t.drafts.replace("{count}", "1"));
-    await act(async () => toggle()?.click());
-    await act(async () => toggle()?.click());
-    await settle();
-    expect(
-      document.querySelector('section[aria-label="Drafts"]')
-    ).not.toBeNull();
-    expect(text()).not.toContain(messages.assistantErrors.failed);
-  });
-
-  it("New draft › Issue opens the panel and generates an issue draft", async () => {
-    api.generateDraft.mockResolvedValue({});
-    await renderWorkspace({ conversationId: CONV_ID }, [
-      userMessage("u1", contextOf("user", null, null)),
-      answer,
-    ]);
-    expect(document.querySelector('section[aria-label="Drafts"]')).toBeNull();
-    await act(async () => button(t.moreActions)?.click());
-    await settle();
-    const issue = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ].find((el) => el.textContent?.includes(t.newDraftIssue));
-    await act(async () => issue?.click());
-    await settle();
-    expect(
-      document.querySelector('section[aria-label="Drafts"]')
-    ).not.toBeNull();
-    expect(api.generateDraft).toHaveBeenCalledWith({
-      conversationId: CONV_ID,
-      kind: "jira",
+      };
+      await renderWorkspace({ conversationId: CONV_ID }, [question, failed]);
+      expect(document.querySelector("[data-draft-chip]")).toBeNull();
     });
   });
 

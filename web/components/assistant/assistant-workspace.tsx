@@ -9,7 +9,6 @@ import {
   FileText,
   MessageCircleDashed,
   MoreHorizontal,
-  Ticket,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -20,7 +19,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -67,12 +65,7 @@ import {
 } from "./composer-drafts";
 import { useContextOptions, visibleContext } from "./context-picker";
 import { ConversationList } from "./conversation-list";
-import {
-  canDraftFrom,
-  type DraftKind,
-  DraftPanel,
-  useDraftGeneration,
-} from "./draft-panel";
+import { DraftPanel } from "./draft-panel";
 import { useAssistantErrorText } from "./error-text";
 import { SuggestionChips } from "./suggestion-chips";
 
@@ -251,24 +244,16 @@ export function AssistantWorkspace({
   const isLarge = useIsLarge();
   const [draftsOpen, setDraftsOpen] = React.useState(false);
   const draftCount = conversation?.drafts.length ?? 0;
-  const drafts = useDraftGeneration(selectedId ?? "");
-
-  // A new draft in the open conversation opens the panel. Adjusted during
-  // render (not in an effect): switching conversations only resets the base.
-  const [seenDrafts, setSeenDrafts] = React.useState<{
-    id: string;
-    count: number;
+  // The draft chosen from a chip, or the one the assistant just saved.
+  const [selectedDraft, setSelectedDraft] = React.useState<{
+    conversationId: string;
+    draftId: string;
   } | null>(null);
-  if (
-    conversation &&
-    selectedId &&
-    (seenDrafts?.id !== selectedId || seenDrafts.count !== draftCount)
-  ) {
-    if (seenDrafts?.id === selectedId && draftCount > seenDrafts.count) {
-      setDraftsOpen(true);
-    }
-    setSeenDrafts({ id: selectedId, count: draftCount });
-  }
+  const openDraft = (draftId: string) => {
+    if (!selectedId) return;
+    setSelectedDraft({ conversationId: selectedId, draftId });
+    setDraftsOpen(true);
+  };
 
   const busy = pendingAnswer(conversation) !== null;
   const queryClient = useQueryClient();
@@ -385,11 +370,6 @@ export function AssistantWorkspace({
     }
   };
 
-  const newDraft = (kind: DraftKind) => {
-    setDraftsOpen(true);
-    drafts.generate(kind);
-  };
-
   const heading = <h1 className="sr-only">{t("title")}</h1>;
 
   if (!allowance.enabled) {
@@ -429,8 +409,6 @@ export function AssistantWorkspace({
   const chatOpen = selectedId !== null && !foreign;
   // Nothing asked yet: a new chat, or one whose first send failed.
   const emptyChat = !chatOpen || (loaded && conversation.messages.length === 0);
-  const draftBlocked =
-    busy || capped || !canDraftFrom(conversation) || drafts.generating !== null;
   const toolbar = (
     <div className="mx-auto flex h-8 w-full max-w-3xl shrink-0 items-center justify-end gap-2">
       {chatOpen && conversation?.temporary && (
@@ -483,25 +461,6 @@ export function AssistantWorkspace({
           </DropdownMenuTrigger>
         </TooltipHint>
         <DropdownMenuContent align="end">
-          {chatOpen && (
-            <>
-              <DropdownMenuItem
-                disabled={draftBlocked}
-                onClick={() => newDraft("brd")}
-              >
-                <FileText />
-                {t("newDraftBrd")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={draftBlocked}
-                onClick={() => newDraft("jira")}
-              >
-                <Ticket />
-                {t("newDraftIssue")}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-            </>
-          )}
           {/* Reachable at the cap too, when it matters most. */}
           <DropdownMenuItem render={<Link href="/account?tab=usage" />}>
             <ChartNoAxesColumn />
@@ -515,7 +474,11 @@ export function AssistantWorkspace({
   const draftPanel = selectedId && !foreign && (
     <DraftPanel
       conversationId={selectedId}
-      disabled={busy || capped}
+      selectedId={
+        selectedDraft?.conversationId === selectedId
+          ? selectedDraft.draftId
+          : null
+      }
       onClose={() => setDraftsOpen(false)}
     />
   );
@@ -558,6 +521,8 @@ export function AssistantWorkspace({
             retryDisabled={busy || capped || retrying}
             onEditLast={editLast}
             editDisabled={capped || stopping}
+            onOpenDraft={openDraft}
+            onDraftReady={openDraft}
           />
         )}
         {/* One place in the tree for both layouts, so the box (its focus

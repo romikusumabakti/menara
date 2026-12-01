@@ -45,11 +45,7 @@ const SCOPED_READS: Record<string, string[]> = {
   // A draft's project: suggested, listed and shown among the caller's
   // visible projects only. The attachment picker's issue lookup is scoped by
   // the assistant viewer instead (see the structural test below).
-  "server/services/assistant.ts": [
-    "listDraftProjects",
-    "generateConversationDraft",
-    "getConversation",
-  ],
+  "server/services/assistant.ts": ["listDraftProjects", "getConversation"],
   "lib/home/queries.ts": [
     "getAttentionGroups",
     "listMyOpenIssues",

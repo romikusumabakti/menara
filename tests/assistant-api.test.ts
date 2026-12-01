@@ -1,4 +1,3 @@
-import { APICallError } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The assistant chat API end to end through the Hono app, over an in-memory
@@ -558,11 +557,7 @@ vi.mock("@/lib/assistant/turn-stream", () => ({
 const storage = vi.hoisted(() => ({ deleteObject: vi.fn(async () => {}) }));
 vi.mock("@/lib/storage", () => storage);
 
-const drafting = vi.hoisted(() => ({
-  generate: vi.fn(),
-  create: vi.fn(),
-  suggest: vi.fn(),
-}));
+const drafting = vi.hoisted(() => ({ create: vi.fn() }));
 
 vi.mock("@/lib/assistant/draft-store", () => ({
   findDraftOwner: async (draftId: string) => {
@@ -589,7 +584,6 @@ vi.mock("@/lib/assistant/draft-store", () => ({
     }
     return !!d;
   },
-  suggestDraftProject: drafting.suggest,
   findUnlinkedRemoteOf: async (draftId: string) =>
     store.unlinked[draftId] ?? null,
   loadDraftProjects: async (ids: string[]) =>
@@ -604,11 +598,6 @@ vi.mock("@/lib/assistant/draft-store", () => ({
       .sort((a, b) => a.name.localeCompare(b.name)),
 }));
 
-vi.mock("@/lib/assistant/drafts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/assistant/drafts")>()),
-  generateDraft: drafting.generate,
-}));
-
 vi.mock("@/lib/jira/create", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jira/create")>()),
   createJiraIssueFromDraft: drafting.create,
@@ -616,7 +605,6 @@ vi.mock("@/lib/jira/create", async (importOriginal) => ({
 
 const { app } = await import("@/server/app");
 const { openAnswerStream } = await import("@/server/services/assistant-stream");
-const { TurnError } = await import("@/lib/assistant/run-turn");
 const { JiraCreateError } = await import("@/lib/jira/create");
 
 const BASE = "/api/assistant";
@@ -705,27 +693,6 @@ beforeEach(() => {
   store.unlinked = {};
   state.viewers = [];
   state.jiraPush = { [PROJECT_KMEM]: true };
-  drafting.suggest.mockResolvedValue(PROJECT_KMEM);
-  drafting.generate.mockImplementation(
-    async (
-      conversationId: string,
-      kind: "brd" | "jira",
-      _userId: string,
-      deps: { projectId: string | null }
-    ) => {
-      const id = `0197f3a0-1b2c-7def-8000-${String(++store.seq).padStart(12, "0")}`;
-      store.drafts.push({
-        id,
-        conversationId,
-        projectId: deps.projectId,
-        kind,
-        content:
-          kind === "jira" ? { ...JIRA_DRAFT } : { title: "T", sections: [] },
-        issueId: null,
-      });
-      return { draftId: id };
-    }
-  );
   drafting.create.mockImplementation(async (draftId: string) => {
     const d = store.drafts.find((x) => x.id === draftId);
     if (d) d.issueId = "0197f3a0-1b2c-7def-8000-0000000011ee";
@@ -1723,10 +1690,7 @@ describe("rename and delete a chat", () => {
     const kept = await newConversation();
     await send(id);
     store.messages[1]!.status = "done";
-    expect(
-      (await post("/generate-draft", { conversationId: id, kind: "jira" }))
-        .status
-    ).toBe(200);
+    seedDraft(id, "jira");
     store.files.push(
       { conversationId: id, storageKey: "assistant/a" },
       { conversationId: id, storageKey: "assistant/b" },
@@ -2296,34 +2260,28 @@ describe("list-issue-attachments", () => {
   });
 });
 
+/** A draft the assistant's draft tools saved in the conversation. */
+function seedDraft(conversationId: string, kind: "brd" | "jira"): string {
+  const id = `0197f3a0-1b2c-7def-8000-${String(++store.seq).padStart(12, "0")}`;
+  store.drafts.push({
+    id,
+    conversationId,
+    projectId: PROJECT_KMEM,
+    kind,
+    content: kind === "jira" ? { ...JIRA_DRAFT } : { title: "T", sections: [] },
+    issueId: null,
+  });
+  return id;
+}
+
 describe("drafts", () => {
   async function draftOf(kind: "brd" | "jira" = "jira") {
     const id = await newConversation();
-    const res = await post("/generate-draft", { conversationId: id, kind });
-    expect(res.status).toBe(200);
-    const { draftId } = (await res.json()) as { draftId: string };
-    return { conversationId: id, draftId };
+    return { conversationId: id, draftId: seedDraft(id, kind) };
   }
 
-  it("generates a draft for the owner with the suggested project and lists it", async () => {
+  it("lists the owner's drafts of a conversation", async () => {
     const { conversationId, draftId } = await draftOf();
-    // The suggestion only ever considers projects the caller sees.
-    expect(drafting.suggest).toHaveBeenCalledExactlyOnceWith(
-      conversationId,
-      expect.any(Function)
-    );
-    const sees = drafting.suggest.mock.calls[0]?.[1] as (id: string) => boolean;
-    expect(sees(PROJECT_KMEM)).toBe(true);
-    expect(sees(PROJECT_HMEM)).toBe(false);
-    expect(drafting.generate).toHaveBeenCalledWith(
-      conversationId,
-      "jira",
-      QA,
-      expect.objectContaining({
-        runtime: state.runtime,
-        projectId: PROJECT_KMEM,
-      })
-    );
     const body = await (
       await get(`/get-conversation?conversationId=${conversationId}`)
     ).json();
@@ -2338,21 +2296,6 @@ describe("drafts", () => {
         projectId: PROJECT_KMEM,
       }),
     ]);
-  });
-
-  it("generates a draft without a project when nothing suggests one", async () => {
-    drafting.suggest.mockResolvedValueOnce(null);
-    const { conversationId } = await draftOf();
-    expect(drafting.generate).toHaveBeenCalledWith(
-      conversationId,
-      "jira",
-      QA,
-      expect.objectContaining({ projectId: null })
-    );
-    const body = await (
-      await get(`/get-conversation?conversationId=${conversationId}`)
-    ).json();
-    expect(body.drafts[0]).toMatchObject({ projectId: null });
   });
 
   it("shows a draft's project only while the caller can see it", async () => {
@@ -2501,86 +2444,18 @@ describe("drafts", () => {
     });
   });
 
-  it("refuses to generate at the daily cap or when off, without a request", async () => {
+  it("has no generate-draft route", async () => {
     const id = await newConversation();
-    state.spend = [{ userId: QA, at: new Date(), costUsd: 1.5 }];
-    const capped = await post("/generate-draft", {
-      conversationId: id,
-      kind: "brd",
-    });
-    expect(capped.status).toBe(429);
-    expect(await capped.json()).toMatchObject({
-      code: "assistant.daily_cap_reached",
-      params: { resetsAt: expect.any(String) },
-    });
-    state.spend = [];
-    state.runtime = null;
-    const off = await post("/generate-draft", {
-      conversationId: id,
-      kind: "brd",
-    });
-    expect(off.status).toBe(503);
-    expect(await off.json()).toMatchObject({
-      code: "assistant.not_configured",
-    });
-    expect(drafting.generate).not.toHaveBeenCalled();
-  });
-
-  it("maps generation failures to coded refusals", async () => {
-    const id = await newConversation();
-    const cases = [
-      ["assistant.refused", 422],
-      ["assistant.nothing_to_draft", 409],
-      ["assistant.model_no_drafts", 503],
-      ["assistant.failed", 502],
-    ] as const;
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const [code, status] of cases) {
-      drafting.generate.mockRejectedValueOnce(new TurnError(code));
-      const res = await post("/generate-draft", {
-        conversationId: id,
-        kind: "jira",
-      });
-      expect(res.status).toBe(status);
-      expect(await res.json()).toMatchObject({ code });
-    }
-    log.mockRestore();
-  });
-
-  it("classifies a provider error as a draft error and logs only its code", async () => {
-    const id = await newConversation();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    drafting.generate.mockRejectedValueOnce(
-      new APICallError({
-        message: "Bad Request",
-        url: "https://llm.example.invalid/v1",
-        requestBodyValues: {},
-        statusCode: 400,
-        responseBody:
-          '{"error":{"message":"response_format json_schema is not supported"}}',
-      })
-    );
-    const res = await post("/generate-draft", {
-      conversationId: id,
-      kind: "brd",
-    });
-    expect(res.status).toBe(503);
-    const body = await res.json();
-    expect(body).toMatchObject({ code: "assistant.model_no_drafts" });
-    expect(JSON.stringify(body)).not.toContain("response_format");
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      "[assistant] draft not written: assistant.model_no_drafts (AI_APICallError)"
-    );
-    warn.mockRestore();
+    expect(
+      (await post("/generate-draft", { conversationId: id, kind: "jira" }))
+        .status
+    ).toBe(404);
   });
 
   it("another user's draft and conversation are 404 on every draft route", async () => {
     as(OTHER);
-    const { conversationId, draftId } = await draftOf();
+    const { draftId } = await draftOf();
     as(QA);
-    expect(
-      (await post("/generate-draft", { conversationId, kind: "jira" })).status
-    ).toBe(404);
     expect(
       (await post("/save-draft", { draftId, content: JIRA_DRAFT })).status
     ).toBe(404);

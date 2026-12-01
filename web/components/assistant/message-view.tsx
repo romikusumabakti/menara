@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  FileCheck2,
   FileText,
   FolderKanban,
   ImageIcon,
@@ -29,6 +30,7 @@ import { listProjectsQuery } from "@/web/api/project-catalog";
 import { layoutAnswer } from "./answer-layout";
 import { AnswerSteps } from "./answer-steps";
 import { shouldSend } from "./composer-keys";
+import { draftResultsOf } from "./draft-results";
 import { useAssistantErrorText } from "./error-text";
 import { MessageSources } from "./message-sources";
 
@@ -176,6 +178,7 @@ export function MessageView({
   retryDisabled = false,
   onEdit,
   editDisabled = false,
+  onOpenDraft,
 }: {
   message: ShownMessage;
   /** An answer to a question about project branches (not an environment). */
@@ -191,6 +194,8 @@ export function MessageView({
    */
   onEdit?: (text: string) => Promise<void>;
   editDisabled?: boolean;
+  /** Opens the draft the answer saved (a chip under the answer). */
+  onOpenDraft?: (draftId: string) => void;
 }) {
   const t = useTranslations("assistant");
   const [editing, setEditing] = React.useState(false);
@@ -336,6 +341,26 @@ export function MessageView({
             </AlertDescription>
           </Alert>
         )}
+      {!pending &&
+        onOpenDraft &&
+        draftResultsOf(message.parts).map((draft) => (
+          <div
+            key={draft.draftId}
+            data-draft-chip
+            className="flex w-fit items-center gap-2 rounded-lg border px-3 py-1.5 text-sm"
+          >
+            <FileCheck2 className="size-4 text-muted-foreground" aria-hidden />
+            <span>{t("draftReady")}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenDraft(draft.draftId)}
+            >
+              {t("openDraft")}
+            </Button>
+          </div>
+        ))}
       {!pending && (
         <MessageSources
           sources={message.sources}

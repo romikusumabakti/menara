@@ -38,25 +38,19 @@ import {
   updateConversationTitle,
 } from "@/lib/assistant/conversation-store";
 import {
-  type DraftKind,
   type DraftOwner,
   type DraftProject,
   findDraftOwner,
   findUnlinkedRemoteOf,
   loadDraftProjects,
-  suggestDraftProject,
   updateDraftContent,
 } from "@/lib/assistant/draft-store";
-import {
-  generateDraft as defaultGenerateDraft,
-  draftContentSchema,
-} from "@/lib/assistant/drafts";
+import { draftContentSchema } from "@/lib/assistant/drafts";
 import {
   ASSISTANT_ERROR_MESSAGE_KEYS,
   type AssistantErrorCodeKey,
 } from "@/lib/assistant/errors";
 import { enqueueAssistantTurn } from "@/lib/assistant/queue";
-import { classifyError } from "@/lib/assistant/run-turn";
 import {
   type IssueAttachment,
   listIssueAttachments,
@@ -624,11 +618,6 @@ export async function listIssueAttachmentsForPicker(
 
 // --- drafts -----------------------------------------------------------------
 
-export const generateDraftInputSchema = z.object({
-  conversationId: uuidSchema,
-  kind: z.enum(["brd", "jira"]),
-});
-
 export const saveDraftInputSchema = z.object({
   draftId: uuidSchema,
   // Checked against the draft's own kind in saveDraft.
@@ -638,19 +627,6 @@ export const saveDraftInputSchema = z.object({
 });
 
 export const draftIdInputSchema = z.object({ draftId: uuidSchema });
-
-/** HTTP status of each code a draft request can fail with. */
-const DRAFT_FAILURE_STATUS: Partial<
-  Record<AssistantErrorCodeKey, 409 | 422 | 502 | 503>
-> = {
-  "assistant.not_configured": 503,
-  "assistant.credit_exhausted": 503,
-  "assistant.unavailable": 503,
-  "assistant.model_no_drafts": 503,
-  "assistant.refused": 422,
-  "assistant.nothing_to_draft": 409,
-  "assistant.failed": 502,
-};
 
 /** The caller's own draft, by its conversation; otherwise 404. */
 async function ownDraft(
@@ -664,50 +640,6 @@ async function ownDraft(
   });
   if (!found.draft) notFound();
   return { draft: found.draft, userId };
-}
-
-export type GenerateDraftDeps = {
-  generateDraft?: typeof defaultGenerateDraft;
-};
-
-/**
- * Writes a BRD or Jira draft from the caller's conversation: one metered
- * request, refused like a message when the assistant is off or the day's cap
- * is spent.
- */
-export async function generateConversationDraft(
-  input: z.infer<typeof generateDraftInputSchema>,
-  deps: GenerateDraftDeps = {}
-): Promise<{ draftId: string }> {
-  const { conversation, userId } = await ownConversation(input.conversationId);
-  const runtime = await requireRuntime();
-  await requireAllowance(userId, runtime, new Date());
-  // Preselected for the user to confirm or change; never a project the
-  // caller cannot see.
-  const { roles } = await getProjectAccess();
-  const projectId = await suggestDraftProject(
-    conversation.id,
-    (id) => roles[id] !== undefined
-  );
-  try {
-    return await (deps.generateDraft ?? defaultGenerateDraft)(
-      conversation.id,
-      input.kind as DraftKind,
-      userId,
-      { runtime, projectId }
-    );
-  } catch (error) {
-    const code = classifyError(error, { phase: "draft" });
-    if (code === "assistant.failed") {
-      console.error("[assistant] draft generation failed:", error);
-    } else {
-      // The code only: provider text can echo request details.
-      console.warn(
-        `[assistant] draft not written: ${code} (${(error as Error)?.name ?? "unknown"})`
-      );
-    }
-    throw await refusal(DRAFT_FAILURE_STATUS[code] ?? 502, code);
-  }
 }
 
 export type DraftProjectOption = DraftProject & {

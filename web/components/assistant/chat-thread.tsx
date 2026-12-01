@@ -7,6 +7,7 @@ import {
   type ConversationMessage,
   getConversationQuery,
 } from "@/web/api/assistant";
+import { draftResultsOf } from "./draft-results";
 import { MessageView, type ShownMessage } from "./message-view";
 import { isNearBottom } from "./stick-to-bottom";
 import { refreshTitleAfterFirstAnswer } from "./title-refresh";
@@ -50,6 +51,13 @@ type ThreadProps = {
   /** Resends the last question with new text (offered on it only). */
   onEditLast?: (text: string) => Promise<void>;
   editDisabled?: boolean;
+  /** Opens the draft the user chose from an answer's chip. */
+  onOpenDraft?: (draftId: string) => void;
+  /**
+   * An answer streamed in this thread ended with a saved draft (the last
+   * one): not called for answers read from an earlier visit.
+   */
+  onDraftReady?: (draftId: string) => void;
 };
 
 /** The text a message shows so far, to follow it while it grows. */
@@ -86,6 +94,8 @@ function LoadedThread({
   retryDisabled,
   onEditLast,
   editDisabled,
+  onOpenDraft,
+  onDraftReady,
 }: ThreadProps & { conversation: Conversation }) {
   const queryClient = useQueryClient();
   const pending = pendingAnswer(conversation);
@@ -123,7 +133,11 @@ function LoadedThread({
     wasPending.current = pending?.id;
     if (!previous || previous === pending?.id) return;
     const ended = conversation.messages.find((m) => m.id === previous);
-    if (ended?.status === "done") titleAfter(previous);
+    if (ended?.status === "done") {
+      titleAfter(previous);
+      const ready = draftResultsOf(ended.parts).at(-1);
+      if (ready) onDraftReady?.(ready.draftId);
+    }
   }, [conversation]);
   const liveParts = live?.parts.filter(isAssistantPart);
 
@@ -186,6 +200,7 @@ function LoadedThread({
             retryDisabled={retryDisabled}
             onEdit={message.id === lastQuestionId ? onEditLast : undefined}
             editDisabled={editDisabled}
+            onOpenDraft={onOpenDraft}
             projectBranches={isProjectBranches(
               messages.slice(0, index).findLast((m) => m.role === "user")
             )}

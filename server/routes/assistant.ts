@@ -13,8 +13,6 @@ import {
   draftIdInputSchema,
   editQuestion,
   editQuestionInputSchema,
-  generateConversationDraft,
-  generateDraftInputSchema,
   getAllowance,
   getConversation,
   listConversations,
@@ -128,11 +126,8 @@ export const assistantRouter = sessionRouter()
     await deleteUpload(id);
     return c.json({ id });
   })
-  // Drafts: written by the model from the conversation, edited by the user, and
+  // Drafts: saved by the assistant's draft tools, edited by the user, and
   // (Jira drafts) created as an issue on an explicit request.
-  .post("/generate-draft", json(generateDraftInputSchema), async (c) =>
-    c.json(await generateConversationDraft(c.req.valid("json")))
-  )
   // The projects a draft can be filed in, each with its push switch.
   .get("/draft-projects", async (c) => c.json(await listDraftProjects()))
   .post("/save-draft", json(saveDraftInputSchema), async (c) =>

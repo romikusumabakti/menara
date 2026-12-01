@@ -28,9 +28,10 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
 }));
 
 const updateIssue = vi.fn();
+const addComment = vi.fn();
 vi.mock("@/web/api/issues", () => ({
   updateIssue: (...args: unknown[]) => updateIssue(...args),
-  addComment: vi.fn(),
+  addComment: (...args: unknown[]) => addComment(...args),
 }));
 const setIssueLabels = vi.fn();
 vi.mock("@/web/api/labels", () => ({
@@ -879,5 +880,55 @@ describe("comments", () => {
     // A single newline stays a line break, as the old pre-wrap text showed.
     expect(card?.querySelector("br")).not.toBeNull();
     expect(card?.textContent).not.toContain("**");
+  });
+});
+
+describe("comment composer", () => {
+  const commentEditor = () => {
+    const editors = document.querySelectorAll<HTMLElement>(".ProseMirror");
+    return editors[editors.length - 1] as HTMLElement & { editor: Editor };
+  };
+
+  async function write(text: string) {
+    const { editor: e } = commentEditor();
+    await act(async () => {
+      e.commands.focus("end");
+      e.commands.insertContent(text);
+    });
+  }
+
+  async function ctrlEnter() {
+    await act(async () => {
+      commentEditor().dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    await act(async () => {});
+  }
+
+  it("posts a comment written in the editor", async () => {
+    addComment.mockResolvedValue({ success: true });
+    await mount();
+    expect(document.querySelector("textarea")).toBeNull();
+    await write("Looks good");
+    await ctrlEnter();
+    expect(addComment).toHaveBeenCalledWith(issueFixture().id, "Looks good");
+    await vi.waitFor(() => {
+      if (commentEditor().editor.getText() !== "") throw new Error("kept");
+    });
+  });
+
+  it("keeps the text when posting fails", async () => {
+    addComment.mockResolvedValue({ success: false });
+    await mount();
+    await write("Keep me");
+    await ctrlEnter();
+    expect(addComment).toHaveBeenCalled();
+    expect(commentEditor().editor.getText()).toBe("Keep me");
   });
 });

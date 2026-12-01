@@ -20,7 +20,6 @@ import {
 import type { EditorHandle } from "@/components/knowledge-editor";
 import { Markdown } from "@/components/markdown";
 import { MarkdownEditor } from "@/components/markdown-editor";
-import { MentionTextarea } from "@/components/mention-textarea";
 import { RelativeTime } from "@/components/relative-time";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -138,6 +137,10 @@ function IssueDetailView({
   // Set by Reload; the effect below moves focus once the new state is drawn.
   const [focusAfterReload, setFocusAfterReload] = React.useState(false);
   const [comment, setComment] = React.useState("");
+  // The composer's handle (flush reads a change still in its debounce) and
+  // its key: a new key mounts an empty editor after a post.
+  const commentEditorRef = React.useRef<EditorHandle>(null);
+  const [composerKey, setComposerKey] = React.useState(0);
   const [posting, setPosting] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -398,8 +401,8 @@ function IssueDetailView({
   }
 
   async function postComment() {
-    const body = comment.trim();
-    if (!body) return;
+    const body = (commentEditorRef.current?.flush() ?? comment).trim();
+    if (!body || posting) return;
     setPosting(true);
     const result = await addComment(issue.id, body);
     setPosting(false);
@@ -408,6 +411,7 @@ function IssueDetailView({
       return;
     }
     setComment("");
+    setComposerKey((k) => k + 1);
     toast.success(t("commentAdded"));
   }
 
@@ -756,12 +760,15 @@ function IssueDetailView({
 
           {canEdit ? (
             <div className="flex flex-col gap-2">
-              <MentionTextarea
-                value={comment}
+              <MarkdownEditor
+                key={composerKey}
+                ref={commentEditorRef}
+                compact
+                value=""
                 onChange={setComment}
-                users={users}
+                mentionPeople={users}
+                onSubmit={postComment}
                 placeholder={t("commentPlaceholder")}
-                rows={3}
               />
               <div className="flex justify-end">
                 <Button

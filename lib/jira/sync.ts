@@ -144,12 +144,20 @@ type SyncContext = {
   labelIds: Map<string, string>;
   /** Remote parent id → local child ids, resolved after the sweep. */
   pendingParents: Map<string, string[]>;
+  /**
+   * A full sweep re-applies issues whose remote `updated` we already stored,
+   * so data added to the mirror later (attachments, inline images) reaches
+   * issues nobody has edited in Jira since. Incremental sweeps and webhooks
+   * keep the stale-skip.
+   */
+  full?: boolean;
 };
 
 async function createContext(
   projectId: string,
   link: JiraProjectLink,
-  client: JiraClient
+  client: JiraClient,
+  options: { full?: boolean } = {}
 ): Promise<SyncContext> {
   const rows = await db
     .select({
@@ -172,6 +180,7 @@ async function createContext(
     usersByEmail,
     labelIds: new Map(),
     pendingParents: new Map(),
+    full: options.full ?? false,
   };
 }
 
@@ -475,7 +484,9 @@ export type ApplyResult = "applied" | "skipped";
  *
  * Insert-or-update keyed on `jiraIssueId`. Stale revisions (remote `updated` no
  * newer than what we already applied) return `"skipped"` without a write, which
- * is what makes replay and sweep overlap free.
+ * is what makes replay and sweep overlap free — except on a full sweep
+ * (`ctx.full`), which re-applies them. Re-applying stores the same
+ * `jiraUpdatedAt`, so the push-side conflict check is unaffected.
  */
 export async function applyRemoteIssue(
   ctx: SyncContext,
@@ -493,6 +504,7 @@ export async function applyRemoteIssue(
     .limit(1);
 
   if (
+    !ctx.full &&
     existing?.jiraUpdatedAt &&
     remoteUpdated.getTime() <= existing.jiraUpdatedAt.getTime()
   ) {
@@ -611,7 +623,9 @@ export async function pullProject(
   }
 
   const client = new JiraClient(credentials);
-  const ctx = await createContext(projectId, link, client);
+  const ctx = await createContext(projectId, link, client, {
+    full: options.full,
+  });
   const outcome: SyncOutcome = {
     scanned: 0,
     applied: 0,

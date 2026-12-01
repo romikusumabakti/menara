@@ -53,11 +53,13 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
 
   const remote = (
     attachments: ReturnType<typeof attachment>[],
-    updated: string
+    updated: string,
+    id = "9001",
+    key = "BETA-7"
   ) =>
     ({
-      id: "9001",
-      key: "BETA-7",
+      id,
+      key,
       fields: {
         summary: "seven",
         description: {
@@ -74,9 +76,10 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
       },
     }) as never;
 
-  const ctx = () =>
+  const ctx = (full = false) =>
     ({
       projectId: ACME,
+      full,
       client: { getComments: async () => ({ comments: [], complete: true }) },
       link: { mappingOverrides: null },
       usersByAccount: new Map(),
@@ -176,5 +179,40 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
       remote([], "2026-03-01T13:00:00.000+0000")
     );
     expect(await rows()).toEqual([]);
+  });
+
+  it("re-applies an unchanged issue on a full sweep, not on an incremental one", async () => {
+    const updated = "2026-03-02T10:00:00.000+0000";
+    const attachmentsOf = () =>
+      client`select a.jira_attachment_id as id
+        from issue_jira_attachments a join issues i on i.id = a.issue_id
+        where i.jira_issue_id = '9002'`;
+    const issueOf = async () => {
+      const [row] = await client`select description, jira_updated_at
+        from issues where jira_issue_id = '9002'`;
+      return row;
+    };
+    // Mirrored before attachments were synced: no rows, no inline image.
+    await sync.applyRemoteIssue(ctx(), remote([], updated, "9002", "BETA-8"));
+    const before = await issueOf();
+    expect(before?.description).not.toContain("/api/issues/jira-attachments/");
+
+    const withImage = remote(
+      [attachment("5", "a.png")],
+      updated,
+      "9002",
+      "BETA-8"
+    );
+    expect(await sync.applyRemoteIssue(ctx(), withImage)).toBe("skipped");
+    expect(await attachmentsOf()).toEqual([]);
+
+    expect(await sync.applyRemoteIssue(ctx(true), withImage)).toBe("applied");
+    expect(await attachmentsOf()).toEqual([{ id: "5" }]);
+    const after = await issueOf();
+    expect(after?.description).toBe(
+      "![a.png](/api/issues/jira-attachments/5/content?inline=1)"
+    );
+    // Same remote revision stored: a later push sees no false conflict.
+    expect(after?.jira_updated_at).toEqual(before?.jira_updated_at);
   });
 });

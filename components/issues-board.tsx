@@ -1,3 +1,8 @@
+import {
+  draggable,
+  dropTargetForElements,
+  monitorForElements,
+} from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   Bookmark,
@@ -6,6 +11,7 @@ import {
   type LucideIcon,
   SquareCheck,
 } from "lucide-react";
+import * as React from "react";
 import { useTranslations } from "use-intl";
 import {
   CELL_TRIGGER,
@@ -286,8 +292,26 @@ export function AssigneeSelect({
   );
 }
 
-// Kanban-by-status board. Columns are the fixed status set; each card can move
-// via its own StatusSelect (no drag dependency).
+/**
+ * The status a card dropped on `target` moves to: null when it was dropped
+ * outside every column or back on its own.
+ */
+export function dropStatus(
+  from: Status,
+  target: Status | undefined
+): Status | null {
+  return target && target !== from ? target : null;
+}
+
+type CardDragData = { type: "issue-card"; id: string; status: Status };
+
+function isCardDrag(data: Record<string | symbol, unknown>): boolean {
+  return data.type === "issue-card";
+}
+
+// Kanban-by-status board. Columns are the fixed status set; a card moves by
+// dragging it to another column, or by its own StatusSelect (the keyboard and
+// screen-reader way).
 function IssueCard({
   issue,
   showProject,
@@ -297,8 +321,32 @@ function IssueCard({
   showProject: boolean;
   onStatusChange: (id: string, status: Status) => void;
 }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = React.useState(false);
+  React.useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    return draggable({
+      element,
+      getInitialData: (): CardDragData => ({
+        type: "issue-card",
+        id: issue.id,
+        status: issue.status,
+      }),
+      onDragStart: () => setDragging(true),
+      onDrop: () => setDragging(false),
+    });
+  }, [issue.id, issue.status]);
+
   return (
-    <div className="flex flex-col gap-2 rounded-md border bg-card p-2.5">
+    <div
+      ref={ref}
+      data-board-card=""
+      className={cn(
+        "flex cursor-grab flex-col gap-2 rounded-md border bg-card p-2.5 active:cursor-grabbing",
+        dragging && "opacity-50"
+      )}
+    >
       <div className="flex items-center gap-2">
         {issue.type ? <TypeIcon type={issue.type} /> : null}
         {issue.priority ? (
@@ -306,8 +354,11 @@ function IssueCard({
             className={cn("size-2 rounded-full", PRIORITY_DOT[issue.priority])}
           />
         ) : null}
+        {/* Links are draggable by default; off, a drag that starts on them
+            moves the card instead of dragging the URL. */}
         <Link
           href={`/${issue.keyPrefix}/issues/${issue.number}`}
+          draggable={false}
           className="font-mono text-sm text-muted-foreground hover:text-foreground hover:underline"
         >
           {issue.keyPrefix}-{issue.number}
@@ -320,6 +371,7 @@ function IssueCard({
       </div>
       <Link
         href={`/${issue.keyPrefix}/issues/${issue.number}`}
+        draggable={false}
         className="text-sm font-medium leading-snug hover:underline"
       >
         {issue.title}
@@ -371,7 +423,7 @@ function StatusColumns({
                 {column.length}
               </span>
             </div>
-            <div className="flex min-h-16 flex-col gap-2 rounded-lg border border-dashed p-2">
+            <ColumnDropZone status={status}>
               {column.length === 0 ? (
                 <p className="px-1 py-4 text-center text-xs text-muted-foreground">
                   {t("boardEmpty")}
@@ -386,7 +438,7 @@ function StatusColumns({
                   />
                 ))
               )}
-            </div>
+            </ColumnDropZone>
           </div>
         );
       })}
@@ -394,9 +446,69 @@ function StatusColumns({
   );
 }
 
+// A status column's card list, highlighted while a card is dragged over it.
+function ColumnDropZone({
+  status,
+  children,
+}: {
+  status: Status;
+  children: React.ReactNode;
+}) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [over, setOver] = React.useState(false);
+  React.useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    return dropTargetForElements({
+      element,
+      getData: () => ({ status }),
+      canDrop: ({ source }) => isCardDrag(source.data),
+      onDragEnter: () => setOver(true),
+      onDragLeave: () => setOver(false),
+      onDrop: () => setOver(false),
+    });
+  }, [status]);
+  return (
+    <div
+      ref={ref}
+      data-board-column={status}
+      className={cn(
+        "flex min-h-16 flex-col gap-2 rounded-lg border border-dashed p-2 transition-colors",
+        over && "border-primary/50 bg-muted/50"
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Moves a dropped card: one monitor per board, whatever the swimlanes. */
+function useCardDrops(onStatusChange: (id: string, status: Status) => void) {
+  const onStatusChangeRef = React.useRef(onStatusChange);
+  React.useEffect(() => {
+    onStatusChangeRef.current = onStatusChange;
+  });
+  React.useEffect(
+    () =>
+      monitorForElements({
+        canMonitor: ({ source }) => isCardDrag(source.data),
+        onDrop: ({ source, location }) => {
+          const card = source.data as CardDragData;
+          const target = location.current.dropTargets[0]?.data.status as
+            | Status
+            | undefined;
+          const next = dropStatus(card.status, target);
+          if (next) onStatusChangeRef.current(card.id, next);
+        },
+      }),
+    []
+  );
+}
+
 // Kanban-by-status board. Optional swimlanes split the issues into horizontal
-// bands by assignee, each an independent status kanban; each card
-// still moves via its own StatusSelect (no drag dependency).
+// bands by assignee, each an independent status kanban; a card moves by
+// dragging it to another status column (within its band; the band is not a
+// drop target for the assignee) or via its own StatusSelect.
 export function IssueBoard({
   issues,
   onStatusChange,
@@ -409,6 +521,7 @@ export function IssueBoard({
   swimlane?: Swimlane;
 }) {
   const t = useTranslations("issues");
+  useCardDrops(onStatusChange);
 
   if (swimlane !== "assignee") {
     return (

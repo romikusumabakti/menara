@@ -69,16 +69,32 @@ function changesSummary(
 ): string {
   const label = (key: string) =>
     t.has(`fields.${key}` as never) ? t(`fields.${key}` as never) : key;
+  // A known value (priority, kind, yes/no…) reads in the viewer's language; an
+  // unknown one stays as stored.
+  const shownValue = (key: string, raw: string | number | undefined) => {
+    const value = String(raw ?? "");
+    if (!value) return "—";
+    const path =
+      value === "true" || value === "false"
+        ? `values.boolean.${value}`
+        : `values.${key}.${value}`;
+    return t.has(path as never) ? t(path as never) : value;
+  };
+  const roles = (list: string | number) =>
+    String(list)
+      .split(",")
+      .map((role) => shownValue("role", role))
+      .join(", ");
   const parts = String(d.changed ?? "")
     .split(",")
     .filter(Boolean)
     .map((key) =>
       `${key}From` in d
-        ? `${label(key)}: ${d[`${key}From`] || "—"} → ${d[`${key}To`] || "—"}`
+        ? `${label(key)}: ${shownValue(key, d[`${key}From`])} → ${shownValue(key, d[`${key}To`])}`
         : label(key)
     );
-  if (d.servicesAdded) parts.push(`+ ${d.servicesAdded}`);
-  if (d.servicesRemoved) parts.push(`− ${d.servicesRemoved}`);
+  if (d.servicesAdded) parts.push(`+ ${roles(d.servicesAdded)}`);
+  if (d.servicesRemoved) parts.push(`− ${roles(d.servicesRemoved)}`);
   if (d.hostKeyCleared) parts.push(t("hostKeyCleared"));
   return parts.join(", ");
 }

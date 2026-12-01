@@ -2550,7 +2550,66 @@
       "slug": "nama URL",
       "visibleToRoles": "terlihat oleh",
       "published": "terbit",
-      "icon": "ikon"
+      "icon": "ikon",
+      "dbServer": "server basis data",
+      "databaseHost": "host basis data",
+      "dbServiceName": "layanan basis data",
+      "dbName": "nama basis data",
+      "dbUser": "pengguna basis data",
+      "dbPasswordVariable": "variabel kata sandi",
+      "backendServer": "server backend",
+      "backendServiceName": "layanan backend",
+      "backendMockTimeApiUrl": "URL API mock time",
+      "frontendServer": "server frontend",
+      "frontendServiceName": "layanan frontend",
+      "auth": "autentikasi"
+    },
+    "values": {
+      "priority": {
+        "low": "Rendah",
+        "medium": "Sedang",
+        "high": "Tinggi",
+        "urgent": "Mendesak"
+      },
+      "type": {
+        "bug": "Bug",
+        "task": "Tugas",
+        "story": "Story",
+        "epic": "Epic"
+      },
+      "kind": {
+        "qa": "QA",
+        "dev": "Dev",
+        "release": "Rilis",
+        "sandbox": "Sandbox",
+        "prod": "Produksi",
+        "demo": "Demo"
+      },
+      "placement": {
+        "restricted": "Terbatas",
+        "open": "Terbuka"
+      },
+      "flavor": {
+        "cloud": "Jira Cloud",
+        "datacenter": "Jira Data Center / Server"
+      },
+      "channel": {
+        "stable": "Stabil",
+        "beta": "Beta"
+      },
+      "auth": {
+        "password": "Kata sandi",
+        "key": "Kunci SSH"
+      },
+      "role": {
+        "db": "Basis data",
+        "backend": "Backend",
+        "frontend": "Frontend"
+      },
+      "boolean": {
+        "true": "Ya",
+        "false": "Tidak"
+      }
     },
     "serverCreated": "{actor} menambahkan server {server} ({host})",
     "serverUpdated": "{actor} mengubah server {server} ({changes})",

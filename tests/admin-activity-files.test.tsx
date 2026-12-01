@@ -6,6 +6,7 @@ import { IntlProvider } from "use-intl";
 import { describe, expect, it, vi } from "vitest";
 import { applyBranding } from "@/i18n/branding";
 import enMessages from "../messages/en.json";
+import idMessages from "../messages/id.json";
 
 vi.mock("@/web/api/activity", async () => {
   const { infiniteQueryOptions } = await import("@tanstack/react-query");
@@ -38,6 +39,12 @@ const messages = applyBranding(enMessages, {
   allowedEmailDomain: "example.com",
 });
 
+const idBranded = applyBranding(idMessages, {
+  appName: "Menara",
+  companyName: null,
+  allowedEmailDomain: "example.com",
+});
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -52,7 +59,10 @@ const row = (id: string, action: string, data: Record<string, unknown>) => ({
   createdAt: new Date().toISOString(),
 });
 
-async function renderEvents(events: ReturnType<typeof row>[]) {
+async function renderEvents(
+  events: ReturnType<typeof row>[],
+  locale: "en" | "id" = "en"
+) {
   const queryClient = new QueryClient();
   queryClient.setQueryData(["activity", "listActivityPage"], {
     pages: [{ items: events, nextCursor: null }],
@@ -64,7 +74,10 @@ async function renderEvents(events: ReturnType<typeof row>[]) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
-        <IntlProvider locale="en" messages={messages}>
+        <IntlProvider
+          locale={locale}
+          messages={locale === "id" ? idBranded : messages}
+        >
           <ActivityFeed filters={{}} onFiltersChange={() => {}} />
         </IntlProvider>
       </QueryClientProvider>
@@ -542,7 +555,7 @@ describe("activity page instance backup and update events", () => {
     expect(text).toContain("(version 1.1.0)");
     expect(text).toContain("restore of the safety backup (version 1.1.0)");
     expect(text).toContain(
-      "Rina changed the update settings: update channel: stable → beta"
+      "Rina changed the update settings: update channel: Stable → Beta"
     );
     expect(text).toContain("Rina requested an update from 1.1.0 to 1.2.0");
     expect(text).not.toContain("unknown");
@@ -866,5 +879,55 @@ describe("activity page project delete without counts", () => {
     expect(text).toContain("Rina deleted the project Lost Counts (LOST)");
     expect(text).not.toContain("0 environments");
     expect(text).not.toContain("0 issues");
+  });
+});
+
+describe("activity change summaries show values, not raw enums", () => {
+  const events = [
+    row("1", "issue.updated", {
+      key: "ACME-1",
+      changed: "priority",
+      priorityFrom: "low",
+      priorityTo: "urgent",
+    }),
+    row("2", "server.updated", {
+      server: "ACME Host",
+      changed: "infraOnly,placement",
+      infraOnlyFrom: "false",
+      infraOnlyTo: "true",
+      placementFrom: "restricted",
+      placementTo: "open",
+    }),
+    row("3", "environment.updated", {
+      environment: "ACME Staging",
+      changed: "kind",
+      kindFrom: "dev",
+      kindTo: "prod",
+      servicesAdded: "db,backend",
+    }),
+    row("4", "issue.updated", {
+      key: "ACME-2",
+      changed: "somethingNew",
+      somethingNewFrom: "raw-a",
+      somethingNewTo: "raw-b",
+    }),
+  ];
+
+  it("translates priority, booleans, placement, kind and roles (id)", async () => {
+    const text = await renderEvents(events, "id");
+    expect(text).toContain("prioritas: Rendah → Mendesak");
+    expect(text).toContain("Ya");
+    expect(text).toContain("Terbuka");
+    expect(text).toContain("Produksi");
+    expect(text).toContain("+ Basis data, Backend");
+    expect(text).not.toContain("urgent");
+    expect(text).not.toContain("restricted");
+  });
+
+  it("falls back to the raw value for an unknown one (en)", async () => {
+    const text = await renderEvents(events);
+    expect(text).toContain("priority: Low → Urgent");
+    expect(text).toContain("infra only: No → Yes");
+    expect(text).toContain("somethingNew: raw-a → raw-b");
   });
 });

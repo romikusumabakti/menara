@@ -2550,7 +2550,66 @@
       "slug": "URL 名称",
       "visibleToRoles": "可见角色",
       "published": "已发布",
-      "icon": "图标"
+      "icon": "图标",
+      "dbServer": "数据库服务器",
+      "databaseHost": "数据库主机",
+      "dbServiceName": "数据库服务",
+      "dbName": "数据库名称",
+      "dbUser": "数据库用户",
+      "dbPasswordVariable": "密码变量",
+      "backendServer": "后端服务器",
+      "backendServiceName": "后端服务",
+      "backendMockTimeApiUrl": "模拟时间 API 地址",
+      "frontendServer": "前端服务器",
+      "frontendServiceName": "前端服务",
+      "auth": "认证方式"
+    },
+    "values": {
+      "priority": {
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "urgent": "紧急"
+      },
+      "type": {
+        "bug": "缺陷",
+        "task": "任务",
+        "story": "故事",
+        "epic": "史诗"
+      },
+      "kind": {
+        "qa": "测试",
+        "dev": "开发",
+        "release": "发布",
+        "sandbox": "沙盒",
+        "prod": "生产",
+        "demo": "演示"
+      },
+      "placement": {
+        "restricted": "受限",
+        "open": "开放"
+      },
+      "flavor": {
+        "cloud": "Jira 云版",
+        "datacenter": "Jira 数据中心版 / 服务器版"
+      },
+      "channel": {
+        "stable": "稳定版",
+        "beta": "测试版"
+      },
+      "auth": {
+        "password": "密码",
+        "key": "SSH 密钥"
+      },
+      "role": {
+        "db": "数据库",
+        "backend": "后端",
+        "frontend": "前端"
+      },
+      "boolean": {
+        "true": "是",
+        "false": "否"
+      }
     },
     "serverCreated": "{actor} 添加了服务器 {server}（{host}）",
     "serverUpdated": "{actor} 修改了服务器 {server}（{changes}）",

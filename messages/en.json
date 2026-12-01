@@ -2550,7 +2550,66 @@
       "slug": "URL name",
       "visibleToRoles": "visible to",
       "published": "published",
-      "icon": "icon"
+      "icon": "icon",
+      "dbServer": "database server",
+      "databaseHost": "database host",
+      "dbServiceName": "database service",
+      "dbName": "database name",
+      "dbUser": "database user",
+      "dbPasswordVariable": "password variable",
+      "backendServer": "backend server",
+      "backendServiceName": "backend service",
+      "backendMockTimeApiUrl": "mock time API URL",
+      "frontendServer": "frontend server",
+      "frontendServiceName": "frontend service",
+      "auth": "authentication"
+    },
+    "values": {
+      "priority": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "urgent": "Urgent"
+      },
+      "type": {
+        "bug": "Bug",
+        "task": "Task",
+        "story": "Story",
+        "epic": "Epic"
+      },
+      "kind": {
+        "qa": "QA",
+        "dev": "Dev",
+        "release": "Release",
+        "sandbox": "Sandbox",
+        "prod": "Production",
+        "demo": "Demo"
+      },
+      "placement": {
+        "restricted": "Restricted",
+        "open": "Open"
+      },
+      "flavor": {
+        "cloud": "Jira Cloud",
+        "datacenter": "Jira Data Center / Server"
+      },
+      "channel": {
+        "stable": "Stable",
+        "beta": "Beta"
+      },
+      "auth": {
+        "password": "Password",
+        "key": "SSH key"
+      },
+      "role": {
+        "db": "Database",
+        "backend": "Backend",
+        "frontend": "Frontend"
+      },
+      "boolean": {
+        "true": "Yes",
+        "false": "No"
+      }
     },
     "serverCreated": "{actor} added the server {server} ({host})",
     "serverUpdated": "{actor} changed the server {server} ({changes})",

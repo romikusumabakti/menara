@@ -2550,7 +2550,66 @@
       "slug": "اسم الرابط",
       "visibleToRoles": "مرئي لـ",
       "published": "منشور",
-      "icon": "الأيقونة"
+      "icon": "الأيقونة",
+      "dbServer": "خادم قاعدة البيانات",
+      "databaseHost": "مضيف قاعدة البيانات",
+      "dbServiceName": "خدمة قاعدة البيانات",
+      "dbName": "اسم قاعدة البيانات",
+      "dbUser": "مستخدم قاعدة البيانات",
+      "dbPasswordVariable": "متغير كلمة المرور",
+      "backendServer": "خادم الواجهة الخلفية",
+      "backendServiceName": "خدمة الواجهة الخلفية",
+      "backendMockTimeApiUrl": "عنوان واجهة الوقت التجريبي",
+      "frontendServer": "خادم الواجهة الأمامية",
+      "frontendServiceName": "خدمة الواجهة الأمامية",
+      "auth": "المصادقة"
+    },
+    "values": {
+      "priority": {
+        "low": "منخفض",
+        "medium": "متوسط",
+        "high": "مرتفع",
+        "urgent": "عاجل"
+      },
+      "type": {
+        "bug": "علة",
+        "task": "مهمة",
+        "story": "قصة",
+        "epic": "ملحمة"
+      },
+      "kind": {
+        "qa": "اختبار الجودة",
+        "dev": "تطوير",
+        "release": "إصدار",
+        "sandbox": "تجريبية",
+        "prod": "إنتاج",
+        "demo": "عرض توضيحي"
+      },
+      "placement": {
+        "restricted": "مقيّد",
+        "open": "مفتوح"
+      },
+      "flavor": {
+        "cloud": "Jira Cloud",
+        "datacenter": "Jira Data Center / Server"
+      },
+      "channel": {
+        "stable": "مستقرة",
+        "beta": "تجريبية"
+      },
+      "auth": {
+        "password": "كلمة المرور",
+        "key": "مفتاح SSH"
+      },
+      "role": {
+        "db": "قاعدة البيانات",
+        "backend": "الواجهة الخلفية",
+        "frontend": "الواجهة الأمامية"
+      },
+      "boolean": {
+        "true": "نعم",
+        "false": "لا"
+      }
     },
     "serverCreated": "أضاف {actor} الخادم {server} ({host})",
     "serverUpdated": "غيّر {actor} الخادم {server} ({changes})",

@@ -203,4 +203,37 @@ describe("jira attachment proxy", () => {
     expect(disabled.status).toBe(503);
     expect(state.download).not.toHaveBeenCalled();
   });
+
+  it("answers 413 jira_attachment_too_large over the size cap", async () => {
+    const { AttachmentTooLargeError } = await import("@/lib/jira/client");
+    state.download.mockRejectedValue(new AttachmentTooLargeError(20));
+    const res = await app.request(PATH);
+    expect(res.status).toBe(413);
+    expect((await res.json()).code).toBe("jira_attachment_too_large");
+  });
+
+  it("answers the plain 404 when Jira no longer has the attachment", async () => {
+    const { JiraError } = await import("@/lib/jira/client");
+    state.download.mockRejectedValue(new JiraError(404, "gone"));
+    const gone = await app.request(PATH);
+    state.rows = [];
+    const unknown = await app.request(PATH);
+    expect(gone.status).toBe(404);
+    expect(await gone.text()).toBe(await unknown.text());
+  });
+
+  it("falls back to octet-stream for a stored mime that is no media type", async () => {
+    for (const mime of [
+      "image/p\u0100ng",
+      "image/png\u0001",
+      "text/ html",
+      "png",
+    ]) {
+      state.rows = [row({ mime })];
+      const res = await app.request(`${PATH}?inline=1`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/octet-stream");
+      expect(res.headers.get("content-disposition")).toMatch(/^attachment;/);
+    }
+  });
 });

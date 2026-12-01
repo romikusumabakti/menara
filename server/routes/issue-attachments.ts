@@ -10,7 +10,11 @@ import {
   issues,
 } from "@/lib/db/schema";
 import { isInlineImageMime, mimeEssence } from "@/lib/inline-image";
-import { JiraClient } from "@/lib/jira/client";
+import {
+  AttachmentTooLargeError,
+  JiraClient,
+  JiraError,
+} from "@/lib/jira/client";
 import { resolveLink } from "@/lib/jira/sync";
 import { getObject, putObject } from "@/lib/storage";
 import {
@@ -50,6 +54,14 @@ function sanitizeFilename(name: string): string {
 }
 
 const JIRA_ATTACHMENT_ID = /^\d{1,20}$/;
+
+/**
+ * An RFC 9110 media type essence (`type/subtype`, token characters only). A
+ * stored value that is anything else — Jira supplies it — would make the
+ * response headers throw after the download, so it is served as
+ * application/octet-stream instead.
+ */
+const MEDIA_TYPE = /^[!#$%&'*+.^_`|~0-9a-z-]+\/[!#$%&'*+.^_`|~0-9a-z-]+$/;
 
 function jiraUnavailable(status: 502 | 503) {
   return new CodedHTTPException(
@@ -223,8 +235,11 @@ export const issueAttachmentFilesRouter = sessionRouter()
 
     // Everything that can throw on stored (Jira-supplied) text happens before
     // the download.
-    const essence = mimeEssence(row.mime) || "application/octet-stream";
-    const inline = c.req.query("inline") === "1" && isInlineImageMime(row.mime);
+    const stored = mimeEssence(row.mime);
+    const essence = MEDIA_TYPE.test(stored)
+      ? stored
+      : "application/octet-stream";
+    const inline = c.req.query("inline") === "1" && isInlineImageMime(essence);
     const plain = sanitizeFilename(row.filename);
     let encoded: string;
     try {
@@ -247,6 +262,15 @@ export const issueAttachmentFilesRouter = sessionRouter()
         resolved.credentials
       ).downloadAttachment(jiraAttachmentId));
     } catch (error) {
+      if (error instanceof AttachmentTooLargeError) {
+        throw new CodedHTTPException(
+          413,
+          "jira_attachment_too_large",
+          "The attachment is too large to load through Menara."
+        );
+      }
+      // Deleted in Jira since the last sync: the same answer as an unknown id.
+      if (error instanceof JiraError && error.status === 404) return notFound();
       // Name only: Jira's error text can carry request details.
       console.error(
         `Jira attachment ${jiraAttachmentId} download failed:`,

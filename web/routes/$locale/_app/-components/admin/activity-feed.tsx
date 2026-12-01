@@ -147,6 +147,57 @@ function message(
         key: String(d.key),
         status: tIssues(`status.${d.status}`),
       });
+    case "issue.updated":
+      return t("issueUpdated", {
+        actor,
+        key: String(d.key),
+        changes: changesSummary(t, d),
+      });
+    case "issue.bulkStatusChanged":
+      return t("issueBulkStatusChanged", {
+        actor,
+        count: Number(d.count),
+        keys: String(d.keys),
+        status: tIssues(`status.${d.status}`),
+      });
+    case "issue.bulkAssigned":
+      return d.assignee
+        ? t("issueBulkAssigned", {
+            actor,
+            count: Number(d.count),
+            keys: String(d.keys),
+            assignee: String(d.assignee),
+          })
+        : t("issueBulkUnassigned", {
+            actor,
+            count: Number(d.count),
+            keys: String(d.keys),
+          });
+    case "issue.deleted":
+      return t("issueDeleted", {
+        actor,
+        key: String(d.key),
+        title: String(d.title),
+        project: String(d.project),
+      });
+    case "issue.bulkDeleted":
+      return t("issueBulkDeleted", {
+        actor,
+        count: Number(d.count),
+        keys: String(d.keys),
+      });
+    case "issue.attachmentUploaded":
+      return t("issueAttachmentUploaded", {
+        actor,
+        key: String(d.key),
+        filename: String(d.filename),
+      });
+    case "issue.attachmentDeleted":
+      return t("issueAttachmentDeleted", {
+        actor,
+        key: String(d.key),
+        filename: String(d.filename),
+      });
     case "member.added":
       // Rows written before memberships lost their role still name it.
       return d.role

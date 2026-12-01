@@ -1,4 +1,6 @@
 import { eq } from "drizzle-orm";
+import { recordActivity } from "@/lib/activity";
+import { issueKeyOf } from "@/lib/activity-names";
 import { requireSession } from "@/lib/auth-session";
 import { requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
@@ -72,6 +74,33 @@ export async function listIssueAttachments(
   }
 }
 
+/**
+ * The activity row of an upload (the route stores the object and the row
+ * first). The filename and size are shown; never the storage key or bytes.
+ */
+export async function recordIssueAttachmentUploaded(input: {
+  actorId: string;
+  issueId: string;
+  attachmentId: string;
+  filename: string;
+  mime: string;
+  sizeBytes: number;
+}): Promise<void> {
+  await recordActivity({
+    actorId: input.actorId,
+    action: "issue.attachmentUploaded",
+    entityType: "issue",
+    entityId: input.issueId,
+    data: {
+      key: await issueKeyOf(input.issueId),
+      filename: input.filename,
+      mime: input.mime,
+      sizeBytes: input.sizeBytes,
+      attachmentId: input.attachmentId,
+    },
+  });
+}
+
 export async function deleteIssueAttachment(
   id: string
 ): Promise<{ success: boolean; message?: string }> {
@@ -83,10 +112,10 @@ export async function deleteIssueAttachment(
   }
   const row = await db.query.issueAttachments.findFirst({
     where: { id },
-    columns: { storageKey: true, issueId: true },
+    columns: { storageKey: true, issueId: true, filename: true },
   });
   if (!row) return { success: false, message: "Not found" };
-  await requireProjectPermission(
+  const { session } = await requireProjectPermission(
     { issueId: row.issueId },
     { issue: ["write"] }
   );
@@ -98,5 +127,16 @@ export async function deleteIssueAttachment(
     console.error(`Failed to delete attachment object for ${id}:`, error);
   }
   await db.delete(issueAttachments).where(eq(issueAttachments.id, id));
+  await recordActivity({
+    actorId: session.user.id,
+    action: "issue.attachmentDeleted",
+    entityType: "issue",
+    entityId: row.issueId,
+    data: {
+      key: await issueKeyOf(row.issueId),
+      filename: row.filename,
+      attachmentId: id,
+    },
+  });
   return { success: true };
 }

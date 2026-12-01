@@ -27,6 +27,7 @@ import { sessionRouter } from "@/server/router";
 import {
   deleteIssueAttachment,
   listIssueAttachments,
+  recordIssueAttachmentUploaded,
 } from "@/server/services/issue-attachments";
 import { json, query } from "@/server/validation";
 
@@ -135,6 +136,15 @@ export const issueAttachmentFilesRouter = sessionRouter()
         .returning({ id: issueAttachments.id }),
       "issue attachment"
     );
+
+    await recordIssueAttachmentUploaded({
+      actorId: session.user.id,
+      issueId: id,
+      attachmentId: row.id,
+      filename,
+      mime,
+      sizeBytes: bytes.byteLength,
+    });
 
     return c.json({ id: row.id, filename, sizeBytes: bytes.byteLength });
   })

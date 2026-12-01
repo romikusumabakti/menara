@@ -28,6 +28,16 @@ import {
   scopedProjectFilter,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
+import {
+  bestEffort,
+  environmentNameOf,
+  issueKeyOf,
+  issueKeysOf,
+  joinNames,
+  projectNameOf,
+  userNameOf,
+} from "@/lib/activity-names";
 import {
   assignableUsersWhere,
   projectVisibleUsersWhere,
@@ -838,6 +848,19 @@ async function owningProjectIds(ids: string[]): Promise<string[]> {
   return owners.map((o) => o.projectId);
 }
 
+// What an activity row needs to name issues: read before a bulk write or delete.
+async function issueRefsOf(ids: string[]) {
+  return db
+    .select({
+      projectId: issues.projectId,
+      number: issues.number,
+      jiraKey: issues.jiraKey,
+      title: issues.title,
+    })
+    .from(issues)
+    .where(inArray(issues.id, ids));
+}
+
 // An assignee must be able to work on the issue's project: a non-banned org
 // admin/infra or a member of it (the same predicate as listAssignableUsers).
 async function canAssignTo(
@@ -1046,6 +1069,77 @@ export async function createIssueFor(
   }
 }
 
+/** Most issues a bulk delete names the titles of in its activity row. */
+const BULK_TITLES_LIMIT = 20;
+
+type IssueEdit = Partial<
+  Pick<
+    Issue,
+    | "title"
+    | "description"
+    | "type"
+    | "priority"
+    | "environmentId"
+    | "assigneeId"
+    | "parentId"
+  >
+>;
+
+/**
+ * The `data` of an `issue.updated` row: the fields an edit really changed,
+ * other than status (that keeps `issue.status_changed`). People, environments
+ * and parents show as names and keys, a description only as a flag. Null when
+ * nothing besides status changed.
+ */
+async function issueEditData(
+  before: Issue,
+  edit: IssueEdit
+): Promise<Record<string, string> | null> {
+  const shown = (name: string, id: string | null | undefined) =>
+    name || id || "";
+  const [assigneeFrom, assigneeTo, envFrom, envTo, parentFrom, parentTo] =
+    await Promise.all([
+      "assigneeId" in edit ? userNameOf(before.assigneeId) : "",
+      "assigneeId" in edit ? userNameOf(edit.assigneeId) : "",
+      "environmentId" in edit ? environmentNameOf(before.environmentId) : "",
+      "environmentId" in edit ? environmentNameOf(edit.environmentId) : "",
+      "parentId" in edit ? issueKeyOf(before.parentId) : "",
+      "parentId" in edit ? issueKeyOf(edit.parentId) : "",
+    ]);
+  const view = (
+    issue: IssueEdit,
+    names: { assignee: string; environment: string; parent: string }
+  ) => ({
+    title: issue.title,
+    description: issue.description,
+    priority: issue.priority,
+    type: issue.type,
+    assignee:
+      "assigneeId" in issue
+        ? shown(names.assignee, issue.assigneeId)
+        : undefined,
+    environment:
+      "environmentId" in issue
+        ? shown(names.environment, issue.environmentId)
+        : undefined,
+    parent:
+      "parentId" in issue ? shown(names.parent, issue.parentId) : undefined,
+  });
+  const diff = changedFields(
+    view(before, {
+      assignee: assigneeFrom,
+      environment: envFrom,
+      parent: parentFrom,
+    }),
+    view(edit, { assignee: assigneeTo, environment: envTo, parent: parentTo }),
+    {
+      show: ["title", "priority", "type", "assignee", "environment", "parent"],
+      secret: ["description"],
+    }
+  );
+  return Object.keys(diff).length > 0 ? diff : null;
+}
+
 /**
  * Update an issue's fields. With `expectedUpdatedAt` (the detail page's title
  * and description saves) the write only applies when the row's `updatedAt`
@@ -1094,6 +1188,13 @@ export async function updateIssueFor(
     return { success: false, message: "An issue cannot be its own parent" };
   }
   const { expectedUpdatedAt, ...changes } = parsed.data;
+  // The row as it was, for the activity row's from -> to.
+  const before = await bestEffort(
+    async () =>
+      (await db.select().from(issues).where(eq(issues.id, id)).limit(1))[0] ??
+      null,
+    null
+  );
   try {
     const [updated] = await db
       .update(issues)
@@ -1137,22 +1238,37 @@ export async function updateIssueFor(
         });
       }
     }
-    if (parsed.data.status) {
-      await recordActivity({
-        actorId,
-        action: "issue.status_changed",
-        entityType: "issue",
-        entityId: updated.id,
-        data: {
-          key: issueKey({
-            projectKey: await projectKeyOf(updated.projectId),
-            number: updated.number,
-            jiraKey: updated.jiraKey,
-          }),
-          status: parsed.data.status,
-          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
-        },
+    const edit = before
+      ? await bestEffort(() => issueEditData(before, changes), null)
+      : null;
+    if (parsed.data.status || edit) {
+      const key = issueKey({
+        projectKey: await projectKeyOf(updated.projectId),
+        number: updated.number,
+        jiraKey: updated.jiraKey,
       });
+      const viaData = via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+      };
+      if (edit) {
+        await recordActivity({
+          actorId,
+          action: "issue.updated",
+          entityType: "issue",
+          entityId: updated.id,
+          data: { key, ...edit, ...viaData },
+        });
+      }
+      if (parsed.data.status) {
+        await recordActivity({
+          actorId,
+          action: "issue.status_changed",
+          entityType: "issue",
+          entityId: updated.id,
+          data: { key, status: parsed.data.status, ...viaData },
+        });
+      }
     }
     return { success: true, data: updated };
   } catch (error) {
@@ -1183,14 +1299,28 @@ export async function bulkSetStatus(
   if (ids.length === 0) return { success: true };
   if (!ids.every(isUuid))
     return { success: false, message: "Invalid issue data" };
-  await requireProjectPermissionForAll(await owningProjectIds(ids), {
-    issue: ["write"],
-  });
+  const session = await requireProjectPermissionForAll(
+    await owningProjectIds(ids),
+    { issue: ["write"] }
+  );
   try {
+    const touched = await bestEffort(() => issueRefsOf(ids), []);
     await db
       .update(issues)
       .set({ status: parsed.data, updatedAt: new Date() })
       .where(inArray(issues.id, ids));
+    if (touched.length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "issue.bulkStatusChanged",
+        entityType: "issue",
+        data: {
+          keys: joinNames(await issueKeysOf(touched)),
+          count: touched.length,
+          status: parsed.data,
+        },
+      });
+    }
     return { success: true };
   } catch (error) {
     console.error("Failed to bulk-update issues:", error);
@@ -1261,6 +1391,19 @@ export async function bulkSetAssignee(
         });
       }
     }
+    if (updated.length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "issue.bulkAssigned",
+        entityType: "issue",
+        data: {
+          keys: joinNames(await issueKeysOf(updated)),
+          count: updated.length,
+          // Empty when the issues were unassigned.
+          assignee: await userNameOf(assigneeId),
+        },
+      });
+    }
     return { success: true };
   } catch (error) {
     console.error("Failed to bulk-assign issues:", error);
@@ -1275,11 +1418,29 @@ export async function bulkDeleteIssues(
   if (ids.length === 0) return { success: true };
   if (!ids.every(isUuid))
     return { success: false, message: "Invalid issue data" };
-  await requireProjectPermissionForAll(await owningProjectIds(ids), {
-    issue: ["delete"],
-  });
+  const session = await requireProjectPermissionForAll(
+    await owningProjectIds(ids),
+    { issue: ["delete"] }
+  );
   try {
+    // Read before the delete: the rows are gone afterwards.
+    const doomed = await bestEffort(() => issueRefsOf(ids), []);
+    const keys = await issueKeysOf(doomed);
     await db.delete(issues).where(inArray(issues.id, ids));
+    if (doomed.length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "issue.bulkDeleted",
+        entityType: "issue",
+        data: {
+          keys: joinNames(keys),
+          count: doomed.length,
+          ...(doomed.length <= BULK_TITLES_LIMIT && {
+            titles: joinNames(doomed.map((i) => i.title)),
+          }),
+        },
+      });
+    }
     return { success: true };
   } catch (error) {
     console.error("Failed to bulk-delete issues:", error);
@@ -1289,9 +1450,25 @@ export async function bulkDeleteIssues(
 
 /** Delete an issue; needs issue:delete on its project. */
 export async function deleteIssue(id: string): Promise<ActionResponse> {
-  await requireProjectPermission({ issueId: id }, { issue: ["delete"] });
+  const { session, projectId } = await requireProjectPermission(
+    { issueId: id },
+    { issue: ["delete"] }
+  );
   try {
+    // Read before the delete: the row is gone afterwards.
+    const [doomed] = await bestEffort(() => issueRefsOf([id]), []);
+    const key = doomed ? ((await issueKeysOf([doomed]))[0] ?? "") : "";
+    const project = await projectNameOf(projectId);
     await db.delete(issues).where(and(eq(issues.id, id)));
+    if (doomed) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "issue.deleted",
+        entityType: "issue",
+        entityId: id,
+        data: { key, title: joinNames([doomed.title]), project },
+      });
+    }
     return { success: true };
   } catch (error) {
     console.error(`Failed to delete issue ${id}:`, error);

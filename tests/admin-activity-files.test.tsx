@@ -620,3 +620,63 @@ describe("activity page sign-out, password, session and onboarding events", () =
     expect(text).not.toContain("unknown");
   });
 });
+
+describe("activity page issue events", () => {
+  it("renders edits, bulk actions, deletes and attachments as sentences", async () => {
+    const text = await renderEvents([
+      row("1", "issue.updated", {
+        key: "ACME-7",
+        changed: "title,description,assignee",
+        titleFrom: "Old",
+        titleTo: "New",
+        descriptionChanged: "true",
+        assigneeFrom: "",
+        assigneeTo: "Raka",
+      }),
+      row("2", "issue.bulkStatusChanged", {
+        keys: "ACME-1, ACME-2",
+        count: 2,
+        status: "closed",
+      }),
+      row("3", "issue.bulkAssigned", {
+        keys: "ACME-1",
+        count: 1,
+        assignee: "Raka",
+      }),
+      row("4", "issue.bulkAssigned", {
+        keys: "ACME-1",
+        count: 1,
+        assignee: "",
+      }),
+      row("5", "issue.deleted", {
+        key: "ACME-9",
+        title: "Doomed",
+        project: "ACME Shop",
+      }),
+      row("6", "issue.bulkDeleted", { keys: "ACME-3, ACME-4", count: 2 }),
+      row("7", "issue.attachmentUploaded", {
+        key: "ACME-7",
+        filename: "trace.log",
+        mime: "text/plain",
+        sizeBytes: 12,
+        attachmentId: "a1",
+      }),
+      row("8", "issue.attachmentDeleted", {
+        key: "ACME-7",
+        filename: "shot.png",
+        attachmentId: "a2",
+      }),
+    ]);
+    expect(text).toContain(
+      "Rina changed ACME-7 (title: Old → New, description, assignee: — → Raka)"
+    );
+    expect(text).toContain("Rina moved 2 issues to Closed: ACME-1, ACME-2");
+    expect(text).toContain("Rina assigned 1 issue to Raka: ACME-1");
+    expect(text).toContain("Rina unassigned 1 issue: ACME-1");
+    expect(text).toContain("Rina deleted ACME-9 (Doomed) from ACME Shop");
+    expect(text).toContain("Rina deleted 2 issues: ACME-3, ACME-4");
+    expect(text).toContain("Rina attached trace.log to ACME-7");
+    expect(text).toContain("Rina removed the attachment shot.png from ACME-7");
+    expect(text).not.toContain("did something");
+  });
+});

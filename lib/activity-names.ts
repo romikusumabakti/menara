@@ -1,7 +1,9 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   cloudflareZones,
+  environments,
+  issues,
   jiraConnections,
   jiraProjectLinks,
   projects,
@@ -9,6 +11,7 @@ import {
   tunnels,
   users,
 } from "@/lib/db/schema";
+import { issueKey } from "@/lib/issue-key";
 
 // Display names for activity rows. Best-effort by design: a lookup that fails
 // gives the fallback and never fails the change that already landed.
@@ -64,6 +67,59 @@ export const userNameOf = (id: string | null | undefined) =>
       .where(eq(users.id, id))
       .limit(1);
     return row?.name ?? "";
+  }, "");
+
+export const environmentNameOf = (id: string | null | undefined) =>
+  bestEffort(async () => {
+    if (!id) return "";
+    const [row] = await db
+      .select({ name: environments.name })
+      .from(environments)
+      .where(eq(environments.id, id))
+      .limit(1);
+    return row?.name ?? "";
+  }, "");
+
+type IssueKeyParts = {
+  projectId: string;
+  number: number;
+  jiraKey: string | null;
+};
+
+/** The shown key of each issue (its Jira key when mirrored), in input order. */
+export const issueKeysOf = (rows: IssueKeyParts[]) =>
+  bestEffort(async () => {
+    if (rows.length === 0) return [];
+    const projectRows = await db
+      .select({ id: projects.id, key: projects.key })
+      .from(projects)
+      .where(inArray(projects.id, [...new Set(rows.map((r) => r.projectId))]));
+    const keys = new Map(projectRows.map((p) => [p.id, p.key]));
+    return rows.map((r) =>
+      issueKey({
+        projectKey: keys.get(r.projectId) ?? "",
+        number: r.number,
+        jiraKey: r.jiraKey,
+      })
+    );
+  }, [] as string[]);
+
+/** The shown key of one issue by id; empty when it is gone. */
+export const issueKeyOf = (id: string | null | undefined) =>
+  bestEffort(async () => {
+    if (!id) return "";
+    const [row] = await db
+      .select({
+        projectId: issues.projectId,
+        number: issues.number,
+        jiraKey: issues.jiraKey,
+      })
+      .from(issues)
+      .where(eq(issues.id, id))
+      .limit(1);
+    if (!row) return "";
+    const [key] = await issueKeysOf([row]);
+    return key ?? "";
   }, "");
 
 export const tunnelNameOf = (id: string) =>

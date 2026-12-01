@@ -771,7 +771,9 @@ function ActivityPage() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul className={cn(tableWrapperClass, "flex flex-col divide-y")}>
+        <ul
+          className={cn(tableWrapperClass, "flex shrink-0 flex-col divide-y")}
+        >
           {events.map((e) => (
             <li
               key={e.id}

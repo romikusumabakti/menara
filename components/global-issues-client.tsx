@@ -96,7 +96,7 @@ export function assignableIn(
   );
 }
 
-/** Issue detail lives under the project key, not under the global list. */
+/** The key a person sees: the Jira key of a mirrored issue, else our own. */
 const shownKey = (issue: GlobalIssue) =>
   issueKey({
     projectKey: issue.project.key,
@@ -104,6 +104,7 @@ const shownKey = (issue: GlobalIssue) =>
     jiraKey: issue.jiraKey,
   });
 
+/** Issue detail lives under the project key, not under the global list. */
 const issueHref = (issue: GlobalIssue) =>
   `/${issue.project.key}/issues/${issue.number}`;
 

@@ -137,7 +137,7 @@ export function projectAccess(
   onOpened?: (opened: AssistantSource[]) => Promise<void>
 ): Pick<
   Extract<ToolContext, { mode: "auto" }>,
-  "snapshotsFor" | "listProjects"
+  "snapshotsFor" | "sourcesFor" | "listProjects"
 > {
   const byKey = new Map(projects.map((p) => [p.key, p]));
   const sourcesOf = new Map<string, Promise<AssistantSource[]>>();
@@ -181,6 +181,12 @@ export function projectAccess(
       const project = byKey.get(projectKey);
       if (!project) return Promise.resolve({ error: "unknown_project" });
       return memoised(snapsOf, project.id, () => open(project));
+    },
+    // The commit tools read Bitbucket directly: no snapshot is opened.
+    sourcesFor: (projectKey) => {
+      const project = byKey.get(projectKey);
+      if (!project) return Promise.resolve({ error: "unknown_project" });
+      return sources(project);
     },
     listProjects: () =>
       mapLimit(

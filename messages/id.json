@@ -4174,6 +4174,8 @@
       "read_attachment": "Lampiran",
       "search_knowledge": "Pencarian pengetahuan",
       "read_knowledge": "Dokumen pengetahuan",
+      "list_commits": "Riwayat commit",
+      "get_commit": "Commit",
       "read_upload": "Unggahan",
       "list_issues": "Isu",
       "get_overview": "Ringkasan",

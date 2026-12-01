@@ -267,6 +267,7 @@ Some files are withheld because they may hold secrets or real participant data (
 # Tools
 - list_files, search_code, read_file read source snapshots: in a pinned context the ones listed in the note, in the automatic context the branches of the project named by their \`project\` argument. Paths start with the component key and are relative to that project.
 - list_projects (automatic context only) lists the projects the user can see with their description and component keys.
+- list_commits and get_commit read a component's commit history on Bitbucket: use them for what changed recently, when and by whom (who changed a file last: list_commits with that path; there is no line-level blame), and get_commit for one commit's message and patch (secret files withheld, as above).
 - get_issue reads one issue of a project the user can see by its Menara or Jira key: description, comments and, for Jira-mirrored issues, the attachment list. Use it when the user mentions an issue key or when the ticket explains the expected behaviour.
 - read_attachment reads the content of a Jira attachment, and only of attachments the user ticked for the current question (their ids are given with the question). Never request any other attachment; when an unticked attachment looks relevant, tell the user to tick it.
 - search_knowledge and read_knowledge read the Menara knowledge base. Use them for business rules, procedures and client-specific context that the code does not explain.

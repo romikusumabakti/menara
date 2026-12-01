@@ -1,0 +1,462 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssistantSource } from "@/lib/assistant/sources";
+import type { AssistantViewer } from "@/lib/assistant/viewer";
+import { CiProviderError } from "@/lib/ci/types";
+
+const bitbucket = vi.hoisted(() => ({
+  listCommits: vi.fn(),
+  getCommit: vi.fn(),
+  getDiffstat: vi.fn(),
+  getDiff: vi.fn(),
+}));
+const credentials = vi.hoisted(() => ({ getForgeCredentials: vi.fn() }));
+
+vi.mock("@/lib/ci/forges/bitbucket", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ci/forges/bitbucket")>()),
+  ...bitbucket,
+}));
+vi.mock("@/server/services/ci-connections", () => credentials);
+
+const { executeTool } = await import("@/lib/assistant/tool-defs");
+const { createDataTurn } = await import("@/lib/assistant/tools/data");
+const { unknownProjectError } = await import(
+  "@/lib/assistant/tools/data-shared"
+);
+const { MAX_FILE_PATCH_BYTES, MAX_PATCH_BYTES } = await import(
+  "@/lib/assistant/tools/history"
+);
+
+const AUTH = { username: "acme-bot", token: "tok-not-real" };
+const RUNNING = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+const OLDER = "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567";
+
+const viewer: AssistantViewer = {
+  userId: "u",
+  orgRole: "engineer",
+  projectIds: ["p1"],
+  canManageKnowledge: false,
+  scope: {
+    userId: "u",
+    orgRole: "engineer",
+    projectRoles: {},
+    seesAllProjects: false,
+  },
+};
+
+const branchSource: AssistantSource = {
+  componentKey: "backend",
+  repoFullName: "acme/web",
+  ciConnectionId: "conn-1",
+  commitSha: null,
+  ref: "main",
+  deployed: false,
+  deployedAt: null,
+};
+const runningSource: AssistantSource = {
+  ...branchSource,
+  commitSha: RUNNING,
+  ref: RUNNING,
+  deployed: true,
+  deployedAt: "2026-11-30T03:00:00.000Z",
+};
+const frontendSource: AssistantSource = {
+  ...branchSource,
+  componentKey: "frontend",
+  repoFullName: "acme/web-ui",
+};
+
+const shared = {
+  viewer,
+  attachments: [],
+  uploads: [],
+  nativeFiles: false,
+  data: createDataTurn(viewer, { projects: async () => [], cores: {} }),
+};
+const pinned = (sources: AssistantSource[]) => ({
+  mode: "pinned" as const,
+  snaps: [],
+  sources,
+  ...shared,
+});
+const sourcesFor = vi.fn(async (key: string) =>
+  key === "ACME"
+    ? [branchSource, frontendSource]
+    : ({ error: "unknown_project" } as const)
+);
+const auto = {
+  mode: "auto" as const,
+  ...shared,
+  snapshotsFor: async () => ({ error: "unknown_project" }) as const,
+  sourcesFor,
+  listProjects: async () => [],
+};
+
+const commit = (hash: string, message: string, authorName = "Jane Dev") => ({
+  hash,
+  date: "2026-11-30T02:00:00+00:00",
+  authorName,
+  message,
+});
+
+/** One file's section of a unified diff. */
+const section = (path: string, body: string, from = path) =>
+  `diff --git a/${from} b/${path}\nindex 1111111..2222222 100644\n--- a/${from}\n+++ b/${path}\n@@ -1,1 +1,1 @@\n${body}\n`;
+
+beforeEach(() => {
+  for (const fn of Object.values(bitbucket)) fn.mockReset();
+  credentials.getForgeCredentials.mockReset();
+  credentials.getForgeCredentials.mockResolvedValue({
+    forge: "bitbucket",
+    auth: AUTH,
+  });
+  sourcesFor.mockClear();
+});
+
+describe("list_commits", () => {
+  it("lists commits for a path", async () => {
+    bitbucket.listCommits.mockResolvedValue([
+      commit(OLDER, "Fix the iuran rounding"),
+    ]);
+    const result = await executeTool(
+      "list_commits",
+      { component: null, path: "backend/src/Iuran.java", limit: null },
+      pinned([branchSource])
+    );
+    expect(credentials.getForgeCredentials).toHaveBeenCalledWith("conn-1");
+    expect(bitbucket.listCommits).toHaveBeenCalledExactlyOnceWith(
+      AUTH,
+      "acme/web",
+      "main",
+      { path: "src/Iuran.java", limit: 15 }
+    );
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        component: "backend",
+        revision: "main",
+        commits: [
+          {
+            hash: OLDER,
+            short: OLDER.slice(0, 10),
+            date: "2026-11-30T02:00:00+00:00",
+            author: "Jane Dev",
+            message: "Fix the iuran rounding",
+          },
+        ],
+      },
+      meta: { component: "backend", commits: 1 },
+    });
+  });
+
+  it("caps the limit at 30 and needs a component when there are several", async () => {
+    bitbucket.listCommits.mockResolvedValue([]);
+    await executeTool(
+      "list_commits",
+      { project: "ACME", component: "frontend", path: null, limit: 99 },
+      auto
+    );
+    expect(bitbucket.listCommits).toHaveBeenCalledWith(
+      AUTH,
+      "acme/web-ui",
+      "main",
+      { limit: 30 }
+    );
+    const ambiguous = await executeTool(
+      "list_commits",
+      { project: "ACME", component: null, path: null, limit: null },
+      auto
+    );
+    expect(ambiguous.ok).toBe(false);
+    expect(!ambiguous.ok && ambiguous.error).toContain("backend, frontend");
+  });
+
+  it("marks the running commit", async () => {
+    bitbucket.listCommits.mockResolvedValue([
+      commit(RUNNING, "Release 1.4"),
+      commit(OLDER, "Fix the iuran rounding"),
+    ]);
+    const result = await executeTool(
+      "list_commits",
+      { component: null, path: null, limit: 2 },
+      pinned([runningSource])
+    );
+    expect(bitbucket.listCommits).toHaveBeenCalledWith(
+      AUTH,
+      "acme/web",
+      RUNNING,
+      { limit: 2 }
+    );
+    if (!result.ok) throw new Error(result.error);
+    const data = result.data as {
+      revision: string;
+      commits: { hash: string; running?: true }[];
+    };
+    expect(data.revision).toBe(RUNNING);
+    expect(data.commits[0]).toMatchObject({ hash: RUNNING, running: true });
+    expect(data.commits[1]).not.toHaveProperty("running");
+  });
+
+  it("refuses a project the viewer cannot see", async () => {
+    const result = await executeTool(
+      "list_commits",
+      { project: "secret", component: null, path: null, limit: null },
+      auto
+    );
+    expect(sourcesFor).toHaveBeenCalledExactlyOnceWith("SECRET");
+    expect(result).toEqual({
+      ok: false,
+      error: unknownProjectError("SECRET", "auto"),
+      meta: { project: "SECRET" },
+    });
+    expect(credentials.getForgeCredentials).not.toHaveBeenCalled();
+    expect(bitbucket.listCommits).not.toHaveBeenCalled();
+  });
+
+  it("reports an unsupported forge", async () => {
+    credentials.getForgeCredentials.mockResolvedValue({
+      forge: "gitlab",
+      auth: null,
+    });
+    const result = await executeTool(
+      "list_commits",
+      { component: null, path: null, limit: null },
+      pinned([branchSource])
+    );
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toContain("unsupported-forge");
+    expect(bitbucket.listCommits).not.toHaveBeenCalled();
+  });
+
+  it("relays a Bitbucket failure without its response detail", async () => {
+    bitbucket.listCommits.mockRejectedValue(
+      new CiProviderError(
+        "Bitbucket GET acme/web/commits/main failed with 404: secret detail",
+        404
+      )
+    );
+    const result = await executeTool(
+      "list_commits",
+      { component: null, path: "backend/nope", limit: null },
+      pinned([branchSource])
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("not found");
+    expect(result.error).not.toContain("secret detail");
+  });
+});
+
+describe("get_commit", () => {
+  const stubCommit = (opts: {
+    message?: string;
+    authorName?: string;
+    files: { path: string; added?: number }[];
+    diff: string;
+    truncated?: boolean;
+  }) => {
+    bitbucket.getCommit.mockResolvedValue(
+      commit(RUNNING, opts.message ?? "Change", opts.authorName)
+    );
+    bitbucket.getDiffstat.mockResolvedValue(
+      opts.files.map((f) => ({
+        path: f.path,
+        status: "modified",
+        added: f.added ?? 1,
+        removed: 1,
+      }))
+    );
+    bitbucket.getDiff.mockResolvedValue({
+      text: opts.diff,
+      truncated: opts.truncated ?? false,
+    });
+  };
+
+  it("withholds secret files from the patch", async () => {
+    stubCommit({
+      files: [
+        { path: "src/App.java" },
+        { path: ".env" },
+        { path: "notes.txt" },
+      ],
+      diff:
+        section("src/App.java", "-int a = 1;\n+int a = 2;") +
+        section(".env", "-DB_HOST=old\n+DB_HOST=db.internal") +
+        // A rename out of a withheld path keeps the content withheld.
+        section("notes.txt", "-KEY=1\n+KEY=2", "config/.env.production"),
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    if (!result.ok) throw new Error(result.error);
+    const data = result.data as {
+      files: { path: string; withheld?: true }[];
+      patch: string;
+    };
+    expect(data.files).toEqual([
+      {
+        path: "backend/src/App.java",
+        status: "modified",
+        added: 1,
+        removed: 1,
+      },
+      {
+        path: "backend/.env",
+        status: "modified",
+        added: 1,
+        removed: 1,
+        withheld: true,
+      },
+      {
+        path: "backend/notes.txt",
+        status: "modified",
+        added: 1,
+        removed: 1,
+        withheld: true,
+      },
+    ]);
+    expect(data.patch).toContain("+int a = 2;");
+    expect(data.patch).not.toContain("db.internal");
+    expect(data.patch).not.toContain("KEY=2");
+    expect(data.patch).not.toContain(".env");
+    expect(result.meta).toMatchObject({ withheld: 2, commit: RUNNING });
+  });
+
+  it("redacts secret lines and PII in messages", async () => {
+    const message =
+      "Rotate the mail relay\n\npassword=hunter2hunter2 sent to ops@example.com, call +6281234567890";
+    stubCommit({
+      message,
+      authorName: "jane@example.com",
+      files: [{ path: "src/Mail.java" }],
+      diff: section(
+        "src/Mail.java",
+        '-String x = "a";\n+String apiKey = "s3cr3t-value-1234";\n+// owner: ops@example.com'
+      ),
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING.slice(0, 12) },
+      pinned([branchSource])
+    );
+    expect(bitbucket.getCommit).toHaveBeenCalledWith(
+      AUTH,
+      "acme/web",
+      RUNNING.slice(0, 12)
+    );
+    if (!result.ok) throw new Error(result.error);
+    const text = JSON.stringify(result.data);
+    expect(text).not.toContain("hunter2hunter2");
+    expect(text).not.toContain("example.com");
+    expect(text).not.toContain("6281234567890");
+    expect(text).not.toContain("s3cr3t-value-1234");
+    expect(text).toContain("Rotate the mail relay");
+
+    bitbucket.listCommits.mockResolvedValue([
+      commit(OLDER, message, "jane@example.com"),
+    ]);
+    const listed = await executeTool(
+      "list_commits",
+      { component: null, path: null, limit: null },
+      pinned([branchSource])
+    );
+    const listedText = JSON.stringify(listed);
+    expect(listedText).toContain("Rotate the mail relay");
+    expect(listedText).not.toContain("hunter2hunter2");
+    expect(listedText).not.toContain("example.com");
+  });
+
+  it("caps a large patch per file and in total", async () => {
+    const big = (n: number) =>
+      Array.from(
+        { length: 800 },
+        (_, i) => `+line ${n}-${i} ${"x".repeat(30)}`
+      ).join("\n");
+    const paths = Array.from({ length: 6 }, (_, i) => `src/F${i}.java`);
+    stubCommit({
+      files: paths.map((path) => ({ path, added: 800 })),
+      diff: paths.map((path, i) => section(path, big(i))).join(""),
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    if (!result.ok) throw new Error(result.error);
+    const data = result.data as {
+      files: { path: string; truncated?: true }[];
+      patch: string;
+    };
+    expect(Buffer.byteLength(data.patch)).toBeLessThanOrEqual(MAX_PATCH_BYTES);
+    expect(data.files.every((f) => f.truncated === true)).toBe(true);
+    const included = data.files.filter((f) =>
+      data.patch.includes(`b/${f.path.slice("backend/".length)}`)
+    );
+    expect(included.length).toBeGreaterThan(0);
+    expect(included.length).toBeLessThan(paths.length);
+    // Past the total cap a file is named but has no patch.
+    expect(data.patch).not.toContain("b/src/F5.java");
+    for (const piece of data.patch.split(/(?=^diff --git )/m)) {
+      expect(Buffer.byteLength(piece)).toBeLessThanOrEqual(
+        MAX_FILE_PATCH_BYTES + 200
+      );
+    }
+  });
+
+  it("drops the incomplete last line of a diff Bitbucket cut", async () => {
+    stubCommit({
+      files: [{ path: "src/App.java" }, { path: "src/Late.java" }],
+      diff: section("src/App.java", "+int ok = 1;\n+aws = AKIAABCD").trimEnd(),
+      truncated: true,
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    if (!result.ok) throw new Error(result.error);
+    const data = result.data as {
+      files: { path: string; truncated?: true }[];
+      patch: string;
+    };
+    expect(data.patch).toContain("+int ok = 1;");
+    expect(data.patch).not.toContain("AKIA");
+    expect(data.files.map((f) => f.truncated)).toEqual([true, true]);
+    expect(data.patch).not.toContain("Late.java");
+  });
+
+  it("rejects a malformed sha", async () => {
+    for (const sha of ["abc", "HEAD", "a1b2c3d4e5f6/../x", "A1B2C3D4E5"]) {
+      const result = await executeTool(
+        "get_commit",
+        { component: null, sha },
+        pinned([branchSource])
+      );
+      expect(result.ok, sha).toBe(false);
+    }
+    expect(bitbucket.getCommit).not.toHaveBeenCalled();
+  });
+
+  it("reports an unknown commit as a tool error", async () => {
+    bitbucket.getCommit.mockRejectedValue(
+      new CiProviderError(
+        "Bitbucket GET acme/web/commit/x failed with 404",
+        404
+      )
+    );
+    bitbucket.getDiffstat.mockRejectedValue(
+      new CiProviderError("failed with 404", 404)
+    );
+    bitbucket.getDiff.mockRejectedValue(
+      new CiProviderError("failed with 404", 404)
+    );
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: OLDER },
+      pinned([branchSource])
+    );
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toContain("not found");
+  });
+});

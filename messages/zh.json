@@ -4174,6 +4174,8 @@
       "read_attachment": "附件",
       "search_knowledge": "知识搜索",
       "read_knowledge": "知识文档",
+      "list_commits": "提交历史",
+      "get_commit": "提交",
       "read_upload": "上传文件",
       "list_issues": "工单",
       "get_overview": "概览",

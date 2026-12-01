@@ -65,6 +65,7 @@ const ticked = [{ issueKey: "KST-1", attachmentId: "900" }];
 const ctx = {
   mode: "pinned" as const,
   snaps: [],
+  sources: [],
   viewer,
   attachments: ticked,
   data: dataFor(viewer),
@@ -102,6 +103,7 @@ const autoCtx = {
   uploads: [],
   nativeFiles: true,
   snapshotsFor,
+  sourcesFor: async () => [],
   listProjects,
 };
 const adminCtx = { ...ctx, viewer: admin, data: dataFor(admin) };
@@ -130,6 +132,8 @@ const ALWAYS_DATA_TOOLS = [
 const pick = (wire: Record<string, unknown>, names: string[]) =>
   Object.fromEntries(names.map((name) => [name, wire[name]]));
 const CODE_TOOLS = ["list_files", "search_code", "read_file"] as const;
+/** The commit tools, after the Stage 2 tools in both modes. */
+const HISTORY_TOOLS = ["list_commits", "get_commit"];
 
 type JsonSchema = {
   type?: unknown;
@@ -343,6 +347,7 @@ describe("buildTools", () => {
     ]);
     expect(Object.keys(pinned)).toEqual([
       ...STAGE2_TOOLS,
+      ...HISTORY_TOOLS,
       "read_upload",
       ...ALWAYS_DATA_TOOLS,
     ]);
@@ -353,7 +358,7 @@ describe("buildTools", () => {
       required: [],
       additionalProperties: false,
     });
-    for (const name of CODE_TOOLS) {
+    for (const name of [...CODE_TOOLS, ...HISTORY_TOOLS]) {
       const schema = auto[name]?.schema as JsonSchema;
       const base = pinned[name]?.schema as JsonSchema;
       expect(schema.properties?.project, name).toEqual({
@@ -378,13 +383,29 @@ describe("buildTools", () => {
     }
   });
 
-  it("defines the seven Stage 2 tools in order, then read_upload and Menara tools", () => {
+  it("defines the seven Stage 2 tools in order, then the commit tools, read_upload and Menara tools", () => {
     expect(Object.keys(buildTools(ctx, noRecord))).toEqual([
       ...STAGE2_TOOLS,
+      ...HISTORY_TOOLS,
       "read_upload",
       ...ALWAYS_DATA_TOOLS,
     ]);
-    expect(TOOL_NAMES).toEqual(STAGE2_TOOLS);
+    expect(TOOL_NAMES).toEqual([...STAGE2_TOOLS, ...HISTORY_TOOLS]);
+  });
+
+  it("sends the commit tools and schemas in both contexts", async () => {
+    const pinned = await wireOf(buildTools(ctx, noRecord));
+    const auto = await wireOf(buildTools(autoCtx, noRecord));
+    expect({
+      pinned: pick(pinned, HISTORY_TOOLS),
+      auto: pick(auto, HISTORY_TOOLS),
+    }).toMatchSnapshot();
+    for (const wire of [pinned, auto]) {
+      expect(String(wire.list_commits?.description)).toContain(
+        "blame is not available"
+      );
+      expect(String(wire.get_commit?.description)).toContain("withheld");
+    }
   });
 
   it("states the 15 MiB PDF cap of read_attachment", () => {

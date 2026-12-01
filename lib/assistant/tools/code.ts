@@ -49,6 +49,12 @@ export type ToolMeta = {
   capped?: boolean;
   /** query_database: how many result columns were masked. */
   masked?: number;
+  /** Commit tools: the component whose repository was read (audit). */
+  component?: string;
+  /** get_commit: the commit read (audit). */
+  commit?: string;
+  /** list_commits: how many commits were returned. */
+  commits?: number;
 };
 
 export type ToolResult<T> =

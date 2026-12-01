@@ -913,7 +913,12 @@ async function runClaimedTurn(
             stop.check(await saveSources(turn.messageId, opened));
           }),
         }
-      : { mode: "pinned", snaps: resolved.snaps, ...shared };
+      : {
+          mode: "pinned",
+          snaps: resolved.snaps,
+          sources: resolved.sources,
+          ...shared,
+        };
   // Set by prepareStep for the step about to run.
   let capped = false;
   let promptChars = 0;

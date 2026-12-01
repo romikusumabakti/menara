@@ -520,6 +520,7 @@ function toolContext(
   return {
     mode: "pinned" as const,
     snaps: [],
+    sources: [],
     viewer: {} as never,
     data: {} as never,
     attachments: [],

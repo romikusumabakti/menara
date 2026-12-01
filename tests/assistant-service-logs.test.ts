@@ -196,6 +196,7 @@ function toolContext(getServiceLogs: ReturnType<typeof vi.fn>): ToolContext {
     data: createDataTurn(viewer, { projects: async () => PROJECTS, cores }),
     mode: "auto",
     snapshotsFor: async () => ({ error: "unknown_project" }) as const,
+    sourcesFor: async () => ({ error: "unknown_project" }) as const,
     listProjects: async () => [],
   };
 }

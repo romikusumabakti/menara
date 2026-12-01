@@ -336,6 +336,7 @@ describe("list_issues", () => {
       uploads: [],
       nativeFiles: true,
       snapshotsFor: async () => ({ error: "unknown_project" }) as const,
+      sourcesFor: async () => ({ error: "unknown_project" }) as const,
       listProjects: async () => [],
     } as unknown as ToolContext;
     expect(

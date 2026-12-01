@@ -5,6 +5,7 @@ import { errorSummary } from "@/lib/error-summary";
 import type { AttachmentRef } from "./attachment-refs";
 import type { UploadRef } from "./file-store";
 import type { ProviderOptions, StrictBudget } from "./providers";
+import type { AssistantSource } from "./sources";
 import {
   listFiles,
   MAX_LIST_PATHS,
@@ -42,6 +43,15 @@ import {
   isDatabaseTool,
   runDatabaseTool,
 } from "./tools/database";
+import {
+  DEFAULT_COMMITS,
+  getCommitTool,
+  listCommitsTool,
+  MAX_COMMITS,
+  MAX_FILE_PATCH_BYTES,
+  MAX_LIST_MESSAGE_CHARS,
+  MAX_PATCH_BYTES,
+} from "./tools/history";
 import { getIssueTool, MAX_ISSUE_COMMENTS } from "./tools/issues";
 import type { ProjectRef } from "./tools/links";
 import { readUploadTool } from "./tools/uploads";
@@ -144,6 +154,35 @@ const DEFINITIONS = {
       slug: str("Document slug from search_knowledge."),
     }),
   },
+  list_commits: {
+    description: `List recent commits of one component's repository, newest first: in an environment from the commit it runs (marked "running"), else from the head of the component's branch. With path, only the commits that touched that file or folder: use it for "who changed this last" (line-level blame is not available). At most ${MAX_COMMITS} commits (default ${DEFAULT_COMMITS}); each has its hash, date, author name and message (cut at ${MAX_LIST_MESSAGE_CHARS} characters). Read one commit with get_commit.`,
+    inputSchema: z.strictObject({
+      component: nullable(
+        z.string(),
+        "Component key; null when path starts with it or there is only one component."
+      ),
+      path: nullable(
+        z.string(),
+        'Only commits touching this component-prefixed file or folder, as list_files returns paths (e.g. "backend/src/main/java/Iuran.java"); null for every commit.'
+      ),
+      limit: nullable(
+        z.number(),
+        `How many commits (whole number, at most ${MAX_COMMITS}). Default ${DEFAULT_COMMITS}.`
+      ),
+    }),
+  },
+  get_commit: {
+    description: `Read one commit of a component's repository by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. The patch is at most ${MAX_FILE_PATCH_BYTES / 1024} KiB per file and ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap are marked "truncated".`,
+    inputSchema: z.strictObject({
+      component: nullable(
+        z.string(),
+        "Component key whose repository holds the commit; null when there is only one component."
+      ),
+      sha: str(
+        "Commit hash: the full hash or its first 7+ characters, lowercase."
+      ),
+    }),
+  },
 } as const;
 
 const project = str(
@@ -192,6 +231,20 @@ const AUTO_DEFINITIONS = {
   read_attachment: DEFINITIONS.read_attachment,
   search_knowledge: DEFINITIONS.search_knowledge,
   read_knowledge: DEFINITIONS.read_knowledge,
+  list_commits: {
+    description: `List recent commits of a component of one project (the project given by key), newest first from the head of the component's branch. With path, only the commits that touched that file or folder: use it for "who changed this last" (line-level blame is not available). At most ${MAX_COMMITS} commits (default ${DEFAULT_COMMITS}); each has its hash, date, author name and message (cut at ${MAX_LIST_MESSAGE_CHARS} characters). Read one commit with get_commit.`,
+    inputSchema: z.strictObject({
+      project,
+      ...DEFINITIONS.list_commits.inputSchema.shape,
+    }),
+  },
+  get_commit: {
+    description: `Read one commit of a component of one project (the project given by key) by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. The patch is at most ${MAX_FILE_PATCH_BYTES / 1024} KiB per file and ${MAX_PATCH_BYTES / 1024} KiB in all; files past a cap are marked "truncated".`,
+    inputSchema: z.strictObject({
+      project,
+      ...DEFINITIONS.get_commit.inputSchema.shape,
+    }),
+  },
 } as const;
 
 /**
@@ -501,6 +554,15 @@ const INPUTS = {
   }),
   search_knowledge: z.strictObject({ query: z.string() }),
   read_knowledge: z.strictObject({ slug: z.string() }),
+  list_commits: z.strictObject({
+    component: z.string().nullish(),
+    path: z.string().nullish(),
+    limit: z.number().int().min(1).nullish(),
+  }),
+  get_commit: z.strictObject({
+    component: z.string().nullish(),
+    sha: z.string(),
+  }),
   read_upload: z.strictObject({ file_id: z.string() }),
 } as const;
 
@@ -514,6 +576,8 @@ const AUTO_INPUTS = {
   read_attachment: INPUTS.read_attachment,
   search_knowledge: INPUTS.search_knowledge,
   read_knowledge: INPUTS.read_knowledge,
+  list_commits: INPUTS.list_commits.extend({ project: z.string() }),
+  get_commit: INPUTS.get_commit.extend({ project: z.string() }),
   read_upload: INPUTS.read_upload,
 } as const;
 
@@ -543,17 +607,26 @@ type BaseToolContext = {
 
 /**
  * What the tools of one turn read. Pinned (a project's branches or an
- * environment): the question's snapshots, resolved up front. Automatic: the
- * code tools name a project, resolved by `snapshotsFor` against the user's
- * visible projects only (loaded once per project per turn).
+ * environment): the question's snapshots and sources, resolved up front.
+ * Automatic: the code and commit tools name a project, resolved by
+ * `snapshotsFor` / `sourcesFor` against the user's visible projects only
+ * (loaded once per project per turn).
  */
 export type ToolContext =
-  | (BaseToolContext & { mode: "pinned"; snaps: SnapshotRef[] })
+  | (BaseToolContext & {
+      mode: "pinned";
+      snaps: SnapshotRef[];
+      /** The question's sources, which the commit tools read on Bitbucket. */
+      sources: AssistantSource[];
+    })
   | (BaseToolContext & {
       mode: "auto";
       snapshotsFor: (
         projectKey: string
       ) => Promise<SnapshotRef[] | { error: "unknown_project" }>;
+      sourcesFor: (
+        projectKey: string
+      ) => Promise<AssistantSource[] | { error: "unknown_project" }>;
       listProjects: () => Promise<ListedProject[]>;
     });
 
@@ -726,6 +799,51 @@ async function runProjectCode(
   return { ...result, meta: { ...result.meta, project } };
 }
 
+/**
+ * A commit tool: the pinned context's sources, or (automatic) the sources of
+ * the named project when the user can see it, recorded in the audit.
+ */
+async function runHistory(
+  name: "list_commits" | "get_commit",
+  data: unknown,
+  ctx: ToolContext
+): Promise<ToolResult<unknown>> {
+  const { project: given, ...input } = data as { project?: string };
+  let sources: AssistantSource[];
+  let project: string | undefined;
+  if (ctx.mode === "auto") {
+    // Keys are stored uppercase; the model may echo one loosely.
+    project = (given ?? "").trim().toUpperCase();
+    const found = await ctx.sourcesFor(project);
+    if ("error" in found) {
+      return {
+        ok: false,
+        error: unknownProjectError(project, "auto"),
+        meta: { project },
+      };
+    }
+    sources = found;
+  } else {
+    sources = ctx.sources;
+  }
+  let result: ToolResult<unknown>;
+  if (name === "list_commits") {
+    const i = input as z.infer<typeof INPUTS.list_commits>;
+    result = await listCommitsTool(sources, {
+      component: i.component ?? null,
+      path: i.path ?? null,
+      limit: i.limit ?? null,
+    });
+  } else {
+    const i = input as z.infer<typeof INPUTS.get_commit>;
+    result = await getCommitTool(sources, {
+      component: i.component ?? null,
+      sha: i.sha,
+    });
+  }
+  return project ? { ...result, meta: { ...result.meta, project } } : result;
+}
+
 async function run(
   name: Exclude<ToolName, DataToolName | DatabaseToolName>,
   data: unknown,
@@ -770,6 +888,9 @@ async function run(
       const i = data as z.infer<typeof INPUTS.read_knowledge>;
       return readKnowledgeTool(ctx.viewer, i.slug);
     }
+    case "list_commits":
+    case "get_commit":
+      return runHistory(name, data, ctx);
     case "read_upload": {
       const i = data as z.infer<typeof INPUTS.read_upload>;
       return readUploadTool(ctx.uploads, ctx.nativeFiles, i.file_id);

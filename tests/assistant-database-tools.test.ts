@@ -109,6 +109,7 @@ function ctxFor(viewer: AssistantViewer, envs: EnvironmentListItem[] = [ENV]) {
       },
     }),
     snapshotsFor: async () => [],
+    sourcesFor: async () => [],
     listProjects: async () => [],
   };
 }

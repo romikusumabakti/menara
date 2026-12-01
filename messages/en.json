@@ -4174,6 +4174,8 @@
       "read_attachment": "Attachment",
       "search_knowledge": "Knowledge search",
       "read_knowledge": "Knowledge document",
+      "list_commits": "Commit history",
+      "get_commit": "Commit",
       "read_upload": "Upload",
       "list_issues": "Issues",
       "get_overview": "Overview",

@@ -184,3 +184,144 @@ exports[`buildTools > sends the Stage 2 tool set and schemas in a pinned context
   },
 }
 `;
+
+exports[`buildTools > sends the commit tools and schemas in both contexts 1`] = `
+{
+  "auto": {
+    "get_commit": {
+      "description": "Read one commit of a component of one project (the project given by key) by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. The patch is at most 12 KiB per file and 48 KiB in all; files past a cap are marked "truncated".",
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "Component key whose repository holds the commit; null when there is only one component.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "project": {
+            "description": "Key of the project to read, as listed in the question's context note or by list_projects (e.g. "KST").",
+            "type": "string",
+          },
+          "sha": {
+            "description": "Commit hash: the full hash or its first 7+ characters, lowercase.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "project",
+          "component",
+          "sha",
+        ],
+        "type": "object",
+      },
+    },
+    "list_commits": {
+      "description": "List recent commits of a component of one project (the project given by key), newest first from the head of the component's branch. With path, only the commits that touched that file or folder: use it for "who changed this last" (line-level blame is not available). At most 30 commits (default 15); each has its hash, date, author name and message (cut at 1000 characters). Read one commit with get_commit.",
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "Component key; null when path starts with it or there is only one component.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "limit": {
+            "description": "How many commits (whole number, at most 30). Default 15.",
+            "type": [
+              "number",
+              "null",
+            ],
+          },
+          "path": {
+            "description": "Only commits touching this component-prefixed file or folder, as list_files returns paths (e.g. "backend/src/main/java/Iuran.java"); null for every commit.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "project": {
+            "description": "Key of the project to read, as listed in the question's context note or by list_projects (e.g. "KST").",
+            "type": "string",
+          },
+        },
+        "required": [
+          "project",
+          "component",
+          "path",
+          "limit",
+        ],
+        "type": "object",
+      },
+    },
+  },
+  "pinned": {
+    "get_commit": {
+      "description": "Read one commit of a component's repository by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with "withheld", never with content; lines holding credentials are redacted. The patch is at most 12 KiB per file and 48 KiB in all; files past a cap are marked "truncated".",
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "Component key whose repository holds the commit; null when there is only one component.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "sha": {
+            "description": "Commit hash: the full hash or its first 7+ characters, lowercase.",
+            "type": "string",
+          },
+        },
+        "required": [
+          "component",
+          "sha",
+        ],
+        "type": "object",
+      },
+    },
+    "list_commits": {
+      "description": "List recent commits of one component's repository, newest first: in an environment from the commit it runs (marked "running"), else from the head of the component's branch. With path, only the commits that touched that file or folder: use it for "who changed this last" (line-level blame is not available). At most 30 commits (default 15); each has its hash, date, author name and message (cut at 1000 characters). Read one commit with get_commit.",
+      "schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "Component key; null when path starts with it or there is only one component.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "limit": {
+            "description": "How many commits (whole number, at most 30). Default 15.",
+            "type": [
+              "number",
+              "null",
+            ],
+          },
+          "path": {
+            "description": "Only commits touching this component-prefixed file or folder, as list_files returns paths (e.g. "backend/src/main/java/Iuran.java"); null for every commit.",
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+        },
+        "required": [
+          "component",
+          "path",
+          "limit",
+        ],
+        "type": "object",
+      },
+    },
+  },
+}
+`;

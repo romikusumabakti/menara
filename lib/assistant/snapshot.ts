@@ -235,22 +235,23 @@ async function build(
 }
 
 /**
- * Downloads the source at its commit into the cache (once per repo and commit)
- * and returns its directory. Withheld files (secrets) are never written; their
- * paths are listed in `<dir>/.withheld.json`.
+ * The Bitbucket credentials of a source's CI connection, checked the way every
+ * repository read needs them: a connection (a deleted one counts as none), a
+ * Bitbucket forge, stored credentials and a well-formed repository name.
+ * Shared by the snapshot download and the commit history tools.
  */
-export async function ensureSnapshot(
+export async function sourceAuth(
   source: AssistantSource,
-  deps: SnapshotDeps = {}
-): Promise<Snapshot> {
+  getCredentials: NonNullable<
+    SnapshotDeps["getCredentials"]
+  > = getForgeCredentials
+): Promise<BitbucketAuth> {
   if (source.ciConnectionId === null) {
     throw new SnapshotUnavailableError("no-connection");
   }
   let credentials: { forge: string; auth: BitbucketAuth | null };
   try {
-    credentials = await (deps.getCredentials ?? getForgeCredentials)(
-      source.ciConnectionId
-    );
+    credentials = await getCredentials(source.ciConnectionId);
   } catch (error) {
     // A deleted connection: findConnection throws a 404.
     if (error instanceof HTTPException && error.status === 404) {
@@ -266,6 +267,22 @@ export async function ensureSnapshot(
   if (!REPO_PATTERN.test(source.repoFullName)) {
     throw new Error("Invalid repository name for a snapshot");
   }
+  return auth;
+}
+
+/**
+ * Downloads the source at its commit into the cache (once per repo and commit)
+ * and returns its directory. Withheld files (secrets) are never written; their
+ * paths are listed in `<dir>/.withheld.json`.
+ */
+export async function ensureSnapshot(
+  source: AssistantSource,
+  deps: SnapshotDeps = {}
+): Promise<Snapshot> {
+  const auth = await sourceAuth(
+    source,
+    deps.getCredentials ?? getForgeCredentials
+  );
   const fetchImpl = deps.fetchImpl ?? fetch;
   const sha =
     source.commitSha ??

@@ -2391,7 +2391,7 @@
     "authTwoFactorReset": "أعاد {actor} تعيين المصادقة الثنائية لـ {target}",
     "authSignedOut": "سجّل {actor} الخروج",
     "authPasswordChanged": "غيّر {actor} كلمة المرور{revokeOtherSessions, select, true { وأنهى جلساته الأخرى} other {}}",
-    "authPasswordResetRequested": "طلب {actor} رابط إعادة تعيين كلمة المرور",
+    "authPasswordResetRequested": "تم طلب رابط إعادة تعيين كلمة المرور لـ {user}",
     "authPasswordReset": "أعاد {actor} تعيين كلمة المرور عبر رابط إعادة التعيين",
     "authSessionRevoked": "{scope, select, one {أنهى {actor} إحدى جلساته} others {أنهى {actor} جميع جلساته الأخرى} other {أنهى {actor} جميع جلساته}}",
     "authUserBanned": "حظر {actor} {user}",

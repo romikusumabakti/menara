@@ -667,15 +667,16 @@ describe("passwordResetActivityFor", () => {
   test("records a reset request under the user, without email, URL or token", () => {
     const row = passwordResetActivityFor(
       "auth.passwordResetRequested",
-      user,
+      { ...user, name: "Ana" },
       request
     );
+    // The request is unauthenticated: nobody is the actor.
     expect(row).toEqual({
-      actorId: "u1",
+      actorId: null,
       action: "auth.passwordResetRequested",
       entityType: "user",
       entityId: "u1",
-      data: { ip: "198.51.100.4", userAgent: "UA/2" },
+      data: { user: "Ana", ip: "198.51.100.4", userAgent: "UA/2" },
     });
     expect(JSON.stringify(row)).not.toContain("ana@example.com");
   });

@@ -555,7 +555,11 @@ describe("activity page sign-out, password, session and onboarding events", () =
       row("1", "auth.signedOut", { sessionId: "s1", ip: "", userAgent: "" }),
       row("2", "auth.passwordChanged", { revokeOtherSessions: "true" }),
       row("3", "auth.passwordChanged", { revokeOtherSessions: "false" }),
-      row("4", "auth.passwordResetRequested", { ip: "", userAgent: "" }),
+      row("4", "auth.passwordResetRequested", {
+        user: "Dana",
+        ip: "",
+        userAgent: "",
+      }),
       row("5", "auth.passwordReset", { ip: "", userAgent: "" }),
       row("6", "auth.sessionRevoked", { scope: "one", sessionId: "s2" }),
       row("7", "auth.sessionRevoked", { scope: "others" }),
@@ -599,7 +603,7 @@ describe("activity page sign-out, password, session and onboarding events", () =
       "Rina changed their password and signed out their other sessions"
     );
     expect(text).toContain("Rina changed their password");
-    expect(text).toContain("Rina requested a password reset link");
+    expect(text).toContain("A password reset link was requested for Dana");
     expect(text).toContain("Rina reset their password with a reset link");
     expect(text).toContain("Rina signed out one of their sessions");
     expect(text).toContain("Rina signed out all their other sessions");

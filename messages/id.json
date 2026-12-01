@@ -2391,7 +2391,7 @@
     "authTwoFactorReset": "{actor} mereset autentikasi dua faktor untuk {target}",
     "authSignedOut": "{actor} keluar",
     "authPasswordChanged": "{actor} mengubah password-nya{revokeOtherSessions, select, true { dan mengeluarkan sesi lainnya} other {}}",
-    "authPasswordResetRequested": "{actor} meminta tautan reset password",
+    "authPasswordResetRequested": "Tautan reset kata sandi diminta untuk {user}",
     "authPasswordReset": "{actor} mereset password-nya lewat tautan reset",
     "authSessionRevoked": "{scope, select, one {{actor} mengakhiri salah satu sesinya} others {{actor} mengakhiri semua sesi lainnya} other {{actor} mengakhiri semua sesinya}}",
     "authUserBanned": "{actor} memblokir {user}",

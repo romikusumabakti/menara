@@ -2391,7 +2391,7 @@
     "authTwoFactorReset": "{actor} reset two-factor authentication for {target}",
     "authSignedOut": "{actor} signed out",
     "authPasswordChanged": "{actor} changed their password{revokeOtherSessions, select, true { and signed out their other sessions} other {}}",
-    "authPasswordResetRequested": "{actor} requested a password reset link",
+    "authPasswordResetRequested": "A password reset link was requested for {user}",
     "authPasswordReset": "{actor} reset their password with a reset link",
     "authSessionRevoked": "{scope, select, one {{actor} signed out one of their sessions} others {{actor} signed out all their other sessions} other {{actor} signed out all their sessions}}",
     "authUserBanned": "{actor} banned {user}",

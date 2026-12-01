@@ -362,10 +362,10 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
         data: { scope: "all", ...probe },
       },
       {
-        actorId: DANA,
+        actorId: null,
         action: "auth.passwordResetRequested",
         entityId: DANA,
-        data: probe,
+        data: { user: "Dana", ...probe },
       },
       {
         actorId: DANA,

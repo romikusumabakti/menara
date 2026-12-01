@@ -283,19 +283,22 @@ export function sessionEndActivityFor(input: {
 
 // Pure: a reset-link request (from sendResetPassword, which better-auth calls
 // only for an email that belongs to a user) or a completed reset (from
-// onPasswordReset). Neither keeps the email, the link or its token: the row is
-// the user's own.
+// onPasswordReset). Neither keeps the email, the link or its token. A request
+// is unauthenticated, so nobody is its actor: the row is about the account
+// (entity and name) and the completed reset stays the user's own.
 export function passwordResetActivityFor(
   action: "auth.passwordResetRequested" | "auth.passwordReset",
-  user: { id: string },
+  user: { id: string; name?: string | null },
   request: Request | undefined
 ): ActivityInput {
+  const requested = action === "auth.passwordResetRequested";
   return {
-    actorId: user.id,
+    actorId: requested ? null : user.id,
     action,
     entityType: "user",
     entityId: user.id,
     data: {
+      ...(requested ? { user: user.name ?? "" } : {}),
       ip: clientIpFrom(request?.headers) ?? "",
       userAgent: request?.headers.get("user-agent") ?? "",
     },

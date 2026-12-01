@@ -1096,7 +1096,7 @@ function message(
         revokeOtherSessions: String(d.revokeOtherSessions),
       });
     case "auth.passwordResetRequested":
-      return t("authPasswordResetRequested", { actor });
+      return t("authPasswordResetRequested", { user: String(d.user || "—") });
     case "auth.passwordReset":
       return t("authPasswordReset", { actor });
     case "auth.sessionRevoked":

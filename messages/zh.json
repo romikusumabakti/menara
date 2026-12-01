@@ -2391,7 +2391,7 @@
     "authTwoFactorReset": "{actor} 重置了 {target} 的双重身份验证",
     "authSignedOut": "{actor} 已退出登录",
     "authPasswordChanged": "{actor} 修改了密码{revokeOtherSessions, select, true {，并退出了其他会话} other {}}",
-    "authPasswordResetRequested": "{actor} 请求了密码重置链接",
+    "authPasswordResetRequested": "已为 {user} 请求密码重置链接",
     "authPasswordReset": "{actor} 通过重置链接重置了密码",
     "authSessionRevoked": "{scope, select, one {{actor} 退出了一个会话} others {{actor} 退出了所有其他会话} other {{actor} 退出了所有会话}}",
     "authUserBanned": "{actor} 封禁了 {user}",

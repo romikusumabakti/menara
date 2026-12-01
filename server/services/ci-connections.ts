@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
-import { bestEffort } from "@/lib/activity-names";
+import { bestEffort, withoutCredentials } from "@/lib/activity-names";
 import { requireOrgPermission } from "@/lib/authz";
 import {
   type BitbucketAuth,
@@ -144,12 +144,15 @@ export async function updateCiConnection(
       const changes = changedFields(
         {
           ...before,
+          baseUrl: withoutCredentials(before.baseUrl),
           apiToken: null as string | null,
           forgeToken: null as string | null,
         },
         {
           name: input.name,
-          baseUrl: patch.baseUrl,
+          baseUrl: patch.baseUrl
+            ? withoutCredentials(patch.baseUrl)
+            : undefined,
           forgeUsername:
             input.forgeUsername === undefined
               ? undefined

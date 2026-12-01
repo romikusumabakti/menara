@@ -218,6 +218,21 @@ describe("CI connection activity", () => {
     expect(state.recorded).toEqual([]);
   });
 
+  it("strips URL credentials from the logged base URL", async () => {
+    state.selects.push([
+      { ...before, baseUrl: "https://user:s3cretpw@ci.example.com" },
+    ]);
+    state.returned.push([{ ...before, baseUrl: "https://ci2.example.com" }]);
+    await updateCiConnection(CI_ID, {
+      baseUrl: "https://ci2.example.com",
+      apiToken: CI_TOKEN,
+    });
+    expect(state.recorded[0]?.data).toMatchObject({
+      baseUrlFrom: "https://ci.example.com",
+    });
+    expect(JSON.stringify(state.recorded)).not.toContain("s3cretpw");
+  });
+
   it("still saves when the before-read fails", async () => {
     state.selects.push(new Error("db down"));
     state.returned.push([before]);
@@ -317,6 +332,41 @@ describe("Jira connection activity", () => {
         },
       },
     ]);
+  });
+
+  it("strips URL credentials and caps the project names", async () => {
+    const creds = "https://user:s3cretpw@jira.example.com";
+    state.returned.push([
+      { id: JIRA_ID, ...input, baseUrl: creds, apiToken: "enc" },
+    ]);
+    await createJiraConnection({ ...input, baseUrl: creds });
+    expect(state.recorded[0]?.data).toMatchObject({
+      baseUrl: "https://jira.example.com",
+    });
+    state.recorded.length = 0;
+    state.selects.push([
+      { name: "ACME Jira", baseUrl: creds, flavor: "cloud", email: null },
+    ]);
+    state.returned.push([{ id: JIRA_ID, name: "ACME Jira" }]);
+    await updateJiraConnection(JIRA_ID, {
+      baseUrl: "https://user:s3cretpw@jira2.example.com",
+    });
+    expect(state.recorded[0]?.data).toMatchObject({
+      baseUrlFrom: "https://jira.example.com",
+      baseUrlTo: "https://jira2.example.com",
+    });
+    expect(JSON.stringify(state.recorded)).not.toContain("s3cretpw");
+    state.recorded.length = 0;
+    state.selects.push(
+      [],
+      [{ name: "ACME Jira" }],
+      Array.from({ length: 40 }, (_, i) => ({ name: `ACME Project ${i}` }))
+    );
+    await deleteJiraConnection(JIRA_ID);
+    const data = state.recorded[0]?.data as { count: number; projects: string };
+    expect(data.count).toBe(40);
+    expect(data.projects).toHaveLength(201);
+    expect(data.projects.endsWith("…")).toBe(true);
   });
 
   it("still deletes when the name lookups fail, and skips a missing row", async () => {

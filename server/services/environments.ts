@@ -19,6 +19,7 @@ import {
 } from "@/lib/access-scope";
 import { recordActivity } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
+import { projectNameOf, userNameOf } from "@/lib/activity-names";
 import { assignableUsersWhere } from "@/lib/assignees";
 import { getServerSession } from "@/lib/auth-session";
 import {
@@ -1124,37 +1125,6 @@ export async function insertEnvironmentIn(
 }
 
 export type EnvironmentServiceValues = ServiceValues;
-
-// Display names for the activity feed. Best-effort: a failed lookup gives ""
-// and never fails the change that already landed.
-async function projectNameOf(projectId: string): Promise<string> {
-  try {
-    const [row] = await db
-      .select({ name: projects.name })
-      .from(projects)
-      .where(eq(projects.id, projectId))
-      .limit(1);
-    return row?.name ?? "";
-  } catch (error) {
-    console.error("Failed to read a project name for the activity:", error);
-    return "";
-  }
-}
-
-async function userNameOf(userId: string | null | undefined): Promise<string> {
-  if (!userId) return "";
-  try {
-    const [row] = await db
-      .select({ name: userTable.name })
-      .from(userTable)
-      .where(eq(userTable.id, userId))
-      .limit(1);
-    return row?.name ?? "";
-  } catch (error) {
-    console.error("Failed to read a user name for the activity:", error);
-    return "";
-  }
-}
 
 export async function createEnvironment(
   data: unknown

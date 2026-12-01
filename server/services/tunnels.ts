@@ -1,7 +1,12 @@
 import { eq } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
-import { bestEffort, serverNameOf, zoneNameOf } from "@/lib/activity-names";
+import {
+  bestEffort,
+  serverNameOf,
+  tunnelNameOf,
+  zoneNameOf,
+} from "@/lib/activity-names";
 import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
@@ -432,14 +437,7 @@ export async function deleteTunnel(id: string): Promise<ActionResponse> {
   const session = await requireOrgPermission({ tunnel: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   try {
-    const name = await bestEffort(async () => {
-      const [row] = await db
-        .select({ name: tunnels.name })
-        .from(tunnels)
-        .where(eq(tunnels.id, id))
-        .limit(1);
-      return row?.name ?? "";
-    }, "");
+    const name = await tunnelNameOf(id);
     const deleted = await db
       .delete(tunnels)
       .where(eq(tunnels.id, id))

@@ -2,7 +2,14 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
-import { bestEffort, projectNameOf } from "@/lib/activity-names";
+import {
+  bestEffort,
+  jiraConnectionNameOf,
+  jiraLinkedProjectNamesOf,
+  joinNames,
+  projectNameOf,
+  withoutCredentials,
+} from "@/lib/activity-names";
 import { requireOrgPermission, requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
@@ -11,7 +18,6 @@ import {
   type JiraLinkWithConnection,
   jiraConnections,
   jiraProjectLinks,
-  projects,
   type SafeJiraConnection,
 } from "@/lib/db/schema";
 import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
@@ -138,7 +144,7 @@ export async function createJiraConnection(
       entityId: created.id,
       data: {
         connection: created.name,
-        baseUrl: created.baseUrl,
+        baseUrl: withoutCredentials(created.baseUrl),
         flavor: created.flavor,
       },
     });
@@ -170,7 +176,7 @@ export async function updateJiraConnection(
       .from(jiraConnections)
       .where(eq(jiraConnections.id, id))
       .limit(1);
-    return row;
+    return row && { ...row, baseUrl: withoutCredentials(row.baseUrl) };
   }, undefined);
 
   const patch: Record<string, unknown> = {
@@ -199,7 +205,9 @@ export async function updateJiraConnection(
         { ...before, apiToken: null as string | null },
         {
           name: parsed.data.name,
-          baseUrl: patch.baseUrl as string | undefined,
+          baseUrl: patch.baseUrl
+            ? withoutCredentials(patch.baseUrl as string)
+            : undefined,
           flavor: parsed.data.flavor,
           email: parsed.data.flavor === "datacenter" ? null : parsed.data.email,
           apiToken: parsed.data.apiToken ? "changed" : undefined,
@@ -240,23 +248,8 @@ export async function deleteJiraConnection(
       .from(jiraProjectLinks)
       .where(eq(jiraProjectLinks.connectionId, id));
     // Names for the activity row, read before the cascade removes the links.
-    connectionName = await bestEffort(async () => {
-      const [row] = await db
-        .select({ name: jiraConnections.name })
-        .from(jiraConnections)
-        .where(eq(jiraConnections.id, id))
-        .limit(1);
-      return row?.name ?? "";
-    }, "");
-    linkedProjects = await bestEffort(async () => {
-      const rows = await db
-        .select({ name: projects.name })
-        .from(jiraProjectLinks)
-        .innerJoin(projects, eq(projects.id, jiraProjectLinks.projectId))
-        .where(eq(jiraProjectLinks.connectionId, id))
-        .orderBy(projects.name);
-      return rows.map((row) => row.name);
-    }, [] as string[]);
+    connectionName = await jiraConnectionNameOf(id);
+    linkedProjects = await jiraLinkedProjectNamesOf(id);
     deleted = await db
       .delete(jiraConnections)
       .where(eq(jiraConnections.id, id))
@@ -283,7 +276,7 @@ export async function deleteJiraConnection(
       data: {
         connection: connectionName,
         count: linkedProjects.length,
-        projects: linkedProjects.join(", "),
+        projects: joinNames(linkedProjects),
       },
     });
   }

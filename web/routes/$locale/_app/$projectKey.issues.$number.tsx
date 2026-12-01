@@ -150,6 +150,7 @@ function IssueDetailPage() {
         testRuns={testRuns}
         allLabels={allLabels}
         canEdit={canEdit}
+        jiraUrl={jiraUrl}
         // Always from the server, bypassing the cache's freshness.
         onReload={() =>
           queryClient.fetchQuery({ ...detailQuery, staleTime: 0 })

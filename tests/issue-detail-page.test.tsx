@@ -998,7 +998,7 @@ describe("attachments", () => {
       ] as unknown as Props["attachments"],
     });
     const items = [...document.querySelectorAll("li")].filter((li) =>
-      li.querySelector('a[aria-label="Download"]')
+      li.querySelector('[aria-label="Download"]')
     );
     expect(items).toHaveLength(3);
     const [own, shot, svg] = items as unknown as [
@@ -1010,9 +1010,9 @@ describe("attachments", () => {
     expect(own.querySelector('button[aria-label="Delete"]')).not.toBeNull();
     expect(shot.textContent).toContain("Jira");
     expect(shot.querySelector('button[aria-label="Delete"]')).toBeNull();
-    expect(shot.querySelector("a")?.getAttribute("href")).toBe(
-      "/api/issues/jira-attachments/10001/content?issue=i1"
-    );
+    expect(own.querySelector('a[aria-label="Download"]')).not.toBeNull();
+    // A Jira download is fetched, so a refusal can be shown.
+    expect(shot.querySelector('button[aria-label="Download"]')).not.toBeNull();
     expect(shot.querySelector('button[aria-label="Preview"]')).not.toBeNull();
     expect(svg.querySelector('button[aria-label="Preview"]')).toBeNull();
     expect(own.querySelector('button[aria-label="Preview"]')).toBeNull();
@@ -1026,5 +1026,122 @@ describe("attachments", () => {
     expect(img?.getAttribute("src")).toBe(
       "/api/issues/jira-attachments/10001/content?issue=i1&inline=1"
     );
+  });
+
+  const jiraRow = (over: Record<string, unknown> = {}) =>
+    attachment({
+      id: "j1",
+      source: "jira",
+      filename: "shot.png",
+      mime: "image/png",
+      href: "/api/issues/jira-attachments/10001/content?issue=i1",
+      ...over,
+    });
+
+  const problem = (status: number, code: string) =>
+    new Response(JSON.stringify({ code }), {
+      status,
+      headers: { "content-type": "application/problem+json" },
+    });
+
+  async function download() {
+    const target = document.querySelector(
+      'button[aria-label="Download"]'
+    ) as HTMLElement;
+    await act(async () => {
+      target.click();
+    });
+    await act(async () => {});
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("downloads a Jira attachment through a fetched blob", async () => {
+    const fetchMock = vi.fn(async () => new Response("bytes"));
+    vi.stubGlobal("fetch", fetchMock);
+    const createUrl = vi.fn(() => "blob:shot");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: createUrl }));
+    const clicked: HTMLAnchorElement[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      clicked.push(this);
+    });
+    await mount({
+      attachments: [jiraRow()] as unknown as Props["attachments"],
+    });
+    await download();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/issues/jira-attachments/10001/content?issue=i1"
+    );
+    expect(createUrl).toHaveBeenCalled();
+    expect(clicked[0]?.getAttribute("href")).toBe("blob:shot");
+    expect(clicked[0]?.getAttribute("download")).toBe("shot.png");
+  });
+
+  it("names a Jira refusal in a toast", async () => {
+    const { toast } = await import("sonner");
+    vi.mocked(toast.error).mockClear();
+    await mount({
+      attachments: [jiraRow()] as unknown as Props["attachments"],
+    });
+    for (const [res, message] of [
+      [
+        problem(502, "jira_unavailable"),
+        "Couldn't load this attachment from Jira.",
+      ],
+      [
+        problem(413, "jira_attachment_too_large"),
+        messages.issueDetail.attachmentJiraTooLarge,
+      ],
+      [
+        new Response("Not found", { status: 404 }),
+        messages.issueDetail.attachmentLoadFailed,
+      ],
+    ] as const) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => res)
+      );
+      await download();
+      expect(toast.error).toHaveBeenLastCalledWith(message);
+    }
+  });
+
+  it("says so in the preview when the image cannot be loaded", async () => {
+    await mount({
+      attachments: [jiraRow()] as unknown as Props["attachments"],
+    });
+    await act(async () => {
+      (
+        document.querySelector('button[aria-label="Preview"]') as HTMLElement
+      ).click();
+    });
+    const img = document.querySelector("img[alt='shot.png']") as HTMLElement;
+    await act(async () => {
+      img.dispatchEvent(new Event("error"));
+    });
+    expect(text()).toContain("Couldn't load this attachment from Jira.");
+    expect(document.querySelector("img[alt='shot.png']")).toBeNull();
+  });
+
+  it("offers Open in Jira instead of a download over the size cap", async () => {
+    await mount({
+      jiraUrl: "https://beta.example.com/browse/BETA-7",
+      attachments: [
+        jiraRow({ sizeBytes: 21 * 1024 * 1024 }),
+      ] as unknown as Props["attachments"],
+    });
+    const open = [...document.querySelectorAll("li a")].find(
+      (a) => a.textContent === "Open in Jira"
+    );
+    expect(open?.getAttribute("href")).toBe(
+      "https://beta.example.com/browse/BETA-7"
+    );
+    expect(document.querySelector('[aria-label="Download"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Preview"]')).toBeNull();
   });
 });

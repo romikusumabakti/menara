@@ -3,6 +3,7 @@ import {
   CircleCheck,
   CircleX,
   Download,
+  ExternalLink,
   Eye,
   Paperclip,
   RotateCw,
@@ -41,6 +42,7 @@ import { Link, useRouter } from "@/i18n/navigation";
 import type { LabelLite } from "@/lib/db/schema";
 import { isInlineImageMime } from "@/lib/inline-image";
 import { issueKey } from "@/lib/issue-key";
+import { MAX_ATTACHMENT_BYTES } from "@/lib/jira/client";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   deleteIssueAttachment,
@@ -76,6 +78,78 @@ const baseOf = (row: {
   updatedAt: new Date(row.updatedAt).toISOString(),
 });
 
+/** The same URL asking for an inline render (the href may already carry a query). */
+function inlineHref(href: string) {
+  return `${href}${href.includes("?") ? "&" : "?"}inline=1`;
+}
+
+/** Raster images only: SVG can carry script, so it is download-only. */
+function isPreviewable(a: IssueAttachmentRow) {
+  return isInlineImageMime(a.mime) && !isOverJiraCap(a);
+}
+
+/** A Jira attachment the proxy refuses (413): it is opened in Jira instead. */
+function isOverJiraCap(a: IssueAttachmentRow) {
+  return a.source === "jira" && a.sizeBytes > MAX_ATTACHMENT_BYTES;
+}
+
+/** issueDetail message for a refused Jira attachment, by problem `code`. */
+const JIRA_ATTACHMENT_ERRORS = {
+  jira_unavailable: "attachmentJiraUnavailable",
+  jira_attachment_too_large: "attachmentJiraTooLarge",
+} as const;
+
+async function refusalCode(res: Response): Promise<string | undefined> {
+  try {
+    const body: unknown = await res.json();
+    return typeof body === "object" &&
+      body !== null &&
+      "code" in body &&
+      typeof body.code === "string"
+      ? body.code
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Saves a Jira attachment from a fetched blob rather than a plain link, so a
+ * refusal (Jira down, too large) is told in a toast instead of a browser error
+ * page. The proxy caps a download at MAX_ATTACHMENT_BYTES, so the blob stays
+ * bounded. Resolves to the issueDetail message key of a failure, else null.
+ */
+async function downloadJiraAttachment(
+  a: IssueAttachmentRow
+): Promise<
+  | (typeof JIRA_ATTACHMENT_ERRORS)[keyof typeof JIRA_ATTACHMENT_ERRORS]
+  | "attachmentLoadFailed"
+  | null
+> {
+  let res: Response;
+  try {
+    res = await fetch(a.href);
+  } catch {
+    return "attachmentJiraUnavailable";
+  }
+  if (!res.ok) {
+    const code = await refusalCode(res);
+    return code && code in JIRA_ATTACHMENT_ERRORS
+      ? JIRA_ATTACHMENT_ERRORS[code as keyof typeof JIRA_ATTACHMENT_ERRORS]
+      : "attachmentLoadFailed";
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = a.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // After the click has handed the URL to the download.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  return null;
+}
+
 /**
  * The issue page (Linear pattern): from `lg` a main column (title,
  * description, subtasks, attachments, test runs, comments) next to a
@@ -94,16 +168,6 @@ const baseOf = (row: {
  * change (a Subtasks link), and no local state — text, labels, the base
  * version — may carry over to another issue.
  */
-/** The same URL asking for an inline render (the href may already carry a query). */
-function inlineHref(href: string) {
-  return `${href}${href.includes("?") ? "&" : "?"}inline=1`;
-}
-
-/** Raster images only: SVG can carry script, so it is download-only. */
-function isPreviewable(a: IssueAttachmentRow) {
-  return isInlineImageMime(a.mime);
-}
-
 export function IssueDetailClient(props: IssueDetailProps) {
   return <IssueDetailView key={props.issue.id} {...props} />;
 }
@@ -123,6 +187,8 @@ type IssueDetailProps = {
   allLabels: LabelLite[];
   /** May change the issue (`issue: write`, as the server checks). */
   canEdit: boolean;
+  /** The issue in Jira (`<base url>/browse/<key>`), when it is mirrored. */
+  jiraUrl?: string | null;
   /** Loads the issue's current server version (Reload after a conflict). */
   onReload: () => Promise<IssueDetail | null>;
 };
@@ -136,6 +202,7 @@ function IssueDetailView({
   testRuns,
   allLabels,
   canEdit,
+  jiraUrl = null,
   onReload,
 }: IssueDetailProps) {
   const t = useTranslations("issueDetail");
@@ -421,6 +488,17 @@ function IssueDetailView({
   }
 
   const [preview, setPreview] = React.useState<IssueAttachmentRow | null>(null);
+  const [previewFailed, setPreviewFailed] = React.useState(false);
+
+  function openPreview(a: IssueAttachmentRow) {
+    setPreviewFailed(false);
+    setPreview(a);
+  }
+
+  async function onDownloadJira(a: IssueAttachmentRow) {
+    const failure = await downloadJiraAttachment(a);
+    if (failure) toast.error(t(failure));
+  }
 
   async function onDeleteAttachment(id: string) {
     const result = await deleteIssueAttachment(id);
@@ -659,19 +737,45 @@ function IssueDetailView({
                         size="icon"
                         className="size-7"
                         aria-label={t("attachmentPreview")}
-                        onClick={() => setPreview(a)}
+                        onClick={() => openPreview(a)}
                       >
                         <Eye className="size-4" />
                       </Button>
                     </TooltipHint>
                   ) : null}
-                  <a
-                    href={a.href}
-                    className="text-muted-foreground hover:text-foreground"
-                    aria-label={t("attachmentDownload")}
-                  >
-                    <Download className="size-4" />
-                  </a>
+                  {isOverJiraCap(a) ? (
+                    jiraUrl ? (
+                      <a
+                        href={jiraUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        <ExternalLink className="size-3.5" />
+                        {t("attachmentOpenInJira")}
+                      </a>
+                    ) : null
+                  ) : a.source === "jira" ? (
+                    <TooltipHint label={t("attachmentDownload")}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={t("attachmentDownload")}
+                        onClick={() => onDownloadJira(a)}
+                      >
+                        <Download className="size-4" />
+                      </Button>
+                    </TooltipHint>
+                  ) : (
+                    <a
+                      href={a.href}
+                      className="text-muted-foreground hover:text-foreground"
+                      aria-label={t("attachmentDownload")}
+                    >
+                      <Download className="size-4" />
+                    </a>
+                  )}
                   {canEdit && a.source === "menara" ? (
                     <TooltipHint label={t("attachmentDelete")}>
                       <Button
@@ -701,11 +805,20 @@ function IssueDetailView({
                   {preview?.filename}
                 </DialogTitle>
               </DialogHeader>
-              {preview ? (
+              {preview && previewFailed ? (
+                <p role="alert" className="text-sm text-muted-foreground">
+                  {t(
+                    preview.source === "jira"
+                      ? "attachmentJiraUnavailable"
+                      : "attachmentLoadFailed"
+                  )}
+                </p>
+              ) : preview ? (
                 <img
                   src={inlineHref(preview.href)}
                   alt={preview.filename}
                   className="max-h-[70vh] w-full object-contain"
+                  onError={() => setPreviewFailed(true)}
                 />
               ) : null}
             </DialogContent>

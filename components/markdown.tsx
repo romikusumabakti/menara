@@ -16,6 +16,7 @@ import { useTranslations } from "use-intl";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
 import { classifyLink } from "@/lib/markdown-links";
+import { remarkIssueKeys } from "@/lib/remark-issue-keys";
 import { cn } from "@/lib/utils";
 
 type Pluggable = NonNullable<StreamdownProps["rehypePlugins"]>[number];
@@ -50,7 +51,11 @@ const REHYPE_PLUGINS: Pluggable[] = [
 // (no `user-content-` prefix) the knowledge table of contents links to.
 const REHYPE_PLUGINS_WITH_IDS: Pluggable[] = [...REHYPE_PLUGINS, rehypeSlug];
 
-const REMARK_PLUGINS: Pluggable[] = Object.values(defaultRemarkPlugins);
+// Issue keys ("ACME-12") in text link to the issue they name.
+const REMARK_PLUGINS: Pluggable[] = [
+  ...Object.values(defaultRemarkPlugins),
+  remarkIssueKeys,
+];
 // A single newline stays a line break (a chat box's text), as
 // `whitespace-pre-wrap` showed it.
 const REMARK_PLUGINS_WITH_BREAKS: Pluggable[] = [

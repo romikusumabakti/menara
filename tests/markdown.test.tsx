@@ -260,3 +260,55 @@ async function rerender(props: React.ComponentProps<typeof Markdown>) {
   container.remove();
   return render(props);
 }
+
+describe("issue keys in markdown", () => {
+  const keyLinks = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLAnchorElement>("a")].filter((a) =>
+      a.getAttribute("href")?.startsWith("/issues/key/")
+    );
+
+  it("links a bare key", async () => {
+    const el = await render({ content: "see ACME-12 now", mode: "static" });
+    const links = keyLinks(el);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "/issues/key/ACME-12",
+    ]);
+    expect(links[0]?.textContent).toBe("ACME-12");
+    expect(el.textContent).toBe("see ACME-12 now");
+  });
+
+  it("links several keys in one line", async () => {
+    const el = await render({
+      content: "ACME-12, BETA2-7 and ACME-3.",
+      mode: "static",
+    });
+    expect(keyLinks(el).map((a) => a.textContent)).toEqual([
+      "ACME-12",
+      "BETA2-7",
+      "ACME-3",
+    ]);
+  });
+
+  it("leaves keys in inline code, code blocks and links alone", async () => {
+    const el = await render({
+      content: [
+        "`ACME-12` inline",
+        "```\nACME-12 in a block\n```",
+        "[a link](https://example.com/x) with ACME-12 after it",
+        "[ACME-13](https://example.com/browse/ACME-13)",
+        "https://example.com/browse/ACME-14",
+      ].join("\n\n"),
+      mode: "static",
+    });
+    expect(keyLinks(el).map((a) => a.textContent)).toEqual(["ACME-12"]);
+    expect(el.querySelector("code")?.textContent).toBe("ACME-12");
+  });
+
+  it("needs two characters and a non-zero number", async () => {
+    const el = await render({
+      content: "A-1, ACME-0, acme-12 and XACME-12Y",
+      mode: "static",
+    });
+    expect(keyLinks(el)).toHaveLength(0);
+  });
+});

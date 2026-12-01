@@ -71,4 +71,16 @@ describe("issue tables use a fixed layout", () => {
     expect(global).toMatch(/title=\{shownKey\(row\.original\)\}/);
     expect(global).toMatch(/accessorFn: \(i\) => shownKey\(i\)/);
   });
+
+  it("passes the Jira key to the board cards of both lists", () => {
+    const global = readFileSync("components/global-issues-client.tsx", "utf8");
+    expect(global).toMatch(
+      /keyPrefix: i\.project\.key,\s*jiraKey: i\.jiraKey,/
+    );
+    const project = readFileSync(
+      "web/routes/$locale/_app/-components/issues-client.tsx",
+      "utf8"
+    );
+    expect(project).toMatch(/keyPrefix: projectKey,\s*jiraKey: i\.jiraKey,/);
+  });
 });

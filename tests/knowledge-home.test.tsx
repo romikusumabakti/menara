@@ -189,7 +189,7 @@ describe("knowledge landing", () => {
     const scroller = holder.firstElementChild as HTMLElement;
     expect(scroller.classList).toContain("overflow-y-auto");
     expect([...(scroller.firstElementChild?.classList ?? [])]).toEqual(
-      expect.arrayContaining(["max-w-3xl", "min-h-full", "justify-center"])
+      expect.arrayContaining(["max-w-3xl", LANDING_TOP])
     );
     await act(async () => r.unmount());
     holder.remove();

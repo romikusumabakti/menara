@@ -5,7 +5,7 @@ import { IntlProvider } from "use-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import messages from "../messages/en.json";
 
-const markNotificationRead = vi.fn(async () => {});
+const markNotificationRead = vi.fn(async (_id: string) => {});
 vi.mock("@/web/api/notifications", () => ({
   markNotificationRead: (id: string) => markNotificationRead(id),
   markAllNotificationsRead: vi.fn(async () => {}),

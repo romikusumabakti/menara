@@ -14,7 +14,9 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Link } from "@/i18n/navigation";
+import { LANDING_TOP } from "@/lib/landing";
 import { canOrg } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 import {
   listCollectionsQuery,
   recentKnowledgeQuery,
@@ -57,7 +59,14 @@ function KnowledgeHome() {
   return (
     // WorkspaceLayout's main neither scrolls nor pads, so the page does both.
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 pt-10 pb-[12vh]">
+      {/* pt-18 stands in for the Assistant's chrome above its hero (py-6,
+          the h-8 toolbar and its gap-4), so both heroes sit at one height. */}
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-3xl flex-col gap-6 pt-18 pb-10",
+          LANDING_TOP
+        )}
+      >
         <div className="flex flex-col gap-4 text-center">
           <h1 className="font-semibold text-2xl tracking-tight">
             {t("landingTitle")}

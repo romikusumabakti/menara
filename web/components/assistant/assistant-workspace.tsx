@@ -37,6 +37,7 @@ import { useModKey } from "@/hooks/use-is-mac";
 import { Link } from "@/i18n/navigation";
 import type { AttachmentRef } from "@/lib/assistant/attachment-refs";
 import type { QuestionContextInput } from "@/lib/assistant/context";
+import { LANDING_TOP } from "@/lib/landing";
 import { cn } from "@/lib/utils";
 import {
   type Conversation,
@@ -565,7 +566,7 @@ export function AssistantWorkspace({
           data-composer-dock={emptyChat ? "center" : "bottom"}
           className={cn(
             "mx-auto flex w-full max-w-3xl flex-col",
-            emptyChat ? "my-auto gap-6 pb-[12vh]" : "shrink-0"
+            emptyChat ? cn("gap-6", LANDING_TOP) : "shrink-0"
           )}
         >
           {emptyChat && (

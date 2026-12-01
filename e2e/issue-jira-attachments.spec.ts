@@ -5,10 +5,12 @@ import { AUTH_FILE } from "./support";
 test.use({ storageState: AUTH_FILE });
 
 // A mirrored issue lists its Jira attachments next to Menara uploads, with a
-// Jira badge, a preview for images and no delete. The download itself is not
-// exercised: there is no Jira in e2e.
+// Jira badge, a preview for images and no delete. There is no Jira in e2e (the
+// project is not linked), so loading the bytes fails and the page says so.
 
 const KEY = `J${Date.now().toString(36).slice(-5).toUpperCase()}`;
+// Unique per run like KEY: jira_key is unique, and a CI retry reruns beforeAll.
+const JIRA_KEY = `BETA${KEY}-7`;
 
 test.beforeAll(async ({ browser, baseURL }) => {
   const context = await browser.newContext({
@@ -32,7 +34,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   }
   const sql = postgres(process.env.DATABASE_URL ?? "", { max: 1 });
   try {
-    await sql`update issues set jira_key = ${`BETA-${KEY.length}`}, jira_synced_at = now()
+    await sql`update issues set jira_key = ${JIRA_KEY}, jira_synced_at = now()
       where project_id = ${projectId} and number = 1`;
     await sql`insert into issue_jira_attachments
         (issue_id, jira_attachment_id, filename, mime, size_bytes)
@@ -51,9 +53,24 @@ test("a mirrored issue lists its Jira attachment with a badge and a preview", as
   await expect(row).toBeVisible();
   await expect(row.getByText("Jira", { exact: true })).toBeVisible();
   await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
-  await expect(row.getByRole("link", { name: "Download" })).toHaveAttribute(
-    "href",
-    /^\/api\/issues\/jira-attachments\/910001\/content\?issue=[0-9a-f-]{36}$/
-  );
   await expect(row.getByRole("button", { name: "Preview" })).toBeVisible();
+
+  // Downloaded through fetch, so the refusal shows as a toast.
+  await row.getByRole("button", { name: "Download" }).click();
+  await expect(
+    page.getByText("Couldn't load this attachment from Jira.")
+  ).toBeVisible();
+});
+
+test("a Jira image that cannot be loaded says so in the preview", async ({
+  page,
+}) => {
+  await page.goto(`/en/${KEY}/issues/1`);
+  const row = page.getByRole("listitem").filter({ hasText: "screenshot.png" });
+  await row.getByRole("button", { name: "Preview" }).click();
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByText("Couldn't load this attachment from Jira.")
+  ).toBeVisible();
 });

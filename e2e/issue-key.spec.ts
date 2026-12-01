@@ -26,6 +26,11 @@ test.beforeAll(async ({ browser, baseURL }) => {
       data: { data: { projectId, title: "Key target" } },
     });
     expect(issue.ok()).toBe(true);
+    // Number 2 stays Menara-only (no Jira key).
+    const own = await context.request.post("/api/issues/create-issue", {
+      data: { data: { projectId, title: "Menara-only target" } },
+    });
+    expect(own.ok()).toBe(true);
   } finally {
     await context.close();
   }
@@ -38,11 +43,21 @@ test.beforeAll(async ({ browser, baseURL }) => {
   }
 });
 
-test("a Menara key opens its issue", async ({ page }) => {
+test("a Menara key opens its issue, shown by its Jira key when mirrored", async ({
+  page,
+}) => {
   await page.goto(`/en/issues/key/${KEY.toLowerCase()}-1`);
   await expect(page).toHaveURL(new RegExp(`/en/${KEY}/issues/1$`));
   await expect(
-    page.getByRole("heading", { level: 1, name: `${KEY}-1` })
+    page.getByRole("heading", { level: 1, name: JIRA_KEY })
+  ).toBeVisible();
+});
+
+test("a Menara key of an unmirrored issue shows that key", async ({ page }) => {
+  await page.goto(`/en/issues/key/${KEY}-2`);
+  await expect(page).toHaveURL(new RegExp(`/en/${KEY}/issues/2$`));
+  await expect(
+    page.getByRole("heading", { level: 1, name: `${KEY}-2` })
   ).toBeVisible();
 });
 

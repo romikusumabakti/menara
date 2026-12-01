@@ -9,6 +9,9 @@ import type { AddressInfo } from "node:net";
  * argument null; once the request holds the tool's result it streams the
  * final answer.
  *
+ * A question containing "draft a ticket" (with no tool result yet) streams a
+ * `propose_jira_draft` call with fixed, valid arguments, then a short answer.
+ *
  * A question containing "slow" streams a word every STEP_MS for a long time,
  * so a spec can click Stop mid-answer; only its first request is slow, so a
  * Retry of the same question answers at once.
@@ -64,6 +67,17 @@ const LIST_ISSUES_ARGS = JSON.stringify({
   limit: null,
   offset: null,
 });
+
+// propose_jira_draft's strict schema: every field is required.
+export const DRAFT_SUMMARY = "Add a retry to the ACME export";
+const JIRA_DRAFT_ARGS = JSON.stringify({
+  summary: DRAFT_SUMMARY,
+  issueType: "Task",
+  description: "The export fails once on a timeout; retry it before failing.",
+  acceptanceCriteria: ["A timed-out export is retried once"],
+});
+const DRAFT_PREAMBLE = ["Drafting", " the", " ticket."];
+const DRAFT_FINAL = ["The", " draft", " is", " ready."];
 
 function lastUserText(messages: ChatMessage[]): string {
   const last = messages.findLast((m) => m.role === "user");
@@ -126,8 +140,16 @@ export async function startAssistantStub(): Promise<AssistantStub> {
       let words = slow
         ? Array.from({ length: SLOW_WORDS }, (_, i) => `word${i} `)
         : FAST_ANSWER;
+      const callsDraft = question.includes("draft a ticket") && !hasToolResult;
       if (callsTool) words = TOOL_PREAMBLE;
       else if (question.includes("use a tool")) words = TOOL_FINAL;
+      else if (callsDraft) words = DRAFT_PREAMBLE;
+      else if (question.includes("draft a ticket")) words = DRAFT_FINAL;
+      const toolCall = callsTool
+        ? { name: "list_issues", args: LIST_ISSUES_ARGS }
+        : callsDraft
+          ? { name: "propose_jira_draft", args: JIRA_DRAFT_ARGS }
+          : null;
 
       const chunk = (delta: object, finish: string | null = null) =>
         `data: ${JSON.stringify({
@@ -154,7 +176,7 @@ export async function startAssistantStub(): Promise<AssistantStub> {
               return;
             }
             clearInterval(timer);
-            if (callsTool) {
+            if (toolCall) {
               res.write(
                 chunk({
                   tool_calls: [
@@ -163,15 +185,15 @@ export async function startAssistantStub(): Promise<AssistantStub> {
                       id: "call_stub_1",
                       type: "function",
                       function: {
-                        name: "list_issues",
-                        arguments: LIST_ISSUES_ARGS,
+                        name: toolCall.name,
+                        arguments: toolCall.args,
                       },
                     },
                   ],
                 })
               );
             }
-            res.write(chunk({}, callsTool ? "tool_calls" : "stop"));
+            res.write(chunk({}, toolCall ? "tool_calls" : "stop"));
             res.write(
               `data: ${JSON.stringify({
                 id: "chatcmpl-stub",

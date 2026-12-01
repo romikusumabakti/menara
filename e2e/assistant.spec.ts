@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   type AssistantStub,
+  DRAFT_SUMMARY,
   NAMED_TITLE,
   startAssistantStub,
 } from "./assistant-stub";
@@ -155,6 +156,28 @@ test("a tool turn streams its preamble, shows the tool step, then the answer col
     page.locator("[data-step-text]").getByText("Checking the issues.")
   ).toBeVisible();
   await expect(page.locator("[data-tool-chip]")).toHaveText("Issues");
+});
+
+test("asking for a ticket draft saves it and offers it in the draft pane", async ({
+  page,
+}) => {
+  await page.goto("/en/assistant");
+  await page.getByPlaceholder(ASK).fill("please draft a ticket for the export");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  await expect(page.getByText("The draft is ready.")).toBeVisible({
+    timeout: 30_000,
+  });
+  const chip = page.locator("[data-draft-chip]");
+  await expect(chip).toContainText("Draft ready");
+
+  // The pane may already have opened on the saved draft; the chip opens it.
+  const selected = page.locator("article[data-selected]");
+  if ((await selected.count()) === 0) {
+    await chip.getByRole("button", { name: "Open draft" }).click();
+  }
+  await expect(selected).toBeVisible();
+  await expect(selected.getByLabel("Summary")).toHaveValue(DRAFT_SUMMARY);
 });
 
 // A mention in the middle of the text pins its project as the question's

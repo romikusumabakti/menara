@@ -4,6 +4,7 @@ import { ChevronRight, Plus } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { EnvironmentHost, urlHost } from "@/components/nav/environment-host";
 import { EnvironmentOwner } from "@/components/nav/environment-owner";
+import { EnvironmentStatusDot } from "@/components/nav/environment-status-dot";
 import { EnvironmentUrlButton } from "@/components/nav/environment-url";
 import { PageHeader } from "@/components/page-header";
 import { RelativeTime } from "@/components/relative-time";
@@ -110,6 +111,11 @@ function ProjectOverviewPage() {
     <>
       <PageHeader
         title={project.name}
+        badge={
+          <Badge variant="secondary" className="font-mono">
+            {project.key}
+          </Badge>
+        }
         subtitle={group?.name}
         action={
           canCreateEnvironment ? (
@@ -123,12 +129,6 @@ function ProjectOverviewPage() {
           ) : undefined
         }
       />
-
-      <div className="shrink-0 flex items-center gap-2 -mt-2">
-        <Badge variant="secondary" className="font-mono text-sm">
-          {project.key}
-        </Badge>
-      </div>
 
       <div className="flex flex-1 min-h-0 flex-col gap-4">
         {environments.length === 0 ? (
@@ -159,6 +159,9 @@ function ProjectOverviewPage() {
                     <CardContent className="p-4 flex flex-col gap-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex flex-1 items-center gap-2 min-w-0">
+                          <EnvironmentStatusDot
+                            activity={lastActivity[env.id] ?? null}
+                          />
                           <Link
                             href={`/${project.key}/${env.slug}`}
                             // With a host beside it the name keeps up to 60%
@@ -222,13 +225,12 @@ function ProjectOverviewPage() {
   );
 }
 
-// No ancestor boundary covers this route. Shapes the page: header, key
-// badge, card grid.
+// No ancestor boundary covers this route. Shapes the page: header (the key
+// badge sits beside the title), card grid.
 function ProjectPending() {
   return (
     <>
       <PageHeaderSkeleton />
-      <Skeleton className="h-6 w-16 -mt-2" />
       <div className="flex flex-1 min-h-0 flex-col gap-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }, (_, i) => (

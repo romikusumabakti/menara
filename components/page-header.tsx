@@ -5,6 +5,8 @@ type PageHeaderProps = {
   /** Decorative, before the title (the caller marks it aria-hidden). */
   icon?: React.ReactNode;
   subtitle?: React.ReactNode;
+  /** Inline after the title (e.g. the project key). */
+  badge?: React.ReactNode;
   action?: React.ReactNode;
   className?: string;
 };
@@ -13,6 +15,7 @@ export function PageHeader({
   title,
   icon,
   subtitle,
+  badge,
   action,
   className,
 }: PageHeaderProps) {
@@ -27,10 +30,11 @@ export function PageHeader({
   return (
     <div className={cn("flex items-start justify-between gap-4", className)}>
       <div className="flex flex-col gap-1 min-w-0">
-        {icon ? (
+        {icon || badge ? (
           <div className="flex items-center gap-2 min-w-0">
             {icon}
             {heading}
+            {badge ? <span className="shrink-0">{badge}</span> : null}
           </div>
         ) : (
           heading

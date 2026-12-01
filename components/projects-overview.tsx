@@ -1,9 +1,6 @@
 import {
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  CircleAlert,
-  Loader2,
   Plus,
   Search,
   Settings,
@@ -12,8 +9,9 @@ import * as React from "react";
 import { useTranslations } from "use-intl";
 import { EnvironmentHost, urlHost } from "@/components/nav/environment-host";
 import { EnvironmentOwner } from "@/components/nav/environment-owner";
+import { EnvironmentStatusDot } from "@/components/nav/environment-status-dot";
 import { EnvironmentUrlButton } from "@/components/nav/environment-url";
-import { RelativeTime, useRelativeTimeText } from "@/components/relative-time";
+import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -32,12 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipHint,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import type { EnvironmentSummaryWithOwner } from "@/lib/db/schema";
 import { compareEnvironments, stripProjectPrefix } from "@/lib/nav-path";
@@ -505,7 +498,7 @@ function EnvironmentRow({
     <div
       className={`group relative flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors ${ENV_ROW_GRID}`}
     >
-      <StatusDot activity={activity ?? null} />
+      <EnvironmentStatusDot activity={activity ?? null} />
       <span className="flex flex-col min-w-0 flex-1 gap-0.5 xl:contents">
         <span className="flex items-center gap-2 min-w-0">
           <Link
@@ -567,49 +560,5 @@ function EnvironmentRow({
         <ChevronRight className="size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
       </span>
     </div>
-  );
-}
-
-function StatusDot({ activity }: { activity: EnvironmentActivity | null }) {
-  const t = useTranslations("home");
-  const relativeText = useRelativeTimeText();
-  const status = activity?.status ?? null;
-
-  let icon: React.ReactNode;
-  let label: string | null = null;
-  if (activity && status === "started") {
-    icon = <Loader2 className="size-3.5 text-primary animate-spin shrink-0" />;
-    label = t("statusRunning");
-  } else if (activity && status === "failed") {
-    icon = <CircleAlert className="size-3.5 text-destructive shrink-0" />;
-    label = t("statusFailed", { relative: relativeText(activity.runAt) });
-  } else if (activity && status === "success") {
-    icon = <CheckCircle2 className="size-3.5 text-success shrink-0" />;
-    label = t("statusSucceeded", { relative: relativeText(activity.runAt) });
-  } else {
-    icon = (
-      <span className="size-3.5 shrink-0 flex items-center justify-center">
-        <span className="size-1.5 rounded-full bg-muted-foreground/40" />
-      </span>
-    );
-  }
-  // No run yet: nothing to explain, so no tooltip.
-  if (!label) return icon;
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            role="img"
-            aria-label={label}
-            className="relative z-10 shrink-0 flex"
-          >
-            {icon}
-          </span>
-        }
-      />
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
   );
 }

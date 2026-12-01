@@ -297,17 +297,13 @@ describe.skipIf(!enabled)("auth activity through better-auth", () => {
       return { ...result, session };
     };
 
-    // Stopping an impersonation. The app's strong-sign-in rule for /admin/*
-    // refuses it from the (method-less) impersonation session; upgrade it to
-    // reach the endpoint.
+    // Stopping an impersonation is exempt from the strong-sign-in rule: the
+    // impersonation session has no sign-in method, yet the admin must be able
+    // to leave it. Every other /admin/* path stays refused from that session.
     const imp1 = await impersonate();
     expect(
-      (await call("/admin/stop-impersonating", {}, imp1.cookies)).status
+      (await call("/admin/ban-user", { userId: DANA }, imp1.cookies)).status
     ).toBe(403);
-    await d
-      .update(schema.sessions)
-      .set({ signInMethod: "passkey" })
-      .where(eq(schema.sessions.id, imp1.session.id));
     expect(
       (await call("/admin/stop-impersonating", {}, imp1.cookies)).status
     ).toBe(200);

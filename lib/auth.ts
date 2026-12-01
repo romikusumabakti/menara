@@ -97,6 +97,14 @@ const DEV_ORIGINS =
 // the passkey rpName at init, so a rename reaches these three after a restart.
 const INSTANCE_NAME = bootBrandName();
 
+// Admin paths that skip the strong-sign-in rule. Ending an impersonation only
+// returns to the admin's own session (it lowers privileges), and the
+// impersonation session has no sign-in method, so requiring one would trap the
+// admin inside it.
+const STRONG_SIGN_IN_EXEMPT_PATHS: ReadonlySet<string> = new Set([
+  "/admin/stop-impersonating",
+]);
+
 // The tables better-auth writes, keyed the way the drizzle adapter looks a
 // model up with usePlural: the model name plus "s". The jwt plugin's model is
 // already named "jwks", so its key is "jwkss" (the table is still `jwks`).
@@ -285,7 +293,10 @@ export const auth = betterAuth({
       }
       // The admin endpoints (roles, bans, impersonation, session control)
       // need a strong sign-in. With no session the endpoint's own auth answers.
-      if (ctx.path.startsWith("/admin/")) {
+      if (
+        ctx.path.startsWith("/admin/") &&
+        !STRONG_SIGN_IN_EXEMPT_PATHS.has(ctx.path)
+      ) {
         const session = await getSessionFromCtx(ctx);
         if (session && !isStrongSignIn(session.session.signInMethod)) {
           throw APIError.from("FORBIDDEN", {

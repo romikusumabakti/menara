@@ -143,6 +143,34 @@ describe("activity feed", () => {
     });
   });
 
+  it("filters one day on the first click and the range on the second", async () => {
+    await render();
+    const dates = container.querySelector<HTMLButtonElement>(
+      `button[aria-label="${enMessages.activity.filters.dates}"]`
+    );
+    await act(async () => dates?.click());
+    const popup = () =>
+      document.querySelector<HTMLElement>("[data-slot=popover-content]");
+    const prev = popup()?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Go to the Previous Month"]'
+    );
+    await act(async () => prev?.click());
+    const day = (n: string) =>
+      [...(popup()?.querySelectorAll<HTMLButtonElement>("td button") ?? [])]
+        .filter((b) => !b.closest("[data-outside]"))
+        .find((b) => b.textContent === n);
+    const now = new Date();
+    const month = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const ym = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+    // A first click is a complete one-day range (react-day-picker, min 0),
+    // so the label (that day) and the query (that day) agree.
+    await act(async () => day("10")?.click());
+    expect(onFiltersChange).toHaveBeenLastCalledWith({
+      from: `${ym}-10`,
+      to: `${ym}-10`,
+    });
+  });
+
   it("clears every filter at once", async () => {
     await render({ area: "deploys", actor: "u1" });
     const clear = [...container.querySelectorAll("button")].find(

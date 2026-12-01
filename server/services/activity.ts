@@ -9,6 +9,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { HTTPException } from "hono/http-exception";
 import { type OrgScope, requireOrgPermissionIn } from "@/lib/access-scope";
 import { type ActivityArea, actionPrefixes } from "@/lib/activity-areas";
 import { requireSession } from "@/lib/auth-session";
@@ -107,9 +108,9 @@ export type ActivityPage = { items: ActivityRow[]; nextCursor: string | null };
 export const ACTIVITY_PAGE_SIZE = 50;
 const ACTIVITY_PAGE_MAX = 100;
 
-// The cursor is the last row's (created_at, id), with created_at as Postgres
-// prints it: a JS Date would drop the microseconds and skip or repeat rows
-// that share a millisecond.
+// The cursor is the last row's (created_at, id), with created_at printed by
+// to_char to the microsecond: a JS Date would drop the microseconds and skip
+// or repeat rows that share a millisecond, and ::text follows DateStyle.
 function encodeCursor(createdAt: string, id: string): string {
   return Buffer.from(`${createdAt}|${id}`).toString("base64url");
 }
@@ -160,6 +161,11 @@ export async function listActivityPageFor(
     sql`(${day}::timestamp at time zone ${APP_TIMEZONE}) at time zone 'UTC'`;
   const conditions: SQL[] = [];
   const cursor = query.cursor ? decodeCursor(query.cursor) : null;
+  // A cursor that doesn't decode would restart the feed at page one, and
+  // "Load more" would repeat it forever: refuse it instead.
+  if (query.cursor && !cursor) {
+    throw new HTTPException(400, { message: "Invalid cursor" });
+  }
   if (cursor) {
     conditions.push(
       sql`(${activityLog.createdAt}, ${activityLog.id}) < (${cursor.createdAt}::timestamp, ${cursor.id}::uuid)`
@@ -193,7 +199,7 @@ export async function listActivityPageFor(
       actorName: users.name,
       actorImage: users.image,
       createdAt: activityLog.createdAt,
-      position: sql<string>`${activityLog.createdAt}::text`,
+      position: sql<string>`to_char(${activityLog.createdAt}, 'YYYY-MM-DD HH24:MI:SS.US')`,
     })
     .from(activityLog)
     .leftJoin(users, eq(users.id, activityLog.actorId))

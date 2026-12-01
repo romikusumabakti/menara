@@ -2326,7 +2326,9 @@
         "servers": "Servers",
         "people": "People & sign-in",
         "projects": "Projects",
-        "instance": "Instance"
+        "instance": "Instance",
+        "knowledge": "Knowledge",
+        "integrations": "Integrations"
       }
     },
     "someone": "Someone",

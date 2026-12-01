@@ -2326,7 +2326,9 @@
         "servers": "Server",
         "people": "Orang & sign-in",
         "projects": "Project",
-        "instance": "Instance"
+        "instance": "Instance",
+        "knowledge": "Knowledge",
+        "integrations": "Integrasi"
       }
     },
     "someone": "Seseorang",

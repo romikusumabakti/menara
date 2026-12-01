@@ -9,6 +9,8 @@ export const ACTIVITY_AREAS = [
   "people",
   "projects",
   "instance",
+  "knowledge",
+  "integrations",
 ] as const;
 export type ActivityArea = (typeof ACTIVITY_AREAS)[number];
 
@@ -22,6 +24,9 @@ const PREFIXES: Record<ActivityArea, readonly string[]> = {
     "variable.",
     "variables.",
     "variableTemplate.",
+    "database.",
+    "service.",
+    "mockTime.",
   ],
   deploys: [
     "deploy.",
@@ -42,6 +47,13 @@ const PREFIXES: Record<ActivityArea, readonly string[]> = {
   people: ["user.", "member.", "profile.", "auth."],
   projects: ["project.", "projectGroup."],
   instance: ["instance.", "mcp.", "assistant."],
+  knowledge: ["knowledge."],
+  integrations: [
+    "ciConnection.",
+    "jiraConnection.",
+    "jiraLink.",
+    "cloudflareZone.",
+  ],
 };
 
 /** The action prefixes (each ending in ".") that make up an area. */

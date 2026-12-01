@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ACTIVITY_AREAS,
@@ -40,5 +41,30 @@ describe("activity areas", () => {
 
   it("answers null for an action outside every area", () => {
     expect(activityArea("something.else")).toBeNull();
+  });
+
+  it("maps the knowledge, integrations and extra environment prefixes", () => {
+    expect(activityArea("knowledge.pageCreated")).toBe("knowledge");
+    expect(activityArea("ciConnection.created")).toBe("integrations");
+    expect(activityArea("jiraConnection.updated")).toBe("integrations");
+    expect(activityArea("jiraLink.created")).toBe("integrations");
+    expect(activityArea("cloudflareZone.added")).toBe("integrations");
+    expect(activityArea("database.created")).toBe("environments");
+    expect(activityArea("service.restarted")).toBe("environments");
+    expect(activityArea("mockTime.set")).toBe("environments");
+  });
+
+  it("puts every action the feed renders in an area", () => {
+    const source = readFileSync(
+      "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
+      "utf8"
+    );
+    const actions = [...source.matchAll(/case "([A-Za-z_]+\.[^"]+)":/g)].map(
+      (m) => m[1] ?? ""
+    );
+    expect(actions.length).toBeGreaterThan(50);
+    for (const action of actions) {
+      expect(activityArea(action), action).not.toBeNull();
+    }
   });
 });

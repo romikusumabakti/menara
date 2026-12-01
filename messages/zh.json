@@ -2326,7 +2326,9 @@
         "servers": "服务器",
         "people": "人员与登录",
         "projects": "项目",
-        "instance": "实例"
+        "instance": "实例",
+        "knowledge": "知识库",
+        "integrations": "集成"
       }
     },
     "someone": "某人",

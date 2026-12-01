@@ -2326,7 +2326,9 @@
         "servers": "الخوادم",
         "people": "الأشخاص وتسجيل الدخول",
         "projects": "المشاريع",
-        "instance": "المثيل"
+        "instance": "المثيل",
+        "knowledge": "المعرفة",
+        "integrations": "التكاملات"
       }
     },
     "someone": "شخص ما",

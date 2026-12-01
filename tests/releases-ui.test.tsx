@@ -366,11 +366,22 @@ describe("Releases page", () => {
     await mountList([release({ tag: "acme-be-main-42" })], "engineer");
     const row = container.querySelector("[data-slot=release-row]");
     expect(row?.textContent).toContain("hris-be");
-    expect(row?.textContent).toContain("main · abcdef1 · acme-be-main-42");
     expect(row?.textContent).toContain("2 KB");
     const source = row?.querySelector("[data-slot=release-source]");
+    // The tag repeats branch and sha, so the line shows only those two; the
+    // tag stays in the title and the row menu's Copy tag.
+    expect(source?.textContent).toBe("main · abcdef1");
     expect(source?.getAttribute("title")).toContain("abcdef1234567890");
     expect(source?.getAttribute("title")).toContain("acme-be-main-42");
+  });
+
+  it("starts the component list flush under the version header", async () => {
+    await mountList([release({})], "engineer");
+    const card = container.querySelector("[data-slot=card]");
+    expect(card?.className).toContain("gap-0");
+    expect(card?.querySelector("[data-slot=card-header]")?.className).toContain(
+      "border-b"
+    );
   });
 
   it("shows release notes", async () => {

@@ -130,7 +130,9 @@ function VersionCard({
   );
 
   return (
-    <Card>
+    // gap-0/pb-0: the rows carry their own padding, so the list sits flush
+    // under the header's border and against the card's bottom edge.
+    <Card className="gap-0 pb-0">
       <CardHeader className="border-b">
         <CardTitle className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="font-mono">{version}</span>
@@ -260,7 +262,7 @@ function ReleaseRow({
           className="truncate font-mono text-xs text-muted-foreground"
           title={`${release.commitSha}\n${release.tag}`}
         >
-          {release.branch} · {release.commitSha.slice(0, 7)} · {release.tag}
+          {release.branch} · {release.commitSha.slice(0, 7)}
         </p>
         {release.status === "failed" && release.error && (
           <p className="text-xs text-destructive">{release.error}</p>

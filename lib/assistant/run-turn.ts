@@ -552,6 +552,34 @@ const SAVED_PART_TYPES = new Set([
   "tool-error",
 ]);
 
+const DRAFT_AUDIT_FIELD = {
+  propose_brd_draft: { kind: "brd", field: "title" },
+  propose_jira_draft: { kind: "jira", field: "summary" },
+} as const;
+const DRAFT_AUDIT_CHARS = 120;
+
+/**
+ * The input stored with a tool call in the audit log. A draft tool's input is
+ * the whole draft (kept with the chat, its id in the result metadata), so only
+ * its kind and a truncated title or summary are recorded.
+ */
+function auditInput(tool: string, input: unknown): Record<string, unknown> {
+  const record =
+    typeof input === "object" && input !== null && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : null;
+  const draft = DRAFT_AUDIT_FIELD[tool as keyof typeof DRAFT_AUDIT_FIELD];
+  if (draft) {
+    const value = record?.[draft.field];
+    return {
+      kind: draft.kind,
+      [draft.field]:
+        typeof value === "string" ? value.slice(0, DRAFT_AUDIT_CHARS) : null,
+    };
+  }
+  return record ?? { input };
+}
+
 /**
  * Runs one assistant turn: the message row (status queued) was created with
  * the user's question. Streams the model's answer into the row as ordered
@@ -932,14 +960,7 @@ async function runClaimedTurn(
     input: unknown,
     resultMeta: Record<string, unknown>
   ) =>
-    recordToolCall(
-      turn.messageId,
-      tool,
-      typeof input === "object" && input !== null && !Array.isArray(input)
-        ? (input as Record<string, unknown>)
-        : { input },
-      resultMeta
-    );
+    recordToolCall(turn.messageId, tool, auditInput(tool, input), resultMeta);
 
   const tools = buildTools(
     toolContext,

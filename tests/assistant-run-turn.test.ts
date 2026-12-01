@@ -1166,6 +1166,64 @@ describe("runTurn", () => {
     expect(state.message.status).toBe("done");
   });
 
+  it("audits a draft tool call as a short summary, not the whole draft", async () => {
+    const longSummary = "S".repeat(300);
+    const { model } = mockModel([
+      {
+        toolCalls: [
+          {
+            id: "tu_1",
+            name: "propose_jira_draft",
+            input: {
+              summary: longSummary,
+              issueType: "Task",
+              description: "D".repeat(500),
+              acceptanceCriteria: ["Works"],
+            },
+          },
+          {
+            id: "tu_2",
+            name: "propose_brd_draft",
+            input: {
+              title: "ACME module",
+              sections: [{ heading: "Roles", body: "B".repeat(500) }],
+            },
+          },
+          // Invalid for its schema: still audited as a summary.
+          {
+            id: "tu_3",
+            name: "propose_jira_draft",
+            input: { summary: "Broken", description: "X".repeat(500) },
+          },
+        ],
+        finish: "tool-calls",
+      },
+      { text: ["ok"], finish: "stop" },
+    ]);
+    const executeTool = vi.fn(async () => ({
+      ok: true as const,
+      data: { draftId: "d1", kind: "jira" },
+      meta: { draftId: "d1" },
+    }));
+    await runTurn(MESSAGE_ID, deps(model, { executeTool }));
+    const byId = state.toolCalls.map((c) => [c.tool, c.input]);
+    expect(byId).toContainEqual([
+      "propose_jira_draft",
+      { kind: "jira", summary: "S".repeat(120) },
+    ]);
+    expect(byId).toContainEqual([
+      "propose_brd_draft",
+      { kind: "brd", title: "ACME module" },
+    ]);
+    expect(byId).toContainEqual([
+      "propose_jira_draft",
+      { kind: "jira", summary: "Broken" },
+    ]);
+    expect(JSON.stringify(state.toolCalls)).not.toContain("DDDD");
+    expect(JSON.stringify(state.toolCalls)).not.toContain("BBBB");
+    expect(JSON.stringify(state.toolCalls)).not.toContain("XXXX");
+  });
+
   it("keeps the partial text and meters an estimate when the stream fails", async () => {
     const overloaded = new StreamProviderError({
       message: "Overloaded",

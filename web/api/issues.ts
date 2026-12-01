@@ -51,6 +51,20 @@ export const getAssignedIssueCountsQuery = (
     queryFn: () => getAssignedIssueCounts(...args),
   });
 
+/** The project keys (Menara and mirrored Jira) whose issue keys link in text. */
+export async function listIssueKeyPrefixes() {
+  return parseResponse(routes["list-issue-key-prefixes"].$get());
+}
+
+export const issueKeyPrefixesQuery = () =>
+  queryOptions({
+    queryKey: ["issues", "listIssueKeyPrefixes"],
+    queryFn: listIssueKeyPrefixes,
+    // Projects and Jira links change rarely; a refetch after a mutation
+    // (invalidateAfterMutation) still refreshes it.
+    staleTime: 5 * 60_000,
+  });
+
 /** Where an issue key (Menara or Jira) points, among the issues the user sees. */
 export async function resolveIssueKey(key: string) {
   return parseResponse(routes["resolve-issue-key"].$get({ query: { key } }));

@@ -131,6 +131,22 @@ describe.skipIf(!enabled)("issue key resolution on Postgres", () => {
     });
   });
 
+  it("lists the key prefixes a viewer can link", async () => {
+    expect(
+      [...(await service.listIssueKeyPrefixesFor(scope([ACME])))].sort()
+    ).toEqual(["ACME", "BETA", "ZED"]);
+    expect(
+      [...(await service.listIssueKeyPrefixesFor(scope([BETA])))].sort()
+    ).toEqual(["BETA"]);
+    expect([...(await service.listIssueKeyPrefixesFor(scope([])))]).toEqual([]);
+  });
+
+  it("answers null for a number past the issue number column", async () => {
+    expect(
+      await service.resolveIssueKeyFor(scope([ACME]), "ACME-99999999999")
+    ).toBeNull();
+  });
+
   it("hides keys of invisible projects", async () => {
     expect(
       await service.resolveIssueKeyFor(scope([BETA]), "ACME-1")

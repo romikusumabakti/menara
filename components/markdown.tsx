@@ -13,6 +13,7 @@ import {
   type StreamdownProps,
 } from "streamdown";
 import { useTranslations } from "use-intl";
+import { IssueKeyPrefixesContext } from "@/components/issue-key-prefixes";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
 import { classifyLink } from "@/lib/markdown-links";
@@ -51,11 +52,7 @@ const REHYPE_PLUGINS: Pluggable[] = [
 // (no `user-content-` prefix) the knowledge table of contents links to.
 const REHYPE_PLUGINS_WITH_IDS: Pluggable[] = [...REHYPE_PLUGINS, rehypeSlug];
 
-// Issue keys ("ACME-12") in text link to the issue they name.
-const REMARK_PLUGINS: Pluggable[] = [
-  ...Object.values(defaultRemarkPlugins),
-  remarkIssueKeys,
-];
+const REMARK_PLUGINS: Pluggable[] = Object.values(defaultRemarkPlugins);
 // A single newline stays a line break (a chat box's text), as
 // `whitespace-pre-wrap` showed it.
 const REMARK_PLUGINS_WITH_BREAKS: Pluggable[] = [
@@ -308,6 +305,14 @@ export function Markdown({
 }) {
   const t = useTranslations("assistant");
   const tCommon = useTranslations("common");
+  // Issue keys ("ACME-12") of known projects link to the issue they name.
+  const prefixes = React.useContext(IssueKeyPrefixesContext);
+  const remarkPlugins = React.useMemo(() => {
+    const base = lineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS;
+    return prefixes.size > 0
+      ? [...base, [remarkIssueKeys, { prefixes }] as Pluggable]
+      : base;
+  }, [lineBreaks, prefixes]);
   const translations = React.useMemo(
     () => ({ copyCode: t("copyCode"), copied: tCommon("copied") }),
     [t, tCommon]
@@ -319,7 +324,7 @@ export function Markdown({
       mode={mode}
       className={cn(EDGE_MARGINS, "break-words", className)}
       components={allowImages ? WITH_IMAGES : NO_IMAGES}
-      remarkPlugins={lineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS}
+      remarkPlugins={remarkPlugins}
       rehypePlugins={headingIds ? REHYPE_PLUGINS_WITH_IDS : REHYPE_PLUGINS}
       skipHtml
       plugins={PLUGINS}

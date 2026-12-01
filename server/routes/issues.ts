@@ -19,6 +19,7 @@ import {
   getIssueFormOptions,
   getOpenIssueCounts,
   listAllIssues,
+  listIssueKeyPrefixes,
   listIssues,
   resolveIssueKey,
   setIssueStatus,
@@ -55,6 +56,9 @@ export const issuesRouter = sessionRouter()
   )
   .get("/get-assigned-issue-counts", async (c) =>
     c.json(await getAssignedIssueCounts())
+  )
+  .get("/list-issue-key-prefixes", async (c) =>
+    c.json(await listIssueKeyPrefixes())
   )
   .get(
     "/resolve-issue-key",

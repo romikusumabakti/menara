@@ -9,6 +9,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNotNull,
   isNull,
   lt,
   max,
@@ -380,6 +381,36 @@ export async function resolveIssueKeyFor(
     .orderBy(sql`${issues.jiraSyncedAt} desc nulls last`, desc(issues.number))
     .limit(1);
   return mirrored ?? null;
+}
+
+/**
+ * The key prefixes worth linking in text for this viewer: the keys of the
+ * projects they see and the Jira project keys mirrored on those projects'
+ * issues. Tokens with any other prefix ("UTF-8", "SHA-256") stay text.
+ */
+export async function listIssueKeyPrefixesFor(
+  scope: AccessScope
+): Promise<string[]> {
+  const visible = Object.keys(scope.projectRoles);
+  if (!scope.seesAllProjects && visible.length === 0) return [];
+  const inScope = (column: typeof projects.id | typeof issues.projectId) =>
+    scope.seesAllProjects ? undefined : inArray(column, visible);
+  const own = await db
+    .select({ prefix: projects.key })
+    .from(projects)
+    .where(inScope(projects.id));
+  const mirrored = await db
+    .selectDistinct({
+      prefix: sql<string>`split_part(${issues.jiraKey}, '-', 1)`,
+    })
+    .from(issues)
+    .where(and(isNotNull(issues.jiraKey), inScope(issues.projectId)));
+  return [...new Set([...own, ...mirrored].map((r) => r.prefix))];
+}
+
+/** listIssueKeyPrefixesFor for the signed-in user. */
+export async function listIssueKeyPrefixes(): Promise<string[]> {
+  return listIssueKeyPrefixesFor(await accessScopeFromSession());
 }
 
 /** resolveIssueKeyFor for the signed-in user. */

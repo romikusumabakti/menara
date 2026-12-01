@@ -6,6 +6,9 @@ export const ISSUE_KEY_SOURCE = "[A-Z][A-Z0-9]+-[1-9][0-9]*";
 
 const EXACT = new RegExp(`^${ISSUE_KEY_SOURCE}$`);
 
+// issues.number is a Postgres integer: a larger number names no issue.
+const MAX_ISSUE_NUMBER = 2_147_483_647;
+
 export type ParsedIssueKey = { prefix: string; number: number; key: string };
 
 /** `raw` trimmed and upper-cased, split into prefix and number; null if not a key. */
@@ -13,9 +16,7 @@ export function parseIssueKey(raw: string): ParsedIssueKey | null {
   const key = raw.trim().toUpperCase();
   if (!EXACT.test(key)) return null;
   const dash = key.lastIndexOf("-");
-  return {
-    prefix: key.slice(0, dash),
-    number: Number(key.slice(dash + 1)),
-    key,
-  };
+  const number = Number(key.slice(dash + 1));
+  if (number > MAX_ISSUE_NUMBER) return null;
+  return { prefix: key.slice(0, dash), number, key };
 }

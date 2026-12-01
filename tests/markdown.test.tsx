@@ -30,9 +30,12 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ),
 }));
 
+import { IssueKeyPrefixesContext } from "@/components/issue-key-prefixes";
 import { Markdown } from "@/components/markdown";
 
 const ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+// The project keys (Menara and mirrored Jira) the viewer can see.
+const PREFIXES = new Set(["ACME", "BETA2"]);
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -50,7 +53,9 @@ async function render(props: React.ComponentProps<typeof Markdown>) {
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <Markdown {...props} />
+        <IssueKeyPrefixesContext value={PREFIXES}>
+          <Markdown {...props} />
+        </IssueKeyPrefixesContext>
       </IntlProvider>
     );
   });
@@ -302,6 +307,28 @@ describe("issue keys in markdown", () => {
     });
     expect(keyLinks(el).map((a) => a.textContent)).toEqual(["ACME-12"]);
     expect(el.querySelector("code")?.textContent).toBe("ACME-12");
+  });
+
+  it("leaves tokens whose prefix is no known project alone", async () => {
+    const el = await render({
+      content: "UTF-8, SHA-256 and ISO-8601 next to ACME-12",
+      mode: "static",
+    });
+    expect(keyLinks(el).map((a) => a.textContent)).toEqual(["ACME-12"]);
+  });
+
+  it("links nothing when no project keys are known", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <Markdown content="see ACME-12" mode="static" />
+        </IntlProvider>
+      );
+    });
+    expect(keyLinks(container)).toHaveLength(0);
   });
 
   it("needs two characters and a non-zero number", async () => {

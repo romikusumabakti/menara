@@ -24,6 +24,9 @@ describe("parseIssueKey", () => {
       "-12",
       "2ACME-1",
       "",
+      // Past the issue number column (int4): never an issue.
+      "ACME-2147483648",
+      "ACME-99999999999999999999",
     ]) {
       expect(parseIssueKey(raw), raw).toBeNull();
     }

@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Link2 } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
 import { DocumentActions } from "@/components/document-actions";
-import { DocumentToc } from "@/components/document-toc";
+import { DocumentTocRail } from "@/components/document-toc";
 import { KnowledgeBreadcrumb } from "@/components/knowledge-breadcrumb";
 import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
@@ -126,11 +126,7 @@ function DocumentPage() {
           </div>
         </article>
 
-        <aside className="hidden w-56 shrink-0 pt-6 xl:block">
-          <div className="sticky top-4 max-h-[calc(100svh-8rem)] overflow-y-auto">
-            <DocumentToc containerId="doc-body" />
-          </div>
-        </aside>
+        <DocumentTocRail docKey={`${doc.id}:${doc.updatedAt}`} />
       </div>
     </div>
   );

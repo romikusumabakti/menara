@@ -70,3 +70,19 @@ export function DocumentToc({ containerId }: { containerId: string }) {
     </nav>
   );
 }
+
+/**
+ * The document page's TOC rail. `self-start` keeps the aside as tall as its
+ * content: a stretched aside ends at the scroller's visible height, and its
+ * sticky child scrolls away with the page once that is passed. `docKey`
+ * (document id + revision) remounts the TOC, which reads headings once.
+ */
+export function DocumentTocRail({ docKey }: { docKey: string }) {
+  return (
+    <aside className="hidden w-56 shrink-0 self-start pt-6 xl:block">
+      <div className="sticky top-4 max-h-[calc(100svh-8rem)] overflow-y-auto">
+        <DocumentToc key={docKey} containerId="doc-body" />
+      </div>
+    </aside>
+  );
+}

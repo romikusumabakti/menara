@@ -53,7 +53,7 @@ test("a mirrored issue lists its Jira attachment with a badge and a preview", as
   await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
   await expect(row.getByRole("link", { name: "Download" })).toHaveAttribute(
     "href",
-    "/api/issues/jira-attachments/910001/content"
+    /^\/api\/issues\/jira-attachments\/910001\/content\?issue=[0-9a-f-]{36}$/
   );
   await expect(row.getByRole("button", { name: "Preview" })).toBeVisible();
 });

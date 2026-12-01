@@ -61,7 +61,8 @@ export async function listIssueAttachments(
         mime: a.mime,
         sizeBytes: a.sizeBytes,
         createdAt: a.jiraCreatedAt ?? a.createdAt,
-        href: `/api/issues/jira-attachments/${a.jiraAttachmentId}/content`,
+        // `issue` pins the row: Jira ids are only unique per Jira site.
+        href: `/api/issues/jira-attachments/${a.jiraAttachmentId}/content?issue=${issueId}`,
       })),
     ];
     return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());

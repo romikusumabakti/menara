@@ -39,6 +39,7 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
 import { Link, useRouter } from "@/i18n/navigation";
 import type { LabelLite } from "@/lib/db/schema";
+import { isInlineImageMime } from "@/lib/inline-image";
 import { issueKey } from "@/lib/issue-key";
 import { cn, formatBytes } from "@/lib/utils";
 import {
@@ -93,9 +94,14 @@ const baseOf = (row: {
  * change (a Subtasks link), and no local state — text, labels, the base
  * version — may carry over to another issue.
  */
+/** The same URL asking for an inline render (the href may already carry a query). */
+function inlineHref(href: string) {
+  return `${href}${href.includes("?") ? "&" : "?"}inline=1`;
+}
+
 /** Raster images only: SVG can carry script, so it is download-only. */
 function isPreviewable(a: IssueAttachmentRow) {
-  return a.mime.startsWith("image/") && a.mime !== "image/svg+xml";
+  return isInlineImageMime(a.mime);
 }
 
 export function IssueDetailClient(props: IssueDetailProps) {
@@ -697,7 +703,7 @@ function IssueDetailView({
               </DialogHeader>
               {preview ? (
                 <img
-                  src={`${preview.href}?inline=1`}
+                  src={inlineHref(preview.href)}
                   alt={preview.filename}
                   className="max-h-[70vh] w-full object-contain"
                 />

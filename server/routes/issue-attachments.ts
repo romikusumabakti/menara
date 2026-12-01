@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { routeProjectGuard } from "@/lib/authz";
 import { db } from "@/lib/db";
@@ -9,6 +9,7 @@ import {
   issueJiraAttachments,
   issues,
 } from "@/lib/db/schema";
+import { isInlineImageMime, mimeEssence } from "@/lib/inline-image";
 import { JiraClient } from "@/lib/jira/client";
 import { resolveLink } from "@/lib/jira/sync";
 import { getObject, putObject } from "@/lib/storage";
@@ -183,8 +184,14 @@ export const issueAttachmentFilesRouter = sessionRouter()
     if (!JIRA_ATTACHMENT_ID.test(jiraAttachmentId)) return notFound();
 
     // Jira ids are unique per Jira site, not across links, so the same id can
-    // sit on issues of different projects: serve the first one the caller sees.
-    const rows = await db
+    // sit on issues of different projects. `?issue=` (set by the attachment
+    // list) names the issue; without it the newest row the caller can see wins,
+    // in a fixed order.
+    const issueParam = c.req.query("issue");
+    if (issueParam !== undefined && !uuidSchema.safeParse(issueParam).success) {
+      return notFound();
+    }
+    const found = await db
       .select({
         issueId: issueJiraAttachments.issueId,
         projectId: issues.projectId,
@@ -193,7 +200,14 @@ export const issueAttachmentFilesRouter = sessionRouter()
       })
       .from(issueJiraAttachments)
       .innerJoin(issues, eq(issues.id, issueJiraAttachments.issueId))
-      .where(eq(issueJiraAttachments.jiraAttachmentId, jiraAttachmentId));
+      .where(eq(issueJiraAttachments.jiraAttachmentId, jiraAttachmentId))
+      .orderBy(
+        sql`${issueJiraAttachments.jiraCreatedAt} desc nulls last`,
+        issueJiraAttachments.id
+      );
+    const rows = issueParam
+      ? found.filter((r) => r.issueId === issueParam)
+      : found;
     let row: (typeof rows)[number] | undefined;
     for (const candidate of rows) {
       const guard = await routeProjectGuard(
@@ -206,6 +220,23 @@ export const issueAttachmentFilesRouter = sessionRouter()
       }
     }
     if (!row) return notFound();
+
+    // Everything that can throw on stored (Jira-supplied) text happens before
+    // the download.
+    const essence = mimeEssence(row.mime) || "application/octet-stream";
+    const inline = c.req.query("inline") === "1" && isInlineImageMime(row.mime);
+    const plain = sanitizeFilename(row.filename);
+    let encoded: string;
+    try {
+      encoded = encodeURIComponent(row.filename);
+    } catch {
+      // A lone surrogate cannot be percent-encoded.
+      encoded = encodeURIComponent(plain);
+    }
+    encoded = encoded.replace(
+      /['()*]/g,
+      (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+    );
 
     const resolved = await resolveLink(row.projectId);
     if (!resolved?.link.enabled) throw jiraUnavailable(503);
@@ -224,14 +255,10 @@ export const issueAttachmentFilesRouter = sessionRouter()
       throw jiraUnavailable(502);
     }
 
-    const inline =
-      c.req.query("inline") === "1" &&
-      row.mime.startsWith("image/") &&
-      row.mime !== "image/svg+xml";
     return new Response(bytes as BodyInit, {
       headers: {
-        "Content-Type": row.mime,
-        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${sanitizeFilename(row.filename)}"; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+        "Content-Type": essence,
+        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${plain}"; filename*=UTF-8''${encoded}`,
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, max-age=300",
         "Content-Security-Policy": "sandbox",

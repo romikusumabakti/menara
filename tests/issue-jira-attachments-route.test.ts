@@ -20,7 +20,9 @@ vi.mock("@/lib/db", () => ({
   db: {
     select: () => ({
       from: () => ({
-        innerJoin: () => ({ where: async () => [...state.rows] }),
+        innerJoin: () => ({
+          where: () => ({ orderBy: async () => [...state.rows] }),
+        }),
       }),
     }),
   },
@@ -120,14 +122,65 @@ describe("jira attachment proxy", () => {
       "image/svg+xml",
       "application/pdf",
       "text/plain",
+      "image/svg+xml; charset=utf-8",
+      "Image/SVG+XML",
+      "image/svg+xml ",
     ]) {
       state.rows = [row({ mime, filename: "x.bin" })];
       const res = await app.request(`${PATH}?inline=1`);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-disposition")).toMatch(/^attachment;/);
-      expect(res.headers.get("content-type")).toBe(mime);
+      expect(res.headers.get("content-type")).toBe(
+        mime.split(";")[0]?.trim().toLowerCase()
+      );
       expect(res.headers.get("content-security-policy")).toBe("sandbox");
     }
+  });
+
+  it("serves a raster image with parameters inline as its essence", async () => {
+    state.rows = [row({ mime: "Image/PNG; charset=binary" })];
+    const res = await app.request(`${PATH}?inline=1`);
+    expect(res.headers.get("content-disposition")).toMatch(/^inline;/);
+    expect(res.headers.get("content-type")).toBe("image/png");
+  });
+
+  it("selects the row of the issue named by ?issue=", async () => {
+    const A = "0197f3a0-1b2c-7def-8000-0123456789a1";
+    const B = "0197f3a0-1b2c-7def-8000-0123456789a2";
+    state.rows = [
+      row({ issueId: A, filename: "first.png" }),
+      row({ issueId: B, filename: "second.png" }),
+    ];
+    const picked = await app.request(`${PATH}?issue=${B}`);
+    expect(picked.headers.get("content-disposition")).toContain("second.png");
+    expect(state.guard).toHaveBeenCalledWith(
+      { issueId: B },
+      { project: ["read"] }
+    );
+    const first = await app.request(PATH);
+    expect(first.headers.get("content-disposition")).toContain("first.png");
+  });
+
+  it("answers 404 for an invalid or foreign ?issue=", async () => {
+    const OTHER = "0197f3a0-1b2c-7def-8000-0123456789ff";
+    expect((await app.request(`${PATH}?issue=nope`)).status).toBe(404);
+    expect((await app.request(`${PATH}?issue=${OTHER}`)).status).toBe(404);
+    expect(state.download).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the sanitized name for a lone-surrogate filename", async () => {
+    state.rows = [row({ filename: "bad\ud800name.png" })];
+    const res = await app.request(PATH);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toMatch(/^attachment;/);
+  });
+
+  it("escapes reserved characters in the RFC 5987 name", async () => {
+    state.rows = [row({ filename: "a'(b)*.png" })];
+    const res = await app.request(PATH);
+    expect(res.headers.get("content-disposition")).toContain(
+      "filename*=UTF-8''a%27%28b%29%2A.png"
+    );
   });
 
   it("answers jira_unavailable when Jira fails", async () => {

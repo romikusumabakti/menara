@@ -986,13 +986,13 @@ describe("attachments", () => {
           source: "jira",
           filename: "shot.png",
           mime: "image/png",
-          href: "/api/issues/jira-attachments/10001/content",
+          href: "/api/issues/jira-attachments/10001/content?issue=i1",
         }),
         attachment({
           id: "j2",
           source: "jira",
           filename: "vector.svg",
-          mime: "image/svg+xml",
+          mime: "image/svg+xml; charset=utf-8",
           href: "/api/issues/jira-attachments/10002/content",
         }),
       ] as unknown as Props["attachments"],
@@ -1011,7 +1011,7 @@ describe("attachments", () => {
     expect(shot.textContent).toContain("Jira");
     expect(shot.querySelector('button[aria-label="Delete"]')).toBeNull();
     expect(shot.querySelector("a")?.getAttribute("href")).toBe(
-      "/api/issues/jira-attachments/10001/content"
+      "/api/issues/jira-attachments/10001/content?issue=i1"
     );
     expect(shot.querySelector('button[aria-label="Preview"]')).not.toBeNull();
     expect(svg.querySelector('button[aria-label="Preview"]')).toBeNull();
@@ -1024,7 +1024,7 @@ describe("attachments", () => {
     });
     const img = document.querySelector("img[alt='shot.png']");
     expect(img?.getAttribute("src")).toBe(
-      "/api/issues/jira-attachments/10001/content?inline=1"
+      "/api/issues/jira-attachments/10001/content?issue=i1&inline=1"
     );
   });
 });

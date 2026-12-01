@@ -4176,6 +4176,8 @@
       "read_knowledge": "Knowledge document",
       "list_commits": "Commit history",
       "get_commit": "Commit",
+      "propose_brd_draft": "Draft BRD",
+      "propose_jira_draft": "Draft Jira ticket",
       "read_upload": "Upload",
       "list_issues": "Issues",
       "get_overview": "Overview",

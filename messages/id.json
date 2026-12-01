@@ -4176,6 +4176,8 @@
       "read_knowledge": "Dokumen pengetahuan",
       "list_commits": "Riwayat commit",
       "get_commit": "Commit",
+      "propose_brd_draft": "Draf BRD",
+      "propose_jira_draft": "Draf tiket Jira",
       "read_upload": "Unggahan",
       "list_issues": "Isu",
       "get_overview": "Ringkasan",

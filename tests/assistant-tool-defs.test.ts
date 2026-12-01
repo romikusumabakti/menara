@@ -134,6 +134,7 @@ const pick = (wire: Record<string, unknown>, names: string[]) =>
 const CODE_TOOLS = ["list_files", "search_code", "read_file"] as const;
 /** The commit tools, after the Stage 2 tools in both modes. */
 const HISTORY_TOOLS = ["list_commits", "get_commit"];
+const DRAFT_TOOLS = ["propose_brd_draft", "propose_jira_draft"];
 
 type JsonSchema = {
   type?: unknown;
@@ -348,6 +349,7 @@ describe("buildTools", () => {
     expect(Object.keys(pinned)).toEqual([
       ...STAGE2_TOOLS,
       ...HISTORY_TOOLS,
+      ...DRAFT_TOOLS,
       "read_upload",
       ...ALWAYS_DATA_TOOLS,
     ]);
@@ -383,14 +385,27 @@ describe("buildTools", () => {
     }
   });
 
-  it("defines the seven Stage 2 tools in order, then the commit tools, read_upload and Menara tools", () => {
+  it("defines the seven Stage 2 tools in order, then the commit and draft tools, read_upload and Menara tools", () => {
     expect(Object.keys(buildTools(ctx, noRecord))).toEqual([
       ...STAGE2_TOOLS,
       ...HISTORY_TOOLS,
+      ...DRAFT_TOOLS,
       "read_upload",
       ...ALWAYS_DATA_TOOLS,
     ]);
-    expect(TOOL_NAMES).toEqual([...STAGE2_TOOLS, ...HISTORY_TOOLS]);
+    expect(TOOL_NAMES).toEqual([
+      ...STAGE2_TOOLS,
+      ...HISTORY_TOOLS,
+      ...DRAFT_TOOLS,
+    ]);
+  });
+
+  it("sends the draft tools and schemas, the same in both contexts", async () => {
+    const pinned = await wireOf(buildTools(ctx, noRecord));
+    const auto = await wireOf(buildTools(autoCtx, noRecord));
+    for (const name of DRAFT_TOOLS)
+      expect(auto[name], name).toEqual(pinned[name]);
+    expect(pick(pinned, DRAFT_TOOLS)).toMatchSnapshot();
   });
 
   it("sends the commit tools and schemas in both contexts", async () => {

@@ -4176,6 +4176,8 @@
       "read_knowledge": "知识文档",
       "list_commits": "提交历史",
       "get_commit": "提交",
+      "propose_brd_draft": "BRD 草稿",
+      "propose_jira_draft": "Jira 工单草稿",
       "read_upload": "上传文件",
       "list_issues": "工单",
       "get_overview": "概览",

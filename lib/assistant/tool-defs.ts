@@ -3,6 +3,20 @@ import { type FlexibleSchema, jsonSchema, type ToolSet, tool } from "ai";
 import { z } from "zod";
 import { errorSummary } from "@/lib/error-summary";
 import type { AttachmentRef } from "./attachment-refs";
+import {
+  BRD_BODY_MAX,
+  BRD_HEADING_MAX,
+  BRD_SECTION_HEADINGS,
+  BRD_SECTIONS_MAX,
+  BRD_TITLE_MAX,
+  brdDraftSchema,
+  JIRA_CRITERIA_MAX,
+  JIRA_CRITERION_MAX,
+  JIRA_DESCRIPTION_MAX,
+  JIRA_ISSUE_TYPES,
+  JIRA_SUMMARY_MAX,
+  jiraDraftSchema,
+} from "./draft-schemas";
 import type { UploadRef } from "./file-store";
 import type { ProviderOptions, StrictBudget } from "./providers";
 import type { AssistantSource } from "./sources";
@@ -43,6 +57,7 @@ import {
   isDatabaseTool,
   runDatabaseTool,
 } from "./tools/database";
+import { proposeDraftTool } from "./tools/drafts";
 import {
   DEFAULT_COMMITS,
   getCommitTool,
@@ -183,6 +198,37 @@ const DEFINITIONS = {
       ),
     }),
   },
+  propose_brd_draft: {
+    description: `Save a BRD chapter draft for the user to review in the draft pane. Call it only when the user asks for a BRD section or requirement draft, never unprompted, and only after you have read what the draft rests on. The input is the whole draft; the result is only its id. Write in Indonesian from what the conversation established; mark anything unconfirmed as "Perlu konfirmasi BA"; keep file paths, identifiers, field names and Jira keys verbatim. Sections, in this order, leaving out one the conversation gives no basis for: ${BRD_SECTION_HEADINGS.join("; ")} (replace <entity> with the record the module manages). Limits: title at most ${BRD_TITLE_MAX} characters, at most ${BRD_SECTIONS_MAX} sections, heading at most ${BRD_HEADING_MAX}, body (Markdown) at most ${BRD_BODY_MAX} characters.`,
+    inputSchema: z.strictObject({
+      title: str("The module or feature name."),
+      sections: z
+        .array(
+          z.strictObject({
+            heading: str("One of the section headings, verbatim."),
+            body: str("The section as Markdown."),
+          })
+        )
+        .describe("The sections, in order."),
+    }),
+  },
+  propose_jira_draft: {
+    description: `Save a Jira ticket draft for the user to review and file from the draft pane. Call it only when the user asks for a Jira ticket draft, never unprompted, and only after you have read what the ticket rests on. The input is the whole draft; the result is only its id. Write in Indonesian from what the conversation established; mark anything unconfirmed as "Perlu konfirmasi BA"; keep file paths, identifiers, field names and Jira keys verbatim. Limits: summary one line of at most ${JIRA_SUMMARY_MAX} characters, description (Markdown) at most ${JIRA_DESCRIPTION_MAX}, at most ${JIRA_CRITERIA_MAX} acceptance criteria of at most ${JIRA_CRITERION_MAX} characters each.`,
+    inputSchema: z.strictObject({
+      summary: str("What changes or what is wrong, in one line."),
+      issueType: z
+        .enum(JIRA_ISSUE_TYPES)
+        .describe(
+          '"Bug" for behaviour that differs from what is expected, "Story" for new or changed user-facing behaviour, "Task" otherwise.'
+        ),
+      description: str(
+        "Markdown: background, current behaviour (with code references), the requested change, open questions."
+      ),
+      acceptanceCriteria: z
+        .array(z.string())
+        .describe("Short, testable statements, one per item, no numbering."),
+    }),
+  },
 } as const;
 
 const project = str(
@@ -245,6 +291,8 @@ const AUTO_DEFINITIONS = {
       ...DEFINITIONS.get_commit.inputSchema.shape,
     }),
   },
+  propose_brd_draft: DEFINITIONS.propose_brd_draft,
+  propose_jira_draft: DEFINITIONS.propose_jira_draft,
 } as const;
 
 /**
@@ -336,16 +384,24 @@ export type CatalogEntry = {
   input: z.ZodType;
 };
 
+/** Chat-only tools the MCP server never offers. */
+const MCP_EXCLUDED = new Set<string>([
+  "read_attachment",
+  "propose_brd_draft",
+  "propose_jira_draft",
+]);
+
 /**
  * The auto-mode tools offered to a viewer, for the MCP server: the same
  * names, order and descriptions as buildTools, with executeTool's own
  * validation schemas as inputs (not the strict model-facing ones). Left out:
- * read_upload (no chat) and read_attachment (its core reads only attachments
- * ticked on a chat message, so it can never succeed without one).
+ * read_upload (no chat), read_attachment (its core reads only attachments
+ * ticked on a chat message, so it can never succeed without one) and the
+ * draft tools (they write to a chat).
  */
 export function autoToolCatalog(viewer: AssistantViewer): CatalogEntry[] {
   const own = Object.entries(AUTO_DEFINITIONS)
-    .filter(([name]) => name !== "read_attachment")
+    .filter(([name]) => !MCP_EXCLUDED.has(name))
     .map(
       ([name, definition]): CatalogEntry => ({
         name: name as ToolName,
@@ -563,6 +619,10 @@ const INPUTS = {
     component: z.string().nullish(),
     sha: z.string(),
   }),
+  // The stored shapes: the limits and trimming are checked here, not in the
+  // strict model-facing schema.
+  propose_brd_draft: brdDraftSchema,
+  propose_jira_draft: jiraDraftSchema,
   read_upload: z.strictObject({ file_id: z.string() }),
 } as const;
 
@@ -578,6 +638,8 @@ const AUTO_INPUTS = {
   read_knowledge: INPUTS.read_knowledge,
   list_commits: INPUTS.list_commits.extend({ project: z.string() }),
   get_commit: INPUTS.get_commit.extend({ project: z.string() }),
+  propose_brd_draft: INPUTS.propose_brd_draft,
+  propose_jira_draft: INPUTS.propose_jira_draft,
   read_upload: INPUTS.read_upload,
 } as const;
 
@@ -603,6 +665,8 @@ type BaseToolContext = {
   uploads: UploadRef[];
   /** The model reads images and PDFs as file parts (providers.ts). */
   nativeFiles: boolean;
+  /** The chat the turn belongs to; unset outside a chat (MCP). */
+  conversationId?: string;
 };
 
 /**
@@ -891,6 +955,10 @@ async function run(
     case "list_commits":
     case "get_commit":
       return runHistory(name, data, ctx);
+    case "propose_brd_draft":
+      return proposeDraftTool(ctx, "brd", data as Record<string, unknown>);
+    case "propose_jira_draft":
+      return proposeDraftTool(ctx, "jira", data as Record<string, unknown>);
     case "read_upload": {
       const i = data as z.infer<typeof INPUTS.read_upload>;
       return readUploadTool(ctx.uploads, ctx.nativeFiles, i.file_id);

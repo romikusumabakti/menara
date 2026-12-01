@@ -325,3 +325,88 @@ exports[`buildTools > sends the commit tools and schemas in both contexts 1`] = 
   },
 }
 `;
+
+exports[`buildTools > sends the draft tools and schemas, the same in both contexts 1`] = `
+{
+  "propose_brd_draft": {
+    "description": "Save a BRD chapter draft for the user to review in the draft pane. Call it only when the user asks for a BRD section or requirement draft, never unprompted, and only after you have read what the draft rests on. The input is the whole draft; the result is only its id. Write in Indonesian from what the conversation established; mark anything unconfirmed as "Perlu konfirmasi BA"; keep file paths, identifiers, field names and Jira keys verbatim. Sections, in this order, leaving out one the conversation gives no basis for: Business Requirement Summary; Organization Profile; Deliverables/Scope; Roles; Status Role; User Activity; Flow Diagram; Business Process; List of <entity>; Form Create New <entity>; Detail <entity>; Import Data (replace <entity> with the record the module manages). Limits: title at most 255 characters, at most 30 sections, heading at most 200, body (Markdown) at most 8000 characters.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "sections": {
+          "description": "The sections, in order.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "body": {
+                "description": "The section as Markdown.",
+                "type": "string",
+              },
+              "heading": {
+                "description": "One of the section headings, verbatim.",
+                "type": "string",
+              },
+            },
+            "required": [
+              "heading",
+              "body",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "title": {
+          "description": "The module or feature name.",
+          "type": "string",
+        },
+      },
+      "required": [
+        "title",
+        "sections",
+      ],
+      "type": "object",
+    },
+  },
+  "propose_jira_draft": {
+    "description": "Save a Jira ticket draft for the user to review and file from the draft pane. Call it only when the user asks for a Jira ticket draft, never unprompted, and only after you have read what the ticket rests on. The input is the whole draft; the result is only its id. Write in Indonesian from what the conversation established; mark anything unconfirmed as "Perlu konfirmasi BA"; keep file paths, identifiers, field names and Jira keys verbatim. Limits: summary one line of at most 255 characters, description (Markdown) at most 32000, at most 20 acceptance criteria of at most 1000 characters each.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "acceptanceCriteria": {
+          "description": "Short, testable statements, one per item, no numbering.",
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "description": {
+          "description": "Markdown: background, current behaviour (with code references), the requested change, open questions.",
+          "type": "string",
+        },
+        "issueType": {
+          "description": ""Bug" for behaviour that differs from what is expected, "Story" for new or changed user-facing behaviour, "Task" otherwise.",
+          "enum": [
+            "Story",
+            "Task",
+            "Bug",
+          ],
+          "type": "string",
+        },
+        "summary": {
+          "description": "What changes or what is wrong, in one line.",
+          "type": "string",
+        },
+      },
+      "required": [
+        "summary",
+        "issueType",
+        "description",
+        "acceptanceCriteria",
+      ],
+      "type": "object",
+    },
+  },
+}
+`;

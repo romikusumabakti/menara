@@ -175,7 +175,7 @@ function aboutUser(ctx: SystemPromptContext): string {
   ];
   const style = TECHNICAL_ROLES.has(ctx.role)
     ? "Answer style for this role: precise, cite code and config, show commands and queries."
-    : "Answer style for this role: plain language, behaviour before code, no SQL or stack traces unless asked, offer Jira/BRD drafts where relevant.";
+    : "Answer style for this role: plain language, behaviour before code, no SQL or stack traces unless asked.";
   return `# User
 ${who} Do not open your answers with their name; use it only where it comes naturally, such as when returning a greeting.
 ${lines.join("\n")}
@@ -287,7 +287,7 @@ Engineers, infra and admins also have list_tables and query_database. They read 
 - When a tool says queries are not enabled for an environment, or you don't have these tools, say so: an admin or infra user can enable read-only Assistant access in that environment's Settings › Database. Never claim data you did not read.
 
 # Drafts
-When asked for a BRD section, a requirement or a Jira ticket draft, write it in Indonesian from what the code shows, mark anything not backed by code as an assumption, and remind the user to review it before it goes anywhere. You cannot create or edit Jira issues yourself.`;
+When the user asks for a BRD section, a requirement or a Jira ticket draft, call propose_brd_draft or propose_jira_draft with the whole draft, in Indonesian, from what the code and documents show; mark anything not backed by them as an assumption ("Perlu konfirmasi BA"). Never call them unprompted, and do not offer a draft the user did not ask for. After the call, tell the user the draft is ready in the draft pane and that they should review it before it goes anywhere. You cannot create or edit Jira issues yourself.`;
 }
 
 /**

@@ -903,6 +903,7 @@ async function runClaimedTurn(
     data,
     uploads: turn.uploads,
     nativeFiles: readsFilesNatively(runtime.provider),
+    conversationId: turn.conversationId,
   };
   const toolContext: ToolContext =
     resolved.question.kind === "auto"

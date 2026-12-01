@@ -25,6 +25,8 @@ export type ToolMeta = {
   ranges?: string[];
   issueKeys?: string[];
   docSlugs?: string[];
+  /** propose_*_draft: the draft stored (audit). */
+  draftId?: string;
   /** Jira attachment ids whose content was sent (audit). */
   attachmentIds?: string[];
   withheld?: number;

@@ -4176,6 +4176,8 @@
       "read_knowledge": "Documento de conocimiento",
       "list_commits": "Historial de commits",
       "get_commit": "Commit",
+      "propose_brd_draft": "Borrador de BRD",
+      "propose_jira_draft": "Borrador de ticket de Jira",
       "read_upload": "Archivo subido",
       "list_issues": "Incidencias",
       "get_overview": "Resumen",

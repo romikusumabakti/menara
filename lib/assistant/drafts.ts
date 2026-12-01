@@ -13,6 +13,22 @@ import { z } from "zod";
 import type { AssistantRuntime } from "./client";
 import type { StoredQuestionContext } from "./context";
 import {
+  BRD_BODY_MAX,
+  BRD_HEADING_MAX,
+  BRD_SECTION_HEADINGS,
+  BRD_SECTIONS_MAX,
+  BRD_TITLE_MAX,
+  type BrdDraft,
+  brdDraftSchema,
+  JIRA_CRITERIA_MAX,
+  JIRA_CRITERION_MAX,
+  JIRA_DESCRIPTION_MAX,
+  JIRA_ISSUE_TYPES,
+  JIRA_SUMMARY_MAX,
+  type JiraDraft,
+  jiraDraftSchema,
+} from "./draft-schemas";
+import {
   type DraftKind,
   type DraftTranscript,
   insertDraft,
@@ -41,35 +57,7 @@ import { recordUsage, reportedUsage } from "./usage";
 
 // --- shapes and limits ------------------------------------------------------
 
-export const JIRA_SUMMARY_MAX = 255;
-export const JIRA_DESCRIPTION_MAX = 32_000;
-export const JIRA_CRITERIA_MAX = 20;
-export const JIRA_CRITERION_MAX = 1_000;
-export const BRD_TITLE_MAX = 255;
-export const BRD_SECTIONS_MAX = 30;
-export const BRD_HEADING_MAX = 200;
-export const BRD_BODY_MAX = 8_000;
-
-export const JIRA_ISSUE_TYPES = ["Story", "Task", "Bug"] as const;
-
-/**
- * The section headings of a BRD draft, in order (docs/assistant-brd-outline.md).
- * `<entity>` is replaced by the record the module manages.
- */
-export const BRD_SECTION_HEADINGS = [
-  "Business Requirement Summary",
-  "Organization Profile",
-  "Deliverables/Scope",
-  "Roles",
-  "Status Role",
-  "User Activity",
-  "Flow Diagram",
-  "Business Process",
-  "List of <entity>",
-  "Form Create New <entity>",
-  "Detail <entity>",
-  "Import Data",
-] as const;
+export * from "./draft-schemas";
 
 /** What the model returns for a Jira draft (no length limits: clamped after). */
 const jiraOutputSchema = z.object({
@@ -83,36 +71,6 @@ const brdOutputSchema = z.object({
   title: z.string(),
   sections: z.array(z.object({ heading: z.string(), body: z.string() })),
 });
-
-/** A stored (and user-edited) Jira draft. */
-export const jiraDraftSchema = z.object({
-  summary: z.string().trim().min(1).max(JIRA_SUMMARY_MAX),
-  issueType: z.enum(JIRA_ISSUE_TYPES),
-  description: z.string().max(JIRA_DESCRIPTION_MAX),
-  acceptanceCriteria: z
-    .array(z.string().trim().min(1).max(JIRA_CRITERION_MAX))
-    .max(JIRA_CRITERIA_MAX),
-});
-
-/** A stored (and user-edited) BRD draft. */
-export const brdDraftSchema = z.object({
-  title: z.string().trim().min(1).max(BRD_TITLE_MAX),
-  sections: z
-    .array(
-      z.object({
-        heading: z.string().trim().min(1).max(BRD_HEADING_MAX),
-        body: z.string().max(BRD_BODY_MAX),
-      })
-    )
-    .max(BRD_SECTIONS_MAX),
-});
-
-export type JiraDraft = z.infer<typeof jiraDraftSchema>;
-export type BrdDraft = z.infer<typeof brdDraftSchema>;
-
-export function draftContentSchema(kind: DraftKind) {
-  return kind === "jira" ? jiraDraftSchema : brdDraftSchema;
-}
 
 const clip = (value: string, max: number) =>
   Array.from(value.trim()).slice(0, max).join("");

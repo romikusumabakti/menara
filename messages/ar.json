@@ -4176,6 +4176,8 @@
       "read_knowledge": "مستند معرفة",
       "list_commits": "سجل الإيداعات",
       "get_commit": "إيداع",
+      "propose_brd_draft": "مسودة BRD",
+      "propose_jira_draft": "مسودة تذكرة Jira",
       "read_upload": "ملف مرفوع",
       "list_issues": "المشكلات",
       "get_overview": "نظرة عامة",

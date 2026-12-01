@@ -399,6 +399,17 @@ describe("answer format and language", () => {
     expect(drafts).toContain("in Indonesian");
     expect(drafts).toContain("assumption");
   });
+
+  it("asks for drafts only on request", () => {
+    const drafts = text.slice(text.indexOf("# Drafts"));
+    expect(drafts).toContain("When the user asks for");
+    expect(drafts).toContain("propose_brd_draft");
+    expect(drafts).toContain("propose_jira_draft");
+    expect(drafts).toContain("Never call them unprompted");
+    expect(drafts).toContain("ready in the draft pane");
+    expect(text).not.toContain("offer Jira/BRD drafts");
+    expect(text).not.toContain("write it in Indonesian from what the code");
+  });
 });
 
 describe("questionContextLabel", () => {

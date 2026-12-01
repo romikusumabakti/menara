@@ -31,12 +31,18 @@ const catalogNames = (viewer: AssistantViewer) =>
 
 describe("autoToolCatalog", () => {
   it.each(["admin", "engineer", "qa"] as const)(
-    "lists the same auto tools buildTools offers, minus read_upload (%s)",
+    "lists the same auto tools buildTools offers, minus the chat-only tools (%s)",
     async (role) => {
       const viewer = viewerAs(role);
       const ctx = await createAutoToolContext(viewer, { timeZone: "UTC" });
       const offered = Object.keys(buildTools(ctx, async () => {})).filter(
-        (name) => name !== "read_upload" && name !== "read_attachment"
+        (name) =>
+          ![
+            "read_upload",
+            "read_attachment",
+            "propose_brd_draft",
+            "propose_jira_draft",
+          ].includes(name)
       );
       expect(catalogNames(viewer)).toEqual(offered);
     }

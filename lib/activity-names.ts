@@ -2,6 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   cloudflareZones,
+  databaseHosts,
   environments,
   issues,
   jiraConnections,
@@ -35,6 +36,17 @@ export const serverNameOf = (id: string) =>
       .select({ name: servers.name })
       .from(servers)
       .where(eq(servers.id, id))
+      .limit(1);
+    return row?.name ?? "";
+  }, "");
+
+/** A database host's label (the name people see), empty when it is gone. */
+export const databaseHostNameOf = (id: string) =>
+  bestEffort(async () => {
+    const [row] = await db
+      .select({ name: databaseHosts.label })
+      .from(databaseHosts)
+      .where(eq(databaseHosts.id, id))
       .limit(1);
     return row?.name ?? "";
   }, "");

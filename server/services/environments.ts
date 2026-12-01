@@ -19,7 +19,13 @@ import {
 } from "@/lib/access-scope";
 import { recordActivity } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
-import { projectNameOf, userNameOf } from "@/lib/activity-names";
+import {
+  databaseHostNameOf,
+  projectNameOf,
+  serverNameOf,
+  userNameOf,
+  withoutCredentials,
+} from "@/lib/activity-names";
 import { assignableUsersWhere } from "@/lib/assignees";
 import { getServerSession } from "@/lib/auth-session";
 import {
@@ -1552,38 +1558,110 @@ export async function recordEnvironmentUpdate({
 }): Promise<void> {
   const storedDb = findService(stored, "db");
   const storedBackend = findService(stored, "backend");
-  const [project, owner] = await Promise.all([
-    input.projectId !== undefined && input.projectId !== stored.projectId
-      ? Promise.all([
-          projectNameOf(stored.projectId),
-          projectNameOf(input.projectId),
-        ])
-      : undefined,
-    input.ownerId !== undefined && input.ownerId !== stored.ownerId
-      ? Promise.all([userNameOf(stored.ownerId), userNameOf(input.ownerId)])
-      : undefined,
-  ]);
+  const storedFrontend = findService(stored, "frontend");
+  // A service that is being added has nothing to compare with; its row is
+  // listed under servicesAdded.
+  const own = (role: string) => !addedRoles.includes(role);
+  const movedTo = (next: string | null | undefined, current: string | null) =>
+    next !== undefined && next !== null && next !== current ? next : undefined;
+  const dbServerTo = own("db")
+    ? movedTo(input.dbServerId, storedDb?.serverId ?? null)
+    : undefined;
+  const backendServerTo = own("backend")
+    ? movedTo(input.backendServerId, storedBackend?.serverId ?? null)
+    : undefined;
+  const frontendServerTo = own("frontend")
+    ? movedTo(input.frontendServerId, storedFrontend?.serverId ?? null)
+    : undefined;
+  const hostTo = own("db")
+    ? movedTo(input.databaseHostId, storedDb?.databaseHostId ?? null)
+    : undefined;
+  const pair = (
+    to: string | undefined,
+    from: string | null | undefined,
+    nameOf: (id: string) => Promise<string>
+  ) =>
+    to === undefined
+      ? undefined
+      : Promise.all([from ? nameOf(from) : Promise.resolve(""), nameOf(to)]);
+  const [project, owner, dbServer, backendServer, frontendServer, dbHost] =
+    await Promise.all([
+      input.projectId !== undefined && input.projectId !== stored.projectId
+        ? Promise.all([
+            projectNameOf(stored.projectId),
+            projectNameOf(input.projectId),
+          ])
+        : undefined,
+      input.ownerId !== undefined && input.ownerId !== stored.ownerId
+        ? Promise.all([userNameOf(stored.ownerId), userNameOf(input.ownerId)])
+        : undefined,
+      pair(dbServerTo, storedDb?.serverId, serverNameOf),
+      pair(backendServerTo, storedBackend?.serverId, serverNameOf),
+      pair(frontendServerTo, storedFrontend?.serverId, serverNameOf),
+      pair(hostTo, storedDb?.databaseHostId, databaseHostNameOf),
+    ]);
+  // An empty login or variable name is the same as none.
+  const blank = (value: string | null | undefined) =>
+    value === undefined ? undefined : value || null;
+  const onlyIf = <T>(role: string, value: T) => (own(role) ? value : undefined);
   const changes = changedFields(
     {
       name: stored.name,
       kind: stored.kind,
-      url: stored.url,
+      url: withoutCredentials(stored.url),
       owner: owner?.[0],
       project: project?.[0],
+      dbServer: dbServer?.[0],
+      databaseHost: dbHost?.[0],
+      dbServiceName: storedDb?.serviceName,
+      dbName: storedDb?.dbName,
+      dbUser: blank(storedDb?.dbUser),
+      dbPasswordVariable: blank(storedDb?.dbPasswordVariable),
+      backendServer: backendServer?.[0],
+      backendServiceName: storedBackend?.serviceName,
+      backendMockTimeApiUrl: storedBackend?.mockTimeApiUrl,
+      frontendServer: frontendServer?.[0],
+      frontendServiceName: storedFrontend?.serviceName,
       dbPassword: storedDb?.dbPassword,
       backendMockTimeApiKey: storedBackend?.mockTimeApiKey,
     } as Record<string, string | null | undefined>,
     {
       name: input.name,
       kind: input.kind,
-      url: input.url,
+      url: input.url === undefined ? undefined : withoutCredentials(input.url),
       owner: owner?.[1],
       project: project?.[1],
+      dbServer: dbServer?.[1],
+      databaseHost: dbHost?.[1],
+      dbServiceName: onlyIf("db", input.dbServiceName),
+      dbName: onlyIf("db", input.dbName),
+      dbUser: onlyIf("db", blank(input.dbUser)),
+      dbPasswordVariable: onlyIf("db", blank(input.dbPasswordVariable)),
+      backendServer: backendServer?.[1],
+      backendServiceName: onlyIf("backend", input.backendServiceName),
+      backendMockTimeApiUrl: onlyIf("backend", input.backendMockTimeApiUrl),
+      frontendServer: frontendServer?.[1],
+      frontendServiceName: onlyIf("frontend", input.frontendServiceName),
       dbPassword: input.dbPassword,
       backendMockTimeApiKey: input.backendMockTimeApiKey,
     },
     {
-      show: ["name", "kind", "url", "owner", "project"],
+      show: [
+        "name",
+        "kind",
+        "url",
+        "owner",
+        "project",
+        "dbServer",
+        "databaseHost",
+        "dbServiceName",
+        "dbName",
+        "dbUser",
+        "backendServer",
+        "backendServiceName",
+        "frontendServer",
+        "frontendServiceName",
+      ],
       secret: ["dbPassword", "backendMockTimeApiKey"],
     }
   );

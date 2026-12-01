@@ -533,6 +533,113 @@ describe("environment.updated", () => {
     });
   });
 
+  it("records a database server move alone, naming both servers", async () => {
+    const withDb = {
+      ...stored,
+      services: [
+        {
+          role: "db",
+          serverId: SERVER_ID,
+          serviceName: "acme-db",
+          dbName: "acme",
+          dbUser: null,
+          dbPasswordVariable: null,
+          databaseHostId: null,
+        },
+        { role: "backend", serverId: SERVER_ID, serviceName: "acme-api" },
+      ],
+    };
+    state.selects.push([{ name: "ACME Host" }], [{ name: "ACME Host 2" }]);
+    await recordEnvironmentUpdate({
+      actorId: USER_ID,
+      stored: withDb as never,
+      input: { dbServerId: OTHER_SERVER_ID } as never,
+      updated: { id: ENV_ID, name: "ACME Staging" } as never,
+      addedRoles: [],
+      removedRoles: [],
+    });
+    expect(state.recorded).toHaveLength(1);
+    expect(state.recorded[0]?.data).toEqual({
+      environment: "ACME Staging",
+      changed: "dbServer",
+      dbServerFrom: "ACME Host",
+      dbServerTo: "ACME Host 2",
+    });
+    expect(JSON.stringify(state.recorded)).not.toContain(OTHER_SERVER_ID);
+  });
+
+  it("records other service fields, never a password or key", async () => {
+    const withServices = {
+      ...stored,
+      services: [
+        {
+          role: "db",
+          serverId: SERVER_ID,
+          serviceName: "acme-db",
+          dbName: "acme",
+          dbUser: "ops",
+          dbPassword: DB_PASSWORD,
+          dbPasswordVariable: "ACME_DB_PASSWORD",
+        },
+        {
+          role: "backend",
+          serverId: SERVER_ID,
+          serviceName: "acme-api",
+          mockTimeApiUrl: "https://clock.example.com/a",
+          mockTimeApiKey: CLOCK_KEY,
+        },
+      ],
+    };
+    await recordEnvironmentUpdate({
+      actorId: USER_ID,
+      stored: withServices as never,
+      input: {
+        dbName: "acme2",
+        dbUser: "root",
+        dbPasswordVariable: "ACME_DB_PW",
+        backendServiceName: "acme-api-2",
+        backendMockTimeApiUrl: "https://clock.example.com/b",
+      } as never,
+      updated: { id: ENV_ID, name: "ACME Staging" } as never,
+      addedRoles: [],
+      removedRoles: [],
+    });
+    expect(state.recorded[0]?.data).toMatchObject({
+      changed:
+        "dbName,dbUser,dbPasswordVariable,backendServiceName,backendMockTimeApiUrl",
+      dbNameFrom: "acme",
+      dbNameTo: "acme2",
+      dbUserFrom: "ops",
+      dbUserTo: "root",
+      backendServiceNameFrom: "acme-api",
+      backendServiceNameTo: "acme-api-2",
+    });
+    const data = state.recorded[0]?.data as Record<string, string>;
+    expect(data).not.toHaveProperty("dbPasswordVariableTo");
+    expect(data).not.toHaveProperty("backendMockTimeApiUrlTo");
+    noSecrets();
+  });
+
+  it("keeps credentials out of the logged url", async () => {
+    await recordEnvironmentUpdate({
+      actorId: USER_ID,
+      stored: {
+        ...stored,
+        url: "https://user:hunter2@staging.example.com",
+      } as never,
+      input: { url: "https://user:hunter3@staging.example.com/x" } as never,
+      updated: { id: ENV_ID, name: "ACME Staging" } as never,
+      addedRoles: [],
+      removedRoles: [],
+    });
+    const all = JSON.stringify(state.recorded);
+    expect(all).not.toContain("hunter");
+    expect(state.recorded[0]?.data).toMatchObject({
+      urlFrom: "https://staging.example.com",
+      urlTo: "https://staging.example.com/x",
+    });
+  });
+
   it("records nothing for an unchanged save or a slug-only edit", async () => {
     await run({
       name: "ACME Staging",

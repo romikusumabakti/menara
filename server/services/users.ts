@@ -10,6 +10,7 @@ import {
 } from "drizzle-orm";
 import { assertNotLastAdmin } from "@/lib/access";
 import { recordActivity } from "@/lib/activity";
+import { userNameOf } from "@/lib/activity-names";
 import { listActiveAdminIds } from "@/lib/admins";
 import { assignableUsersWhere, ORG_WIDE_ASSIGNEE_ROLES } from "@/lib/assignees";
 import {
@@ -126,6 +127,15 @@ export async function createInitialUser(input: {
     await ctx.internalAdapter.deleteUser(created.id).catch(() => {});
     throw err;
   }
+
+  await recordActivity({
+    actorId: created.id,
+    action: "user.initialAdminCreated",
+    entityType: "access",
+    entityId: created.id,
+    // created.name: the user-create hook may have made the name unique.
+    data: { user: created.name, email, role: "admin" },
+  });
 
   return { success: true, message: t("accountCreated") };
 }
@@ -784,6 +794,21 @@ export async function acceptInvitation(input: {
     .update(invitations)
     .set({ acceptedAt: new Date() })
     .where(eq(invitations.id, inv.id));
+
+  // The new user's own row; never the invite token or the password.
+  await recordActivity({
+    actorId: created.id,
+    action: "user.invitationAccepted",
+    entityType: "access",
+    entityId: created.id,
+    data: {
+      user: created.name,
+      email: inv.email,
+      role,
+      invitationId: inv.id,
+      inviter: await userNameOf(inv.invitedById),
+    },
+  });
 
   return { success: true, message: t("accountCreated") };
 }

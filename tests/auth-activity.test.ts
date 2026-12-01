@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { authActivityFor, clientIpFrom } from "@/lib/auth-activity";
+import {
+  authActivityFor,
+  clientIpFrom,
+  passwordResetActivityFor,
+  sessionEndActivityFor,
+  withTargetName,
+} from "@/lib/auth-activity";
 
 const user = { id: "u1", email: "ana@example.com" };
 const newSession = {
@@ -252,6 +258,290 @@ describe("authActivityFor", () => {
     expect(
       authActivityFor({ ...base, path: "/get-session", newSession })
     ).toBeNull();
+  });
+});
+
+describe("password and session changes (authActivityFor)", () => {
+  const session = { user };
+  const secrets = ["old-Secret-1", "new-Secret-2", "tok_SESSION_abc"];
+
+  test("logs a password change without either password", () => {
+    const row = authActivityFor({
+      ...base,
+      path: "/change-password",
+      session,
+      body: {
+        currentPassword: "old-Secret-1",
+        newPassword: "new-Secret-2",
+        revokeOtherSessions: true,
+      },
+    });
+    expect(row).toEqual({
+      actorId: "u1",
+      action: "auth.passwordChanged",
+      entityType: "user",
+      entityId: "u1",
+      data: {
+        revokeOtherSessions: "true",
+        ip: "203.0.113.7",
+        userAgent: "UA/1",
+      },
+    });
+    for (const secret of secrets) {
+      expect(JSON.stringify(row)).not.toContain(secret);
+    }
+  });
+
+  test("a password change that keeps other sessions says so", () => {
+    expect(
+      authActivityFor({
+        ...base,
+        path: "/change-password",
+        session,
+        body: { currentPassword: "a", newPassword: "b" },
+      })?.data.revokeOtherSessions
+    ).toBe("false");
+  });
+
+  test("a failed password change or one without a session logs nothing", () => {
+    expect(
+      authActivityFor({
+        ...base,
+        path: "/change-password",
+        session,
+        error: { status: 400, code: "INVALID_PASSWORD" },
+      })
+    ).toBeNull();
+    expect(authActivityFor({ ...base, path: "/change-password" })).toBeNull();
+  });
+
+  test("logs revoking all and all other sessions with their scope", () => {
+    for (const [path, scope] of [
+      ["/revoke-sessions", "all"],
+      ["/revoke-other-sessions", "others"],
+    ] as const) {
+      expect(authActivityFor({ ...base, path, session })).toEqual({
+        actorId: "u1",
+        action: "auth.sessionRevoked",
+        entityType: "user",
+        entityId: "u1",
+        data: { scope, ip: "203.0.113.7", userAgent: "UA/1" },
+      });
+      expect(
+        authActivityFor({ ...base, path, session, error: { status: 500 } })
+      ).toBeNull();
+    }
+  });
+
+  test("revoke-session is left to the session delete hook", () => {
+    expect(
+      authActivityFor({
+        ...base,
+        path: "/revoke-session",
+        session,
+        body: { token: "tok_SESSION_abc" },
+      })
+    ).toBeNull();
+  });
+});
+
+describe("admin-plugin endpoints (authActivityFor)", () => {
+  const admin = { user: { id: "a1", email: "admin@example.com" } };
+
+  test("logs each admin action under the admin, on the target user", () => {
+    for (const [path, action] of [
+      ["/admin/ban-user", "auth.userBanned"],
+      ["/admin/unban-user", "auth.userUnbanned"],
+      ["/admin/impersonate-user", "auth.impersonated"],
+      ["/admin/set-user-password", "auth.passwordSetByAdmin"],
+      ["/admin/revoke-user-sessions", "auth.userSessionsRevoked"],
+    ] as const) {
+      expect(
+        authActivityFor({
+          ...base,
+          path,
+          session: admin,
+          body: { userId: "u2" },
+        })
+      ).toEqual({
+        actorId: "a1",
+        action,
+        entityType: "access",
+        entityId: "u2",
+        data: { userId: "u2", ip: "203.0.113.7", userAgent: "UA/1" },
+      });
+    }
+  });
+
+  test("never records the password an admin sets", () => {
+    const row = authActivityFor({
+      ...base,
+      path: "/admin/set-user-password",
+      session: admin,
+      body: { userId: "u2", newPassword: "admin-Set-Secret-9" },
+    });
+    expect(row?.action).toBe("auth.passwordSetByAdmin");
+    expect(JSON.stringify(row)).not.toContain("admin-Set-Secret-9");
+  });
+
+  test("an impersonation is not logged as the target's sign-in", () => {
+    expect(
+      authActivityFor({
+        ...base,
+        path: "/admin/impersonate-user",
+        session: admin,
+        body: { userId: "u2" },
+        newSession: {
+          user: { id: "u2", email: "dana@example.com" },
+          session: { signInMethod: null },
+        },
+      })?.action
+    ).toBe("auth.impersonated");
+  });
+
+  test("a refused admin action, or one without a session or target, logs nothing", () => {
+    expect(
+      authActivityFor({
+        ...base,
+        path: "/admin/ban-user",
+        session: admin,
+        body: { userId: "u2" },
+        error: { status: 403, code: "STRONG_SIGN_IN_REQUIRED" },
+      })
+    ).toBeNull();
+    expect(
+      authActivityFor({
+        ...base,
+        path: "/admin/ban-user",
+        body: { userId: "u2" },
+      })
+    ).toBeNull();
+    expect(
+      authActivityFor({ ...base, path: "/admin/ban-user", session: admin })
+    ).toBeNull();
+  });
+});
+
+describe("withTargetName", () => {
+  test("adds the target user's name to an admin row", async () => {
+    const row = authActivityFor({
+      ...base,
+      path: "/admin/ban-user",
+      session: { user: { id: "a1", email: "admin@example.com" } },
+      body: { userId: "u2" },
+    });
+    if (!row) throw new Error("expected a row");
+    const named = await withTargetName(row, async (id) =>
+      id === "u2" ? "Dana" : ""
+    );
+    expect(named.data).toEqual({
+      user: "Dana",
+      userId: "u2",
+      ip: "203.0.113.7",
+      userAgent: "UA/1",
+    });
+  });
+
+  test("leaves a row about the actor themself untouched", async () => {
+    const row = authActivityFor({
+      ...base,
+      path: "/two-factor/disable",
+      session: { user },
+    });
+    if (!row) throw new Error("expected a row");
+    const nameOf = async () => "Never";
+    expect(await withTargetName(row, nameOf)).toEqual(row);
+  });
+});
+
+describe("sessionEndActivityFor (session delete hook)", () => {
+  const ended = { id: "s-9", userId: "u1", token: "tok_SESSION_abc" };
+
+  test("logs a sign-out with the session id, never its token", () => {
+    const row = sessionEndActivityFor({
+      path: "/sign-out",
+      session: ended,
+      ip: "203.0.113.7",
+      userAgent: "UA/1",
+    });
+    expect(row).toEqual({
+      actorId: "u1",
+      action: "auth.signedOut",
+      entityType: "user",
+      entityId: "u1",
+      data: { sessionId: "s-9", ip: "203.0.113.7", userAgent: "UA/1" },
+    });
+    expect(JSON.stringify(row)).not.toContain("tok_SESSION_abc");
+  });
+
+  test("logs revoking one session with scope one, never its token", () => {
+    const row = sessionEndActivityFor({
+      path: "/revoke-session",
+      session: ended,
+      ip: null,
+      userAgent: null,
+    });
+    expect(row).toEqual({
+      actorId: "u1",
+      action: "auth.sessionRevoked",
+      entityType: "user",
+      entityId: "u1",
+      data: { scope: "one", sessionId: "s-9", ip: "", userAgent: "" },
+    });
+    expect(JSON.stringify(row)).not.toContain("tok_SESSION_abc");
+  });
+
+  test("ignores session deletes from any other path", () => {
+    for (const path of [
+      "/change-password",
+      "/revoke-sessions",
+      "/revoke-other-sessions",
+      "/admin/ban-user",
+      "",
+    ]) {
+      expect(
+        sessionEndActivityFor({
+          path,
+          session: ended,
+          ip: null,
+          userAgent: null,
+        })
+      ).toBeNull();
+    }
+  });
+});
+
+describe("passwordResetActivityFor", () => {
+  const request = new Request("https://menara.example.com/api/auth/x", {
+    headers: { "x-forwarded-for": "198.51.100.4", "user-agent": "UA/2" },
+  });
+
+  test("records a reset request under the user, without email, URL or token", () => {
+    const row = passwordResetActivityFor(
+      "auth.passwordResetRequested",
+      user,
+      request
+    );
+    expect(row).toEqual({
+      actorId: "u1",
+      action: "auth.passwordResetRequested",
+      entityType: "user",
+      entityId: "u1",
+      data: { ip: "198.51.100.4", userAgent: "UA/2" },
+    });
+    expect(JSON.stringify(row)).not.toContain("ana@example.com");
+  });
+
+  test("records a completed reset under the user", () => {
+    expect(
+      passwordResetActivityFor("auth.passwordReset", user, undefined)
+    ).toEqual({
+      actorId: "u1",
+      action: "auth.passwordReset",
+      entityType: "user",
+      entityId: "u1",
+      data: { ip: "", userAgent: "" },
+    });
   });
 });
 

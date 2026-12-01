@@ -548,3 +548,63 @@ describe("activity page instance backup and update events", () => {
     expect(text).not.toContain("unknown");
   });
 });
+
+describe("activity page sign-out, password, session and onboarding events", () => {
+  it("renders each auth and onboarding action as a sentence", async () => {
+    const text = await renderEvents([
+      row("1", "auth.signedOut", { sessionId: "s1", ip: "", userAgent: "" }),
+      row("2", "auth.passwordChanged", { revokeOtherSessions: "true" }),
+      row("3", "auth.passwordChanged", { revokeOtherSessions: "false" }),
+      row("4", "auth.passwordResetRequested", { ip: "", userAgent: "" }),
+      row("5", "auth.passwordReset", { ip: "", userAgent: "" }),
+      row("6", "auth.sessionRevoked", { scope: "one", sessionId: "s2" }),
+      row("7", "auth.sessionRevoked", { scope: "others" }),
+      row("8", "auth.sessionRevoked", { scope: "all" }),
+      row("9", "auth.userBanned", { user: "Dana", userId: "u2" }),
+      row("10", "auth.userUnbanned", { user: "Dana", userId: "u2" }),
+      row("11", "auth.impersonated", { user: "Dana", userId: "u2" }),
+      row("12", "auth.passwordSetByAdmin", { user: "", userId: "u2" }),
+      row("13", "auth.userSessionsRevoked", { user: "Dana", userId: "u2" }),
+      row("14", "user.initialAdminCreated", {
+        user: "Rina",
+        email: "rina@example.com",
+        role: "admin",
+      }),
+      row("15", "user.invitationAccepted", {
+        user: "Rina",
+        email: "rina@example.com",
+        role: "qa",
+        invitationId: "inv1",
+        inviter: "Ana",
+      }),
+      row("16", "user.invitationAccepted", {
+        user: "Rina",
+        email: "rina@example.com",
+        role: "qa",
+        invitationId: "inv1",
+        inviter: "",
+      }),
+    ]);
+    expect(text).toContain("Rina signed out");
+    expect(text).toContain(
+      "Rina changed their password and signed out their other sessions"
+    );
+    expect(text).toContain("Rina changed their password");
+    expect(text).toContain("Rina requested a password reset link");
+    expect(text).toContain("Rina reset their password with a reset link");
+    expect(text).toContain("Rina signed out one of their sessions");
+    expect(text).toContain("Rina signed out all their other sessions");
+    expect(text).toContain("Rina signed out all their sessions");
+    expect(text).toContain("Rina banned Dana");
+    expect(text).toContain("Rina lifted the ban on Dana");
+    expect(text).toContain("Rina started impersonating Dana");
+    expect(text).toContain("Rina set a new password for u2");
+    expect(text).toContain("Rina signed Dana out of all their sessions");
+    expect(text).toContain("Rina set up the first admin account");
+    expect(text).toContain(
+      "Rina accepted the invitation from Ana and joined as qa"
+    );
+    expect(text).toContain("Rina accepted an invitation and joined as qa");
+    expect(text).not.toContain("unknown");
+  });
+});

@@ -104,6 +104,14 @@ const BRANDING_FIELDS = [
 
 // Render one event to a localized sentence. `data` is the denormalized params
 // snapshotted at write time (see lib/activity.ts).
+const ADMIN_AUTH_MESSAGES = {
+  "auth.userBanned": "authUserBanned",
+  "auth.userUnbanned": "authUserUnbanned",
+  "auth.impersonated": "authImpersonated",
+  "auth.passwordSetByAdmin": "authPasswordSetByAdmin",
+  "auth.userSessionsRevoked": "authUserSessionsRevoked",
+} as const;
+
 function message(
   t: ReturnType<typeof useTranslations<"activity">>,
   tIssues: ReturnType<typeof useTranslations<"issues">>,
@@ -994,6 +1002,39 @@ function message(
       return t("authPasskeyRemoved", { actor });
     case "auth.two_factor_reset":
       return t("authTwoFactorReset", { actor, target: String(d.target) });
+    case "auth.signedOut":
+      return t("authSignedOut", { actor });
+    case "auth.passwordChanged":
+      return t("authPasswordChanged", {
+        actor,
+        revokeOtherSessions: String(d.revokeOtherSessions),
+      });
+    case "auth.passwordResetRequested":
+      return t("authPasswordResetRequested", { actor });
+    case "auth.passwordReset":
+      return t("authPasswordReset", { actor });
+    case "auth.sessionRevoked":
+      return t("authSessionRevoked", { actor, scope: String(d.scope) });
+    // Admin-plugin actions on another user; a name that could not be read
+    // falls back to the user's id.
+    case "auth.userBanned":
+    case "auth.userUnbanned":
+    case "auth.impersonated":
+    case "auth.passwordSetByAdmin":
+    case "auth.userSessionsRevoked":
+      return t(ADMIN_AUTH_MESSAGES[row.action], {
+        actor,
+        user: String(d.user || d.userId || "—"),
+      });
+    case "user.initialAdminCreated":
+      return t("userInitialAdminCreated", { actor });
+    case "user.invitationAccepted":
+      return t("userInvitationAccepted", {
+        actor,
+        role: String(d.role),
+        inviter: String(d.inviter ?? ""),
+        hasInviter: d.inviter ? "true" : "false",
+      });
     default:
       return t("unknown", { actor });
   }

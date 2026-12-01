@@ -1,0 +1,332 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { asc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as schema from "@/lib/db/schema";
+
+// Sign-out, password and session changes and the admin-plugin endpoints,
+// driven through the real better-auth handler as lib/auth configures it, on a
+// real Postgres: proves each hook point sees the user, and that no password,
+// token or reset link reaches activity_log. Same setup as
+// activity-feed-scratch.test.ts: the local menara-postgres container, a
+// scratch database migrated with `menara migrate` and dropped afterwards.
+//
+//   ACTIVITY_SCRATCH_DB=1 env -u SECRETS_KEY bun --bun vitest run tests/auth-activity-scratch.test.ts
+const enabled = process.env.ACTIVITY_SCRATCH_DB === "1";
+const CONTAINER = "menara-postgres";
+const DB_NAME = "auth_activity_scratch";
+const BASE = "http://localhost:3000";
+
+const ADMIN = "00000000-0000-7000-8000-00000000b001";
+const DANA = "00000000-0000-7000-8000-00000000b002";
+const PASSWORD = "Probe-Pass-123";
+const CHANGED_PASSWORD = "Probe-Changed-456";
+const RESET_PASSWORD = "Probe-Reset-789";
+const ADMIN_SET_PASSWORD = "Probe-AdminSet-012";
+
+const mail = vi.hoisted(() => ({ resetUrls: [] as string[] }));
+vi.mock("@/lib/email/send", () => ({
+  sendResetPasswordEmail: async (_to: string, args: { resetUrl: string }) => {
+    mail.resetUrls.push(args.resetUrl);
+  },
+}));
+
+function psql(db: string, args: string[]) {
+  return execFileSync(
+    "podman",
+    [
+      "exec",
+      CONTAINER,
+      "psql",
+      "-U",
+      "postgres",
+      "-d",
+      db,
+      "-q",
+      "-v",
+      "ON_ERROR_STOP=1",
+      ...args,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+  );
+}
+
+describe.skipIf(!enabled)("auth activity through better-auth", () => {
+  let client: ReturnType<typeof postgres>;
+  let d: ReturnType<typeof drizzle>;
+  let previous: Record<string, string | undefined> = {};
+  let auth: typeof import("@/lib/auth").auth;
+
+  async function call(
+    path: string,
+    body: unknown,
+    cookie = ""
+  ): Promise<{ status: number; cookie: string }> {
+    const response = await auth.handler(
+      new Request(`${BASE}/api/auth${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: BASE,
+          "user-agent": "Probe/1",
+          "x-forwarded-for": "198.51.100.9",
+          ...(cookie && { cookie }),
+        },
+        body: JSON.stringify(body ?? {}),
+      })
+    );
+    const set = response.headers.getSetCookie?.() ?? [];
+    const session = set
+      .map((c) => c.split(";")[0] ?? "")
+      .find((c) => c.includes("session_token=") && !c.endsWith("="));
+    return { status: response.status, cookie: session ?? "" };
+  }
+
+  async function signIn(email: string, password: string) {
+    const result = await call("/sign-in/email", { email, password });
+    expect(result.status).toBe(200);
+    return result.cookie;
+  }
+
+  const sessionsOf = (userId: string) =>
+    d
+      .select()
+      .from(schema.sessions)
+      .where(eq(schema.sessions.userId, userId))
+      .orderBy(asc(schema.sessions.createdAt));
+
+  beforeAll(async () => {
+    const pgPassword = encodeURIComponent(
+      execFileSync("podman", [
+        "exec",
+        CONTAINER,
+        "printenv",
+        "POSTGRES_PASSWORD",
+      ])
+        .toString()
+        .trim()
+    );
+    const url = `postgres://postgres:${pgPassword}@127.0.0.1:5432/${DB_NAME}`;
+    psql("postgres", [
+      "-c",
+      `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`,
+      "-c",
+      `CREATE DATABASE ${DB_NAME}`,
+    ]);
+    const result = spawnSync("bun", ["scripts/cli.ts", "migrate"], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        DATABASE_URL: url,
+      },
+    });
+    if (result.status !== 0)
+      throw new Error(`migrate failed: ${result.stderr}`);
+    previous = {
+      DATABASE_URL: process.env.DATABASE_URL,
+      BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
+      BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+    };
+    process.env.DATABASE_URL = url;
+    process.env.BETTER_AUTH_URL = BASE;
+    process.env.BETTER_AUTH_SECRET = "scratch-only-secret-0123456789abcdef";
+    client = postgres(url, { max: 1, onnotice: () => {} });
+    d = drizzle({ client });
+    ({ auth } = await import("@/lib/auth"));
+
+    const hash = await (await auth.$context).password.hash(PASSWORD);
+    for (const [id, name, role] of [
+      [ADMIN, "Ana", "admin"],
+      [DANA, "Dana", "staff"],
+    ] as const) {
+      const email = `${name.toLowerCase()}@example.com`;
+      await d.insert(schema.users).values({ id, name, email, role });
+      await d.insert(schema.accounts).values({
+        id: Bun.randomUUIDv7(),
+        userId: id,
+        accountId: id,
+        providerId: "credential",
+        password: hash,
+      });
+    }
+  }, 120_000);
+
+  afterAll(async () => {
+    await client?.end();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    psql("postgres", ["-c", `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`]);
+  });
+
+  it("records each event with the user, and no secret", async () => {
+    // Five sign-ins: the /sign-in/email rate limit.
+    const d1 = await signIn("dana@example.com", PASSWORD);
+    await signIn("dana@example.com", PASSWORD);
+    await signIn("dana@example.com", PASSWORD);
+    const [s1, s2] = await sessionsOf(DANA);
+    if (!s1 || !s2) throw new Error("expected Dana's sessions");
+
+    expect(
+      (await call("/revoke-session", { token: s2.token }, d1)).status
+    ).toBe(200);
+    const changed = await call(
+      "/change-password",
+      {
+        currentPassword: PASSWORD,
+        newPassword: CHANGED_PASSWORD,
+        revokeOtherSessions: false,
+      },
+      d1
+    );
+    expect(changed.status).toBe(200);
+    expect((await call("/revoke-other-sessions", {}, d1)).status).toBe(200);
+    expect((await call("/sign-out", {}, d1)).status).toBe(200);
+
+    const d4 = await signIn("dana@example.com", CHANGED_PASSWORD);
+    expect((await call("/revoke-sessions", {}, d4)).status).toBe(200);
+
+    expect(
+      (
+        await call("/request-password-reset", {
+          email: "dana@example.com",
+          redirectTo: "/reset-password",
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await call("/request-password-reset", {
+          email: "nobody@example.com",
+          redirectTo: "/reset-password",
+        })
+      ).status
+    ).toBe(200);
+    const resetUrl = mail.resetUrls[0] ?? "";
+    const resetToken =
+      new URL(resetUrl).pathname.split("/").pop() ?? "missing-token";
+    expect(
+      (
+        await call("/reset-password", {
+          token: resetToken,
+          newPassword: RESET_PASSWORD,
+        })
+      ).status
+    ).toBe(200);
+
+    // The admin endpoints need a strong sign-in: upgrade the password session.
+    const a1 = await signIn("ana@example.com", PASSWORD);
+    await d
+      .update(schema.sessions)
+      .set({ signInMethod: "passkey" })
+      .where(eq(schema.sessions.userId, ADMIN));
+    for (const [path, body] of [
+      [
+        "/admin/set-user-password",
+        { userId: DANA, newPassword: ADMIN_SET_PASSWORD },
+      ],
+      ["/admin/revoke-user-sessions", { userId: DANA }],
+      ["/admin/ban-user", { userId: DANA }],
+      ["/admin/unban-user", { userId: DANA }],
+      ["/admin/impersonate-user", { userId: DANA }],
+    ] as const) {
+      expect((await call(path, body, a1)).status, path).toBe(200);
+    }
+
+    // The rows are written without being awaited.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const rows = await d
+      .select()
+      .from(schema.activityLog)
+      .orderBy(asc(schema.activityLog.createdAt));
+    const logged = rows
+      .filter((r) => r.action !== "auth.signed_in")
+      .map((r) => ({
+        actorId: r.actorId,
+        action: r.action,
+        entityId: r.entityId,
+        data: r.data,
+      }));
+    const probe = { ip: "198.51.100.9", userAgent: "Probe/1" };
+    const target = { user: "Dana", userId: DANA, ...probe };
+    expect(logged).toEqual([
+      {
+        actorId: DANA,
+        action: "auth.sessionRevoked",
+        entityId: DANA,
+        data: { scope: "one", sessionId: s2.id, ...probe },
+      },
+      {
+        actorId: DANA,
+        action: "auth.passwordChanged",
+        entityId: DANA,
+        data: { revokeOtherSessions: "false", ...probe },
+      },
+      {
+        actorId: DANA,
+        action: "auth.sessionRevoked",
+        entityId: DANA,
+        data: { scope: "others", ...probe },
+      },
+      {
+        actorId: DANA,
+        action: "auth.signedOut",
+        entityId: DANA,
+        data: { sessionId: s1.id, ...probe },
+      },
+      {
+        actorId: DANA,
+        action: "auth.sessionRevoked",
+        entityId: DANA,
+        data: { scope: "all", ...probe },
+      },
+      {
+        actorId: DANA,
+        action: "auth.passwordResetRequested",
+        entityId: DANA,
+        data: probe,
+      },
+      {
+        actorId: DANA,
+        action: "auth.passwordReset",
+        entityId: DANA,
+        data: probe,
+      },
+      ...[
+        "auth.passwordSetByAdmin",
+        "auth.userSessionsRevoked",
+        "auth.userBanned",
+        "auth.userUnbanned",
+        "auth.impersonated",
+      ].map((action) => ({
+        actorId: ADMIN,
+        action,
+        entityId: DANA,
+        data: target,
+      })),
+    ]);
+
+    const json = JSON.stringify(rows);
+    for (const secret of [
+      PASSWORD,
+      CHANGED_PASSWORD,
+      RESET_PASSWORD,
+      ADMIN_SET_PASSWORD,
+      resetToken,
+      s1.token,
+      s2.token,
+      "nobody@example.com",
+    ]) {
+      expect(json).not.toContain(secret);
+    }
+    // The reset rows keep neither the address nor the link.
+    for (const row of rows.filter((r) =>
+      r.action.startsWith("auth.passwordReset")
+    )) {
+      expect(JSON.stringify(row)).not.toContain("dana@example.com");
+    }
+  }, 60_000);
+});

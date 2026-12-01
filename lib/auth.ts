@@ -14,7 +14,14 @@ import { admin } from "better-auth/plugins/admin";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { eq } from "drizzle-orm";
 import { recordActivity } from "./activity";
-import { authActivityFor, clientIpFrom } from "./auth-activity";
+import { userNameOf } from "./activity-names";
+import {
+  authActivityFor,
+  clientIpFrom,
+  passwordResetActivityFor,
+  sessionEndActivityFor,
+  withTargetName,
+} from "./auth-activity";
 import { isAllowedEmail } from "./branding";
 import { db } from "./db";
 import {
@@ -140,12 +147,23 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     maxPasswordLength: 128,
     resetPasswordTokenExpiresIn: RESET_PASSWORD_TOKEN_TTL_SECONDS,
-    sendResetPassword: async ({ user, url }) => {
+    // better-auth calls this only for an email that belongs to a user, so an
+    // unknown address leaves no row (the feed is no enumeration oracle). The
+    // row is not awaited: the response timing stays the email's alone.
+    sendResetPassword: async ({ user, url }, request) => {
       await sendResetPasswordEmail(user.email, {
         recipientName: user.name || user.email,
         resetUrl: url,
         expiresInMinutes: Math.round(RESET_PASSWORD_TOKEN_TTL_SECONDS / 60),
       });
+      void recordActivity(
+        passwordResetActivityFor("auth.passwordResetRequested", user, request)
+      );
+    },
+    onPasswordReset: async ({ user }, request) => {
+      void recordActivity(
+        passwordResetActivityFor("auth.passwordReset", user, request)
+      );
     },
   },
   socialProviders: MICROSOFT_AUTH_ENABLED
@@ -300,8 +318,9 @@ export const auth = betterAuth({
         }
       }
     }),
-    // After a request: record sign-ins, failed sign-ins and two-factor changes
-    // in the activity log (lib/auth-activity decides what is logged), and after
+    // After a request: record sign-ins, failed sign-ins, two-factor, password
+    // and session changes and admin actions on users in the activity log
+    // (lib/auth-activity decides what is logged), and after
     // a Microsoft sign-in pull the M365 photo in the background. Both are
     // fire-and-forget: not awaited, so sign-in never waits on them, and a
     // failure only logs. Dynamic import: lib/avatars-microsoft imports this
@@ -322,7 +341,14 @@ export const auth = betterAuth({
           ip: clientIpFrom(ctx.request?.headers),
           userAgent: ctx.request?.headers.get("user-agent") ?? null,
         });
-        if (row) void recordActivity(row);
+        // The target's name is read off the response path too.
+        if (row) {
+          void withTargetName(row, userNameOf)
+            .then(recordActivity)
+            .catch((error) =>
+              console.error("Auth activity logging failed:", error)
+            );
+        }
       } catch (error) {
         console.error("Auth activity logging failed:", error);
       }
@@ -378,6 +404,26 @@ export const auth = betterAuth({
                   ? signInMethodForRotation(path, previous)
                   : undefined) ?? signInMethodFor(path, ctx?.params));
           return { data: { ...session, signInMethod } };
+        },
+      },
+      // Sign-out and revoking one session delete the row inside the
+      // endpoint, so the deleted row is where their user is still known
+      // (lib/auth-activity decides which deletes are logged). Not awaited,
+      // and never fails the delete.
+      delete: {
+        after: async (session, ctx) => {
+          try {
+            const headers = ctx?.request?.headers;
+            const row = sessionEndActivityFor({
+              path: ctx?.path ?? "",
+              session,
+              ip: clientIpFrom(headers),
+              userAgent: headers?.get("user-agent") ?? null,
+            });
+            if (row) void recordActivity(row);
+          } catch (error) {
+            console.error("Auth activity logging failed:", error);
+          }
         },
       },
     },

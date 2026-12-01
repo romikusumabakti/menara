@@ -91,6 +91,10 @@ describe("compact markdown editor", () => {
     expect(container.querySelector(".ProseMirror")?.className).not.toContain(
       "min-h-[24rem]"
     );
+    // No handle, so no inline-start gutter reserved for it.
+    expect(container.querySelector(".ProseMirror")?.className).not.toContain(
+      "ps-9"
+    );
   });
 
   it("posts with Ctrl+Enter", async () => {

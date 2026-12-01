@@ -13,8 +13,8 @@ export function urlHost(url: string | null | undefined): string | null {
 
 // An environment's address (the host of its URL) as muted monospace secondary
 // text, placed beside its name. Renders nothing when there is no parseable URL.
-// Sits above a stretched row link (z-10) so its `title` still shows the full
-// host on hover.
+// Not lifted above a stretched row link: plain text must let clicks through
+// to the row (the row link's target is the environment anyway).
 export function EnvironmentHost({
   url,
   className,
@@ -28,7 +28,7 @@ export function EnvironmentHost({
     <span
       title={host}
       className={cn(
-        "relative z-10 min-w-0 truncate font-mono text-sm text-muted-foreground",
+        "min-w-0 truncate font-mono text-sm text-muted-foreground",
         className
       )}
     >

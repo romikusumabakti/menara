@@ -111,6 +111,20 @@ const rowAt = (i: number) => {
 };
 
 describe("ProjectsOverview columns", () => {
+  it("does not lift plain text above the row link", () => {
+    const row = rowAt(0);
+    const lifted = [...row.querySelectorAll<HTMLElement>(".z-10")];
+    // Only interactive children (the URL button, the status tooltip) may sit
+    // above the stretched link; text must let clicks through to the row.
+    for (const el of lifted) {
+      const interactive =
+        el.matches("a, button, [data-slot=tooltip-trigger]") ||
+        el.querySelector("a, button") !== null;
+      expect(interactive, el.outerHTML).toBe(true);
+    }
+    expect(row.querySelector("code")?.className).not.toContain("z-10");
+  });
+
   it("lists projects in one column", () => {
     const grid = container.querySelector("div.grid");
     expect(grid?.className).not.toContain("xl:grid-cols-2");
@@ -138,11 +152,7 @@ describe("ProjectsOverview columns", () => {
   it("truncates the DB name and owner with the full value in title", () => {
     const db = container.querySelector(`code[title="${LONG_DB}"]`);
     expect(db?.className).toContain("truncate");
-    expect(db?.className).toContain("z-10");
-    expect(db?.className).toContain("relative");
     const owner = container.querySelector('[title="Alice Example Longname"]');
-    expect(owner?.className).toContain("z-10");
-    expect(owner?.className).toContain("relative");
     expect(owner?.querySelector(".truncate")?.textContent).toBe(
       "Alice Example Longname"
     );

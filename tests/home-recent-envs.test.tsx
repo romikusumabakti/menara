@@ -56,6 +56,12 @@ describe("RecentEnvsSection", () => {
     });
     expect(container.querySelector("a[href='/ACME/staging']")).not.toBeNull();
     expect(container.querySelector("button")).toBeNull();
+    // The link stretches over the whole row, chevron and padding included.
+    const link = container.querySelector<HTMLElement>(
+      "a[href='/ACME/staging']"
+    );
+    expect(link?.closest("li")?.className).toContain("relative");
+    expect(link?.className).toContain("after:inset-0");
     act(() => root.unmount());
     container.remove();
   });

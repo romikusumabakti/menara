@@ -30,12 +30,12 @@ export function RecentEnvsSection({
           {environments.map((env) => (
             <li
               key={env.id}
-              className="group flex items-center gap-1 pe-2 transition-colors hover:bg-muted/40"
+              className="group relative flex items-center gap-1 pe-2 transition-colors hover:bg-muted/40"
             >
               <Link
                 href={env.path}
                 title={qualifiedEnvName(env.name, env.projectName)}
-                className="flex min-w-0 flex-1 flex-col px-3 py-2"
+                className="flex min-w-0 flex-1 flex-col px-3 py-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
               >
                 <span className="truncate text-sm">
                   {stripProjectPrefix(env.name, env.projectName)}

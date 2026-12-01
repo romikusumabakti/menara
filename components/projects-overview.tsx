@@ -536,10 +536,7 @@ function EnvironmentRow({
             <span className="hidden xl:block" />
           )}
           {env.dbName ? (
-            <code
-              title={env.dbName}
-              className="relative z-10 font-mono truncate"
-            >
+            <code title={env.dbName} className="font-mono truncate">
               {env.dbName}
             </code>
           ) : (
@@ -548,7 +545,7 @@ function EnvironmentRow({
           {env.owner ? (
             <span
               title={env.owner.name}
-              className="relative z-10 hidden min-w-0 items-center gap-1 sm:flex"
+              className="hidden min-w-0 items-center gap-1 sm:flex"
             >
               <span aria-hidden className="xl:hidden">
                 ·

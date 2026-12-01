@@ -133,6 +133,23 @@ describe("home attention strip", () => {
     expect(strip?.classList.contains("shrink-0")).toBe(true);
   });
 
+  it("stretches the row link over the whole row", async () => {
+    queryClient.setQueryData(ATTENTION_KEY, [GROUP]);
+    queryClient.setQueryData(BACKUP_KEY, null);
+    await render();
+    const link = container.querySelector<HTMLElement>(
+      `a[href="${GROUP.envPath}/history"]`
+    );
+    const row = link?.closest("li");
+    expect(row?.className).toContain("relative");
+    expect(link?.className).toContain("after:absolute");
+    expect(link?.className).toContain("after:inset-0");
+    for (const button of row?.querySelectorAll("button") ?? []) {
+      expect(button.className).toContain("relative");
+      expect(button.className).toContain("z-10");
+    }
+  });
+
   it("shows the stale instance backup item on its own", async () => {
     queryClient.setQueryData(ATTENTION_KEY, []);
     queryClient.setQueryData(BACKUP_KEY, { kind: "stale", at: null });

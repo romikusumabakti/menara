@@ -113,11 +113,11 @@ export function AttentionList({
   return (
     <ul className="flex flex-col divide-y">
       {instanceBackup ? (
-        <li className="flex items-center gap-2 px-3 py-2 hover:bg-muted/40 transition-colors">
+        <li className="relative flex items-center gap-2 px-3 py-2 hover:bg-muted/40 transition-colors">
           <CircleAlert className="size-3.5 shrink-0 text-destructive" />
           <Link
             href="/admin/instance"
-            className="flex min-w-0 flex-1 items-center gap-2"
+            className="flex min-w-0 flex-1 items-center gap-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
           >
             <span className="truncate text-sm">
               {instanceBackup.kind === "failed"
@@ -133,7 +133,7 @@ export function AttentionList({
               <Button
                 variant="ghost"
                 size="xs"
-                className="hover:bg-muted dark:hover:bg-muted"
+                className="relative z-10 hover:bg-muted dark:hover:bg-muted"
                 onClick={() => acknowledgeBackup(instanceBackup.backupId)}
               >
                 <Check />
@@ -146,13 +146,13 @@ export function AttentionList({
       {visible.map((g) => (
         <li
           key={groupId(g)}
-          className="flex items-center gap-2 px-3 py-2 hover:bg-muted/40 transition-colors"
+          className="relative flex items-center gap-2 px-3 py-2 hover:bg-muted/40 transition-colors"
         >
           <CircleAlert className="size-3.5 shrink-0 text-destructive" />
           <Link
             href={`${g.envPath}/history`}
             title={g.latest.errorMessage ?? g.latest.description}
-            className="flex min-w-0 flex-1 items-center gap-2"
+            className="flex min-w-0 flex-1 items-center gap-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
           >
             <span className="truncate text-sm">
               {kindLabel(g)} · {g.environmentName}
@@ -170,7 +170,7 @@ export function AttentionList({
             <Button
               variant="ghost"
               size="xs"
-              className="hover:bg-muted dark:hover:bg-muted"
+              className="relative z-10 hover:bg-muted dark:hover:bg-muted"
               onClick={() => createIssue(g)}
             >
               <FilePlus2 />
@@ -181,7 +181,7 @@ export function AttentionList({
             <Button
               variant="ghost"
               size="xs"
-              className="hover:bg-muted dark:hover:bg-muted"
+              className="relative z-10 hover:bg-muted dark:hover:bg-muted"
               onClick={() => acknowledge(g)}
             >
               <Check />

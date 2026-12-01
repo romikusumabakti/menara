@@ -1,3 +1,4 @@
+import { recordActivity } from "@/lib/activity";
 import {
   orgGrantRole,
   requireAnyProjectPermission,
@@ -144,6 +145,18 @@ export async function createDatabaseBackup(
     database,
     runId,
   });
+  await recordActivity({
+    actorId: session.user.id,
+    action: "database.backupRequested",
+    entityType: "environment",
+    entityId: environment.id,
+    data: {
+      environment: environment.name,
+      database,
+      compress: compress ? "true" : "false",
+      runId,
+    },
+  });
   return { runId };
 }
 
@@ -183,6 +196,7 @@ export async function restoreDatabaseBackup(
   // worker reads it directly when the DB location also matches, otherwise it
   // stages the file across hosts.
   let sourceEnvironmentId: string | undefined;
+  let sourceEnvironment: { name: string } | undefined;
   if (
     options.sourceEnvironmentId &&
     options.sourceEnvironmentId !== environmentId
@@ -214,6 +228,7 @@ export async function restoreDatabaseBackup(
     // The file comes from the source's backup directory.
     await requireAllowedBackup(source, orgGrantRole(session), filename);
     sourceEnvironmentId = source.id;
+    sourceEnvironment = source;
   } else {
     await requireAllowedBackup(environment, orgGrantRole(session), filename);
   }
@@ -236,6 +251,20 @@ export async function restoreDatabaseBackup(
     restartBackend: options.restartBackend ?? false,
     sourceEnvironmentId,
     runId,
+  });
+  await recordActivity({
+    actorId: session.user.id,
+    action: "database.restoreRequested",
+    entityType: "environment",
+    entityId: environment.id,
+    data: {
+      environment: environment.name,
+      database,
+      filename,
+      restartBackend: options.restartBackend ? "true" : "false",
+      ...(sourceEnvironment && { sourceEnvironment: sourceEnvironment.name }),
+      runId,
+    },
   });
   return { runId };
 }

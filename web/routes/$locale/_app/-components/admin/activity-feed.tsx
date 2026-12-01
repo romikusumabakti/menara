@@ -711,6 +711,72 @@ function message(
         count: Number(d.count),
         environment: String(d.environment),
       });
+    case "database.backupRequested":
+      return t("databaseBackupRequested", {
+        actor,
+        environment: String(d.environment),
+        database: String(d.database),
+      });
+    case "database.restoreRequested":
+      return t("databaseRestoreRequested", {
+        actor,
+        environment: String(d.environment),
+        database: String(d.database),
+        filename: String(d.filename),
+        hasSource: d.sourceEnvironment ? "true" : "false",
+        source: String(d.sourceEnvironment ?? ""),
+      });
+    case "database.created":
+      return t("databaseCreated", {
+        actor,
+        environment: String(d.environment),
+        database: String(d.database),
+      });
+    case "database.dropped":
+      return t("databaseDropped", {
+        actor,
+        environment: String(d.environment),
+        database: String(d.database),
+      });
+    case "database.renamed":
+      return t("databaseRenamed", {
+        actor,
+        environment: String(d.environment),
+        from: String(d.from),
+        to: String(d.to),
+      });
+    case "service.started":
+    case "service.stopped":
+    case "service.restarted":
+      return t("serviceControlled", {
+        actor,
+        environment: String(d.environment),
+        service: String(d.serviceName),
+        verb: row.action.slice("service.".length),
+      });
+    case "mockTime.travelled":
+      return t("mockTimeTravelled", {
+        actor,
+        environment: String(d.environment),
+        target: String(d.target),
+      });
+    case "mockTime.frozen":
+      return t("mockTimeFrozen", {
+        actor,
+        environment: String(d.environment),
+        at: String(d.at),
+      });
+    case "mockTime.advanced":
+      return t("mockTimeAdvanced", {
+        actor,
+        environment: String(d.environment),
+        duration: String(d.duration),
+      });
+    case "mockTime.reset":
+      return t("mockTimeReset", {
+        actor,
+        environment: String(d.environment),
+      });
     // Sign-in events. A failed attempt has no actor, so its sentence names the
     // email that was tried (empty for a failed second-factor check).
     case "auth.signed_in":

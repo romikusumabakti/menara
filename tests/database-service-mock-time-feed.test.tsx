@@ -1,0 +1,148 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { IntlProvider } from "use-intl";
+import { describe, expect, it, vi } from "vitest";
+import { applyBranding } from "@/i18n/branding";
+import enMessages from "../messages/en.json";
+
+vi.mock("@/web/api/activity", async () => {
+  const { infiniteQueryOptions } = await import("@tanstack/react-query");
+  return {
+    listActivityInfiniteQuery: () =>
+      infiniteQueryOptions({
+        queryKey: ["activity", "listActivityPage"],
+        initialPageParam: undefined as string | undefined,
+        queryFn: async () => ({ items: [], nextCursor: null }),
+        getNextPageParam: () => undefined,
+      }),
+  };
+});
+vi.mock("@/web/api/users", async () => {
+  const { queryOptions } = await import("@tanstack/react-query");
+  return {
+    listPeopleQuery: () =>
+      queryOptions({
+        queryKey: ["users", "listPeople"],
+        queryFn: async () => [],
+      }),
+  };
+});
+
+import { ActivityFeed } from "../web/routes/$locale/_app/-components/admin/activity-feed";
+
+const messages = applyBranding(enMessages, {
+  appName: "Menara",
+  companyName: null,
+  allowedEmailDomain: "example.com",
+});
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const row = (id: string, action: string, data: Record<string, unknown>) => ({
+  id,
+  action,
+  data,
+  actorId: null,
+  actorName: "Rina",
+  actorImage: null,
+  createdAt: new Date().toISOString(),
+});
+
+async function renderEvents(events: ReturnType<typeof row>[]) {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(["activity", "listActivityPage"], {
+    pages: [{ items: events, nextCursor: null }],
+    pageParams: [undefined],
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={messages}>
+          <ActivityFeed filters={{}} onFiltersChange={() => {}} />
+        </IntlProvider>
+      </QueryClientProvider>
+    );
+  });
+  const text = container.textContent ?? "";
+  await act(async () => root.unmount());
+  return text;
+}
+
+describe("activity page database, service and mock-time events", () => {
+  it("renders a sentence for every action, none unknown", async () => {
+    const text = await renderEvents([
+      row("1", "database.backupRequested", {
+        environment: "ACME Staging",
+        database: "acme",
+      }),
+      row("2", "database.restoreRequested", {
+        environment: "ACME Staging",
+        database: "acme",
+        filename: "acme.sql.gz",
+        sourceEnvironment: "ACME Source",
+      }),
+      row("3", "database.restoreRequested", {
+        environment: "ACME Staging",
+        database: "acme2",
+        filename: "b.sql.gz",
+      }),
+      row("4", "database.created", {
+        environment: "ACME Staging",
+        database: "acme_copy",
+      }),
+      row("5", "database.dropped", {
+        environment: "ACME Staging",
+        database: "acme_copy",
+      }),
+      row("6", "database.renamed", {
+        environment: "ACME Staging",
+        from: "acme_a",
+        to: "acme_b",
+      }),
+      row("7", "service.started", {
+        environment: "ACME Staging",
+        serviceName: "acme-api",
+      }),
+      row("8", "service.stopped", {
+        environment: "ACME Staging",
+        serviceName: "acme-api",
+      }),
+      row("9", "service.restarted", {
+        environment: "ACME Staging",
+        serviceName: "acme-api",
+      }),
+      row("10", "mockTime.travelled", {
+        environment: "ACME Staging",
+        target: "2026-03-01T00:00:00Z",
+      }),
+      row("11", "mockTime.frozen", { environment: "ACME Staging", at: "now" }),
+      row("12", "mockTime.advanced", {
+        environment: "ACME Staging",
+        duration: "P1D",
+      }),
+      row("13", "mockTime.reset", { environment: "ACME Staging" }),
+    ]);
+    expect(text).toContain("requested a backup of acme on ACME Staging");
+    expect(text).toContain("from acme.sql.gz (taken on ACME Source)");
+    expect(text).toContain("from b.sql.gz");
+    expect(text).not.toContain("b.sql.gz (");
+    expect(text).toContain("requested creating database acme_copy");
+    expect(text).toContain("requested dropping database acme_copy");
+    expect(text).toContain("renaming database acme_a to acme_b");
+    expect(text).toContain("started acme-api on ACME Staging");
+    expect(text).toContain("stopped acme-api on ACME Staging");
+    expect(text).toContain("restarted acme-api on ACME Staging");
+    expect(text).toContain("set the mock time of ACME Staging to");
+    expect(text).toContain("froze the mock time of ACME Staging at now");
+    expect(text).toContain("advanced the mock time of ACME Staging by P1D");
+    expect(text).toContain("reset the mock time of ACME Staging to real time");
+    expect(text).not.toMatch(/unknown/i);
+  });
+});

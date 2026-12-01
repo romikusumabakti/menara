@@ -1,3 +1,4 @@
+import { recordActivity } from "@/lib/activity";
 import { requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { type EnvironmentWithServers, runs } from "@/lib/db/schema";
@@ -146,6 +147,23 @@ async function recordAudit(
   }
 }
 
+// Mock-time rows never carry the clock API key or SSH details.
+async function recordClockActivity(
+  environment: EnvironmentWithServers,
+  userId: string,
+  action: "travelled" | "frozen" | "advanced" | "reset",
+  data: Record<string, string>,
+  runId?: string
+) {
+  await recordActivity({
+    actorId: userId,
+    action: `mockTime.${action}`,
+    entityType: "environment",
+    entityId: environment.id,
+    data: { environment: environment.name, ...data, ...(runId && { runId }) },
+  });
+}
+
 async function callMutating(
   environment: EnvironmentWithServers,
   userId: string,
@@ -265,6 +283,9 @@ export async function travelClock(
     true
   );
   if (!result.success) return result;
+  await recordClockActivity(ctx.environment, ctx.userId, "travelled", {
+    target,
+  });
   return { success: true, data: result.data as ClockState };
 }
 
@@ -289,6 +310,9 @@ export async function freezeClock(
     true
   );
   if (!result.success) return result;
+  await recordClockActivity(ctx.environment, ctx.userId, "frozen", {
+    at: at ?? "now",
+  });
   return { success: true, data: result.data as ClockState };
 }
 
@@ -309,6 +333,9 @@ export async function advanceClock(
     true
   );
   if (!result.success) return result;
+  await recordClockActivity(ctx.environment, ctx.userId, "advanced", {
+    duration,
+  });
   return { success: true, data: result.data as ClockState };
 }
 
@@ -326,6 +353,7 @@ export async function resetClock(
     false
   );
   if (!result.success) return result;
+  await recordClockActivity(ctx.environment, ctx.userId, "reset", {});
   return { success: true, data: null };
 }
 
@@ -350,6 +378,13 @@ export async function mockProjectTimeLegacy(
       mockedAt,
       runId,
     });
+    await recordClockActivity(
+      ctx.environment,
+      ctx.userId,
+      "travelled",
+      { target: mockedAt, legacy: "true" },
+      runId
+    );
     return { success: true, mode: "legacy", runId };
   } catch (error) {
     return { success: false, mode: "legacy", error: describeFetchError(error) };
@@ -459,6 +494,13 @@ export async function advanceClockLegacy(
       mockedAt: targetIso,
       runId,
     });
+    await recordClockActivity(
+      ctx.environment,
+      ctx.userId,
+      "advanced",
+      { duration, target: targetIso, legacy: "true" },
+      runId
+    );
     return { success: true, mode: "legacy", runId };
   } catch (err) {
     return { success: false, mode: "legacy", error: describeFetchError(err) };
@@ -481,6 +523,13 @@ export async function resetClockLegacy(
       environmentId: ctx.environment.id,
       runId,
     });
+    await recordClockActivity(
+      ctx.environment,
+      ctx.userId,
+      "reset",
+      { legacy: "true" },
+      runId
+    );
     return { success: true, mode: "legacy", runId };
   } catch (err) {
     return { success: false, mode: "legacy", error: describeFetchError(err) };

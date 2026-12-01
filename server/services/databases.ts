@@ -1,3 +1,4 @@
+import { recordActivity } from "@/lib/activity";
 import { orgGrantRole, requireProjectPermission } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
@@ -218,6 +219,13 @@ export async function createDatabase(
     database,
     runId,
   });
+  await recordActivity({
+    actorId: session.user.id,
+    action: "database.created",
+    entityType: "environment",
+    entityId: environment.id,
+    data: { environment: environment.name, database, runId },
+  });
   return { runId };
 }
 
@@ -256,6 +264,13 @@ export async function dropDatabase(
     environmentId: environment.id,
     database,
     runId,
+  });
+  await recordActivity({
+    actorId: session.user.id,
+    action: "database.dropped",
+    entityType: "environment",
+    entityId: environment.id,
+    data: { environment: environment.name, database, runId },
   });
   return { runId };
 }
@@ -304,6 +319,13 @@ export async function renameDatabase(
     from,
     to,
     runId,
+  });
+  await recordActivity({
+    actorId: session.user.id,
+    action: "database.renamed",
+    entityType: "environment",
+    entityId: environment.id,
+    data: { environment: environment.name, from, to, runId },
   });
   return { runId };
 }

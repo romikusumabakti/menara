@@ -4,6 +4,7 @@ import {
   requireProjectPermissionIn,
   scopeGrantRole,
 } from "@/lib/access-scope";
+import { recordActivity } from "@/lib/activity";
 import { orgGrantRole, requireAnyProjectPermission } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
@@ -187,8 +188,26 @@ export async function controlService(
     action: parsedAction.data,
     runId,
   });
+  await recordActivity({
+    actorId: session.user.id,
+    action: `service.${SERVICE_ACTION_PAST[parsedAction.data]}`,
+    entityType: "environment",
+    entityId: environment.id,
+    data: {
+      environment: environment.name,
+      role: parsedRole.data,
+      serviceName: cfg.serviceName,
+      runId,
+    },
+  });
   return { runId };
 }
+
+const SERVICE_ACTION_PAST = {
+  start: "started",
+  stop: "stopped",
+  restart: "restarted",
+} as const satisfies Record<ServiceAction, string>;
 
 function actionLabel(action: ServiceAction): string {
   if (action === "start") return "Start";

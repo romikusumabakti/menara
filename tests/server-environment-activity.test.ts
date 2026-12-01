@@ -274,6 +274,29 @@ describe("server activity", () => {
     expect(state.ops).toEqual(["select", "delete"]);
   });
 
+  it("bulk delete still deletes when the name lookup fails", async () => {
+    state.selects.push(new Error("lookup down") as never);
+    const result = await bulkDeleteServers([SERVER_ID]);
+    expect(result).toMatchObject({ success: true, deleted: 1 });
+    expect(state.recorded[0]).toMatchObject({
+      action: "server.bulkDeleted",
+      data: { servers: SERVER_ID, count: 1 },
+    });
+  });
+
+  it("bulk delete caps a long list of names", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `id-${i}`);
+    state.selects.push(
+      ids.map((id) => ({ id, name: `ACME Server Number ${id}` }))
+    );
+    await bulkDeleteServers(ids);
+    const names = String(
+      (state.recorded[0]?.data as Record<string, unknown>)?.servers
+    );
+    expect(names.length).toBeLessThanOrEqual(201);
+    expect(names.endsWith("…")).toBe(true);
+  });
+
   it("records no row for a server still in use", async () => {
     state.selects.push([{ name: "ACME Host" }]);
     state.deleteResults.push(Object.assign(new Error("fk"), { code: "23503" }));

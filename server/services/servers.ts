@@ -3,6 +3,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import { type OrgScope, requireOrgPermissionIn } from "@/lib/access-scope";
 import { recordActivity } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
+import { bestEffort, joinNames } from "@/lib/activity-names";
 import { requireSession } from "@/lib/auth-session";
 import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
@@ -449,10 +450,15 @@ export async function bulkDeleteServers(
     return { success: true, deleted: 0, failed: [] };
   }
   // Names are read first: the rows are gone after the delete.
-  const named = await db
-    .select({ id: servers.id, name: servers.name })
-    .from(servers)
-    .where(inArray(servers.id, ids));
+  // A failed read never blocks the delete: the id stands in for the name.
+  const named = await bestEffort(
+    () =>
+      db
+        .select({ id: servers.id, name: servers.name })
+        .from(servers)
+        .where(inArray(servers.id, ids)),
+    []
+  );
   const nameOf = new Map(named.map((row) => [row.id, row.name]));
   let deleted = 0;
   const deletedNames: string[] = [];
@@ -484,7 +490,7 @@ export async function bulkDeleteServers(
       actorId: session.user.id,
       action: "server.bulkDeleted",
       entityType: "server",
-      data: { servers: deletedNames.join(", "), count: deleted },
+      data: { servers: joinNames(deletedNames), count: deleted },
     });
   }
   return { success: true, deleted, failed };

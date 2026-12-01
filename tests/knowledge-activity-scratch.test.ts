@@ -60,6 +60,7 @@ const admin: KnowledgeActor = { userId: ADMIN, role: "admin" };
 const qa: KnowledgeActor = { userId: QA, role: "qa" };
 
 // Names that must never appear in a row about the restricted collection.
+const PUBLISHED = "2026-01-01T00:00:00Z";
 const HIDDEN = ["Zeta Vault", "Zeta Runbook", "zeta-runbook", "Zeta Renamed"];
 
 describe.skipIf(!enabled)("knowledge activity on Postgres", () => {
@@ -217,12 +218,14 @@ describe.skipIf(!enabled)("knowledge activity on Postgres", () => {
 
     const parent = await svc.createDocumentFor(qa, {
       collectionId: guides.id,
+      publishedAt: PUBLISHED,
       title: "Index",
       content: "root",
     });
     if (!parent.success) throw new Error("create failed");
     const created = await svc.createDocumentFor(qa, {
       collectionId: guides.id,
+      publishedAt: PUBLISHED,
       parentId: parent.data.id,
       title: "Deploy Guide",
       content: "body one",
@@ -252,6 +255,8 @@ describe.skipIf(!enabled)("knowledge activity on Postgres", () => {
       title: "Deploy Handbook",
       collection: "Field Notes",
       version: 1,
+      slugFrom: "deploy-guide",
+      slugTo: "deploy-handbook",
       titleFrom: "Deploy Guide",
       titleTo: "Deploy Handbook",
       contentChanged: "true",
@@ -402,5 +407,67 @@ describe.skipIf(!enabled)("knowledge activity on Postgres", () => {
       (r) => r.action === "knowledge.collectionDeleted"
     );
     expect(deletedCollection?.data).toMatchObject({ documentCount: 0 });
+  });
+
+  it("keeps the titles of draft documents out of the feed, even in an open collection", async () => {
+    const svc = await import("@/server/services/knowledge");
+    const before = (await d.select().from(schema.activityLog)).length;
+    const open = await svc.createCollectionFor(admin, { name: "Open Drafts" });
+    if (!open.success) throw new Error("create failed");
+    const other = await svc.createCollectionFor(admin, { name: "Open Other" });
+    if (!other.success) throw new Error("create failed");
+    const make = async (
+      title: string,
+      publishedAt?: string,
+      parentId?: string
+    ) => {
+      const made = await svc.createDocumentFor(admin, {
+        collectionId: open.data.id,
+        title,
+        content: "quiet body",
+        ...(publishedAt && { publishedAt }),
+        ...(parentId && { parentId }),
+      });
+      if (!made.success) throw new Error("create failed");
+      return made.data;
+    };
+    const draft = await make("Quiet Draft");
+    // A published document under a draft parent names the parent: restricted.
+    const child = await make("Quiet Child", PUBLISHED, draft.id);
+    const draftChild = await make("Quiet Sub Draft", undefined, undefined);
+    await svc.updateDocumentFor(admin, draft.id, { title: "Quiet Renamed" });
+    // Publishing a draft: the draft side is still hidden from auditors.
+    await svc.updateDocumentFor(admin, draftChild.id, {
+      publishedAt: PUBLISHED,
+    });
+    await svc.moveDocumentFor(admin, {
+      documentId: draft.id,
+      collectionId: other.data.id,
+      rank: "a2",
+    });
+    const revision = one(
+      await d
+        .select()
+        .from(schema.knowledgeRevisions)
+        .where(eq(schema.knowledgeRevisions.documentId, draft.id))
+    );
+    await svc.restoreRevisionFor(admin, draft.id, revision.id);
+    await svc.deleteDocumentFor(admin, draft.id);
+
+    const rowsAfter = (await d.select().from(schema.activityLog)).slice(before);
+    const documentRows = rowsAfter.filter(
+      (r) =>
+        r.action.startsWith("knowledge.document") ||
+        r.action === "knowledge.revisionRestored"
+    );
+    // create x3, update x2, move, restore, delete = 8, all restricted.
+    expect(documentRows).toHaveLength(8);
+    for (const row of documentRows) {
+      expect((row.data as Record<string, unknown>).restricted).toBe("true");
+      const text = JSON.stringify(row);
+      expect(text).not.toContain("Quiet");
+      expect(text).not.toContain("quiet");
+    }
+    expect(child.id).toBeTruthy();
   });
 });

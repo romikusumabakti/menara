@@ -168,6 +168,13 @@ function openInfos(
 
 const RESTRICTED = { restricted: "true" } as const;
 
+// A draft is readable only by its author and knowledge managers (lib/knowledge),
+// so an audit reader could not open it even in an open collection: a row about
+// a draft (before or after the change) is restricted like one about a
+// restricted collection.
+const isDraft = (doc: { publishedAt: Date | null } | null | undefined) =>
+  !doc || doc.publishedAt === null;
+
 const rolesText = (roles: readonly string[]) => [...roles].sort().join(", ");
 
 // --- Collections (admin-managed) --------------------------------------------
@@ -548,15 +555,18 @@ export async function createDocumentFor(
     action: "knowledge.documentCreated",
     entityType: "knowledgeDocument",
     entityId: created.id,
-    data: openInfos(info)
-      ? {
-          title: created.title,
-          slug: created.slug,
-          collection: info?.name ?? "",
-          // A parent shares the collection, so it is as open as the document.
-          ...(createdParent && { parent: createdParent.title }),
-        }
-      : RESTRICTED,
+    data:
+      openInfos(info) &&
+      !isDraft(created) &&
+      !(createdParent && isDraft(createdParent))
+        ? {
+            title: created.title,
+            slug: created.slug,
+            collection: info?.name ?? "",
+            // A parent shares the collection, so it is as open as the document.
+            ...(createdParent && { parent: createdParent.title }),
+          }
+        : RESTRICTED,
   });
   return { success: true, data: created };
 }
@@ -733,9 +743,10 @@ async function recordDocumentUpdate(
       : collectionInfoOf(doc.collectionId),
   ]);
   const target = to === undefined ? from : to;
-  const open = openInfos(from, target);
+  const open = openInfos(from, target) && !isDraft(before) && !isDraft(doc);
   const view = (d: KnowledgeDocument, collection: string) => ({
     title: d.title,
+    slug: d.slug,
     content: d.content,
     type: d.docType,
     collection,
@@ -756,7 +767,7 @@ async function recordDocumentUpdate(
           ...changedFields(
             view(before, from?.name ?? ""),
             view(doc, target?.name ?? ""),
-            { show: ["title", "collection"], secret: ["content"] }
+            { show: ["title", "slug", "collection"], secret: ["content"] }
           ),
         }
       : { ...RESTRICTED, version: doc.version },
@@ -865,14 +876,15 @@ async function recordDocumentMove(
     action: "knowledge.documentMoved",
     entityType: "knowledgeDocument",
     entityId: before.id,
-    data: openInfos(from, target)
-      ? {
-          title: before.title,
-          from: from?.name ?? "",
-          to: target?.name ?? "",
-          ...(changed && { collectionChanged: "true" }),
-        }
-      : RESTRICTED,
+    data:
+      openInfos(from, target) && !isDraft(before)
+        ? {
+            title: before.title,
+            from: from?.name ?? "",
+            to: target?.name ?? "",
+            ...(changed && { collectionChanged: "true" }),
+          }
+        : RESTRICTED,
   });
 }
 
@@ -992,7 +1004,7 @@ export async function deleteDocumentFor(
         entityType: "knowledgeDocument",
         entityId: id,
         data:
-          before && openInfos(info)
+          before && !isDraft(before) && openInfos(info)
             ? { title: before.title, collection: info?.name ?? "" }
             : RESTRICTED,
       });
@@ -1075,7 +1087,7 @@ export async function restoreRevisionFor(
     entityType: "knowledgeDocument",
     entityId: restored.id,
     data: {
-      ...(openInfos(info)
+      ...(openInfos(info) && !isDraft(restored)
         ? { title: restored.title, collection: info?.name ?? "" }
         : RESTRICTED),
       revisionId,

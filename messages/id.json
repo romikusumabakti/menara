@@ -2543,6 +2543,7 @@
       "content": "isi",
       "collection": "koleksi",
       "parentDocument": "dokumen induk",
+      "slug": "nama URL",
       "visibleToRoles": "terlihat oleh",
       "published": "terbit",
       "icon": "ikon"

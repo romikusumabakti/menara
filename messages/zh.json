@@ -2494,7 +2494,7 @@
     "knowledgeCollectionCreated": "{actor} 创建了 {restricted, select, true {一个受限的知识集合} other {知识集合 {collection}}}",
     "knowledgeCollectionUpdated": "{actor} 修改了 {restricted, select, true {一个受限的知识集合{visibilityChanged, select, true {（可见范围）} other {}}} other {知识集合 {collection} ({changes})}}",
     "knowledgeCollectionDeleted": "{actor} 删除了 {restricted, select, true {一个受限的知识集合} other {知识集合 {collection}}}{documents, plural, =0 {} one {及其 # 份文档} other {及其 # 份文档}}",
-    "knowledgeCollectionMoved": "{actor} 调整了顺序： {restricted, select, true {一个受限的知识集合} other {知识集合 {collection}}}",
+    "knowledgeCollectionMoved": "{actor} 调整了{restricted, select, true {一个受限的知识集合} other {知识集合 {collection}}}的顺序",
     "knowledgeDocumentCreated": "{actor} 创建了 {restricted, select, true {一份受限文档} other {文档 {title} 于 {collection}}}",
     "knowledgeDocumentUpdated": "{actor} 编辑了 {restricted, select, true {一份受限文档} other {文档 {title}{hasChanges, select, true { ({changes})} other {}}}}",
     "knowledgeDocumentMoved": "{actor} 移动了 {restricted, select, true {一份受限文档} other {文档 {title}{collectionChanged, select, true { 从 {from} 到 {to}} other {}}}}",
@@ -2543,6 +2543,7 @@
       "content": "内容",
       "collection": "集合",
       "parentDocument": "父文档",
+      "slug": "URL 名称",
       "visibleToRoles": "可见角色",
       "published": "已发布",
       "icon": "图标"

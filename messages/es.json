@@ -2543,6 +2543,7 @@
       "content": "contenido",
       "collection": "colección",
       "parentDocument": "documento padre",
+      "slug": "nombre de URL",
       "visibleToRoles": "visible para",
       "published": "publicado",
       "icon": "icono"

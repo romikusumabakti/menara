@@ -1097,6 +1097,72 @@ function message(
         inviter: String(d.inviter ?? ""),
         hasInviter: d.inviter ? "true" : "false",
       });
+    case "knowledge.collectionCreated":
+      return t("knowledgeCollectionCreated", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        collection: String(d.collection ?? ""),
+      });
+    case "knowledge.collectionUpdated":
+      return t("knowledgeCollectionUpdated", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        visibilityChanged: String(d.visibilityChanged === "true"),
+        collection: String(d.collection ?? ""),
+        changes: changesSummary(t, d),
+      });
+    case "knowledge.collectionDeleted":
+      return t("knowledgeCollectionDeleted", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        collection: String(d.collection ?? ""),
+        documents: Number(d.documentCount ?? 0),
+      });
+    case "knowledge.collectionMoved":
+      return t("knowledgeCollectionMoved", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        collection: String(d.collection ?? ""),
+      });
+    case "knowledge.documentCreated":
+      return t("knowledgeDocumentCreated", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        title: String(d.title ?? ""),
+        collection: String(d.collection ?? ""),
+      });
+    case "knowledge.documentUpdated": {
+      const changes = changesSummary(t, d);
+      return t("knowledgeDocumentUpdated", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        title: String(d.title ?? ""),
+        hasChanges: String(changes !== ""),
+        changes,
+      });
+    }
+    case "knowledge.documentMoved":
+      return t("knowledgeDocumentMoved", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        title: String(d.title ?? ""),
+        collectionChanged: String(d.collectionChanged === "true"),
+        from: String(d.from ?? ""),
+        to: String(d.to ?? ""),
+      });
+    case "knowledge.documentDeleted":
+      return t("knowledgeDocumentDeleted", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        title: String(d.title ?? ""),
+        collection: String(d.collection ?? ""),
+      });
+    case "knowledge.revisionRestored":
+      return t("knowledgeRevisionRestored", {
+        actor,
+        restricted: String(d.restricted === "true"),
+        title: String(d.title ?? ""),
+      });
     default:
       return t("unknown", { actor });
   }

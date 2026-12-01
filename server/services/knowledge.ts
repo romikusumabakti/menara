@@ -1,5 +1,8 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { requireOrgPermissionIn } from "@/lib/access-scope";
+import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
+import { bestEffort, openToAuditors } from "@/lib/activity-names";
 import { requireSession } from "@/lib/auth-session";
 import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
@@ -129,6 +132,44 @@ async function checkedVisibleToRoles(roles: string[]): Promise<OrgRole[]> {
   badRequest(t("knowledgeVisibilityInvalid"), "knowledgeVisibilityInvalid");
 }
 
+// --- Activity ---------------------------------------------------------------
+
+// Rows about knowledge changes. A collection whose visibility does not cover
+// every audit:read role must not leak through the feed: its rows carry ids and
+// `restricted: "true"`, never a collection name or a document title, slug or
+// body. A change that touches two collections is restricted when either is;
+// one whose collection cannot be read is restricted too.
+
+type CollectionInfo = { name: string; visibleToRoles: string[] };
+
+const collectionInfoOf = (id: string) =>
+  bestEffort<CollectionInfo | null>(async () => {
+    const [row] = await db
+      .select({
+        name: knowledgeCollections.name,
+        visibleToRoles: knowledgeCollections.visibleToRoles,
+      })
+      .from(knowledgeCollections)
+      .where(eq(knowledgeCollections.id, id))
+      .limit(1);
+    return row ?? null;
+  }, null);
+
+/** The infos when every one of them is open to auditors, else null. */
+function openInfos(
+  ...infos: (CollectionInfo | null)[]
+): CollectionInfo[] | null {
+  const open = infos.filter(
+    (info): info is CollectionInfo =>
+      info !== null && openToAuditors(info.visibleToRoles)
+  );
+  return open.length === infos.length ? open : null;
+}
+
+const RESTRICTED = { restricted: "true" } as const;
+
+const rolesText = (roles: readonly string[]) => [...roles].sort().join(", ");
+
 // --- Collections (admin-managed) --------------------------------------------
 
 export async function createCollection(
@@ -161,6 +202,18 @@ export async function createCollectionFor(
         .returning(),
       "knowledge collection"
     );
+    await recordActivity({
+      actorId: actor.userId,
+      action: "knowledge.collectionCreated",
+      entityType: "knowledgeCollection",
+      entityId: created.id,
+      data: openToAuditors(created.visibleToRoles)
+        ? {
+            collection: created.name,
+            visibleToRoles: rolesText(created.visibleToRoles),
+          }
+        : RESTRICTED,
+    });
     return { success: true, data: created };
   } catch (error) {
     console.error("Failed to create collection:", error);
@@ -198,6 +251,14 @@ export async function updateCollectionFor(
   if (visibleToRoles !== undefined) {
     set.visibleToRoles = await checkedVisibleToRoles(visibleToRoles);
   }
+  const before = await bestEffort<KnowledgeCollection | null>(async () => {
+    const [row] = await db
+      .select()
+      .from(knowledgeCollections)
+      .where(eq(knowledgeCollections.id, id))
+      .limit(1);
+    return row ?? null;
+  }, null);
   try {
     const [updated] = await db
       .update(knowledgeCollections)
@@ -205,6 +266,7 @@ export async function updateCollectionFor(
       .where(eq(knowledgeCollections.id, id))
       .returning();
     if (!updated) return { success: false, message: "Collection not found" };
+    await recordCollectionUpdate(actor, before, updated);
     return { success: true, data: updated };
   } catch (error) {
     console.error(`Failed to update collection ${id}:`, error);
@@ -212,19 +274,79 @@ export async function updateCollectionFor(
   }
 }
 
+async function recordCollectionUpdate(
+  actor: KnowledgeActor,
+  before: KnowledgeCollection | null,
+  updated: KnowledgeCollection
+): Promise<void> {
+  const view = (c: KnowledgeCollection) => ({
+    name: c.name,
+    description: c.description,
+    icon: c.icon,
+    visibleToRoles: rolesText(c.visibleToRoles),
+  });
+  // Unreadable before-state: nothing to diff, and restricted by the rule.
+  const diff = before
+    ? changedFields(view(before), view(updated), {
+        show: ["name", "visibleToRoles"],
+        secret: [],
+      })
+    : {};
+  if (before && !diff.changed) return;
+  const open = openInfos(before, updated);
+  await recordActivity({
+    actorId: actor.userId,
+    action: "knowledge.collectionUpdated",
+    entityType: "knowledgeCollection",
+    entityId: updated.id,
+    data: open
+      ? { collection: updated.name, ...diff }
+      : {
+          ...RESTRICTED,
+          ...(diff.changed?.split(",").includes("visibleToRoles") && {
+            visibilityChanged: "true",
+          }),
+        },
+  });
+}
+
 export async function deleteCollection(
   id: string
 ): Promise<ActionResponse<never>> {
-  await requireOrgPermission({ knowledge: ["manage"] });
+  const session = await requireOrgPermission({ knowledge: ["manage"] });
   if (!knowledgeIdSchema.safeParse(id).success) {
     return { success: false, message: "Invalid collection id" };
   }
+  // Read before the delete: the row and its documents are gone after it.
+  const before = await collectionInfoOf(id);
+  const documentCount = await bestEffort(async () => {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(knowledgeDocuments)
+      .where(eq(knowledgeDocuments.collectionId, id));
+    return row?.count ?? 0;
+  }, 0);
   try {
     // Documents cascade-delete via the FK; their revisions and links cascade in
     // turn. Confirmed destructive — admin-gated and the UI warns first.
-    await db
+    const deleted = await db
       .delete(knowledgeCollections)
-      .where(eq(knowledgeCollections.id, id));
+      .where(eq(knowledgeCollections.id, id))
+      .returning({ id: knowledgeCollections.id });
+    if (deleted.length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "knowledge.collectionDeleted",
+        entityType: "knowledgeCollection",
+        entityId: id,
+        data: {
+          ...(openInfos(before)
+            ? { collection: before?.name ?? "" }
+            : RESTRICTED),
+          documentCount,
+        },
+      });
+    }
     return { success: true };
   } catch (error) {
     console.error(`Failed to delete collection ${id}:`, error);
@@ -238,17 +360,27 @@ export async function deleteCollection(
 export async function moveCollection(
   data: unknown
 ): Promise<ActionResponse<never>> {
-  await requireOrgPermission({ knowledge: ["manage"] });
+  const session = await requireOrgPermission({ knowledge: ["manage"] });
   const parsed = collectionMoveSchema.safeParse(data);
   if (!parsed.success) {
     return { success: false, message: "Invalid move data" };
   }
   const { collectionId, rank } = parsed.data;
   try {
-    await db
+    const [moved] = await db
       .update(knowledgeCollections)
       .set({ rank, updatedAt: new Date() })
-      .where(eq(knowledgeCollections.id, collectionId));
+      .where(eq(knowledgeCollections.id, collectionId))
+      .returning();
+    if (moved) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "knowledge.collectionMoved",
+        entityType: "knowledgeCollection",
+        entityId: collectionId,
+        data: openInfos(moved) ? { collection: moved.name } : RESTRICTED,
+      });
+    }
     return { success: true };
   } catch (error) {
     console.error(`Failed to move collection ${collectionId}:`, error);
@@ -362,12 +494,14 @@ export async function createDocumentFor(
   } = parsed.data;
   const viewer = viewerOf(actor);
   let created: KnowledgeDocument | null = null;
+  let createdParent: KnowledgeDocument | undefined;
   try {
     // A collection or parent the actor may not see reads as missing; a
     // visible parent must sit in the same collection.
     const parent = parentId
       ? await findVisibleDoc(db, viewer, parentId)
       : undefined;
+    createdParent = parent;
     const visible =
       (await collectionVisible(db, viewer, collectionId)) &&
       (!parentId || parent !== undefined);
@@ -408,6 +542,22 @@ export async function createDocumentFor(
     return { success: false, message: "Failed to create document" };
   }
   if (!created) notFound();
+  const info = await collectionInfoOf(created.collectionId);
+  await recordActivity({
+    actorId: actor.userId,
+    action: "knowledge.documentCreated",
+    entityType: "knowledgeDocument",
+    entityId: created.id,
+    data: openInfos(info)
+      ? {
+          title: created.title,
+          slug: created.slug,
+          collection: info?.name ?? "",
+          // A parent shares the collection, so it is as open as the document.
+          ...(createdParent && { parent: createdParent.title }),
+        }
+      : RESTRICTED,
+  });
   return { success: true, data: created };
 }
 
@@ -440,7 +590,7 @@ export async function updateDocumentFor(
     | { kind: "notfound" }
     | { kind: "stale" }
     | { kind: "foreignParent" }
-    | { kind: "ok"; doc: KnowledgeDocument };
+    | { kind: "ok"; doc: KnowledgeDocument; before: KnowledgeDocument };
   try {
     result = await db.transaction(async (tx) => {
       // Hidden (another role's collection, someone else's draft) reads as
@@ -549,7 +699,7 @@ export async function updateDocumentFor(
       if (input.content !== undefined) {
         await rebuildLinks(tx, id, nextContent);
       }
-      return { kind: "ok", doc } as const;
+      return { kind: "ok", doc, before: existing } as const;
     });
   } catch (error) {
     console.error(`Failed to update document ${id}:`, error);
@@ -566,7 +716,51 @@ export async function updateDocumentFor(
       message: "Document changed since you opened it — reload and retry",
     };
   }
+  await recordDocumentUpdate(actor, result.before, result.doc);
   return { success: true, data: result.doc };
+}
+
+// Never the body: a changed one is flagged `contentChanged`, nothing more.
+async function recordDocumentUpdate(
+  actor: KnowledgeActor,
+  before: KnowledgeDocument,
+  doc: KnowledgeDocument
+): Promise<void> {
+  const [from, to] = await Promise.all([
+    collectionInfoOf(before.collectionId),
+    before.collectionId === doc.collectionId
+      ? undefined
+      : collectionInfoOf(doc.collectionId),
+  ]);
+  const target = to === undefined ? from : to;
+  const open = openInfos(from, target);
+  const view = (d: KnowledgeDocument, collection: string) => ({
+    title: d.title,
+    content: d.content,
+    type: d.docType,
+    collection,
+    parentDocument: d.parentId,
+    project: d.projectId,
+    published: d.publishedAt ? "true" : "false",
+  });
+  await recordActivity({
+    actorId: actor.userId,
+    action: "knowledge.documentUpdated",
+    entityType: "knowledgeDocument",
+    entityId: doc.id,
+    data: open
+      ? {
+          title: doc.title,
+          collection: target?.name ?? "",
+          version: doc.version,
+          ...changedFields(
+            view(before, from?.name ?? ""),
+            view(doc, target?.name ?? ""),
+            { show: ["title", "collection"], secret: ["content"] }
+          ),
+        }
+      : { ...RESTRICTED, version: doc.version },
+  });
 }
 
 export async function moveDocument(
@@ -587,6 +781,7 @@ export async function moveDocumentFor(
   const { documentId, collectionId, parentId, rank } = parsed.data;
   const viewer = viewerOf(actor);
   let outcome: "ok" | "notfound" | "foreignParent";
+  let moved: KnowledgeDocument | undefined;
   try {
     outcome = await db.transaction(async (tx) => {
       // The moved document, its destination collection and a new parent are
@@ -636,6 +831,7 @@ export async function moveDocumentFor(
       if (collectionId !== existing.collectionId) {
         await carrySubtree(tx, documentId, existing.collectionId, collectionId);
       }
+      moved = existing;
       return "ok";
     });
   } catch (error) {
@@ -649,7 +845,35 @@ export async function moveDocumentFor(
   if (outcome === "foreignParent") {
     return { success: false, message: PARENT_IN_OTHER_COLLECTION };
   }
+  if (moved) await recordDocumentMove(actor, moved, collectionId);
   return { success: true };
+}
+
+async function recordDocumentMove(
+  actor: KnowledgeActor,
+  before: KnowledgeDocument,
+  toCollectionId: string
+): Promise<void> {
+  const changed = before.collectionId !== toCollectionId;
+  const [from, to] = await Promise.all([
+    collectionInfoOf(before.collectionId),
+    changed ? collectionInfoOf(toCollectionId) : undefined,
+  ]);
+  const target = to === undefined ? from : to;
+  await recordActivity({
+    actorId: actor.userId,
+    action: "knowledge.documentMoved",
+    entityType: "knowledgeDocument",
+    entityId: before.id,
+    data: openInfos(from, target)
+      ? {
+          title: before.title,
+          from: from?.name ?? "",
+          to: target?.name ?? "",
+          ...(changed && { collectionChanged: "true" }),
+        }
+      : RESTRICTED,
+  });
 }
 
 // Thrown inside moveDocument's transaction when the requested parent sits below
@@ -746,8 +970,33 @@ export async function deleteDocumentFor(
   if (!knowledgeIdSchema.safeParse(id).success) {
     return { success: false, message: "Invalid document id" };
   }
+  // Read before the delete: the title and collection are gone after it.
+  const before = await bestEffort<KnowledgeDocument | null>(async () => {
+    const [row] = await db
+      .select()
+      .from(knowledgeDocuments)
+      .where(eq(knowledgeDocuments.id, id))
+      .limit(1);
+    return row ?? null;
+  }, null);
+  const info = before ? await collectionInfoOf(before.collectionId) : null;
   try {
-    await db.delete(knowledgeDocuments).where(eq(knowledgeDocuments.id, id));
+    const deleted = await db
+      .delete(knowledgeDocuments)
+      .where(eq(knowledgeDocuments.id, id))
+      .returning({ id: knowledgeDocuments.id });
+    if (deleted.length > 0) {
+      await recordActivity({
+        actorId: actor.userId,
+        action: "knowledge.documentDeleted",
+        entityType: "knowledgeDocument",
+        entityId: id,
+        data:
+          before && openInfos(info)
+            ? { title: before.title, collection: info?.name ?? "" }
+            : RESTRICTED,
+      });
+    }
     return { success: true };
   } catch (error) {
     console.error(`Failed to delete document ${id}:`, error);
@@ -819,6 +1068,20 @@ export async function restoreRevisionFor(
     return { success: false, message: "Failed to restore revision" };
   }
   if (!restored) notFound();
+  const info = await collectionInfoOf(restored.collectionId);
+  await recordActivity({
+    actorId: actor.userId,
+    action: "knowledge.revisionRestored",
+    entityType: "knowledgeDocument",
+    entityId: restored.id,
+    data: {
+      ...(openInfos(info)
+        ? { title: restored.title, collection: info?.name ?? "" }
+        : RESTRICTED),
+      revisionId,
+      version: restored.version,
+    },
+  });
   return { success: true, data: restored };
 }
 

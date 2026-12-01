@@ -680,3 +680,113 @@ describe("activity page issue events", () => {
     expect(text).not.toContain("did something");
   });
 });
+
+describe("activity page knowledge events", () => {
+  it("renders open and restricted knowledge changes as sentences", async () => {
+    const text = await renderEvents([
+      row("1", "knowledge.collectionCreated", { collection: "Guides" }),
+      row("2", "knowledge.collectionUpdated", {
+        collection: "Handbooks",
+        changed: "name,visibleToRoles",
+        nameFrom: "Guides",
+        nameTo: "Handbooks",
+        visibleToRolesFrom: "",
+        visibleToRolesTo: "infra",
+      }),
+      row("3", "knowledge.collectionUpdated", {
+        restricted: "true",
+        visibilityChanged: "true",
+      }),
+      row("4", "knowledge.collectionDeleted", {
+        collection: "Guides",
+        documentCount: 2,
+      }),
+      row("5", "knowledge.collectionDeleted", {
+        restricted: "true",
+        documentCount: 0,
+      }),
+      row("6", "knowledge.collectionMoved", { collection: "Guides" }),
+      row("7", "knowledge.documentCreated", {
+        title: "Deploy Guide",
+        slug: "deploy-guide",
+        collection: "Guides",
+      }),
+      row("8", "knowledge.documentUpdated", {
+        title: "Deploy Handbook",
+        collection: "Guides",
+        version: 2,
+        changed: "title,content",
+        titleFrom: "Deploy Guide",
+        titleTo: "Deploy Handbook",
+        contentChanged: "true",
+      }),
+      row("9", "knowledge.documentMoved", {
+        title: "Deploy Handbook",
+        from: "Guides",
+        to: "Archive",
+        collectionChanged: "true",
+      }),
+      row("10", "knowledge.documentMoved", {
+        title: "Deploy Handbook",
+        from: "Guides",
+        to: "Guides",
+      }),
+      row("11", "knowledge.documentDeleted", {
+        title: "Deploy Handbook",
+        collection: "Archive",
+      }),
+      row("12", "knowledge.revisionRestored", {
+        title: "Deploy Guide",
+        version: 4,
+      }),
+      row("13", "knowledge.documentUpdated", {
+        restricted: "true",
+        version: 3,
+      }),
+      row("14", "knowledge.documentCreated", { restricted: "true" }),
+      row("15", "knowledge.documentDeleted", { restricted: "true" }),
+      row("16", "knowledge.documentMoved", { restricted: "true" }),
+      row("17", "knowledge.revisionRestored", { restricted: "true" }),
+      row("18", "knowledge.collectionCreated", { restricted: "true" }),
+      row("19", "knowledge.collectionMoved", { restricted: "true" }),
+    ]);
+    expect(text).toContain("Rina created the knowledge collection Guides");
+    expect(text).toContain(
+      "Rina changed the knowledge collection Handbooks (name: Guides → Handbooks, visible to: — → infra)"
+    );
+    expect(text).toContain(
+      "Rina changed a restricted knowledge collection (visibility)"
+    );
+    expect(text).toContain(
+      "Rina deleted the knowledge collection Guides and its 2 documents"
+    );
+    expect(text).toContain("Rina deleted a restricted knowledge collection");
+    expect(text).toContain("Rina reordered the knowledge collection Guides");
+    expect(text).toContain("Rina created the document Deploy Guide in Guides");
+    expect(text).toContain(
+      "Rina edited the document Deploy Handbook (title: Deploy Guide → Deploy Handbook, content)"
+    );
+    expect(text).toContain(
+      "Rina moved the document Deploy Handbook from Guides to Archive"
+    );
+    expect(text).toContain("Rina moved the document Deploy Handbook");
+    expect(text).toContain(
+      "Rina deleted the document Deploy Handbook from Archive"
+    );
+    expect(text).toContain(
+      "Rina restored the document Deploy Guide to an earlier version"
+    );
+    for (const action of [
+      "edited",
+      "created",
+      "deleted",
+      "moved",
+      "restored",
+    ]) {
+      expect(text).toContain(`Rina ${action} a restricted document`);
+    }
+    expect(text).toContain("Rina created a restricted knowledge collection");
+    expect(text).toContain("Rina reordered a restricted knowledge collection");
+    expect(text).not.toContain("did something");
+  });
+});

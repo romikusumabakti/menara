@@ -12,6 +12,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
+import { canOrg, ORG_ROLES } from "@/lib/permissions";
 
 // Display names for activity rows. Best-effort by design: a lookup that fails
 // gives the fallback and never fails the change that already landed.
@@ -170,4 +171,22 @@ export function withoutCredentials(url: string | null | undefined): string {
 export function joinNames(names: string[]): string {
   const text = names.join(", ");
   return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+}
+
+/**
+ * Whether everyone who can read the activity feed (the org roles holding
+ * `audit:read`, derived from lib/permissions) can also read a knowledge
+ * collection visible to `visibleToRoles`: an empty list is every role, and a
+ * list that names every audit role is open too. A role with `knowledge:manage`
+ * sees every collection without being listed (a list never names admin), so
+ * it never counts against a list. Activity rows about a collection that is not
+ * open to them must not carry its titles or names.
+ */
+export function openToAuditors(visibleToRoles: readonly string[]): boolean {
+  if (visibleToRoles.length === 0) return true;
+  return ORG_ROLES.filter(
+    (role) =>
+      canOrg(role, { audit: ["read"] }) &&
+      !canOrg(role, { knowledge: ["manage"] })
+  ).every((role) => visibleToRoles.includes(role));
 }

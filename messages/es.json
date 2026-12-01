@@ -4198,7 +4198,7 @@
     "drafts": "Borradores ({count})",
     "draftsTitle": "Borradores",
     "closeDrafts": "Cerrar borradores",
-    "draftsHint": "Crea un borrador a partir de este chat, revisa y edita su contenido y guárdalo.",
+    "draftsHint": "Pide al asistente una sección de BRD o un borrador de ticket de Jira, y luego revísalo y edítalo aquí antes de guardar.",
     "draftBrd": "Borrador de BRD",
     "draftJira": "Borrador de incidencia",
     "draftReady": "Borrador listo",

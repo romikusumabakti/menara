@@ -4198,7 +4198,7 @@
     "drafts": "Drafts ({count})",
     "draftsTitle": "Drafts",
     "closeDrafts": "Close drafts",
-    "draftsHint": "Draft from this chat, review and edit the content, then save.",
+    "draftsHint": "Ask the assistant for a BRD section or a Jira ticket draft, then review and edit it here before saving.",
     "draftBrd": "BRD draft",
     "draftJira": "Issue draft",
     "draftReady": "Draft ready",

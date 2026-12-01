@@ -4198,7 +4198,7 @@
     "drafts": "草稿（{count}）",
     "draftsTitle": "草稿",
     "closeDrafts": "关闭草稿",
-    "draftsHint": "根据此聊天生成草稿，检查并编辑内容，然后保存。",
+    "draftsHint": "请助手生成 BRD 章节或 Jira 工单草稿，然后在此检查并编辑，再保存。",
     "draftBrd": "BRD 草稿",
     "draftJira": "问题草稿",
     "draftReady": "草稿已就绪",

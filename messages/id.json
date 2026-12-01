@@ -4198,7 +4198,7 @@
     "drafts": "Draf ({count})",
     "draftsTitle": "Draf",
     "closeDrafts": "Tutup draf",
-    "draftsHint": "Buat draf dari chat ini, periksa dan ubah isinya, lalu simpan.",
+    "draftsHint": "Minta asisten membuat bagian BRD atau draf tiket Jira, lalu tinjau dan sunting di sini sebelum menyimpan.",
     "draftBrd": "Draf BRD",
     "draftJira": "Draf issue",
     "draftReady": "Draf siap",

@@ -255,7 +255,8 @@ export function SlashMenu({
   editor: Editor;
   store: SlashStore;
   labels?: SlashLabels;
-  onImage: () => void;
+  /** Without it the Image item is not offered (a compact editor). */
+  onImage?: () => void;
   onLinkDocument?: () => void;
 }) {
   const session = useSyncExternalStore(store.subscribe, store.get, store.get);
@@ -263,7 +264,8 @@ export function SlashMenu({
   const [highlight, setHighlight] = useState({ key: "", index: 0 });
 
   const all: Item[] = SLASH_COMMANDS.filter(
-    (id) => id !== "linkDocument" || onLinkDocument
+    (id) =>
+      (id !== "linkDocument" || onLinkDocument) && (id !== "image" || onImage)
   ).map((id) => ({ id, label: labels[id], Icon: ICONS[id] }));
   const items = session ? filterSlashItems(all, session.query) : [];
   const key = session ? `${session.range.from}:${session.query}` : "";
@@ -320,7 +322,7 @@ export function SlashMenu({
         return;
       case "image":
         chain.run();
-        onImage();
+        onImage?.();
         return;
       case "linkDocument":
         chain.run();

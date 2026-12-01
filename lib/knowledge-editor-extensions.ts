@@ -7,6 +7,7 @@ import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { common, createLowlight } from "lowlight";
+import { commentMention, type MentionOptions } from "@/lib/editor-mention";
 
 // Shared across editor instances — lowlight is stateless after registration.
 // `common` covers ~35 common languages; the read side (Shiki) highlights
@@ -27,7 +28,8 @@ const lowlight = createLowlight(common);
  */
 export function buildEditorExtensions(
   placeholder = "",
-  lineHint = placeholder
+  lineHint = placeholder,
+  opts: { mention?: MentionOptions } = {}
 ) {
   return [
     // StarterKit v3 already bundles Link and Underline. Configure Link here
@@ -75,6 +77,8 @@ export function buildEditorExtensions(
     // gfm enables tables/strikethrough; bare-URL autolink is handled by
     // StarterKit's Link (autolink: true) above, so no extra linkify here.
     Markdown.configure({ markedOptions: { gfm: true } }),
+    // `@` mentions (comment editor only); stored as plain `@Name` text.
+    ...(opts.mention ? [commentMention(opts.mention)] : []),
   ];
 }
 

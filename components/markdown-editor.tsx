@@ -1,5 +1,6 @@
 import type { Ref } from "react";
 import { useTranslations } from "use-intl";
+import type { MentionPerson } from "@/components/editor/mention-menu";
 import {
   type EditorHandle,
   KnowledgeEditor,
@@ -25,6 +26,9 @@ export function MarkdownEditor({
   linkableDocs = [],
   contentClassName,
   borderless = false,
+  compact = false,
+  mentionPeople,
+  onSubmit,
   onBlur,
   ref,
 }: {
@@ -34,6 +38,12 @@ export function MarkdownEditor({
   linkableDocs?: LinkableDoc[];
   contentClassName?: string;
   borderless?: boolean;
+  /** A short form (a comment box): no block handle, no images. */
+  compact?: boolean;
+  /** People offered after `@`; the mention is stored as plain `@Name`. */
+  mentionPeople?: readonly MentionPerson[];
+  /** Ctrl/⌘+Enter. */
+  onSubmit?: () => void;
   /** Focus left the editor; gets the (flushed) markdown. */
   onBlur?: (markdown: string) => void;
   /** `flush()` returns the current markdown, a pending change included. */
@@ -50,6 +60,10 @@ export function MarkdownEditor({
       linkableDocs={linkableDocs}
       contentClassName={contentClassName}
       borderless={borderless}
+      compact={compact}
+      mentionPeople={mentionPeople}
+      mentionLabel={t("mentionPeople")}
+      onSubmit={onSubmit}
       onBlur={onBlur}
       ref={ref}
       linkLabels={{

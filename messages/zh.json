@@ -1845,7 +1845,8 @@
       "runbook": "运行手册",
       "spec": "规格",
       "requirement": "需求"
-    }
+    },
+    "mentionPeople": "人员"
   },
   "explorer": {
     "listView": "列表视图",

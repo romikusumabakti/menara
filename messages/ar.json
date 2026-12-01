@@ -1845,7 +1845,8 @@
       "runbook": "دليل تشغيل",
       "spec": "مواصفات",
       "requirement": "متطلب"
-    }
+    },
+    "mentionPeople": "الأشخاص"
   },
   "explorer": {
     "listView": "عرض القائمة",

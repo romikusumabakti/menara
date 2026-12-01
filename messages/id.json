@@ -1845,7 +1845,8 @@
       "runbook": "Runbook",
       "spec": "Spesifikasi",
       "requirement": "Kebutuhan"
-    }
+    },
+    "mentionPeople": "Orang"
   },
   "explorer": {
     "listView": "Tampilan daftar",

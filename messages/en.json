@@ -1845,7 +1845,8 @@
       "runbook": "Runbook",
       "spec": "Spec",
       "requirement": "Requirement"
-    }
+    },
+    "mentionPeople": "People"
   },
   "explorer": {
     "listView": "List view",

@@ -27,6 +27,10 @@ import {
   type ToolbarLabels,
 } from "@/components/editor/editor-menus";
 import {
+  MentionMenu,
+  type MentionPerson,
+} from "@/components/editor/mention-menu";
+import {
   createSlashStore,
   SlashCommand,
   type SlashLabels,
@@ -105,6 +109,10 @@ export function KnowledgeEditor({
   blockHandleLabels,
   contentClassName,
   borderless = false,
+  compact = false,
+  mentionPeople,
+  mentionLabel = "People",
+  onSubmit,
   onBlur,
   ref,
 }: {
@@ -129,6 +137,15 @@ export function KnowledgeEditor({
   /** No frame (border, radius, background, inline padding) — for surfaces
    *  that sit directly in a page, like an issue description. */
   borderless?: boolean;
+  /** A short form (a comment box): no block handle, no images, a small
+   *  minimum height. */
+  compact?: boolean;
+  /** People offered after `@` (stored as plain `@Name`); fixed at mount. */
+  mentionPeople?: readonly MentionPerson[];
+  /** The `@` list's accessible name. */
+  mentionLabel?: string;
+  /** Ctrl/⌘+Enter: the surrounding form's submit. */
+  onSubmit?: () => void;
   /** Focus left the editing surface; gets the markdown as last reported
    *  through `onChange` (already flushed), for save-on-blur surfaces. */
   onBlur?: (markdown: string) => void;
@@ -162,6 +179,9 @@ export function KnowledgeEditor({
   // Bridge between the `/` suggestion plugin and the React menu; created
   // once, before the editor that is configured with it.
   const [slashStore] = useState(createSlashStore);
+  // The same bridge for the `@` people list (only with mentionPeople).
+  const [mentionStore] = useState(createSlashStore);
+  const [withMentions] = useState(() => mentionPeople !== undefined);
   // The hidden file input the `/` Image command opens.
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -174,9 +194,11 @@ export function KnowledgeEditor({
   // rules); events and the debounce timer only read it after effects ran.
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
+  const onSubmitRef = useRef(onSubmit);
   useEffect(() => {
     onChangeRef.current = onChange;
     onBlurRef.current = onBlur;
+    onSubmitRef.current = onSubmit;
   });
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -220,7 +242,11 @@ export function KnowledgeEditor({
     // view decoration (in-flight upload widgets) and never touches the
     // markdown contract the test pins.
     extensions: [
-      ...buildEditorExtensions(placeholder ?? "", lineHint ?? placeholder),
+      ...buildEditorExtensions(
+        placeholder ?? "",
+        lineHint ?? placeholder,
+        withMentions ? { mention: { store: mentionStore } } : {}
+      ),
       UploadPlaceholder,
       // The `/` command menu: like UploadPlaceholder, UI only — it adds no
       // node or mark, so the markdown contract is untouched.
@@ -234,7 +260,7 @@ export function KnowledgeEditor({
         // Screen readers announce how to reach the contextual menus.
         "aria-keyshortcuts": MENU_SHORTCUT,
         class: cn(
-          "min-h-[24rem]",
+          compact ? "min-h-24" : "min-h-[24rem]",
           // The block handle (32px) hangs at the inline-start side of the
           // text column. Borderless surfaces keep the text on the same
           // column as what sits above them (an issue title), so the handle
@@ -272,6 +298,15 @@ export function KnowledgeEditor({
       // Alt+F10 or Ctrl/⌘+Shift+. moves focus into whichever contextual menu
       // is showing; with none up the key falls through to the browser.
       handleKeyDown: (_view, event) => {
+        if (
+          event.key === "Enter" &&
+          (event.ctrlKey || event.metaKey) &&
+          onSubmitRef.current
+        ) {
+          event.preventDefault();
+          onSubmitRef.current();
+          return true;
+        }
         if (!isMenuShortcut(event)) return false;
         if (!focusVisibleMenu(menusRef.current)) return false;
         event.preventDefault();
@@ -279,6 +314,7 @@ export function KnowledgeEditor({
       },
       // Upload images pasted from the clipboard or dropped into the editor.
       handlePaste: (_view, event) => {
+        if (compact) return false;
         const files = imageFiles(event.clipboardData?.files);
         if (files.length === 0) return false;
         event.preventDefault();
@@ -286,6 +322,7 @@ export function KnowledgeEditor({
         return true;
       },
       handleDrop: (view, event) => {
+        if (compact) return false;
         const drag = event as DragEvent;
         const files = imageFiles(drag.dataTransfer?.files);
         if (files.length === 0) return false;
@@ -483,28 +520,38 @@ export function KnowledgeEditor({
       }}
     >
       <EditorContent editor={editor} />
-      <BlockHandle
-        editor={editor}
-        labels={blockHandleLabels}
-        // A framed editor keeps the handle inside its own padding at every
-        // width; a borderless one hangs it in the page's lg:px-8 margin,
-        // which narrower layouts lack. Touch has no hover, so the handle
-        // never helps there: the `/` menu is the touch and keyboard path.
-        className={
-          borderless
-            ? "max-lg:hidden pointer-coarse:hidden"
-            : "pointer-coarse:hidden"
-        }
-      />
+      {compact ? null : (
+        <BlockHandle
+          editor={editor}
+          labels={blockHandleLabels}
+          // A framed editor keeps the handle inside its own padding at every
+          // width; a borderless one hangs it in the page's lg:px-8 margin,
+          // which narrower layouts lack. Touch has no hover, so the handle
+          // never helps there: the `/` menu is the touch and keyboard path.
+          className={
+            borderless
+              ? "max-lg:hidden pointer-coarse:hidden"
+              : "pointer-coarse:hidden"
+          }
+        />
+      )}
       <SlashMenu
         editor={editor}
         store={slashStore}
         labels={slashLabels}
-        onImage={() => fileInputRef.current?.click()}
+        onImage={compact ? undefined : () => fileInputRef.current?.click()}
         onLinkDocument={
           linkableDocs.length > 0 ? () => setPickerOpen(true) : undefined
         }
       />
+      {withMentions ? (
+        <MentionMenu
+          editor={editor}
+          store={mentionStore}
+          people={mentionPeople ?? []}
+          label={mentionLabel}
+        />
+      ) : null}
       <input
         ref={fileInputRef}
         type="file"

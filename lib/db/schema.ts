@@ -1536,6 +1536,10 @@ export const issues = pgTable(
     uniqueIndex("issues_jira_issue_id_idx")
       .on(t.jiraIssueId)
       .where(sql`${t.jiraIssueId} is not null`),
+    // A shown Jira key names one issue. Partial for the same reason.
+    uniqueIndex("issues_jira_key_unique")
+      .on(t.jiraKey)
+      .where(sql`${t.jiraKey} is not null`),
     // Board/list view filters by project then status.
     index("issues_project_status_idx").on(t.projectId, t.status),
     // Default order of the cross-project list (newest activity first). Paging

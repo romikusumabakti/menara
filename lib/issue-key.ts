@@ -20,3 +20,15 @@ export function parseIssueKey(raw: string): ParsedIssueKey | null {
   if (number > MAX_ISSUE_NUMBER) return null;
   return { prefix: key.slice(0, dash), number, key };
 }
+
+/**
+ * The one key to show for an issue: its Jira key when it mirrors a Jira issue,
+ * otherwise Menara's own `<project key>-<number>`.
+ */
+export function issueKey(issue: {
+  projectKey: string;
+  number: number;
+  jiraKey?: string | null;
+}): string {
+  return issue.jiraKey ?? `${issue.projectKey}-${issue.number}`;
+}

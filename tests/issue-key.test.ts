@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseIssueKey } from "@/lib/issue-key";
+import { issueKey, parseIssueKey } from "@/lib/issue-key";
 
 describe("parseIssueKey", () => {
   it("normalises a key", () => {
@@ -30,5 +30,20 @@ describe("parseIssueKey", () => {
     ]) {
       expect(parseIssueKey(raw), raw).toBeNull();
     }
+  });
+});
+
+describe("issueKey", () => {
+  it("uses the Jira key when present", () => {
+    expect(issueKey({ projectKey: "ACME", number: 3, jiraKey: "BETA-7" })).toBe(
+      "BETA-7"
+    );
+  });
+
+  it("falls back to the Menara key", () => {
+    expect(issueKey({ projectKey: "ACME", number: 3 })).toBe("ACME-3");
+    expect(issueKey({ projectKey: "ACME", number: 3, jiraKey: null })).toBe(
+      "ACME-3"
+    );
   });
 });

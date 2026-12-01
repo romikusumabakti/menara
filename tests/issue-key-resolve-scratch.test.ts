@@ -90,11 +90,10 @@ describe.skipIf(!enabled)("issue key resolution on Postgres", () => {
 
     await client`insert into projects (id, name, key) values
       (${ACME}::uuid, 'ACME', 'ACME'), (${BETA}::uuid, 'BETA', 'BETA')`;
-    // ACME-1 mirrors Jira BETA-7 (synced later than ACME-2, which also
-    // carries BETA-7: the duplicate a missing unique index allows).
+    // ACME-1 mirrors Jira BETA-7; ACME-2 mirrors Jira BETA-8.
     await client`insert into issues (project_id, number, title, jira_key, jira_synced_at) values
       (${ACME}::uuid, 1, 'one', 'BETA-7', '2026-03-02'),
-      (${ACME}::uuid, 2, 'two', 'BETA-7', '2026-03-01'),
+      (${ACME}::uuid, 2, 'two', 'BETA-8', '2026-03-01'),
       (${ACME}::uuid, 3, 'three', 'ZED-3', null),
       (${BETA}::uuid, 7, 'seven', null, null)`;
   }, 120_000);
@@ -124,11 +123,18 @@ describe.skipIf(!enabled)("issue key resolution on Postgres", () => {
     ).toEqual({ projectKey: "BETA", number: 7 });
   });
 
-  it("picks the newest synced issue for a duplicated Jira key", async () => {
-    expect(await service.resolveIssueKeyFor(scope([ACME]), "BETA-7")).toEqual({
+  it("resolves a Jira key held by one issue", async () => {
+    expect(await service.resolveIssueKeyFor(scope([ACME]), "BETA-8")).toEqual({
       projectKey: "ACME",
-      number: 1,
+      number: 2,
     });
+  });
+
+  it("refuses a second issue with the same Jira key", async () => {
+    await expect(
+      client`insert into issues (project_id, number, title, jira_key) values
+        (${ACME}::uuid, 4, 'four', 'BETA-7')`
+    ).rejects.toMatchObject({ code: "23505" });
   });
 
   it("lists the key prefixes a viewer can link", async () => {

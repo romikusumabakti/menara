@@ -1,0 +1,57 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "262b5a86-8e70-4e70-bb9b-8772e93d0d4b",
+  "prevIds": [
+    "99334b3a-1c71-44af-a4bc-1e40df70eda7"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "issues",
+        "issues_jira_key_unique"
+      ],
+      "writes": [
+        "s|idx|public.issues_jira_key_unique",
+        "n|idx|public.issues_jira_key_unique",
+        "e|idx|public.issues_jira_key_unique",
+        "n|rel|public.issues_jira_key_unique"
+      ],
+      "reads": [
+        "n|tbl|public.issues",
+        "n|sch|public",
+        "n|col|public.issues.jira_key"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "issues",
+        "name": "issues_jira_key_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "jira_key",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"jira_key\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

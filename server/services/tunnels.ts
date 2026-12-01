@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
+import { bestEffort, serverNameOf, zoneNameOf } from "@/lib/activity-names";
 import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
@@ -125,7 +127,7 @@ export async function getCloudflareZones(): Promise<SafeCloudflareZone[]> {
 export async function createCloudflareZone(
   data: NewCloudflareZone
 ): Promise<ActionResponse<{ id: string }>> {
-  await requireOrgPermission({ tunnel: ["manage"] });
+  const session = await requireOrgPermission({ tunnel: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   const parsed = cloudflareZoneInputSchema.safeParse(data);
   if (!parsed.success) return { success: false, message: t("invalidInput") };
@@ -144,6 +146,18 @@ export async function createCloudflareZone(
         .returning(),
       "cloudflare zone"
     );
+    // Display fields only: never the token.
+    await recordActivity({
+      actorId: session.user.id,
+      action: "cloudflareZone.created",
+      entityType: "cloudflareZone",
+      entityId: created.id,
+      data: {
+        zone: created.name,
+        zoneId: created.zoneId,
+        hasOwnToken: String(!!apiToken),
+      },
+    });
     return {
       success: true,
       message: t("zoneCreated"),
@@ -159,10 +173,20 @@ export async function updateCloudflareZone(
   id: string,
   data: Partial<NewCloudflareZone>
 ): Promise<ActionResponse> {
-  await requireOrgPermission({ tunnel: ["manage"] });
+  const session = await requireOrgPermission({ tunnel: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   const parsed = cloudflareZoneUpdateSchema.safeParse(data);
   if (!parsed.success) return { success: false, message: t("invalidInput") };
+
+  // For the activity diff only: a failed read never blocks the update.
+  const before = await bestEffort(async () => {
+    const [row] = await db
+      .select({ name: cloudflareZones.name, zoneId: cloudflareZones.zoneId })
+      .from(cloudflareZones)
+      .where(eq(cloudflareZones.id, id))
+      .limit(1);
+    return row;
+  }, undefined);
 
   // Empty/omitted apiToken means "keep the stored one" — drop it from the set.
   const patch = { ...parsed.data };
@@ -176,6 +200,26 @@ export async function updateCloudflareZone(
       .where(eq(cloudflareZones.id, id))
       .returning();
     if (!updated) return { success: false, message: t("zoneNotFound") };
+    if (before) {
+      const changes = changedFields(
+        { ...before, apiToken: null as string | null },
+        {
+          name: parsed.data.name,
+          zoneId: parsed.data.zoneId,
+          apiToken: parsed.data.apiToken ? "changed" : undefined,
+        },
+        { show: ["name", "zoneId"], secret: ["apiToken"] }
+      );
+      if (Object.keys(changes).length > 0) {
+        await recordActivity({
+          actorId: session.user.id,
+          action: "cloudflareZone.updated",
+          entityType: "cloudflareZone",
+          entityId: id,
+          data: { zone: updated.name, ...changes },
+        });
+      }
+    }
     return { success: true, message: t("zoneUpdated") };
   } catch (error) {
     console.error(`Failed to update Cloudflare zone ${id}:`, error);
@@ -186,10 +230,23 @@ export async function updateCloudflareZone(
 export async function deleteCloudflareZone(
   id: string
 ): Promise<ActionResponse> {
-  await requireOrgPermission({ tunnel: ["manage"] });
+  const session = await requireOrgPermission({ tunnel: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   try {
-    await db.delete(cloudflareZones).where(eq(cloudflareZones.id, id));
+    const name = await zoneNameOf(id);
+    const deleted = await db
+      .delete(cloudflareZones)
+      .where(eq(cloudflareZones.id, id))
+      .returning({ id: cloudflareZones.id });
+    if (deleted.length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "cloudflareZone.deleted",
+        entityType: "cloudflareZone",
+        entityId: id,
+        data: { zone: name },
+      });
+    }
     return { success: true, message: t("zoneDeleted") };
   } catch (error) {
     // The FK is ON DELETE RESTRICT: a zone still backing a tunnel cannot go,
@@ -283,7 +340,7 @@ export async function getTunnel(id: string): Promise<TunnelWithContext | null> {
 export async function createTunnel(
   data: NewTunnel
 ): Promise<ActionResponse<{ id: string }>> {
-  await requireOrgPermission({ tunnel: ["manage"] });
+  const session = await requireOrgPermission({ tunnel: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   const parsed = tunnelInputSchema.safeParse(data);
   if (!parsed.success) return { success: false, message: t("invalidInput") };
@@ -293,6 +350,19 @@ export async function createTunnel(
       await db.insert(tunnels).values(parsed.data).returning(),
       "tunnel"
     );
+    await recordActivity({
+      actorId: session.user.id,
+      action: "tunnel.created",
+      entityType: "tunnel",
+      entityId: created.id,
+      data: {
+        tunnel: created.name,
+        tunnelId: created.tunnelId,
+        server: await serverNameOf(created.serverId),
+        zone: await zoneNameOf(created.zoneId),
+        stackDir: created.stackDir,
+      },
+    });
     return {
       success: true,
       message: t("tunnelCreated"),
@@ -308,10 +378,20 @@ export async function updateTunnel(
   id: string,
   data: Partial<NewTunnel>
 ): Promise<ActionResponse> {
-  await requireOrgPermission({ tunnel: ["manage"] });
+  const session = await requireOrgPermission({ tunnel: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   const parsed = tunnelUpdateSchema.safeParse(data);
   if (!parsed.success) return { success: false, message: t("invalidInput") };
+
+  // For the activity diff only: a failed read never blocks the update.
+  const before = await bestEffort(async () => {
+    const [row] = await db
+      .select()
+      .from(tunnels)
+      .where(eq(tunnels.id, id))
+      .limit(1);
+    return row;
+  }, undefined);
 
   try {
     const [updated] = await db
@@ -320,6 +400,22 @@ export async function updateTunnel(
       .where(eq(tunnels.id, id))
       .returning();
     if (!updated) return { success: false, message: t("tunnelNotFound") };
+    if (before) {
+      // The server and zone are ids: listed as changed, not shown.
+      const changes = changedFields(before, parsed.data, {
+        show: ["name", "tunnelId", "stackDir", "configPath", "containerName"],
+        secret: [],
+      });
+      if (Object.keys(changes).length > 0) {
+        await recordActivity({
+          actorId: session.user.id,
+          action: "tunnel.updated",
+          entityType: "tunnel",
+          entityId: id,
+          data: { tunnel: updated.name, ...changes },
+        });
+      }
+    }
     return { success: true, message: t("tunnelUpdated") };
   } catch (error) {
     console.error(`Failed to update tunnel ${id}:`, error);
@@ -333,10 +429,30 @@ export async function updateTunnel(
  * where that config lives. Withdraw the routes first if that is the intent.
  */
 export async function deleteTunnel(id: string): Promise<ActionResponse> {
-  await requireOrgPermission({ tunnel: ["manage"] });
+  const session = await requireOrgPermission({ tunnel: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   try {
-    await db.delete(tunnels).where(eq(tunnels.id, id));
+    const name = await bestEffort(async () => {
+      const [row] = await db
+        .select({ name: tunnels.name })
+        .from(tunnels)
+        .where(eq(tunnels.id, id))
+        .limit(1);
+      return row?.name ?? "";
+    }, "");
+    const deleted = await db
+      .delete(tunnels)
+      .where(eq(tunnels.id, id))
+      .returning({ id: tunnels.id });
+    if (deleted.length > 0) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "tunnel.deleted",
+        entityType: "tunnel",
+        entityId: id,
+        data: { tunnel: name },
+      });
+    }
     return { success: true, message: t("tunnelDeleted") };
   } catch (error) {
     console.error(`Failed to delete tunnel ${id}:`, error);

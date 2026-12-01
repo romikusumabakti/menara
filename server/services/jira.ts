@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
+import { bestEffort, projectNameOf } from "@/lib/activity-names";
 import { requireOrgPermission, requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
@@ -8,6 +11,7 @@ import {
   type JiraLinkWithConnection,
   jiraConnections,
   jiraProjectLinks,
+  projects,
   type SafeJiraConnection,
 } from "@/lib/db/schema";
 import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
@@ -102,7 +106,7 @@ export async function getJiraWebhookUrl(
 export async function createJiraConnection(
   data: unknown
 ): Promise<ActionResponse<SafeJiraConnection>> {
-  await requireOrgPermission({ integration: ["manage"] });
+  const session = await requireOrgPermission({ integration: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   const parsed = jiraConnectionInputSchema.safeParse(data);
   if (!parsed.success) return { success: false, message: t("invalidInput") };
@@ -126,6 +130,18 @@ export async function createJiraConnection(
         .returning(),
       "Jira connection"
     );
+    // Display fields only: never the token, the webhook secret or the email.
+    await recordActivity({
+      actorId: session.user.id,
+      action: "jiraConnection.created",
+      entityType: "jiraConnection",
+      entityId: created.id,
+      data: {
+        connection: created.name,
+        baseUrl: created.baseUrl,
+        flavor: created.flavor,
+      },
+    });
     return { success: true, data: toSafe(created), message: t("jiraCreated") };
   } catch (error) {
     console.error("Failed to create Jira connection:", error);
@@ -137,10 +153,25 @@ export async function updateJiraConnection(
   id: string,
   data: unknown
 ): Promise<ActionResponse> {
-  await requireOrgPermission({ integration: ["manage"] });
+  const session = await requireOrgPermission({ integration: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   const parsed = jiraConnectionUpdateSchema.safeParse(data);
   if (!parsed.success) return { success: false, message: t("invalidInput") };
+
+  // For the activity diff only: a failed read never blocks the update.
+  const before = await bestEffort(async () => {
+    const [row] = await db
+      .select({
+        name: jiraConnections.name,
+        baseUrl: jiraConnections.baseUrl,
+        flavor: jiraConnections.flavor,
+        email: jiraConnections.email,
+      })
+      .from(jiraConnections)
+      .where(eq(jiraConnections.id, id))
+      .limit(1);
+    return row;
+  }, undefined);
 
   const patch: Record<string, unknown> = {
     ...parsed.data,
@@ -161,6 +192,30 @@ export async function updateJiraConnection(
       .where(eq(jiraConnections.id, id))
       .returning();
     if (!updated) return { success: false, message: t("jiraNotFound") };
+    if (before) {
+      // The token and the email are never shown: the email only as a changed
+      // field name, the token as "apiTokenChanged".
+      const changes = changedFields(
+        { ...before, apiToken: null as string | null },
+        {
+          name: parsed.data.name,
+          baseUrl: patch.baseUrl as string | undefined,
+          flavor: parsed.data.flavor,
+          email: parsed.data.flavor === "datacenter" ? null : parsed.data.email,
+          apiToken: parsed.data.apiToken ? "changed" : undefined,
+        },
+        { show: ["name", "baseUrl", "flavor"], secret: ["apiToken"] }
+      );
+      if (Object.keys(changes).length > 0) {
+        await recordActivity({
+          actorId: session.user.id,
+          action: "jiraConnection.updated",
+          entityType: "jiraConnection",
+          entityId: id,
+          data: { connection: updated.name, ...changes },
+        });
+      }
+    }
     return { success: true, message: t("jiraUpdated") };
   } catch (error) {
     console.error(`Failed to update Jira connection ${id}:`, error);
@@ -171,9 +226,12 @@ export async function updateJiraConnection(
 export async function deleteJiraConnection(
   id: string
 ): Promise<ActionResponse> {
-  await requireOrgPermission({ integration: ["manage"] });
+  const session = await requireOrgPermission({ integration: ["manage"] });
   const t = await getServerTranslator("actionErrors");
   let orphaned: { projectId: string }[] = [];
+  let deleted: unknown[] = [];
+  let connectionName = "";
+  let linkedProjects: string[] = [];
   try {
     // Links cascade with the connection, so collect them before the delete —
     // their sweep schedules have to be torn down too.
@@ -181,7 +239,28 @@ export async function deleteJiraConnection(
       .select({ projectId: jiraProjectLinks.projectId })
       .from(jiraProjectLinks)
       .where(eq(jiraProjectLinks.connectionId, id));
-    await db.delete(jiraConnections).where(eq(jiraConnections.id, id));
+    // Names for the activity row, read before the cascade removes the links.
+    connectionName = await bestEffort(async () => {
+      const [row] = await db
+        .select({ name: jiraConnections.name })
+        .from(jiraConnections)
+        .where(eq(jiraConnections.id, id))
+        .limit(1);
+      return row?.name ?? "";
+    }, "");
+    linkedProjects = await bestEffort(async () => {
+      const rows = await db
+        .select({ name: projects.name })
+        .from(jiraProjectLinks)
+        .innerJoin(projects, eq(projects.id, jiraProjectLinks.projectId))
+        .where(eq(jiraProjectLinks.connectionId, id))
+        .orderBy(projects.name);
+      return rows.map((row) => row.name);
+    }, [] as string[]);
+    deleted = await db
+      .delete(jiraConnections)
+      .where(eq(jiraConnections.id, id))
+      .returning({ id: jiraConnections.id });
   } catch (error) {
     console.error(`Failed to delete Jira connection ${id}:`, error);
     return { success: false, message: t("jiraDeleteFailed") };
@@ -194,6 +273,19 @@ export async function deleteJiraConnection(
     } catch (error) {
       console.error("Failed to unschedule the Jira sweep:", error);
     }
+  }
+  if (deleted.length > 0) {
+    await recordActivity({
+      actorId: session.user.id,
+      action: "jiraConnection.deleted",
+      entityType: "jiraConnection",
+      entityId: id,
+      data: {
+        connection: connectionName,
+        count: linkedProjects.length,
+        projects: linkedProjects.join(", "),
+      },
+    });
   }
   return { success: true, message: t("jiraDeleted") };
 }
@@ -285,7 +377,7 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
   const parsed = jiraProjectLinkSchema.safeParse(data);
   if (!parsed.success) return { success: false, message: t("invalidInput") };
   const input = parsed.data;
-  await requireProjectPermission(
+  const { session } = await requireProjectPermission(
     { projectId: input.projectId },
     { environment: ["update"] }
   );
@@ -313,8 +405,10 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
 
   const overrides = normalizeOverrides(input.mappingOverrides, ENUM_VALUES);
 
+  let created = false;
   try {
-    await db
+    // xmax is 0 on a freshly inserted row and set on one the upsert updated.
+    const [saved] = await db
       .insert(jiraProjectLinks)
       .values({
         projectId: input.projectId,
@@ -336,7 +430,9 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
           mappingOverrides: overrides,
           updatedAt: new Date(),
         },
-      });
+      })
+      .returning({ created: sql<boolean>`(xmax = 0)` });
+    created = saved?.created === true;
   } catch (error) {
     console.error("Failed to save Jira link:", error);
     return { success: false, message: t("jiraLinkSaveFailed") };
@@ -355,6 +451,28 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
   } catch (error) {
     console.error("Failed to (un)schedule the Jira sweep:", error);
   }
+  await recordActivity({
+    actorId: session.user.id,
+    action: "jiraLink.saved",
+    entityType: "project",
+    entityId: input.projectId,
+    data: {
+      project: await projectNameOf(input.projectId),
+      connection: connection.name,
+      jiraProjectKey: input.jiraProjectKey,
+      enabled: String(input.enabled),
+      pushEnabled: String(input.pushEnabled),
+      ...(input.jqlFilter
+        ? {
+            jqlFilter:
+              input.jqlFilter.length > 200
+                ? `${input.jqlFilter.slice(0, 200)}…`
+                : input.jqlFilter,
+          }
+        : {}),
+      created: String(created),
+    },
+  });
   return { success: true, message: t("jiraLinkSaved") };
 }
 
@@ -366,15 +484,37 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
 export async function unlinkJiraProject(
   projectId: string
 ): Promise<ActionResponse> {
-  await requireProjectPermission({ projectId }, { environment: ["update"] });
+  const { session } = await requireProjectPermission(
+    { projectId },
+    { environment: ["update"] }
+  );
   const t = await getServerTranslator("actionErrors");
+  // Read before the delete, for the activity row.
+  const previous = await bestEffort(async () => {
+    const [row] = await db
+      .select({
+        jiraProjectKey: jiraProjectLinks.jiraProjectKey,
+        connection: jiraConnections.name,
+      })
+      .from(jiraProjectLinks)
+      .innerJoin(
+        jiraConnections,
+        eq(jiraConnections.id, jiraProjectLinks.connectionId)
+      )
+      .where(eq(jiraProjectLinks.projectId, projectId))
+      .limit(1);
+    return row;
+  }, undefined);
+  const projectName = await projectNameOf(projectId);
+  let removed: unknown[] = [];
   try {
     // Row first: it is the source of truth. A sweep that fires against a
     // deleted link finds nothing to do and exits, so a stale scheduler is
     // harmless — whereas a failed unschedule must not block the unlink.
-    await db
+    removed = await db
       .delete(jiraProjectLinks)
-      .where(eq(jiraProjectLinks.projectId, projectId));
+      .where(eq(jiraProjectLinks.projectId, projectId))
+      .returning({ id: jiraProjectLinks.projectId });
   } catch (error) {
     console.error(`Failed to unlink Jira for project ${projectId}:`, error);
     return { success: false, message: t("jiraUnlinkFailed") };
@@ -384,6 +524,19 @@ export async function unlinkJiraProject(
   } catch (error) {
     console.error("Failed to unschedule the Jira sweep:", error);
   }
+  if (removed.length > 0) {
+    await recordActivity({
+      actorId: session.user.id,
+      action: "jiraLink.unlinked",
+      entityType: "project",
+      entityId: projectId,
+      data: {
+        project: projectName,
+        connection: previous?.connection ?? "",
+        jiraProjectKey: previous?.jiraProjectKey ?? "",
+      },
+    });
+  }
   return { success: true, message: t("jiraUnlinked") };
 }
 
@@ -392,7 +545,10 @@ export async function syncJiraProjectNow(
   projectId: string,
   full = false
 ): Promise<ActionResponse> {
-  await requireProjectPermission({ projectId }, { environment: ["update"] });
+  const { session } = await requireProjectPermission(
+    { projectId },
+    { environment: ["update"] }
+  );
   const t = await getServerTranslator("actionErrors");
   const [link] = await db
     .select({ enabled: jiraProjectLinks.enabled })
@@ -401,6 +557,13 @@ export async function syncJiraProjectNow(
     .limit(1);
   if (!link) return { success: false, message: t("jiraNotLinked") };
   await enqueueSweep(projectId, full);
+  await recordActivity({
+    actorId: session.user.id,
+    action: "jiraLink.syncRequested",
+    entityType: "project",
+    entityId: projectId,
+    data: { project: await projectNameOf(projectId), full: String(full) },
+  });
   return { success: true, message: t("jiraSyncQueued") };
 }
 

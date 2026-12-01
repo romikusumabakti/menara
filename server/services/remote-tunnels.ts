@@ -1,5 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { recordActivity } from "@/lib/activity";
+import { serverNameOf } from "@/lib/activity-names";
 import { requireOrgPermission } from "@/lib/authz";
 import { listTunnels } from "@/lib/cloudflare/api";
 import { DOMAIN_ERRORS, pgErrorCode } from "@/lib/domains/errors";
@@ -47,7 +49,7 @@ export async function listRemoteTunnels() {
 export async function registerRemoteTunnel(
   input: z.infer<typeof remoteTunnelInputSchema>
 ) {
-  await requireOrgPermission(SERVER_MANAGE);
+  const session = await requireOrgPermission(SERVER_MANAGE);
   if (!(await serverExists(input.serverId))) {
     return fail(422, DOMAIN_ERRORS.serverUnknown);
   }
@@ -69,13 +71,28 @@ export async function registerRemoteTunnel(
   }
 
   try {
-    return await insertRemoteTunnel({
+    const created = await insertRemoteTunnel({
       accountId: accountRowId,
       serverId: input.serverId,
       tunnelId: tunnel.id,
       name: tunnel.name,
       originHost: input.originHost,
     });
+    if (created) {
+      await recordActivity({
+        actorId: session.user.id,
+        action: "tunnel.remoteRegistered",
+        entityType: "remoteTunnel",
+        entityId: created.id,
+        data: {
+          tunnel: tunnel.name,
+          tunnelId: tunnel.id,
+          server: await serverNameOf(input.serverId),
+          originHost: input.originHost,
+        },
+      });
+    }
+    return created;
   } catch (error) {
     // Two requests raced past the checks above.
     if (pgErrorCode(error) === "23505") {
@@ -86,12 +103,22 @@ export async function registerRemoteTunnel(
 }
 
 export async function deleteRemoteTunnel(id: string) {
-  await requireOrgPermission(SERVER_MANAGE);
-  if (!(await getRemoteTunnel(id))) notFound();
+  const session = await requireOrgPermission(SERVER_MANAGE);
+  const existing = await getRemoteTunnel(id);
+  if (!existing) return notFound();
   if ((await countBindings(id)) > 0)
     return fail(409, DOMAIN_ERRORS.tunnelBound);
+  // Read before the delete, for the activity row.
+  const server = await serverNameOf(existing.serverId);
   try {
     await deleteRow(id);
+    await recordActivity({
+      actorId: session.user.id,
+      action: "tunnel.remoteDeleted",
+      entityType: "remoteTunnel",
+      entityId: id,
+      data: { tunnel: existing.name, server },
+    });
   } catch (error) {
     // A binding appeared after the count.
     if (pgErrorCode(error) === "23503") {

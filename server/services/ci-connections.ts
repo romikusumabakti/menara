@@ -1,6 +1,9 @@
 import { eq } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
+import { bestEffort } from "@/lib/activity-names";
 import { requireOrgPermission } from "@/lib/authz";
 import {
   type BitbucketAuth,
@@ -93,32 +96,41 @@ export async function listCiConnections(): Promise<SafeCiConnection[]> {
 
 export async function updateCiConnection(
   id: string,
-  changes: z.infer<typeof updateCiConnectionSchema>
+  input: z.infer<typeof updateCiConnectionSchema>
 ): Promise<SafeCiConnection> {
-  await requireOrgPermission({ integration: ["manage"] });
+  const session = await requireOrgPermission({ integration: ["manage"] });
+  // For the activity diff only: a failed read never blocks the update.
+  const before = await bestEffort(async () => {
+    const [row] = await db
+      .select()
+      .from(ciConnections)
+      .where(eq(ciConnections.id, id))
+      .limit(1);
+    return row;
+  }, undefined);
   const patch: Partial<typeof ciConnections.$inferInsert> = {
     updatedAt: new Date(),
   };
-  if (changes.name !== undefined) patch.name = changes.name;
-  if (changes.baseUrl !== undefined) {
-    const baseUrl = changes.baseUrl.replace(/\/+$/, "");
-    const current = await findConnection(id);
+  if (input.name !== undefined) patch.name = input.name;
+  if (input.baseUrl !== undefined) {
+    const baseUrl = input.baseUrl.replace(/\/+$/, "");
+    const current = before ?? (await findConnection(id));
     if (baseUrl !== current.baseUrl) {
       // The stored token must not follow the connection to another host.
-      if (!changes.apiToken) {
+      if (!input.apiToken) {
         badRequest("Enter the API token again when changing the URL");
       }
     }
     patch.baseUrl = baseUrl;
   }
-  if (changes.apiToken !== undefined) {
-    patch.apiToken = encryptNullable(changes.apiToken) || null;
+  if (input.apiToken !== undefined) {
+    patch.apiToken = encryptNullable(input.apiToken) || null;
   }
-  if (changes.forgeToken !== undefined) {
-    patch.forgeToken = encryptNullable(changes.forgeToken) || null;
+  if (input.forgeToken !== undefined) {
+    patch.forgeToken = encryptNullable(input.forgeToken) || null;
   }
-  if (changes.forgeUsername !== undefined) {
-    patch.forgeUsername = changes.forgeUsername || null;
+  if (input.forgeUsername !== undefined) {
+    patch.forgeUsername = input.forgeUsername || null;
   }
   try {
     const [updated] = await db
@@ -126,7 +138,41 @@ export async function updateCiConnection(
       .set(patch)
       .where(eq(ciConnections.id, id))
       .returning();
-    return updated ? toSafe(updated) : notFound();
+    if (!updated) return notFound();
+    if (before) {
+      // Tokens only as "<field>Changed": a marker stands in for the value.
+      const changes = changedFields(
+        {
+          ...before,
+          apiToken: null as string | null,
+          forgeToken: null as string | null,
+        },
+        {
+          name: input.name,
+          baseUrl: patch.baseUrl,
+          forgeUsername:
+            input.forgeUsername === undefined
+              ? undefined
+              : input.forgeUsername || null,
+          apiToken: input.apiToken === undefined ? undefined : "changed",
+          forgeToken: input.forgeToken === undefined ? undefined : "changed",
+        },
+        {
+          show: ["name", "baseUrl", "forgeUsername"],
+          secret: ["apiToken", "forgeToken"],
+        }
+      );
+      if (Object.keys(changes).length > 0) {
+        await recordActivity({
+          actorId: session.user.id,
+          action: "ciConnection.updated",
+          entityType: "ciConnection",
+          entityId: id,
+          data: { connection: updated.name, ...changes },
+        });
+      }
+    }
+    return toSafe(updated);
   } catch (error) {
     if (isUniqueViolation(error)) badRequest("That name is already in use");
     throw error;

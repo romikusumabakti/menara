@@ -511,6 +511,87 @@ function message(
         server: String(d.server),
         changes: changesSummary(t, d),
       });
+    case "ciConnection.updated":
+      return t("ciConnectionUpdated", {
+        actor,
+        connection: String(d.connection),
+        changes: changesSummary(t, d),
+      });
+    case "jiraConnection.created":
+      return t("jiraConnectionCreated", {
+        actor,
+        connection: String(d.connection),
+        baseUrl: String(d.baseUrl),
+      });
+    case "jiraConnection.updated":
+      return t("jiraConnectionUpdated", {
+        actor,
+        connection: String(d.connection),
+        changes: changesSummary(t, d),
+      });
+    case "jiraConnection.deleted":
+      return t("jiraConnectionDeleted", {
+        actor,
+        connection: String(d.connection),
+        count: Number(d.count ?? 0),
+        projects: String(d.projects ?? ""),
+      });
+    case "jiraLink.saved":
+      return t("jiraLinkSaved", {
+        actor,
+        created: String(d.created),
+        project: String(d.project),
+        key: String(d.jiraProjectKey),
+        connection: String(d.connection),
+      });
+    case "jiraLink.unlinked":
+      return t("jiraLinkUnlinked", {
+        actor,
+        project: String(d.project),
+        key: String(d.jiraProjectKey),
+      });
+    case "jiraLink.syncRequested":
+      return t("jiraLinkSyncRequested", {
+        actor,
+        project: String(d.project),
+        full: String(d.full),
+      });
+    case "cloudflareZone.created":
+      return t("cloudflareZoneCreated", { actor, zone: String(d.zone) });
+    case "cloudflareZone.updated":
+      return t("cloudflareZoneUpdated", {
+        actor,
+        zone: String(d.zone),
+        changes: changesSummary(t, d),
+      });
+    case "cloudflareZone.deleted":
+      return t("cloudflareZoneDeleted", { actor, zone: String(d.zone) });
+    case "tunnel.created":
+      return t("tunnelCreated", {
+        actor,
+        tunnel: String(d.tunnel),
+        server: String(d.server),
+      });
+    case "tunnel.updated":
+      return t("tunnelUpdated", {
+        actor,
+        tunnel: String(d.tunnel),
+        changes: changesSummary(t, d),
+      });
+    case "tunnel.deleted":
+      return t("tunnelDeleted", { actor, tunnel: String(d.tunnel) });
+    case "tunnel.remoteRegistered":
+      return t("tunnelRemoteRegistered", {
+        actor,
+        tunnel: String(d.tunnel),
+        server: String(d.server),
+      });
+    case "tunnel.remoteDeleted":
+      return t("tunnelRemoteDeleted", {
+        actor,
+        tunnel: String(d.tunnel),
+        server: String(d.server),
+      });
     case "server.deleted":
       return t("serverDeleted", { actor, server: String(d.server) });
     case "server.bulkDeleted":

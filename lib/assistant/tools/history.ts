@@ -28,6 +28,8 @@ export const DEFAULT_COMMITS = 15;
 export const MAX_COMMITS = 30;
 export const MAX_LIST_MESSAGE_CHARS = 1000;
 export const MAX_COMMIT_MESSAGE_CHARS = 4000;
+/** Files listed per commit, in diffstat order; the rest are only counted. */
+export const MAX_COMMIT_FILES = 200;
 export const MAX_FILE_PATCH_BYTES = 12 * 1024;
 export const MAX_PATCH_BYTES = 48 * 1024;
 const SHORT_HASH = 10;
@@ -371,6 +373,7 @@ export async function getCommitTool(
     author: string;
     message: string;
     files: CommitFile[];
+    omittedFiles?: number;
     patch: string;
   }>
 > {
@@ -395,7 +398,12 @@ export async function getCommitTool(
         getDiffstat(auth, source.repoFullName, sha),
         getDiff(auth, source.repoFullName, sha),
       ]);
-      const { files, patch, withheld } = buildPatch(component, stat, diff);
+      const { files, patch, withheld } = buildPatch(
+        component,
+        stat.slice(0, MAX_COMMIT_FILES),
+        diff
+      );
+      const omittedFiles = stat.length - files.length;
       return {
         ok: true,
         data: {
@@ -404,6 +412,7 @@ export async function getCommitTool(
           author: authorOf(commit),
           message: filterText(commit.message, MAX_COMMIT_MESSAGE_CHARS),
           files,
+          ...(omittedFiles > 0 ? { omittedFiles } : {}),
           patch,
         },
         meta: { ...meta, commit: commit.hash, withheld },

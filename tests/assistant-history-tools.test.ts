@@ -323,6 +323,42 @@ describe("get_commit", () => {
     expect(result.meta).toMatchObject({ withheld: 2, commit: RUNNING });
   });
 
+  it("lists at most 200 files, in diffstat order, and says how many were left out", async () => {
+    const paths = Array.from({ length: 205 }, (_, i) => `src/F${i}.java`);
+    stubCommit({
+      files: paths.map((path) => ({ path })),
+      diff: section("src/F0.java", "-a\n+b"),
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    if (!result.ok) throw new Error(result.error);
+    const data = result.data as {
+      files: { path: string }[];
+      omittedFiles?: number;
+    };
+    expect(data.files).toHaveLength(200);
+    expect(data.files[0]?.path).toBe("backend/src/F0.java");
+    expect(data.files[199]?.path).toBe("backend/src/F199.java");
+    expect(data.omittedFiles).toBe(5);
+  });
+
+  it("has no omittedFiles when every file is listed", async () => {
+    stubCommit({
+      files: [{ path: "src/A.java" }],
+      diff: section("src/A.java", "-a\n+b"),
+    });
+    const result = await executeTool(
+      "get_commit",
+      { component: null, sha: RUNNING },
+      pinned([branchSource])
+    );
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data).not.toHaveProperty("omittedFiles");
+  });
+
   it("redacts secret lines and PII in messages", async () => {
     const message =
       "Rotate the mail relay\n\npassword=hunter2hunter2 sent to ops@example.com, call +6281234567890";

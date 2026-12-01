@@ -790,3 +790,54 @@ describe("activity page knowledge events", () => {
     expect(text).not.toContain("did something");
   });
 });
+
+describe("activity page project lifecycle events", () => {
+  it("renders project create, edit and delete as sentences", async () => {
+    const text = await renderEvents([
+      row("1", "project.created", {
+        project: "ACME Shop",
+        key: "ACME",
+        group: "Retail",
+      }),
+      row("2", "project.created", { project: "Solo", key: "SOLO", group: "" }),
+      row("3", "project.edited", {
+        project: "ACME Store",
+        changed: "name,key,description",
+        nameFrom: "ACME Shop",
+        nameTo: "ACME Store",
+        keyFrom: "ACME",
+        keyTo: "STORE",
+        descriptionChanged: "true",
+      }),
+      row("4", "project.deleted", {
+        project: "ACME Store",
+        key: "STORE",
+        environmentCount: 2,
+        environments: "dev, prod",
+        issueCount: 5,
+      }),
+      row("5", "project.deleted", {
+        project: "Empty",
+        key: "EMPTY",
+        environmentCount: 0,
+        environments: "",
+        issueCount: 0,
+        confirmEscrowedDeletion: "true",
+      }),
+    ]);
+    expect(text).toContain(
+      "Rina created the project ACME Shop (ACME) in the group Retail"
+    );
+    expect(text).toContain("Rina created the project Solo (SOLO)");
+    expect(text).toContain(
+      "Rina edited the project ACME Store (name: ACME Shop → ACME Store, key: ACME → STORE, description)"
+    );
+    expect(text).toContain(
+      "Rina deleted the project ACME Store (STORE) with 2 environments (dev, prod) and 5 issues"
+    );
+    expect(text).toContain(
+      "Rina deleted the project Empty (EMPTY) with 0 environments and 0 issues, confirming the loss of escrowed variables"
+    );
+    expect(text).not.toContain("did something");
+  });
+});

@@ -34,6 +34,9 @@ const state = vi.hoisted(() => ({
   deleteError: null as unknown,
   deletes: 0,
   activity: [] as unknown[],
+  // project.created, project.edited and project.deleted rows (tested on Postgres in
+  // project-activity-scratch.test.ts).
+  lifecycle: [] as { action: string }[],
   // drainLegacyConnections calls: the environment, whether inside the
   // transaction, and how many project deletes had run by then.
   drained: [] as { id: string; inTx: boolean; deletesBefore: number }[],
@@ -59,7 +62,13 @@ vi.mock("@/lib/authz", async (importOriginal) => ({
 }));
 vi.mock("@/lib/activity", () => ({
   recordActivity: async (entry: unknown) => {
-    state.activity.push(entry);
+    if (
+      /^project\.(created|edited|deleted)$/.test(
+        (entry as { action: string }).action
+      )
+    )
+      state.lifecycle.push(entry as { action: string });
+    else state.activity.push(entry);
   },
 }));
 vi.mock("@/lib/environment-storage", () => ({
@@ -162,6 +171,7 @@ beforeEach(() => {
   state.deleteError = null;
   state.deletes = 0;
   state.activity = [];
+  state.lifecycle = [];
   state.drained = [];
   state.rolledBack = false;
 });
@@ -171,6 +181,7 @@ describe("removeProject and escrowed variables", () => {
     expect(await removeProject(PROJECT_ID)).toMatchObject({ success: true });
     expect(state.deletes).toBe(1);
     expect(state.activity).toEqual([]);
+    expect(state.lifecycle.map((l) => l.action)).toEqual(["project.deleted"]);
   });
 
   it("refuses (409) while an environment has escrowed variables", async () => {

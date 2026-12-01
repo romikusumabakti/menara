@@ -14,6 +14,9 @@ const state = vi.hoisted(() => ({
   // Each select's rows, in call order (the project before, the server name).
   selects: [] as unknown[][],
   activity: [] as unknown[],
+  // project.created, project.edited and project.deleted rows (tested on Postgres in
+  // project-activity-scratch.test.ts).
+  lifecycle: [] as { action: string }[],
   committed: false,
 }));
 
@@ -41,7 +44,13 @@ vi.mock("@/lib/authz", async (importOriginal) => ({
 }));
 vi.mock("@/lib/activity", () => ({
   recordActivity: async (entry: unknown) => {
-    state.activity.push(entry);
+    if (
+      /^project\.(created|edited|deleted)$/.test(
+        (entry as { action: string }).action
+      )
+    )
+      state.lifecycle.push(entry as { action: string });
+    else state.activity.push(entry);
   },
 }));
 vi.mock("@/lib/db", () => {
@@ -92,6 +101,7 @@ beforeEach(() => {
   state.updates = [];
   state.selects = [];
   state.activity = [];
+  state.lifecycle = [];
   state.committed = false;
 });
 

@@ -237,6 +237,31 @@ function message(
             actor,
             project: String(d.project),
           });
+    case "project.created":
+      return t("projectCreated", {
+        actor,
+        project: String(d.project),
+        key: String(d.key),
+        group: String(d.group ?? ""),
+        hasGroup: String(Boolean(d.group)),
+      });
+    case "project.edited":
+      return t("projectEdited", {
+        actor,
+        project: String(d.project),
+        changes: changesSummary(t, d),
+      });
+    case "project.deleted":
+      return t("projectDeleted", {
+        actor,
+        project: String(d.project),
+        key: String(d.key),
+        environmentCount: Number(d.environmentCount ?? 0),
+        environments: String(d.environments ?? ""),
+        hasEnvironments: String(Boolean(d.environments)),
+        issueCount: Number(d.issueCount ?? 0),
+        escrowConfirmed: String(d.confirmEscrowedDeletion === "true"),
+      });
     case "project.groupChanged":
       return d.group
         ? t("projectGroupSet", {

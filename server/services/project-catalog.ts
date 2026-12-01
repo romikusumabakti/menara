@@ -1,5 +1,7 @@
-import { and, asc, eq, isNotNull, notExists } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, notExists } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
+import { changedFields } from "@/lib/activity-diff";
+import { bestEffort, joinNames } from "@/lib/activity-names";
 import { requireSession } from "@/lib/auth-session";
 import {
   ForbiddenError,
@@ -19,6 +21,7 @@ import {
   environmentServices,
   environments,
   environmentVariables,
+  issues,
   type Project,
   projectGroups,
   projectMembers,
@@ -197,6 +200,17 @@ export async function addProject(
       entityId: session.user.id,
       data: { user: session.user.name ?? "?", project: created.name },
     });
+    await recordActivity({
+      actorId: session.user.id,
+      action: "project.created",
+      entityType: "project",
+      entityId: created.id,
+      data: {
+        project: created.name,
+        key: created.key,
+        group: await groupNameOf(created.groupId),
+      },
+    });
     return { success: true, data: created };
   } catch (error) {
     // Unique violation on `key` (pg 23505) → surface a friendly message.
@@ -239,17 +253,17 @@ export async function editProject(
   const changesDefaultServer = parsed.data.defaultServerId !== undefined;
   const sendsGroup = parsed.data.groupId !== undefined;
   try {
-    const [before] =
-      changesDefaultServer || sendsGroup
-        ? await db
-            .select({
-              defaultServerId: projects.defaultServerId,
-              groupId: projects.groupId,
-            })
-            .from(projects)
-            .where(eq(projects.id, id))
-            .limit(1)
-        : [];
+    const [before] = await db
+      .select({
+        name: projects.name,
+        key: projects.key,
+        description: projects.description,
+        defaultServerId: projects.defaultServerId,
+        groupId: projects.groupId,
+      })
+      .from(projects)
+      .where(eq(projects.id, id))
+      .limit(1);
     // Anyone who may edit the project assigns it an existing group (managing
     // groups is admin-only); the form may resend the unchanged group.
     const changesGroup =
@@ -269,6 +283,7 @@ export async function editProject(
       await recordDefaultServerChange(session.user.id, updated);
     }
     if (changesGroup) await recordGroupChange(session.user.id, updated);
+    await recordProjectEdit(session.user.id, before, parsed.data, updated);
     return { success: true, data: updated };
   } catch (error) {
     if (pgErrorCode(error) === "23505") {
@@ -301,6 +316,58 @@ function isMissingGroup(error: unknown): boolean {
     (e?.constraint_name ?? e?.cause?.constraint_name) ===
       "projects_group_id_fkey"
   );
+}
+
+/** A group's name for the activity ("" = none or unreadable). */
+const groupNameOf = (groupId: string | null) =>
+  groupId
+    ? bestEffort(async () => {
+        const [group] = await db
+          .select({ name: projectGroups.name })
+          .from(projectGroups)
+          .where(eq(projectGroups.id, groupId))
+          .limit(1);
+        return group?.name ?? "";
+      }, "")
+    : Promise.resolve("");
+
+/**
+ * The activity entry for a changed name, key or description. The group and the
+ * default server have their own entries, so an edit that changes only those
+ * writes none. Name and key show before → after (a new key renames the
+ * project's issue keys); the description never leaves the database.
+ */
+async function recordProjectEdit(
+  actorId: string,
+  before: { name: string; key: string; description: string | null } | undefined,
+  sent: { name?: string; key?: string; description?: string | null },
+  project: Project
+): Promise<void> {
+  if (!before) return;
+  // "" and null are both an empty description.
+  const text = (value: string | null | undefined) => value || null;
+  const diff = changedFields(
+    {
+      name: before.name,
+      key: before.key,
+      description: text(before.description),
+    },
+    {
+      name: sent.name,
+      key: sent.key,
+      description:
+        sent.description === undefined ? undefined : text(sent.description),
+    },
+    { show: ["name", "key"], secret: ["description"] }
+  );
+  if (!diff.changed) return;
+  await recordActivity({
+    actorId,
+    action: "project.edited",
+    entityType: "project",
+    entityId: project.id,
+    data: { project: project.name, ...diff },
+  });
 }
 
 /** The activity entry for a project's new group (`group: ""` = none). */
@@ -447,6 +514,31 @@ export async function removeProject(
         )
       );
 
+  // Names and counts for the activity row: they are gone after the cascade.
+  const summary = await bestEffort(async () => {
+    const [project] = await db
+      .select({ name: projects.name, key: projects.key })
+      .from(projects)
+      .where(eq(projects.id, id))
+      .limit(1);
+    const envs = await db
+      .select({ name: environments.name })
+      .from(environments)
+      .where(eq(environments.projectId, id))
+      .orderBy(asc(environments.name));
+    const [issueTotal] = await db
+      .select({ total: count() })
+      .from(issues)
+      .where(eq(issues.projectId, id));
+    return {
+      project: project?.name ?? "",
+      key: project?.key ?? "",
+      environmentCount: envs.length,
+      environments: joinNames(envs.map((e) => e.name)),
+      issueCount: issueTotal?.total ?? 0,
+    };
+  }, null);
+
   let deleted: { id: string } | undefined;
   try {
     deleted = await db.transaction(async (tx) => {
@@ -497,6 +589,16 @@ export async function removeProject(
     }
     return { success: false, message: "Project not found" };
   }
+  await recordActivity({
+    actorId: session.user.id,
+    action: "project.deleted",
+    entityType: "project",
+    entityId: id,
+    data: {
+      ...(summary ?? { project: "", key: "" }),
+      ...(confirmed && { confirmEscrowedDeletion: "true" }),
+    },
+  });
   const byEnvironment = new Map<
     string,
     { environment: string; names: string[] }

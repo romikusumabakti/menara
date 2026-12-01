@@ -28,7 +28,8 @@ Read tools (scope `read`, always granted) mirror the Assistant's own tools, on
 the same code, with the same per-person scoping, secret and personal-data
 filters and limits: projects, issues, the overview,
 people, recent activity, environments and their status, builds and deploys,
-servers and service logs, code (list, read, search) and knowledge.
+servers and service logs, code (list, read, search), commit history
+(`list_commits`, `get_commit`) and knowledge.
 
 | Scope | Tools |
 | --- | --- |

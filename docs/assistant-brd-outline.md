@@ -1,7 +1,8 @@
 # Assistant BRD draft outline
 
 The code assistant turns a conversation into a BRD section draft
-(`lib/assistant/drafts.ts`). Its section headings follow the structure of the
+(`lib/assistant/drafts.ts`; the headings and limits live in
+`lib/assistant/draft-schemas.ts`). Its section headings follow the structure of the
 BRDs Acme writes for clients: the heading levels and order were taken from an
 existing client BRD (headings only), with every product-, client- or
 module-specific name replaced by a placeholder. No client content is kept here.

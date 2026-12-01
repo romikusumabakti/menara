@@ -343,7 +343,7 @@ export async function getIssueDetailFor(
 }
 
 /**
- * Where an issue key people wrote points: a Panel key (project key + number)
+ * Where an issue key people wrote points: a Menara key (project key + number)
  * first, else a Jira key mirrored on an issue, newest sync first when two
  * issues carry the same one. Only projects the viewer sees count, so a hidden
  * key answers like a missing one.

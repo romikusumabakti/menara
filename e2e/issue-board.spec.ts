@@ -33,8 +33,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
 test("drags a card to another column and keeps it there after reload", async ({
   page,
 }) => {
-  const openBoard = () =>
-    page.getByRole("button", { name: "Board" }).click();
+  const openBoard = () => page.getByRole("button", { name: "Board" }).click();
   await page.goto(`/en/${KEY}/issues`);
   await openBoard();
   const column = (status: string) =>

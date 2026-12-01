@@ -1,7 +1,7 @@
 import { ISSUE_KEY_SOURCE } from "@/lib/issue-key";
 
 // A remark plugin: issue keys written in text ("see ACME-12") become links to
-// /issues/key/<KEY>, which opens the issue a Panel or Jira key names. Text
+// /issues/key/<KEY>, which opens the issue a Menara or Jira key names. Text
 // inside links stays as written; code and inline code are their own node
 // types (not `text`), so they are never touched.
 

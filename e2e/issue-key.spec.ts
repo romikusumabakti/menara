@@ -4,7 +4,7 @@ import { AUTH_FILE } from "./support";
 
 test.use({ storageState: AUTH_FILE });
 
-// /issues/key/<KEY> opens the issue a Panel key or a mirrored Jira key names.
+// /issues/key/<KEY> opens the issue a Menara key or a mirrored Jira key names.
 
 const KEY = `K${Date.now().toString(36).slice(-5).toUpperCase()}`;
 const JIRA_KEY = `BETA${Date.now().toString(36).slice(-3).toUpperCase()}-7`;
@@ -38,7 +38,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   }
 });
 
-test("a Panel key opens its issue", async ({ page }) => {
+test("a Menara key opens its issue", async ({ page }) => {
   await page.goto(`/en/issues/key/${KEY.toLowerCase()}-1`);
   await expect(page).toHaveURL(new RegExp(`/en/${KEY}/issues/1$`));
   await expect(

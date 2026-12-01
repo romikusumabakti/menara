@@ -1,4 +1,4 @@
-// An issue key as people write it: a project key (Panel's or Jira's, at least
+// An issue key as people write it: a project key (Menara's or Jira's, at least
 // two characters, starting with a letter), a dash and a positive number.
 
 /** The key as a regex source, without anchors or flags. */

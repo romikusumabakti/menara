@@ -51,7 +51,7 @@ export const getAssignedIssueCountsQuery = (
     queryFn: () => getAssignedIssueCounts(...args),
   });
 
-/** Where an issue key (Panel or Jira) points, among the issues the user sees. */
+/** Where an issue key (Menara or Jira) points, among the issues the user sees. */
 export async function resolveIssueKey(key: string) {
   return parseResponse(routes["resolve-issue-key"].$get({ query: { key } }));
 }

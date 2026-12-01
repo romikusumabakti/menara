@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-// Resolving an issue key (Panel key, then Jira key) against a real Postgres,
+// Resolving an issue key (Menara key, then Jira key) against a real Postgres,
 // within the projects the viewer can see.
 // Same setup as knowledge-writes-scratch.test.ts: the local menara-postgres
 // container, a scratch database migrated with `menara migrate` and dropped
@@ -105,7 +105,7 @@ describe.skipIf(!enabled)("issue key resolution on Postgres", () => {
     psql("postgres", ["-c", `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`]);
   });
 
-  it("resolves a Panel key", async () => {
+  it("resolves a Menara key", async () => {
     expect(
       await service.resolveIssueKeyFor(scope([ACME, BETA]), "acme-3")
     ).toEqual({ projectKey: "ACME", number: 3 });
@@ -118,7 +118,7 @@ describe.skipIf(!enabled)("issue key resolution on Postgres", () => {
     });
   });
 
-  it("prefers the Panel key when both match", async () => {
+  it("prefers the Menara key when both match", async () => {
     expect(
       await service.resolveIssueKeyFor(scope([ACME, BETA]), "BETA-7")
     ).toEqual({ projectKey: "BETA", number: 7 });

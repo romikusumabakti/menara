@@ -658,6 +658,65 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
       });
     });
 
+    it("updateIssueFor targets an exact Jira status of a synced issue", async () => {
+      const { accessScopeForUser } = await import("@/lib/access-scope");
+      const { updateIssueFor } = await import("@/server/services/issues");
+      as(ADMIN, "admin");
+      const [connection] = await d
+        .insert(schema.jiraConnections)
+        .values({
+          name: "Test",
+          baseUrl: "https://example.test",
+          apiToken: "x",
+          webhookSecret: "w",
+        })
+        .returning();
+      await d.insert(schema.jiraProjectLinks).values({
+        projectId: ids.other,
+        connectionId: connection?.id ?? "",
+        jiraProjectKey: "APP",
+        statusMap: [
+          {
+            id: "1",
+            name: "Open",
+            category: "new",
+            status: "open",
+            isDefault: true,
+          },
+          {
+            id: "5",
+            name: "Cancelled",
+            category: "done",
+            status: "closed",
+            isDefault: true,
+          },
+        ],
+      });
+      const id = await seedIssue(ids.other, 50, {
+        jiraIssueId: "10050",
+        jiraStatusId: "1",
+        jiraStatusName: "Open",
+        jiraStatusCategory: "new",
+      });
+      queue.jobs.length = 0;
+      const scope = await accessScopeForUser(ADMIN);
+      const res = await updateIssueFor(scope, id, { jiraStatusId: "5" });
+      expect(res.success).toBe(true);
+      expect(await issueRow(id)).toMatchObject({
+        status: "closed",
+        jiraStatusId: "5",
+        jiraStatusName: "Cancelled",
+        jiraStatusCategory: "done",
+      });
+      expect(queue.jobs).toMatchObject([
+        { name: "jira/push.issue", data: { issueId: id, fields: ["status"] } },
+      ]);
+      expect(await updateIssueFor(scope, id, { jiraStatusId: "99" })).toEqual({
+        success: false,
+        message: "Invalid issue data",
+      });
+    });
+
     it("addCommentFor stores the comment and records issue.commented", async () => {
       const { accessScopeForUser } = await import("@/lib/access-scope");
       const { addComment, addCommentFor } = await import(

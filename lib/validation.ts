@@ -364,6 +364,8 @@ export const issueUpdateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   description: z.string().trim().max(20_000).optional(),
   status: issueStatusSchema.optional(),
+  // An exact Jira status of a synced issue; implies the Menara status.
+  jiraStatusId: z.string().max(64).optional(),
   type: issueTypeSchema.optional(),
   priority: issuePrioritySchema.optional(),
   environmentId: z.uuid().nullish(),

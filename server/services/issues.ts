@@ -60,6 +60,7 @@ import {
   issueComments,
   issueLabels,
   issues,
+  jiraProjectLinks,
   type LabelLite,
   labels,
   projectMembers,
@@ -74,6 +75,7 @@ import {
   OPEN_STATUSES,
   resolveStatusFilter,
 } from "@/lib/issue-query";
+import { resolveStatusTarget } from "@/lib/jira/mapping";
 import type { PushableField } from "@/lib/jira/push";
 import { resolveMentions } from "@/lib/mentions";
 import { notifyIssueAssigned, notifyIssueMention } from "@/lib/notifications";
@@ -105,6 +107,7 @@ const JIRA_PUSHABLE: Record<string, PushableField> = {
   status: "status",
   priority: "priority",
   assigneeId: "assignee",
+  jiraStatusId: "status",
 };
 
 /**
@@ -1187,7 +1190,7 @@ export async function updateIssueFor(
   if (parsed.data.parentId === id) {
     return { success: false, message: "An issue cannot be its own parent" };
   }
-  const { expectedUpdatedAt, ...changes } = parsed.data;
+  const { expectedUpdatedAt, jiraStatusId, ...changes } = parsed.data;
   // The row as it was, for the activity row's from -> to.
   const before = await bestEffort(
     async () =>
@@ -1195,6 +1198,40 @@ export async function updateIssueFor(
       null,
     null
   );
+  // On a synced issue a status edit targets an exact Jira status of the
+  // project's link; the Menara status and the badge follow from that entry.
+  let pushStatus = false;
+  if (before?.jiraIssueId && (changes.status || jiraStatusId !== undefined)) {
+    const [link] = await db
+      .select({ statusMap: jiraProjectLinks.statusMap })
+      .from(jiraProjectLinks)
+      .where(eq(jiraProjectLinks.projectId, projectId))
+      .limit(1);
+    const map = link?.statusMap ?? null;
+    const target = resolveStatusTarget(
+      { status: changes.status, jiraStatusId },
+      { status: before.status, jiraStatusId: before.jiraStatusId },
+      map
+    );
+    if (target === "invalid") {
+      return { success: false, message: "Invalid issue data" };
+    }
+    if (target) {
+      const entry = map?.find((e) => e.id === target.jiraStatusId);
+      changes.status = target.status;
+      Object.assign(changes, {
+        jiraStatusId: target.jiraStatusId,
+        jiraStatusName: entry?.name ?? null,
+        jiraStatusCategory: entry?.category ?? null,
+      });
+      pushStatus =
+        target.jiraStatusId !== before.jiraStatusId ||
+        target.status !== before.status;
+    }
+  } else if (jiraStatusId !== undefined) {
+    // Not a synced issue: there is no Jira status to target.
+    return { success: false, message: "Invalid issue data" };
+  }
   try {
     const [updated] = await db
       .update(issues)
@@ -1227,9 +1264,18 @@ export async function updateIssueFor(
       });
     }
     if (updated.jiraIssueId) {
-      const fields = Object.keys(changes)
-        .map((column) => JIRA_PUSHABLE[column])
-        .filter((field): field is PushableField => field !== undefined);
+      // `status` is pushed only when the resolved Jira status moved.
+      const fields: PushableField[] = [
+        ...new Set(
+          Object.keys(changes)
+            .map((column) => JIRA_PUSHABLE[column])
+            .filter(
+              (field): field is PushableField =>
+                field !== undefined && field !== "status"
+            )
+        ),
+      ];
+      if (pushStatus) fields.push("status");
       if (fields.length > 0) {
         await enqueueJiraPush("jira/push.issue", {
           issueId: updated.id,
@@ -1241,7 +1287,7 @@ export async function updateIssueFor(
     const edit = before
       ? await bestEffort(() => issueEditData(before, changes), null)
       : null;
-    if (parsed.data.status || edit) {
+    if (changes.status || edit) {
       const key = issueKey({
         projectKey: await projectKeyOf(updated.projectId),
         number: updated.number,
@@ -1260,13 +1306,13 @@ export async function updateIssueFor(
           data: { key, ...edit, ...viaData },
         });
       }
-      if (parsed.data.status) {
+      if (changes.status) {
         await recordActivity({
           actorId,
           action: "issue.status_changed",
           entityType: "issue",
           entityId: updated.id,
-          data: { key, status: parsed.data.status, ...viaData },
+          data: { key, status: changes.status, ...viaData },
         });
       }
     }

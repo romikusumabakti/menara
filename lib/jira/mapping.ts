@@ -272,6 +272,40 @@ export function defaultJiraStatusFor(
   return map.find((entry) => entry.status === status && entry.isDefault);
 }
 
+/**
+ * Decide which Menara status and exact Jira status an edit lands on.
+ *
+ * An explicit `jiraStatusId` must exist in this link's map (an id from another
+ * link's workflow is `"invalid"`). A status-only edit keeps the current Jira
+ * status when it already maps there (so "Ready" stays "Ready" when the user
+ * drags to `resolved`), else takes the default for that status. Without a map
+ * a status edit leaves the stored id alone, as before maps existed.
+ */
+export function resolveStatusTarget(
+  input: { status?: IssueStatus; jiraStatusId?: string },
+  current: { status: IssueStatus; jiraStatusId: string | null },
+  map: readonly JiraStatusMapEntry[] | null
+): { status: IssueStatus; jiraStatusId: string | null } | "invalid" | null {
+  if (input.jiraStatusId !== undefined) {
+    const chosen = map?.find((entry) => entry.id === input.jiraStatusId);
+    return chosen
+      ? { status: chosen.status, jiraStatusId: chosen.id }
+      : "invalid";
+  }
+  if (input.status === undefined) return null;
+  if (!map) {
+    return { status: input.status, jiraStatusId: current.jiraStatusId };
+  }
+  const kept = map.find((entry) => entry.id === current.jiraStatusId);
+  if (kept?.status === input.status) {
+    return { status: input.status, jiraStatusId: kept.id };
+  }
+  return {
+    status: input.status,
+    jiraStatusId: defaultJiraStatusFor(map, input.status)?.id ?? null,
+  };
+}
+
 /** The transition whose target is the given Jira status id. */
 export function pickTransitionTo(
   transitions: readonly RemoteTransition[],

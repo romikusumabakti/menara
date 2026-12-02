@@ -8,7 +8,11 @@ import { notifyJiraPushFailed } from "@/lib/notifications";
 import { markdownToRichText } from "./adf";
 import { addAttribution } from "./attribution";
 import { JiraClient, JiraError } from "./client";
-import { pickStatusTransition, priorityNameCandidates } from "./mapping";
+import {
+  pickStatusTransition,
+  pickTransitionTo,
+  priorityNameCandidates,
+} from "./mapping";
 import { resolveLink } from "./sync";
 
 /**
@@ -145,7 +149,13 @@ export async function pushIssue(
       issue.jiraIssueId,
       issue.status,
       resolved.link.mappingOverrides,
-      report
+      report,
+      resolved.link.statusMap && issue.jiraStatusId
+        ? {
+            targetId: issue.jiraStatusId,
+            remoteId: before.fields.status?.id,
+          }
+        : undefined
     );
   }
 
@@ -228,8 +238,25 @@ async function pushStatus(
   jiraIssueId: string,
   status: (typeof issues.$inferSelect)["status"],
   overrides: Parameters<typeof pickStatusTransition>[2],
-  report: ReportFailure
+  report: ReportFailure,
+  exact?: { targetId: string; remoteId: string | undefined }
 ): Promise<void> {
+  if (exact) {
+    // The link has a status map: move to the exact stored Jira status, and
+    // not at all when the remote is already there.
+    if (exact.remoteId === exact.targetId) return;
+    const transitions = await client.getTransitions(jiraIssueId);
+    const exactPick = pickTransitionTo(transitions, exact.targetId);
+    if (!exactPick) {
+      await report(["status"], "no_transition", {
+        status,
+        jiraStatusId: exact.targetId,
+      });
+      return;
+    }
+    await client.transitionIssue(jiraIssueId, exactPick.id);
+    return;
+  }
   const transitions = await client.getTransitions(jiraIssueId);
   const pick = pickStatusTransition(transitions, status, overrides);
   if (!pick) {

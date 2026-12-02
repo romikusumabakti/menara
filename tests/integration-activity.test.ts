@@ -403,6 +403,7 @@ describe("Jira link activity", () => {
   it("records created vs updated with the settings, filter truncated", async () => {
     state.selects.push(
       [{ id: JIRA_ID, name: "ACME Jira" }],
+      [],
       [{ name: "ACME Alpha" }]
     );
     state.returned.push([{ created: true }]);
@@ -428,6 +429,7 @@ describe("Jira link activity", () => {
     state.recorded.length = 0;
     state.selects.push(
       [{ id: JIRA_ID, name: "ACME Jira" }],
+      [],
       [{ name: "ACME Alpha" }]
     );
     state.returned.push([{ created: false }]);

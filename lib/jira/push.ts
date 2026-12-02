@@ -9,6 +9,7 @@ import { markdownToRichText } from "./adf";
 import { addAttribution } from "./attribution";
 import { JiraClient, JiraError } from "./client";
 import {
+  mapStatus,
   pickStatusTransition,
   pickTransitionTo,
   priorityNameCandidates,
@@ -143,8 +144,12 @@ export async function pushIssue(
   if (fields.includes("assignee")) {
     await pushAssignee(client, issue.jiraIssueId, issue.assigneeId);
   }
+  // Set when the remote cannot reach the requested status: the local row then
+  // goes back to the status Jira actually has, so the card and badge don't
+  // show a state the remote never reached.
+  let revertStatus = false;
   if (fields.includes("status")) {
-    await pushStatus(
+    revertStatus = await pushStatus(
       client,
       issue.jiraIssueId,
       issue.status,
@@ -162,9 +167,26 @@ export async function pushIssue(
   // Epilogue: adopt the revision our own write produced, so its webhook echo
   // is a no-op on the way back in.
   const after = await client.getIssue(issue.jiraIssueId);
+  const remoteStatus = before.fields.status;
   await db
     .update(issues)
     .set({
+      ...(revertStatus && remoteStatus
+        ? {
+            status: mapStatus(
+              {
+                id: remoteStatus.id,
+                name: remoteStatus.name,
+                categoryKey: remoteStatus.statusCategory?.key,
+              },
+              resolved.link.mappingOverrides,
+              resolved.link.statusMap
+            ),
+            jiraStatusId: remoteStatus.id ?? null,
+            jiraStatusName: remoteStatus.name,
+            jiraStatusCategory: remoteStatus.statusCategory?.key ?? null,
+          }
+        : {}),
       jiraKey: after.key,
       jiraUpdatedAt: new Date(after.fields.updated),
       jiraSyncedAt: new Date(),
@@ -240,11 +262,11 @@ async function pushStatus(
   overrides: Parameters<typeof pickStatusTransition>[2],
   report: ReportFailure,
   exact?: { targetId: string; remoteId: string | undefined }
-): Promise<void> {
+): Promise<boolean> {
   if (exact) {
     // The link has a status map: move to the exact stored Jira status, and
     // not at all when the remote is already there.
-    if (exact.remoteId === exact.targetId) return;
+    if (exact.remoteId === exact.targetId) return false;
     const transitions = await client.getTransitions(jiraIssueId);
     const exactPick = pickTransitionTo(transitions, exact.targetId);
     if (!exactPick) {
@@ -252,25 +274,26 @@ async function pushStatus(
         status,
         jiraStatusId: exact.targetId,
       });
-      return;
+      return true;
     }
     await client.transitionIssue(jiraIssueId, exactPick.id);
-    return;
+    return false;
   }
   const transitions = await client.getTransitions(jiraIssueId);
   const pick = pickStatusTransition(transitions, status, overrides);
   if (!pick) {
     await report(["status"], "no_transition", { status });
-    return;
+    return true;
   }
   if ("ambiguous" in pick) {
     await report(["status"], "ambiguous_transition", {
       status,
       candidates: pick.ambiguous.join(", "),
     });
-    return;
+    return true;
   }
   await client.transitionIssue(jiraIssueId, pick.id);
+  return false;
 }
 
 /** Post a Menara comment to Jira and remember the remote id it got. */

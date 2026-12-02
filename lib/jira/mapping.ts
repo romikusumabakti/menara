@@ -306,6 +306,31 @@ export function resolveStatusTarget(
   };
 }
 
+/**
+ * The issue columns an edit writes once `resolveStatusTarget` has decided.
+ * The Jira status name and category (the badge) come from the map entry, and
+ * only when the link has a map: without one, only `status` is written and the
+ * stored badge is left as the last sync set it.
+ */
+export function statusEditColumns(
+  target: { status: IssueStatus; jiraStatusId: string | null },
+  map: readonly JiraStatusMapEntry[] | null
+): {
+  status: IssueStatus;
+  jiraStatusId?: string | null;
+  jiraStatusName?: string | null;
+  jiraStatusCategory?: string | null;
+} {
+  if (!map) return { status: target.status };
+  const entry = map.find((item) => item.id === target.jiraStatusId);
+  return {
+    status: target.status,
+    jiraStatusId: target.jiraStatusId,
+    jiraStatusName: entry?.name ?? null,
+    jiraStatusCategory: entry?.category ?? null,
+  };
+}
+
 /** The transition whose target is the given Jira status id. */
 export function pickTransitionTo(
   transitions: readonly RemoteTransition[],

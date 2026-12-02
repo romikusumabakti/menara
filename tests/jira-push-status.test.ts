@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   transitions: [] as unknown[],
   transitioned: [] as string[],
   activities: [] as { data: Record<string, string> }[],
+  sets: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -20,7 +21,12 @@ vi.mock("@/lib/db", () => ({
         }),
       }),
     }),
-    update: () => ({ set: () => ({ where: async () => undefined }) }),
+    update: () => ({
+      set: (values: Record<string, unknown>) => {
+        state.sets.push(values);
+        return { where: async () => undefined };
+      },
+    }),
   },
 }));
 vi.mock("@/lib/activity", () => ({
@@ -46,7 +52,11 @@ vi.mock("@/lib/jira/client", () => ({
       key: "APP-1",
       fields: {
         updated: "2026-01-01T00:00:00.000Z",
-        status: { id: state.remoteStatusId },
+        status: {
+          id: state.remoteStatusId,
+          name: "Open",
+          statusCategory: { key: "new" },
+        },
       },
     });
     getTransitions = async () => state.transitions;
@@ -78,6 +88,7 @@ describe("pushStatus", () => {
   beforeEach(() => {
     state.transitioned = [];
     state.activities = [];
+    state.sets = [];
     state.remoteStatusId = "1";
     state.transitions = [toFive, toClosedDone];
     state.issue = {
@@ -118,6 +129,22 @@ describe("pushStatus", () => {
       fields: "status",
       reason: "no_transition",
     });
+  });
+
+  it("reverts the local row to the remote's status after no_transition", async () => {
+    state.transitions = [toClosedDone];
+    await pushIssue("i1", ["status"]);
+    expect(state.sets[0]).toMatchObject({
+      status: "open",
+      jiraStatusId: "1",
+      jiraStatusName: "Open",
+      jiraStatusCategory: "new",
+    });
+  });
+
+  it("does not touch the local status columns after a successful transition", async () => {
+    await pushIssue("i1", ["status"]);
+    expect(state.sets[0]).not.toHaveProperty("jiraStatusId");
   });
 
   it("falls back to the category pick when the link has no map", async () => {

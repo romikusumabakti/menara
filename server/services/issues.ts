@@ -75,7 +75,7 @@ import {
   OPEN_STATUSES,
   resolveStatusFilter,
 } from "@/lib/issue-query";
-import { resolveStatusTarget } from "@/lib/jira/mapping";
+import { resolveStatusTarget, statusEditColumns } from "@/lib/jira/mapping";
 import type { PushableField } from "@/lib/jira/push";
 import { resolveMentions } from "@/lib/mentions";
 import { notifyIssueAssigned, notifyIssueMention } from "@/lib/notifications";
@@ -1217,13 +1217,7 @@ export async function updateIssueFor(
       return { success: false, message: "Invalid issue data" };
     }
     if (target) {
-      const entry = map?.find((e) => e.id === target.jiraStatusId);
-      changes.status = target.status;
-      Object.assign(changes, {
-        jiraStatusId: target.jiraStatusId,
-        jiraStatusName: entry?.name ?? null,
-        jiraStatusCategory: entry?.category ?? null,
-      });
+      Object.assign(changes, statusEditColumns(target, map));
       pushStatus =
         target.jiraStatusId !== before.jiraStatusId ||
         target.status !== before.status;

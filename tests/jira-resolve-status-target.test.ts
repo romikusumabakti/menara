@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JiraStatusMapEntry } from "@/lib/db/schema";
-import { resolveStatusTarget } from "@/lib/jira/mapping";
+import { resolveStatusTarget, statusEditColumns } from "@/lib/jira/mapping";
 
 const entry = (
   id: string,
@@ -92,5 +92,27 @@ describe("resolveStatusTarget", () => {
         null
       )
     ).toBe("invalid");
+  });
+});
+
+describe("statusEditColumns", () => {
+  it("writes the badge from the map entry", () => {
+    expect(
+      statusEditColumns({ status: "resolved", jiraStatusId: "4" }, map)
+    ).toEqual({
+      status: "resolved",
+      jiraStatusId: "4",
+      jiraStatusName: "Ready",
+      jiraStatusCategory: "x",
+    });
+  });
+
+  it("without a map writes only status and leaves the badge columns alone", () => {
+    const columns = statusEditColumns(
+      { status: "closed", jiraStatusId: "1" },
+      null
+    );
+    expect(columns).toEqual({ status: "closed" });
+    expect("jiraStatusName" in columns).toBe(false);
   });
 });

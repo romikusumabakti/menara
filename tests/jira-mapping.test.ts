@@ -4,6 +4,7 @@ import {
   mapStatus,
   mapType,
   normalizeOverrides,
+  pickStatusTransition,
   priorityNameCandidates,
   targetCategoryFor,
 } from "@/lib/jira/mapping";
@@ -104,6 +105,86 @@ describe("targetCategoryFor", () => {
     expect(targetCategoryFor("in_progress")).toBe("indeterminate");
     expect(targetCategoryFor("resolved")).toBe("done");
     expect(targetCategoryFor("closed")).toBe("done");
+  });
+});
+
+describe("pickStatusTransition", () => {
+  const to = (id: string, name: string, key: string) => ({
+    id,
+    name,
+    statusCategory: { key },
+  });
+  // A common workflow shape: shortcuts to On Hold and
+  // Cancelled come before To Do and Done.
+  const workflow = [
+    { id: "2", name: "Any", to: to("102", "In Progress", "indeterminate") },
+    {
+      id: "3",
+      name: "In review",
+      to: to("104", "In review", "indeterminate"),
+    },
+    { id: "4", name: "On Hold", to: to("105", "On Hold", "new") },
+    { id: "5", name: "Cancelled", to: to("106", "Cancelled", "done") },
+    { id: "11", name: "To Do", to: to("101", "To Do", "new") },
+    {
+      id: "21",
+      name: "In Progress",
+      to: to("102", "In Progress", "indeterminate"),
+    },
+    { id: "31", name: "Done", to: to("103", "Done", "done") },
+  ];
+
+  it("prefers Jira's default status of the category over earlier siblings", () => {
+    expect(pickStatusTransition(workflow, "closed")).toEqual({ id: "31" });
+    expect(pickStatusTransition(workflow, "resolved")).toEqual({ id: "31" });
+    expect(pickStatusTransition(workflow, "open")).toEqual({ id: "11" });
+    expect(pickStatusTransition(workflow, "in_progress")).toEqual({ id: "2" });
+  });
+
+  it("matches the default name case-insensitively", () => {
+    const upper = [
+      { id: "9", name: "Cancel", to: to("1", "CANCEL", "done") },
+      { id: "8", name: "Finish", to: to("2", "DONE", "done") },
+    ];
+    expect(pickStatusTransition(upper, "closed")).toEqual({ id: "8" });
+  });
+
+  it("lets a link's status override pick the target, in reverse", () => {
+    const overrides = { status: { "in review": "resolved" as const } };
+    expect(pickStatusTransition(workflow, "resolved", overrides)).toEqual({
+      id: "3",
+    });
+    // An override for another status does not change this one.
+    expect(pickStatusTransition(workflow, "closed", overrides)).toEqual({
+      id: "31",
+    });
+  });
+
+  it("takes the only target status of the category when names differ", () => {
+    const custom = [
+      { id: "7", name: "Ship", to: to("1", "Selesai", "done") },
+      { id: "6", name: "Hold", to: to("2", "Tertunda", "new") },
+    ];
+    expect(pickStatusTransition(custom, "closed")).toEqual({ id: "7" });
+  });
+
+  it("refuses to guess between several non-default target statuses", () => {
+    const custom = [
+      { id: "7", name: "Cancel", to: to("1", "Batal", "done") },
+      { id: "6", name: "Ship", to: to("2", "Selesai", "done") },
+    ];
+    expect(pickStatusTransition(custom, "closed")).toEqual({
+      ambiguous: ["Batal", "Selesai"],
+    });
+  });
+
+  it("returns null when no transition lands in the category", () => {
+    expect(
+      pickStatusTransition(
+        [{ id: "4", name: "x", to: to("1", "Hold", "new") }],
+        "closed"
+      )
+    ).toBeNull();
   });
 });
 

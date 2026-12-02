@@ -68,6 +68,7 @@ export const jiraUserSchema = z
 
 export const jiraStatusSchema = z
   .object({
+    id: z.string().optional(),
     name: z.string(),
     statusCategory: z
       .object({

@@ -107,7 +107,11 @@ export async function notifyJiraPushFailed(input: {
   number: number;
   jiraKey?: string | null;
   fields: string;
-  reason: "conflict" | "no_transition" | "no_matching_value";
+  reason:
+    | "conflict"
+    | "no_transition"
+    | "ambiguous_transition"
+    | "no_matching_value";
 }): Promise<void> {
   if (!input.userId) return;
   await createNotification({

@@ -105,9 +105,8 @@ export function mapPriority(
  *
  * The ambiguous direction is pinned here: `resolved` and `closed` both map to
  * `done`, because Jira has no "resolved but not closed" category. Push looks
- * up the available transitions and picks one whose target sits in this
- * category — it never matches on a status name, for the same reason inbound
- * doesn't.
+ * up the available transitions whose target sits in this category; when the
+ * category holds several statuses, `pickStatusTransition` decides which.
  */
 export function targetCategoryFor(status: IssueStatus): string {
   switch (status) {
@@ -118,6 +117,81 @@ export function targetCategoryFor(status: IssueStatus): string {
     default:
       return "done";
   }
+}
+
+/**
+ * The status Jira itself creates for each category in a new workflow. Most
+ * workflows keep it, next to extra statuses in the same category ("On Hold",
+ * "Cancelled", "In review"), so it is the safe default target.
+ */
+const DEFAULT_STATUS_BY_CATEGORY: Record<string, string> = {
+  new: "to do",
+  indeterminate: "in progress",
+  done: "done",
+};
+
+export type RemoteTransition = {
+  id: string;
+  name?: string;
+  to?: {
+    id?: string;
+    name: string;
+    statusCategory?: { key: string };
+  };
+};
+
+/**
+ * Pick the transition a status push should take, or explain why there is none.
+ *
+ * A category alone is not enough: a workflow often offers several statuses in
+ * one category, and its transition order puts shortcuts like "Cancelled" ahead
+ * of "Done". In order of preference the target is:
+ *
+ *  1. a status the link's overrides map to this Menara status (the inbound
+ *     mapping read in reverse, so a round trip lands where it came from);
+ *  2. Jira's default status of the category ("To Do", "In Progress", "Done");
+ *  3. the category's only target status.
+ *
+ * Anything else is ambiguous and is refused rather than guessed: moving an
+ * issue to "Cancelled" because it sorts first is worse than not moving it.
+ */
+export function pickStatusTransition(
+  transitions: readonly RemoteTransition[],
+  status: IssueStatus,
+  overrides?: JiraMappingOverrides | null
+): { id: string } | { ambiguous: string[] } | null {
+  // An override may cross categories ("In review" → resolved), so its reverse
+  // is looked up among every transition, before the category narrows them.
+  const overridden = new Set(
+    Object.entries(overrides?.status ?? {})
+      .filter(([, mapped]) => mapped === status)
+      .map(([name]) => key(name))
+  );
+  const viaOverride = transitions.find((transition) =>
+    overridden.has(key(transition.to?.name))
+  );
+  if (viaOverride) return { id: viaOverride.id };
+
+  const category = targetCategoryFor(status);
+  const candidates = transitions.filter(
+    (transition) => transition.to?.statusCategory?.key === category
+  );
+  if (candidates.length === 0) return null;
+
+  const fallback = DEFAULT_STATUS_BY_CATEGORY[category];
+  const match = candidates.find(
+    (transition) => key(transition.to?.name) === fallback
+  );
+  if (match) return { id: match.id };
+
+  const targets = new Map<string, string>();
+  for (const transition of candidates) {
+    const name = transition.to?.name ?? "";
+    targets.set(transition.to?.id ?? key(name), name);
+  }
+  const [only] = candidates;
+  if (targets.size === 1 && only) return { id: only.id };
+  return { ambiguous: [...targets.values()].sort() };
 }
 
 /**

@@ -201,7 +201,7 @@
     "run_failed_title": "{kind, select, deploy {Deploy gagal} backup {Backup gagal} restore {Restore gagal} mock_time {Mock time gagal} test {Test run gagal} provision {Provisioning gagal} teardown {Teardown gagal} release {Release gagal} other {Tugas gagal}} · {environment}",
     "more": "×{count}",
     "issue_mention": "Menyebut Anda: {key}-{number} · {title}",
-    "jira_push_failed": "Tidak terkirim ke Jira: {key}-{number} ({fields}) · {reason, select, conflict {sudah berubah di Jira lebih dulu, edit Anda dibuang} no_transition {workflow Jira tidak punya langkah langsung ke status itu} other {nilainya tidak ada di Jira}}"
+    "jira_push_failed": "Tidak terkirim ke Jira: {key}-{number} ({fields}) · {reason, select, conflict {sudah berubah di Jira lebih dulu, edit Anda dibuang} no_transition {workflow Jira tidak punya langkah langsung ke status itu} ambiguous_transition {ada beberapa status Jira yang cocok, pilih langsung di Jira} other {nilainya tidak ada di Jira}}"
   },
   "projectsEmpty": {
     "title": "Belum ada proyek",

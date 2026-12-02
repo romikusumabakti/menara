@@ -8,7 +8,7 @@ import { notifyJiraPushFailed } from "@/lib/notifications";
 import { markdownToRichText } from "./adf";
 import { addAttribution } from "./attribution";
 import { JiraClient, JiraError } from "./client";
-import { priorityNameCandidates, targetCategoryFor } from "./mapping";
+import { pickStatusTransition, priorityNameCandidates } from "./mapping";
 import { resolveLink } from "./sync";
 
 /**
@@ -42,7 +42,11 @@ export type PushResult =
   | { pushed: true; fields: PushableField[] }
   | { pushed: false; reason: "not-linked" | "push-disabled" | "conflict" };
 
-type PushFailureReason = "conflict" | "no_transition" | "no_matching_value";
+type PushFailureReason =
+  | "conflict"
+  | "no_transition"
+  | "ambiguous_transition"
+  | "no_matching_value";
 
 /** Record a refused push in the activity log and tell the editor. */
 type ReportFailure = (
@@ -136,7 +140,13 @@ export async function pushIssue(
     await pushAssignee(client, issue.jiraIssueId, issue.assigneeId);
   }
   if (fields.includes("status")) {
-    await pushStatus(client, issue.jiraIssueId, issue.status, report);
+    await pushStatus(
+      client,
+      issue.jiraIssueId,
+      issue.status,
+      resolved.link.mappingOverrides,
+      report
+    );
   }
 
   // Epilogue: adopt the revision our own write produced, so its webhook echo
@@ -202,31 +212,38 @@ async function pushAssignee(
 }
 
 /**
- * Move the remote issue into the status *category* our status maps to.
+ * Move the remote issue into the status our status maps to.
  *
- * Matching on category rather than name is what makes this survive renamed and
- * translated workflows. If no available transition lands in that category the
- * push is reported as a failure and nothing is retried — a workflow that has
- * no path from here to there is a configuration fact, not a transient error.
- * Walking several transitions to get there is deliberately not attempted: it
- * would skip steps like review that the workflow puts in the way on purpose.
+ * The target is chosen by category plus `pickStatusTransition`'s tie-break,
+ * never by transition order: a workflow may list "Cancelled" before "Done".
+ * If no available transition lands there, or several do and none is the
+ * obvious one, the push is reported as a failure and nothing is retried — a
+ * workflow that offers no single path is a configuration fact, not a transient
+ * error. Walking several transitions to get there is deliberately not
+ * attempted: it would skip steps like review that the workflow puts in the way
+ * on purpose.
  */
 async function pushStatus(
   client: JiraClient,
   jiraIssueId: string,
   status: (typeof issues.$inferSelect)["status"],
+  overrides: Parameters<typeof pickStatusTransition>[2],
   report: ReportFailure
 ): Promise<void> {
-  const target = targetCategoryFor(status);
   const transitions = await client.getTransitions(jiraIssueId);
-  const match = transitions.find(
-    (transition) => transition.to?.statusCategory?.key === target
-  );
-  if (!match) {
-    await report(["status"], "no_transition", { target });
+  const pick = pickStatusTransition(transitions, status, overrides);
+  if (!pick) {
+    await report(["status"], "no_transition", { status });
     return;
   }
-  await client.transitionIssue(jiraIssueId, match.id);
+  if ("ambiguous" in pick) {
+    await report(["status"], "ambiguous_transition", {
+      status,
+      candidates: pick.ambiguous.join(", "),
+    });
+    return;
+  }
+  await client.transitionIssue(jiraIssueId, pick.id);
 }
 
 /** Post a Menara comment to Jira and remember the remote id it got. */

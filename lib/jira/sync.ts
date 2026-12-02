@@ -1,4 +1,12 @@
-import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   type IssuePriority,
@@ -607,6 +615,27 @@ async function linkParents(ctx: SyncContext): Promise<void> {
   ctx.pendingParents.clear();
 }
 
+function sameStatusMap(
+  a: readonly JiraStatusMapEntry[] | null,
+  b: readonly JiraStatusMapEntry[]
+): boolean {
+  return (
+    !!a &&
+    a.length === b.length &&
+    a.every((entry, i) => {
+      const other = b[i];
+      return (
+        !!other &&
+        entry.id === other.id &&
+        entry.name === other.name &&
+        entry.category === other.category &&
+        entry.status === other.status &&
+        entry.isDefault === other.isDefault
+      );
+    })
+  );
+}
+
 /**
  * Re-read the project's statuses from Jira and store the link's status map,
  * keeping every choice already made. Never throws: a Jira error is logged and
@@ -636,11 +665,22 @@ export async function refreshStatusMap(
       link.statusMap,
       link.mappingOverrides
     );
-    await db
+    if (sameStatusMap(stored, statusMap)) return stored;
+    // Conditional on what was read, so a sweep cannot overwrite a settings
+    // save that landed in between; the next refresh rebuilds from the new map.
+    const updated = await db
       .update(jiraProjectLinks)
       .set({ statusMap, updatedAt: new Date() })
-      .where(eq(jiraProjectLinks.projectId, projectId));
-    return statusMap;
+      .where(
+        and(
+          eq(jiraProjectLinks.projectId, projectId),
+          stored
+            ? sql`${jiraProjectLinks.statusMap} = ${JSON.stringify(stored)}::jsonb`
+            : isNull(jiraProjectLinks.statusMap)
+        )
+      )
+      .returning({ projectId: jiraProjectLinks.projectId });
+    return updated.length > 0 ? statusMap : stored;
   } catch (error) {
     console.error(
       `Jira status map refresh failed for project ${projectId}:`,

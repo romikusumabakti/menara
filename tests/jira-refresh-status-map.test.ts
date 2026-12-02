@@ -22,13 +22,20 @@ vi.mock("@/lib/db", () => ({
     }),
     update: () => {
       state.updates++;
-      return { set: () => ({ where: async () => undefined }) };
+      return {
+        set: () => ({
+          where: () => ({
+            returning: async () => (state.matched ? [{ projectId: "p1" }] : []),
+          }),
+        }),
+      };
     },
   },
 }));
 vi.mock("@/lib/jira/client", () => ({
   JiraClient: class {
     getProjectStatuses = async () => {
+      if (state.remote) return state.remote;
       throw new Error("jira down");
     };
   },
@@ -51,6 +58,8 @@ describe("refreshStatusMap failure handling", () => {
   beforeEach(() => {
     state.selectError = null;
     state.updates = 0;
+    state.matched = true;
+    state.remote = null;
     state.row = {
       link: {
         jiraProjectKey: "APP",
@@ -70,5 +79,28 @@ describe("refreshStatusMap failure handling", () => {
   it("resolves to null instead of throwing when the link can't be read", async () => {
     state.selectError = new Error("db down");
     await expect(refreshStatusMap("p1")).resolves.toBeNull();
+  });
+
+  it("skips the write when the rebuilt map equals the stored one", async () => {
+    state.remote = [{ id: "1", name: "Open", category: "new" }];
+    await expect(refreshStatusMap("p1")).resolves.toEqual(stored);
+    expect(state.updates).toBe(0);
+  });
+
+  it("writes when Jira reports a new status", async () => {
+    state.remote = [
+      { id: "1", name: "Open", category: "new" },
+      { id: "2", name: "Done", category: "done" },
+    ];
+    const map = await refreshStatusMap("p1");
+    expect(map?.map((e) => e.id)).toEqual(["1", "2"]);
+    expect(state.updates).toBe(1);
+  });
+
+  it("returns the stored map when a concurrent save won the conditional write", async () => {
+    state.remote = [{ id: "9", name: "Other", category: "done" }];
+    state.matched = false;
+    await expect(refreshStatusMap("p1")).resolves.toEqual(stored);
+    expect(state.updates).toBe(1);
   });
 });

@@ -18,6 +18,7 @@ import {
   getJiraConnections,
   getJiraLink,
   getJiraWebhookUrl,
+  refreshJiraStatusMap,
   saveJiraLink,
   syncJiraProjectNow,
   testJiraConnection,
@@ -88,6 +89,9 @@ export const jiraRouter = sessionRouter()
     "/save-jira-link",
     json(z.object({ data: jiraProjectLinkSchema })),
     async (c) => c.json(await saveJiraLink(c.req.valid("json").data))
+  )
+  .post("/refresh-jira-status-map", projectIdBody, async (c) =>
+    c.json(await refreshJiraStatusMap(c.req.valid("json").projectId))
   )
   .post("/unlink-jira-project", projectIdBody, async (c) =>
     c.json(await unlinkJiraProject(c.req.valid("json").projectId))

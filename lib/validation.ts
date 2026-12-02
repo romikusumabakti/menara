@@ -606,6 +606,18 @@ export const jiraProjectLinkSchema = z.object({
   pushEnabled: z.boolean(),
   // Free-form; normalized and validated against the enums in lib/jira/mapping.
   mappingOverrides: z.unknown().nullish(),
+  // The settings form's status choices, by Jira status id. The server keeps
+  // only ids already in the stored map (see applyStatusMapEdits).
+  statusMap: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        status: issueStatusSchema,
+        isDefault: z.boolean(),
+      })
+    )
+    .max(200)
+    .optional(),
 });
 
 export type JiraConnectionInput = z.infer<typeof jiraConnectionInputSchema>;

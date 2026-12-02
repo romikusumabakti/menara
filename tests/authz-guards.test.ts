@@ -471,6 +471,7 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     getJiraLink: /project: \["read"\]/,
     saveJiraLink: /environment: \["update"\]/,
     unlinkJiraProject: /environment: \["update"\]/,
+    refreshJiraStatusMap: /environment: \["update"\]/,
     syncJiraProjectNow: /environment: \["update"\]/,
   },
 };

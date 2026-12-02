@@ -16,12 +16,13 @@ import { one } from "@/lib/db/one";
 import {
   type JiraConnection,
   type JiraLinkWithConnection,
+  type JiraStatusMapEntry,
   jiraConnections,
   jiraProjectLinks,
   type SafeJiraConnection,
 } from "@/lib/db/schema";
 import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
-import { normalizeOverrides } from "@/lib/jira/mapping";
+import { applyStatusMapEdits, normalizeOverrides } from "@/lib/jira/mapping";
 import { credentialsFor, ENUM_VALUES, refreshStatusMap } from "@/lib/jira/sync";
 import { enqueue, scheduleJiraSweep, unscheduleJiraSweep } from "@/lib/queue";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
@@ -432,7 +433,20 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
   }
 
   // Best effort (refreshStatusMap never throws): the next sweep retries it.
-  await refreshStatusMap(input.projectId);
+  const statusMap = await refreshStatusMap(input.projectId);
+  if (input.statusMap && statusMap) {
+    try {
+      await db
+        .update(jiraProjectLinks)
+        .set({
+          statusMap: applyStatusMapEdits(statusMap, input.statusMap, overrides),
+        })
+        .where(eq(jiraProjectLinks.projectId, input.projectId));
+    } catch (error) {
+      console.error("Failed to save the Jira status map:", error);
+      return { success: false, message: t("jiraLinkSaveFailed") };
+    }
+  }
 
   // The link row is already committed, so a Redis hiccup must not report the
   // save as failed. The worker re-registers every enabled link's schedule on
@@ -470,6 +484,20 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
     },
   });
   return { success: true, message: t("jiraLinkSaved") };
+}
+
+/**
+ * Re-read the link's statuses from Jira and return the merged map. Choices
+ * already made are kept; a Jira outage returns the stored map unchanged.
+ */
+export async function refreshJiraStatusMap(
+  projectId: string
+): Promise<ActionResponse<JiraStatusMapEntry[]>> {
+  await requireProjectPermission({ projectId }, { environment: ["update"] });
+  const t = await getServerTranslator("actionErrors");
+  const statusMap = await refreshStatusMap(projectId);
+  if (!statusMap) return { success: false, message: t("jiraNotFound") };
+  return { success: true, data: statusMap };
 }
 
 /**

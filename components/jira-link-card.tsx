@@ -6,7 +6,7 @@ import {
   RefreshCw,
   Unlink,
 } from "lucide-react";
-import { useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -23,12 +23,25 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { SafeJiraConnection as SafeJiraConnectionRow } from "@/lib/db/schema";
+import type {
+  IssueStatus,
+  JiraStatusMapEntry,
+  SafeJiraConnection as SafeJiraConnectionRow,
+} from "@/lib/db/schema";
 import { DATE_TIME } from "@/lib/format-date";
 import type { Serialized } from "@/web/api/client";
 import {
   type getJiraLink,
+  refreshJiraStatusMap,
   saveJiraLink,
   syncJiraProjectNow,
   unlinkJiraProject,
@@ -61,6 +74,13 @@ export function JiraLinkCard({
   const dialog = useDialog();
   const format = useFormatter();
   const [isPending, startTransition] = useTransition();
+  const [statusMap, setStatusMap] = useState<JiraStatusMapEntry[]>(
+    link?.statusMap ?? []
+  );
+  // A saved or re-fetched link carries the server's normalised map.
+  useEffect(() => {
+    setStatusMap(link?.statusMap ?? []);
+  }, [link?.statusMap]);
 
   const schema = z.object({
     connectionId: z.string().min(1, tCommon("required")),
@@ -94,6 +114,11 @@ export function JiraLinkCard({
         values.jqlFilter.trim().length > 0 ? values.jqlFilter.trim() : null,
       enabled: values.enabled,
       pushEnabled: values.pushEnabled,
+      statusMap: statusMap.map(({ id, status, isDefault }) => ({
+        id,
+        status,
+        isDefault,
+      })),
     });
     if (!result.success) {
       toast.error(result.message);
@@ -110,6 +135,17 @@ export function JiraLinkCard({
         return;
       }
       toast.success(result.message ?? "");
+    });
+  }
+
+  function onRefreshStatusMap() {
+    startTransition(async () => {
+      const result = await refreshJiraStatusMap(projectId);
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      setStatusMap(result.data);
     });
   }
 
@@ -261,6 +297,15 @@ export function JiraLinkCard({
             )}
           />
 
+          {link && (
+            <StatusMapEditor
+              rows={statusMap}
+              onChange={setStatusMap}
+              onRefresh={onRefreshStatusMap}
+              disabled={loading}
+            />
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <div className="flex flex-wrap gap-2">
               {link && (
@@ -305,6 +350,129 @@ export function JiraLinkCard({
           </div>
         </FieldGroup>
       </form>
+    </div>
+  );
+}
+
+const MENARA_STATUSES: IssueStatus[] = [
+  "open",
+  "in_progress",
+  "resolved",
+  "closed",
+];
+
+const CATEGORY_DOT: Record<string, string> = {
+  new: "bg-muted-foreground",
+  indeterminate: "bg-amber-500",
+  done: "bg-success",
+};
+
+/**
+ * Per-link Jira status -> Menara status table. Each Menara status has exactly
+ * one default row: the Jira status a push to that status transitions into.
+ */
+function StatusMapEditor({
+  rows,
+  onChange,
+  onRefresh,
+  disabled,
+}: {
+  rows: JiraStatusMapEntry[];
+  onChange: (rows: JiraStatusMapEntry[]) => void;
+  onRefresh: () => void;
+  disabled: boolean;
+}) {
+  const t = useTranslations("jiraLink.statusMap");
+  const tStatus = useTranslations("issues.status");
+
+  function setStatus(id: string, status: IssueStatus) {
+    const next = rows.map((row) =>
+      row.id === id ? { ...row, status, isDefault: false } : row
+    );
+    // A status left without a default (or a moved row joining an empty one)
+    // takes its first row; the server re-elects the same way.
+    for (const s of new Set(next.map((row) => row.status))) {
+      const group = next.filter((row) => row.status === s);
+      if (!group.some((row) => row.isDefault) && group[0])
+        group[0].isDefault = true;
+    }
+    onChange(next);
+  }
+
+  function setDefault(id: string) {
+    const status = rows.find((row) => row.id === id)?.status;
+    onChange(
+      rows.map((row) =>
+        row.status === status ? { ...row, isDefault: row.id === id } : row
+      )
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{t("title")}</h3>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRefresh}
+          disabled={disabled}
+        >
+          <RefreshCw className="size-4" />
+          {t("refresh")}
+        </Button>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-[1fr_9rem_4rem] items-center gap-2 text-xs text-muted-foreground">
+            <span>{t("jiraStatus")}</span>
+            <span>{t("menaraStatus")}</span>
+            <span>{t("default")}</span>
+          </div>
+          {rows.map((row) => (
+            <div
+              key={row.id}
+              data-slot="status-map-row"
+              data-id={row.id}
+              className="grid grid-cols-[1fr_9rem_4rem] items-center gap-2"
+            >
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                <span
+                  className={`size-2 shrink-0 rounded-full ${CATEGORY_DOT[row.category] ?? "bg-muted-foreground"}`}
+                />
+                <span className="truncate">{row.name}</span>
+              </span>
+              <Select
+                value={row.status}
+                onValueChange={(v) => v && setStatus(row.id, v as IssueStatus)}
+                disabled={disabled}
+              >
+                <SelectTrigger size="sm" aria-label={t("menaraStatus")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MENARA_STATUSES.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {tStatus(s)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <RadioGroup
+                value={row.isDefault ? row.id : ""}
+                onValueChange={() => setDefault(row.id)}
+                disabled={disabled}
+                className="w-auto"
+              >
+                <RadioGroupItem value={row.id} aria-label={t("default")} />
+              </RadioGroup>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -2742,7 +2742,15 @@
     "status_ok": "Last sync succeeded",
     "status_partial": "Last sync partially applied",
     "status_failed": "Last sync failed",
-    "status_pending": "Not synced yet"
+    "status_pending": "Not synced yet",
+    "statusMap": {
+      "title": "Status mapping",
+      "jiraStatus": "Jira status",
+      "menaraStatus": "Menara status",
+      "default": "Default for this column",
+      "refresh": "Refresh from Jira",
+      "empty": "Statuses load on the next sync or refresh"
+    }
   },
   "terminal": {
     "title": "Terminal — {name}",

@@ -2742,7 +2742,15 @@
     "status_ok": "Sinkronisasi terakhir berhasil",
     "status_partial": "Sinkronisasi terakhir sebagian",
     "status_failed": "Sinkronisasi terakhir gagal",
-    "status_pending": "Belum pernah disinkronkan"
+    "status_pending": "Belum pernah disinkronkan",
+    "statusMap": {
+      "title": "Pemetaan status",
+      "jiraStatus": "Status Jira",
+      "menaraStatus": "Status Menara",
+      "default": "Default untuk kolom ini",
+      "refresh": "Muat ulang dari Jira",
+      "empty": "Status dimuat pada sinkronisasi berikutnya atau saat dimuat ulang"
+    }
   },
   "terminal": {
     "title": "Terminal — {name}",

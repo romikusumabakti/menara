@@ -103,6 +103,18 @@ export async function saveJiraLink(data: Body<"save-jira-link">["data"]) {
   );
 }
 
+export async function refreshJiraStatusMap(
+  projectId: Body<"refresh-jira-status-map">["projectId"]
+) {
+  return orFailure(
+    () =>
+      parseResponse(
+        routes["refresh-jira-status-map"].$post({ json: { projectId } })
+      ),
+    (message) => ({ success: false, message }) as const
+  );
+}
+
 export async function unlinkJiraProject(
   projectId: Body<"unlink-jira-project">["projectId"]
 ) {

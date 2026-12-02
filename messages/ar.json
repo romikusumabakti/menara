@@ -2742,7 +2742,15 @@
     "status_ok": "نجحت آخر مزامنة",
     "status_partial": "طُبِّقت آخر مزامنة جزئيًا",
     "status_failed": "فشلت آخر مزامنة",
-    "status_pending": "لم تتم المزامنة بعد"
+    "status_pending": "لم تتم المزامنة بعد",
+    "statusMap": {
+      "title": "ربط الحالات",
+      "jiraStatus": "حالة Jira",
+      "menaraStatus": "حالة Menara",
+      "default": "الافتراضي لهذا العمود",
+      "refresh": "تحديث من Jira",
+      "empty": "يتم تحميل الحالات عند المزامنة التالية أو عند التحديث"
+    }
   },
   "terminal": {
     "title": "الطرفية — {name}",

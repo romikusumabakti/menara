@@ -264,6 +264,59 @@ export function buildStatusMap(
   return entries;
 }
 
+/** One row of the status map as the link settings form submits it. */
+export type StatusMapEdit = {
+  id: string;
+  status: IssueStatus;
+  isDefault: boolean;
+};
+
+/**
+ * Apply the settings form's choices to a stored map.
+ *
+ * Only ids already in the stored map count (the form cannot invent Jira
+ * statuses); names and categories stay as Jira reported them. When several
+ * edits claim the default of one Menara status the first wins, and a status
+ * left without a default gets one elected the same way `buildStatusMap` does.
+ */
+export function applyStatusMapEdits(
+  stored: readonly JiraStatusMapEntry[],
+  edits: readonly StatusMapEdit[],
+  overrides?: JiraMappingOverrides | null
+): JiraStatusMapEntry[] {
+  const known = new Set(stored.map((entry) => entry.id));
+  const chosen = new Map<string, StatusMapEdit>();
+  for (const edit of edits) {
+    if (known.has(edit.id) && !chosen.has(edit.id)) chosen.set(edit.id, edit);
+  }
+
+  const claimed = new Set<IssueStatus>();
+  const defaults = new Set<string>();
+  for (const edit of chosen.values()) {
+    if (edit.isDefault && !claimed.has(edit.status)) {
+      claimed.add(edit.status);
+      defaults.add(edit.id);
+    }
+  }
+
+  const next = stored.map((entry) => {
+    const edit = chosen.get(entry.id);
+    if (edit)
+      return {
+        ...entry,
+        status: edit.status,
+        isDefault: defaults.has(entry.id),
+      };
+    // An untouched entry keeps its default unless an edit took that status.
+    return {
+      ...entry,
+      isDefault: entry.isDefault && !claimed.has(entry.status),
+    };
+  });
+  // Re-elect a default for any status the edits left without one.
+  return buildStatusMap(next, next, overrides);
+}
+
 /** The status a push should land on for a Menara status, per the map. */
 export function defaultJiraStatusFor(
   map: readonly JiraStatusMapEntry[],

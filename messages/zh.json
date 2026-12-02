@@ -2742,7 +2742,15 @@
     "status_ok": "上次同步成功",
     "status_partial": "上次同步部分成功",
     "status_failed": "上次同步失败",
-    "status_pending": "尚未同步"
+    "status_pending": "尚未同步",
+    "statusMap": {
+      "title": "状态映射",
+      "jiraStatus": "Jira 状态",
+      "menaraStatus": "Menara 状态",
+      "default": "此列的默认值",
+      "refresh": "从 Jira 刷新",
+      "empty": "状态将在下次同步或刷新时加载"
+    }
   },
   "terminal": {
     "title": "终端 — {name}",

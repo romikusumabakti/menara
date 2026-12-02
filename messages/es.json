@@ -2742,7 +2742,15 @@
     "status_ok": "La última sincronización se completó correctamente",
     "status_partial": "La última sincronización se aplicó parcialmente",
     "status_failed": "La última sincronización falló",
-    "status_pending": "Aún sin sincronizar"
+    "status_pending": "Aún sin sincronizar",
+    "statusMap": {
+      "title": "Asignación de estados",
+      "jiraStatus": "Estado de Jira",
+      "menaraStatus": "Estado de Menara",
+      "default": "Predeterminado para esta columna",
+      "refresh": "Actualizar desde Jira",
+      "empty": "Los estados se cargan en la próxima sincronización o al actualizar"
+    }
   },
   "terminal": {
     "title": "Terminal — {name}",

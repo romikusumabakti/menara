@@ -281,7 +281,7 @@ export async function createJiraIssueFromDraft(
         );
       }
       const mapped = readBack
-        ? mapRemoteFields(readBack, link.mappingOverrides)
+        ? mapRemoteFields(readBack, link.mappingOverrides, link.statusMap)
         : null;
       const now = new Date();
       const issue = await adoptOrInsertMirror(tx, {
@@ -296,7 +296,13 @@ export async function createJiraIssueFromDraft(
             link.mappingOverrides
           ),
           ...(mapped
-            ? { status: mapped.status, priority: mapped.priority }
+            ? {
+                status: mapped.status,
+                priority: mapped.priority,
+                jiraStatusId: mapped.jiraStatusId,
+                jiraStatusName: mapped.jiraStatusName,
+                jiraStatusCategory: mapped.jiraStatusCategory,
+              }
             : {}),
           assigneeId: readBack
             ? await resolveRemoteUser(readBack.fields.assignee)

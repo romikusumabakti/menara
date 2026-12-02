@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { buildSweepJql } from "@/lib/jira/sync";
+import { buildSweepJql, mapRemoteFields } from "@/lib/jira/sync";
 import { ISSUE_FIELDS } from "@/lib/jira/types";
 
 /**
@@ -62,5 +62,38 @@ describe("fixVersions are no longer mirrored", () => {
     expect(readFileSync("lib/jira/sync.ts", "utf8")).not.toMatch(
       /milestone|fixVersion/i
     );
+  });
+});
+
+describe("mapRemoteFields", () => {
+  it("carries the remote status and maps it by id", () => {
+    const remote = {
+      id: "1",
+      key: "APP-1",
+      fields: {
+        summary: "Sample",
+        updated: "2026-01-01T00:00:00.000Z",
+        status: {
+          id: "6",
+          name: "Cancelled",
+          statusCategory: { key: "done" },
+        },
+      },
+    } as unknown as Parameters<typeof mapRemoteFields>[0];
+    const statusMap = [
+      {
+        id: "6",
+        name: "Cancelled",
+        category: "done",
+        status: "open" as const,
+        isDefault: false,
+      },
+    ];
+    expect(mapRemoteFields(remote, null, statusMap)).toMatchObject({
+      status: "open",
+      jiraStatusId: "6",
+      jiraStatusName: "Cancelled",
+      jiraStatusCategory: "done",
+    });
   });
 });

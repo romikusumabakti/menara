@@ -22,7 +22,7 @@ import {
 } from "@/lib/db/schema";
 import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
 import { normalizeOverrides } from "@/lib/jira/mapping";
-import { credentialsFor, ENUM_VALUES } from "@/lib/jira/sync";
+import { credentialsFor, ENUM_VALUES, refreshStatusMap } from "@/lib/jira/sync";
 import { enqueue, scheduleJiraSweep, unscheduleJiraSweep } from "@/lib/queue";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import type { ActionResponse } from "@/lib/types";
@@ -430,6 +430,9 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
     console.error("Failed to save Jira link:", error);
     return { success: false, message: t("jiraLinkSaveFailed") };
   }
+
+  // Best effort (refreshStatusMap never throws): the next sweep retries it.
+  await refreshStatusMap(input.projectId);
 
   // The link row is already committed, so a Redis hiccup must not report the
   // save as failed. The worker re-registers every enabled link's schedule on

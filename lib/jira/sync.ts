@@ -13,6 +13,7 @@ import {
   issueTypeEnum,
   type JiraConnection,
   type JiraProjectLink,
+  type JiraStatusMapEntry,
   jiraConnections,
   jiraProjectLinks,
   labels,
@@ -23,7 +24,7 @@ import { decryptSecret } from "@/lib/secrets";
 import { type AttachmentRef, richTextToMarkdown } from "./adf";
 import { stripAttribution } from "./attribution";
 import { JiraClient, type JiraCredentials } from "./client";
-import { mapPriority, mapStatus, mapType } from "./mapping";
+import { buildStatusMap, mapPriority, mapStatus, mapType } from "./mapping";
 import type { JiraIssue } from "./types";
 
 type RemoteAttachment = NonNullable<JiraIssue["fields"]["attachment"]>[number];
@@ -256,6 +257,9 @@ type MappedFields = {
   title: string;
   description: string;
   status: IssueStatus;
+  jiraStatusId: string | null;
+  jiraStatusName: string | null;
+  jiraStatusCategory: string | null;
   type: IssueType;
   priority: IssuePriority;
 };
@@ -271,8 +275,10 @@ function attachmentRefs(remote: JiraIssue): AttachmentRef[] {
 /** The local column values of a remote issue under a link's overrides. */
 export function mapRemoteFields(
   remote: JiraIssue,
-  overrides: JiraProjectLink["mappingOverrides"]
+  overrides: JiraProjectLink["mappingOverrides"],
+  statusMap?: JiraProjectLink["statusMap"]
 ): MappedFields {
+  const remoteStatus = remote.fields.status;
   return {
     // A remote summary is never empty in practice, but a null would violate
     // NOT NULL — fall back to the key so the row is still identifiable.
@@ -282,18 +288,23 @@ export function mapRemoteFields(
     }),
     status: mapStatus(
       {
-        name: remote.fields.status?.name ?? "",
-        categoryKey: remote.fields.status?.statusCategory?.key,
+        id: remoteStatus?.id,
+        name: remoteStatus?.name ?? "",
+        categoryKey: remoteStatus?.statusCategory?.key,
       },
-      overrides
+      overrides,
+      statusMap
     ),
+    jiraStatusId: remoteStatus?.id ?? null,
+    jiraStatusName: remoteStatus?.name ?? null,
+    jiraStatusCategory: remoteStatus?.statusCategory?.key ?? null,
     type: mapType(remote.fields.issuetype?.name, overrides),
     priority: mapPriority(remote.fields.priority?.name, overrides),
   };
 }
 
 function mapFields(remote: JiraIssue, ctx: SyncContext): MappedFields {
-  return mapRemoteFields(remote, ctx.link.mappingOverrides);
+  return mapRemoteFields(remote, ctx.link.mappingOverrides, ctx.link.statusMap);
 }
 
 /**
@@ -597,6 +608,47 @@ async function linkParents(ctx: SyncContext): Promise<void> {
 }
 
 /**
+ * Re-read the project's statuses from Jira and store the link's status map,
+ * keeping every choice already made. Never throws: a Jira error is logged and
+ * the stored map is returned unchanged, so a sweep carries on with what it has.
+ */
+export async function refreshStatusMap(
+  projectId: string
+): Promise<JiraStatusMapEntry[] | null> {
+  const [row] = await db
+    .select({ link: jiraProjectLinks, connection: jiraConnections })
+    .from(jiraProjectLinks)
+    .innerJoin(
+      jiraConnections,
+      eq(jiraConnections.id, jiraProjectLinks.connectionId)
+    )
+    .where(eq(jiraProjectLinks.projectId, projectId))
+    .limit(1);
+  if (!row) return null;
+  const { link } = row;
+  try {
+    const client = new JiraClient(credentialsFor(row.connection));
+    const remote = await client.getProjectStatuses(link.jiraProjectKey);
+    const statusMap = buildStatusMap(
+      remote,
+      link.statusMap,
+      link.mappingOverrides
+    );
+    await db
+      .update(jiraProjectLinks)
+      .set({ statusMap, updatedAt: new Date() })
+      .where(eq(jiraProjectLinks.projectId, projectId));
+    return statusMap;
+  } catch (error) {
+    console.error(
+      `Jira status map refresh failed for project ${projectId}:`,
+      error
+    );
+    return link.statusMap ?? null;
+  }
+}
+
+/**
  * Sweep one linked project.
  *
  * Applies page by page and advances the stored cursor to the newest issue that
@@ -617,10 +669,16 @@ export async function pullProject(
       error: "not linked",
     };
   }
-  const { link, credentials } = resolved;
-  if (!link.enabled) {
+  const { credentials } = resolved;
+  if (!resolved.link.enabled) {
     return { scanned: 0, applied: 0, skipped: 0, failed: 0, error: "disabled" };
   }
+  // Before any issue is applied, so a status added in Jira since the last sweep
+  // is already in the map the issues are mapped through.
+  const link = {
+    ...resolved.link,
+    statusMap: await refreshStatusMap(projectId),
+  };
 
   const client = new JiraClient(credentials);
   const ctx = await createContext(projectId, link, client, {

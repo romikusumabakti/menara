@@ -67,6 +67,7 @@ vi.mock("@/lib/jira/client", async (importOriginal) => ({
 vi.mock("@/lib/jira/sync", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jira/sync")>()),
   credentialsFor: () => ({}),
+  refreshStatusMap: async () => null,
 }));
 vi.mock("@/lib/cloudflare/api", () => ({
   listTunnels: async () => [],

@@ -615,18 +615,20 @@ async function linkParents(ctx: SyncContext): Promise<void> {
 export async function refreshStatusMap(
   projectId: string
 ): Promise<JiraStatusMapEntry[] | null> {
-  const [row] = await db
-    .select({ link: jiraProjectLinks, connection: jiraConnections })
-    .from(jiraProjectLinks)
-    .innerJoin(
-      jiraConnections,
-      eq(jiraConnections.id, jiraProjectLinks.connectionId)
-    )
-    .where(eq(jiraProjectLinks.projectId, projectId))
-    .limit(1);
-  if (!row) return null;
-  const { link } = row;
+  let stored: JiraStatusMapEntry[] | null = null;
   try {
+    const [row] = await db
+      .select({ link: jiraProjectLinks, connection: jiraConnections })
+      .from(jiraProjectLinks)
+      .innerJoin(
+        jiraConnections,
+        eq(jiraConnections.id, jiraProjectLinks.connectionId)
+      )
+      .where(eq(jiraProjectLinks.projectId, projectId))
+      .limit(1);
+    if (!row) return null;
+    const { link } = row;
+    stored = link.statusMap ?? null;
     const client = new JiraClient(credentialsFor(row.connection));
     const remote = await client.getProjectStatuses(link.jiraProjectKey);
     const statusMap = buildStatusMap(
@@ -644,7 +646,7 @@ export async function refreshStatusMap(
       `Jira status map refresh failed for project ${projectId}:`,
       error
     );
-    return link.statusMap ?? null;
+    return stored;
   }
 }
 

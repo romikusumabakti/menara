@@ -4,6 +4,8 @@ const state = vi.hoisted(() => ({
   row: undefined as unknown,
   selectError: null as Error | null,
   updates: 0,
+  matched: true,
+  remote: null as { id: string; name: string; category: string }[] | null,
 }));
 
 vi.mock("@/lib/db", () => ({

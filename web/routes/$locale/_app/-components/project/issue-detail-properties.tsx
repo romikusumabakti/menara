@@ -22,6 +22,7 @@ import type { IssueDetail } from "@/web/api/issues";
 /** A property change the page sends through its update queue. */
 export type IssuePatch = {
   status?: Status;
+  jiraStatusId?: string;
   priority?: Priority;
   type?: IssueType;
   assigneeId?: string | null;
@@ -68,6 +69,12 @@ function PropertyList({
         {...common}
         value={issue.status as Status}
         onChange={(status) => onPatch({ status })}
+        jira={{
+          id: issue.jiraStatusId,
+          name: issue.jiraStatusName,
+          statusMap: issue.jiraStatusMap,
+        }}
+        onJiraChange={(jiraStatusId) => onPatch({ jiraStatusId })}
       />
       <PriorityProperty
         {...common}

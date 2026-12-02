@@ -393,7 +393,9 @@ function IssueDetailView({
       ) {
         baseRef.current = baseOf(result.data);
       }
-      if (data.status) toast.success(tIssues("statusUpdated"));
+      if (data.status || data.jiraStatusId) {
+        toast.success(tIssues("statusUpdated"));
+      }
     });
   }
 

@@ -21,16 +21,19 @@ import {
 } from "@/components/compact-trigger";
 import { LabelChips } from "@/components/label-ui";
 import { PersonPicker } from "@/components/person-picker";
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
-import type { LabelLite } from "@/lib/db/schema";
+import type { JiraStatusMapEntry, LabelLite } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
 import type { UserRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -83,6 +86,8 @@ export type BoardIssue = {
   keyPrefix: string;
   /** The mirrored Jira key, shown instead of `keyPrefix-number`. */
   jiraKey?: string | null;
+  /** The mirrored Jira status's name, shown as a badge when it adds to the column. */
+  jiraStatusName?: string | null;
   envName?: string | null;
   assignee?: UserRef | null;
   projectName?: string | null;
@@ -152,6 +157,49 @@ export function StatusSelect({
             </span>
           </SelectItem>
         ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+// Picks among a link's Jira statuses (its status map), grouped under the four
+// Menara statuses they map to. Sends the Jira status id; the server sets the
+// mapped Menara status with it. Drawn only through a caller's trigger.
+export function JiraStatusSelect({
+  value,
+  statusMap,
+  onChange,
+  trigger,
+}: {
+  value: string | null;
+  statusMap: JiraStatusMapEntry[];
+  onChange: (jiraStatusId: string) => void;
+  trigger: PickerTrigger;
+}) {
+  const t = useTranslations("issues");
+  return (
+    <Select value={value} onValueChange={(v) => v && onChange(v)}>
+      <CustomSelectTrigger trigger={trigger} />
+      <SelectContent alignItemWithTrigger={false}>
+        {STATUSES.map((s) => {
+          const entries = statusMap.filter((e) => e.status === s);
+          if (entries.length === 0) return null;
+          return (
+            <SelectGroup key={s}>
+              <SelectLabel>{t(`status.${s}`)}</SelectLabel>
+              {entries.map((e) => (
+                <SelectItem key={e.id} value={e.id}>
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={cn("size-2 rounded-full", STATUS_DOT[s])}
+                    />
+                    {e.name}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          );
+        })}
       </SelectContent>
     </Select>
   );
@@ -342,6 +390,7 @@ function IssueCard({
   showProject: boolean;
   onStatusChange: (id: string, status: Status) => void;
 }) {
+  const t = useTranslations("issues");
   const ref = React.useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = React.useState(false);
   React.useEffect(() => {
@@ -404,6 +453,16 @@ function IssueCard({
       </Link>
       {issue.labels && issue.labels.length > 0 ? (
         <LabelChips labels={issue.labels} max={3} />
+      ) : null}
+      {issue.jiraStatusName &&
+      issue.jiraStatusName !== t(`status.${issue.status}`) ? (
+        <Badge
+          data-slot="jira-status"
+          variant="outline"
+          className="max-w-full self-start truncate font-normal"
+        >
+          {issue.jiraStatusName}
+        </Badge>
       ) : null}
       {issue.envName || issue.assignee ? (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">

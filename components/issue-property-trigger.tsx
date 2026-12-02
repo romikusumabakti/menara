@@ -13,6 +13,7 @@ import {
   type AssignableUser,
   AssigneeSelect,
   type IssueType,
+  JiraStatusSelect,
   PRIORITY_DOT,
   type Priority,
   PrioritySelect,
@@ -26,7 +27,7 @@ import { LabelChips, LabelPicker } from "@/components/label-ui";
 import { SearchSelect } from "@/components/search-select";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/user/user-avatar";
-import type { LabelLite } from "@/lib/db/schema";
+import type { JiraStatusMapEntry, LabelLite } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
 import { cn } from "@/lib/utils";
 
@@ -139,20 +140,51 @@ function Glyph({ icon: Icon }: { icon: LucideIcon }) {
   return <Icon className="text-muted-foreground" aria-hidden />;
 }
 
+/** A synced issue's Jira status; `statusMap` is the link's map (null when the
+ *  link has none or pushing is off, so only Menara's four statuses apply). */
+export type JiraStatusInfo = {
+  id: string | null;
+  name: string | null;
+  statusMap: JiraStatusMapEntry[] | null;
+};
+
 export function StatusProperty({
   value,
   onChange,
+  jira,
+  onJiraChange,
   ...common
-}: Common & { value: Status; onChange: (s: Status) => void }) {
+}: Common & {
+  value: Status;
+  onChange: (s: Status) => void;
+  jira?: JiraStatusInfo;
+  onJiraChange?: (jiraStatusId: string) => void;
+}) {
   const t = useTranslations("issues");
   const label = t("columnStatus");
+  const statusMap = jira?.statusMap?.length ? jira.statusMap : null;
+  const jiraName = jira?.name || null;
+  const menaraName = t(`status.${value}`);
+  // With a map the Jira status is the value; without one it trails the
+  // Menara status as a hint.
+  const shown =
+    statusMap && jiraName ? (
+      jiraName
+    ) : jiraName && jiraName !== menaraName ? (
+      <>
+        {menaraName}
+        <span className="truncate text-muted-foreground">{jiraName}</span>
+      </>
+    ) : (
+      menaraName
+    );
   const content = (
     <PropertyContent
       variant={common.variant}
       label={label}
       emptyLabel={label}
       icon={<Dot className={STATUS_DOT[value]} />}
-      value={t(`status.${value}`)}
+      value={shown}
     />
   );
   return (
@@ -160,9 +192,18 @@ export function StatusProperty({
       {...common}
       label={label}
       content={content}
-      picker={(trigger) => (
-        <StatusSelect value={value} onChange={onChange} trigger={trigger} />
-      )}
+      picker={(trigger) =>
+        statusMap && onJiraChange ? (
+          <JiraStatusSelect
+            value={jira?.id ?? null}
+            statusMap={statusMap}
+            onChange={onJiraChange}
+            trigger={trigger}
+          />
+        ) : (
+          <StatusSelect value={value} onChange={onChange} trigger={trigger} />
+        )
+      }
     />
   );
 }

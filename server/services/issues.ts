@@ -60,6 +60,7 @@ import {
   issueComments,
   issueLabels,
   issues,
+  type JiraStatusMapEntry,
   jiraProjectLinks,
   type LabelLite,
   labels,
@@ -274,6 +275,9 @@ export type IssueDetail = Issue & {
   labels: LabelLite[];
   parent: IssueRef | null;
   children: IssueRef[];
+  /** The project link's status map, for a synced issue whose link pushes
+   *  edits back; null otherwise (the four Menara statuses apply). */
+  jiraStatusMap: JiraStatusMapEntry[] | null;
   comments: (IssueComment & {
     author: UserRef | null;
   })[];
@@ -351,7 +355,26 @@ export async function getIssueDetailFor(
         .limit(1);
       parent = p ?? null;
     }
-    return { ...withLabels, parent, children } as unknown as IssueDetail;
+    let jiraStatusMap: JiraStatusMapEntry[] | null = null;
+    if (issue.jiraIssueId) {
+      const [link] = await db
+        .select({
+          statusMap: jiraProjectLinks.statusMap,
+          pushEnabled: jiraProjectLinks.pushEnabled,
+        })
+        .from(jiraProjectLinks)
+        .where(eq(jiraProjectLinks.projectId, project.id))
+        .limit(1);
+      if (link?.pushEnabled && link.statusMap?.length) {
+        jiraStatusMap = link.statusMap;
+      }
+    }
+    return {
+      ...withLabels,
+      parent,
+      children,
+      jiraStatusMap,
+    } as unknown as IssueDetail;
   } catch (error) {
     console.error("Failed to load issue detail:", error);
     return null;

@@ -557,6 +557,7 @@ export function GlobalIssuesClient({
                 priority: i.priority,
                 keyPrefix: i.project.key,
                 jiraKey: i.jiraKey,
+                jiraStatusName: i.jiraStatusName,
                 projectName: i.project.name,
                 envName: i.environment
                   ? stripProjectPrefix(i.environment.name, i.project.name)

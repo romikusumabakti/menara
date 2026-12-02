@@ -443,6 +443,7 @@ export function IssuesClient({
               priority: i.priority as Priority,
               keyPrefix: projectKey,
               jiraKey: i.jiraKey,
+              jiraStatusName: i.jiraStatusName,
               envName: i.environment
                 ? stripProjectPrefix(i.environment.name, projectName)
                 : null,

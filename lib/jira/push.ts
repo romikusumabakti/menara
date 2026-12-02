@@ -168,9 +168,12 @@ export async function pushIssue(
   // is a no-op on the way back in.
   const after = await client.getIssue(issue.jiraIssueId);
   const remoteStatus = before.fields.status;
+  const landed = after.fields.status;
   await db
     .update(issues)
     .set({
+      // After a failed status push the row goes back to the status Jira
+      // actually has.
       ...(revertStatus && remoteStatus
         ? {
             status: mapStatus(
@@ -182,9 +185,16 @@ export async function pushIssue(
               resolved.link.mappingOverrides,
               resolved.link.statusMap
             ),
-            jiraStatusId: remoteStatus.id ?? null,
-            jiraStatusName: remoteStatus.name,
-            jiraStatusCategory: remoteStatus.statusCategory?.key ?? null,
+          }
+        : {}),
+      // Always record the status Jira is in now: the echo of our own write is
+      // suppressed, so nothing else would refresh the badge (a non-exact
+      // transition can land on a different status than the one requested).
+      ...(landed
+        ? {
+            jiraStatusId: landed.id ?? null,
+            jiraStatusName: landed.name,
+            jiraStatusCategory: landed.statusCategory?.key ?? null,
           }
         : {}),
       jiraKey: after.key,

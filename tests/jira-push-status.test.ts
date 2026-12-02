@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   issue: {} as Record<string, unknown>,
   link: {} as Record<string, unknown>,
   remoteStatusId: "1",
+  current: null as null | { id: string; name: string; category: string },
   transitions: [] as unknown[],
   transitioned: [] as string[],
   activities: [] as { data: Record<string, string> }[],
@@ -52,16 +53,34 @@ vi.mock("@/lib/jira/client", () => ({
       key: "APP-1",
       fields: {
         updated: "2026-01-01T00:00:00.000Z",
-        status: {
-          id: state.remoteStatusId,
-          name: "Open",
-          statusCategory: { key: "new" },
-        },
+        status: state.current
+          ? {
+              id: state.current.id,
+              name: state.current.name,
+              statusCategory: { key: state.current.category },
+            }
+          : {
+              id: state.remoteStatusId,
+              name: "Open",
+              statusCategory: { key: "new" },
+            },
       },
     });
     getTransitions = async () => state.transitions;
     transitionIssue = async (_id: string, transitionId: string) => {
       state.transitioned.push(transitionId);
+      const to = (
+        state.transitions as {
+          id: string;
+          to: { id: string; name: string; statusCategory?: { key: string } };
+        }[]
+      ).find((tr) => tr.id === transitionId)?.to;
+      if (to)
+        state.current = {
+          id: to.id,
+          name: to.name,
+          category: to.statusCategory?.key ?? "done",
+        };
     };
   },
 }));
@@ -90,6 +109,7 @@ describe("pushStatus", () => {
     state.activities = [];
     state.sets = [];
     state.remoteStatusId = "1";
+    state.current = null;
     state.transitions = [toFive, toClosedDone];
     state.issue = {
       id: "i1",
@@ -142,9 +162,35 @@ describe("pushStatus", () => {
     });
   });
 
-  it("does not touch the local status columns after a successful transition", async () => {
+  it("records the status Jira landed in after a successful transition", async () => {
     await pushIssue("i1", ["status"]);
-    expect(state.sets[0]).not.toHaveProperty("jiraStatusId");
+    expect(state.sets[0]).toMatchObject({
+      jiraStatusId: "5",
+      jiraStatusName: "Won't do",
+      jiraStatusCategory: "done",
+    });
+    expect(state.sets[0]).not.toHaveProperty("status");
+  });
+
+  it("records the landed status of a non-exact (category) transition", async () => {
+    state.link = { ...state.link, statusMap: null };
+    await pushIssue("i1", ["status"]);
+    expect(state.sets[0]).toMatchObject({
+      jiraStatusId: "6",
+      jiraStatusName: "Done",
+      jiraStatusCategory: "done",
+    });
+  });
+
+  it("reverts to the remote's status by category when the link has no map", async () => {
+    state.link = { ...state.link, statusMap: null };
+    state.transitions = [];
+    await pushIssue("i1", ["status"]);
+    expect(state.sets[0]).toMatchObject({
+      status: "open",
+      jiraStatusId: "1",
+      jiraStatusCategory: "new",
+    });
   });
 
   it("falls back to the category pick when the link has no map", async () => {

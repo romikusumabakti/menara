@@ -387,7 +387,7 @@ function StatusMapEditor({
 
   function setStatus(id: string, status: IssueStatus) {
     const next = rows.map((row) =>
-      row.id === id ? { ...row, status, isDefault: false } : row
+      row.id === id ? { ...row, status, isDefault: false } : { ...row }
     );
     // A status left without a default (or a moved row joining an empty one)
     // takes its first row; the server re-elects the same way.
@@ -450,7 +450,10 @@ function StatusMapEditor({
                 onValueChange={(v) => v && setStatus(row.id, v as IssueStatus)}
                 disabled={disabled}
               >
-                <SelectTrigger size="sm" aria-label={t("menaraStatus")}>
+                <SelectTrigger
+                  size="sm"
+                  aria-label={`${row.name}: ${t("menaraStatus")}`}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -467,7 +470,10 @@ function StatusMapEditor({
                 disabled={disabled}
                 className="w-auto"
               >
-                <RadioGroupItem value={row.id} aria-label={t("default")} />
+                <RadioGroupItem
+                  value={row.id}
+                  aria-label={`${row.name}: ${t("default")}`}
+                />
               </RadioGroup>
             </div>
           ))}

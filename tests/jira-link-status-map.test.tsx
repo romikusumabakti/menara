@@ -165,4 +165,16 @@ describe("JiraLinkCard status mapping", () => {
     expect(container.textContent).toContain("Review");
     expect(container.textContent).not.toContain("Selected");
   });
+
+  it("labels each row's controls with the Jira status name", async () => {
+    await render(MAP);
+    const labels = [...container.querySelectorAll("[aria-label]")].map((el) =>
+      el.getAttribute("aria-label")
+    );
+    const { menaraStatus, default: isDefault } = messages.jiraLink.statusMap;
+    for (const name of ["To Do", "Selected", "Doing"]) {
+      expect(labels).toContain(`${name}: ${menaraStatus}`);
+      expect(labels).toContain(`${name}: ${isDefault}`);
+    }
+  });
 });

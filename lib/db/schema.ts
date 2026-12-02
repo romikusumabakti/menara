@@ -2986,7 +2986,8 @@ export type NewJiraProjectLink = InferInsertModel<typeof jiraProjectLinks>;
 /**
  * One row of a link's status map: a remote Jira status (identified by its
  * stable id; name/category are display snapshots) and the Menara status it
- * maps to. `isDefault` marks rows still on the auto-derived default.
+ * maps to. `isDefault` marks the row that is the push target for its Menara status
+ * (the Jira status a transition aims at when only a Menara status is chosen).
  */
 export type JiraStatusMapEntry = {
   id: string;

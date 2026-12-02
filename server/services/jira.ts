@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import {
@@ -14,6 +14,7 @@ import { requireOrgPermission, requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
+  issues,
   type JiraConnection,
   type JiraLinkWithConnection,
   type JiraStatusMapEntry,
@@ -397,7 +398,25 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
     };
   }
 
-  const overrides = normalizeOverrides(input.mappingOverrides, ENUM_VALUES);
+  // undefined = "leave the stored overrides alone" (the link form never sends
+  // them); an explicit null/object replaces them.
+  const overrides =
+    input.mappingOverrides === undefined
+      ? undefined
+      : normalizeOverrides(input.mappingOverrides, ENUM_VALUES);
+
+  const [existing] = await db
+    .select({
+      connectionId: jiraProjectLinks.connectionId,
+      statusMap: jiraProjectLinks.statusMap,
+    })
+    .from(jiraProjectLinks)
+    .where(eq(jiraProjectLinks.projectId, input.projectId))
+    .limit(1);
+  // Status ids are per Jira site: a map from another connection is meaningless.
+  const connectionChanged =
+    !!existing && existing.connectionId !== input.connectionId;
+  const previousMap = connectionChanged ? null : (existing?.statusMap ?? null);
 
   let created = false;
   try {
@@ -411,7 +430,7 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
         jqlFilter: input.jqlFilter ?? null,
         enabled: input.enabled,
         pushEnabled: input.pushEnabled,
-        mappingOverrides: overrides,
+        ...(overrides !== undefined ? { mappingOverrides: overrides } : {}),
       })
       .onConflictDoUpdate({
         target: jiraProjectLinks.projectId,
@@ -421,7 +440,8 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
           jqlFilter: input.jqlFilter ?? null,
           enabled: input.enabled,
           pushEnabled: input.pushEnabled,
-          mappingOverrides: overrides,
+          ...(overrides !== undefined ? { mappingOverrides: overrides } : {}),
+          ...(connectionChanged ? { statusMap: null } : {}),
           updatedAt: new Date(),
         },
       })
@@ -433,18 +453,52 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
   }
 
   // Best effort (refreshStatusMap never throws): the next sweep retries it.
-  const statusMap = await refreshStatusMap(input.projectId);
+  let statusMap = await refreshStatusMap(input.projectId);
   if (input.statusMap && statusMap) {
     try {
+      const [current] = await db
+        .select({ mappingOverrides: jiraProjectLinks.mappingOverrides })
+        .from(jiraProjectLinks)
+        .where(eq(jiraProjectLinks.projectId, input.projectId))
+        .limit(1);
+      statusMap = applyStatusMapEdits(
+        statusMap,
+        input.statusMap,
+        current?.mappingOverrides ?? null
+      );
       await db
         .update(jiraProjectLinks)
-        .set({
-          statusMap: applyStatusMapEdits(statusMap, input.statusMap, overrides),
-        })
+        .set({ statusMap })
         .where(eq(jiraProjectLinks.projectId, input.projectId));
     } catch (error) {
       console.error("Failed to save the Jira status map:", error);
       return { success: false, message: t("jiraLinkSaveFailed") };
+    }
+  }
+
+  // A changed mapping moves the cards already synced under it, locally: the
+  // stored Jira status id is what ties an issue to its map entry.
+  if (previousMap && statusMap) {
+    try {
+      const before = new Map(previousMap.map((e) => [e.id, e.status]));
+      for (const entry of statusMap) {
+        const was = before.get(entry.id);
+        if (was === undefined || was === entry.status) continue;
+        await db
+          .update(issues)
+          .set({ status: entry.status })
+          .where(
+            and(
+              eq(issues.projectId, input.projectId),
+              eq(issues.jiraStatusId, entry.id)
+            )
+          );
+      }
+    } catch (error) {
+      console.error(
+        "Failed to re-map issues after a status map change:",
+        error
+      );
     }
   }
 

@@ -1,0 +1,149 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "08bdeb2b-1c25-4c01-a068-c3da5907c9ff",
+  "prevIds": [
+    "7da3b892-cb50-429a-b300-d76f0d158568"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "issues",
+        "jira_status_id"
+      ],
+      "writes": [
+        "s|col|public.issues.jira_status_id",
+        "n|col|public.issues.jira_status_id",
+        "e|col|public.issues.jira_status_id"
+      ],
+      "reads": [
+        "n|tbl|public.issues",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "issues",
+        "jira_status_name"
+      ],
+      "writes": [
+        "s|col|public.issues.jira_status_name",
+        "n|col|public.issues.jira_status_name",
+        "e|col|public.issues.jira_status_name"
+      ],
+      "reads": [
+        "n|tbl|public.issues",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "issues",
+        "jira_status_category"
+      ],
+      "writes": [
+        "s|col|public.issues.jira_status_category",
+        "n|col|public.issues.jira_status_category",
+        "e|col|public.issues.jira_status_category"
+      ],
+      "reads": [
+        "n|tbl|public.issues",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "jira_project_links",
+        "status_map"
+      ],
+      "writes": [
+        "s|col|public.jira_project_links.status_map",
+        "n|col|public.jira_project_links.status_map",
+        "e|col|public.jira_project_links.status_map"
+      ],
+      "reads": [
+        "n|tbl|public.jira_project_links",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "issues",
+        "name": "jira_status_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "issues",
+        "name": "jira_status_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "issues",
+        "name": "jira_status_category",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jira_project_links",
+        "name": "status_map",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

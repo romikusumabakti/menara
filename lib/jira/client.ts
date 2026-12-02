@@ -14,6 +14,7 @@ import {
   jiraIssueSchema,
   jiraMyselfSchema,
   jiraProjectSchema,
+  jiraProjectStatusesSchema,
   jiraSearchPageSchema,
   jiraTransitionsSchema,
 } from "./types";
@@ -243,6 +244,35 @@ export class JiraClient {
     return this.request(`/project/${encodeURIComponent(key)}`, {
       schema: jiraProjectSchema,
     });
+  }
+
+  /**
+   * Every status a project's workflows can produce, deduped by id (the same
+   * status appears under each issue type that uses it), in order of first
+   * appearance.
+   */
+  async getProjectStatuses(
+    key: string
+  ): Promise<{ id: string; name: string; category: string }[]> {
+    const groups = await this.request(
+      `/project/${encodeURIComponent(key)}/statuses`,
+      { schema: jiraProjectStatusesSchema }
+    );
+    const byId = new Map<
+      string,
+      { id: string; name: string; category: string }
+    >();
+    for (const group of groups) {
+      for (const s of group.statuses) {
+        if (byId.has(s.id)) continue;
+        byId.set(s.id, {
+          id: s.id,
+          name: s.name,
+          category: s.statusCategory?.key ?? "new",
+        });
+      }
+    }
+    return [...byId.values()];
   }
 
   async getIssue(idOrKey: string): Promise<JiraIssue> {

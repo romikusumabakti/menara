@@ -1522,6 +1522,11 @@ export const issues = pgTable(
     jiraIssueId: text("jira_issue_id"),
     // Display key ("CMEM-42" in Jira's numbering, which is unrelated to ours).
     jiraKey: text("jira_key"),
+    // The remote status as Jira reports it: id is the stable identity (names
+    // are editable), name and category are display snapshots.
+    jiraStatusId: text("jira_status_id"),
+    jiraStatusName: text("jira_status_name"),
+    jiraStatusCategory: text("jira_status_category"),
     // The remote `fields.updated` of the last revision we applied. Guards
     // replay (webhook re-delivery, sweep overlap) and recognizes the echo of
     // our own push, both as `remote.updated <= jiraUpdatedAt -> skip`.
@@ -2359,6 +2364,9 @@ export const jiraProjectLinks = pgTable(
     // workflows differ per project, but not enough to justify a mapping table
     // and an editor — a jsonb patch keeps it one column.
     mappingOverrides: jsonb("mapping_overrides").$type<JiraMappingOverrides>(),
+    // Per-link remote status -> Menara status, keyed by Jira status id.
+    // null = no map configured, fall back to mappingOverrides/defaults.
+    statusMap: jsonb("status_map").$type<JiraStatusMapEntry[]>(),
     // High-water mark: the greatest remote `updated` we have applied. The next
     // sweep queries `updated >= lastSyncAt - overlap` (see lib/jira/sync.ts).
     lastSyncAt: timestamp("last_sync_at"),
@@ -2974,6 +2982,19 @@ export type NewJiraConnection = InferInsertModel<typeof jiraConnections>;
 
 export type JiraProjectLink = InferSelectModel<typeof jiraProjectLinks>;
 export type NewJiraProjectLink = InferInsertModel<typeof jiraProjectLinks>;
+
+/**
+ * One row of a link's status map: a remote Jira status (identified by its
+ * stable id; name/category are display snapshots) and the Menara status it
+ * maps to. `isDefault` marks rows still on the auto-derived default.
+ */
+export type JiraStatusMapEntry = {
+  id: string;
+  name: string;
+  category: string;
+  status: IssueStatus;
+  isDefault: boolean;
+};
 
 /**
  * Per-link overrides layered on the defaults in lib/jira/mapping.ts.

@@ -164,6 +164,25 @@ export const jiraProjectSchema = z
   .object({ id: z.string(), key: z.string(), name: z.string() })
   .loose();
 
+/** `GET /project/{key}/statuses`: statuses grouped per issue type. */
+export const jiraProjectStatusesSchema = z.array(
+  z
+    .object({
+      statuses: z
+        .array(
+          z
+            .object({
+              id: z.string(),
+              name: z.string(),
+              statusCategory: z.object({ key: z.string() }).loose().nullish(),
+            })
+            .loose()
+        )
+        .default([]),
+    })
+    .loose()
+);
+
 export const jiraTransitionsSchema = z
   .object({
     transitions: z

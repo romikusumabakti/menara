@@ -3,6 +3,7 @@ import type {
   IssueStatus,
   IssueType,
   JiraMappingOverrides,
+  JiraStatusMapEntry,
 } from "@/lib/db/schema";
 
 /**
@@ -23,6 +24,7 @@ import type {
  */
 
 export type RemoteStatus = {
+  id?: string;
   name: string;
   categoryKey?: string;
 };
@@ -69,14 +71,20 @@ function key(value: string | null | undefined): string {
 }
 
 /**
- * Remote status → Menara status. A name override wins over the category
- * default; an unrecognized category falls back to `open` (visible and
- * actionable) rather than `closed` (silently hidden from the board).
+ * Remote status → Menara status. A per-link status map entry (by status id)
+ * wins, then a name override, then the category default; an unrecognized
+ * category falls back to `open` (visible and actionable) rather than `closed`
+ * (silently hidden from the board).
  */
 export function mapStatus(
   remote: RemoteStatus | null | undefined,
-  overrides?: JiraMappingOverrides | null
+  overrides?: JiraMappingOverrides | null,
+  statusMap?: readonly JiraStatusMapEntry[] | null
 ): IssueStatus {
+  if (remote?.id && statusMap) {
+    const entry = statusMap.find((item) => item.id === remote.id);
+    if (entry) return entry.status;
+  }
   const override = overrides?.status?.[key(remote?.name)];
   if (override) return override;
   return STATUS_BY_CATEGORY[key(remote?.categoryKey)] ?? "open";
@@ -130,6 +138,31 @@ const DEFAULT_STATUS_BY_CATEGORY: Record<string, string> = {
   done: "done",
 };
 
+/** The first item whose name an override maps to `status` (reverse lookup). */
+function findOverridden<T>(
+  items: readonly T[],
+  nameOf: (item: T) => string | null | undefined,
+  status: IssueStatus,
+  overrides?: JiraMappingOverrides | null
+): T | undefined {
+  const names = new Set(
+    Object.entries(overrides?.status ?? {})
+      .filter(([, mapped]) => mapped === status)
+      .map(([name]) => key(name))
+  );
+  return items.find((item) => names.has(key(nameOf(item))));
+}
+
+/** The first item named like Jira's default status of `category`. */
+function findCategoryDefault<T>(
+  items: readonly T[],
+  nameOf: (item: T) => string | null | undefined,
+  category: string
+): T | undefined {
+  const fallback = DEFAULT_STATUS_BY_CATEGORY[category];
+  return items.find((item) => key(nameOf(item)) === fallback);
+}
+
 export type RemoteTransition = {
   id: string;
   name?: string;
@@ -162,14 +195,8 @@ export function pickStatusTransition(
 ): { id: string } | { ambiguous: string[] } | null {
   // An override may cross categories ("In review" → resolved), so its reverse
   // is looked up among every transition, before the category narrows them.
-  const overridden = new Set(
-    Object.entries(overrides?.status ?? {})
-      .filter(([, mapped]) => mapped === status)
-      .map(([name]) => key(name))
-  );
-  const viaOverride = transitions.find((transition) =>
-    overridden.has(key(transition.to?.name))
-  );
+  const nameOf = (transition: RemoteTransition) => transition.to?.name;
+  const viaOverride = findOverridden(transitions, nameOf, status, overrides);
   if (viaOverride) return { id: viaOverride.id };
 
   const category = targetCategoryFor(status);
@@ -178,10 +205,7 @@ export function pickStatusTransition(
   );
   if (candidates.length === 0) return null;
 
-  const fallback = DEFAULT_STATUS_BY_CATEGORY[category];
-  const match = candidates.find(
-    (transition) => key(transition.to?.name) === fallback
-  );
+  const match = findCategoryDefault(candidates, nameOf, category);
   if (match) return { id: match.id };
 
   const targets = new Map<string, string>();
@@ -192,6 +216,71 @@ export function pickStatusTransition(
   const [only] = candidates;
   if (targets.size === 1 && only) return { id: only.id };
   return { ambiguous: [...targets.values()].sort() };
+}
+
+export type RemoteStatusRef = { id: string; name: string; category: string };
+
+/**
+ * Build (or refresh) a link's status map from the remote project's statuses.
+ *
+ * Ids still present keep their `status` and `isDefault` (names are refreshed);
+ * new ids are mapped like any inbound status; vanished ids are dropped. Each
+ * Menara status that has entries ends up with exactly one default, chosen like
+ * `pickStatusTransition` does: override name → Jira's default name → first.
+ */
+export function buildStatusMap(
+  remote: readonly RemoteStatusRef[],
+  previous: readonly JiraStatusMapEntry[] | null,
+  overrides?: JiraMappingOverrides | null
+): JiraStatusMapEntry[] {
+  const before = new Map((previous ?? []).map((entry) => [entry.id, entry]));
+  const entries: JiraStatusMapEntry[] = remote.map((item) => {
+    const kept = before.get(item.id);
+    return {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      status:
+        kept?.status ??
+        mapStatus({ name: item.name, categoryKey: item.category }, overrides),
+      isDefault: kept?.isDefault ?? false,
+    };
+  });
+
+  const statuses = new Set(entries.map((entry) => entry.status));
+  for (const status of statuses) {
+    const group = entries.filter((entry) => entry.status === status);
+    const chosen =
+      group.find((entry) => entry.isDefault) ??
+      findOverridden(group, (entry) => entry.name, status, overrides) ??
+      findCategoryDefault(
+        group,
+        (entry) => entry.name,
+        targetCategoryFor(status)
+      ) ??
+      group[0];
+    for (const entry of group) entry.isDefault = entry === chosen;
+  }
+  return entries;
+}
+
+/** The status a push should land on for a Menara status, per the map. */
+export function defaultJiraStatusFor(
+  map: readonly JiraStatusMapEntry[],
+  status: IssueStatus
+): JiraStatusMapEntry | undefined {
+  return map.find((entry) => entry.status === status && entry.isDefault);
+}
+
+/** The transition whose target is the given Jira status id. */
+export function pickTransitionTo(
+  transitions: readonly RemoteTransition[],
+  jiraStatusId: string
+): { id: string } | null {
+  const match = transitions.find(
+    (transition) => transition.to?.id === jiraStatusId
+  );
+  return match ? { id: match.id } : null;
 }
 
 /**

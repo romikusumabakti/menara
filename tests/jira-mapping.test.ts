@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
+import type { JiraStatusMapEntry } from "@/lib/db/schema";
 import {
+  buildStatusMap,
+  defaultJiraStatusFor,
   mapPriority,
   mapStatus,
   mapType,
   normalizeOverrides,
   pickStatusTransition,
+  pickTransitionTo,
   priorityNameCandidates,
   targetCategoryFor,
 } from "@/lib/jira/mapping";
@@ -218,5 +222,91 @@ describe("normalizeOverrides", () => {
     expect(normalizeOverrides({}, ENUMS)).toBeNull();
     expect(normalizeOverrides(null, ENUMS)).toBeNull();
     expect(normalizeOverrides("not an object", ENUMS)).toBeNull();
+  });
+});
+
+const REMOTE = [
+  { id: "1", name: "To Do", category: "new" },
+  { id: "2", name: "On Hold", category: "new" },
+  { id: "3", name: "In Progress", category: "indeterminate" },
+  { id: "4", name: "In review", category: "indeterminate" },
+  { id: "5", name: "Done", category: "done" },
+  { id: "6", name: "Cancelled", category: "done" },
+];
+const OVERRIDES = { status: { "in review": "resolved" as const } };
+
+describe("buildStatusMap", () => {
+  it("seeds a map with one default per Menara status", () => {
+    const map = buildStatusMap(REMOTE, null, OVERRIDES);
+    const byId = Object.fromEntries(map.map((e) => [e.id, e]));
+    expect(byId["4"]?.status).toBe("resolved");
+    expect(byId["6"]?.status).toBe("closed");
+    const defaults = map.filter((e) => e.isDefault).map((e) => e.id);
+    expect(defaults.sort()).toEqual(["1", "3", "4", "5"]);
+    expect(byId["2"]?.isDefault).toBe(false);
+    expect(byId["6"]?.isDefault).toBe(false);
+  });
+
+  it("keeps previous choices, refreshes names, adds and drops ids", () => {
+    const previous: JiraStatusMapEntry[] = [
+      ...buildStatusMap(REMOTE, null, OVERRIDES).map((e) =>
+        e.id === "6" ? { ...e, status: "open" as const } : e
+      ),
+      {
+        id: "99",
+        name: "Gone",
+        category: "new",
+        status: "open",
+        isDefault: false,
+      },
+    ];
+    const remote = REMOTE.map((r) =>
+      r.id === "4" ? { ...r, name: "Review" } : r
+    ).concat([{ id: "7", name: "UAT", category: "indeterminate" }]);
+    const map = buildStatusMap(remote, previous, OVERRIDES);
+    const byId = Object.fromEntries(map.map((e) => [e.id, e]));
+    expect(byId["6"]?.status).toBe("open");
+    expect(byId["4"]).toMatchObject({ name: "Review", status: "resolved" });
+    expect(byId["7"]).toMatchObject({
+      status: "in_progress",
+      isDefault: false,
+    });
+    expect(byId["99"]).toBeUndefined();
+    expect(
+      map.filter((e) => e.status === "closed" && e.isDefault)
+    ).toHaveLength(1);
+  });
+});
+
+describe("mapStatus with a status map", () => {
+  const map = buildStatusMap(REMOTE, null, OVERRIDES).map((e) =>
+    e.id === "6" ? { ...e, status: "open" as const } : e
+  );
+  it("prefers the entry by id", () => {
+    expect(
+      mapStatus({ id: "6", name: "Cancelled", categoryKey: "done" }, null, map)
+    ).toBe("open");
+  });
+  it("falls back to category for unknown ids and null maps", () => {
+    expect(
+      mapStatus({ id: "99", name: "X", categoryKey: "done" }, null, map)
+    ).toBe("closed");
+    expect(
+      mapStatus({ id: "6", name: "Cancelled", categoryKey: "done" }, null, null)
+    ).toBe("closed");
+  });
+});
+
+describe("defaultJiraStatusFor / pickTransitionTo", () => {
+  it("finds the default entry per status", () => {
+    expect(
+      defaultJiraStatusFor(buildStatusMap(REMOTE, null, OVERRIDES), "resolved")
+        ?.id
+    ).toBe("4");
+  });
+  it("picks the transition by target status id", () => {
+    const transitions = [{ id: "31", to: { id: "5", name: "Done" } }];
+    expect(pickTransitionTo(transitions, "5")).toEqual({ id: "31" });
+    expect(pickTransitionTo(transitions, "9")).toBeNull();
   });
 });

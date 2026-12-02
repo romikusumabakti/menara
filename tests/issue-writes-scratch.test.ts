@@ -660,7 +660,9 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
 
     it("updateIssueFor targets an exact Jira status of a synced issue", async () => {
       const { accessScopeForUser } = await import("@/lib/access-scope");
-      const { updateIssueFor } = await import("@/server/services/issues");
+      const { updateIssueFor, getIssueDetailFor } = await import(
+        "@/server/services/issues"
+      );
       as(ADMIN, "admin");
       const [connection] = await d
         .insert(schema.jiraConnections)
@@ -675,6 +677,8 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
         projectId: ids.other,
         connectionId: connection?.id ?? "",
         jiraProjectKey: "APP",
+        enabled: true,
+        pushEnabled: true,
         statusMap: [
           {
             id: "1",
@@ -711,10 +715,63 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
       expect(queue.jobs).toMatchObject([
         { name: "jira/push.issue", data: { issueId: id, fields: ["status"] } },
       ]);
+      expect(
+        (await getIssueDetailFor(scope, "GLOBEX", 50))?.jiraStatusMap
+      ).toHaveLength(2);
       expect(await updateIssueFor(scope, id, { jiraStatusId: "99" })).toEqual({
         success: false,
         message: "Invalid issue data",
       });
+    });
+
+    it("a pull-only or disabled link neither takes a Jira status edit nor rewrites the badge", async () => {
+      const { accessScopeForUser } = await import("@/lib/access-scope");
+      const { updateIssueFor, getIssueDetailFor } = await import(
+        "@/server/services/issues"
+      );
+      as(ADMIN, "admin");
+      const scope = await accessScopeForUser(ADMIN);
+      const id = await seedIssue(ids.other, 51, {
+        jiraIssueId: "10051",
+        jiraStatusId: "1",
+        jiraStatusName: "Open",
+        jiraStatusCategory: "new",
+      });
+      try {
+        for (const gate of [
+          { enabled: true, pushEnabled: false },
+          { enabled: false, pushEnabled: true },
+        ]) {
+          await d
+            .update(schema.jiraProjectLinks)
+            .set(gate)
+            .where(eq(schema.jiraProjectLinks.projectId, ids.other));
+          await d
+            .update(schema.issues)
+            .set({ status: "open", jiraStatusId: "1", jiraStatusName: "Open" })
+            .where(eq(schema.issues.id, id));
+          expect(
+            await updateIssueFor(scope, id, { jiraStatusId: "5" })
+          ).toEqual({ success: false, message: "Invalid issue data" });
+          expect(
+            (await updateIssueFor(scope, id, { status: "closed" })).success
+          ).toBe(true);
+          // Status moves; the Jira badge stays what Jira last reported.
+          expect(await issueRow(id)).toMatchObject({
+            status: "closed",
+            jiraStatusId: "1",
+            jiraStatusName: "Open",
+          });
+          expect(
+            (await getIssueDetailFor(scope, "GLOBEX", 51))?.jiraStatusMap
+          ).toBeNull();
+        }
+      } finally {
+        await d
+          .update(schema.jiraProjectLinks)
+          .set({ enabled: true, pushEnabled: true })
+          .where(eq(schema.jiraProjectLinks.projectId, ids.other));
+      }
     });
 
     it("addCommentFor stores the comment and records issue.commented", async () => {

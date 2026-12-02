@@ -108,7 +108,6 @@ const JIRA_PUSHABLE: Record<string, PushableField> = {
   status: "status",
   priority: "priority",
   assigneeId: "assignee",
-  jiraStatusId: "status",
 };
 
 /**
@@ -360,12 +359,13 @@ export async function getIssueDetailFor(
       const [link] = await db
         .select({
           statusMap: jiraProjectLinks.statusMap,
+          enabled: jiraProjectLinks.enabled,
           pushEnabled: jiraProjectLinks.pushEnabled,
         })
         .from(jiraProjectLinks)
         .where(eq(jiraProjectLinks.projectId, project.id))
         .limit(1);
-      if (link?.pushEnabled && link.statusMap?.length) {
+      if (link?.enabled && link.pushEnabled && link.statusMap?.length) {
         jiraStatusMap = link.statusMap;
       }
     }
@@ -1226,11 +1226,18 @@ export async function updateIssueFor(
   let pushStatus = false;
   if (before?.jiraIssueId && (changes.status || jiraStatusId !== undefined)) {
     const [link] = await db
-      .select({ statusMap: jiraProjectLinks.statusMap })
+      .select({
+        statusMap: jiraProjectLinks.statusMap,
+        enabled: jiraProjectLinks.enabled,
+        pushEnabled: jiraProjectLinks.pushEnabled,
+      })
       .from(jiraProjectLinks)
       .where(eq(jiraProjectLinks.projectId, projectId))
       .limit(1);
-    const map = link?.statusMap ?? null;
+    // A pull-only or disabled link never moves Jira, so it must not rewrite
+    // the badge to a status Jira did not reach: no map, the plain status edit.
+    const map =
+      link?.enabled && link.pushEnabled ? (link.statusMap ?? null) : null;
     const target = resolveStatusTarget(
       { status: changes.status, jiraStatusId },
       { status: before.status, jiraStatusId: before.jiraStatusId },

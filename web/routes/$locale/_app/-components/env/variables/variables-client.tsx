@@ -23,6 +23,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  DataTable,
+  type DataTableColumnDef,
+  type DataTableFacet,
+} from "@/components/ui/data-table";
+import {
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -30,15 +35,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  tableWrapperClass,
-} from "@/components/ui/table";
+import { facetFilterFn } from "@/lib/facet-filter";
 import { canOrg } from "@/lib/permissions";
 import { useMe } from "@/web/api/session";
 import {
@@ -189,6 +186,95 @@ export function VariablesClient({
   const hasEscrow = variables.some((v) => v.escrow);
   const hasMasked = variables.some((v) => v.kind !== "plain");
 
+  const kindLabel = (kind: VariableRow["kind"]) => t(`kind.${kind}`);
+  const columns = React.useMemo<DataTableColumnDef<VariableRow>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: t("colName"),
+        cell: ({ row }) => <VariableName variable={row.original} />,
+        meta: { headClassName: "w-[30%]", cellClassName: "w-[30%]" },
+      },
+      {
+        accessorKey: "kind",
+        header: t("colKind"),
+        filterFn: facetFilterFn,
+        cell: ({ row }) => (
+          <Badge
+            variant={row.original.kind === "plain" ? "outline" : "secondary"}
+          >
+            {kindLabel(row.original.kind)}
+          </Badge>
+        ),
+        meta: { headClassName: "w-28", cellClassName: "w-28" },
+      },
+      {
+        id: "value",
+        header: t("colValue"),
+        enableSorting: false,
+        cell: ({ row }) => (
+          <VariableValue
+            variable={row.original}
+            revealedValue={revealed?.get(row.original.name) ?? null}
+          />
+        ),
+      },
+      {
+        accessorKey: "updatedAt",
+        header: t("colUpdated"),
+        cell: ({ row }) => (
+          <span className="flex min-w-0 flex-col text-muted-foreground">
+            <span className="truncate">
+              {row.original.updatedByName ?? t("updatedByUnknown")}
+            </span>
+            <RelativeTime date={row.original.updatedAt} />
+          </span>
+        ),
+        meta: { headClassName: "w-40", cellClassName: "w-40" },
+      },
+      ...(canWrite
+        ? [
+            {
+              id: "actions",
+              header: () => (
+                <span className="sr-only">{tCommon("actions")}</span>
+              ),
+              enableSorting: false,
+              enableHiding: false,
+              cell: ({ row }) => (
+                <VariableActions
+                  variable={row.original}
+                  busy={busy !== null}
+                  onEdit={() => setForm({ variable: row.original })}
+                  onRegenerate={() => void onRegenerate(row.original)}
+                  onDelete={() => void onDelete(row.original)}
+                />
+              ),
+              // Pinned to the end: never behind a horizontal scroll.
+              meta: {
+                headClassName: "sticky end-0 w-14 bg-background",
+                cellClassName: "sticky end-0 w-14 bg-background",
+              },
+            } satisfies DataTableColumnDef<VariableRow>,
+          ]
+        : []),
+    ],
+    // biome-ignore lint/correctness/useExhaustiveDependencies: handlers are recreated each render; rows re-render with the table
+    [t, tCommon, canWrite, revealed, busy]
+  );
+  const facets = React.useMemo<DataTableFacet[]>(
+    () => [
+      {
+        columnId: "kind",
+        title: t("colKind"),
+        options: (["plain", "secret", "generated"] as const)
+          .filter((kind) => variables.some((v) => v.kind === kind))
+          .map((kind) => ({ value: kind, label: kindLabel(kind) })),
+      },
+    ],
+    // biome-ignore lint/correctness/useExhaustiveDependencies: kindLabel only reads t
+    [t, variables]
+  );
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
@@ -279,37 +365,17 @@ export function VariablesClient({
             </EmptyHeader>
           </Empty>
         ) : (
-          <div className={tableWrapperClass}>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("colName")}</TableHead>
-                  <TableHead>{t("colKind")}</TableHead>
-                  <TableHead>{t("colValue")}</TableHead>
-                  <TableHead>{t("colUpdated")}</TableHead>
-                  {canWrite && (
-                    <TableHead>
-                      <span className="sr-only">{tCommon("actions")}</span>
-                    </TableHead>
-                  )}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {variables.map((variable) => (
-                  <VariableTableRow
-                    key={variable.name}
-                    variable={variable}
-                    revealedValue={revealed?.get(variable.name) ?? null}
-                    busy={busy !== null}
-                    canWrite={canWrite}
-                    onEdit={() => setForm({ variable })}
-                    onRegenerate={() => void onRegenerate(variable)}
-                    onDelete={() => void onDelete(variable)}
-                  />
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            label={t("title")}
+            columns={columns}
+            data={variables}
+            getRowId={(v) => v.name}
+            filterColumn="name"
+            filterPlaceholder={t("searchPlaceholder")}
+            facets={facets}
+            paginate={false}
+            tableClassName="table-fixed"
+          />
         )}
       </div>
 
@@ -363,104 +429,92 @@ export function VariablesClient({
   );
 }
 
-function VariableTableRow({
+function VariableName({ variable }: { variable: VariableRow }) {
+  const t = useTranslations("variables");
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <code className="truncate font-mono text-sm" title={variable.name}>
+        {variable.name}
+      </code>
+      {variable.escrow && (
+        <Badge variant="outline" className="shrink-0">
+          <Lock data-icon="inline-start" />
+          {t("escrow")}
+        </Badge>
+      )}
+    </div>
+  );
+}
+
+function VariableValue({
   variable,
   revealedValue,
+}: {
+  variable: VariableRow;
+  revealedValue: string | null;
+}) {
+  const t = useTranslations("variables");
+  const shown = variable.value ?? revealedValue;
+  if (shown === null)
+    return (
+      <span className="font-mono text-sm text-muted-foreground">{MASK}</span>
+    );
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <code className="truncate font-mono text-sm" title={shown}>
+        {shown === "" ? (
+          <span className="italic text-muted-foreground">
+            {t("emptyValue")}
+          </span>
+        ) : (
+          shown
+        )}
+      </code>
+      {variable.value === null && shown !== "" && <CopyButton value={shown} />}
+    </div>
+  );
+}
+
+function VariableActions({
+  variable,
   busy,
-  canWrite,
   onEdit,
   onRegenerate,
   onDelete,
 }: {
   variable: VariableRow;
-  revealedValue: string | null;
   busy: boolean;
-  canWrite: boolean;
   onEdit: () => void;
   onRegenerate: () => void;
   onDelete: () => void;
 }) {
   const t = useTranslations("variables");
-  const shown = variable.value ?? revealedValue;
-
   return (
-    <TableRow>
-      <TableCell>
-        <div className="flex items-center gap-2">
-          <code className="font-mono text-sm">{variable.name}</code>
-          {variable.escrow && (
-            <Badge variant="outline">
-              <Lock data-icon="inline-start" />
-              {t("escrow")}
-            </Badge>
-          )}
-        </div>
-      </TableCell>
-      <TableCell>
-        <Badge variant={variable.kind === "plain" ? "outline" : "secondary"}>
-          {t(`kind.${variable.kind}`)}
-        </Badge>
-      </TableCell>
-      <TableCell className="max-w-md">
-        {shown !== null ? (
-          <div className="flex items-center gap-1">
-            <code className="font-mono text-sm truncate" title={shown}>
-              {shown === "" ? (
-                <span className="italic text-muted-foreground">
-                  {t("emptyValue")}
-                </span>
-              ) : (
-                shown
-              )}
-            </code>
-            {variable.value === null && shown !== "" && (
-              <CopyButton value={shown} />
-            )}
-          </div>
-        ) : (
-          <span className="font-mono text-sm text-muted-foreground">
-            {MASK}
-          </span>
-        )}
-      </TableCell>
-      <TableCell className="text-muted-foreground">
-        <span className="flex flex-col">
-          <span>{variable.updatedByName ?? t("updatedByUnknown")}</span>
-          <RelativeTime date={variable.updatedAt} />
-        </span>
-      </TableCell>
-      {canWrite && (
-        <TableCell>
-          <RowActions
-            label={t("rowActions", { name: variable.name })}
-            disabled={busy}
-            primary={{ label: t("edit"), icon: Pencil, onSelect: onEdit }}
-            items={[
-              ...(variable.kind === "generated"
-                ? [
-                    {
-                      label: t("regenerate"),
-                      icon: RefreshCw,
-                      onSelect: onRegenerate,
-                      disabled: variable.escrow,
-                      disabledReason: variable.escrow
-                        ? t("escrowLocked")
-                        : undefined,
-                    },
-                  ]
-                : []),
+    <RowActions
+      label={t("rowActions", { name: variable.name })}
+      disabled={busy}
+      primary={{ label: t("edit"), icon: Pencil, onSelect: onEdit }}
+      items={[
+        ...(variable.kind === "generated"
+          ? [
               {
-                label: t("delete"),
-                icon: Trash2,
-                onSelect: onDelete,
-                destructive: true,
+                label: t("regenerate"),
+                icon: RefreshCw,
+                onSelect: onRegenerate,
                 disabled: variable.escrow,
                 disabledReason: variable.escrow ? t("escrowLocked") : undefined,
               },
-            ]}
-          />
-        </TableCell>
-      )}
-    </TableRow>
+            ]
+          : []),
+        {
+          label: t("delete"),
+          icon: Trash2,
+          onSelect: onDelete,
+          destructive: true,
+          disabled: variable.escrow,
+          disabledReason: variable.escrow ? t("escrowLocked") : undefined,
+        },
+      ]}
+    />
   );
 }

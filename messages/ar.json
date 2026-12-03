@@ -3491,7 +3491,8 @@
       "noDefault": "بلا قيمة افتراضية",
       "fill": "تعبئة",
       "skip": "تخطٍّ"
-    }
+    },
+    "searchPlaceholder": "ابحث في المتغيرات…"
   },
   "variableTemplates": {
     "title": "قوالب المتغيرات",

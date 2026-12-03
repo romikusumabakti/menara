@@ -3491,7 +3491,8 @@
       "noDefault": "sin valor predeterminado",
       "fill": "Rellenar",
       "skip": "Omitir"
-    }
+    },
+    "searchPlaceholder": "Buscar variables…"
   },
   "variableTemplates": {
     "title": "Plantillas de variables",

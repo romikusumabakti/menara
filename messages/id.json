@@ -3491,7 +3491,8 @@
       "noDefault": "tanpa default",
       "fill": "Isi",
       "skip": "Lewati"
-    }
+    },
+    "searchPlaceholder": "Cari variabel…"
   },
   "variableTemplates": {
     "title": "Template variabel",

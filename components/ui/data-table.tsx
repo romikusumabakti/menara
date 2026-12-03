@@ -222,6 +222,11 @@ type DataTableProps<TData extends RowData> = {
    * `${urlKey}_f_<columnId>=a,b`.
    */
   facets?: DataTableFacet[];
+  /**
+   * `false` shows every row with no pager: for short lists (a few hundred
+   * rows at most) that are searched rather than paged.
+   */
+  paginate?: boolean;
 };
 
 export function DataTable<TData extends RowData>({
@@ -248,6 +253,7 @@ export function DataTable<TData extends RowData>({
   tableClassName,
   initialColumnVisibility,
   facets,
+  paginate = true,
 }: DataTableProps<TData>) {
   const isManual = manualRowCount != null;
   // A stable key, so a caller passing a fresh `facets` array each render does
@@ -330,7 +336,8 @@ export function DataTable<TData extends RowData>({
     // off — v9 skips a row model whenever its `manual*` option is set.
     manualSorting: isManual,
     manualFiltering: isManual,
-    manualPagination: isManual,
+    // Manual pagination with no page slicing shows every row.
+    manualPagination: isManual || !paginate,
     rowCount: manualRowCount,
     onSortingChange: setSorting,
     onColumnFiltersChange: (updater) => {
@@ -808,7 +815,7 @@ export function DataTable<TData extends RowData>({
           </TableBody>
         </Table>
       </div>
-      {showFooter && (
+      {showFooter && paginate && (
         <TablePager
           pageIndex={pagination.pageIndex}
           pageSize={pagination.pageSize}

@@ -3491,7 +3491,8 @@
       "noDefault": "no default",
       "fill": "Fill",
       "skip": "Skip"
-    }
+    },
+    "searchPlaceholder": "Search variables…"
   },
   "variableTemplates": {
     "title": "Variable templates",

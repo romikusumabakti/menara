@@ -3491,7 +3491,8 @@
       "noDefault": "无默认值",
       "fill": "填充",
       "skip": "跳过"
-    }
+    },
+    "searchPlaceholder": "搜索变量…"
   },
   "variableTemplates": {
     "title": "变量模板",

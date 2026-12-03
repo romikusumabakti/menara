@@ -493,9 +493,12 @@ describe("handleDeploy runtime config for a static target", () => {
     expect(uploadOrder).toBeLessThan(markOrder as number);
     expect(uploadOrder).toBeLessThan(execOrder as number);
 
-    // A shipped symlink must not be followed: the path is removed first.
+    // A shipped symlink must not be followed: the artifact dir must be a
+    // plain directory and the path is removed first.
     const rmIndex = ssh.executeRemoteCommand.mock.calls.findIndex(
-      (c) => c[1] === `rm -f -- '${STATIC_STAGING}/bundle/artifact/config.js'`
+      (c) =>
+        c[1] ===
+        `[ -d '${STATIC_STAGING}/bundle/artifact' ] && [ ! -L '${STATIC_STAGING}/bundle/artifact' ] && rm -f -- '${STATIC_STAGING}/bundle/artifact/config.js'`
     );
     expect(rmIndex).toBe(0);
     const rmOrder = ssh.executeRemoteCommand.mock.invocationCallOrder[rmIndex];
@@ -562,6 +565,29 @@ describe("handleDeploy runtime config for a static target", () => {
     expect(repo.markScriptStarted).not.toHaveBeenCalled();
     expect(removeStagingCalls(STATIC_STAGING)).toHaveLength(1);
     // The config path removal, then the staging cleanup; never the script.
+    expect(ssh.executeRemoteCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts when the artifact directory is not a plain directory", async () => {
+    silenceErrors();
+    useTarget(staticTarget, specWithConfig);
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: { A: "1" },
+      missing: [],
+    });
+    ssh.executeRemoteCommand
+      .mockRejectedValueOnce(new RemoteCommandError(1, "", ""))
+      .mockResolvedValue("");
+
+    await expect(handleDeploy(payload)).resolves.toEqual({ status: "failed" });
+
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN_ID,
+      "The artifact directory is not a plain directory"
+    );
+    expect(ssh.uploadRemoteContent).not.toHaveBeenCalled();
+    expect(repo.markScriptStarted).not.toHaveBeenCalled();
+    expect(removeStagingCalls(STATIC_STAGING)).toHaveLength(1);
     expect(ssh.executeRemoteCommand).toHaveBeenCalledTimes(2);
   });
 

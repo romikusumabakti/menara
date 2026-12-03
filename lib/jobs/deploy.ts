@@ -605,15 +605,24 @@ async function runArtifactDeployment(
       { timeoutMs: ARTIFACT_EXTRACT_TIMEOUT_MS }
     );
     if (runtimeConfig) {
-      const configPath = `${staging}/bundle/artifact/${runtimeConfig.file}`;
+      const artifactDir = `${staging}/bundle/artifact`;
+      const configPath = `${artifactDir}/${runtimeConfig.file}`;
       // The artifact is extracted with tar, which keeps symlinks: a shipped
-      // symlink here would be followed by the SFTP write and land outside the
-      // staging dir. Remove whatever is there first.
+      // symlink here (the file or the artifact dir itself) would be followed
+      // by the SFTP write and land outside the staging dir. Require a plain
+      // directory and remove whatever is at the path first.
       await executeRemoteCommand(
         credentials,
-        `rm -f -- ${shq(configPath)}`,
+        `[ -d ${shq(artifactDir)} ] && [ ! -L ${shq(artifactDir)} ] && rm -f -- ${shq(configPath)}`,
         REMOVE_STAGED_TIMEOUT_MS
-      );
+      ).catch((err) => {
+        if (err instanceof RemoteCommandError) {
+          throw new DeployAborted(
+            "The artifact directory is not a plain directory"
+          );
+        }
+        throw err;
+      });
       await uploadRemoteContent(
         credentials,
         renderRuntimeConfig(runtimeConfig.values),

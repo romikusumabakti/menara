@@ -389,6 +389,107 @@ images and bundle.
   (timeout, Menara restart), the script may keep running on the server; the
   deploy-dir lock keeps the next deploy from overlapping it.
 
+## Runtime config for static artifacts
+
+A static site normally bakes its settings (API URL, public keys) into the
+bundle at build time, so each target needs its own build. Menara can instead
+build once and add the target's settings afterwards: a small `config.js`
+written next to `index.html` at deploy time, or put into the release zip for a
+chosen environment. Components that declare no config file deploy and release
+exactly as before.
+
+**Declare it** in the component's build spec (`lib/ci/build-spec.ts`), on a
+static artifact only:
+
+```json
+{ "artifact": { "kind": "static", "path": "dist", "configFile": "config.js" } }
+```
+
+`configFile` is one file name ending in `.js`, written into the web root. A jar
+artifact with `configFile` is refused. Apply a changed spec with the operator
+CLI (a service page edit does the same):
+
+```sh
+docker exec menara-app bun dist/deploy-app.js set-build-spec <componentKey> --spec <path.json>
+```
+
+**Which keys** are the component's variable templates, which already define
+each name, kind, required flag and default. A key's value is the environment's
+variable, else the template's default (plain templates only; `{url}` and
+`{envSlug}` resolve against the environment), else the key is left out. A
+required key with neither value nor default is an error.
+
+**The file** has a fixed format: one assignment, keys sorted, values
+JSON-encoded, `<` and the line separators U+2028/U+2029 written as escapes so a
+value can never close the script tag:
+
+```js
+window.__APP_CONFIG__ = {"APP_API_URL":"https://api.example.com","APP_TITLE":"ACME"};
+```
+
+**Frontend contract.** Load `config.js` with a plain `<script>` before the
+bundle, and read each value through one helper that returns
+`window.__APP_CONFIG__?.[name]` and otherwise the build-time environment value.
+Local development and builds that still bake the environment keep working, and
+a missing `config.js` (404) falls back the same way. Keep the same variable
+names in the app, the templates and the old `.env` files.
+
+**Everything in `config.js` is public.** Any visitor can read it. Declare only
+values the browser needs. A `secret` template is still written (some apps need
+it), but it ends up in a public file.
+
+### Deploy
+
+A static deploy renders the file from the target's environment and writes it
+into the staged web root before the swap, so the site is never served without
+it. A file the artifact already ships under that name is removed first and
+overwritten. A missing required key fails the deploy before any SSH, naming the
+keys. The log shows the file name and the number of keys, never the values.
+
+### Release
+
+Marking a release of a component with `configFile` asks **Config for**: an
+environment of the project, defaulting to the one the deployment ran on. The
+packaging job renders that environment's file once and puts it into the zip; a
+`config.js` the artifact shipped is replaced, so the zip holds exactly one. The
+stored zip never changes afterwards, even if the variables do. The Releases
+list shows the chosen environment. If that environment is deleted later, the
+release and the stored name stay.
+
+`GET /api/environments/<id>/releases/config-environments?deploymentId=<id>`
+lists the environments that deployment's release can take its config from.
+The create call refuses with 409 `releaseConfigIncomplete` (naming the missing keys) for an environment that
+lacks a required key, and with 409 `releaseConfigEnvironmentInvalid` for an
+environment of another project or one holding no config for the component. A
+`configEnvironmentId` sent for a jar or a component without `configFile` is
+refused with 400 `releaseConfigUnsupported`. The same checks run again in the
+job, which fails the release if they no longer hold.
+
+### Config-only environments
+
+A client target that Menara never deploys to (a customer's own UAT or
+production servers) is an environment with no deploy target. It holds the
+variables, and the release picks it. It shows in the project as a client
+target, with no deploy actions. Create one with the operator CLI:
+
+```sh
+docker exec menara-app bun dist/deploy-app.js create-config-env \
+  --project <KEY> --name "ACME Production" --kind prod \
+  [--url https://app.example.com] --component <key> [--component <key>...]
+```
+
+`--kind` is `release` or `prod`. Every component must exist and declare
+`configFile`; the environment gets those components' templates, so required-key
+hints, defaults and the release check work as on any environment. Set its
+variables like any environment's.
+
+### Caching
+
+`config.js` and `index.html` are not content-hashed. If the server that serves
+the zip's contents caches them hard, visitors can see an old config. Tell
+whoever installs a release to serve both with `Cache-Control: no-cache`;
+Menara does not enforce it.
+
 ## Server prerequisites
 
 - The target's SSH user can run `docker` **without sudo** and can write the

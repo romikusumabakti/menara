@@ -1,3 +1,4 @@
+import { parseDf } from "@/lib/disk/df";
 import { shq } from "@/lib/sh";
 
 // Facts gathered from a server by the preflight scan; stored in
@@ -132,18 +133,13 @@ export function parsePreflight(
     registryResult = { url, ok: status === 200 || status === 401, status };
   }
 
-  const disk: ServerPreflight["disk"] = [];
-  for (const line of found.get("df") ?? []) {
-    const cols = line.trim().split(/\s+/);
-    if (cols.length < 6) continue;
-    const totalBytes = Number(cols[1]);
-    const freeBytes = Number(cols[3]);
-    const mount = cols[cols.length - 1] ?? "";
-    // The header row has no numeric size columns.
-    if (!Number.isFinite(totalBytes) || !Number.isFinite(freeBytes)) continue;
-    if (disk.some((d) => d.mount === mount)) continue;
-    disk.push({ mount, freeBytes, totalBytes });
-  }
+  const disk: ServerPreflight["disk"] = parseDf(
+    (found.get("df") ?? []).join("\n")
+  ).map(({ mount, freeBytes, totalBytes }) => ({
+    mount,
+    freeBytes,
+    totalBytes,
+  }));
 
   const containers = (found.get("ps") ?? []).map((line) => {
     const [container = "", image = "", ports = ""] = line.split("\t");

@@ -4566,7 +4566,7 @@
   "disk": {
     "column": "Disk",
     "free": "{free} free",
-    "usedBar": "{percent}% used",
+    "usedBar": "{percent}% used, {status}",
     "unknown": "Unknown",
     "status": {
       "ok": "OK",
@@ -4599,6 +4599,7 @@
       "probeFailed": "The disk probe failed."
     },
     "backupFooter": "{count, plural, one {# backup} other {# backups}}, {total} in total",
-    "backupFooterFree": "{count, plural, one {# backup} other {# backups}}, {total} in total · {free} free in {mount} on {server}"
+    "backupFooterFree": "{count, plural, one {# backup} other {# backups}}, {total} in total · {free} free in {mount} on {server}",
+    "notChecked": "Not checked yet"
   }
 }

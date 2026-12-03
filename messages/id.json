@@ -4566,7 +4566,7 @@
   "disk": {
     "column": "Disk",
     "free": "{free} bebas",
-    "usedBar": "{percent}% terpakai",
+    "usedBar": "{percent}% terpakai, {status}",
     "unknown": "Tidak diketahui",
     "status": {
       "ok": "Baik",
@@ -4599,6 +4599,7 @@
       "probeFailed": "Pengecekan disk gagal."
     },
     "backupFooter": "{count, plural, other {# backup}}, total {total}",
-    "backupFooterFree": "{count, plural, other {# backup}}, total {total} · {free} bebas di {mount} pada {server}"
+    "backupFooterFree": "{count, plural, other {# backup}}, total {total} · {free} bebas di {mount} pada {server}",
+    "notChecked": "Belum dicek"
   }
 }

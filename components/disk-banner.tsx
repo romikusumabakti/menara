@@ -1,5 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { useTranslations } from "use-intl";
+import { CheckDiskButton } from "@/components/check-disk-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   type DiskStatus,
@@ -71,13 +72,16 @@ export function DiskBanner({ servers }: { servers: BannerServer[] }) {
       <AlertDescription>
         <ul className="flex flex-col gap-1">
           {lines.map((l) => (
-            <li key={l.id}>
-              {t("bannerLine", {
-                server: l.name,
-                mount: label(l.mount),
-                free: formatBytes(l.free),
-                total: formatBytes(l.total),
-              })}
+            <li key={l.id} className="flex items-center justify-between gap-3">
+              <span>
+                {t("bannerLine", {
+                  server: l.name,
+                  mount: label(l.mount),
+                  free: formatBytes(l.free),
+                  total: formatBytes(l.total),
+                })}
+              </span>
+              <CheckDiskButton serverId={l.id} size="sm" />
             </li>
           ))}
         </ul>

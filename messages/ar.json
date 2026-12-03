@@ -4566,7 +4566,7 @@
   "disk": {
     "column": "القرص",
     "free": "{free} متاح",
-    "usedBar": "{percent}% مستخدم",
+    "usedBar": "{percent}% مستخدم، {status}",
     "unknown": "غير معروف",
     "status": {
       "ok": "جيد",
@@ -4599,6 +4599,7 @@
       "probeFailed": "فشل فحص القرص."
     },
     "backupFooter": "{count, plural, zero {# نسخة} one {نسخة واحدة} two {نسختان} few {# نسخ} many {# نسخة} other {# نسخة}}، الإجمالي {total}",
-    "backupFooterFree": "{count, plural, zero {# نسخة} one {نسخة واحدة} two {نسختان} few {# نسخ} many {# نسخة} other {# نسخة}}، الإجمالي {total} · {free} متاح في {mount} على {server}"
+    "backupFooterFree": "{count, plural, zero {# نسخة} one {نسخة واحدة} two {نسختان} few {# نسخ} many {# نسخة} other {# نسخة}}، الإجمالي {total} · {free} متاح في {mount} على {server}",
+    "notChecked": "لم يُفحص بعد"
   }
 }

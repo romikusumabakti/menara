@@ -23,7 +23,14 @@ export function DiskUsage({ disk }: { disk: ServerDisk | null | undefined }) {
   const t = useTranslations("disk");
   const mount =
     disk && disk.status !== "unknown" ? worstMount(disk.mounts) : null;
-  if (!mount) return <span className="text-muted-foreground">—</span>;
+  if (!mount) {
+    return (
+      <span className="text-muted-foreground">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">{t(disk ? "unknown" : "notChecked")}</span>
+      </span>
+    );
+  }
 
   const status = mountStatus(mount);
   const used =
@@ -42,7 +49,7 @@ export function DiskUsage({ disk }: { disk: ServerDisk | null | undefined }) {
     >
       <span
         role="meter"
-        aria-label={t("usedBar", { percent })}
+        aria-label={t("usedBar", { percent, status: t(`status.${status}`) })}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}

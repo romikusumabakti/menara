@@ -4566,7 +4566,7 @@
   "disk": {
     "column": "磁盘",
     "free": "剩余 {free}",
-    "usedBar": "已用 {percent}%",
+    "usedBar": "已用 {percent}%，{status}",
     "unknown": "未知",
     "status": {
       "ok": "正常",
@@ -4599,6 +4599,7 @@
       "probeFailed": "磁盘探测失败。"
     },
     "backupFooter": "{count, plural, other {# 个备份}}，共 {total}",
-    "backupFooterFree": "{count, plural, other {# 个备份}}，共 {total} · {server} 上 {mount} 剩余 {free}"
+    "backupFooterFree": "{count, plural, other {# 个备份}}，共 {total} · {server} 上 {mount} 剩余 {free}",
+    "notChecked": "尚未检查"
   }
 }

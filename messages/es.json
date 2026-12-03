@@ -4566,7 +4566,7 @@
   "disk": {
     "column": "Disco",
     "free": "{free} libres",
-    "usedBar": "{percent}% usado",
+    "usedBar": "{percent}% usado, {status}",
     "unknown": "Desconocido",
     "status": {
       "ok": "Bien",
@@ -4599,6 +4599,7 @@
       "probeFailed": "Falló la sonda de disco."
     },
     "backupFooter": "{count, plural, one {# copia} other {# copias}}, {total} en total",
-    "backupFooterFree": "{count, plural, one {# copia} other {# copias}}, {total} en total · {free} libres en {mount} de {server}"
+    "backupFooterFree": "{count, plural, one {# copia} other {# copias}}, {total} en total · {free} libres en {mount} de {server}",
+    "notChecked": "Aún no comprobado"
   }
 }

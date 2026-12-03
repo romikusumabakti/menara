@@ -1,10 +1,7 @@
-import { useMutation } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
-import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
+import { CheckDiskButton } from "@/components/check-disk-button";
 import { useMountLabel } from "@/components/disk-banner";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -16,7 +13,6 @@ import { mountStatus } from "@/lib/disk/status";
 import type { ServerDisk } from "@/lib/disk/types";
 import { DATE_TIME } from "@/lib/format-date";
 import { formatBytes } from "@/lib/utils";
-import { checkServerDisk } from "@/web/api/servers";
 
 const STATUS_VARIANT = {
   ok: "secondary",
@@ -56,12 +52,6 @@ export function DiskCard({
   const format = useFormatter();
   const label = useMountLabel();
 
-  const check = useMutation({
-    mutationFn: () => checkServerDisk(serverId),
-    onSuccess: () => toast.success(t("checked")),
-    onError: (error) => toast.error(error.message || t("checkFailed")),
-  });
-
   const errorText =
     disk?.error && ERROR_CODES.has(disk.error)
       ? t(`errors.${disk.error as ErrorCode}`)
@@ -81,17 +71,7 @@ export function DiskCard({
               : t("never")}
           </p>
         </div>
-        {canCheck ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={check.isPending}
-            onClick={() => check.mutate()}
-          >
-            <RefreshCw className="size-4" />
-            {check.isPending ? t("checking") : t("checkNow")}
-          </Button>
-        ) : null}
+        {canCheck ? <CheckDiskButton serverId={serverId} /> : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         {errorText ? (

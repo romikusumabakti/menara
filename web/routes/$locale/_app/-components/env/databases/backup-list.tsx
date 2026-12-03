@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
 import { backupFolderMount } from "@/lib/disk/status";
-import { dbService } from "@/lib/services";
+import { findService } from "@/lib/services";
 import type { Backup } from "@/lib/types";
 import { formatBytes } from "@/lib/utils";
 import type { DatabaseEntry } from "@/web/api/databases";
@@ -59,7 +59,7 @@ export function BackupList({
   const tDisk = useTranslations("disk");
   const mountLabel = useMountLabel();
   const totalBytes = backups.reduce((sum, b) => sum + b.size, 0);
-  const db = dbService(environment);
+  const db = findService(environment, "db");
   const folderMount = backupFolderMount(db?.server.disk, db?.dbBackupPath);
 
   const columns = React.useMemo<DataTableColumnDef<Backup>[]>(

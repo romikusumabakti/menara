@@ -107,6 +107,18 @@ afterEach(() => {
   restoreLayout();
 });
 
+async function render2(node: React.ReactNode) {
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          {node}
+        </IntlProvider>
+      </QueryClientProvider>
+    );
+  });
+}
+
 const text = () => document.body.textContent ?? "";
 const click = (el: Element | undefined) =>
   act(async () => {
@@ -178,6 +190,61 @@ describe("DiskUsage", () => {
     await render(<DiskUsage disk={OK} />);
     const meter = document.querySelector("[role='meter']");
     expect(meter?.getAttribute("aria-valuenow")).toBe("40");
+  });
+});
+
+describe("DiskUsage accessibility", () => {
+  it("puts the status in the meter's accessible name", async () => {
+    await render(<DiskUsage disk={CRITICAL} />);
+    expect(
+      document.querySelector("[role='meter']")?.getAttribute("aria-label")
+    ).toBe("99% used, Critical");
+  });
+
+  it("gives the dash a text alternative", async () => {
+    await render(<DiskUsage disk={null} />);
+    expect(text()).toContain(messages.disk.notChecked);
+    await act(async () => root.unmount());
+    container.remove();
+    await render(<DiskUsage disk={disk("unknown", [], "timeout")} />);
+    expect(text()).toContain(messages.disk.unknown);
+  });
+});
+
+describe("DiskBanner Check now", () => {
+  const servers = [
+    { id: "s2", name: "web-2", disk: WARNING },
+    { id: "s3", name: "web-3", disk: CRITICAL },
+  ];
+  const checkButtons = () =>
+    [...document.querySelectorAll("button")].filter((b) =>
+      b.textContent?.includes(messages.disk.checkNow)
+    );
+
+  it("offers a check per affected server and calls the route", async () => {
+    api.checkDisk.mockResolvedValue(OK);
+    await render(<DiskBanner servers={servers} />);
+    expect(checkButtons()).toHaveLength(2);
+    await click(checkButtons()[1]);
+    expect(api.checkDisk).toHaveBeenCalledWith("s3");
+    expect(toast.success).toHaveBeenCalledWith(messages.disk.checked);
+  });
+
+  it("shows the new status after the refetch", async () => {
+    api.checkDisk.mockResolvedValue(OK);
+    await render(<DiskBanner servers={servers} />);
+    await click(checkButtons()[0]);
+    await render2(
+      <DiskBanner servers={[{ id: "s2", name: "web-2", disk: OK }]} />
+    );
+    expect(container.textContent).toBe("");
+  });
+
+  it("surfaces a refusal such as the strong sign-in message", async () => {
+    api.checkDisk.mockRejectedValue(new Error("Sign in with a passkey"));
+    await render(<DiskBanner servers={servers} />);
+    await click(checkButtons()[0]);
+    expect(toast.error).toHaveBeenCalledWith("Sign in with a passkey");
   });
 });
 
@@ -300,6 +367,18 @@ describe("Backup tab footer", () => {
     expect(footer).toContain("2 backups");
     expect(footer).toContain("3 GB in total");
     expect(footer).toContain("8 GB free in /backups (in db) on db-1");
+  });
+
+  it("does not crash for an environment without a database service", async () => {
+    await render(
+      <BackupList
+        environment={{ id: "e1", services: [] } as never}
+        {...props}
+      />
+    );
+    expect(
+      document.querySelector("[data-backup-footer]")?.textContent
+    ).toContain("3 GB in total");
   });
 
   it("only totals when the folder's mount is unknown", async () => {

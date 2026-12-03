@@ -39,7 +39,7 @@ function loadIssueCard(key: string): Promise<IssueCard> {
 }
 
 class CardBoundary extends Component<
-  { resetKey: unknown; children: ReactNode },
+  { resetKey: unknown; fallback: ReactNode; children: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -51,8 +51,7 @@ class CardBoundary extends Component<
       this.setState({ failed: false });
   }
   render() {
-    // Not found or not visible: no card; the link still navigates.
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? this.props.fallback : this.props.children;
   }
 }
 
@@ -106,6 +105,38 @@ function IssueCardSkeleton() {
 }
 
 /**
+ * The card's content for a fetch in flight: the body once it loads; if it
+ * fails (missing, or not visible to the viewer: the server answers 404 for
+ * both) a link to open the issue instead of an empty popup.
+ */
+export function IssueCardContent({
+  issueKey,
+  promise,
+}: {
+  issueKey: string;
+  promise: Promise<IssueCard>;
+}) {
+  const t = useTranslations("issues");
+  return (
+    <CardBoundary
+      resetKey={promise}
+      fallback={
+        <Link
+          href={`/issues/key/${issueKey}`}
+          className="font-medium hover:underline"
+        >
+          {issueKey} · {t("openIssue")}
+        </Link>
+      }
+    >
+      <Suspense fallback={<IssueCardSkeleton />}>
+        <IssueCardBody promise={promise} />
+      </Suspense>
+    </CardBoundary>
+  );
+}
+
+/**
  * An issue key as a link to the issue, with a hover/focus card fetched on
  * intent (the counterpart of UserName for people). On touch a tap navigates.
  */
@@ -131,13 +162,7 @@ export function IssueKeyLink({
         {children}
       </PreviewCardTrigger>
       <PreviewCardContent>
-        {promise && (
-          <CardBoundary resetKey={promise}>
-            <Suspense fallback={<IssueCardSkeleton />}>
-              <IssueCardBody promise={promise} />
-            </Suspense>
-          </CardBoundary>
-        )}
+        {promise && <IssueCardContent issueKey={issueKey} promise={promise} />}
       </PreviewCardContent>
     </PreviewCard>
   );

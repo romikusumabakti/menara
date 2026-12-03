@@ -181,6 +181,26 @@ describe("Markdown", () => {
     );
   });
 
+  it("a key the model linked to a person is never a person card, even before any prefixes load", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <IssueKeyPrefixesContext value={new Set()}>
+            <Markdown
+              content={`See [BETA-15 "Task"](/people/${ID}).`}
+              mode="static"
+            />
+          </IssueKeyPrefixesContext>
+        </IntlProvider>
+      );
+    });
+    expect(container.querySelector(`a[href$="/people/${ID}"]`)).toBeNull();
+    expect(container.textContent).toContain('BETA-15 "Task"');
+  });
+
   it("app links stay in the tab", async () => {
     const el = await render({
       content: "[ACME](/ACME) and [site](https://example.com)",

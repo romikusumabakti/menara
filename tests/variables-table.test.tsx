@@ -98,7 +98,11 @@ it("shows every variable on one page, without a pager", async () => {
 
 it("uses a fixed layout with the row actions pinned to the end", async () => {
   await render(3);
-  expect(container.querySelector("table")?.className).toContain("table-fixed");
+  const table = container.querySelector("table")?.className ?? "";
+  expect(table).toContain("table-fixed");
+  // A floor width: below it the wrapper scrolls (actions stay pinned)
+  // instead of squeezing the Value column to nothing.
+  expect(table).toMatch(/min-w-\[\d+px\]/);
   for (const row of bodyRows()) {
     const last = row.querySelector("td:last-child");
     expect(last?.className).toContain("sticky");

@@ -324,9 +324,9 @@ export function Markdown({
   const prefixes = React.useContext(IssueKeyPrefixesContext);
   const remarkPlugins = React.useMemo(() => {
     const base = lineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS;
-    return prefixes.size > 0
-      ? [...base, [remarkIssueKeys, { prefixes }] as Pluggable]
-      : base;
+    // Always on: with no prefixes yet it links nothing, but still unwraps a
+    // key the model linked to a person's profile.
+    return [...base, [remarkIssueKeys, { prefixes }] as Pluggable];
   }, [lineBreaks, prefixes]);
   // Streamdown's memo compares content, not plugins: remount it when the
   // known keys change (they load after the first render), or the keys stay

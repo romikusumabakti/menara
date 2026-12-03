@@ -2121,7 +2121,8 @@
     "groupBy": "Group by",
     "filter": "Filter",
     "clearFilterAria": "Clear {name} filter",
-    "me": "Me"
+    "me": "Me",
+    "openIssue": "Open issue"
   },
   "environmentKinds": {
     "qa": "QA",

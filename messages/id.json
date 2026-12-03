@@ -2121,7 +2121,8 @@
     "groupBy": "Kelompokkan",
     "filter": "Filter",
     "clearFilterAria": "Hapus filter {name}",
-    "me": "Saya"
+    "me": "Saya",
+    "openIssue": "Buka issue"
   },
   "environmentKinds": {
     "qa": "QA",

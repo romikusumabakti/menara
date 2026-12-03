@@ -374,7 +374,7 @@ export function VariablesClient({
             filterPlaceholder={t("searchPlaceholder")}
             facets={facets}
             paginate={false}
-            tableClassName="table-fixed"
+            tableClassName="table-fixed min-w-[640px]"
           />
         )}
       </div>

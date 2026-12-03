@@ -1,7 +1,10 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
-import { listDeployTargetsQuery } from "@/web/api/deploys";
+import {
+  listConfigComponentKeysQuery,
+  listDeployTargetsQuery,
+} from "@/web/api/deploys";
 import { getEnvironmentByIdQuery } from "@/web/api/environments";
 import { loaderQuery } from "@/web/query-client";
 import { DeploysClient } from "./-components/env/deploys/deploys-client";
@@ -15,6 +18,7 @@ export const Route = createFileRoute(
     await Promise.all([
       loaderQuery(queryClient, getEnvironmentByIdQuery(environmentId)),
       loaderQuery(queryClient, listDeployTargetsQuery(environmentId)),
+      loaderQuery(queryClient, listConfigComponentKeysQuery(environmentId)),
     ]);
   },
   pendingComponent: DeploysPending,
@@ -35,6 +39,9 @@ function DeploysPage() {
     refetchInterval: (query) => deploysPollInterval(query.state.data),
   });
   const targets = targetsQuery.data;
+  const configComponentKeys = useSuspenseQuery(
+    listConfigComponentKeysQuery(environmentId)
+  ).data;
 
   if (!environment) {
     return <p>{tCommon("environmentNotFound")}</p>;
@@ -44,6 +51,7 @@ function DeploysPage() {
     <DeploysClient
       environment={environment}
       targets={targets}
+      configComponentKeys={configComponentKeys}
       refreshFailed={targetsQuery.isRefetchError}
       onRetry={() => targetsQuery.refetch()}
       retrying={targetsQuery.isFetching}

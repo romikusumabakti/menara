@@ -31,6 +31,7 @@ import { environmentServers } from "./target-form-dialog";
 export function DeploysClient({
   environment,
   targets,
+  configComponentKeys = [],
   settingsHref,
   addTargetHref,
   refreshFailed = false,
@@ -39,6 +40,8 @@ export function DeploysClient({
 }: {
   environment: EnvironmentWithServers;
   targets: DeployTargetState[];
+  // Components a config-only environment holds runtime config for.
+  configComponentKeys?: string[];
   settingsHref: string;
   addTargetHref: string;
   // A background refetch failed: the list on screen may be out of date.
@@ -127,7 +130,21 @@ export function DeploysClient({
 
       <ProvisioningPanel environment={environment} targets={targets} />
 
-      {targets.length === 0 ? (
+      {targets.length === 0 && configComponentKeys.length > 0 ? (
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Rocket />
+            </EmptyMedia>
+            <EmptyTitle>{t("configOnlyTitle")}</EmptyTitle>
+            <EmptyDescription>
+              {t("configOnlyDescription", {
+                components: configComponentKeys.join(", "),
+              })}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : targets.length === 0 ? (
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">

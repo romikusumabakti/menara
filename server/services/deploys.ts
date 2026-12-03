@@ -44,6 +44,7 @@ import {
   systemdUnitSchema,
   tagVariableSchema,
 } from "@/lib/deploy/validation";
+import { listConfigComponentKeys } from "@/lib/environments/config-environment";
 import { isUniqueViolation } from "@/lib/people/names";
 import { recordTargetSourceIn } from "@/lib/project-sources";
 import { getService } from "@/lib/service-catalog";
@@ -385,6 +386,32 @@ export async function listDeployTargetsFor(
     { deploy: ["view"] }
   );
   return listTargetsForEnvironment(environmentId);
+}
+
+export async function listConfigComponentKeysForPage(
+  environmentId: string
+): Promise<string[]> {
+  return listConfigComponentKeysFor(
+    await accessScopeFromSession(),
+    environmentId
+  );
+}
+
+/**
+ * The components a config-only environment holds runtime config for (empty
+ * for any other environment), so the Deploys page can tell a client target
+ * from a missing one. Same gate as the page.
+ */
+export async function listConfigComponentKeysFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<string[]> {
+  await requireProjectPermissionIn(
+    scope,
+    { environmentId },
+    { deploy: ["view"] }
+  );
+  return listConfigComponentKeys(environmentId);
 }
 
 /**

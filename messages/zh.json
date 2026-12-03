@@ -350,6 +350,8 @@
     "emptyTitle": "尚无部署目标",
     "emptyDescription": "部署目标告诉 {{APP_NAME}} 在此环境中将服务部署到哪里：服务器、Compose 项目和分支。添加目标即可部署 CI 上报的构建。",
     "emptyDescriptionReadOnly": "部署目标告诉 {{APP_NAME}} 在此环境中将服务部署到哪里：服务器、Compose 项目和分支。此项目的工程师可以添加。",
+    "configOnlyTitle": "客户端目标",
+    "configOnlyDescription": "保存 {components} 用于发布的运行时配置。Menara 从不部署到这里。",
     "autoDeploy": "自动部署",
     "neverDeployed": "从未部署",
     "deploy": "部署",

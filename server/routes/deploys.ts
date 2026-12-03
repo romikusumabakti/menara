@@ -7,6 +7,7 @@ import {
   createTargetSchema,
   deleteDeployTarget,
   deployTag,
+  listConfigComponentKeysForPage,
   listDeployTargets,
   rollbackTarget,
   updateDeployTarget,
@@ -22,6 +23,14 @@ import { json, param, query } from "@/server/validation";
 export const deploysRouter = sessionRouter()
   .get("/targets", query(z.object({ environmentId: uuidSchema })), async (c) =>
     c.json(await listDeployTargets(c.req.valid("query").environmentId))
+  )
+  .get(
+    "/config-components",
+    query(z.object({ environmentId: uuidSchema })),
+    async (c) =>
+      c.json(
+        await listConfigComponentKeysForPage(c.req.valid("query").environmentId)
+      )
   )
   .post("/targets", json(createTargetSchema), async (c) =>
     c.json(await createDeployTarget(c.req.valid("json")))

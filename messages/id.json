@@ -350,6 +350,8 @@
     "emptyTitle": "Belum ada target deploy",
     "emptyDescription": "Target memberi tahu {{APP_NAME}} ke mana service di-deploy di environment ini: server, project Compose, dan branch-nya. Tambahkan target untuk men-deploy build yang dilaporkan CI.",
     "emptyDescriptionReadOnly": "Target memberi tahu {{APP_NAME}} ke mana service di-deploy di environment ini: server, project Compose, dan branch-nya. Engineer project ini dapat menambahkannya.",
+    "configOnlyTitle": "Target klien",
+    "configOnlyDescription": "Menyimpan config runtime {components} untuk release. Menara tidak pernah deploy ke sini.",
     "autoDeploy": "Auto-deploy",
     "neverDeployed": "Belum pernah di-deploy",
     "deploy": "Deploy",

@@ -350,6 +350,8 @@
     "emptyTitle": "Aún no hay destinos de despliegue",
     "emptyDescription": "Un destino indica a {{APP_NAME}} dónde desplegar un servicio en este entorno: el servidor, el proyecto de Compose y la rama. Añade uno para desplegar las builds que informa la CI.",
     "emptyDescriptionReadOnly": "Un destino indica a {{APP_NAME}} dónde desplegar un servicio en este entorno: el servidor, el proyecto de Compose y la rama. Un ingeniero de este proyecto puede añadirlo.",
+    "configOnlyTitle": "Destino del cliente",
+    "configOnlyDescription": "Guarda la configuración de ejecución de {components} para las versiones. Menara nunca despliega aquí.",
     "autoDeploy": "Despliegue automático",
     "neverDeployed": "Nunca desplegado",
     "deploy": "Desplegar",

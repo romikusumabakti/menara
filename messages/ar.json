@@ -350,6 +350,8 @@
     "emptyTitle": "لا توجد أهداف نشر بعد",
     "emptyDescription": "يحدد الهدف لـ {{APP_NAME}} مكان نشر خدمة في هذه البيئة: الخادم ومشروع Compose والفرع. أضف هدفًا لنشر البنى التي تبلغ عنها CI.",
     "emptyDescriptionReadOnly": "يحدد الهدف لـ {{APP_NAME}} مكان نشر خدمة في هذه البيئة: الخادم ومشروع Compose والفرع. يمكن لمهندس في هذا المشروع إضافته.",
+    "configOnlyTitle": "هدف العميل",
+    "configOnlyDescription": "يحتفظ بإعدادات وقت التشغيل لـ {components} من أجل الإصدارات. لا ينشر Menara هنا أبدًا.",
     "autoDeploy": "نشر تلقائي",
     "neverDeployed": "لم يُنشر قط",
     "deploy": "نشر",

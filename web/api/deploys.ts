@@ -17,6 +17,20 @@ export const listDeployTargetsQuery = (
     queryFn: () => listDeployTargets(...args),
   });
 
+export async function listConfigComponentKeys(environmentId: string) {
+  return parseResponse(
+    routes["config-components"].$get({ query: { environmentId } })
+  );
+}
+
+export const listConfigComponentKeysQuery = (
+  ...args: Parameters<typeof listConfigComponentKeys>
+) =>
+  queryOptions({
+    queryKey: ["deploys", "listConfigComponentKeys", args],
+    queryFn: () => listConfigComponentKeys(...args),
+  });
+
 export async function createDeployTarget(input: Body<"targets">) {
   return parseResponse(routes.targets.$post({ json: input }));
 }

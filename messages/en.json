@@ -350,6 +350,8 @@
     "emptyTitle": "No deploy targets yet",
     "emptyDescription": "A target tells {{APP_NAME}} where to deploy a service in this environment: the server, the Compose project and the branch. Add one to deploy the builds CI reports.",
     "emptyDescriptionReadOnly": "A target tells {{APP_NAME}} where to deploy a service in this environment: the server, the Compose project and the branch. An engineer of this project can add one.",
+    "configOnlyTitle": "Client target",
+    "configOnlyDescription": "Holds the runtime config of {components} for releases. Menara never deploys here.",
     "autoDeploy": "Auto-deploy",
     "neverDeployed": "Never deployed",
     "deploy": "Deploy",

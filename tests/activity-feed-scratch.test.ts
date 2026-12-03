@@ -152,6 +152,26 @@ describe.skipIf(!enabled)("activity feed on Postgres", () => {
     expect(tenth.nextCursor).toBeNull();
   });
 
+  it("counts matching events on the first page only", async () => {
+    const first = await service.listActivityPageFor(admin, { limit: 2 });
+    expect(first.total).toBe(7);
+    expect(first.nextCursor).not.toBeNull();
+    const second = await service.listActivityPageFor(admin, {
+      limit: 2,
+      cursor: first.nextCursor ?? undefined,
+    });
+    expect(second.total).toBeNull();
+    const filtered = await service.listActivityPageFor(admin, {
+      actorId: BOB,
+      limit: 1,
+    });
+    expect(filtered.total).toBe(2);
+    const deploys = await service.listActivityPageFor(admin, {
+      area: "deploys",
+    });
+    expect(deploys.total).toBe(1);
+  });
+
   it("rejects callers without audit:read", async () => {
     await expect(
       service.listActivityPageFor({ orgRole: "qa" }, {})

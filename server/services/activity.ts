@@ -103,7 +103,12 @@ export type ActivityPageQuery = {
   limit?: number;
 };
 
-export type ActivityPage = { items: ActivityRow[]; nextCursor: string | null };
+export type ActivityPage = {
+  items: ActivityRow[];
+  nextCursor: string | null;
+  /** Events matching the filters; only on the first page (no cursor). */
+  total: number | null;
+};
 
 export const ACTIVITY_PAGE_SIZE = 50;
 const ACTIVITY_PAGE_MAX = 100;
@@ -166,11 +171,6 @@ export async function listActivityPageFor(
   if (query.cursor && !cursor) {
     throw new HTTPException(400, { message: "Invalid cursor" });
   }
-  if (cursor) {
-    conditions.push(
-      sql`(${activityLog.createdAt}, ${activityLog.id}) < (${cursor.createdAt}::timestamp, ${cursor.id}::uuid)`
-    );
-  }
   if (query.actorId) conditions.push(eq(activityLog.actorId, query.actorId));
   if (query.area) {
     const matches = actionPrefixes(query.area).map((prefix) =>
@@ -190,7 +190,23 @@ export async function listActivityPageFor(
     );
   }
 
-  const rows = await db
+  // The total counts the filters only, so it is built before the cursor
+  // predicate joins the page query.
+  const filters = conditions.length > 0 ? and(...conditions) : undefined;
+  if (cursor) {
+    conditions.push(
+      sql`(${activityLog.createdAt}, ${activityLog.id}) < (${cursor.createdAt}::timestamp, ${cursor.id}::uuid)`
+    );
+  }
+
+  const totalQuery = cursor
+    ? Promise.resolve(null)
+    : db
+        .select({ total: count() })
+        .from(activityLog)
+        .where(filters)
+        .then(([row]) => row?.total ?? 0);
+  const rowsQuery = db
     .select({
       id: activityLog.id,
       action: activityLog.action,
@@ -206,6 +222,7 @@ export async function listActivityPageFor(
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(limit + 1);
+  const [rows, total] = await Promise.all([rowsQuery, totalQuery]);
 
   const page = rows.slice(0, limit);
   const last = page.at(-1);
@@ -213,5 +230,6 @@ export async function listActivityPageFor(
     items: page.map(({ position: _position, ...row }) => row as ActivityRow),
     nextCursor:
       rows.length > limit && last ? encodeCursor(last.position, last.id) : null,
+    total,
   };
 }

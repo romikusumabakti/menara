@@ -44,6 +44,15 @@ export async function setBackupNote(
   );
 }
 
+export async function deleteBackups(
+  environmentId: Body<"delete-backups">["environmentId"],
+  filenames: Body<"delete-backups">["filenames"]
+) {
+  return parseResponse(
+    routes["delete-backups"].$post({ json: { environmentId, filenames } })
+  );
+}
+
 export async function restoreDatabaseBackup(
   environmentId: Body<"restore-database-backup">["environmentId"],
   options: Body<"restore-database-backup">["options"]

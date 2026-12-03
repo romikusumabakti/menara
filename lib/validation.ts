@@ -37,6 +37,11 @@ export const backupFilenameSchema = z
   )
   .refine((f) => !f.includes(".."), "Filename must not contain '..'");
 
+// At most this many backups go in one delete request (one rm call).
+export const BACKUP_DELETE_MAX = 200;
+// The activity row of a delete names at most this many files.
+export const BACKUP_DELETE_ACTIVITY_FILES = 20;
+
 // Database names are interpolated into SQL identifiers (pg "...", mssql [...],
 // mysql `...`) and into shell pipelines (shq-quoted). Both layers escape, but
 // the picker also lets the client send an arbitrary `database` for backup/

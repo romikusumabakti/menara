@@ -413,6 +413,7 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
       /requireAnyProjectPermission\([^)]*database: \["backup"\][^)]*database: \["restore"\]/s,
     createDatabaseBackup: /database: \["backup"\]/,
     setBackupNote: /database: \["backup"\]/,
+    deleteBackups: /database: \["backup"\]/,
     restoreDatabaseBackup: /database: \["restore"\]/,
   },
   "server/services/databases.ts": {

@@ -4,20 +4,31 @@ import {
   requireAnyProjectPermission,
   requireProjectPermission,
 } from "@/lib/authz";
-import { backupListCommand, parseBackupListing } from "@/lib/backup-listing";
 import {
+  backupListCommand,
+  deleteBackupsCommand,
+  parseBackupListing,
+} from "@/lib/backup-listing";
+import {
+  databaseOf,
+  deleteBackupRecords,
   listBackupRecords,
   setBackupNote as storeBackupNote,
 } from "@/lib/backups/metadata";
-import type { EnvironmentWithServers } from "@/lib/db/schema";
+import type {
+  EnvironmentService,
+  EnvironmentWithServers,
+} from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { dbBackupExtensionPattern, dbOsUser } from "@/lib/jobs/commands";
-import { enqueue } from "@/lib/queue";
+import { enqueue, pendingJobData } from "@/lib/queue";
 import { buildDbShellCommand, dbConfig } from "@/lib/services";
 import { executeRemoteCommand } from "@/lib/ssh";
 import { sshTarget } from "@/lib/ssh-connect";
 import type { Backup, BackupEntry } from "@/lib/types";
 import {
+  BACKUP_DELETE_ACTIVITY_FILES,
+  BACKUP_DELETE_MAX,
   backupFilenameSchema,
   backupNoteSchema,
   databaseNameSchema,
@@ -237,6 +248,186 @@ export async function setBackupNote(
   await storeBackupNote(environmentId, parsedFilename.data, note, {
     id: session.user.id,
   });
+}
+
+type BackupFolder = Pick<
+  EnvironmentService,
+  "serverId" | "serviceType" | "serviceName" | "dbBackupPath"
+>;
+
+// Two db services whose backup folders are one directory on one machine: the
+// same server and path, and for docker/kubernetes the same container (paths
+// there are inside it). A shared database host keeps every environment's
+// backups in one such folder.
+function sameBackupFolder(a: BackupFolder, b: BackupFolder): boolean {
+  return (
+    a.serverId === b.serverId &&
+    a.dbBackupPath === b.dbBackupPath &&
+    a.serviceType === b.serviceType &&
+    (a.serviceType === "systemd" || a.serviceName === b.serviceName)
+  );
+}
+
+// The names among `names` that a restore still waiting or running reads from
+// this environment's backup folder. A restore reads its source environment's
+// folder (its own when it has none) and, when the file comes from another
+// server, stages a copy under the same name in its target's folder; either
+// may be this folder, also through another environment sharing it.
+async function backupsInUse(
+  environment: EnvironmentWithServers,
+  names: string[]
+): Promise<string[]> {
+  const wanted = new Set(names);
+  const restores = (await pendingJobData("db/restore.requested")).filter((r) =>
+    wanted.has(r.filename)
+  );
+  if (restores.length === 0) return [];
+  const here = dbConfig(environment);
+  const sharesFolder = new Map<string, boolean>([[environment.id, true]]);
+  const usesThisFolder = async (id: string): Promise<boolean> => {
+    let same = sharesFolder.get(id);
+    if (same === undefined) {
+      const other = await loadEnvironmentWithServers(id);
+      const otherDb = other?.services.find((svc) => svc.role === "db");
+      same = otherDb ? sameBackupFolder(here, otherDb) : false;
+      sharesFolder.set(id, same);
+    }
+    return same;
+  };
+  const inUse = new Set<string>();
+  for (const restore of restores) {
+    for (const id of [restore.environmentId, restore.sourceEnvironmentId]) {
+      if (id && (await usesThisFolder(id))) inUse.add(restore.filename);
+    }
+  }
+  return names.filter((name) => inUse.has(name));
+}
+
+/**
+ * Deletes backup files of an environment on request. Every name must be a
+ * backup basename, one the caller may reach on a shared host, present in the
+ * folder now, and not read by a pending restore; otherwise nothing runs.
+ * Then one remote command removes the files as the database's OS user (or
+ * inside its container), like the listing. Only files that are really gone
+ * lose their stored row; the rest come back in `failed`.
+ */
+export async function deleteBackups(
+  environmentId: string,
+  fileNames: string[]
+): Promise<{ deleted: string[]; failed: string[] }> {
+  if (!uuidSchema.safeParse(environmentId).success) {
+    throw new Error("Invalid environment id");
+  }
+  const { session } = await requireProjectPermission(
+    { environmentId },
+    { database: ["backup"] }
+  );
+  const t = await getServerTranslator("actionErrors");
+  if (fileNames.length > BACKUP_DELETE_MAX) {
+    throw new CodedHTTPException(
+      400,
+      "tooManyBackups",
+      t("tooManyBackups", { max: BACKUP_DELETE_MAX }),
+      {
+        max: BACKUP_DELETE_MAX,
+      }
+    );
+  }
+  if (fileNames.length === 0) {
+    throw new CodedHTTPException(
+      400,
+      "noBackupsSelected",
+      t("noBackupsSelected")
+    );
+  }
+  for (const name of fileNames) {
+    if (!backupFilenameSchema.safeParse(name).success) {
+      throw new CodedHTTPException(
+        400,
+        "invalidBackupFilename",
+        t("invalidBackupFilename", { file: name }),
+        { file: name }
+      );
+    }
+  }
+  const names = [...new Set(fileNames)];
+  const environment = await loadEnvironmentWithServers(environmentId);
+  if (!environment) throw new Error("Environment not found");
+  const role = orgGrantRole(session);
+  // A shared host keeps every environment's backups in one folder; a confined
+  // caller may delete only their own.
+  for (const name of names) {
+    await requireAllowedBackup(environment, role, name);
+  }
+  const present = new Set(
+    (await probeBackupList(environment)).map((f) => f.name)
+  );
+  const missing = names.find((name) => !present.has(name));
+  if (missing) {
+    throw new CodedHTTPException(404, "backupNotFound", t("backupNotFound"), {
+      file: missing,
+    });
+  }
+  const inUse = await backupsInUse(environment, names);
+  if (inUse.length > 0) {
+    const files = inUse.join(", ");
+    throw new CodedHTTPException(
+      409,
+      "backupInUse",
+      t("backupInUse", { files, count: inUse.length }),
+      { files, count: inUse.length }
+    );
+  }
+
+  const dbSvc = dbConfig(environment);
+  const cmd = buildDbShellCommand(
+    dbSvc.serviceType,
+    dbSvc.serviceName,
+    deleteBackupsCommand(dbSvc.dbBackupPath, names),
+    { runAsUser: dbOsUser(dbSvc.dbType), server: dbSvc.server }
+  );
+  let output: string;
+  try {
+    output = await executeRemoteCommand(sshTarget(dbSvc.server), cmd, 60_000);
+  } catch (error) {
+    // Which files went is unknown: keep every row, the next listing shows
+    // what is still there.
+    console.error(
+      `Failed to delete backups of environment ${environmentId}:`,
+      error
+    );
+    throw new CodedHTTPException(
+      502,
+      "backupDeleteFailed",
+      t("backupDeleteFailed")
+    );
+  }
+  const left = new Set(
+    parseBackupListing(output, dbBackupExtensionPattern(dbSvc.dbType)).map(
+      (f) => f.name
+    )
+  );
+  const deleted = names.filter((name) => !left.has(name));
+  const failed = names.filter((name) => left.has(name));
+
+  if (deleted.length > 0) {
+    await deleteBackupRecords(environmentId, deleted);
+    const databases = new Set(deleted.map(databaseOf));
+    const [database] = databases;
+    await recordActivity({
+      actorId: session.user.id,
+      action: "database.backupDeleted",
+      entityType: "environment",
+      entityId: environment.id,
+      data: {
+        environment: environment.name,
+        ...(databases.size === 1 && database ? { database } : {}),
+        files: deleted.slice(0, BACKUP_DELETE_ACTIVITY_FILES).join(", "),
+        count: deleted.length,
+      },
+    });
+  }
+  return { deleted, failed };
 }
 
 export async function restoreDatabaseBackup(

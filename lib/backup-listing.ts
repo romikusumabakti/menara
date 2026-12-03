@@ -22,6 +22,19 @@ export function backupListCommand(directory: string): string {
   );
 }
 
+// Removes exactly `<dbBackupPath>/<name>` for each name, then lists the folder
+// again in the same call so the caller learns which files are really gone.
+// The folder goes in a variable once and each name is quoted on its own, so
+// 200 names under a long path stay well inside the shell's argument limit;
+// no glob, no -r, and `--` so a name starting with "-" is not an option.
+export function deleteBackupsCommand(
+  directory: string,
+  names: string[]
+): string {
+  const paths = names.map((name) => `"$d"/${shq(name)}`).join(" ");
+  return `d=${shq(directory)}; rm -f -- ${paths}; ${backupListCommand(directory)}`;
+}
+
 /**
  * Parses `backupListCommand` output into backups, newest first. Lines that are
  * malformed, or whose name does not end with `extensionPattern` (a regex

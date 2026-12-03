@@ -1016,6 +1016,21 @@ function message(
         environment: String(d.environment),
         database: String(d.database),
       });
+    case "database.backupDeleted": {
+      // `files` names at most 20 of the `count` deleted files.
+      const files = String(d.files ?? "");
+      const listed = files ? files.split(", ").length : 0;
+      const count = Number(d.count) || listed;
+      return t("databaseBackupDeleted", {
+        actor,
+        environment: String(d.environment),
+        hasDatabase: d.database ? "true" : "false",
+        database: String(d.database ?? ""),
+        files,
+        count,
+        more: Math.max(0, count - listed),
+      });
+    }
     case "database.backupNoteChanged":
       return t("databaseBackupNoteChanged", {
         actor,

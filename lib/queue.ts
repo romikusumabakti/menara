@@ -223,6 +223,25 @@ export async function enqueue<N extends JobName>(
   });
 }
 
+/**
+ * The payloads of the jobs named `name` that have not finished yet (running,
+ * waiting, delayed or prioritised), e.g. the restores a delete must not race.
+ */
+export async function pendingJobData<N extends JobName>(
+  name: N
+): Promise<JobMap[N][]> {
+  const jobs = await getQueue().getJobs([
+    "active",
+    "waiting",
+    "delayed",
+    "prioritized",
+    "waiting-children",
+  ]);
+  return jobs
+    .filter((job) => job?.name === name)
+    .map((job) => job.data as JobMap[N]);
+}
+
 /** Whether a job with this id is still queued, running or retained. */
 export async function jobExists(jobId: string): Promise<boolean> {
   return (await getQueue().getJob(jobId)) != null;

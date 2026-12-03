@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  BACKUP_DELETE_MAX,
   backupFilenameSchema,
   backupNoteSchema,
   uuidSchema,
@@ -7,6 +8,7 @@ import {
 import { sessionRouter } from "@/server/router";
 import {
   createDatabaseBackup,
+  deleteBackups,
   getBackupList,
   restoreDatabaseBackup,
   setBackupNote,
@@ -58,6 +60,19 @@ export const backupsRouter = sessionRouter()
       const { environmentId, filename, note } = c.req.valid("json");
       await setBackupNote(environmentId, filename, note);
       return c.json({ success: true as const });
+    }
+  )
+  .post(
+    "/delete-backups",
+    json(
+      z.object({
+        environmentId: uuidSchema,
+        filenames: z.array(backupFilenameSchema).min(1).max(BACKUP_DELETE_MAX),
+      })
+    ),
+    async (c) => {
+      const { environmentId, filenames } = c.req.valid("json");
+      return c.json(await deleteBackups(environmentId, filenames));
     }
   )
   .post(

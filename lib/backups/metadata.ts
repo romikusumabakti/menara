@@ -82,8 +82,24 @@ export async function listBackupRecords(
 }
 
 // "<database>_<ISO timestamp>.sql.gz" -> "<database>"; "" when unrecognised.
-function databaseOf(fileName: string): string {
+export function databaseOf(fileName: string): string {
   return /^(.+?)_\d{4}-\d{2}-\d{2}T/.exec(fileName)?.[1] ?? "";
+}
+
+/** Remove the rows of deleted files (only those named, in one environment). */
+export async function deleteBackupRecords(
+  environmentId: string,
+  fileNames: string[]
+): Promise<void> {
+  if (fileNames.length === 0) return;
+  await db
+    .delete(databaseBackups)
+    .where(
+      and(
+        eq(databaseBackups.environmentId, environmentId),
+        inArray(databaseBackups.fileName, fileNames)
+      )
+    );
 }
 
 /**

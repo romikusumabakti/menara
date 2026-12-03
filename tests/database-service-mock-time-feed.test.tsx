@@ -145,4 +145,28 @@ describe("activity page database, service and mock-time events", () => {
     expect(text).toContain("reset the mock time of ACME Staging to real time");
     expect(text).not.toMatch(/unknown/i);
   });
+  it("names the deleted backups, with the rest as a count", async () => {
+    const names = Array.from({ length: 20 }, (_, i) => `acme_${i}.sql.gz`);
+    const text = await renderEvents([
+      row("1", "database.backupDeleted", {
+        environment: "ACME Staging",
+        database: "acme",
+        files: "acme_a.sql.gz",
+        count: 1,
+      }),
+      row("2", "database.backupDeleted", {
+        environment: "ACME Staging",
+        files: names.join(", "),
+        count: 23,
+      }),
+    ]);
+    expect(text).toContain(
+      "deleted backup acme_a.sql.gz (acme on ACME Staging)"
+    );
+    expect(text).toContain(
+      "deleted 23 backups on ACME Staging: acme_0.sql.gz, "
+    );
+    expect(text).toContain("acme_19.sql.gz and 3 more");
+    expect(text).not.toMatch(/unknown/i);
+  });
 });

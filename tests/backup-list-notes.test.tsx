@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DialogProvider } from "@/components/dialog-provider";
 import messages from "../messages/en.json";
 import { stubTableLayout } from "./support/table-layout";
 
@@ -72,14 +73,16 @@ async function render(canBackup: boolean) {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <BackupList
-            environment={{ id: "e1", services: [] } as never}
-            databases={[]}
-            backups={backups}
-            canBackup={canBackup}
-            canRestore={false}
-            onRestore={() => {}}
-          />
+          <DialogProvider>
+            <BackupList
+              environment={{ id: "e1", services: [] } as never}
+              databases={[]}
+              backups={backups}
+              canBackup={canBackup}
+              canRestore={false}
+              onRestore={() => {}}
+            />
+          </DialogProvider>
         </IntlProvider>
       </QueryClientProvider>
     );

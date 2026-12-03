@@ -192,4 +192,26 @@ describe.skipIf(!enabled)("backup metadata on Postgres", () => {
       setBackupNote(environmentId, FILE, "x".repeat(2001), { id: userId })
     ).rejects.toThrow(/2000/);
   });
+  it("deletes only the named rows of one environment", async () => {
+    const { upsertBackupRecord, deleteBackupRecords, listBackupRecords } =
+      await import("@/lib/backups/metadata");
+    const keep = "acme_2026-11-30T00-00-00-000Z.sql.gz";
+    const gone = "acme_2026-11-29T00-00-00-000Z.sql.gz";
+    for (const fileName of [keep, gone]) {
+      await upsertBackupRecord({
+        environmentId,
+        fileName,
+        databaseName: "acme",
+        sizeBytes: 1,
+        createdById: null,
+        runId: null,
+      });
+    }
+    await deleteBackupRecords(environmentId, [gone]);
+    await deleteBackupRecords(environmentId, []);
+    const names = (await listBackupRecords(environmentId, [keep, gone])).map(
+      (r) => r.fileName
+    );
+    expect(names).toEqual([keep]);
+  });
 });

@@ -107,7 +107,7 @@ function route(creds: { host: string }, command: string): string {
         `__menara_df_${i}__\n${HEADER}\n${dfRow(free[i] ?? free.at(-1) ?? 100 * GiB)}`
     ).join("\n");
   }
-  if (command.includes("pg_database_size") || command.includes("master_files"))
+  if (command.includes("pg_database_size") || command.includes("FILEPROPERTY"))
     return replies.dbSize ?? "";
   if (
     command.includes("data_directory") ||
@@ -232,7 +232,55 @@ describe("restore preflight", () => {
     expect(
       output().some((l) => l.startsWith("✓ /var/opt/mssql/data/: 5.0 GiB free"))
     ).toBe(true);
+    // Past the check: the restore read the backup's file list.
+    expect(
+      commands.some((c) => c.command.includes("RESTORE FILELISTONLY"))
+    ).toBe(true);
     expect(JSON.stringify(failure() ?? null)).not.toContain("diskFull");
+  });
+
+  it("allows a 30 GiB .bak over an existing 30 GiB database with 20 GiB free", async () => {
+    replies = {
+      fileSize: String(30 * GiB),
+      dbSize: String(30 * GiB),
+      dataDir: "/var/opt/mssql/data/",
+      free: [20 * GiB],
+    };
+    await processJob(
+      job("db/restore.requested", {
+        environmentId: MSSQL,
+        filename: "acme.bak",
+        runId,
+      })
+    ).catch(() => {});
+    expect(
+      commands.some((c) => c.command.includes("RESTORE FILELISTONLY"))
+    ).toBe(true);
+    expect(JSON.stringify(failure() ?? null)).not.toContain("diskFull");
+  });
+
+  it("refuses the same .bak when there is no database to replace", async () => {
+    replies = {
+      fileSize: String(30 * GiB),
+      dataDir: "/var/opt/mssql/data/",
+      free: [20 * GiB],
+    };
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: MSSQL,
+          filename: "acme.bak",
+          runId,
+        })
+      )
+    ).rejects.toThrow();
+    expect(failure()).toMatchObject({
+      code: "diskFull",
+      params: { neededBytes: Math.ceil(30 * GiB * 1.2) },
+    });
+    expect(
+      commands.some((c) => c.command.includes("RESTORE FILELISTONLY"))
+    ).toBe(false);
   });
 
   it("checks the target backup folder for a cross-environment transfer", async () => {

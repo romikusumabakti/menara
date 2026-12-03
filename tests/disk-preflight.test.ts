@@ -201,6 +201,13 @@ describe("thresholds", () => {
     expect(restoreNeededBytes("acme.bak", null)).toBe(2 * GiB);
   });
 
+  it("restore subtracts the size of the database it replaces", () => {
+    // 30 GiB .bak over an existing 30 GiB database: 36 - 30 = 6 GiB.
+    expect(restoreNeededBytes("acme.bak", 30 * GiB, 30 * GiB)).toBe(6 * GiB);
+    expect(restoreNeededBytes("acme.sql.gz", 2 * GiB, 5 * GiB)).toBe(2 * GiB);
+    expect(restoreNeededBytes("acme.bak", 30 * GiB, null)).toBe(36 * GiB);
+  });
+
   it("a transfer target needs the file plus 1 GiB", () => {
     expect(transferNeededBytes(5 * GiB)).toBe(6 * GiB);
     expect(transferNeededBytes(null)).toBe(GiB);
@@ -229,19 +236,33 @@ describe("estimates", () => {
     );
   });
 
-  it("keeps a compressed SQL Server backup at 1.0 (not gzip)", async () => {
-    ssh.executeRemoteCommand.mockResolvedValue("8192\n");
-    const mssql = {
-      dbType: "mssql" as const,
-      dbPassword: "secret",
-      serviceType: "docker" as const,
-      serviceName: "acme-mssql",
-    };
-    await expect(estimateDumpBytes(target, mssql, "acme", true)).resolves.toBe(
-      8192
-    );
-    expect(ssh.executeRemoteCommand.mock.calls[0]?.[1]).toContain(
-      "sys.master_files"
+  const mssql = {
+    dbType: "mssql" as const,
+    dbPassword: "secret",
+    serviceType: "docker" as const,
+    serviceName: "acme-mssql",
+  };
+  // 40 GiB allocated in the data files, 12 GiB of it used.
+  const mssqlSizes = async (_t: unknown, command: string) =>
+    command.includes("FILEPROPERTY")
+      ? `Changed database context to 'acme'.\n${12 * GiB}\n`
+      : `${40 * GiB}\n`;
+
+  it("estimates a SQL Server backup from used space, 0.3 when compressed", async () => {
+    ssh.executeRemoteCommand.mockImplementation(mssqlSizes);
+    const estimate = await estimateDumpBytes(target, mssql, "acme", true);
+    expect(estimate).toBe(Math.ceil(12 * GiB * 0.3));
+    expect(backupNeededBytes(estimate)).toBeCloseTo(3.6 * GiB, -3);
+    const command = ssh.executeRemoteCommand.mock.calls[0]?.[1] as string;
+    expect(command).toContain("sys.database_files");
+    expect(command).toContain("USE [acme]");
+    expect(command).not.toContain("master_files");
+  });
+
+  it("estimates an uncompressed SQL Server backup at 1.0 of used space", async () => {
+    ssh.executeRemoteCommand.mockImplementation(mssqlSizes);
+    await expect(estimateDumpBytes(target, mssql, "acme", false)).resolves.toBe(
+      12 * GiB
     );
   });
 

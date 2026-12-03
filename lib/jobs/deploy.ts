@@ -185,8 +185,11 @@ async function recordClaimedDeployment(
   deploymentId: string,
   runId: string
 ): Promise<DeployJobResult> {
+  // The compose server whose dangling images are pruned once the deploy is
+  // final; null for artifact targets.
+  let pruneOn: SshTarget | null;
   try {
-    await runClaimedDeployment(deploymentId, runId);
+    pruneOn = await runClaimedDeployment(deploymentId, runId);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     // An unexpected error (a script exit, summarized by scriptFailure, or a
@@ -213,6 +216,13 @@ async function recordClaimedDeployment(
       )
     );
     return { status: "failed" };
+  }
+  // The deployment is final and the environment free again. Untagged layers
+  // left by earlier pulls go; tagged images stay for rollback. Best effort:
+  // its output or failure only reaches the run log.
+  if (pruneOn) {
+    const target = pruneOn;
+    await pruneDanglingImages(target, (line) => appendRunOutput(runId, line));
   }
   // The deployment succeeded; a run-row hiccup must not turn that into a
   // failed run.
@@ -321,10 +331,11 @@ async function bestEffort(
   }
 }
 
+/** Runs the deployment; returns the server to prune for a compose target. */
 async function runClaimedDeployment(
   deploymentId: string,
   runId: string
-): Promise<void> {
+): Promise<SshTarget | null> {
   const registry = process.env.DEPLOY_REGISTRY;
   if (!registry) {
     throw new DeployAborted("Deploy disabled: DEPLOY_REGISTRY is not set");
@@ -355,7 +366,7 @@ async function runClaimedDeployment(
       credentials,
       target.kind === "static" ? runtimeConfigFile(component.buildSpec) : null
     );
-    return;
+    return null;
   }
 
   // A managed environment gets its whole .env rendered from Menara's
@@ -552,11 +563,7 @@ async function runClaimedDeployment(
   }
   const trimmed = output.trim();
   if (trimmed) await appendRunOutput(runId, trimmed);
-
-  // Untagged layers left by earlier pulls; tagged images stay for rollback.
-  await pruneDanglingImages(credentials, (line) =>
-    appendRunOutput(runId, line)
-  );
+  return credentials;
 }
 
 /**

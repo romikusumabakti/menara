@@ -12,6 +12,7 @@ import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
 import {
   backupFileBytes,
   backupNeededBytes,
+  databaseBytes,
   dataDirectory,
   dbShellContext,
   estimateDumpBytes,
@@ -723,6 +724,7 @@ async function handleRestoreDatabaseBackup(
       runId,
       credentials,
       db,
+      dbName,
       filename,
       backupPath,
       transferFrom
@@ -823,14 +825,16 @@ async function handleRestoreDatabaseBackup(
   }
 }
 
-// The data directory needs max(2 GiB, 3 × a .gz file, 1.2 × a .sql/.bak
-// file); a cross-environment transfer also needs file + 1 GiB in the target
+// The data directory needs max(2 GiB, 3 × a .gz file or 1.2 × a .sql/.bak
+// file minus the current size of the database it replaces, when that size can
+// be read); a cross-environment transfer also needs file + 1 GiB in the target
 // backup folder. The file is measured where it is now (the source server for
 // a transfer).
 async function checkRestoreSpace(
   runId: string,
   credentials: SshTarget,
   db: DbService,
+  dbName: string,
   filename: string,
   backupPath: string,
   transferFrom: EnvironmentWithServers | null
@@ -864,9 +868,12 @@ async function checkRestoreSpace(
   const checks: FreeSpaceCheck[] = [];
   const dataDir = await dataDirectory(credentials, db);
   if (dataDir) {
+    // The database being replaced frees its space in the same data dir.
+    const replacedBytes =
+      fileBytes === null ? null : await databaseBytes(credentials, db, dbName);
     checks.push({
       path: dataDir,
-      neededBytes: restoreNeededBytes(filename, fileBytes),
+      neededBytes: restoreNeededBytes(filename, fileBytes, replacedBytes),
       inside,
     });
   } else {

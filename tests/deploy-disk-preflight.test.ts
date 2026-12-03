@@ -274,6 +274,19 @@ describe("dangling image prune", () => {
     expect(commands[pruneAt]).toBe("docker image prune -f");
     expect(pruneAt).toBeGreaterThan(commands.findIndex(isScript));
     expect(outputLines()).toContain("Total reclaimed space: 1.2GB");
+    // Only once the deployment is final (and the environment free again).
+    const pruneCall = ssh.executeRemoteCommand.mock.calls.findIndex(
+      (c) => c[1] === "docker image prune -f"
+    );
+    const pruneOrder =
+      ssh.executeRemoteCommand.mock.invocationCallOrder[pruneCall];
+    expect(repo.finishDeployment).toHaveBeenCalledWith(
+      DEPLOYMENT_ID,
+      "success"
+    );
+    expect(pruneOrder).toBeGreaterThan(
+      repo.finishDeployment.mock.invocationCallOrder[0] as number
+    );
   });
 
   it("a failing prune is logged and the deploy still succeeds", async () => {

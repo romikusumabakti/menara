@@ -4,7 +4,7 @@ import {
   dbOsUser,
   pgQuoteLiteral,
   sharedDbRole,
-  sqlQuoteString,
+  sqlBracketId,
 } from "@/lib/jobs/commands";
 import {
   buildDbShellCommand,
@@ -40,8 +40,11 @@ export const TRANSFER_MARGIN_BYTES = GiB;
 export const MOCK_TIME_NEEDED_BYTES = GiB;
 export const DEPLOY_NEEDED_BYTES = 2 * GiB;
 
-/** gzip dumps take about 0.3 of the database's size; anything else 1.0. */
-const GZIP_DUMP_FACTOR = 0.3;
+/**
+ * A compressed dump (gzip for Postgres/MySQL, BACKUP ... WITH COMPRESSION for
+ * SQL Server) takes about 0.3 of the database's size; uncompressed 1.0.
+ */
+const COMPRESSED_DUMP_FACTOR = 0.3;
 
 /** How the job sees the DB service's files: inside it, as its OS user. */
 export function dbShellContext(db: DbProbeService): DbShellContext {
@@ -95,10 +98,14 @@ export function databaseSizeCommand(
 ): string | null {
   if (db.dbType === "mssql") {
     if (!db.dbPassword) return null;
-    // Allocated data files only (type 0); the log is not part of a backup.
+    // Used pages of the data files (type 0), not their allocated size: a
+    // backup holds only used pages, and a mostly empty file must not block
+    // it. FILEPROPERTY reads the current database, hence the USE (which
+    // fails, so the probe yields null, when the database does not exist).
     const query =
-      "SET NOCOUNT ON; SELECT CAST(SUM(CAST(size AS BIGINT)) * 8192 AS VARCHAR(32)) " +
-      `FROM sys.master_files WHERE database_id = DB_ID(N'${sqlQuoteString(database)}') AND type = 0;`;
+      `SET NOCOUNT ON; USE [${sqlBracketId(database)}]; ` +
+      "SELECT CAST(SUM(CAST(FILEPROPERTY(name, 'SpaceUsed') AS BIGINT)) * 8192 AS VARCHAR(32)) " +
+      "FROM sys.database_files WHERE type = 0;";
     return buildSqlcmdCommand(
       query,
       dbAdminUser(db.dbType, db.dbUser),
@@ -141,8 +148,24 @@ export function databaseSizeCommand(
 }
 
 /**
- * Expected dump size of `database`: its engine-reported size × 0.3 for a gzip
- * dump (Postgres/MySQL compressed), × 1.0 otherwise. Null when unknown.
+ * Engine-reported size of `database` (Postgres pg_database_size, SQL Server
+ * used data pages, MySQL table data + index). Null when unknown, including a
+ * database that does not exist on Postgres/SQL Server.
+ */
+export async function databaseBytes(
+  target: SshTarget,
+  db: DbProbeService,
+  database: string
+): Promise<number | null> {
+  if (db.serviceType === "kubernetes") return null;
+  const command = databaseSizeCommand(db, database, target);
+  if (!command) return null;
+  return lastNumber(await probe(target, command, [db.dbPassword]));
+}
+
+/**
+ * Expected dump size of `database`: its size × 0.3 for a compressed dump,
+ * × 1.0 uncompressed. Null when unknown.
  */
 export async function estimateDumpBytes(
   target: SshTarget,
@@ -150,13 +173,9 @@ export async function estimateDumpBytes(
   database: string,
   compress: boolean
 ): Promise<number | null> {
-  if (db.serviceType === "kubernetes") return null;
-  const command = databaseSizeCommand(db, database, target);
-  if (!command) return null;
-  const size = lastNumber(await probe(target, command, [db.dbPassword]));
+  const size = await databaseBytes(target, db, database);
   if (size === null) return null;
-  const gzip = compress && db.dbType !== "mssql";
-  return Math.ceil(size * (gzip ? GZIP_DUMP_FACTOR : 1));
+  return Math.ceil(size * (compress ? COMPRESSED_DUMP_FACTOR : 1));
 }
 
 /** The command printing the engine's data directory, or null when it can't be built. */
@@ -236,16 +255,22 @@ export function backupNeededBytes(estimate: number | null): number {
 }
 
 /**
- * Data directory for a restore: max(2 GiB, 3 × a `.gz` file, 1.2 × a `.sql` or
- * `.bak` file); 2 GiB when the file's size is unknown.
+ * Data directory for a restore: max(2 GiB, 3 × a `.gz` file or 1.2 × a `.sql`
+ * / `.bak` file, minus the current size of the database being replaced, which
+ * frees its space); 2 GiB when the file's size is unknown. An unknown current
+ * size subtracts nothing.
  */
 export function restoreNeededBytes(
   filename: string,
-  fileBytes: number | null
+  fileBytes: number | null,
+  replacedBytes: number | null = null
 ): number {
   if (fileBytes === null) return RESTORE_MIN_BYTES;
   const factor = filename.endsWith(".gz") ? 3 : 1.2;
-  return Math.max(RESTORE_MIN_BYTES, Math.ceil(fileBytes * factor));
+  return Math.max(
+    RESTORE_MIN_BYTES,
+    Math.ceil(fileBytes * factor) - (replacedBytes ?? 0)
+  );
 }
 
 /** Target backup folder of a cross-environment transfer: file + 1 GiB. */

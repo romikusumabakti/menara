@@ -2128,7 +2128,8 @@
     "jumpComments": "Comentarios ({count})",
     "addComment": "Comentar",
     "showMore": "Mostrar más",
-    "showLess": "Mostrar menos"
+    "showLess": "Mostrar menos",
+    "writeComment": "Escribir un comentario"
   },
   "environmentKinds": {
     "qa": "QA",

@@ -44,6 +44,7 @@ import { isInlineImageMime } from "@/lib/inline-image";
 import { issueKey } from "@/lib/issue-key";
 import { MAX_ATTACHMENT_BYTES } from "@/lib/jira/client";
 import { isPageShortcutTarget } from "@/lib/page-shortcut";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   deleteIssueAttachment,
@@ -55,7 +56,7 @@ import { listTreeNodesQuery } from "@/web/api/knowledge";
 import { setIssueLabels } from "@/web/api/labels";
 import { recordTestRun, type TestRunRow } from "@/web/api/test-runs";
 import { CollapsibleDescription } from "./collapsible-description";
-import { IssueCompactHeader, scrollBehavior } from "./issue-compact-header";
+import { IssueCompactHeader } from "./issue-compact-header";
 import {
   IssueDatesLine,
   type IssuePatch,
@@ -536,16 +537,22 @@ function IssueDetailView({
   }
 
   // --- Reading aids: jumps, Comment, `c` -----------------------------------
+  // Focus follows the jump (the sections take tabIndex -1), so Tab and a
+  // screen reader continue from there.
   function jumpTo(section: HTMLElement | null) {
     section?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+    section?.focus({ preventScroll: true });
   }
 
-  function focusComposer() {
+  /** False when the composer's editor is not there yet (nothing focused). */
+  function focusComposer(): boolean {
+    const composer = commentEditorRef.current;
+    if (!composer) return false;
     composerRef.current?.scrollIntoView({
       block: "center",
       behavior: scrollBehavior(),
     });
-    commentEditorRef.current?.focus();
+    return composer.focus();
   }
 
   // `c` writes a comment, as in Linear: not while typing, not from a dialog
@@ -555,9 +562,9 @@ function IssueDetailView({
       return;
     }
     if (e.isComposing || !isPageShortcutTarget(e.target)) return;
-    // Else the "c" would be typed into the editor that now has focus.
-    e.preventDefault();
-    focusComposer();
+    // Taken only when it moved focus; else the "c" would be typed into the
+    // editor that now has focus.
+    if (focusComposer()) e.preventDefault();
   });
   React.useEffect(() => {
     if (!canEdit) return;
@@ -579,7 +586,13 @@ function IssueDetailView({
         commentCount={issue.comments.length}
         onJumpDescription={() => jumpTo(descriptionSectionRef.current)}
         onJumpComments={() => jumpTo(commentsSectionRef.current)}
-        onComment={canEdit ? focusComposer : undefined}
+        onComment={
+          canEdit
+            ? () => {
+                focusComposer();
+              }
+            : undefined
+        }
       />
       <div
         data-slot="issue-layout"
@@ -683,8 +696,9 @@ function IssueDetailView({
           {/* Description (scroll-mt-12: clear of the compact header) */}
           <div
             ref={descriptionSectionRef}
+            tabIndex={-1}
             data-slot="issue-description"
-            className="flex scroll-mt-12 flex-col gap-1"
+            className="flex scroll-mt-12 flex-col gap-1 outline-none"
           >
             {canEdit ? (
               <>
@@ -968,8 +982,9 @@ function IssueDetailView({
           {/* Comments */}
           <div
             ref={commentsSectionRef}
+            tabIndex={-1}
             data-slot="issue-comments"
-            className="flex scroll-mt-12 flex-col gap-3"
+            className="flex scroll-mt-12 flex-col gap-3 outline-none"
           >
             <span className="text-sm font-medium">
               {t("comments")}

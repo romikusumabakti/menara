@@ -3,14 +3,6 @@ import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 
-/** Smooth scrolling, unless the user asked the system for reduced motion. */
-export function scrollBehavior(): ScrollBehavior {
-  return typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    ? "auto"
-    : "smooth";
-}
-
 /**
  * The issue's compact bar, stuck to the top of the page's scroller
  * (#main-content) once the title has scrolled out of it: key, title, jumps to
@@ -96,7 +88,13 @@ export function IssueCompactHeader({
           {t("jumpComments", { count: commentCount })}
         </Button>
         {onComment ? (
-          <Button size="sm" variant="outline" onClick={onComment}>
+          <Button
+            size="sm"
+            variant="outline"
+            // Apart from the composer's own "Comment" (post) button.
+            aria-label={t("writeComment")}
+            onClick={onComment}
+          >
             <MessageSquarePlus data-icon="inline-start" />
             {t("addComment")}
           </Button>

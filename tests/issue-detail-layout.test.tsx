@@ -297,9 +297,24 @@ describe("compact header", () => {
     expect(toComments).toBeDefined();
     await act(async () => toComments?.click());
     expect(scrolled.at(-1)?.getAttribute("data-slot")).toBe("issue-comments");
+    // Focus follows, so the keyboard continues from the section.
+    expect(document.activeElement?.getAttribute("data-slot")).toBe(
+      "issue-comments"
+    );
     await act(async () => buttonIn(bar(), "Description")?.click());
     expect(scrolled.at(-1)?.getAttribute("data-slot")).toBe(
       "issue-description"
+    );
+    expect(document.activeElement?.getAttribute("data-slot")).toBe(
+      "issue-description"
+    );
+  });
+
+  it("names its Comment button apart from the composer's post button", async () => {
+    await mount();
+    await titleVisible(false);
+    expect(buttonIn(bar(), "Comment")?.getAttribute("aria-label")).toBe(
+      "Write a comment"
     );
   });
 
@@ -396,8 +411,23 @@ describe("collapsible description", () => {
     expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
     expect(clip().className).not.toContain("max-h-");
 
+    scrolled = [];
     await act(async () => toggle()?.click());
     expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    // Show less leaves the reader at the toggle, not stranded far below.
+    expect(scrolled).toContain(toggle());
+  });
+
+  it("does not collapse under the caret when it grows while being edited", async () => {
+    await mount();
+    await descriptionHeight(300);
+    await act(async () => {
+      editors()[0]?.editor.commands.focus("end");
+    });
+    expect(clip().contains(document.activeElement)).toBe(true);
+    await descriptionHeight(900);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+    expect(clip().className).not.toContain("max-h-");
   });
 
   it("opens when focus moves into the collapsed editor", async () => {

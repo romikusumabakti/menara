@@ -93,8 +93,9 @@ function imageFiles(list: FileList | null | undefined): File[] {
 /** What a parent may ask of the editor (see the `ref` prop). */
 export type EditorHandle = {
   flush: () => string;
-  /** Puts the caret at the end, without scrolling: the caller scrolls. */
-  focus: () => void;
+  /** Puts the caret at the end, without scrolling: the caller scrolls.
+   *  False while the editor is not created yet. */
+  focus: () => boolean;
 };
 
 export function KnowledgeEditor({
@@ -377,9 +378,8 @@ export function KnowledgeEditor({
       }
       return lastEmittedRef.current;
     },
-    focus: () => {
-      editor?.commands.focus("end", { scrollIntoView: false });
-    },
+    focus: () =>
+      editor ? editor.commands.focus("end", { scrollIntoView: false }) : false,
   }));
 
   const [pickerOpen, setPickerOpen] = useState(false);

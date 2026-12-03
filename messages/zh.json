@@ -2128,7 +2128,8 @@
     "jumpComments": "评论（{count}）",
     "addComment": "评论",
     "showMore": "展开",
-    "showLess": "收起"
+    "showLess": "收起",
+    "writeComment": "写评论"
   },
   "environmentKinds": {
     "qa": "测试",

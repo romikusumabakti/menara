@@ -2128,7 +2128,8 @@
     "jumpComments": "التعليقات ({count})",
     "addComment": "تعليق",
     "showMore": "عرض المزيد",
-    "showLess": "عرض أقل"
+    "showLess": "عرض أقل",
+    "writeComment": "اكتب تعليقًا"
   },
   "environmentKinds": {
     "qa": "اختبار الجودة",

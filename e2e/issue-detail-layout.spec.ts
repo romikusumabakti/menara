@@ -57,8 +57,20 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   const composer = page.locator('[data-slot="comment-composer"] .ProseMirror');
   await expect(composer).toBeVisible();
 
-  // The title is in view: no compact header yet.
+  // The title is in view: no compact header yet, and the sidebar sits at the
+  // top of the layout beside the title (its sticky offset does not push it
+  // down while the page is at the top).
   await expect(bar).toBeHidden();
+  const layoutTop = (
+    await page.locator('[data-slot="issue-layout"]').boundingBox()
+  )?.y;
+  const asideTop = (await aside.boundingBox())?.y;
+  if (layoutTop === undefined || asideTop === undefined) {
+    throw new Error("no layout boxes");
+  }
+  // The aside's -m-1 p-1 (focus rings clear of its scroll clip) puts its box
+  // 4px above its content, which lines up with the layout's top.
+  expect(Math.abs(asideTop + 4 - layoutTop)).toBeLessThanOrEqual(1);
 
   // Long description: collapsed at 480px with Show more.
   const toggle = page
@@ -91,7 +103,10 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   // Back up to the description: Comment scrolls to and focuses the composer.
   await bar.getByRole("button", { name: "Description", exact: true }).click();
   await expect(composer).not.toBeInViewport();
-  await bar.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.locator('[data-slot="issue-description"]')).toBeFocused();
+  await bar
+    .getByRole("button", { name: "Write a comment", exact: true })
+    .click();
   await expect(composer).toBeFocused();
   await expect(composer).toBeInViewport();
 

@@ -74,7 +74,6 @@ test("every variable's actions are on screen without scrolling sideways", async 
   await page.goto(`/en/${key}/${slug}/settings?tab=variables`);
   const table = page.getByRole("table");
   await expect(table.getByRole("row")).toHaveCount(31);
-  await expect(page.getByText("Rows per page")).toHaveCount(0);
 
   const lastActions = table.getByRole("row").last().getByRole("button").last();
   await lastActions.scrollIntoViewIfNeeded();

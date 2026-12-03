@@ -60,7 +60,7 @@ test("New issue: chips, Ctrl/⌘+Enter, Create more and the / menu", async ({
   await page.getByRole("option", { name: "High" }).click();
   await expect(chip(dialog, "Priority")).toContainText("High");
   await chip(dialog, "Labels").click();
-  await page.getByRole("button", { name: LABEL }).click();
+  await page.getByRole("option", { name: LABEL }).click();
   await page.keyboard.press("Escape");
   await expect(chip(dialog, "Labels")).toContainText(LABEL);
   await expect(dialog).toBeVisible();

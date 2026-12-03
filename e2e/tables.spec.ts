@@ -33,23 +33,42 @@ test("a short table hugs its rows and renders no pager", async ({ page }) => {
   await expect(page.getByText(/^Showing /)).toHaveCount(0);
 });
 
-test("a long table is bounded, keeps its pager and a pinned header", async ({
+const SEEDED = 120;
+
+test("a long list is virtualised, loads on scroll and keeps a pinned header", async ({
   page,
 }) => {
+  test.setTimeout(180_000);
   const created = await page.request.post("/api/project-catalog/add-project", {
     data: { data: { name: "E2E Tables", key: "ETBL" } },
   });
   const project = (await created.json()) as { data: { id: string } };
 
-  for (let i = 1; i <= 30; i++) {
+  for (let i = 1; i <= SEEDED; i++) {
     const res = await page.request.post("/api/issues/create-issue", {
-      data: { data: { projectId: project.data.id, title: `Seed issue ${i}` } },
+      data: {
+        data: {
+          projectId: project.data.id,
+          title: `Seed issue ${String(i).padStart(3, "0")}`,
+        },
+      },
     });
     expect(res.ok()).toBe(true);
   }
 
   await page.goto("/en/issues");
-  await expect(page.getByText("Rows per page")).toBeVisible();
+  const count = page.locator('[data-slot="table-count"]');
+  // Other specs seed issues too, so the total is at least what this one made.
+  await expect(count).toHaveText(/^\d[\d,]* issues$/);
+  const total = Number.parseInt(
+    ((await count.textContent()) ?? "").replace(/,/g, ""),
+    10
+  );
+  expect(total).toBeGreaterThanOrEqual(SEEDED);
+
+  await expect(page.getByText("Rows per page")).toHaveCount(0);
+  await expect(page.getByText(/^Showing /)).toHaveCount(0);
+  await expect(page.getByText(/Page \d+ of \d+/)).toHaveCount(0);
 
   const scroller = page.locator('[data-slot="table-container"]').first();
   await expect(scroller).toBeVisible();
@@ -58,9 +77,29 @@ test("a long table is bounded, keeps its pager and a pinned header", async ({
     viewportHeight
   );
 
-  await scroller.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
+  // Virtualised: far fewer rows in the DOM than the 50 loaded, let alone all.
+  const rows = scroller.locator("tbody tr");
+  await expect(rows.first()).toBeVisible();
+  expect(await rows.count()).toBeLessThan(SEEDED);
+
+  // Scroll to the bottom until every page is loaded.
+  await expect
+    .poll(
+      async () => {
+        await scroller.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        return scroller.evaluate(
+          (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2
+        );
+      },
+      { timeout: 30_000 }
+    )
+    .toBe(true);
+  await expect(
+    page.getByRole("link", { name: /Seed issue 001/ }).first()
+  ).toBeVisible({ timeout: 30_000 });
+
   const header = page.getByRole("columnheader").first();
   await expect(header).toBeInViewport();
   const scrollerTop = (await scroller.boundingBox())?.y ?? 0;

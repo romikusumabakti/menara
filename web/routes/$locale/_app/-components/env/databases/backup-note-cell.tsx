@@ -60,6 +60,11 @@ export function BackupNoteCell({
       }
     });
 
+  const cancel = () => {
+    setDraft(note ?? "");
+    setEditing(false);
+  };
+
   if (editing) {
     return (
       <div className="flex min-w-60 flex-col gap-2">
@@ -69,6 +74,15 @@ export function BackupNoteCell({
           maxLength={BACKUP_NOTE_MAX}
           disabled={saving}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              cancel();
+            } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              save();
+            }
+          }}
           autoFocus
         />
         <div className="flex gap-2">
@@ -79,10 +93,7 @@ export function BackupNoteCell({
             size="sm"
             variant="outline"
             disabled={saving}
-            onClick={() => {
-              setDraft(note ?? "");
-              setEditing(false);
-            }}
+            onClick={cancel}
           >
             {t("noteCancel")}
           </Button>

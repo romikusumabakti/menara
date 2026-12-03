@@ -150,4 +150,62 @@ describe("backup list notes", () => {
       "keep until sign-off"
     );
   });
+
+  async function startEditing() {
+    api.setBackupNote.mockResolvedValue({ success: true });
+    await render(true);
+    const edit = document.querySelector('[aria-label="Edit note"]');
+    await act(async () => {
+      (edit as HTMLElement).click();
+    });
+    return document.querySelector("textarea") as HTMLTextAreaElement;
+  }
+
+  it("cancels the editor on Escape without saving", async () => {
+    const area = await startEditing();
+    await act(async () => {
+      area.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(api.setBackupNote).not.toHaveBeenCalled();
+  });
+
+  it("saves on Ctrl+Enter and on Cmd+Enter, but not on a bare Enter", async () => {
+    const area = await startEditing();
+    await act(async () => {
+      area.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+    expect(api.setBackupNote).not.toHaveBeenCalled();
+    await act(async () => {
+      area.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+        })
+      );
+    });
+    expect(api.setBackupNote).toHaveBeenCalledTimes(1);
+    const again = await (async () => {
+      const edit = document.querySelector('[aria-label="Edit note"]');
+      await act(async () => {
+        (edit as HTMLElement).click();
+      });
+      return document.querySelector("textarea") as HTMLTextAreaElement;
+    })();
+    await act(async () => {
+      again.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          metaKey: true,
+          bubbles: true,
+        })
+      );
+    });
+    expect(api.setBackupNote).toHaveBeenCalledTimes(2);
+  });
 });

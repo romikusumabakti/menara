@@ -23,6 +23,8 @@ import {
   databaseNameSchema,
   uuidSchema,
 } from "@/lib/validation";
+import { CodedHTTPException } from "@/server/errors";
+import { getServerTranslator } from "@/server/i18n";
 import {
   filterAllowedBackups,
   requireAllowedBackup,
@@ -225,6 +227,13 @@ export async function setBackupNote(
     orgGrantRole(session),
     parsedFilename.data
   );
+  // Only a file that is really in the folder may carry a note: a row for an
+  // unknown name would be inherited by a later backup of the same name.
+  const files = await probeBackupList(environment);
+  if (!files.some((f) => f.name === parsedFilename.data)) {
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(404, "backupNotFound", t("backupNotFound"));
+  }
   await storeBackupNote(environmentId, parsedFilename.data, note, {
     id: session.user.id,
   });

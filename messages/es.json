@@ -1710,6 +1710,7 @@
     "databaseHostInUse": "Aún hay entornos que usan este host de base de datos; muévelos antes a otra base de datos.",
     "sharedDatabaseConfined": "El host de base de datos de este entorno es compartido; solo puedes usar las bases de datos propias de este entorno. Pide ayuda a un administrador para otras.",
     "sharedDatabaseServiceConfined": "Este contenedor de base de datos se comparte con otros entornos; solo un administrador puede controlarlo o leer sus registros.",
+    "backupNotFound": "Este archivo de copia de seguridad ya no existe en la carpeta de copias.",
     "databaseHostVersion": "Ese contenedor ejecuta un Postgres anterior a la 15; registra solo Postgres 15 o posterior.",
     "defaultServerForbidden": "Solo los administradores e infra pueden cambiar el servidor predeterminado del proyecto.",
     "groupNameTaken": "Ya existe un grupo con ese nombre.",

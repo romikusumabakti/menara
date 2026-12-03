@@ -37,6 +37,17 @@ describe("parseJobPayload", () => {
     ).toThrow(/db\/backup\.requested/);
   });
 
+  it("refuses a backup filename longer than 255 characters", () => {
+    const name = `${"a".repeat(252)}.sql`;
+    expect(() =>
+      parseJobPayload("db/restore.requested", {
+        environmentId: ENV_ID,
+        runId: RUN_ID,
+        filename: name,
+      })
+    ).toThrow(/db\/restore\.requested/);
+  });
+
   it("strips keys the contract doesn't declare", () => {
     const parsed = parseJobPayload("db/database.drop.requested", {
       environmentId: ENV_ID,

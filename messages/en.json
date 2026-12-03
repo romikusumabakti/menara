@@ -1710,6 +1710,7 @@
     "databaseHostInUse": "Environments still use this database host; move them to another database first.",
     "sharedDatabaseConfined": "This environment's database host is shared; you can only use this environment's own databases. Ask an admin for others.",
     "sharedDatabaseServiceConfined": "This database container is shared with other environments; only an admin can control it or read its logs.",
+    "backupNotFound": "This backup file no longer exists in the backup folder.",
     "databaseHostVersion": "That container runs a Postgres older than 15; register only Postgres 15 or newer.",
     "defaultServerForbidden": "Only admins and infra can change the project's default server.",
     "groupNameTaken": "A group with that name already exists.",

@@ -139,6 +139,24 @@ describe("setBackupNote", () => {
     expect(metadata.setBackupNote).not.toHaveBeenCalled();
   });
 
+  it("stores a note for a listed file that has no row yet", async () => {
+    metadata.listBackupRecords.mockResolvedValue([]);
+    await setBackupNote(ENV_ID, OTHER, "first note");
+    expect(metadata.setBackupNote).toHaveBeenCalledWith(
+      ENV_ID,
+      OTHER,
+      "first note",
+      { id: USER_ID }
+    );
+  });
+
+  it("refuses a file that is not in the backup folder and stores nothing", async () => {
+    await expect(
+      setBackupNote(ENV_ID, "ghost_2026-12-09T01-00-00-000Z.sql.gz", "x")
+    ).rejects.toMatchObject({ status: 404, code: "backupNotFound" });
+    expect(metadata.setBackupNote).not.toHaveBeenCalled();
+  });
+
   it("rejects a bad file name and an over-long note", async () => {
     await expect(setBackupNote(ENV_ID, "../etc/passwd", "x")).rejects.toThrow();
     await expect(

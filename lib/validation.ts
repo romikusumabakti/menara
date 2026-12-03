@@ -18,17 +18,19 @@ export const uuidSchema = z.uuid();
 export const serviceRoleSchema = z.enum(["db", "backend", "frontend"]);
 export const serviceActionSchema = z.enum(["start", "stop", "restart"]);
 
-// Backup filenames are echoed back into shell commands (gunzip/psql/sqlcmd
-// redirects). They are shq-quoted, but still constrain them to a flat basename
-// with a known backup extension so a tampered client can't point restore at an
-// arbitrary path (`../../etc/...`) or a non-backup file.
 // A backup's free-text note; activity keeps only a prefix of it.
 export const BACKUP_NOTE_MAX = 2000;
 export const BACKUP_NOTE_ACTIVITY_MAX = 200;
 export const backupNoteSchema = z.string().max(BACKUP_NOTE_MAX);
 
+// Backup filenames are echoed back into shell commands (gunzip/psql/sqlcmd
+// redirects). They are shq-quoted, but still constrain them to a flat basename
+// with a known backup extension so a tampered client can't point restore at an
+// arbitrary path (`../../etc/...`) or a non-backup file. 255 is the usual
+// filesystem limit for one name.
 export const backupFilenameSchema = z
   .string()
+  .max(255)
   .regex(
     /^[\w.-]+\.(sql|sql\.gz|bak)$/,
     "Filename must be a backup basename (.sql, .sql.gz, or .bak) with no path separators"

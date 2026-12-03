@@ -42,7 +42,7 @@ describe("GET /brand/icon.svg", () => {
   it("colours the mark with the requested accent", async () => {
     const { body } = await fetchIcon("?accent=rose");
     expect(body).toContain("oklch(41% 0.159 10.272)"); // rose-900
-    expect(body).toContain("oklch(89.2% 0.058 10.001)"); // rose-200
+    expect(body).toContain("oklch(81% 0.117 11.638)"); // rose-300
   });
 
   it("uses the instance accent for a missing, empty or unknown accent", async () => {
@@ -79,5 +79,25 @@ describe("GET /brand/icon.svg", () => {
       const { body } = await fetchIcon(`?accent=${accent}`);
       expect(body).toContain("prefers-color-scheme: dark");
     }
+  });
+
+  it("draws one scheme's fixed colours, with no media query, for ?scheme", async () => {
+    const light = await fetchIcon("?accent=blue&scheme=light");
+    const dark = await fetchIcon("?accent=blue&scheme=dark");
+    for (const { body } of [light, dark]) {
+      expect(body).not.toContain("prefers-color-scheme");
+    }
+    expect(light.body).toContain("oklch(37.9% 0.146 265.522)"); // blue-900
+    expect(light.body).not.toContain("oklch(80.9% 0.105 251.813)");
+    expect(dark.body).toContain("oklch(80.9% 0.105 251.813)"); // blue-300
+    expect(dark.body).not.toContain("oklch(37.9% 0.146 265.522)");
+    expect(light.res.headers.get("etag")).not.toBe(
+      dark.res.headers.get("etag")
+    );
+  });
+
+  it("ignores an unknown scheme", async () => {
+    const { body } = await fetchIcon("?accent=blue&scheme=sepia");
+    expect(body).toContain("prefers-color-scheme: dark");
   });
 });

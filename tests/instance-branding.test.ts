@@ -200,6 +200,7 @@ describe("brandIcon", () => {
       src: "/brand/icon.svg?v=kx1",
       type: "image/svg+xml",
       custom: true,
+      hasDark: true,
     });
   });
 });

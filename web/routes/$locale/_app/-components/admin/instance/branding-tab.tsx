@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { AccentDot } from "@/components/accent-dot";
 import type { BrandLogoSource } from "@/components/brand-mark";
+import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -102,6 +103,7 @@ export function BrandingTab() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const me = useMe();
+  const { resolvedTheme } = useTheme();
   const data = useSuspenseQuery(getBrandingQuery()).data;
 
   const form = useForm<Values>({ defaultValues: valuesOf(data) });
@@ -132,7 +134,11 @@ export function BrandingTab() {
     if (me && !me.user.accentColor) {
       const bootstrap = queryClient.getQueryData(bootstrapQuery().queryKey);
       if (bootstrap) {
-        applyDocumentAccent(saved.accent ?? "neutral", bootstrap.icon);
+        applyDocumentAccent(
+          saved.accent ?? "neutral",
+          bootstrap.icon,
+          resolvedTheme
+        );
       }
     }
   }

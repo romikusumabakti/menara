@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
-import { type AccentColor, isAccent } from "@/lib/accents";
+import { type AccentColor, type IconScheme, isAccent } from "@/lib/accents";
 import { renderBrandIcon } from "@/lib/brand-logos";
 import {
   getBranding,
@@ -46,7 +46,12 @@ function matches(ifNoneMatch: string | undefined, etag: string): boolean {
 
 type Answer =
   | { kind: "stored"; theme: "light" | "dark"; etag: string }
-  | { kind: "default"; accent: AccentColor; etag: string };
+  | {
+      kind: "default";
+      accent: AccentColor;
+      scheme: IconScheme | undefined;
+      etag: string;
+    };
 
 const stored = (b: InstanceBranding, theme: "light" | "dark"): Answer => ({
   kind: "stored",
@@ -55,24 +60,34 @@ const stored = (b: InstanceBranding, theme: "light" | "dark"): Answer => ({
 });
 
 // The built-in mark's SVG per accent, with an ETag hashed from the bytes, so
-// a change to the renderer (lib/brand-logos.ts) gives browsers a new tag.
-const marks = new Map<AccentColor, { svg: string; etag: string }>();
+// a change to the renderer (lib/brand-logos.ts) gives browsers a new tag. Kept
+// per accent and scheme (none: the media-query SVG of the first paint).
+const marks = new Map<string, { svg: string; etag: string }>();
 
-function renderedMark(accent: AccentColor): { svg: string; etag: string } {
-  let mark = marks.get(accent);
+function renderedMark(
+  accent: AccentColor,
+  scheme?: IconScheme
+): { svg: string; etag: string } {
+  const key = scheme ? `${accent}-${scheme}` : accent;
+  let mark = marks.get(key);
   if (!mark) {
-    const svg = renderBrandIcon(accent);
-    mark = { svg, etag: `"default-${accent}-${Bun.hash(svg).toString(36)}"` };
-    marks.set(accent, mark);
+    const svg = renderBrandIcon(accent, scheme);
+    mark = { svg, etag: `"default-${key}-${Bun.hash(svg).toString(36)}"` };
+    marks.set(key, mark);
   }
   return mark;
 }
 
-const defaultMark = (accent: AccentColor): Answer => ({
+const defaultMark = (accent: AccentColor, scheme?: IconScheme): Answer => ({
   kind: "default",
   accent,
-  etag: renderedMark(accent).etag,
+  scheme,
+  etag: renderedMark(accent, scheme).etag,
 });
+
+/** `?scheme=` as the app sends it; anything else leaves the browser to choose. */
+const schemeParam = (value: string | undefined): IconScheme | undefined =>
+  value === "light" || value === "dark" ? value : undefined;
 
 // The favicon PNG for a raster logo, resized once per branding version.
 let iconPng: { version: string; bytes: Uint8Array } | null = null;
@@ -145,8 +160,12 @@ export const brandRouter = publicRouter()
   // only tints the default mark; a custom logo is shown as uploaded, still.
   .get("/icon.svg", async (c) => {
     const branding = await getBranding();
+    const scheme = schemeParam(c.req.query("scheme"));
     if (branding.logo?.type === SVG || branding.logoDark) {
-      const etag = `"${branding.version}-icon"`;
+      // With a scheme the app has resolved its own theme: serve that variant
+      // alone. Without one, both ride in a media-query SVG.
+      const pick = scheme && branding.logoDark ? scheme : null;
+      const etag = `"${branding.version}-icon${pick ? `-${pick}` : ""}"`;
       if (matches(c.req.header("If-None-Match"), etag)) {
         return c.body(null, 304, { ETag: etag });
       }
@@ -156,14 +175,23 @@ export const brandRouter = publicRouter()
       ]);
       if (!light) return c.json({ error: "Not Found" }, 404);
       let svg: string;
-      if (dark) svg = await pairedIcon(light, dark);
+      if (pick) {
+        // There is no dark raster icon endpoint: a raster variant falls back
+        // to the light PNG (the only one /brand/icon.png renders).
+        const one = pick === "dark" && dark ? dark : light;
+        if (one.type !== SVG) return c.redirect("/brand/icon.png", 302);
+        svg = stillSvg(one.bytes);
+      } else if (dark) svg = await pairedIcon(light, dark);
       else if (light.type === SVG) svg = stillSvg(light.bytes);
       else return c.redirect("/brand/icon.png", 302);
       return c.body(svg, 200, { "Content-Type": SVG, ETag: etag });
     }
     if (branding.logo) return c.redirect("/brand/icon.png", 302);
     const param = c.req.query("accent");
-    return serve(c, defaultMark(isAccent(param) ? param : branding.accent));
+    return serve(
+      c,
+      defaultMark(isAccent(param) ? param : branding.accent, scheme)
+    );
   })
   .get("/icon.png", async (c) => {
     const branding = await getBranding();
@@ -194,7 +222,7 @@ async function serve(c: Context<AppEnv>, answer: Answer) {
     return c.body(null, 304, { ETag: answer.etag });
   }
   if (answer.kind === "default") {
-    return c.body(renderedMark(answer.accent).svg, 200, {
+    return c.body(renderedMark(answer.accent, answer.scheme).svg, 200, {
       "Content-Type": SVG,
       ETag: answer.etag,
     });

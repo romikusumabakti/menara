@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useTranslations } from "use-intl";
+import { useTheme } from "@/components/theme-provider";
 import { useOptimisticPreference } from "@/hooks/use-optimistic-preference";
 import type { AccentColor, BootstrapIcon } from "@/lib/accents";
 import { setAccentColor } from "@/web/api/profile";
@@ -33,10 +34,12 @@ export function AccentProvider({
     save: setAccentColor,
     failedMessage: t("saveFailed"),
   });
-  // Paints the shown accent: on mount, on a pick, and on a rollback.
+  const { resolvedTheme } = useTheme();
+  // Paints the shown accent and the favicon for the app theme (not only the
+  // OS's): on mount, on a pick, on a rollback, and on a theme change.
   React.useEffect(() => {
-    applyDocumentAccent(accent, icon);
-  }, [accent, icon]);
+    applyDocumentAccent(accent, icon, resolvedTheme);
+  }, [accent, icon, resolvedTheme]);
   const value = React.useMemo(
     () => ({ accent, setAccent }),
     [accent, setAccent]

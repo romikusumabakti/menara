@@ -29,15 +29,17 @@ describe("applyDocumentAccent", () => {
     document.head.innerHTML =
       '<link rel="icon" type="image/svg+xml" href="/brand/icon.svg" />';
 
-    applyDocumentAccent("rose", {
-      src: "/brand/icon.svg",
-      type: "image/svg+xml",
-      custom: false,
-    });
+    applyDocumentAccent(
+      "rose",
+      { src: "/brand/icon.svg", type: "image/svg+xml", custom: false },
+      "light"
+    );
 
     expect(document.documentElement.dataset.accent).toBe("rose");
     const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    expect(icon?.getAttribute("href")).toBe("/brand/icon.svg?accent=rose");
+    expect(icon?.getAttribute("href")).toBe(
+      "/brand/icon.svg?accent=rose&scheme=light"
+    );
     expect(icon?.getAttribute("type")).toBe("image/svg+xml");
   });
 
@@ -45,11 +47,11 @@ describe("applyDocumentAccent", () => {
     document.head.innerHTML =
       '<link rel="icon" type="image/svg+xml" href="/brand/icon.svg" />';
 
-    applyDocumentAccent("rose", {
-      src: "/brand/icon.png?v=kx1",
-      type: "image/png",
-      custom: true,
-    });
+    applyDocumentAccent(
+      "rose",
+      { src: "/brand/icon.png?v=kx1", type: "image/png", custom: true },
+      "dark"
+    );
 
     const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     expect(icon?.getAttribute("href")).toBe("/brand/icon.png?v=kx1");

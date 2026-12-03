@@ -72,5 +72,16 @@ describe("accents", () => {
       custom: true,
     };
     expect(brandIconSrc(png, "rose")).toBe("/brand/icon.png?v=kx1");
+    expect(brandIconSrc(builtIn, "rose", "dark")).toBe(
+      "/brand/icon.svg?accent=rose&scheme=dark"
+    );
+    expect(brandIconSrc(builtIn, undefined, "light")).toBe(
+      "/brand/icon.svg?scheme=light"
+    );
+    // An upload takes the scheme only when it has a dark variant.
+    expect(brandIconSrc(svg, "rose", "dark")).toBe("/brand/icon.svg?v=kx1");
+    expect(brandIconSrc({ ...svg, hasDark: true }, "rose", "dark")).toBe(
+      "/brand/icon.svg?v=kx1&scheme=dark"
+    );
   });
 });

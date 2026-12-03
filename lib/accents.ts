@@ -87,16 +87,31 @@ export type BootstrapIcon = {
   src: string;
   type: "image/svg+xml" | "image/png";
   custom: boolean;
+  /** An uploaded logo with a dark variant: the favicon route can serve either. */
+  hasDark?: boolean;
 };
 
+export type IconScheme = "light" | "dark";
+
 /**
- * Favicon URL for `icon` painted in `accent`. Only the built-in mark takes
- * the accent; an uploaded logo is shown as uploaded. No accent lets the route
- * use the instance accent.
+ * Favicon URL for `icon` painted in `accent` for the app's `scheme`. Only the
+ * built-in mark takes the accent; an uploaded logo is shown as uploaded, and
+ * takes the scheme only to pick its dark variant. No accent lets the route use
+ * the instance accent; no scheme leaves it to the browser's.
  */
 export function brandIconSrc(
   icon: BootstrapIcon,
-  accent?: AccentColor
+  accent?: AccentColor,
+  scheme?: IconScheme
 ): string {
-  return accent && !icon.custom ? `${icon.src}?accent=${accent}` : icon.src;
+  const params = new URLSearchParams();
+  if (!icon.custom) {
+    if (accent) params.set("accent", accent);
+    if (scheme) params.set("scheme", scheme);
+  } else if (icon.hasDark && scheme) {
+    params.set("scheme", scheme);
+  }
+  const query = params.toString();
+  if (!query) return icon.src;
+  return `${icon.src}${icon.src.includes("?") ? "&" : "?"}${query}`;
 }

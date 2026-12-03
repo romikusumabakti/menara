@@ -37,6 +37,7 @@ export function brandIcon(b: InstanceBranding): BootstrapIcon {
         src: `/brand/icon.svg?v=${b.version}`,
         type: "image/svg+xml",
         custom: true,
+        ...(b.logoDark ? { hasDark: true } : {}),
       }
     : {
         src: `/brand/icon.png?v=${b.version}`,

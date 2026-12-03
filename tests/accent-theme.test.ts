@@ -132,8 +132,8 @@ describe("accent themes", () => {
       expect(binding["tint-900"]).toBe(
         `var(--color-${accent}-${steps.logoLight})`
       );
-      expect(ROLE_DARK.logo).toBe("var(--tint-200)");
-      expect(binding["tint-200"]).toBe(
+      expect(ROLE_DARK.logo).toBe("var(--tint-300)");
+      expect(binding["tint-300"]).toBe(
         `var(--color-${accent}-${steps.logoDark})`
       );
     }

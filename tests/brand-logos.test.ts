@@ -22,6 +22,19 @@ describe("built-in Menara mark", () => {
     }
   });
 
+  it("renders one scheme's fixed colours without a media query", () => {
+    const dark = renderBrandIcon("blue", "dark");
+    expect(dark).not.toContain("@media");
+    expect(dark).toContain("oklch(80.9% 0.105 251.813)"); // blue-300
+    expect(dark).toContain(`fill="${BEACON_COLOR}"`);
+    const light = renderBrandIcon("blue", "light");
+    expect(light).not.toContain("@media");
+    expect(light).toContain("oklch(37.9% 0.146 265.522)"); // blue-900
+    expect(renderBrandIcon("neutral", "dark")).toContain(
+      LOGO_COLORS["neutral-50"]
+    );
+  });
+
   it("uses Tailwind's own colour values", () => {
     const theme = readFileSync(
       join(import.meta.dirname, "../node_modules/tailwindcss/theme.css"),

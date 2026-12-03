@@ -161,15 +161,24 @@ function iconColors(accent: AccentColor): { light: Colors; dark: Colors } {
   };
 }
 
-/** The favicon: static, on the 16-unit grid, coloured by the browser scheme. */
-export function renderBrandIcon(accent: AccentColor): string {
+/**
+ * The favicon: static, on the 16-unit grid. With `scheme`, that scheme's fixed
+ * colours (the app asks for its own resolved theme); without, coloured by the
+ * browser scheme, for the first paint before the app runs.
+ */
+export function renderBrandIcon(
+  accent: AccentColor,
+  scheme?: "light" | "dark"
+): string {
   const { slabs, beacon } = shapes(GRID_16);
   const icon = iconColors(accent);
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">',
     "<style>",
-    `.f{fill:${icon.light.fg}}`,
-    `@media (prefers-color-scheme: dark){.f{fill:${icon.dark.fg}}}`,
+    `.f{fill:${icon[scheme ?? "light"].fg}}`,
+    ...(scheme
+      ? []
+      : [`@media (prefers-color-scheme: dark){.f{fill:${icon.dark.fg}}}`]),
     "</style>",
     ...slabs.map((d) => `<path class="f" d="${d}"/>`),
     `<path fill="${BEACON_COLOR}" d="${beacon}"/>`,

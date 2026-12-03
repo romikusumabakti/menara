@@ -319,7 +319,7 @@
   --sidebar-accent: var(--tint-950);
   --sidebar-accent-foreground: var(--tint-200);
   --sidebar-ring: var(--tint-ring-dark);
-  --logo: var(--tint-200);
+  --logo: var(--tint-300);
 }
 
 /* Neutral is the stock tokens; re-declared for a nested neutral subtree,

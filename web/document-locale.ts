@@ -3,6 +3,7 @@ import {
   type AccentColor,
   type BootstrapIcon,
   brandIconSrc,
+  type IconScheme,
 } from "@/lib/accents";
 
 /**
@@ -20,17 +21,19 @@ export function applyDocumentLocale(locale: Locale): void {
  * Paint the page and the favicon in `accent`: `data-accent` on <html> selects
  * the palette in web/styles.css. `icon` is the instance favicon from
  * /api/bootstrap: the built-in mark is rendered per accent by
- * server/routes/brand.ts; an uploaded logo is shown as uploaded.
+ * server/routes/brand.ts for the app theme `scheme`; an uploaded logo is shown
+ * as uploaded (its dark variant under a dark theme).
  */
 export function applyDocumentAccent(
   accent: AccentColor,
-  icon: BootstrapIcon
+  icon: BootstrapIcon,
+  scheme: IconScheme
 ): void {
   document.documentElement.dataset.accent = accent;
   for (const link of document.querySelectorAll<HTMLLinkElement>(
     'link[rel="icon"]'
   )) {
-    link.href = brandIconSrc(icon, accent);
+    link.href = brandIconSrc(icon, accent, scheme);
     link.type = icon.type;
   }
 }

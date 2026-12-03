@@ -271,4 +271,51 @@ describe("/brand routes", () => {
     expect(new Uint8Array(await again.arrayBuffer())).toEqual(bytes);
     expect(state.loads).toBe(loads);
   });
+
+  describe("/brand/icon.svg?scheme", () => {
+    it("serves the dark variant alone for scheme=dark, the light one for scheme=light", async () => {
+      storeLogo("light", { bytes: LOGO, type: "image/svg+xml" });
+      storeLogo("dark", { bytes: DARK, type: "image/svg+xml" });
+      const dark = await app.request("/brand/icon.svg?scheme=dark");
+      const darkSvg = await dark.text();
+      expect(dark.status).toBe(200);
+      expect(dark.headers.get("etag")).toBe('"kx1-icon-dark"');
+      expect(darkSvg).toContain('class="dark"');
+      expect(darkSvg).not.toContain("prefers-color-scheme");
+      const light = await app.request("/brand/icon.svg?scheme=light");
+      const lightSvg = await light.text();
+      expect(light.headers.get("etag")).toBe('"kx1-icon-light"');
+      expect(lightSvg).not.toContain('class="dark"');
+      expect(lightSvg).not.toContain("prefers-color-scheme");
+      const cached = await app.request("/brand/icon.svg?scheme=dark", {
+        headers: { "If-None-Match": '"kx1-icon-dark"' },
+      });
+      expect(cached.status).toBe(304);
+    });
+
+    it("ignores an unknown scheme", async () => {
+      storeLogo("light", { bytes: LOGO, type: "image/svg+xml" });
+      storeLogo("dark", { bytes: DARK, type: "image/svg+xml" });
+      const res = await app.request("/brand/icon.svg?scheme=sepia");
+      expect(res.headers.get("etag")).toBe('"kx1-icon"');
+      expect(await res.text()).toContain("prefers-color-scheme");
+    });
+
+    it("keeps the single logo for either scheme when there is no dark one", async () => {
+      storeLogo("light", { bytes: LOGO, type: "image/svg+xml" });
+      const res = await app.request("/brand/icon.svg?scheme=dark");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("etag")).toBe('"kx1-icon"');
+    });
+
+    it("redirects a raster dark logo to the PNG icon", async () => {
+      storeLogo("light", { bytes: SEED, type: "image/png" });
+      storeLogo("dark", { bytes: SEED, type: "image/png" });
+      const res = await app.request("/brand/icon.svg?scheme=dark", {
+        redirect: "manual",
+      });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/brand/icon.png");
+    });
+  });
 });

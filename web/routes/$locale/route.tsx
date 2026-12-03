@@ -9,7 +9,7 @@ import * as React from "react";
 import { hasLocale, useTranslations } from "use-intl";
 import { DialogProvider } from "@/components/dialog-provider";
 import { NavigationGuardProvider } from "@/components/navigation-guard";
-import { ThemeProvider } from "@/components/theme-provider";
+import { ThemeProvider, useTheme } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { applyBranding } from "@/i18n/branding";
 import { persistLocale } from "@/i18n/locale-preference";
@@ -95,9 +95,9 @@ function LocaleLayout() {
   }, [locale]);
   return (
     <IntlShell locale={locale} messages={messages}>
-      <DocumentAccent />
       <StrongSignInMessage />
       <ThemeProvider>
+        <DocumentAccent />
         <DialogProvider>
           <NavigationGuardProvider>
             {/* A locale switch remounts the page, as the [locale] segment
@@ -130,9 +130,12 @@ function StrongSignInMessage() {
 function DocumentAccent() {
   const { accent, icon } = useBootstrap();
   const me = useMe();
+  const { resolvedTheme } = useTheme();
   React.useEffect(() => {
-    if (!me) applyDocumentAccent(effectiveAccent(null, accent), icon);
-  }, [me, accent, icon]);
+    if (!me) {
+      applyDocumentAccent(effectiveAccent(null, accent), icon, resolvedTheme);
+    }
+  }, [me, accent, icon, resolvedTheme]);
   return null;
 }
 

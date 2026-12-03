@@ -25,6 +25,9 @@ import {
 } from "@/lib/deploy/script";
 import { deployTagSchema, envVarNameSchema } from "@/lib/deploy/validation";
 import { DiskFullError, isDiskFullOutput } from "@/lib/disk/errors";
+import { DEPLOY_NEEDED_BYTES, dockerRootDir } from "@/lib/disk/estimates";
+import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
+import { pruneDanglingImages } from "@/lib/disk/prune";
 import { loadServerCredentials } from "@/lib/environments";
 import {
   diskFullFrom,
@@ -340,6 +343,8 @@ async function runClaimedDeployment(
   if (!loaded) throw new Error(`Server ${target.serverId} not found`);
   const credentials = { ...loaded, run: runId };
 
+  await checkDeploySpace(runId, credentials, target);
+
   if (target.kind === "jar" || target.kind === "static") {
     await runArtifactDeployment(
       deploymentId,
@@ -547,6 +552,38 @@ async function runClaimedDeployment(
   }
   const trimmed = output.trim();
   if (trimmed) await appendRunOutput(runId, trimmed);
+
+  // Untagged layers left by earlier pulls; tagged images stay for rollback.
+  await pruneDanglingImages(credentials, (line) =>
+    appendRunOutput(runId, line)
+  );
+}
+
+/**
+ * The deploy dir (and Docker's root dir for compose, where images land) need
+ * 2 GiB free before anything is staged. A path that can't be resolved or
+ * measured is skipped with a log line.
+ */
+async function checkDeploySpace(
+  runId: string,
+  credentials: SshTarget,
+  target: DeployTarget
+): Promise<void> {
+  const log = (line: string) => appendRunOutput(runId, line);
+  const checks: FreeSpaceCheck[] = [
+    { path: target.deployDir, neededBytes: DEPLOY_NEEDED_BYTES },
+  ];
+  if (target.kind === "compose") {
+    const root = await dockerRootDir(credentials);
+    if (root) {
+      checks.push({ path: root, neededBytes: DEPLOY_NEEDED_BYTES });
+    } else {
+      await log(
+        "⚠ Free space not checked for Docker's root dir: docker info did not report it"
+      );
+    }
+  }
+  await ensureFreeSpace(credentials, checks, log);
 }
 
 /**

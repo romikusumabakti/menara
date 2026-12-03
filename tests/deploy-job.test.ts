@@ -71,6 +71,15 @@ vi.mock("@/lib/queue", () => queue);
 const processor = vi.hoisted(() => ({ handleCreateDatabaseBackup: vi.fn() }));
 vi.mock("@/lib/jobs/processor", () => processor);
 
+// The disk preflight and image prune have their own suite
+// (deploy-disk-preflight.test.ts); stubbed so the SSH calls here stay exact.
+vi.mock("@/lib/disk/preflight", () => ({ ensureFreeSpace: async () => {} }));
+vi.mock("@/lib/disk/estimates", () => ({
+  DEPLOY_NEEDED_BYTES: 2 * 1024 ** 3,
+  dockerRootDir: async () => "/var/lib/docker",
+}));
+vi.mock("@/lib/disk/prune", () => ({ pruneDanglingImages: async () => {} }));
+
 // The stored variables are faked; the per-dir inputs (managedEnvFileInputs)
 // run for real against the faked repositories, as in the preview.
 const variables = vi.hoisted(() => ({

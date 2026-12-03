@@ -1,0 +1,184 @@
+import { parseDf } from "@/lib/disk/df";
+import { DiskFullError } from "@/lib/disk/errors";
+import { GiB } from "@/lib/disk/status";
+import type { ServerDiskMount } from "@/lib/disk/types";
+import { serverLabel } from "@/lib/jobs/fail-run";
+import { buildDbShellCommand, type ServiceType } from "@/lib/services";
+import { shq } from "@/lib/sh";
+import { executeRemoteCommand, type SshTarget } from "@/lib/ssh";
+
+/** Where a path is seen from: inside a DB service (container, or as its OS user). */
+export type DbShellContext = {
+  serviceType: ServiceType;
+  serviceName: string;
+  runAsUser?: string;
+};
+
+export type FreeSpaceCheck = {
+  path: string;
+  neededBytes: number;
+  /** Measure from inside this DB service; on the SSH host when absent. */
+  inside?: DbShellContext;
+};
+
+export type PreflightLog = (line: string) => void | Promise<void>;
+export type OnMeasured = (mounts: ServerDiskMount[]) => void | Promise<void>;
+
+const MEASURE_TIMEOUT_MS = 30_000;
+
+const marker = (i: number) => `__menara_df_${i}__`;
+
+export const formatGiB = (bytes: number) => `${(bytes / GiB).toFixed(1)} GiB`;
+
+/**
+ * `df` for one path. A path that does not exist yet (a backup folder the job
+ * is about to create) is measured at its nearest existing ancestor, the mount
+ * it will be created on. Never fails: no row means "could not measure".
+ */
+function measureScript(path: string): string {
+  return (
+    `p=${shq(path)}; ` +
+    `while [ ! -e "$p" ] && [ "$p" != / ]; do p="\${p%/*}"; [ -n "$p" ] || p=/; done; ` +
+    `df -PB1 -- "$p" 2>/dev/null || true`
+  );
+}
+
+function segment(check: FreeSpaceCheck, target: SshTarget): string {
+  const script = measureScript(check.path);
+  if (!check.inside) return script;
+  const { serviceType, serviceName, runAsUser } = check.inside;
+  const wrapped = buildDbShellCommand(serviceType, serviceName, script, {
+    ...(runAsUser ? { runAsUser } : {}),
+    server: target,
+  });
+  // A stopped container or a refused sudo just leaves the section empty.
+  return `${wrapped} 2>/dev/null || true`;
+}
+
+/** One shell command measuring every check, each section headed by its marker. */
+export function freeSpaceCommand(
+  checks: FreeSpaceCheck[],
+  target: SshTarget
+): string {
+  return [
+    ...checks.map((c, i) => `echo ${marker(i)}; ${segment(c, target)}`),
+    "true",
+  ].join("; ");
+}
+
+function sections(output: string, count: number): string[] {
+  const out = Array.from({ length: count }, () => "");
+  let current = -1;
+  for (const line of output.split("\n")) {
+    const m = /^__menara_df_(\d+)__$/.exec(line.trim());
+    if (m) {
+      current = Number(m[1]);
+      continue;
+    }
+    if (current >= 0 && current < count) out[current] += `${line}\n`;
+  }
+  return out;
+}
+
+/**
+ * Refuses a job before it fills a disk: measures every check's path with one
+ * SSH call and throws a DiskFullError for the first one with less free space
+ * than it needs. A check that cannot be measured (Kubernetes service, relative
+ * path, df failing, the SSH call failing) is logged and skipped, never a
+ * refusal. `onMeasured` receives the mounts that were measured.
+ */
+export async function ensureFreeSpace(
+  target: SshTarget,
+  checks: FreeSpaceCheck[],
+  log: PreflightLog,
+  onMeasured: OnMeasured = () => {}
+): Promise<void> {
+  const measurable: FreeSpaceCheck[] = [];
+  for (const check of checks) {
+    if (check.inside?.serviceType === "kubernetes") {
+      await log(
+        `⚠ Free space not checked for ${check.path}: Kubernetes services are skipped`
+      );
+    } else if (!check.path.startsWith("/")) {
+      await log(
+        `⚠ Free space not checked for ${check.path}: not an absolute path`
+      );
+    } else {
+      measurable.push(check);
+    }
+  }
+  if (measurable.length === 0) return;
+
+  await log(`Checking free disk space on ${target.host}`);
+  let output: string;
+  try {
+    output = await executeRemoteCommand(
+      target,
+      freeSpaceCommand(measurable, target),
+      {
+        timeoutMs: MEASURE_TIMEOUT_MS,
+        ...(target.password ? { secrets: [target.password] } : {}),
+      }
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await log(
+      `⚠ Could not check free disk space (${message}) — continuing without the check`
+    );
+    return;
+  }
+
+  const checkedAt = new Date().toISOString();
+  const measured = sections(output, measurable.length).map(
+    (text) => parseDf(text)[0] ?? null
+  );
+  const mounts: ServerDiskMount[] = [];
+  measurable.forEach((check, i) => {
+    const row = measured[i];
+    if (!row) return;
+    const existing = mounts.find((m) => m.mount === row.mount);
+    if (existing) {
+      if (!existing.paths.includes(check.path)) existing.paths.push(check.path);
+      return;
+    }
+    mounts.push({
+      mount: row.mount,
+      paths: [check.path],
+      totalBytes: row.totalBytes,
+      freeBytes: row.freeBytes,
+      checkedAt,
+    });
+  });
+  if (mounts.length > 0) {
+    try {
+      await onMeasured(mounts);
+    } catch (err) {
+      console.error("Recording measured disk space failed:", err);
+    }
+  }
+
+  for (const [i, check] of measurable.entries()) {
+    const row = measured[i];
+    if (!row) {
+      await log(
+        `⚠ Could not measure free space for ${check.path} — skipping that check`
+      );
+      continue;
+    }
+    if (row.freeBytes < check.neededBytes) {
+      await log(
+        `✗ ${check.path}: ${formatGiB(row.freeBytes)} free, needs ${formatGiB(check.neededBytes)}`
+      );
+      throw new DiskFullError({
+        server: await serverLabel(target),
+        host: target.host,
+        path: check.path,
+        freeBytes: row.freeBytes,
+        neededBytes: check.neededBytes,
+      });
+    }
+    await log(
+      `✓ ${check.path}: ${formatGiB(row.freeBytes)} free (needs ${formatGiB(check.neededBytes)})`
+    );
+  }
+}

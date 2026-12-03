@@ -9,6 +9,17 @@ import {
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { dbLocationMatches } from "@/lib/db-location";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
+import {
+  backupFileBytes,
+  backupNeededBytes,
+  dataDirectory,
+  dbShellContext,
+  estimateDumpBytes,
+  MOCK_TIME_NEEDED_BYTES,
+  restoreNeededBytes,
+  transferNeededBytes,
+} from "@/lib/disk/estimates";
+import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
 import { pushComment, pushIssue } from "@/lib/jira/push";
@@ -152,6 +163,8 @@ export async function handleCreateDatabaseBackup(
   const credentials = { ...sshTarget(db.server), run: runId };
 
   try {
+    await checkBackupSpace(runId, credentials, db, dbName, useCompression);
+
     await tracked(runId, "Ensuring backup directory exists", async () => {
       // Run as the DB's OS user so the directory ends up owned by the
       // process that later writes into it: pg_dump runs as `postgres`,
@@ -219,6 +232,44 @@ export async function handleCreateDatabaseBackup(
     await failRunFrom(runId, err, credentials);
     throw err;
   }
+}
+
+type DbService = ReturnType<
+  typeof dbConfig<EnvironmentWithServers["services"][number]>
+>;
+
+const runLog = (runId: string) => (line: string) =>
+  appendRunOutput(runId, line);
+
+// The backup folder needs room for the dump: max(1 GiB, estimated size).
+async function checkBackupSpace(
+  runId: string,
+  credentials: SshTarget,
+  db: DbService,
+  database: string,
+  compress: boolean
+): Promise<void> {
+  const estimate =
+    db.serviceType === "kubernetes"
+      ? null
+      : await estimateDumpBytes(credentials, db, database, compress);
+  if (estimate === null && db.serviceType !== "kubernetes") {
+    await appendRunOutput(
+      runId,
+      `⚠ Could not read the size of ${database}; assuming the 1 GiB minimum`
+    );
+  }
+  await ensureFreeSpace(
+    credentials,
+    [
+      {
+        path: db.dbBackupPath,
+        neededBytes: backupNeededBytes(estimate),
+        inside: dbShellContext(db),
+      },
+    ],
+    runLog(runId)
+  );
 }
 
 // A Docker backup path that isn't on a bind mount or volume lives in the
@@ -365,7 +416,24 @@ async function handleMockEnvironmentTimeLegacy(
   // (or, worse, become a command injection).
   const sudo = (cmd: string) => privileged(cmd, credentials);
 
+  // Set once the server is touched: a refusal before that leaves it as it was.
+  let touched = false;
   try {
+    // The backend restarts at the end and must be able to start again.
+    if (backend.serviceType === "kubernetes") {
+      await appendRunOutput(
+        runId,
+        "⚠ Free space not checked: Kubernetes services are skipped"
+      );
+    } else {
+      await ensureFreeSpace(
+        credentials,
+        [{ path: "/", neededBytes: MOCK_TIME_NEEDED_BYTES }],
+        runLog(runId)
+      );
+    }
+
+    touched = true;
     await tracked(runId, "Disabling NTP on backend server", async () => {
       // Stops the time daemon from reverting our manual override mid-test.
       // `timedatectl set-ntp false` errors with "NTP not supported" when no
@@ -413,11 +481,13 @@ async function handleMockEnvironmentTimeLegacy(
     // the system clock may already be set. The server is in an inconsistent
     // state until someone re-enables NTP — surface that in the run log so
     // it's obvious from the UI without digging into the failure.
-    await appendRunOutput(
-      runId,
-      "⚠ Backend server may be in inconsistent state — NTP disabled and time potentially overridden. " +
-        "To recover, run `sudo timedatectl set-ntp true` on the backend server."
-    );
+    if (touched) {
+      await appendRunOutput(
+        runId,
+        "⚠ Backend server may be in inconsistent state — NTP disabled and time potentially overridden. " +
+          "To recover, run `sudo timedatectl set-ntp true` on the backend server."
+      );
+    }
     await failRunFrom(runId, err, credentials);
     throw err;
   }
@@ -613,6 +683,8 @@ async function handleRestoreDatabaseBackup(
   try {
     if (!filename) throw new Error("Filename is required");
 
+    // Set when the file must be copied over from another DB location.
+    let transferFrom: EnvironmentWithServers | null = null;
     if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) {
       const sourceEnvironment =
         await loadEnvironmentWithServers(sourceEnvironmentId);
@@ -643,20 +715,34 @@ async function handleRestoreDatabaseBackup(
       ) {
         backupPath = sourceDb.dbBackupPath;
       } else {
-        cleanupTransfer = await tracked(
-          runId,
-          `Transferring backup from ${sourceEnvironment.name}`,
-          () =>
-            transferBackupToTarget(
-              sourceEnvironment,
-              environment,
-              filename,
-              runId
-            )
-        );
-        // File now lives under `filename` in the target's own backup dir.
-        backupPath = db.dbBackupPath;
+        transferFrom = sourceEnvironment;
       }
+    }
+
+    await checkRestoreSpace(
+      runId,
+      credentials,
+      db,
+      filename,
+      backupPath,
+      transferFrom
+    );
+
+    if (transferFrom) {
+      const sourceEnvironment = transferFrom;
+      cleanupTransfer = await tracked(
+        runId,
+        `Transferring backup from ${sourceEnvironment.name}`,
+        () =>
+          transferBackupToTarget(
+            sourceEnvironment,
+            environment,
+            filename,
+            runId
+          )
+      );
+      // File now lives under `filename` in the target's own backup dir.
+      backupPath = db.dbBackupPath;
     }
     const source = `${backupPath}/${filename}`;
 
@@ -735,6 +821,67 @@ async function handleRestoreDatabaseBackup(
     // only). Best-effort: never let cleanup change the run's outcome.
     if (cleanupTransfer) await cleanupTransfer();
   }
+}
+
+// The data directory needs max(2 GiB, 3 × a .gz file, 1.2 × a .sql/.bak
+// file); a cross-environment transfer also needs file + 1 GiB in the target
+// backup folder. The file is measured where it is now (the source server for
+// a transfer).
+async function checkRestoreSpace(
+  runId: string,
+  credentials: SshTarget,
+  db: DbService,
+  filename: string,
+  backupPath: string,
+  transferFrom: EnvironmentWithServers | null
+): Promise<void> {
+  const log = runLog(runId);
+  if (db.serviceType === "kubernetes") {
+    await log("⚠ Free space not checked: Kubernetes services are skipped");
+    return;
+  }
+  let fileBytes: number | null;
+  if (transferFrom) {
+    const sourceDb = dbConfig(transferFrom);
+    fileBytes = await backupFileBytes(
+      { ...sshTarget(sourceDb.server), run: runId },
+      sourceDb,
+      `${sourceDb.dbBackupPath}/${filename}`
+    );
+  } else {
+    fileBytes = await backupFileBytes(
+      credentials,
+      db,
+      `${backupPath}/${filename}`
+    );
+  }
+  if (fileBytes === null) {
+    await log(
+      `⚠ Could not read the size of ${filename}; checking the minimums only`
+    );
+  }
+  const inside = dbShellContext(db);
+  const checks: FreeSpaceCheck[] = [];
+  const dataDir = await dataDirectory(credentials, db);
+  if (dataDir) {
+    checks.push({
+      path: dataDir,
+      neededBytes: restoreNeededBytes(filename, fileBytes),
+      inside,
+    });
+  } else {
+    await log(
+      "⚠ Free space not checked for the data directory: its location could not be read"
+    );
+  }
+  if (transferFrom) {
+    checks.push({
+      path: db.dbBackupPath,
+      neededBytes: transferNeededBytes(fileBytes),
+      inside,
+    });
+  }
+  await ensureFreeSpace(credentials, checks, log);
 }
 
 async function runPostgresRecreateDatabase(

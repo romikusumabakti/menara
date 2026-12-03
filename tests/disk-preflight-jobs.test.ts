@@ -1,0 +1,312 @@
+import type { Job } from "bullmq";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { EnvironmentWithServers } from "@/lib/db/schema";
+import { GiB } from "@/lib/disk/status";
+
+// Backups, restores and legacy mock time check free disk space on the server
+// they write to before doing any work; a short disk fails the run with the
+// diskFull code, a measurement that fails lets the job proceed.
+
+const ssh = vi.hoisted(() => ({
+  executeRemoteCommand: vi.fn(),
+  downloadRemoteFile: vi.fn(),
+  uploadRemoteFile: vi.fn(),
+}));
+vi.mock("@/lib/ssh", () => ssh);
+
+const progress = vi.hoisted(() => ({
+  appendRunOutput: vi.fn(async () => {}),
+  completeRun: vi.fn(async () => {}),
+  failRun: vi.fn(async () => true),
+}));
+vi.mock("@/lib/run-progress", () => progress);
+
+vi.mock("@/lib/db", () => ({
+  db: {
+    select: () => ({
+      from: () => ({
+        where: () => ({ limit: async () => [{ name: "ACME DB 1" }] }),
+      }),
+    }),
+  },
+}));
+
+const db = (serverId: string, host: string, dbType = "postgres") => ({
+  role: "db",
+  serverId,
+  dbType,
+  dbName: "acme",
+  dbRole: null,
+  dbKind: null,
+  dbPassword: "pw",
+  dbBackupPath: "/backups",
+  serviceType: "docker",
+  serviceName: "acme-db",
+  server: { id: serverId, host, username: "ops", password: "pw" },
+});
+const backend = {
+  role: "backend",
+  serverId: "s3",
+  serviceType: "systemd",
+  serviceName: "acme-backend",
+  server: { id: "s3", host: "192.0.2.30", username: "ops", password: "pw" },
+};
+const PG = "01a157bd-38bd-7b91-a3f3-c14d8dfffbd1";
+const SOURCE = "01a157bd-38bd-7b91-a3f3-c14d8dfffbd2";
+const MSSQL = "01a157bd-38bd-7b91-a3f3-c14d8dfffbd3";
+const environments: Record<string, EnvironmentWithServers> = {
+  [PG]: {
+    id: PG,
+    name: "sandbox",
+    services: [db("s1", "192.0.2.10"), backend],
+  } as unknown as EnvironmentWithServers,
+  [SOURCE]: {
+    id: SOURCE,
+    name: "legacy",
+    services: [db("s2", "192.0.2.20")],
+  } as unknown as EnvironmentWithServers,
+  [MSSQL]: {
+    id: MSSQL,
+    name: "mssql",
+    services: [db("s4", "192.0.2.40", "mssql"), backend],
+  } as unknown as EnvironmentWithServers,
+};
+vi.mock("@/lib/environments", () => ({
+  loadEnvironmentWithServers: async (id: string) => environments[id],
+}));
+
+const { processJob } = await import("@/lib/jobs/processor");
+const runId = "01a157b8-794f-7f5c-8a72-59f1cdc6808a";
+const job = (name: string, data: Record<string, unknown>) =>
+  ({ name, data }) as unknown as Job;
+
+const HEADER =
+  "Filesystem        1-blocks        Used   Available Capacity Mounted on";
+const dfRow = (free: number, mount = "/") =>
+  `/dev/sda1 ${100 * GiB} ${100 * GiB - free} ${free} 50% ${mount}`;
+
+type Reply = {
+  free?: number[];
+  dfFails?: boolean;
+  dbSize?: string;
+  dataDir?: string;
+  fileSize?: string;
+};
+let replies: Reply = {};
+let commands: { host: string; command: string }[] = [];
+
+function route(creds: { host: string }, command: string): string {
+  commands.push({ host: creds.host, command });
+  if (command.includes("__menara_df_")) {
+    if (replies.dfFails) throw new Error("df: connection reset");
+    const free = replies.free ?? [];
+    const count = (command.match(/echo __menara_df_/g) ?? []).length;
+    return Array.from(
+      { length: count },
+      (_, i) =>
+        `__menara_df_${i}__\n${HEADER}\n${dfRow(free[i] ?? free.at(-1) ?? 100 * GiB)}`
+    ).join("\n");
+  }
+  if (command.includes("pg_database_size") || command.includes("master_files"))
+    return replies.dbSize ?? "";
+  if (
+    command.includes("data_directory") ||
+    command.includes("InstanceDefaultDataPath")
+  )
+    return replies.dataDir ?? "";
+  if (command.includes("stat -c %s")) return replies.fileSize ?? "";
+  return "";
+}
+
+const dfCommands = () =>
+  commands.filter((c) => c.command.includes("__menara_df_"));
+const output = () =>
+  progress.appendRunOutput.mock.calls.map((c) => (c as unknown[])[1] as string);
+const failure = () =>
+  (progress.failRun.mock.calls[0] as unknown[] | undefined)?.[1];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  replies = {};
+  commands = [];
+  ssh.executeRemoteCommand.mockImplementation(async (creds, command) =>
+    route(creds, command)
+  );
+});
+
+describe("backup preflight", () => {
+  it("refuses with diskFull when the backup folder has less than the estimate", async () => {
+    // 10 GiB database, gzip dump → needs 3 GiB; 2 GiB free.
+    replies = { dbSize: String(10 * GiB), free: [2 * GiB] };
+    await expect(
+      processJob(job("db/backup.requested", { environmentId: PG, runId }))
+    ).rejects.toThrow(/full/);
+    expect(failure()).toMatchObject({
+      code: "diskFull",
+      params: {
+        server: "ACME DB 1",
+        host: "192.0.2.10",
+        path: "/backups",
+        freeBytes: 2 * GiB,
+        neededBytes: Math.ceil(10 * GiB * 0.3),
+      },
+    });
+    // Nothing ran after the check: no mkdir, no dump.
+    expect(commands.some((c) => c.command.includes("mkdir"))).toBe(false);
+    expect(commands.some((c) => c.command.includes("pg_dump"))).toBe(false);
+  });
+
+  it("allows the backup when the folder has enough room", async () => {
+    replies = { dbSize: String(10 * GiB), free: [4 * GiB] };
+    await processJob(job("db/backup.requested", { environmentId: PG, runId }));
+    expect(progress.completeRun).toHaveBeenCalledWith(runId);
+    expect(dfCommands()[0]?.command).toContain("docker exec 'acme-db'");
+    expect(commands.some((c) => c.command.includes("pg_dump"))).toBe(true);
+  });
+
+  it("needs 1 GiB when the size query fails", async () => {
+    replies = { free: [0.5 * GiB] };
+    await expect(
+      processJob(job("db/backup.requested", { environmentId: PG, runId }))
+    ).rejects.toThrow();
+    expect(failure()).toMatchObject({
+      code: "diskFull",
+      params: { neededBytes: GiB },
+    });
+  });
+
+  it("proceeds and logs when df fails", async () => {
+    replies = { dfFails: true };
+    await processJob(job("db/backup.requested", { environmentId: PG, runId }));
+    expect(progress.completeRun).toHaveBeenCalledWith(runId);
+    expect(
+      output().some((l) => /Could not check free disk space/.test(l))
+    ).toBe(true);
+  });
+});
+
+describe("restore preflight", () => {
+  it("needs 3x a .gz file in the data directory", async () => {
+    replies = {
+      fileSize: String(2 * GiB),
+      dataDir: "/var/lib/postgresql/data",
+      free: [5 * GiB],
+    };
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: PG,
+          filename: "acme.sql.gz",
+          runId,
+        })
+      )
+    ).rejects.toThrow();
+    expect(failure()).toMatchObject({
+      code: "diskFull",
+      params: {
+        path: "/var/lib/postgresql/data",
+        freeBytes: 5 * GiB,
+        neededBytes: 6 * GiB,
+      },
+    });
+    expect(commands.some((c) => c.command.includes("DROP DATABASE"))).toBe(
+      false
+    );
+  });
+
+  it("needs 1.2x a .bak file, so the same room is enough", async () => {
+    replies = {
+      fileSize: String(2 * GiB),
+      dataDir: "/var/opt/mssql/data/",
+      free: [5 * GiB],
+    };
+    // The restore itself fails later on the mocked file list; the preflight
+    // must not be what fails it.
+    await processJob(
+      job("db/restore.requested", {
+        environmentId: MSSQL,
+        filename: "acme.bak",
+        runId,
+      })
+    ).catch(() => {});
+    expect(
+      output().some((l) => l.startsWith("✓ /var/opt/mssql/data/: 5.0 GiB free"))
+    ).toBe(true);
+    expect(JSON.stringify(failure() ?? null)).not.toContain("diskFull");
+  });
+
+  it("checks the target backup folder for a cross-environment transfer", async () => {
+    replies = {
+      fileSize: String(3 * GiB),
+      dataDir: "/var/lib/postgresql/data",
+      // data dir has plenty, the backup folder only 3.5 GiB (needs 4 GiB)
+      free: [50 * GiB, 3.5 * GiB],
+    };
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: PG,
+          sourceEnvironmentId: SOURCE,
+          filename: "acme.sql",
+          runId,
+        })
+      )
+    ).rejects.toThrow();
+    // The file size is read on the source server.
+    expect(commands.find((c) => c.command.includes("stat -c %s"))?.host).toBe(
+      "192.0.2.20"
+    );
+    expect(failure()).toMatchObject({
+      code: "diskFull",
+      params: { path: "/backups", neededBytes: 4 * GiB },
+    });
+    expect(ssh.downloadRemoteFile).not.toHaveBeenCalled();
+  });
+
+  it("proceeds when nothing can be measured", async () => {
+    replies = { dfFails: true };
+    await processJob(
+      job("db/restore.requested", {
+        environmentId: PG,
+        filename: "acme.sql.gz",
+        runId,
+      })
+    );
+    expect(progress.completeRun).toHaveBeenCalledWith(runId);
+  });
+});
+
+describe("legacy mock time preflight", () => {
+  it("refuses before touching the clock when the backend's / is short", async () => {
+    replies = { free: [0.5 * GiB] };
+    await expect(
+      processJob(
+        job("environment/mock-time.legacy", {
+          environmentId: PG,
+          mockedAt: "2027-01-01T00:00:00.000Z",
+          runId,
+        })
+      )
+    ).rejects.toThrow();
+    expect(failure()).toMatchObject({
+      code: "diskFull",
+      params: { host: "192.0.2.30", path: "/", neededBytes: GiB },
+    });
+    expect(commands.some((c) => c.command.includes("timedatectl"))).toBe(false);
+    // Nothing was changed, so no "inconsistent state" warning.
+    expect(output().some((l) => l.includes("inconsistent state"))).toBe(false);
+  });
+
+  it("sets the clock when / has room", async () => {
+    replies = { free: [10 * GiB] };
+    await processJob(
+      job("environment/mock-time.legacy", {
+        environmentId: PG,
+        mockedAt: "2027-01-01T00:00:00.000Z",
+        runId,
+      })
+    );
+    expect(dfCommands()[0]?.host).toBe("192.0.2.30");
+    expect(progress.completeRun).toHaveBeenCalledWith(runId);
+  });
+});

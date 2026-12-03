@@ -69,8 +69,13 @@ describe("worker data commands are not bound by the page-render timeout", () => 
         runId,
       })
     );
-    expect(calls).toHaveLength(2);
-    for (const call of calls) {
+    // The free-space preflight's probes (file size, data dir, df) are short
+    // reads with their own bound; only the data steps count here.
+    const data = calls.filter(
+      (c) => !/__menara_df_|stat -c %s|SHOW data_directory/.test(c.command)
+    );
+    expect(data).toHaveLength(2);
+    for (const call of data) {
       expect(call.timeoutMs).toBeGreaterThanOrEqual(MIN_DATA_TIMEOUT_MS);
     }
   });

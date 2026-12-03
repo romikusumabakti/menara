@@ -77,28 +77,46 @@ test("a long list is virtualised, loads on scroll and keeps a pinned header", as
     viewportHeight
   );
 
-  // Virtualised: far fewer rows in the DOM than the 50 loaded, let alone all.
-  const rows = scroller.locator("tbody tr");
+  // Virtualised: only the rows near the viewport are in the DOM (spacer rows
+  // carry no data-index). One page is 50 rows, so an unvirtualised render
+  // would exceed the viewport capacity below.
+  const rows = scroller.locator("tbody tr[data-index]");
   await expect(rows.first()).toBeVisible();
-  expect(await rows.count()).toBeLessThan(SEEDED);
+  const OVERSCAN = 10;
+  const MARGIN = 4;
+  const capacity = await scroller.evaluate((el, extra) => {
+    const row = el.querySelector("tbody tr[data-index]");
+    const rowHeight = row?.getBoundingClientRect().height || 1;
+    return Math.ceil(el.clientHeight / rowHeight) + extra;
+  }, OVERSCAN + MARGIN);
+  const initial = await rows.count();
+  expect(initial).toBeLessThan(50);
+  expect(initial).toBeLessThanOrEqual(capacity);
 
-  // Scroll to the bottom until every page is loaded.
+  // Scroll to the bottom on every poll until the last seeded row renders,
+  // which needs the later pages to arrive.
+  const last = page.getByRole("link", { name: /Seed issue 001/ });
   await expect
     .poll(
       async () => {
         await scroller.evaluate((el) => {
           el.scrollTop = el.scrollHeight;
         });
-        return scroller.evaluate(
-          (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2
-        );
+        return last.count();
       },
       { timeout: 30_000 }
     )
-    .toBe(true);
-  await expect(
-    page.getByRole("link", { name: /Seed issue 001/ }).first()
-  ).toBeVisible({ timeout: 30_000 });
+    .toBeGreaterThan(0);
+  await expect(last.first()).toBeVisible();
+  // The window reached the very end of the list: the last row's index is the
+  // last of all `total` rows (older issues from other specs may sort below
+  // the first seeded one).
+  await expect(rows.last()).toHaveAttribute("data-index", String(total - 1));
+
+  // Windowing holds with every page loaded.
+  const loaded = await rows.count();
+  expect(loaded).toBeLessThan(total);
+  expect(loaded).toBeLessThanOrEqual(capacity);
 
   const header = page.getByRole("columnheader").first();
   await expect(header).toBeInViewport();

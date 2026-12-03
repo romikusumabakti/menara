@@ -58,7 +58,10 @@ vi.mock("@/lib/releases/repository", () => repo);
 const apps = vi.hoisted(() => ({ getComponent: vi.fn() }));
 vi.mock("@/lib/apps", () => apps);
 
-const runtimeConfig = vi.hoisted(() => ({ resolveRuntimeConfig: vi.fn() }));
+const runtimeConfig = vi.hoisted(() => ({
+  resolveRuntimeConfig: vi.fn(),
+  RuntimeConfigError: class RuntimeConfigError extends Error {},
+}));
 vi.mock("@/lib/runtime-config/resolve", () => runtimeConfig);
 
 const variables = vi.hoisted(() => ({ listEnvironmentServiceKeys: vi.fn() }));
@@ -466,7 +469,8 @@ describe("createRelease with a runtime config", () => {
       ).toMatchObject({
         status: 409,
         code: "releaseConfigEnvironmentInvalid",
-        message: "The config environment is not in this project",
+        message:
+          "The config environment is not in this project or holds no config for this component",
       });
     }
     expect(repo.insertReleaseWithRun).not.toHaveBeenCalled();
@@ -587,6 +591,29 @@ describe("listReleaseConfigEnvironments", () => {
       { environmentId: ENV_ID },
       { release: ["create"] }
     );
+  });
+
+  it("skips an environment whose config cannot be resolved", async () => {
+    runtimeConfig.resolveRuntimeConfig.mockImplementation(
+      async (id: string) => {
+        if (id === CONFIG_ENV_ID)
+          throw new runtimeConfig.RuntimeConfigError("Environment not found");
+        return { values: {}, missing: [] };
+      }
+    );
+    await expect(
+      listReleaseConfigEnvironments(ENV_ID, DEPLOYMENT_ID)
+    ).resolves.toEqual({
+      configFile: "config.js",
+      environments: [{ id: ENV_ID, name: "OSPREY SIT", missing: [] }],
+    });
+  });
+
+  it("fails on any other error resolving an environment's config", async () => {
+    runtimeConfig.resolveRuntimeConfig.mockRejectedValue(new Error("db down"));
+    await expect(
+      listReleaseConfigEnvironments(ENV_ID, DEPLOYMENT_ID)
+    ).rejects.toThrow("db down");
   });
 
   it("is empty for a component without a config file", async () => {

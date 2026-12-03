@@ -23,7 +23,10 @@ import {
   setReleaseNotes,
 } from "@/lib/releases/repository";
 import { failRun } from "@/lib/run-progress";
-import { resolveRuntimeConfig } from "@/lib/runtime-config/resolve";
+import {
+  RuntimeConfigError,
+  resolveRuntimeConfig,
+} from "@/lib/runtime-config/resolve";
 import { uuidSchema } from "@/lib/validation";
 import { listEnvironmentServiceKeys } from "@/lib/variables/repository";
 import { CodedHTTPException } from "@/server/errors";
@@ -52,7 +55,7 @@ export const RELEASE_ERRORS = {
   // component.
   releaseConfigEnvironmentInvalid: [
     409,
-    "The config environment is not in this project",
+    "The config environment is not in this project or holds no config for this component",
   ],
   // params.names: the missing required variables, comma-separated.
   releaseConfigIncomplete: [
@@ -331,11 +334,18 @@ export async function listReleaseConfigEnvironments(
     candidates.map(async (env) => {
       const keys = await listEnvironmentServiceKeys(env.id);
       if (!keys.includes(source.componentKey)) return null;
-      const { missing } = await resolveRuntimeConfig(
-        env.id,
-        source.componentKey
-      );
-      return { id: env.id, name: env.name, missing };
+      try {
+        const { missing } = await resolveRuntimeConfig(
+          env.id,
+          source.componentKey
+        );
+        return { id: env.id, name: env.name, missing };
+      } catch (error) {
+        // Gone since it was listed (deleted in between): not offered, and the
+        // other environments still are.
+        if (error instanceof RuntimeConfigError) return null;
+        throw error;
+      }
     })
   );
   return {

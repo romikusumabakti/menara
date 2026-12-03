@@ -1,5 +1,6 @@
 import { type ConnectionOptions, Queue } from "bullmq";
 import IORedis from "ioredis";
+import { migrateLegacyPayload } from "@/lib/jobs/legacy-payload";
 import type { ServiceAction, ServiceRole } from "@/lib/services";
 import { APP_TIMEZONE } from "@/lib/timezone";
 
@@ -237,9 +238,13 @@ export async function pendingJobData<N extends JobName>(
     "prioritized",
     "waiting-children",
   ]);
-  return jobs
-    .filter((job) => job?.name === name)
-    .map((job) => job.data as JobMap[N]);
+  return (
+    jobs
+      .filter((job) => job?.name === name)
+      // Read like the worker reads them: a job queued before the rename still
+      // carries projectId/sourceProjectId.
+      .map((job) => migrateLegacyPayload(name, job.data) as JobMap[N])
+  );
 }
 
 /** Whether a job with this id is still queued, running or retained. */

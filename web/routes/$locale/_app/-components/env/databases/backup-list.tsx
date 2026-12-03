@@ -25,6 +25,7 @@ import { backupFolderMount } from "@/lib/disk/status";
 import { findService } from "@/lib/services";
 import type { BackupEntry } from "@/lib/types";
 import { formatBytes } from "@/lib/utils";
+import { BACKUP_DELETE_MAX } from "@/lib/validation";
 import { deleteBackups } from "@/web/api/backups";
 import type { DatabaseEntry } from "@/web/api/databases";
 import type { EnvironmentWithServers } from "@/web/api/environments";
@@ -273,17 +274,29 @@ export function BackupList({
         getRowId={(row) => row.name}
         bulkActions={
           canBackup
-            ? (ids, clearSelection) => (
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  disabled={deleting}
-                  onClick={() => void removeBackups(ids, clearSelection)}
-                >
-                  <Trash2 className="size-4" />
-                  {tCommon("delete")}
-                </Button>
-              )
+            ? (ids, clearSelection) => {
+                // One request deletes at most BACKUP_DELETE_MAX files; say
+                // so instead of letting the server refuse after the confirm.
+                const tooMany = ids.length > BACKUP_DELETE_MAX;
+                return (
+                  <>
+                    {tooMany ? (
+                      <span className="text-sm text-muted-foreground">
+                        {t("deleteTooMany", { max: BACKUP_DELETE_MAX })}
+                      </span>
+                    ) : null}
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={deleting || tooMany}
+                      onClick={() => void removeBackups(ids, clearSelection)}
+                    >
+                      <Trash2 className="size-4" />
+                      {tCommon("delete")}
+                    </Button>
+                  </>
+                );
+              }
             : undefined
         }
         initialSorting={[{ id: "modifiedAt", desc: true }]}

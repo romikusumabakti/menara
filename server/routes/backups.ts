@@ -67,7 +67,9 @@ export const backupsRouter = sessionRouter()
     json(
       z.object({
         environmentId: uuidSchema,
-        filenames: z.array(backupFilenameSchema).min(1).max(BACKUP_DELETE_MAX),
+        // Bounded loosely: the service refuses bad names, an empty list and
+        // more than BACKUP_DELETE_MAX with coded, translated errors.
+        filenames: z.array(z.string().max(1024)).max(BACKUP_DELETE_MAX * 5),
       })
     ),
     async (c) => {

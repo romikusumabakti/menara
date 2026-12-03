@@ -350,4 +350,63 @@ describe("deleteBackups", () => {
     expect(activity.recordActivity).not.toHaveBeenCalled();
     error.mockRestore();
   });
+  it.each([
+    ["the root", "/"],
+    ["the root with slashes", "//"],
+    ["a relative path", "backups"],
+    ["a parent segment", "/a/../b"],
+    ["a trailing parent segment", "/a/.."],
+  ])("refuses a backup folder that is %s before any SSH", async (_l, path) => {
+    envs.byId.set(
+      ENV_ID,
+      environment(ENV_ID, "sandbox", { dbBackupPath: path })
+    );
+    await expect(deleteBackups(ENV_ID, [FILE])).rejects.toMatchObject({
+      status: 400,
+      code: "unsafeBackupFolder",
+    });
+    expect(ssh.executeRemoteCommand).not.toHaveBeenCalled();
+  });
+
+  it("accepts a folder with a trailing slash", async () => {
+    envs.byId.set(
+      ENV_ID,
+      environment(ENV_ID, "sandbox", { dbBackupPath: "/backups/" })
+    );
+    await expect(deleteBackups(ENV_ID, [FILE])).resolves.toEqual({
+      deleted: [FILE],
+      failed: [],
+    });
+  });
+
+  it("treats a folder spelled with a trailing slash as the same folder", async () => {
+    envs.byId.set(
+      OTHER_ENV_ID,
+      environment(OTHER_ENV_ID, "staging", { dbBackupPath: "/backups/" })
+    );
+    jobs.pendingJobData.mockResolvedValue([
+      { environmentId: OTHER_ENV_ID, filename: FILE, runId: "r1" },
+    ]);
+    await expect(deleteBackups(ENV_ID, [FILE])).rejects.toMatchObject({
+      status: 409,
+      code: "backupInUse",
+    });
+    expect(rmCalls()).toHaveLength(0);
+  });
+
+  it("still records the activity when removing the rows fails", async () => {
+    metadata.deleteBackupRecords.mockRejectedValue(new Error("db down"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(deleteBackups(ENV_ID, [FILE])).resolves.toEqual({
+      deleted: [FILE],
+      failed: [],
+    });
+    expect(activity.recordActivity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "database.backupDeleted",
+        data: expect.objectContaining({ files: FILE, count: 1 }),
+      })
+    );
+    error.mockRestore();
+  });
 });

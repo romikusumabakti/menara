@@ -93,7 +93,11 @@ async function click(el: Element | null | undefined) {
   await settle();
 }
 
-async function render(canBackup: boolean, canRestore = false) {
+async function render(
+  canBackup: boolean,
+  canRestore = false,
+  rows: unknown = backups
+) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -106,7 +110,7 @@ async function render(canBackup: boolean, canRestore = false) {
           <BackupList
             environment={{ id: "e1", services: [] } as never}
             databases={[]}
-            backups={backups}
+            backups={rows as never}
             canBackup={canBackup}
             canRestore={canRestore}
             onRestore={() => {}}
@@ -255,5 +259,32 @@ describe("backup list delete", () => {
     await click(rowOf(NAMES[0] as string)?.querySelector('[role="checkbox"]'));
     await click(buttonByText(messages.common.delete));
     expect(toast.error).toHaveBeenCalledWith("This backup is being restored");
+  });
+  it("disables the bulk delete with a hint past 200 selected backups", async () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({
+      name: `acme_${String(i).padStart(3, "0")}.sql.gz`,
+      size: 1,
+      modifiedAt: NOW,
+      note: null,
+      createdBy: null,
+      recorded: false,
+    }));
+    await render(true, false, many);
+    await click(
+      document.querySelector(`[aria-label="${messages.dataTable.selectAll}"]`)
+    );
+    const del = buttonByText(messages.common.delete) as HTMLButtonElement;
+    expect(del.disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      "Select at most 200 backups to delete."
+    );
+    await click(del);
+    expect(dialog.confirm).not.toHaveBeenCalled();
+    expect(api.deleteBackups).not.toHaveBeenCalled();
+    // Back within the limit, the button works again.
+    await click(rowOf("acme_000.sql.gz")?.querySelector('[role="checkbox"]'));
+    expect(
+      (buttonByText(messages.common.delete) as HTMLButtonElement).disabled
+    ).toBe(false);
   });
 });

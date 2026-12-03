@@ -260,9 +260,10 @@ type BackupFolder = Pick<
 // there are inside it). A shared database host keeps every environment's
 // backups in one such folder.
 function sameBackupFolder(a: BackupFolder, b: BackupFolder): boolean {
+  const folder = (path: string | null) => path?.replace(/\/+$/, "") ?? null;
   return (
     a.serverId === b.serverId &&
-    a.dbBackupPath === b.dbBackupPath &&
+    folder(a.dbBackupPath) === folder(b.dbBackupPath) &&
     a.serviceType === b.serviceType &&
     (a.serviceType === "systemd" || a.serviceName === b.serviceName)
   );
@@ -301,6 +302,16 @@ async function backupsInUse(
     }
   }
   return names.filter((name) => inUse.has(name));
+}
+
+// The backup folder a delete may run in, without trailing slashes; null for
+// one that is not absolute, is the root, or climbs out with "..": an rm under
+// such a path could reach files that are not this environment's backups.
+function deletableBackupFolder(path: string): string | null {
+  const folder = path.replace(/\/+$/, "");
+  if (!path.startsWith("/") || folder === "") return null;
+  if (folder.split("/").includes("..")) return null;
+  return folder;
 }
 
 /**
@@ -353,6 +364,15 @@ export async function deleteBackups(
   const names = [...new Set(fileNames)];
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error("Environment not found");
+  const dbSvc = dbConfig(environment);
+  const folder = deletableBackupFolder(dbSvc.dbBackupPath);
+  if (!folder) {
+    throw new CodedHTTPException(
+      400,
+      "unsafeBackupFolder",
+      t("unsafeBackupFolder")
+    );
+  }
   const role = orgGrantRole(session);
   // A shared host keeps every environment's backups in one folder; a confined
   // caller may delete only their own.
@@ -379,11 +399,10 @@ export async function deleteBackups(
     );
   }
 
-  const dbSvc = dbConfig(environment);
   const cmd = buildDbShellCommand(
     dbSvc.serviceType,
     dbSvc.serviceName,
-    deleteBackupsCommand(dbSvc.dbBackupPath, names),
+    deleteBackupsCommand(folder, names),
     { runAsUser: dbOsUser(dbSvc.dbType), server: dbSvc.server }
   );
   let output: string;
@@ -411,7 +430,8 @@ export async function deleteBackups(
   const failed = names.filter((name) => left.has(name));
 
   if (deleted.length > 0) {
-    await deleteBackupRecords(environmentId, deleted);
+    // The files are gone: record that first, so a failure removing their
+    // rows cannot lose the audit trail.
     const databases = new Set(deleted.map(databaseOf));
     const [database] = databases;
     await recordActivity({
@@ -426,6 +446,15 @@ export async function deleteBackups(
         count: deleted.length,
       },
     });
+    try {
+      await deleteBackupRecords(environmentId, deleted);
+    } catch (error) {
+      // A leftover row is not shown (its file is gone); keep the result.
+      console.error(
+        `Failed to remove backup records for environment ${environmentId}:`,
+        error
+      );
+    }
   }
   return { deleted, failed };
 }

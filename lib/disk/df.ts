@@ -34,7 +34,11 @@ export function parseDf(output: string): DfMount[] {
   return mounts;
 }
 
-/** Shell command measuring `paths`; never fails (a missing path just yields no row). */
+/**
+ * Shell command measuring `paths`; never fails (a missing path just yields no
+ * row). A stalled network mount would hang `df`: after 20 s it is killed and
+ * yields no rows, the same as a path that could not be measured.
+ */
 export function dfCommand(paths: string[]): string {
-  return `df -PB1 -- ${paths.map(shq).join(" ")} 2>/dev/null || true`;
+  return `timeout -k 5 20 df -PB1 -- ${paths.map(shq).join(" ")} 2>/dev/null || true`;
 }

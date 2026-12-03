@@ -84,7 +84,13 @@ describe.skipIf(!enabled)("disk monitoring on Postgres", () => {
       throw new Error(`migrate failed: ${result.stderr}`);
     previousUrl = process.env.DATABASE_URL;
     process.env.DATABASE_URL = url;
-    client = postgres(url, { max: 1, onnotice: () => {} });
+    // UTC like the app's own connection (lib/db), so default timestamps are
+    // the naive UTC the monitor compares against.
+    client = postgres(url, {
+      max: 1,
+      onnotice: () => {},
+      connection: { TimeZone: "UTC" },
+    });
     const [healthy] = await client`
       insert into servers (name, host, username, auth)
       values ('ACME 1', '192.0.2.10', 'ops', 'key') returning id`;
@@ -187,8 +193,21 @@ describe.skipIf(!enabled)("disk monitoring on Postgres", () => {
       paths: ["/", "/var/backups/acme"],
       freeBytes: 70 * GIB,
     });
-    expect(commands.some((c) => c.includes("p='/var/backups/acme'"))).toBe(
-      true
-    );
+    expect(commands.some((c) => c.includes("/var/backups/acme"))).toBe(true);
+
+    // The next sweep leaves the locked-out server alone (repeated failed
+    // sign-ins can lock the account) until its credentials change.
+    const hosts = () =>
+      ssh.openSsh.mock.calls.map((c) => (c[0] as { host: string }).host);
+    ssh.openSsh.mockClear();
+    await checkAllServersDisk();
+    expect(hosts()).not.toContain("192.0.2.20");
+    expect(hosts()).toContain("192.0.2.10");
+
+    // An edit (as the servers service writes it) brings it back.
+    await client`UPDATE servers SET updated_at = ${new Date()} WHERE id = ${lockedOutId}`;
+    ssh.openSsh.mockClear();
+    await checkAllServersDisk();
+    expect(hosts()).toContain("192.0.2.20");
   });
 });

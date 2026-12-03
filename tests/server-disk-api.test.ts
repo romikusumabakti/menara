@@ -154,6 +154,35 @@ describe("check server disk API", () => {
     expect(monitor.checkServerDisk).toHaveBeenCalledTimes(2);
   });
 
+  it("answers a result under a minute old without probing again", async () => {
+    const fresh = {
+      checkedAt: new Date(Date.now() - 30_000).toISOString(),
+      status: "warning",
+      mounts: [],
+    };
+    repo.findServerForDiskCheck.mockResolvedValue({
+      id: SERVER_ID,
+      infraOnly: false,
+      disk: fresh,
+    });
+    const res = await check();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(fresh);
+    expect(monitor.checkServerDisk).not.toHaveBeenCalled();
+
+    // A result a minute old or older is probed again.
+    repo.findServerForDiskCheck.mockResolvedValue({
+      id: SERVER_ID,
+      infraOnly: false,
+      disk: {
+        ...fresh,
+        checkedAt: new Date(Date.now() - 61_000).toISOString(),
+      },
+    });
+    expect((await check()).status).toBe(200);
+    expect(monitor.checkServerDisk).toHaveBeenCalledTimes(1);
+  });
+
   it("answers 404 for an unknown server", async () => {
     expect((await check(OTHER_ID)).status).toBe(404);
     expect(monitor.checkServerDisk).not.toHaveBeenCalled();

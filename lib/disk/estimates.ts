@@ -1,4 +1,8 @@
-import type { DbShellContext } from "@/lib/disk/preflight";
+import {
+  type DbShellContext,
+  dbShellCommand,
+  type RemoteCommand,
+} from "@/lib/disk/preflight";
 import { GiB } from "@/lib/disk/status";
 import {
   dbOsUser,
@@ -7,7 +11,6 @@ import {
   sqlBracketId,
 } from "@/lib/jobs/commands";
 import {
-  buildDbShellCommand,
   buildMysqlCommand,
   buildSqlcmdCommand,
   type DatabaseType,
@@ -55,15 +58,20 @@ export function dbShellContext(db: DbProbeService): DbShellContext {
   };
 }
 
+// The SSH password (sudo -S reads it on stdin) and the DB password are both
+// redacted from any failure text.
 async function probe(
   target: SshTarget,
-  command: string,
-  secrets: (string | null | undefined)[] = []
+  { command, stdin }: RemoteCommand,
+  db?: { dbPassword?: string | null }
 ): Promise<string | null> {
-  const known = secrets.filter((s): s is string => !!s);
+  const known = [target.password, db?.dbPassword].filter(
+    (s): s is string => !!s
+  );
   try {
     return await executeRemoteCommand(target, command, {
       timeoutMs: PROBE_TIMEOUT_MS,
+      ...(stdin === undefined ? {} : { stdin }),
       ...(known.length > 0 ? { secrets: known } : {}),
     });
   } catch {
@@ -95,7 +103,7 @@ export function databaseSizeCommand(
   db: DbProbeService,
   database: string,
   target: SshTarget
-): string | null {
+): RemoteCommand | null {
   if (db.dbType === "mssql") {
     if (!db.dbPassword) return null;
     // Used pages of the data files (type 0), not their allocated size: a
@@ -106,28 +114,32 @@ export function databaseSizeCommand(
       `SET NOCOUNT ON; USE [${sqlBracketId(database)}]; ` +
       "SELECT CAST(SUM(CAST(FILEPROPERTY(name, 'SpaceUsed') AS BIGINT)) * 8192 AS VARCHAR(32)) " +
       "FROM sys.database_files WHERE type = 0;";
-    return buildSqlcmdCommand(
-      query,
-      dbAdminUser(db.dbType, db.dbUser),
-      db.dbPassword,
-      db.serviceType,
-      db.serviceName,
-      ["-h", "-1", "-W"]
-    );
+    return {
+      command: buildSqlcmdCommand(
+        query,
+        dbAdminUser(db.dbType, db.dbUser),
+        db.dbPassword,
+        db.serviceType,
+        db.serviceName,
+        ["-h", "-1", "-W"]
+      ),
+    };
   }
   if (db.dbType === "mysql") {
     if (!db.dbPassword) return null;
     const query =
       "SELECT CAST(COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS UNSIGNED) " +
       `FROM information_schema.TABLES WHERE TABLE_SCHEMA = ${mysqlString(database)};`;
-    return buildMysqlCommand(
-      query,
-      dbAdminUser(db.dbType, db.dbUser),
-      db.dbPassword,
-      db.serviceType,
-      db.serviceName,
-      ["-N", "-B"]
-    );
+    return {
+      command: buildMysqlCommand(
+        query,
+        dbAdminUser(db.dbType, db.dbUser),
+        db.dbPassword,
+        db.serviceType,
+        db.serviceName,
+        ["-N", "-B"]
+      ),
+    };
   }
   if (db.dbKind === "shared") {
     // A shared binding never connects as postgres (lib/jobs/commands).
@@ -138,10 +150,12 @@ export function databaseSizeCommand(
       return null;
     }
     const inner = `psql -X -At -U ${shq(role)} -d ${shq(database)} -c ${shq("SELECT pg_database_size(current_database())")}`;
-    return buildDbShellCommand(db.serviceType, db.serviceName, inner);
+    return dbShellCommand(db.serviceType, db.serviceName, inner, {
+      server: target,
+    });
   }
   const inner = `psql -X -At -U postgres -d postgres -c ${shq(`SELECT pg_database_size(${pgQuoteLiteral(database)})`)}`;
-  return buildDbShellCommand(db.serviceType, db.serviceName, inner, {
+  return dbShellCommand(db.serviceType, db.serviceName, inner, {
     runAsUser: "postgres",
     server: target,
   });
@@ -160,7 +174,7 @@ export async function databaseBytes(
   if (db.serviceType === "kubernetes") return null;
   const command = databaseSizeCommand(db, database, target);
   if (!command) return null;
-  return lastNumber(await probe(target, command, [db.dbPassword]));
+  return lastNumber(await probe(target, command, db));
 }
 
 /**
@@ -182,33 +196,37 @@ export async function estimateDumpBytes(
 export function dataDirectoryCommand(
   db: DbProbeService,
   target: SshTarget
-): string | null {
+): RemoteCommand | null {
   if (db.dbType === "mssql") {
     if (!db.dbPassword) return null;
-    return buildSqlcmdCommand(
-      "SET NOCOUNT ON; SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(4000));",
-      dbAdminUser(db.dbType, db.dbUser),
-      db.dbPassword,
-      db.serviceType,
-      db.serviceName,
-      ["-h", "-1", "-W"]
-    );
+    return {
+      command: buildSqlcmdCommand(
+        "SET NOCOUNT ON; SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(4000));",
+        dbAdminUser(db.dbType, db.dbUser),
+        db.dbPassword,
+        db.serviceType,
+        db.serviceName,
+        ["-h", "-1", "-W"]
+      ),
+    };
   }
   if (db.dbType === "mysql") {
     if (!db.dbPassword) return null;
-    return buildMysqlCommand(
-      "SELECT @@datadir;",
-      dbAdminUser(db.dbType, db.dbUser),
-      db.dbPassword,
-      db.serviceType,
-      db.serviceName,
-      ["-N", "-B"]
-    );
+    return {
+      command: buildMysqlCommand(
+        "SELECT @@datadir;",
+        dbAdminUser(db.dbType, db.dbUser),
+        db.dbPassword,
+        db.serviceType,
+        db.serviceName,
+        ["-N", "-B"]
+      ),
+    };
   }
   // A shared binding's role may not read server settings; skip it.
   if (db.dbKind === "shared") return null;
   const inner = `psql -X -At -U postgres -d postgres -c ${shq("SHOW data_directory")}`;
-  return buildDbShellCommand(db.serviceType, db.serviceName, inner, {
+  return dbShellCommand(db.serviceType, db.serviceName, inner, {
     runAsUser: "postgres",
     server: target,
   });
@@ -222,7 +240,7 @@ export async function dataDirectory(
   if (db.serviceType === "kubernetes") return null;
   const command = dataDirectoryCommand(db, target);
   if (!command) return null;
-  return lastLine(await probe(target, command, [db.dbPassword]), /^\/\S/);
+  return lastLine(await probe(target, command, db), /^\/\S/);
 }
 
 /** Size of a backup file in the DB service's backup folder, or null. */
@@ -232,19 +250,19 @@ export async function backupFileBytes(
   path: string
 ): Promise<number | null> {
   if (db.serviceType === "kubernetes") return null;
-  const command = buildDbShellCommand(
+  const command = dbShellCommand(
     db.serviceType,
     db.serviceName,
     `stat -c %s -- ${shq(path)}`,
     { runAsUser: dbOsUser(db.dbType), server: target }
   );
-  return lastNumber(await probe(target, command, [target.password]));
+  return lastNumber(await probe(target, command, db));
 }
 
 /** Docker's root directory on the host (`docker info`), or null. */
 export async function dockerRootDir(target: SshTarget): Promise<string | null> {
   return lastLine(
-    await probe(target, "docker info -f '{{.DockerRootDir}}'"),
+    await probe(target, { command: "docker info -f '{{.DockerRootDir}}'" }),
     /^\/\S*$/
   );
 }

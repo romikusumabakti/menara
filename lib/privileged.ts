@@ -50,19 +50,22 @@ export function privileged(
  * As privileged(), but in sudo-password mode the password travels on the
  * command's stdin (`sudo -S -p ''`), so it is never part of the command
  * string. Only for commands that do not read stdin themselves; pass
- * `stdin` to executeRemoteCommand and the password in its `secrets`.
+ * `stdin` to executeRemoteCommand and the password in its `secrets`. With
+ * `runAsUser`, the command runs as that user (sudo -u, or runuser as root).
  */
 export function privilegedViaStdin(
   cmd: string,
-  server: PrivilegedServer
+  server: PrivilegedServer,
+  opts: { runAsUser?: string } = {}
 ): { command: string; stdin?: string } {
   if (privilegeMode(server) === "sudo-password") {
+    const sudoUser = opts.runAsUser ? `-u ${shq(opts.runAsUser)} ` : "";
     return {
-      command: `sudo -S -p '' ${cmd}`,
+      command: `sudo -S -p '' ${sudoUser}${cmd}`,
       stdin: `${server.password as string}\n`,
     };
   }
-  return { command: privileged(cmd, server) };
+  return { command: privileged(cmd, server, opts) };
 }
 
 /**

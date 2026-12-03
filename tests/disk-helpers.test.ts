@@ -67,7 +67,7 @@ describe("parseDf", () => {
 describe("dfCommand", () => {
   it("quotes each path and tolerates failure", () => {
     expect(dfCommand(["/", "/my dir", "it's"])).toBe(
-      "df -PB1 -- '/' '/my dir' 'it'\\''s' 2>/dev/null || true"
+      "timeout -k 5 20 df -PB1 -- '/' '/my dir' 'it'\\''s' 2>/dev/null || true"
     );
   });
 });

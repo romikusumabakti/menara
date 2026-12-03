@@ -27,6 +27,7 @@ const activity = vi.hoisted(() => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/activity", () => activity);
 
 type Db = {
+  dbType: string;
   serverId: string;
   serviceType: string;
   serviceName: string;
@@ -376,6 +377,76 @@ describe("deleteBackups", () => {
     await expect(deleteBackups(ENV_ID, [FILE])).resolves.toEqual({
       deleted: [FILE],
       failed: [],
+    });
+  });
+
+  describe("a SQL Server backup still being written", () => {
+    // BACKUP DATABASE writes straight to its final `<db>_<timestamp>.bak`
+    // name, chosen when the job starts.
+    const BAK = "acme_2026-12-04T01-00-00-000Z.bak";
+    const OLD_BAK = "acme_2026-12-01T01-00-00-000Z.bak";
+    const OTHER_DB_BAK = "beta_2026-12-04T01-00-00-000Z.bak";
+    const pending = (backups: unknown[]) =>
+      jobs.pendingJobData.mockImplementation(async (name: string) =>
+        name === "db/backup.requested" ? backups : []
+      );
+    beforeEach(() => {
+      envs.byId.set(
+        ENV_ID,
+        environment(ENV_ID, "sandbox", {
+          dbType: "mssql",
+          serviceName: "acme-mssql",
+          dbBackupPath: "/var/opt/mssql/backups",
+        })
+      );
+      folder([BAK, OLD_BAK, OTHER_DB_BAK], []);
+    });
+
+    it("refuses every .bak of the database a pending backup of this folder writes", async () => {
+      pending([{ environmentId: ENV_ID, runId: "r1" }]);
+      await expect(deleteBackups(ENV_ID, [BAK, OLD_BAK])).rejects.toMatchObject(
+        {
+          status: 409,
+          code: "backupInUse",
+          params: { files: `${BAK}, ${OLD_BAK}`, count: 2 },
+        }
+      );
+      expect(jobs.pendingJobData).toHaveBeenCalledWith("db/backup.requested");
+      expect(rmCalls()).toHaveLength(0);
+    });
+
+    it("uses the backup's explicit database, and also refuses through a shared folder", async () => {
+      envs.byId.set(
+        OTHER_ENV_ID,
+        environment(OTHER_ENV_ID, "staging", {
+          dbType: "mssql",
+          serviceName: "acme-mssql",
+          dbBackupPath: "/var/opt/mssql/backups/",
+        })
+      );
+      pending([{ environmentId: OTHER_ENV_ID, database: "beta", runId: "r1" }]);
+      await expect(deleteBackups(ENV_ID, [OTHER_DB_BAK])).rejects.toMatchObject(
+        { status: 409, code: "backupInUse" }
+      );
+      await expect(deleteBackups(ENV_ID, [BAK])).resolves.toMatchObject({
+        deleted: [BAK],
+      });
+    });
+
+    it("ignores a backup writing to another server's folder", async () => {
+      envs.byId.set(
+        OTHER_ENV_ID,
+        environment(OTHER_ENV_ID, "staging", {
+          serverId: "s2",
+          dbType: "mssql",
+          serviceName: "acme-mssql",
+          dbBackupPath: "/var/opt/mssql/backups",
+        })
+      );
+      pending([{ environmentId: OTHER_ENV_ID, runId: "r1" }]);
+      await expect(deleteBackups(ENV_ID, [BAK])).resolves.toMatchObject({
+        deleted: [BAK],
+      });
     });
   });
 

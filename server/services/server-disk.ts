@@ -21,6 +21,7 @@ import {
 // One probe per server at a time in this process: concurrent "Check now"
 // requests for the same server share it.
 const inFlight = new Map<string, Promise<ServerDisk | null>>();
+const CHECK_COOLDOWN_MS = 60_000;
 
 function coalescedCheck(serverId: string): Promise<ServerDisk | null> {
   const running = inFlight.get(serverId);
@@ -36,7 +37,7 @@ function coalescedCheck(serverId: string): Promise<ServerDisk | null> {
  * "Check now" on a server's disk: org `server:manage` (strong sign-in, the
  * org role alone on an infra-only server), or any project role on a project
  * with an environment whose services run on the server. Returns the stored
- * result.
+ * result; one checked less than a minute ago is returned without probing.
  */
 export async function checkServerDiskAction(
   serverId: string
@@ -63,6 +64,15 @@ export async function checkServerDiskAction(
     }
   }
 
+  // A result under a minute old is answered as is: repeated clicks never
+  // open one SSH session after another.
+  const stored = server.disk;
+  if (
+    stored &&
+    Date.now() - (Date.parse(stored.checkedAt) || 0) < CHECK_COOLDOWN_MS
+  ) {
+    return stored;
+  }
   const disk = await coalescedCheck(serverId);
   if (!disk) throw new HTTPException(404, { message: "Not Found" });
   return disk;

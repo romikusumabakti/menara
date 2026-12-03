@@ -70,7 +70,13 @@ import { runProvisioning } from "@/lib/jobs/provision";
 import { handlePrepareRelease } from "@/lib/jobs/release";
 import { runTeardown } from "@/lib/jobs/teardown";
 import { privileged } from "@/lib/privileged";
-import type { JobMap, JobName } from "@/lib/queue";
+import {
+  DISK_CHECK_LOCK_KEY,
+  DISK_CHECK_LOCK_TTL_MS,
+  type JobMap,
+  type JobName,
+  runExclusive,
+} from "@/lib/queue";
 import { appendRunOutput, completeRun } from "@/lib/run-progress";
 import {
   backendService,
@@ -151,6 +157,18 @@ const DUMP_TOOL: Record<DatabaseType, string> = {
   mssql: "BACKUP DATABASE",
   mysql: "mysqldump",
 };
+
+// The 15-minute disk sweep, skipped while an earlier one still runs (one that
+// outlasted the interval, or one on another worker).
+async function runDiskCheck(): Promise<void> {
+  const ran = await runExclusive(
+    DISK_CHECK_LOCK_KEY,
+    DISK_CHECK_LOCK_TTL_MS,
+    checkAllServersDisk
+  );
+  if (!ran)
+    console.info("Disk check skipped: the previous one is still running");
+}
 
 export async function handleCreateDatabaseBackup(
   data: JobMap["db/backup.requested"]
@@ -1483,7 +1501,7 @@ export async function processJob(job: Job): Promise<unknown> {
       return sweepExpiredLocks();
     case "disk.check":
       parseJobPayload(name, raw);
-      return checkAllServersDisk();
+      return runDiskCheck();
     case "assistant/uploads.prune":
       parseJobPayload(name, raw);
       return pruneUnsentUploads();

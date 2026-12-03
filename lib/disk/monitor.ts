@@ -2,7 +2,8 @@ import { posix } from "node:path";
 import {
   type BackupFolder,
   backupFoldersOn,
-  listServerIds,
+  listSweepServers,
+  type SweepServer,
   updateServerDisk,
 } from "@/lib/disk/monitor-repository";
 import {
@@ -10,6 +11,7 @@ import {
   freeSpaceCommand,
   measuredMounts,
   type OnMeasured,
+  type RemoteCommand,
 } from "@/lib/disk/preflight";
 import { mountStatus, worstStatus } from "@/lib/disk/status";
 import type { ServerDisk, ServerDiskMount } from "@/lib/disk/types";
@@ -131,11 +133,16 @@ function connectFailure(error: unknown): DiskCheckError {
 
 type Session = Awaited<ReturnType<typeof openSsh>>;
 
-async function run(session: Session, command: string): Promise<string> {
+async function run(
+  session: Session,
+  { command, stdin }: RemoteCommand
+): Promise<string> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      session.execCommand(command),
+      stdin === undefined
+        ? session.execCommand(command)
+        : session.execCommand(command, { stdin }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => reject(new ProbeError("timeout")),
@@ -300,7 +307,7 @@ export async function probeServerDisk(serverId: string): Promise<ServerDisk> {
   }
   try {
     const discovery = parseDiscovery(
-      await run(session, discoveryCommand(dockerNames)),
+      await run(session, { command: discoveryCommand(dockerNames) }),
       dockerNames.length
     );
     const checks = dedupe([
@@ -358,9 +365,29 @@ export async function checkServerDisk(
   );
 }
 
-/** The 15-minute sweep: every server; one failure never stops the others. */
+// Failures that another login cannot fix: retrying them every 15 minutes
+// only piles up failed sign-ins (pam_faillock, fail2ban can lock the account).
+const LOCKOUT_ERRORS = new Set<string>(["authFailed", "hostKeyMismatch"]);
+
+/**
+ * Whether the sweep leaves a server alone: its last check failed to sign in
+ * or met another host key, and neither its credentials (any edit bumps
+ * updatedAt) nor its pinned host key changed since. Check now always probes.
+ */
+export function sweepSkips(server: SweepServer): boolean {
+  const { disk } = server;
+  if (!disk?.error || !LOCKOUT_ERRORS.has(disk.error)) return false;
+  return server.credentialsChangedAt.getTime() <= time(disk.checkedAt);
+}
+
+/**
+ * The 15-minute sweep: every server but those sweepSkips leaves alone; one
+ * failure never stops the others.
+ */
 export async function checkAllServersDisk(): Promise<void> {
-  const queue = [...(await listServerIds())];
+  const queue = (await listSweepServers())
+    .filter((server) => !sweepSkips(server))
+    .map((server) => server.id);
   const worker = async () => {
     for (let id = queue.shift(); id; id = queue.shift()) {
       try {

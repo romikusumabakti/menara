@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { type ConnectionOptions, Queue } from "bullmq";
 import IORedis from "ioredis";
 import { migrateLegacyPayload } from "@/lib/jobs/legacy-payload";
@@ -160,13 +161,21 @@ export function createRedisConnection(): IORedis {
 
 // One producer queue (and its connection) per process, created on first use.
 let runsQueue: Queue | undefined;
+let queueConnection: IORedis | undefined;
 
 function getQueue(): Queue {
   if (!runsQueue) {
-    const connection: ConnectionOptions = createRedisConnection();
+    queueConnection = createRedisConnection();
+    const connection: ConnectionOptions = queueConnection;
     runsQueue = new Queue(TASKS_QUEUE, { connection });
   }
   return runsQueue;
+}
+
+/** The producer queue's Valkey connection, for plain commands (locks). */
+function getQueueConnection(): IORedis {
+  getQueue();
+  return queueConnection as IORedis;
 }
 
 // Per-job overrides on the defaults below. Kept to the few knobs that
@@ -326,6 +335,39 @@ export async function scheduleDeployLockSweep(
 // How often every server's disks are measured (lib/disk/monitor).
 export const DISK_CHECK_INTERVAL_MS = 15 * 60_000;
 const DISK_CHECK_SCHEDULER_ID = "disk-check";
+// Held while a sweep runs, so a sweep that outlasts the interval is never
+// joined by the next one. The TTL only frees the lock of a worker that died
+// mid-sweep; a sweep takes about a minute per four servers (connect, two
+// commands, each bounded), so an hour covers well over 200 servers.
+export const DISK_CHECK_LOCK_KEY = "menara:disk-check:lock";
+export const DISK_CHECK_LOCK_TTL_MS = 60 * 60_000;
+
+// Deletes the lock only while it still holds this holder's token: a lock that
+// expired and was taken by another holder stays.
+const RELEASE_LOCK = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`;
+
+/**
+ * Runs `work` unless another holder has `key` (SET NX PX on the queue's
+ * Valkey connection, expiring after `ttlMs`). True when it ran, false when
+ * skipped. The lock is released when the work settles, also when it throws.
+ */
+export async function runExclusive(
+  key: string,
+  ttlMs: number,
+  work: () => Promise<void>
+): Promise<boolean> {
+  const client = getQueueConnection();
+  const token = randomUUID();
+  if ((await client.set(key, token, "PX", ttlMs, "NX")) !== "OK") return false;
+  try {
+    await work();
+    return true;
+  } finally {
+    await client.eval(RELEASE_LOCK, 1, key, token).catch((error: unknown) => {
+      console.error(`Releasing lock ${key} failed:`, error);
+    });
+  }
+}
 
 /**
  * Register the recurring disk check. Keyed like the deploy lock sweep, so

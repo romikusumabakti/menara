@@ -13,7 +13,7 @@ const creds = vi.hoisted(() => ({ loadServerCredentials: vi.fn() }));
 vi.mock("@/lib/environments", () => creds);
 
 const repo = vi.hoisted(() => ({
-  listServerIds: vi.fn(),
+  listSweepServers: vi.fn(),
   backupFoldersOn: vi.fn(),
   updateServerDisk: vi.fn(),
 }));
@@ -210,9 +210,9 @@ describe("probeServerDisk", () => {
     expect(discoveryCommand).toContain("docker info -f");
     expect(discoveryCommand).toContain("docker inspect");
     expect(discoveryCommand).toContain("'acme-db'");
-    expect(dfCommand).toContain("p='/srv/acme/backups/acme'");
+    expect(dfCommand).toContain("/srv/acme/backups/acme");
     expect(dfCommand).toContain("docker exec 'acme-pg'");
-    expect(dfCommand).toContain("p='/var/lib/postgresql/backups'");
+    expect(dfCommand).toContain("/var/lib/postgresql/backups");
 
     expect(disk.status).toBe("warning");
     expect(disk.error).toBeUndefined();
@@ -399,9 +399,67 @@ describe("checkServerDisk with a newer stored result", () => {
   });
 });
 
+const sweepRows = (...ids: string[]) =>
+  ids.map((id) => ({
+    id,
+    disk: null,
+    credentialsChangedAt: new Date("2026-12-01T00:00:00.000Z"),
+  }));
+
 describe("checkAllServersDisk", () => {
+  it("does not retry a server whose sign-in or host key failed until its credentials or pinned key change", async () => {
+    const failedAt = "2026-12-03T10:00:00.000Z";
+    const failed = (error: string) => ({
+      checkedAt: failedAt,
+      status: "unknown" as const,
+      mounts: [],
+      error,
+    });
+    repo.listSweepServers.mockResolvedValue([
+      // Failed sign-in, nothing changed since: skipped.
+      {
+        id: "auth",
+        disk: failed("authFailed"),
+        credentialsChangedAt: new Date("2026-12-03T09:00:00.000Z"),
+      },
+      // Host key mismatch, nothing changed since: skipped.
+      {
+        id: "hostkey",
+        disk: failed("hostKeyMismatch"),
+        credentialsChangedAt: new Date("2026-12-03T09:00:00.000Z"),
+      },
+      // Password edited after the failure: probed again.
+      {
+        id: "edited",
+        disk: failed("authFailed"),
+        credentialsChangedAt: new Date("2026-12-03T10:05:00.000Z"),
+      },
+      // Unreachable is not a sign-in failure: probed again.
+      {
+        id: "down",
+        disk: failed("unreachable"),
+        credentialsChangedAt: new Date("2026-12-03T09:00:00.000Z"),
+      },
+    ]);
+    ssh.openSsh.mockResolvedValue(
+      session(
+        serverReplies("__menara_docker_root__\n__menara_deployments__\n", [
+          row("/dev/sda1", "/", 40 * GiB),
+        ])
+      )
+    );
+    repo.updateServerDisk.mockImplementation(async (_id: string, update) =>
+      update(null)
+    );
+
+    await checkAllServersDisk();
+
+    const probed = creds.loadServerCredentials.mock.calls.map((c) => c[0]);
+    expect(probed.sort()).toEqual(["down", "edited"]);
+  });
+
   it("marks a failing server unknown and still checks the others", async () => {
-    repo.listServerIds.mockResolvedValue(["s1", "s2"]);
+    repo.listSweepServers.mockResolvedValue(sweepRows("s1", "s2"));
     ssh.openSsh.mockImplementation(async (t: { serverId: string }) => {
       if (t.serverId === "s1") {
         throw Object.assign(new Error("auth"), {
@@ -431,7 +489,7 @@ describe("checkAllServersDisk", () => {
   });
 
   it("goes on when storing one server's result throws", async () => {
-    repo.listServerIds.mockResolvedValue(["s1", "s2"]);
+    repo.listSweepServers.mockResolvedValue(sweepRows("s1", "s2"));
     ssh.openSsh.mockResolvedValue(
       session(
         serverReplies("__menara_docker_root__\n__menara_deployments__\n", [

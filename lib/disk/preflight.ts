@@ -3,6 +3,7 @@ import { DiskFullError } from "@/lib/disk/errors";
 import { GiB } from "@/lib/disk/status";
 import type { ServerDiskMount } from "@/lib/disk/types";
 import { serverLabel } from "@/lib/jobs/fail-run";
+import { privilegedViaStdin } from "@/lib/privileged";
 import { buildDbShellCommand, type ServiceType } from "@/lib/services";
 import { shq } from "@/lib/sh";
 import { executeRemoteCommand, type SshTarget } from "@/lib/ssh";
@@ -26,9 +27,39 @@ export type OnMeasured = (mounts: ServerDiskMount[]) => void | Promise<void>;
 
 const MEASURE_TIMEOUT_MS = 30_000;
 
+/**
+ * Seconds one path's measurement may take on the server. A stalled network
+ * mount hangs `df` (and the walk's `[ -e ]`) instead of failing; the timeout
+ * kills it so probes don't pile up, and the empty section reads as "could not
+ * measure". `-k 5` follows with SIGKILL when TERM is ignored.
+ */
+export const REMOTE_MEASURE_TIMEOUT = "timeout -k 5 20";
+
 const marker = (i: number) => `__menara_df_${i}__`;
 
 export const formatGiB = (bytes: number) => `${(bytes / GiB).toFixed(1)} GiB`;
+
+/** A remote command and what to write to its stdin (a sudo password). */
+export type RemoteCommand = { command: string; stdin?: string };
+
+/**
+ * buildDbShellCommand for the disk probes, but in sudo-password mode the
+ * password travels on stdin (`sudo -S -p ''`), never in the command string.
+ * The inner commands (df, stat, psql -c) do not read stdin.
+ */
+export function dbShellCommand(
+  serviceType: ServiceType,
+  serviceName: string,
+  inner: string,
+  opts: { runAsUser?: string; server: SshTarget }
+): RemoteCommand {
+  if (serviceType !== "systemd" || !opts.runAsUser) {
+    return { command: buildDbShellCommand(serviceType, serviceName, inner) };
+  }
+  return privilegedViaStdin(`bash -c ${shq(inner)}`, opts.server, {
+    runAsUser: opts.runAsUser,
+  });
+}
 
 /**
  * `df` for one path. A path that does not exist yet (a backup folder the job
@@ -36,34 +67,42 @@ export const formatGiB = (bytes: number) => `${(bytes / GiB).toFixed(1)} GiB`;
  * it will be created on. Never fails: no row means "could not measure".
  */
 function measureScript(path: string): string {
-  return (
+  const script =
     `p=${shq(path)}; ` +
     `while [ ! -e "$p" ] && [ "$p" != / ]; do p="\${p%/*}"; [ -n "$p" ] || p=/; done; ` +
-    `df -PB1 -- "$p" 2>/dev/null || true`
-  );
+    `df -PB1 -- "$p"`;
+  return `${REMOTE_MEASURE_TIMEOUT} sh -c ${shq(script)} 2>/dev/null || true`;
 }
 
-function segment(check: FreeSpaceCheck, target: SshTarget): string {
+function segment(check: FreeSpaceCheck, target: SshTarget): RemoteCommand {
   const script = measureScript(check.path);
-  if (!check.inside) return script;
+  if (!check.inside) return { command: script };
   const { serviceType, serviceName, runAsUser } = check.inside;
-  const wrapped = buildDbShellCommand(serviceType, serviceName, script, {
+  const wrapped = dbShellCommand(serviceType, serviceName, script, {
     ...(runAsUser ? { runAsUser } : {}),
     server: target,
   });
   // A stopped container or a refused sudo just leaves the section empty.
-  return `${wrapped} 2>/dev/null || true`;
+  return { ...wrapped, command: `${wrapped.command} 2>/dev/null || true` };
 }
 
-/** One shell command measuring every check, each section headed by its marker. */
+/**
+ * One shell command measuring every check, each section headed by its marker.
+ * In sudo-password mode stdin carries one password line per elevated section:
+ * `sudo -S` reads a line at a time, and nothing else in the command reads
+ * stdin, so a line left unread (sudo's cached timestamp) is harmless.
+ */
 export function freeSpaceCommand(
   checks: FreeSpaceCheck[],
   target: SshTarget
-): string {
-  return [
-    ...checks.map((c, i) => `echo ${marker(i)}; ${segment(c, target)}`),
+): RemoteCommand {
+  const segments = checks.map((c) => segment(c, target));
+  const command = [
+    ...segments.map((s, i) => `echo ${marker(i)}; ${s.command}`),
     "true",
   ].join("; ");
+  const stdin = segments.map((s) => s.stdin ?? "").join("");
+  return stdin ? { command, stdin } : { command };
 }
 
 /** Splits freeSpaceCommand output into one section per check. */
@@ -151,14 +190,12 @@ export async function ensureFreeSpace(
   await log(`Checking free disk space on ${target.host}`);
   let output: string;
   try {
-    output = await executeRemoteCommand(
-      target,
-      freeSpaceCommand(measurable, target),
-      {
-        timeoutMs: MEASURE_TIMEOUT_MS,
-        ...(target.password ? { secrets: [target.password] } : {}),
-      }
-    );
+    const { command, stdin } = freeSpaceCommand(measurable, target);
+    output = await executeRemoteCommand(target, command, {
+      timeoutMs: MEASURE_TIMEOUT_MS,
+      ...(stdin === undefined ? {} : { stdin }),
+      ...(target.password ? { secrets: [target.password] } : {}),
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await log(

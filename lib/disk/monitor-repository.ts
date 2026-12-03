@@ -11,12 +11,35 @@ export type BackupFolder = {
   path: string;
 };
 
-export async function listServerIds(): Promise<string[]> {
+/** A server as the sweep sees it: its last disk check and when it last changed. */
+export type SweepServer = {
+  id: string;
+  disk: ServerDisk | null;
+  /**
+   * The later of updatedAt (bumped by every edit of the address, user,
+   * password or key) and hostKeyPinnedAt (a trusted new host key).
+   */
+  credentialsChangedAt: Date;
+};
+
+export async function listSweepServers(): Promise<SweepServer[]> {
   const rows = await db
-    .select({ id: servers.id })
+    .select({
+      id: servers.id,
+      disk: servers.disk,
+      updatedAt: servers.updatedAt,
+      hostKeyPinnedAt: servers.hostKeyPinnedAt,
+    })
     .from(servers)
     .orderBy(servers.name);
-  return rows.map((r) => r.id);
+  return rows.map((r) => ({
+    id: r.id,
+    disk: r.disk ?? null,
+    credentialsChangedAt:
+      r.hostKeyPinnedAt && r.hostKeyPinnedAt > r.updatedAt
+        ? r.hostKeyPinnedAt
+        : r.updatedAt,
+  }));
 }
 
 /**

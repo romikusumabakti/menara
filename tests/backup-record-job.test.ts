@@ -17,7 +17,7 @@ vi.mock("@/lib/run-progress", () => progress);
 
 vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/disk/monitor-repository", () => ({
-  listServerIds: vi.fn(async () => []),
+  listSweepServers: vi.fn(async () => []),
   backupFoldersOn: vi.fn(async () => []),
   updateServerDisk: vi.fn(async () => null),
 }));

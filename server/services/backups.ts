@@ -269,11 +269,17 @@ function sameBackupFolder(a: BackupFolder, b: BackupFolder): boolean {
   );
 }
 
-// The names among `names` that a restore still waiting or running reads from
-// this environment's backup folder. A restore reads its source environment's
-// folder (its own when it has none) and, when the file comes from another
-// server, stages a copy under the same name in its target's folder; either
-// may be this folder, also through another environment sharing it.
+// The names among `names` that a pending job still needs in this
+// environment's backup folder:
+// - a restore (waiting or running) reads its source environment's folder (its
+//   own when it has none) and, when the file comes from another server,
+//   stages a copy under the same name in its target's folder;
+// - a SQL Server backup (waiting or running) writes BACKUP DATABASE straight
+//   to its final `<database>_<timestamp>.bak`, a name only chosen when it
+//   starts, so every `.bak` starting with `<database>_` is refused while one
+//   for that database targets this folder. Postgres and MySQL dumps write a
+//   temporary name and rename it when complete, so they need no guard.
+// Either folder may be this one, also through another environment sharing it.
 async function backupsInUse(
   environment: EnvironmentWithServers,
   names: string[]
@@ -282,23 +288,40 @@ async function backupsInUse(
   const restores = (await pendingJobData("db/restore.requested")).filter((r) =>
     wanted.has(r.filename)
   );
-  if (restores.length === 0) return [];
+  const baks = names.filter((name) => name.endsWith(".bak"));
+  const backups =
+    baks.length > 0 ? await pendingJobData("db/backup.requested") : [];
+  if (restores.length === 0 && backups.length === 0) return [];
   const here = dbConfig(environment);
-  const sharesFolder = new Map<string, boolean>([[environment.id, true]]);
-  const usesThisFolder = async (id: string): Promise<boolean> => {
-    let same = sharesFolder.get(id);
-    if (same === undefined) {
-      const other = await loadEnvironmentWithServers(id);
-      const otherDb = other?.services.find((svc) => svc.role === "db");
-      same = otherDb ? sameBackupFolder(here, otherDb) : false;
-      sharesFolder.set(id, same);
+  const environments = new Map<string, EnvironmentWithServers | null>([
+    [environment.id, environment],
+  ]);
+  const load = async (id: string) => {
+    if (!environments.has(id)) {
+      environments.set(id, (await loadEnvironmentWithServers(id)) ?? null);
     }
-    return same;
+    return environments.get(id) ?? null;
+  };
+  const usesThisFolder = async (id: string): Promise<boolean> => {
+    if (id === environment.id) return true;
+    const otherDb = (await load(id))?.services.find((svc) => svc.role === "db");
+    return otherDb ? sameBackupFolder(here, otherDb) : false;
   };
   const inUse = new Set<string>();
   for (const restore of restores) {
     for (const id of [restore.environmentId, restore.sourceEnvironmentId]) {
       if (id && (await usesThisFolder(id))) inUse.add(restore.filename);
+    }
+  }
+  for (const backup of backups) {
+    if (!(await usesThisFolder(backup.environmentId))) continue;
+    const other = await load(backup.environmentId);
+    const otherDb = other?.services.find((svc) => svc.role === "db");
+    if (otherDb?.dbType !== "mssql") continue;
+    const database = backup.database ?? otherDb.dbName;
+    if (!database) continue;
+    for (const name of baks) {
+      if (name.startsWith(`${database}_`)) inUse.add(name);
     }
   }
   return names.filter((name) => inUse.has(name));
@@ -317,7 +340,8 @@ function deletableBackupFolder(path: string): string | null {
 /**
  * Deletes backup files of an environment on request. Every name must be a
  * backup basename, one the caller may reach on a shared host, present in the
- * folder now, and not read by a pending restore; otherwise nothing runs.
+ * folder now, and not needed by a pending restore or SQL Server backup
+ * (backupsInUse); otherwise nothing runs.
  * Then one remote command removes the files as the database's OS user (or
  * inside its container), like the listing. Only files that are really gone
  * lose their stored row; the rest come back in `failed`.

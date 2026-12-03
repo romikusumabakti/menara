@@ -32,13 +32,26 @@ vi.mock("@/lib/db", () => ({
 }));
 
 const diskRepo = vi.hoisted(() => ({
-  listServerIds: vi.fn(async () => []),
+  listSweepServers: vi.fn(async () => []),
   backupFoldersOn: vi.fn(async () => []),
   updateServerDisk: vi.fn(
     async (_id: string, _update: (stored: null) => unknown) => null
   ),
 }));
 vi.mock("@/lib/disk/monitor-repository", () => diskRepo);
+
+const queue = vi.hoisted(() => ({
+  runExclusive: vi.fn(
+    async (_key: string, _ttlMs: number, fn: () => Promise<void>) => {
+      await fn();
+      return true;
+    }
+  ),
+}));
+vi.mock("@/lib/queue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/queue")>()),
+  ...queue,
+}));
 
 const db = (serverId: string, host: string, dbType = "postgres") => ({
   role: "db",
@@ -396,13 +409,27 @@ describe("legacy mock time preflight", () => {
 describe("disk.check job", () => {
   it("sweeps every server", async () => {
     await processJob(job("disk.check", {}));
-    expect(diskRepo.listServerIds).toHaveBeenCalled();
+    expect(diskRepo.listSweepServers).toHaveBeenCalled();
+  });
+
+  it("holds a lock outliving any sweep and skips while another sweep runs", async () => {
+    const { DISK_CHECK_INTERVAL_MS } =
+      await vi.importActual<typeof import("@/lib/queue")>("@/lib/queue");
+    await processJob(job("disk.check", {}));
+    const [key, ttlMs] = queue.runExclusive.mock.calls[0] ?? [];
+    expect(key).toBe("menara:disk-check:lock");
+    expect(ttlMs).toBeGreaterThan(DISK_CHECK_INTERVAL_MS);
+
+    diskRepo.listSweepServers.mockClear();
+    queue.runExclusive.mockResolvedValueOnce(false);
+    await processJob(job("disk.check", {}));
+    expect(diskRepo.listSweepServers).not.toHaveBeenCalled();
   });
 
   it("rejects a payload with extra fields", async () => {
     await expect(
       processJob(job("disk.check", { serverId: "s1" }))
     ).rejects.toThrow();
-    expect(diskRepo.listServerIds).not.toHaveBeenCalled();
+    expect(diskRepo.listSweepServers).not.toHaveBeenCalled();
   });
 });

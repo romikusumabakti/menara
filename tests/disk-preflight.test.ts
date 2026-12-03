@@ -191,7 +191,7 @@ describe("ensureFreeSpace", () => {
   });
 
   it("measures inside the DB container and walks up to an existing ancestor", () => {
-    const command = freeSpaceCommand(
+    const { command } = freeSpaceCommand(
       [
         {
           path: "/var/opt/mssql/backups",
@@ -203,7 +203,8 @@ describe("ensureFreeSpace", () => {
       target
     );
     expect(command).toContain("echo __menara_df_0__; docker exec 'acme-mssql'");
-    expect(command).toContain("echo __menara_df_1__; p='/opt/acme';");
+    expect(command).toContain("echo __menara_df_1__; timeout -k 5 20 sh -c ");
+    expect(command).toContain("/opt/acme");
     expect(command).toContain('df -PB1 -- "$p"');
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
     expect(command).toContain('p="${p%/*}"');
@@ -306,7 +307,7 @@ describe("estimates", () => {
       { ...pg, dbKind: "shared", dbRole: "cnry_sb" },
       "cnry_sb",
       target
-    );
+    )?.command;
     expect(command).not.toContain("-U postgres");
     expect(command).toContain("current_database()");
   });
@@ -357,5 +358,108 @@ describe("estimates", () => {
     await expect(dockerRootDir(target)).resolves.toBe("/var/lib/docker");
     ssh.executeRemoteCommand.mockRejectedValueOnce(new Error("no docker"));
     await expect(dockerRootDir(target)).resolves.toBe(null);
+  });
+});
+
+describe("sudo password mode", () => {
+  const SUDO_PW = "Sudo-s3cr3t-9f2";
+  const DB_PW = "Db-s3cr3t-4c1";
+  const sudoTarget = { ...target, password: SUDO_PW };
+  const systemdPg = {
+    dbType: "postgres" as const,
+    dbKind: null,
+    dbRole: null,
+    dbPassword: DB_PW,
+    serviceType: "systemd" as const,
+    serviceName: "postgresql",
+  };
+  type Opts = { stdin?: string; secrets?: string[] };
+  const calls = () =>
+    ssh.executeRemoteCommand.mock.calls.map((c) => ({
+      command: c[1] as string,
+      opts: (c[2] ?? {}) as Opts,
+    }));
+
+  it("never puts the password in a probe's command, feeds it on stdin and redacts both secrets", async () => {
+    ssh.executeRemoteCommand.mockResolvedValue("4096\n");
+    await databaseBytesOf(sudoTarget, systemdPg);
+    ssh.executeRemoteCommand.mockResolvedValue("/var/lib/pgsql/data\n");
+    await expect(dataDirectory(sudoTarget, systemdPg)).resolves.toBe(
+      "/var/lib/pgsql/data"
+    );
+    ssh.executeRemoteCommand.mockResolvedValue("123\n");
+    await expect(
+      backupFileBytes(sudoTarget, systemdPg, "/backups/acme.sql.gz")
+    ).resolves.toBe(123);
+    expect(calls()).toHaveLength(3);
+    for (const { command, opts } of calls()) {
+      expect(command).not.toContain(SUDO_PW);
+      expect(command).toContain("sudo -S -p '' -u 'postgres'");
+      expect(opts.stdin).toBe(`${SUDO_PW}\n`);
+      expect(opts.secrets).toEqual(expect.arrayContaining([SUDO_PW, DB_PW]));
+    }
+  });
+
+  it("keeps the password out of the free-space command and redacts the logged failure", async () => {
+    const { redactSecrets } =
+      await vi.importActual<typeof import("@/lib/ssh")>("@/lib/ssh");
+    ssh.executeRemoteCommand.mockImplementation(
+      async (_t: unknown, command: string, opts: Opts) => {
+        throw new Error(
+          redactSecrets(
+            `sudo failed for ${SUDO_PW}: ${command}`,
+            opts.secrets ?? []
+          )
+        );
+      }
+    );
+    await ensureFreeSpace(
+      sudoTarget,
+      [
+        {
+          path: "/var/lib/pgsql/backups",
+          neededBytes: GiB,
+          inside: {
+            serviceType: "systemd",
+            serviceName: "postgresql",
+            runAsUser: "postgres",
+          },
+        },
+      ],
+      log
+    );
+    const [{ command, opts }] = calls() as [{ command: string; opts: Opts }];
+    expect(command).not.toContain(SUDO_PW);
+    expect(opts.stdin).toBe(`${SUDO_PW}\n`);
+    expect(lines.at(-1)).toMatch(/Could not check free disk space/);
+    expect(lines.join("\n")).not.toContain(SUDO_PW);
+  });
+
+  async function databaseBytesOf(
+    t: typeof sudoTarget,
+    db: typeof systemdPg
+  ): Promise<void> {
+    await expect(estimateDumpBytes(t, db, "acme", false)).resolves.toBe(4096);
+  }
+});
+
+describe("hung mounts", () => {
+  it("bounds every measurement with a remote timeout", () => {
+    const command = freeSpaceCommand(
+      [
+        { path: "/mnt/nfs/backups", neededBytes: GiB },
+        {
+          path: "/backups",
+          neededBytes: GiB,
+          inside: { serviceType: "docker", serviceName: "acme-db" },
+        },
+      ],
+      target
+    ).command;
+    const sections = command.split(/echo __menara_df_\d+__; /).slice(1);
+    expect(sections).toHaveLength(2);
+    for (const section of sections) {
+      expect(section).toContain("timeout -k 5 20 sh -c ");
+    }
   });
 });

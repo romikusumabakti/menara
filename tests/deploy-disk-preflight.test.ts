@@ -200,8 +200,8 @@ describe("deploy preflight", () => {
       status: "success",
     });
     const df = commands.find((c) => c.includes("__menara_df_")) ?? "";
-    expect(df).toContain("p='/opt/acme-accounting'");
-    expect(df).toContain("p='/var/lib/docker'");
+    expect(df).toContain("p='\\''/opt/acme-accounting'\\''");
+    expect(df).toContain("p='\\''/var/lib/docker'\\''");
     // The check runs before the deploy script.
     expect(commands.findIndex((c) => c.includes("__menara_df_"))).toBeLessThan(
       commands.findIndex(isScript)
@@ -252,7 +252,7 @@ describe("deploy preflight", () => {
       status: "success",
     });
     const df = commands.find((c) => c.includes("__menara_df_")) ?? "";
-    expect(df).toContain("p='/opt/acme-accounting'");
+    expect(df).toContain("p='\\''/opt/acme-accounting'\\''");
     expect(df).not.toContain("docker");
     expect(outputLines().some((l) => /Docker's root dir/.test(l))).toBe(true);
   });
@@ -264,7 +264,7 @@ describe("deploy preflight", () => {
       status: "success",
     });
     const df = commands.find((c) => c.includes("__menara_df_")) ?? "";
-    expect(df).toContain("p='/opt/core'");
+    expect(df).toContain("p='\\''/opt/core'\\''");
     expect((df.match(/echo __menara_df_/g) ?? []).length).toBe(1);
     expect(commands.some((c) => c.startsWith("docker info"))).toBe(false);
     expect(commands.some((c) => c.startsWith("docker image prune"))).toBe(

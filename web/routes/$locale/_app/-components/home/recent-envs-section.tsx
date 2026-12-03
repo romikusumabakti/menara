@@ -44,7 +44,7 @@ export function RecentEnvsSection({
                   {env.projectName}
                 </span>
               </Link>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+              <ChevronRight className="pointer-events-none size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
             </li>
           ))}
         </ul>

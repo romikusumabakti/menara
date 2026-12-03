@@ -7,17 +7,22 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { Link } from "@/i18n/navigation";
 import type { EnvironmentActivity } from "@/web/api/runs";
 
 /**
  * An environment's last-run status (running, failed, succeeded, never run)
  * as an icon with a tooltip. The tooltip trigger sits above a stretched row
- * or card link (z-10) so it stays hoverable.
+ * or card link (z-10) so it stays hoverable; with `href` (the row's target)
+ * it is itself a link there, so a click on it still opens the row. It stays
+ * out of the tab order: the row's own link is the one keyboard stop.
  */
 export function EnvironmentStatusDot({
   activity,
+  href,
 }: {
   activity: EnvironmentActivity | null;
+  href?: string;
 }) {
   const t = useTranslations("home");
   const relativeText = useRelativeTimeText();
@@ -48,13 +53,24 @@ export function EnvironmentStatusDot({
     <Tooltip>
       <TooltipTrigger
         render={
-          <span
-            role="img"
-            aria-label={label}
-            className="relative z-10 shrink-0 flex"
-          >
-            {icon}
-          </span>
+          href ? (
+            <Link
+              href={href}
+              tabIndex={-1}
+              aria-label={label}
+              className="relative z-10 shrink-0 flex"
+            >
+              {icon}
+            </Link>
+          ) : (
+            <span
+              role="img"
+              aria-label={label}
+              className="relative z-10 shrink-0 flex"
+            >
+              {icon}
+            </span>
+          )
         }
       />
       <TooltipContent>{label}</TooltipContent>

@@ -179,3 +179,12 @@ describe("ProjectsOverview columns", () => {
     expect(never?.nextElementSibling?.tagName.toLowerCase()).toBe("svg");
   });
 });
+
+describe("row icons never block the row link", () => {
+  it("lets clicks on the chevron reach the stretched link", () => {
+    const chevrons = container.querySelectorAll("svg.lucide-chevron-right");
+    expect(chevrons.length).toBeGreaterThan(0);
+    for (const c of chevrons)
+      expect(c.getAttribute("class")).toContain("pointer-events-none");
+  });
+});

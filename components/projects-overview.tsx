@@ -488,7 +488,8 @@ function EnvironmentRow({
 
   // The name link stretches over the whole row (after:inset-0), so the row is
   // one click target; the URL button and the status dot sit above it (z-10)
-  // and keep their own click and hover.
+  // and keep their own hover (the dot links to the same place); decorative
+  // icons are pointer-events-none so a hover transform can't lift them over it.
   //
   // Below xl the row is a flex line with a stacked detail line. From xl it is
   // a grid: the two wrappers become `contents` so the name line, DB type, DB
@@ -498,7 +499,10 @@ function EnvironmentRow({
     <div
       className={`group relative flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors ${ENV_ROW_GRID}`}
     >
-      <EnvironmentStatusDot activity={activity ?? null} />
+      <EnvironmentStatusDot
+        activity={activity ?? null}
+        href={`/${projectKey}/${env.slug}`}
+      />
       <span className="flex flex-col min-w-0 flex-1 gap-0.5 xl:contents">
         <span className="flex items-center gap-2 min-w-0">
           <Link
@@ -557,7 +561,7 @@ function EnvironmentRow({
         >
           {activity ? <RelativeTime date={activity.runAt} /> : t("neverActive")}
         </span>
-        <ChevronRight className="size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
+        <ChevronRight className="pointer-events-none size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
       </span>
     </div>
   );

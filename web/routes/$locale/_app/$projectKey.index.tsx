@@ -161,6 +161,7 @@ function ProjectOverviewPage() {
                         <div className="flex flex-1 items-center gap-2 min-w-0">
                           <EnvironmentStatusDot
                             activity={lastActivity[env.id] ?? null}
+                            href={`/${project.key}/${env.slug}`}
                           />
                           <Link
                             href={`/${project.key}/${env.slug}`}
@@ -190,7 +191,7 @@ function ProjectOverviewPage() {
                             </Badge>
                           ) : null}
                         </div>
-                        <ChevronRight className="size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
+                        <ChevronRight className="pointer-events-none size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
                       </div>
                       {env.dbType ? (
                         <div className="flex items-center gap-2 text-sm min-w-0">

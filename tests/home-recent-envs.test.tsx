@@ -62,6 +62,10 @@ describe("RecentEnvsSection", () => {
     );
     expect(link?.closest("li")?.className).toContain("relative");
     expect(link?.className).toContain("after:inset-0");
+    // A hover transform must not lift the chevron above the link overlay.
+    expect(
+      container.querySelector("svg.lucide-chevron-right")?.getAttribute("class")
+    ).toContain("pointer-events-none");
     act(() => root.unmount());
     container.remove();
   });

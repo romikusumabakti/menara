@@ -1,4 +1,4 @@
-import { parseDf } from "@/lib/disk/df";
+import { dfCommand, parseDf } from "@/lib/disk/df";
 import { shq } from "@/lib/sh";
 
 // Facts gathered from a server by the preflight scan; stored in
@@ -49,7 +49,7 @@ export function buildPreflightCommand(registry: string | null): string {
   }
   lines.push(
     `echo ${MARK}df`,
-    "df -PB1 / /deployments 2>/dev/null || true",
+    dfCommand(["/", "/deployments"]),
     `echo ${MARK}cloudflared`,
     "systemctl is-active cloudflared 2>/dev/null || true",
     `echo ${MARK}ps`,

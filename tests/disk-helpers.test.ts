@@ -67,7 +67,7 @@ describe("parseDf", () => {
 describe("dfCommand", () => {
   it("quotes each path and tolerates failure", () => {
     expect(dfCommand(["/", "/my dir", "it's"])).toBe(
-      "df -PB1 '/' '/my dir' 'it'\\''s' 2>/dev/null || true"
+      "df -PB1 -- '/' '/my dir' 'it'\\''s' 2>/dev/null || true"
     );
   });
 });
@@ -113,9 +113,9 @@ describe("isDiskFullOutput", () => {
     "write error: ENOSPC",
     'ERROR: could not extend file "base/16384/2619": No space left on device',
     'PANIC: could not write to file "pg_wal/xlogtemp.1": ENOSPC',
-    "Msg 1101, Level 17: Could not allocate a new page",
-    "Error 1105: Could not allocate space for object",
-    "Msg 9002, Level 17: The transaction log for database is full",
+    "Msg 1101, Level 17, State 1, Line 1\nCould not allocate a new page",
+    "Msg 1105, Level 17, State 2, Server ACME, Line 1",
+    "Msg 9002, Level 17, State 2: The transaction log for database is full",
     "There is not enough space on the disk.",
     "ERROR 1030 (HY000): Got error 28 from storage engine (errno 28)",
     "ERROR 1114 (HY000): The table is full",
@@ -127,6 +127,12 @@ describe("isDiskFullOutput", () => {
     "connection refused",
     "FATAL: password authentication failed",
     "Permission denied",
+    "Disk full report.txt",
+    "disk full alert sent",
+    "Error 9002 occurrences in report",
+    "Error 1105 rows skipped",
+    "Msg 1105 rows skipped",
+    "could not extend file x: Input/output error",
     'relation "x" does not exist',
     "",
   ])("ignores %j", (text) => {

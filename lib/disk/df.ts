@@ -36,5 +36,5 @@ export function parseDf(output: string): DfMount[] {
 
 /** Shell command measuring `paths`; never fails (a missing path just yields no row). */
 export function dfCommand(paths: string[]): string {
-  return `df -PB1 ${paths.map(shq).join(" ")} 2>/dev/null || true`;
+  return `df -PB1 -- ${paths.map(shq).join(" ")} 2>/dev/null || true`;
 }

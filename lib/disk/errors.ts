@@ -12,16 +12,15 @@ const PATTERNS: RegExp[] = [
   // OS / generic
   /no space left on device/i,
   /\bENOSPC\b/,
-  // Postgres
-  /could not (?:extend|write to) file[^\n]*(?:no space left|ENOSPC)/i,
-  // SQL Server: 1101/1105 (filegroup full), 9002 (log full), OS message
-  /\b(?:Msg|Error)\s+(?:1101|1105|9002)\b/i,
+  // SQL Server, sqlcmd form "Msg 1105, Level 17, State 2, ...": 1101/1105
+  // filegroup full, 9002 log full; plus the OS message
+  /\bMsg\s+(?:1101|1105|9002),\s*Level\b/,
   /there is not enough space on the disk/i,
   // MySQL / MariaDB
   /\berrno:?\s*28\b/i,
   /\bgot error 28\b/i,
   /\bthe table (?:'[^']*' )?is full\b/i,
-  /\bdisk full\b/i,
+  /^\s*Disk full \([^)]*\);/im,
 ];
 
 /** True when remote output looks like a full disk (OS, Postgres, SQL Server, MySQL). */

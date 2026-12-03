@@ -664,7 +664,11 @@ export const runs = pgTable(
     primaryKey({ name: "tasks_pkey", columns: [t.id] }),
     // Every run query filters by environmentId and orders by runAt desc
     // (getEnvironmentRuns, getEnvironmentKpis, findLatestByKind, DISTINCT ON).
-    index("runs_environment_run_idx").on(t.environmentId, t.runAt.desc()),
+    index("runs_environment_run_id_idx").on(
+      t.environmentId,
+      t.runAt.desc(),
+      t.id.desc()
+    ),
     // getActiveRuns filters status='started'.
     index("runs_status_idx").on(t.status),
     // "Test runs for this issue" on the issue detail.
@@ -1576,11 +1580,11 @@ export const issues = pgTable(
       .where(sql`${t.jiraKey} is not null`),
     // Board/list view filters by project then status.
     index("issues_project_status_idx").on(t.projectId, t.status),
-    // Default order of the cross-project list (newest activity first). Paging
-    // without it means a full sort of the table on every page.
-    index("issues_updated_at_idx").on(t.updatedAt.desc().nullsFirst()),
+    // Default order of the cross-project list (newest activity first), keyset
+    // paged on (updated_at, id): paging without it sorts the table every page.
+    index("issues_updated_at_id_idx").on(t.updatedAt.desc(), t.id.desc()),
     // The same list sorted by creation date (the assistant's date filters).
-    index("issues_created_at_idx").on(t.createdAt.desc()),
+    index("issues_created_at_id_idx").on(t.createdAt.desc(), t.id.desc()),
     // Cross-project filters: "assigned to me" and the status dropdown.
     index("issues_assignee_idx").on(t.assigneeId),
     index("issues_status_idx").on(t.status),
@@ -1755,7 +1759,7 @@ export const activityLog = pgTable(
     data: jsonb("data").$type<Record<string, string | number>>().notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
-  (t) => [index("activity_created_idx").on(t.createdAt.desc().nullsFirst())]
+  (t) => [index("activity_created_id_idx").on(t.createdAt.desc(), t.id.desc())]
 );
 
 // =========================

@@ -1,3 +1,9 @@
+import {
+  type QueryKey,
+  useQueryClient,
+  useSuspenseInfiniteQuery,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { CircleDot, Trash2 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -55,11 +61,17 @@ import { issueKey } from "@/lib/issue-key";
 import { BOARD_LIMIT, TABLE_URL_KEY } from "@/lib/issue-query";
 import { stripProjectPrefix } from "@/lib/nav-path";
 import type { UserRef } from "@/lib/types";
-import type { GlobalIssue } from "@/web/api/issues";
+import { NO_REFETCH } from "@/web/api/client";
 import {
   bulkDeleteIssues,
   bulkSetAssignee,
   bulkSetStatus,
+  type GlobalIssue,
+  type IssueQuery,
+  listAllIssuesInfiniteQuery,
+  listAllIssuesQuery,
+  patchInfiniteRows,
+  refetchBesidesIssueList,
   setIssueStatus,
   updateIssue,
 } from "@/web/api/issues";
@@ -108,25 +120,84 @@ const shownKey = (issue: GlobalIssue) =>
 const issueHref = (issue: GlobalIssue) =>
   `/${issue.project.key}/issues/${issue.number}`;
 
-export function GlobalIssuesClient({
-  issues,
-  total,
-  users,
-  allLabels,
-  projects,
-  savedViews,
-  filters,
-}: {
-  /** The loaded rows, already filtered and sorted by the server. */
-  issues: GlobalIssue[];
-  /** Rows matching the filters on the server — the toolbar's count. */
-  total: number;
+type ListProps = {
   users: GlobalAssignee[];
   allLabels: FilterOption[];
   projects: FilterOption[];
   savedViews: SavedViewItem[];
   filters: Record<string, string>;
+};
+
+/** The table view: every loaded cursor page, flattened, loading as you scroll. */
+export function GlobalIssuesTable({
+  query,
+  ...props
+}: ListProps & { query: Omit<IssueQuery, "cursor" | "offset"> }) {
+  const options = listAllIssuesInfiniteQuery(query);
+  const list = useSuspenseInfiniteQuery(options);
+  const issues = React.useMemo(
+    () => list.data.pages.flatMap((page) => page.rows),
+    [list.data.pages]
+  );
+  return (
+    <GlobalIssuesClient
+      {...props}
+      issues={issues}
+      total={list.data.pages[0]?.total ?? issues.length}
+      infinite={{
+        queryKey: options.queryKey,
+        hasNextPage: list.hasNextPage,
+        isFetchingNextPage: list.isFetchingNextPage,
+        isError: list.isFetchNextPageError,
+        fetchNextPage: () => {
+          void list.fetchNextPage();
+        },
+      }}
+    />
+  );
+}
+
+/** The board view: one capped slice of the list, no paging. */
+export function GlobalIssuesBoard({
+  query,
+  ...props
+}: ListProps & { query: IssueQuery }) {
+  const page = useSuspenseQuery(listAllIssuesQuery(query)).data;
+  return (
+    <GlobalIssuesClient
+      {...props}
+      issues={page.rows}
+      total={page.total ?? page.rows.length}
+    />
+  );
+}
+
+type InfiniteList = {
+  queryKey: QueryKey;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  isError: boolean;
+  fetchNextPage: () => void;
+};
+
+function GlobalIssuesClient({
+  issues,
+  total,
+  infinite,
+  users,
+  allLabels,
+  projects,
+  savedViews,
+  filters,
+}: ListProps & {
+  /** The loaded rows, already filtered and sorted by the server. */
+  issues: GlobalIssue[];
+  /** Rows matching the filters on the server — the toolbar's count. */
+  total: number;
+  /** The table's cursor-paged list; absent for the board. */
+  infinite?: InfiniteList;
 }) {
+  const queryClient = useQueryClient();
   const t = useTranslations("issues");
   const tCommon = useTranslations("common");
   const dialog = useDialog();
@@ -204,12 +275,36 @@ export function GlobalIssuesClient({
    * transition so the optimistic state survives until the refreshed server data
    * (or the failure) lands.
    */
+  const listKey = infinite?.queryKey;
   const mutate = React.useCallback(
     (
       action: OptimisticAction,
-      run: () => Promise<{ success: boolean }>,
+      run: (options?: typeof NO_REFETCH) => Promise<{ success: boolean }>,
       successMessage?: string
     ) => {
+      if (listKey) {
+        // The table patches the rows in its cached pages and keeps them there
+        // (Linear-style) instead of refetching the list; everything else
+        // refetches as after any mutation.
+        void (async () => {
+          patchInfiniteRows(queryClient, listKey, (row) => {
+            if (!action.ids.includes(row.id)) return row;
+            return action.type === "remove"
+              ? null
+              : { ...row, ...action.changes };
+          });
+          const result = await run(NO_REFETCH);
+          if (!result.success) {
+            toast.error(t("updateFailed"));
+            // Drop the optimistic patch by reloading the real rows.
+            await queryClient.invalidateQueries({ queryKey: listKey });
+            return;
+          }
+          if (successMessage) toast.success(successMessage);
+          await refetchBesidesIssueList(queryClient);
+        })();
+        return;
+      }
       startTransition(async () => {
         applyOptimistic(action);
         const result = await run();
@@ -220,14 +315,14 @@ export function GlobalIssuesClient({
         if (successMessage) toast.success(successMessage);
       });
     },
-    [applyOptimistic, t]
+    [applyOptimistic, listKey, queryClient, t]
   );
 
   const onStatusChange = React.useCallback(
     (id: string, status: Status) =>
       mutate(
         { type: "patch", ids: [id], changes: { status } },
-        () => setIssueStatus(id, status),
+        (o) => setIssueStatus(id, status, o),
         t("statusUpdated")
       ),
     [mutate, t]
@@ -235,8 +330,8 @@ export function GlobalIssuesClient({
 
   const onPriorityChange = React.useCallback(
     (id: string, priority: Priority) =>
-      mutate({ type: "patch", ids: [id], changes: { priority } }, () =>
-        updateIssue(id, { priority })
+      mutate({ type: "patch", ids: [id], changes: { priority } }, (o) =>
+        updateIssue(id, { priority }, o)
       ),
     [mutate]
   );
@@ -255,7 +350,7 @@ export function GlobalIssuesClient({
     (id: string, assigneeId: string | null) =>
       mutate(
         { type: "patch", ids: [id], changes: assigneeChanges(assigneeId) },
-        () => updateIssue(id, { assigneeId })
+        (o) => updateIssue(id, { assigneeId }, o)
       ),
     [mutate, assigneeChanges]
   );
@@ -265,7 +360,7 @@ export function GlobalIssuesClient({
       clearSelection();
       mutate(
         { type: "patch", ids, changes: assigneeChanges(assigneeId) },
-        () => bulkSetAssignee(ids, assigneeId),
+        (o) => bulkSetAssignee(ids, assigneeId, o),
         t("assigneeUpdated")
       );
     },
@@ -277,7 +372,7 @@ export function GlobalIssuesClient({
       clearSelection();
       mutate(
         { type: "patch", ids, changes: { status } },
-        () => bulkSetStatus(ids, status),
+        (o) => bulkSetStatus(ids, status, o),
         t("statusUpdated")
       );
     },
@@ -297,7 +392,7 @@ export function GlobalIssuesClient({
       clearSelection();
       mutate(
         { type: "remove", ids },
-        () => bulkDeleteIssues(ids),
+        (o) => bulkDeleteIssues(ids, o),
         t("bulkDeleted")
       );
     },
@@ -585,14 +680,13 @@ export function GlobalIssuesClient({
           getRowId={(i) => i.id}
           urlKey={TABLE_URL_KEY}
           initialSorting={DEFAULT_SORTING}
-          // Server mode. Interim: one first page until the list scrolls
-          // through cursor pages, so there is never a next page to load.
+          // Server mode: the rows are the loaded cursor pages.
           infinite={{
             total,
-            hasNextPage: false,
-            isFetchingNextPage: false,
-            isError: false,
-            fetchNextPage: () => {},
+            hasNextPage: infinite?.hasNextPage ?? false,
+            isFetchingNextPage: infinite?.isFetchingNextPage ?? false,
+            isError: infinite?.isError ?? false,
+            fetchNextPage: infinite?.fetchNextPage ?? (() => {}),
           }}
           // The toolbar's filters live outside the table's own params.
           resetKey={JSON.stringify(filters)}

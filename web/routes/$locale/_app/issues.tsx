@@ -1,17 +1,28 @@
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useQuery,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
-import { GlobalIssuesClient } from "@/components/global-issues-client";
+import {
+  GlobalIssuesBoard,
+  GlobalIssuesTable,
+} from "@/components/global-issues-client";
 import { PageHeader } from "@/components/page-header";
 import { DataTableSkeleton } from "@/components/skeletons/data-table-skeleton";
 import { PageHeaderSkeleton } from "@/components/skeletons/page-header-skeleton";
 import { defaultIssueTarget } from "@/lib/home/layout";
-import { BOARD_LIMIT, parseIssueParams } from "@/lib/issue-query";
+import { parseIssueParams } from "@/lib/issue-query";
 import {
   listIssueProjectsQuery,
   listRecentEnvironmentsQuery,
 } from "@/web/api/home";
-import { listAllIssuesQuery } from "@/web/api/issues";
+import {
+  issueQueryFromSearch,
+  listAllIssuesInfiniteQuery,
+  listAllIssuesQuery,
+} from "@/web/api/issues";
 import { listLabelsQuery } from "@/web/api/labels";
 import { listProjectsQuery } from "@/web/api/project-catalog";
 import { listSavedViewsQuery } from "@/web/api/saved-views";
@@ -28,27 +39,8 @@ import { NewIssueButton } from "./-components/home/new-issue-button";
 // exact shape they have always had.
 type IssuesSearch = SearchRecord;
 
-const TABLE_PAGE_LIMIT = 50;
-
-function issuesQueryFor(search: IssuesSearch, meId: string) {
-  const { filters, sort, desc } = parseIssueParams(search);
-  // The board draws every matching issue in status columns, so it can't page —
-  // it takes a capped slice instead and says so when the cap bites.
-  const isBoard = filters.view === "board";
-  return listAllIssuesQuery({
-    q: filters.q,
-    status: filters.status,
-    view: isBoard ? "board" : "table",
-    projectId: filters.project,
-    labelId: filters.label,
-    priority: filters.priority,
-    assigneeId: filters.mine === "1" ? meId : filters.assignee,
-    sort,
-    desc,
-    // Interim until the table scrolls through cursor pages.
-    offset: 0,
-    limit: isBoard ? BOARD_LIMIT : TABLE_PAGE_LIMIT,
-  });
+function isBoardView(search: IssuesSearch) {
+  return parseIssueParams(search).filters.view === "board";
 }
 
 export const Route = createFileRoute("/$locale/_app/issues")({
@@ -80,7 +72,7 @@ export const Route = createFileRoute("/$locale/_app/issues")({
       queryClient.query(listRecentEnvironmentsQuery()),
     ]);
     await Promise.all([
-      loaderQuery(queryClient, issuesQueryFor(search, me.user.id)),
+      loadIssues(queryClient, search, me.user.id),
       loaderQuery(queryClient, listAssignableUsersAcrossProjectsQuery()),
       loaderQuery(queryClient, listLabelsQuery()),
       loaderQuery(queryClient, listSavedViewsQuery()),
@@ -97,6 +89,18 @@ export const Route = createFileRoute("/$locale/_app/issues")({
   component: GlobalIssuesPage,
 });
 
+function loadIssues(
+  queryClient: QueryClient,
+  search: IssuesSearch,
+  meId: string
+) {
+  const query = issueQueryFromSearch(search, meId);
+  // The table opens on its first cursor page; the board takes a capped slice.
+  return isBoardView(search)
+    ? loaderQuery(queryClient, listAllIssuesQuery(query))
+    : queryClient.ensureInfiniteQueryData(listAllIssuesInfiniteQuery(query));
+}
+
 function IssuesPending() {
   return (
     <>
@@ -111,7 +115,7 @@ function GlobalIssuesPage() {
   const search = Route.useSearch();
   const me = useSuspenseQuery(meQuery()).data;
   const { filters } = parseIssueParams(search);
-  const page = useSuspenseQuery(issuesQueryFor(search, me?.user.id ?? "")).data;
+  const query = issueQueryFromSearch(search, me?.user.id ?? "");
   const users = useSuspenseQuery(listAssignableUsersAcrossProjectsQuery()).data;
   const allLabels = useSuspenseQuery(listLabelsQuery()).data;
   const savedViews = useSuspenseQuery(listSavedViewsQuery()).data;
@@ -126,6 +130,14 @@ function GlobalIssuesPage() {
     new Set(issueProjects.map((p) => p.id))
   );
 
+  const listProps = {
+    users,
+    allLabels,
+    projects: projects.map((p) => ({ id: p.id, name: p.name })),
+    savedViews,
+    filters,
+  };
+
   return (
     <HomeIssueDialogProvider projects={issueProjects} defaultTarget={target}>
       <PageHeader
@@ -133,15 +145,11 @@ function GlobalIssuesPage() {
         subtitle={t("globalSubtitle")}
         action={<NewIssueButton />}
       />
-      <GlobalIssuesClient
-        issues={page.rows}
-        total={page.total ?? 0}
-        users={users}
-        allLabels={allLabels}
-        projects={projects.map((p) => ({ id: p.id, name: p.name }))}
-        savedViews={savedViews}
-        filters={filters}
-      />
+      {isBoardView(search) ? (
+        <GlobalIssuesBoard query={query} {...listProps} />
+      ) : (
+        <GlobalIssuesTable query={query} {...listProps} />
+      )}
     </HomeIssueDialogProvider>
   );
 }

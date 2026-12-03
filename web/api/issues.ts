@@ -1,9 +1,26 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  infiniteQueryOptions,
+  type QueryClient,
+  type QueryKey,
+  queryOptions,
+} from "@tanstack/react-query";
 import { parseResponse } from "hono/client";
 import type { z } from "zod";
-import type { IssueSort, IssueView } from "@/lib/issue-query";
+import {
+  BOARD_LIMIT,
+  type IssueSort,
+  type IssueView,
+  parseIssueParams,
+} from "@/lib/issue-query";
 import type { issueStatusSchema } from "@/lib/validation";
-import { api, orFailure, type PostJson } from "@/web/api/client";
+import {
+  api,
+  type NO_REFETCH,
+  orFailure,
+  type PostJson,
+} from "@/web/api/client";
+import { refetchPredicate } from "@/web/query-client";
 
 type Status = z.infer<typeof issueStatusSchema>;
 
@@ -112,6 +129,68 @@ export const listAllIssuesInfiniteQuery = (
     getNextPageParam: (page) => page.nextCursor,
   });
 
+/** One page of the global list; `total` is only on the first page. */
+export type IssuePage = Awaited<ReturnType<typeof listAllIssues>>;
+
+/**
+ * The list query a `/issues` URL asks for. The table pages by cursor (no
+ * limit: the server's page size), the board takes one capped slice. Page
+ * params of old URLs (`iss_p`, `iss_ps`) are not read.
+ */
+export function issueQueryFromSearch(
+  search: Record<string, string | string[] | undefined>,
+  meId: string
+): IssueQuery {
+  const { filters, sort, desc } = parseIssueParams(search);
+  const isBoard = filters.view === "board";
+  return {
+    q: filters.q,
+    status: filters.status,
+    view: isBoard ? "board" : "table",
+    projectId: filters.project,
+    labelId: filters.label,
+    priority: filters.priority,
+    assigneeId: filters.mine === "1" ? meId : filters.assignee,
+    sort,
+    desc,
+    ...(isBoard ? { offset: 0, limit: BOARD_LIMIT } : {}),
+  };
+}
+
+/**
+ * Edit the rows of every loaded page of an infinite list in place. A row the
+ * edit no longer lets match the filter stays where it is (Linear-style) until
+ * the list refetches; return `null` to drop a row (deletes), which also takes
+ * one off the first page's `total`.
+ */
+export function patchInfiniteRows(
+  client: QueryClient,
+  queryKey: QueryKey,
+  patch: (row: GlobalIssue) => GlobalIssue | null
+) {
+  client.setQueryData<InfiniteData<IssuePage, string | null>>(
+    queryKey,
+    (old) => {
+      if (!old) return old;
+      let removed = 0;
+      const pages = old.pages.map((page) => {
+        const rows: GlobalIssue[] = [];
+        for (const row of page.rows) {
+          const next = patch(row);
+          if (next) rows.push(next);
+          else removed += 1;
+        }
+        return { ...page, rows };
+      });
+      const [first, ...rest] = pages;
+      if (first && first.total !== null && removed > 0) {
+        first.total = Math.max(0, first.total - removed);
+      }
+      return { ...old, pages: first ? [first, ...rest] : pages };
+    }
+  );
+}
+
 /** `statuses` omitted lists every status. */
 export async function listIssues(
   projectId: string,
@@ -169,52 +248,72 @@ export async function createIssue(data: Body<"create-issue">["data"]) {
  */
 export async function updateIssue(
   id: Body<"update-issue">["id"],
-  data: Body<"update-issue">["data"]
+  data: Body<"update-issue">["data"],
+  options?: typeof NO_REFETCH
 ) {
   return orFailure(
-    () => parseResponse(routes["update-issue"].$post({ json: { id, data } })),
+    () =>
+      parseResponse(
+        routes["update-issue"].$post({ json: { id, data } }, options)
+      ),
     (message, error) => ({ success: false, message, code: error.code }) as const
   );
 }
 
 export async function setIssueStatus(
   id: Body<"set-issue-status">["id"],
-  status: Body<"set-issue-status">["status"]
+  status: Body<"set-issue-status">["status"],
+  options?: typeof NO_REFETCH
 ) {
   return orFailure(
     () =>
-      parseResponse(routes["set-issue-status"].$post({ json: { id, status } })),
+      parseResponse(
+        routes["set-issue-status"].$post({ json: { id, status } }, options)
+      ),
     (message) => ({ success: false, message }) as const
   );
 }
 
 export async function bulkSetStatus(
   ids: Body<"bulk-set-status">["ids"],
-  status: Body<"bulk-set-status">["status"]
+  status: Body<"bulk-set-status">["status"],
+  options?: typeof NO_REFETCH
 ) {
   return orFailure(
     () =>
-      parseResponse(routes["bulk-set-status"].$post({ json: { ids, status } })),
+      parseResponse(
+        routes["bulk-set-status"].$post({ json: { ids, status } }, options)
+      ),
     (message) => ({ success: false, message }) as const
   );
 }
 
 export async function bulkSetAssignee(
   ids: Body<"bulk-set-assignee">["ids"],
-  assigneeId: Body<"bulk-set-assignee">["assigneeId"]
+  assigneeId: Body<"bulk-set-assignee">["assigneeId"],
+  options?: typeof NO_REFETCH
 ) {
   return orFailure(
     () =>
       parseResponse(
-        routes["bulk-set-assignee"].$post({ json: { ids, assigneeId } })
+        routes["bulk-set-assignee"].$post(
+          { json: { ids, assigneeId } },
+          options
+        )
       ),
     (message) => ({ success: false, message }) as const
   );
 }
 
-export async function bulkDeleteIssues(ids: Body<"bulk-delete-issues">["ids"]) {
+export async function bulkDeleteIssues(
+  ids: Body<"bulk-delete-issues">["ids"],
+  options?: typeof NO_REFETCH
+) {
   return orFailure(
-    () => parseResponse(routes["bulk-delete-issues"].$post({ json: { ids } })),
+    () =>
+      parseResponse(
+        routes["bulk-delete-issues"].$post({ json: { ids } }, options)
+      ),
     (message) => ({ success: false, message }) as const
   );
 }
@@ -237,3 +336,20 @@ export type IssueDetail = NonNullable<
   Awaited<ReturnType<typeof getIssueDetail>>
 >;
 export type IssueFormOptions = Awaited<ReturnType<typeof getIssueFormOptions>>;
+
+/**
+ * What a successful list edit refetches after patching the cached rows: every
+ * active query except the infinite issue list itself, which keeps the patched
+ * rows in place until its next refetch (focus, filter or sort change).
+ */
+export function refetchBesidesIssueList(client: QueryClient) {
+  const base = refetchPredicate();
+  return client.invalidateQueries({
+    predicate: (query) =>
+      base(query) &&
+      !(
+        query.queryKey[0] === "issues" &&
+        query.queryKey[1] === "listAllIssuesInfinite"
+      ),
+  });
+}

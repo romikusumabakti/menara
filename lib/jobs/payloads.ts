@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { JobMap, JobName } from "@/lib/queue";
 import {
   backupFilenameSchema,
+  backupNoteSchema,
   databaseNameSchema,
   isoDateTimeSchema,
   serviceActionSchema,
@@ -40,6 +41,7 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
     compress: z.boolean().optional(),
     database: configuredDatabaseNameSchema.optional(),
     runId: uuidSchema,
+    note: backupNoteSchema.optional(),
   }),
   "db/restore.requested": z.object({
     environmentId: uuidSchema,

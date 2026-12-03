@@ -16,13 +16,15 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import { UserName } from "@/components/user/user-name";
 import { backupFolderMount } from "@/lib/disk/status";
 import { findService } from "@/lib/services";
-import type { Backup } from "@/lib/types";
+import type { BackupEntry } from "@/lib/types";
 import { formatBytes } from "@/lib/utils";
 import type { DatabaseEntry } from "@/web/api/databases";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import { BackupDatabase } from "../backup-database";
+import { BackupNoteCell } from "./backup-note-cell";
 
 const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
 
@@ -48,7 +50,7 @@ export function BackupList({
 }: {
   environment: EnvironmentWithServers;
   databases: DatabaseEntry[];
-  backups: Backup[];
+  backups: BackupEntry[];
   canBackup: boolean;
   canRestore: boolean;
   onRestore: (name: string) => void;
@@ -62,7 +64,7 @@ export function BackupList({
   const db = findService(environment, "db");
   const folderMount = backupFolderMount(db?.server.disk, db?.dbBackupPath);
 
-  const columns = React.useMemo<DataTableColumnDef<Backup>[]>(
+  const columns = React.useMemo<DataTableColumnDef<BackupEntry>[]>(
     () => [
       {
         accessorKey: "name",
@@ -73,6 +75,39 @@ export function BackupList({
         cell: ({ row }) => (
           <span className="font-mono text-sm">{row.original.name}</span>
         ),
+      },
+      {
+        accessorKey: "note",
+        meta: { label: t("colNote") },
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("colNote")} />
+        ),
+        cell: ({ row }) => (
+          <BackupNoteCell
+            environmentId={environment.id}
+            file={row.original.name}
+            note={row.original.note ?? null}
+            canEdit={canBackup}
+          />
+        ),
+      },
+      {
+        id: "createdBy",
+        accessorFn: (b) => b.createdBy?.name ?? "",
+        meta: { label: t("colBy") },
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("colBy")} />
+        ),
+        cell: ({ row }) =>
+          row.original.createdBy ? (
+            <UserName
+              user={row.original.createdBy}
+              avatar
+              className="text-sm text-muted-foreground"
+            />
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
       },
       {
         accessorKey: "modifiedAt",
@@ -122,11 +157,11 @@ export function BackupList({
                   }}
                 />
               ),
-            } satisfies DataTableColumnDef<Backup>,
+            } satisfies DataTableColumnDef<BackupEntry>,
           ]
         : []),
     ],
-    [t, tRestore, format, canRestore, onRestore]
+    [t, tRestore, format, canRestore, canBackup, environment.id, onRestore]
   );
 
   return (

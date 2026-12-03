@@ -32,6 +32,18 @@ export async function createDatabaseBackup(
   );
 }
 
+export async function setBackupNote(
+  environmentId: Body<"set-backup-note">["environmentId"],
+  filename: Body<"set-backup-note">["filename"],
+  note: Body<"set-backup-note">["note"]
+) {
+  return parseResponse(
+    routes["set-backup-note"].$post({
+      json: { environmentId, filename, note },
+    })
+  );
+}
+
 export async function restoreDatabaseBackup(
   environmentId: Body<"restore-database-backup">["environmentId"],
   options: Body<"restore-database-backup">["options"]

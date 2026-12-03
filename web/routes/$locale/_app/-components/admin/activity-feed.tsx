@@ -1016,6 +1016,15 @@ function message(
         environment: String(d.environment),
         database: String(d.database),
       });
+    case "database.backupNoteChanged":
+      return t("databaseBackupNoteChanged", {
+        actor,
+        environment: String(d.environment),
+        database: String(d.database),
+        file: String(d.file),
+        hasNote: d.note ? "true" : "false",
+        note: String(d.note ?? ""),
+      });
     case "database.restoreRequested":
       return t("databaseRestoreRequested", {
         actor,

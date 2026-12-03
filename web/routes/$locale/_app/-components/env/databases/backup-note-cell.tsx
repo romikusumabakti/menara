@@ -1,0 +1,115 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Pencil } from "lucide-react";
+import * as React from "react";
+import { toast } from "sonner";
+import { useTranslations } from "use-intl";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { BACKUP_NOTE_MAX } from "@/lib/validation";
+import { setBackupNote } from "@/web/api/backups";
+
+type ListData = {
+  success: boolean;
+  data?: { name: string; note: string | null }[];
+};
+
+// A backup's note: read-only text, or (for database:backup holders) a button
+// that turns it into a small inline editor. Saving patches the cached list so
+// the slow SSH probe is not repeated.
+export function BackupNoteCell({
+  environmentId,
+  file,
+  note,
+  canEdit,
+}: {
+  environmentId: string;
+  file: string;
+  note: string | null;
+  canEdit: boolean;
+}) {
+  const t = useTranslations("databases");
+  const tCommon = useTranslations("common");
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = React.useState(false);
+  const [draft, setDraft] = React.useState(note ?? "");
+  const [saving, startTransition] = React.useTransition();
+
+  const save = () =>
+    startTransition(async () => {
+      try {
+        await setBackupNote(environmentId, file, draft);
+        const saved = draft.trim() === "" ? null : draft;
+        queryClient.setQueriesData<ListData>(
+          { queryKey: ["backups", "getBackupList", [environmentId]] },
+          (old) =>
+            old?.data
+              ? {
+                  ...old,
+                  data: old.data.map((b) =>
+                    b.name === file ? { ...b, note: saved } : b
+                  ),
+                }
+              : old
+        );
+        setEditing(false);
+        toast.success(t("noteSaved"));
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : tCommon("errorGeneric")
+        );
+      }
+    });
+
+  if (editing) {
+    return (
+      <div className="flex min-w-60 flex-col gap-2">
+        <Textarea
+          aria-label={t("noteFor", { file })}
+          value={draft}
+          maxLength={BACKUP_NOTE_MAX}
+          disabled={saving}
+          onChange={(e) => setDraft(e.target.value)}
+          autoFocus
+        />
+        <div className="flex gap-2">
+          <Button size="sm" onClick={save} disabled={saving}>
+            {t("noteSave")}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={saving}
+            onClick={() => {
+              setDraft(note ?? "");
+              setEditing(false);
+            }}
+          >
+            {t("noteCancel")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-start gap-1">
+      <span className="max-w-96 whitespace-pre-wrap break-words text-sm">
+        {note ?? <span className="text-muted-foreground">—</span>}
+      </span>
+      {canEdit ? (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={t("noteEdit")}
+          title={note ? t("noteEdit") : t("noteAdd")}
+          onClick={() => {
+            setDraft(note ?? "");
+            setEditing(true);
+          }}
+        >
+          <Pencil className="size-3.5" />
+        </Button>
+      ) : null}
+    </div>
+  );
+}

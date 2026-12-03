@@ -6,9 +6,11 @@ import {
   pruneTemporaryConversations,
   pruneUnsentUploads,
 } from "@/lib/assistant/upload-prune";
+import { upsertBackupRecord } from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { dbLocationMatches } from "@/lib/db-location";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
+import { getRunActor } from "@/lib/deploy/repository";
 import {
   backupFileBytes,
   backupNeededBytes,
@@ -152,7 +154,7 @@ const DUMP_TOOL: Record<DatabaseType, string> = {
 export async function handleCreateDatabaseBackup(
   data: JobMap["db/backup.requested"]
 ): Promise<{ success: true; filename: string }> {
-  const { runId, compress, environmentId, database } = data;
+  const { runId, compress, environmentId, database, note } = data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error(`Environment ${environmentId} not found`);
   const useCompression = compress ?? true;
@@ -226,6 +228,12 @@ export async function handleCreateDatabaseBackup(
       }
     );
 
+    await recordBackup(runId, credentials, db, {
+      environmentId,
+      filename,
+      dbName,
+      note,
+    });
     await appendRunOutput(runId, `✓ Backup file created: ${filename}`);
     await completeRun(runId);
 
@@ -233,6 +241,44 @@ export async function handleCreateDatabaseBackup(
   } catch (err) {
     await failRunFrom(runId, err, credentials);
     throw err;
+  }
+}
+
+// Store what Menara knows about the finished backup. Best effort: the file is
+// already in place, so a failure here is logged on the run, never fatal.
+async function recordBackup(
+  runId: string,
+  credentials: SshTarget,
+  db: DbService,
+  backup: {
+    environmentId: string;
+    filename: string;
+    dbName: string;
+    note: string | undefined;
+  }
+): Promise<void> {
+  try {
+    const sizeBytes = await backupFileBytes(
+      credentials,
+      db,
+      `${db.dbBackupPath}/${backup.filename}`
+    ).catch(() => null);
+    const actor = await getRunActor(runId);
+    await upsertBackupRecord({
+      environmentId: backup.environmentId,
+      fileName: backup.filename,
+      databaseName: backup.dbName,
+      sizeBytes,
+      createdById: actor?.userId ?? null,
+      runId,
+      note: backup.note ?? null,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await appendRunOutput(
+      runId,
+      `⚠ Could not record the backup details: ${message}`
+    );
   }
 }
 

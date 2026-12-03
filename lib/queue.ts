@@ -17,6 +17,8 @@ export type JobMap = {
     compress?: boolean;
     database?: string;
     runId: string;
+    // Free-text note stored with the backup row (at most 2000 characters).
+    note?: string;
   };
   "db/restore.requested": {
     environmentId: string;

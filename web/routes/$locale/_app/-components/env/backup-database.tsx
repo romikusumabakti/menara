@@ -17,8 +17,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useRouter } from "@/i18n/navigation";
 import { dbService } from "@/lib/services";
+import { BACKUP_NOTE_MAX } from "@/lib/validation";
 import { createDatabaseBackup } from "@/web/api/backups";
 import type { DatabaseEntry } from "@/web/api/databases";
 import type { EnvironmentWithServers } from "@/web/api/environments";
@@ -52,6 +54,7 @@ export function BackupDatabase({
   const [activeTaskId, setActiveTaskId] = React.useState<string | null>(null);
   const [lastFilename, setLastFilename] = React.useState<string | null>(null);
   const [compress, setCompress] = React.useState(true);
+  const [note, setNote] = React.useState("");
   const [database, setDatabase] = React.useState(dbSvc.dbName ?? "");
   const [submitting, startTransition] = React.useTransition();
 
@@ -61,8 +64,10 @@ export function BackupDatabase({
         const { runId } = await createDatabaseBackup(environment.id, {
           compress,
           database,
+          ...(note.trim() && { note }),
         });
         setOptionsOpen(false);
+        setNote("");
         setActiveTaskId(runId);
         toast.success(t("successTitle"), {
           description: t("successDescription", { dbName: database }),
@@ -73,7 +78,7 @@ export function BackupDatabase({
         );
       }
     });
-  }, [environment, compress, database, t, tCommon]);
+  }, [environment, compress, database, note, t, tCommon]);
 
   async function onTaskSuccess(snapshot: { output: string }) {
     // The run finished out of band, so no mutation response invalidated the
@@ -145,6 +150,18 @@ export function BackupDatabase({
                 </span>
               </span>
             </Label>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="backup-note">{t("noteLabel")}</Label>
+            <Textarea
+              id="backup-note"
+              value={note}
+              maxLength={BACKUP_NOTE_MAX}
+              placeholder={t("notePlaceholder")}
+              disabled={submitting}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">{t("noteHint")}</p>
           </div>
           <DialogFooter>
             <Button

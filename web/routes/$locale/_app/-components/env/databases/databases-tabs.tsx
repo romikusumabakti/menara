@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { dbService } from "@/lib/services";
-import type { Backup } from "@/lib/types";
+import type { BackupEntry } from "@/lib/types";
 import type { DatabaseEntry } from "@/web/api/databases";
 import type {
   EnvironmentListItem,
@@ -38,7 +38,7 @@ export function DatabasesTabs({
 }: {
   environment: EnvironmentWithServers;
   databases: DatabaseEntry[];
-  backups: Backup[];
+  backups: BackupEntry[];
   allProjects: EnvironmentListItem[];
   listError: string | null;
   backupListError: string | null;

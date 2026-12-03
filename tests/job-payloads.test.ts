@@ -21,6 +21,22 @@ describe("parseJobPayload", () => {
     });
   });
 
+  it("accepts a backup note up to 2000 characters and refuses longer", () => {
+    const base = { environmentId: ENV_ID, runId: RUN_ID };
+    expect(
+      parseJobPayload("db/backup.requested", {
+        ...base,
+        note: "x".repeat(2000),
+      }).note
+    ).toHaveLength(2000);
+    expect(() =>
+      parseJobPayload("db/backup.requested", {
+        ...base,
+        note: "x".repeat(2001),
+      })
+    ).toThrow(/db\/backup\.requested/);
+  });
+
   it("strips keys the contract doesn't declare", () => {
     const parsed = parseJobPayload("db/database.drop.requested", {
       environmentId: ENV_ID,

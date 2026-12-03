@@ -22,6 +22,11 @@ export const serviceActionSchema = z.enum(["start", "stop", "restart"]);
 // redirects). They are shq-quoted, but still constrain them to a flat basename
 // with a known backup extension so a tampered client can't point restore at an
 // arbitrary path (`../../etc/...`) or a non-backup file.
+// A backup's free-text note; activity keeps only a prefix of it.
+export const BACKUP_NOTE_MAX = 2000;
+export const BACKUP_NOTE_ACTIVITY_MAX = 200;
+export const backupNoteSchema = z.string().max(BACKUP_NOTE_MAX);
+
 export const backupFilenameSchema = z
   .string()
   .regex(

@@ -5,6 +5,10 @@ import {
   requireProjectPermission,
 } from "@/lib/authz";
 import { backupListCommand, parseBackupListing } from "@/lib/backup-listing";
+import {
+  listBackupRecords,
+  setBackupNote as storeBackupNote,
+} from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { dbBackupExtensionPattern, dbOsUser } from "@/lib/jobs/commands";
@@ -12,9 +16,10 @@ import { enqueue } from "@/lib/queue";
 import { buildDbShellCommand, dbConfig } from "@/lib/services";
 import { executeRemoteCommand } from "@/lib/ssh";
 import { sshTarget } from "@/lib/ssh-connect";
-import type { Backup } from "@/lib/types";
+import type { Backup, BackupEntry } from "@/lib/types";
 import {
   backupFilenameSchema,
+  backupNoteSchema,
   databaseNameSchema,
   uuidSchema,
 } from "@/lib/validation";
@@ -27,7 +32,7 @@ import {
 import { createRunOrRefuse } from "@/server/services/teardown-runs";
 
 type BackupListResult =
-  | { success: true; data: Backup[] }
+  | { success: true; data: BackupEntry[] }
   | { success: false; error: string };
 
 // Resolve the operation's target database. An omitted target (or one equal to
@@ -71,6 +76,37 @@ async function probeBackupList(
   return parseBackupListing(output, extensionPattern);
 }
 
+// Join the stored rows by file name. A file without a row (made outside Menara
+// or before notes existed) shows no note or creator; rows whose file is gone
+// are simply not listed. A failed lookup must not hide the files themselves.
+async function withRecords(
+  environmentId: string,
+  files: Backup[]
+): Promise<BackupEntry[]> {
+  let records: Awaited<ReturnType<typeof listBackupRecords>> = [];
+  try {
+    records = await listBackupRecords(
+      environmentId,
+      files.map((f) => f.name)
+    );
+  } catch (error) {
+    console.error(
+      `Failed to load backup records for environment ${environmentId}:`,
+      error
+    );
+  }
+  const byName = new Map(records.map((r) => [r.fileName, r]));
+  return files.map((file) => {
+    const record = byName.get(file.name);
+    return {
+      ...file,
+      note: record?.note ?? null,
+      createdBy: record?.createdBy ?? null,
+      recorded: record !== undefined,
+    };
+  });
+}
+
 export async function getBackupList(
   environmentId: string
 ): Promise<BackupListResult> {
@@ -87,12 +123,12 @@ export async function getBackupList(
     if (!environment) throw new Error("Environment not found");
     // A shared host keeps every environment's backups in one directory; show
     // only the caller's own.
-    const data = filterAllowedBackups(
+    const files = filterAllowedBackups(
       environment,
       orgGrantRole(session),
       await probeBackupList(environment)
     );
-    return { success: true, data };
+    return { success: true, data: await withRecords(environmentId, files) };
   } catch (error) {
     const message = (error as Error).message;
     if (message === "Environment not found") {
@@ -109,7 +145,7 @@ export async function getBackupList(
 
 export async function createDatabaseBackup(
   environmentId: string,
-  options: { compress?: boolean; database?: string } = {}
+  options: { compress?: boolean; database?: string; note?: string } = {}
 ): Promise<{ runId: string }> {
   if (!uuidSchema.safeParse(environmentId).success) {
     throw new Error("Invalid environment id");
@@ -128,6 +164,8 @@ export async function createDatabaseBackup(
     database,
   ]);
 
+  const note = backupNoteSchema.safeParse(options.note ?? "");
+  if (!note.success) throw new Error("Note is too long");
   const compress = options.compress ?? true;
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
@@ -144,6 +182,7 @@ export async function createDatabaseBackup(
     compress,
     database,
     runId,
+    ...(note.data.trim() && { note: note.data }),
   });
   await recordActivity({
     actorId: session.user.id,
@@ -158,6 +197,37 @@ export async function createDatabaseBackup(
     },
   });
   return { runId };
+}
+
+export async function setBackupNote(
+  environmentId: string,
+  filename: string,
+  note: string
+): Promise<void> {
+  if (!uuidSchema.safeParse(environmentId).success) {
+    throw new Error("Invalid environment id");
+  }
+  const { session } = await requireProjectPermission(
+    { environmentId },
+    { database: ["backup"] }
+  );
+  const parsedFilename = backupFilenameSchema.safeParse(filename);
+  if (!parsedFilename.success) throw new Error("Invalid backup filename");
+  if (!backupNoteSchema.safeParse(note).success) {
+    throw new Error("Note is too long");
+  }
+  const environment = await loadEnvironmentWithServers(environmentId);
+  if (!environment) throw new Error("Environment not found");
+  // A shared host keeps every environment's backups in one folder; a confined
+  // caller may annotate only their own.
+  await requireAllowedBackup(
+    environment,
+    orgGrantRole(session),
+    parsedFilename.data
+  );
+  await storeBackupNote(environmentId, parsedFilename.data, note, {
+    id: session.user.id,
+  });
 }
 
 export async function restoreDatabaseBackup(

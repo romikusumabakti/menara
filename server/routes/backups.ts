@@ -1,10 +1,15 @@
 import { z } from "zod";
-import { backupFilenameSchema, uuidSchema } from "@/lib/validation";
+import {
+  backupFilenameSchema,
+  backupNoteSchema,
+  uuidSchema,
+} from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
 import {
   createDatabaseBackup,
   getBackupList,
   restoreDatabaseBackup,
+  setBackupNote,
 } from "@/server/services/backups";
 import { json, query } from "@/server/validation";
 
@@ -30,6 +35,7 @@ export const backupsRouter = sessionRouter()
           .object({
             compress: z.boolean().optional(),
             database: targetDatabase,
+            note: backupNoteSchema.optional(),
           })
           .optional(),
       })
@@ -37,6 +43,21 @@ export const backupsRouter = sessionRouter()
     async (c) => {
       const { environmentId, options } = c.req.valid("json");
       return c.json(await createDatabaseBackup(environmentId, options));
+    }
+  )
+  .post(
+    "/set-backup-note",
+    json(
+      z.object({
+        environmentId: uuidSchema,
+        filename: backupFilenameSchema,
+        note: backupNoteSchema,
+      })
+    ),
+    async (c) => {
+      const { environmentId, filename, note } = c.req.valid("json");
+      await setBackupNote(environmentId, filename, note);
+      return c.json({ success: true as const });
     }
   )
   .post(

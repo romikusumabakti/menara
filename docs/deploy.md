@@ -406,12 +406,15 @@ static artifact only:
 ```
 
 `configFile` is one file name ending in `.js`, written into the web root. A jar
-artifact with `configFile` is refused. Apply a changed spec with the operator
-CLI (a service page edit does the same):
+artifact with `configFile` is refused. The operator CLI is the only way to
+change an existing component's build spec:
 
 ```sh
 docker exec menara-app bun dist/deploy-app.js set-build-spec <componentKey> --spec <path.json>
 ```
+
+When the new spec also changes the checks, recommit the pipeline file with
+**Commit pipeline file** on the service page so CI builds with them.
 
 **Which keys** are the component's variable templates, which already define
 each name, kind, required flag and default. A key's value is the environment's
@@ -458,12 +461,13 @@ release and the stored name stay.
 
 `GET /api/environments/<id>/releases/config-environments?deploymentId=<id>`
 lists the environments that deployment's release can take its config from.
-The create call refuses with 409 `releaseConfigIncomplete` (naming the missing keys) for an environment that
-lacks a required key, and with 409 `releaseConfigEnvironmentInvalid` for an
-environment of another project or one holding no config for the component. A
-`configEnvironmentId` sent for a jar or a component without `configFile` is
-refused with 400 `releaseConfigUnsupported`. The same checks run again in the
-job, which fails the release if they no longer hold.
+The create call refuses with 409 `releaseConfigIncomplete` (naming the missing
+keys) for an environment that lacks a required key, and with 409
+`releaseConfigEnvironmentInvalid` for an environment of another project or one
+holding no config for the component. A `configEnvironmentId` sent for a jar or
+a component without `configFile` is refused with 400
+`releaseConfigUnsupported`. The same checks run again in the job, which fails
+the release if they no longer hold.
 
 ### Config-only environments
 

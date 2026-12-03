@@ -366,6 +366,86 @@ describe("Config for in the mark-release dialog", () => {
     );
     expect(api.toast.error).not.toHaveBeenCalled();
   });
+
+  it("shows an invalid config environment on the Config for field", async () => {
+    withConfig();
+    api.createRelease.mockRejectedValue(
+      new ApiError(409, "invalid", "releaseConfigEnvironmentInvalid")
+    );
+    await mountDeploys(target("static", [deployment("1", "success")]));
+    await openDialogAndSubmit("1.4.0");
+    const field = document
+      .querySelector("#release-config-environment")
+      ?.closest("[data-slot=field]");
+    expect(field?.textContent).toContain(
+      "This environment has no config for this component. Choose another one."
+    );
+    expect(api.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("says the config values become public", async () => {
+    withConfig();
+    await mountDeploys(target("static", [deployment("1", "success")]));
+    await clickMarkItem();
+    const dialog = document.querySelector("[role=dialog]");
+    expect(dialog?.textContent).toContain(
+      "Every value in it is public, secrets included."
+    );
+  });
+
+  it("lays out an option's name and missing note as separate parts and shows only the name when chosen", async () => {
+    withConfig();
+    await mountDeploys(target("static", [deployment("1", "success")]));
+    await clickMarkItem();
+    const trigger = document.querySelector<HTMLElement>(
+      "[role=dialog] [data-slot=select-trigger]"
+    );
+    expect(
+      trigger?.querySelector("[data-slot=select-value]")?.textContent
+    ).toBe("ACME QA");
+    await act(async () => trigger?.click());
+    const uat = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((o) => o.textContent?.includes("Client UAT"));
+    const parts = [
+      ...(uat?.querySelectorAll("[data-slot=config-option] > span") ?? []),
+    ].map((n) => n.textContent);
+    expect(parts).toEqual(["Client UAT", "Missing: API_URL"]);
+  });
+
+  it("keeps submit disabled while the config environments load", async () => {
+    api.listConfigEnvironments.mockReturnValue(new Promise(() => {}));
+    await mountDeploys(target("static", [deployment("1", "success")]));
+    await clickMarkItem();
+    const submit = [...document.querySelectorAll("button")].find(
+      (b) => b.type === "submit"
+    );
+    expect(submit?.disabled).toBe(true);
+  });
+
+  it.each([
+    [
+      "releaseConfigIncomplete",
+      { names: "API_URL" },
+      "API_URL must be set in this environment first.",
+    ],
+    [
+      "releaseConfigEnvironmentInvalid",
+      undefined,
+      "This environment has no config for this component. Choose another one.",
+    ],
+  ])(
+    "toasts %s when the Config for field is not shown",
+    async (code, params, message) => {
+      api.listConfigEnvironments.mockRejectedValue(new Error("down"));
+      api.createRelease.mockRejectedValue(
+        new ApiError(409, "raw", code, params)
+      );
+      await mountDeploys(target("static", [deployment("1", "success")]));
+      await openDialogAndSubmit("1.4.0");
+      expect(api.toast.error).toHaveBeenCalledWith(message);
+    }
+  );
 });
 
 function release(extra: Record<string, unknown> = {}) {
@@ -468,19 +548,34 @@ describe("Releases page", () => {
     );
   });
 
-  it("shows the config environment after tested on", async () => {
+  it("shows the config environment on the component row that has one", async () => {
     await mountList(
-      [release({ configEnvironmentName: "Client UAT" })],
+      [
+        release({
+          id: "r1",
+          componentKey: "acme-be",
+          configEnvironmentName: null,
+        }),
+        release({
+          id: "r2",
+          componentKey: "acme-fe",
+          configEnvironmentName: "Client UAT",
+        }),
+      ],
       "engineer"
     );
     const header = container.querySelector("[data-slot=card-header]");
-    expect(header?.textContent).toContain("config Client UAT");
+    expect(header?.textContent).not.toContain("config ");
+    const rows = [...container.querySelectorAll("[data-slot=release-row]")];
+    const be = rows.find((r) => r.textContent?.includes("acme-be"));
+    const fe = rows.find((r) => r.textContent?.includes("acme-fe"));
+    expect(be?.textContent).not.toContain("config ");
+    expect(fe?.textContent).toContain("config Client UAT");
   });
 
   it("shows no config text when the release has none", async () => {
     await mountList([release({ configEnvironmentName: null })], "engineer");
-    const header = container.querySelector("[data-slot=card-header]");
-    expect(header?.textContent).not.toContain("config ");
+    expect(container.textContent).not.toContain("config ");
   });
 
   it("shows release notes", async () => {

@@ -117,24 +117,26 @@ export function MarkReleaseDialog({
       queryClient.invalidateQueries({ queryKey: ["releases"] });
       onOpenChange(false);
     } catch (error) {
+      // A config error belongs on the Config for field; when that field is not
+      // shown (the config environments did not load), it becomes a toast.
+      const showConfigError = (message: string) =>
+        configFile
+          ? form.setError("configEnvironmentId", { message })
+          : toast.error(message);
       if (error instanceof ApiError && error.code === "releaseVersionTaken") {
         form.setError("version", { message: t("versionTaken") });
       } else if (
         error instanceof ApiError &&
         error.code === "releaseConfigIncomplete"
       ) {
-        form.setError("configEnvironmentId", {
-          message: t("configIncomplete", {
-            names: String(error.params?.names ?? ""),
-          }),
-        });
+        showConfigError(
+          t("configIncomplete", { names: String(error.params?.names ?? "") })
+        );
       } else if (
         error instanceof ApiError &&
         error.code === "releaseConfigEnvironmentInvalid"
       ) {
-        form.setError("configEnvironmentId", {
-          message: t("configEnvironmentInvalid"),
-        });
+        showConfigError(t("configEnvironmentInvalid"));
       } else {
         toast.error(
           error instanceof Error ? error.message : tCommon("errorGeneric")
@@ -241,14 +243,19 @@ export function MarkReleaseDialog({
                               value={environment.id}
                               disabled={environment.missing.length > 0}
                             >
-                              {environment.name}
-                              {environment.missing.length > 0 && (
-                                <span className="text-xs text-muted-foreground">
-                                  {t("configMissing", {
-                                    names: environment.missing.join(", "),
-                                  })}
-                                </span>
-                              )}
+                              <span
+                                data-slot="config-option"
+                                className="flex flex-col"
+                              >
+                                <span>{environment.name}</span>
+                                {environment.missing.length > 0 && (
+                                  <span className="text-xs text-muted-foreground">
+                                    {t("configMissing", {
+                                      names: environment.missing.join(", "),
+                                    })}
+                                  </span>
+                                )}
+                              </span>
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -271,7 +278,12 @@ export function MarkReleaseDialog({
             >
               {tCommon("cancel")}
             </Button>
-            <Button type="submit" disabled={form.formState.isSubmitting}>
+            <Button
+              type="submit"
+              // Until the config environments load, the dialog cannot tell
+              // whether this component takes a config environment.
+              disabled={form.formState.isSubmitting || configQuery.isPending}
+            >
               {t("submit")}
             </Button>
           </DialogFooter>

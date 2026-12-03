@@ -76,6 +76,7 @@ describe("DeploysClient with no targets", () => {
     const text = container.textContent ?? "";
     expect(text).toContain("Client target");
     expect(text).toContain("acme-web, acme-docs");
+    expect(text).toContain("Every value in it is public, secrets included.");
     expect(text).not.toContain("Add target");
     expect(container.querySelector('a[href="/a"]')).toBeNull();
   });

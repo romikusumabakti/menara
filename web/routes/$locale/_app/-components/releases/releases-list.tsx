@@ -143,12 +143,6 @@ function VersionCard({
             <span>
               {t("testedOn")}{" "}
               <span className="text-foreground">{first.environmentName}</span>
-              {first.configEnvironmentName && (
-                <>
-                  {" · "}
-                  {t("configOf", { name: first.configEnvironmentName })}
-                </>
-              )}
             </span>
             <span className="flex items-center gap-1.5">
               <UserName
@@ -256,6 +250,11 @@ function ReleaseRow({
           >
             {release.componentKey}
           </span>
+          {release.configEnvironmentName && (
+            <span className="text-xs text-muted-foreground">
+              {t("configOf", { name: release.configEnvironmentName })}
+            </span>
+          )}
           {superseded && (
             <span className="sr-only">{t("supersededLabel")}</span>
           )}

@@ -14,6 +14,7 @@ import {
 } from "streamdown";
 import { useTranslations } from "use-intl";
 import { IssueKeyPrefixesContext } from "@/components/issue-key-prefixes";
+import { IssueKeyLink } from "@/components/issues/issue-key-link";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
 import { classifyLink } from "@/lib/markdown-links";
@@ -98,6 +99,9 @@ function textOf(nodes: ElementContent[] | undefined): string {
 
 const linkClass = "text-primary underline underline-offset-4";
 
+// The issue a Menara or Jira key names (remark-issue-keys links keys there).
+const ISSUE_KEY_PATH = /^\/issues\/key\/([^/?#]+)$/;
+
 /**
  * A link by where it points: a profile on this instance is the person's
  * name with their hover card (built from the link text; the card loads on
@@ -133,6 +137,17 @@ function MarkdownLink({
       <a href={target.hash} className={linkClass}>
         {children}
       </a>
+    );
+  const issueKey =
+    target.kind === "app" ? ISSUE_KEY_PATH.exec(target.path)?.[1] : undefined;
+  if (issueKey)
+    return (
+      <IssueKeyLink
+        issueKey={decodeURIComponent(issueKey)}
+        className={linkClass}
+      >
+        {children}
+      </IssueKeyLink>
     );
   if (target.kind === "app")
     return (

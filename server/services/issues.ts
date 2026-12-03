@@ -81,7 +81,7 @@ import type { PushableField } from "@/lib/jira/push";
 import { resolveMentions } from "@/lib/mentions";
 import { notifyIssueAssigned, notifyIssueMention } from "@/lib/notifications";
 import { enqueue, type JobMap } from "@/lib/queue";
-import type { ActionResponse, UserRef } from "@/lib/types";
+import type { ActionResponse, IssueCard, UserRef } from "@/lib/types";
 import {
   issueInputSchema,
   issuePrioritySchema,
@@ -419,6 +419,56 @@ export async function resolveIssueKeyFor(
     .orderBy(sql`${issues.jiraSyncedAt} desc nulls last`, desc(issues.number))
     .limit(1);
   return mirrored ?? null;
+}
+
+/** The hover card of the issue a key names, if the viewer can see it. */
+export async function getIssueCardFor(
+  scope: AccessScope,
+  raw: string
+): Promise<IssueCard | null> {
+  const target = await resolveIssueKeyFor(scope, raw);
+  if (!target) return null;
+  const [row] = await db
+    .select({
+      number: issues.number,
+      jiraKey: issues.jiraKey,
+      title: issues.title,
+      status: issues.status,
+      type: issues.type,
+      priority: issues.priority,
+      projectKey: projects.key,
+      projectName: projects.name,
+      assigneeId: userTable.id,
+      assigneeName: userTable.name,
+      assigneeImage: userTable.image,
+    })
+    .from(issues)
+    .innerJoin(projects, eq(projects.id, issues.projectId))
+    .leftJoin(userTable, eq(userTable.id, issues.assigneeId))
+    .where(
+      and(eq(projects.key, target.projectKey), eq(issues.number, target.number))
+    )
+    .limit(1);
+  if (!row) return null;
+  return {
+    key: issueKey(row),
+    title: row.title,
+    status: row.status,
+    type: row.type,
+    priority: row.priority,
+    projectName: row.projectName,
+    assignee: row.assigneeId
+      ? {
+          id: row.assigneeId,
+          name: row.assigneeName ?? "",
+          image: row.assigneeImage ?? null,
+        }
+      : null,
+  };
+}
+
+export async function getIssueCard(raw: string): Promise<IssueCard | null> {
+  return getIssueCardFor(await accessScopeFromSession(), raw);
 }
 
 /**

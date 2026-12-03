@@ -1,3 +1,5 @@
+import type { IssuePriority, IssueStatus, IssueType } from "@/lib/db/schema";
+
 export interface Backup {
   name: string;
   /** Bytes. */
@@ -8,6 +10,17 @@ export interface Backup {
 
 /** The minimum needed to render a user as an avatar and a linked name. */
 export type UserRef = { id: string; name: string; image: string | null };
+
+/** An issue's hover card: what a key link shows on hover. */
+export type IssueCard = {
+  key: string;
+  title: string;
+  status: IssueStatus;
+  type: IssueType;
+  priority: IssuePriority;
+  projectName: string;
+  assignee: UserRef | null;
+};
 
 /** Profile fields shown on the hover card. Carries no project data. */
 export type UserCardData = UserRef & {

@@ -154,6 +154,33 @@ describe("Markdown", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("issue key links carry the issue hover card and fetch it on hover", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          key: "ACME-12",
+          title: "Iuran report empty",
+          status: "open",
+          type: "bug",
+          priority: "high",
+          projectName: "Acme Membership",
+          assignee: null,
+        }),
+        { headers: { "content-type": "application/json" } }
+      )
+    );
+    const el = await render({ content: "See ACME-12.", mode: "static" });
+    const a = el.querySelector("a[href='/issues/key/ACME-12']");
+    expect(a?.getAttribute("data-slot")).toBe("preview-card-trigger");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await act(async () => {
+      (a as HTMLElement | null)?.focus();
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/issues/get-issue-card?key=ACME-12"
+    );
+  });
+
   it("app links stay in the tab", async () => {
     const el = await render({
       content: "[ACME](/ACME) and [site](https://example.com)",

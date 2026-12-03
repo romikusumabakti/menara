@@ -6,6 +6,7 @@ import {
   issueUpdateSchema,
   uuidSchema,
 } from "@/lib/validation";
+import { notFound } from "@/server/errors";
 import { sessionRouter } from "@/server/router";
 import {
   addComment,
@@ -15,6 +16,7 @@ import {
   createIssue,
   deleteIssue,
   getAssignedIssueCounts,
+  getIssueCard,
   getIssueDetail,
   getIssueFormOptions,
   getOpenIssueCounts,
@@ -64,6 +66,15 @@ export const issuesRouter = sessionRouter()
     "/resolve-issue-key",
     query(z.object({ key: z.string().trim().min(1).max(64) })),
     async (c) => c.json(await resolveIssueKey(c.req.valid("query").key))
+  )
+  .get(
+    "/get-issue-card",
+    query(z.object({ key: z.string().trim().min(1).max(64) })),
+    async (c) => {
+      const card = await getIssueCard(c.req.valid("query").key);
+      if (!card) notFound();
+      return c.json(card);
+    }
   )
   .get(
     "/get-issue-detail",

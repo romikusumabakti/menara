@@ -137,6 +137,23 @@ describe.skipIf(!enabled)("issue key resolution on Postgres", () => {
     ).rejects.toMatchObject({ code: "23505" });
   });
 
+  it("builds the hover card of a visible issue under its displayed key", async () => {
+    expect(await service.getIssueCardFor(scope([ACME]), "BETA-8")).toEqual({
+      key: "BETA-8",
+      title: "two",
+      status: "open",
+      type: "task",
+      priority: "medium",
+      projectName: "ACME",
+      assignee: null,
+    });
+  });
+
+  it("has no card for an issue outside the viewer's projects", async () => {
+    expect(await service.getIssueCardFor(scope([BETA]), "ACME-3")).toBeNull();
+    expect(await service.getIssueCardFor(scope([]), "ACME-3")).toBeNull();
+  });
+
   it("lists the key prefixes a viewer can link", async () => {
     expect(
       [...(await service.listIssueKeyPrefixesFor(scope([ACME])))].sort()

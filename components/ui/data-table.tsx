@@ -465,10 +465,16 @@ export function DataTable<TData extends RowData>({
     navigate(next);
   }, [urlKey, filterColumn, facetIds, columnFilters, sorting]);
 
-  const selectedIds = React.useMemo(
-    () => Object.keys(rowSelection).filter((id) => rowSelection[id]),
-    [rowSelection]
-  );
+  // Only rows still loaded count: after rows are replaced (a refetch, a
+  // delete) an id that is gone must not reach a bulk action.
+  const selectedIds = React.useMemo(() => {
+    const present = new Set(
+      data.map((row, index) => getRowId?.(row) ?? String(index))
+    );
+    return Object.keys(rowSelection).filter(
+      (id) => rowSelection[id] && present.has(id)
+    );
+  }, [data, getRowId, rowSelection]);
   const clearSelection = React.useCallback(() => setRowSelection({}), []);
 
   // Row-click shortcut. Ignore clicks that land on an interactive descendant
@@ -562,6 +568,8 @@ export function DataTable<TData extends RowData>({
   React.useEffect(() => {
     if (shownQueryKey.current === queryKey) return;
     shownQueryKey.current = queryKey;
+    // Rows picked under the old query may no longer be on screen.
+    setRowSelection({});
     if (scrollElement) scrollElement.scrollTop = 0;
     if (cardScrollElement) cardScrollElement.scrollTop = 0;
   }, [queryKey, scrollElement, cardScrollElement]);

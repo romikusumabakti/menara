@@ -287,14 +287,21 @@ function GlobalIssuesClient({
         // (Linear-style) instead of refetching the list; everything else
         // refetches as after any mutation.
         void (async () => {
+          // An in-flight refetch would overwrite the patch with older rows.
+          await queryClient.cancelQueries({ queryKey: listKey });
           patchInfiniteRows(queryClient, listKey, (row) => {
             if (!action.ids.includes(row.id)) return row;
             return action.type === "remove"
               ? null
               : { ...row, ...action.changes };
           });
-          const result = await run(NO_REFETCH);
-          if (!result.success) {
+          let succeeded = false;
+          try {
+            succeeded = (await run(NO_REFETCH)).success;
+          } catch (error) {
+            console.error("Issue update failed:", error);
+          }
+          if (!succeeded) {
             toast.error(t("updateFailed"));
             // Drop the optimistic patch by reloading the real rows.
             await queryClient.invalidateQueries({ queryKey: listKey });

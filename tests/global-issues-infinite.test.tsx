@@ -49,6 +49,11 @@ vi.mock("@/components/issues-board", async (importOriginal) => ({
   ),
 }));
 
+const toastError = vi.fn();
+vi.mock("sonner", () => ({
+  toast: { error: toastError, success: vi.fn() },
+}));
+
 const calls: unknown[] = [];
 const setIssueStatus = vi.fn(async () => ({ success: true }));
 const bulkDeleteIssues = vi.fn(async () => ({ success: true }));
@@ -111,7 +116,7 @@ const messages = enMessages;
 
 const QUERY = { status: "open", view: "table" as const };
 
-async function render() {
+async function render(query: object = QUERY) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -125,7 +130,7 @@ async function render() {
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <GlobalIssuesTable
-            query={QUERY}
+            query={query}
             users={[]}
             allLabels={[]}
             projects={[]}
@@ -153,7 +158,9 @@ const statusOf = (n: number) =>
 beforeEach(() => {
   restoreLayout = stubTableLayout({ regionHeight: () => 2000 });
   calls.length = 0;
-  setIssueStatus.mockClear();
+  setIssueStatus.mockReset();
+  setIssueStatus.mockResolvedValue({ success: true });
+  toastError.mockClear();
   bulkDeleteIssues.mockClear();
   pages = {
     first: {
@@ -247,8 +254,43 @@ it("keys the query by the URL's filters and ignores old page params", () => {
   expect(legacy.cursor).toBeUndefined();
 });
 
-it("loads the first page for a legacy iss_p URL without error", async () => {
-  await render();
-  expect(calls[0]).toEqual({ query: QUERY, pageParam: null });
+it("loads the first page of a legacy iss_p URL's query without error", async () => {
+  const query = issueQueryFromSearch(
+    { status: "open", iss_p: "3", iss_ps: "100" },
+    "me"
+  );
+  await render(query);
+  expect(calls[0]).toEqual({ query, pageParam: null });
+  expect(titles()).toHaveLength(2);
   expect(container.textContent).not.toContain("Something went wrong");
+});
+
+async function clickFirstStatus() {
+  const button = container.querySelector<HTMLButtonElement>(
+    '[data-testid="status"]'
+  );
+  await act(async () => button?.click());
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+it("rolls the patch back and reloads when the update reports failure", async () => {
+  setIssueStatus.mockResolvedValue({ success: false });
+  await render();
+  await clickFirstStatus();
+  expect(toastError).toHaveBeenCalled();
+  expect(calls.length).toBeGreaterThan(1);
+  expect(statusOf(1)).toBe("open");
+});
+
+it("rolls the patch back and reloads when the update request throws", async () => {
+  setIssueStatus.mockRejectedValue(new TypeError("Failed to fetch"));
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  await render();
+  await clickFirstStatus();
+  error.mockRestore();
+  expect(toastError).toHaveBeenCalled();
+  expect(calls.length).toBeGreaterThan(1);
+  expect(statusOf(1)).toBe("open");
 });

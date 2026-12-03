@@ -401,3 +401,44 @@ it("writing table state to the URL drops old pager params", async () => {
     window.history.replaceState(null, "", "/");
   }
 });
+
+function bulkProps(onBulk: (ids: string[]) => void) {
+  return {
+    data: rowsOf(3),
+    bulkActions: (ids: string[]) => (
+      <button type="button" data-testid="bulk" onClick={() => onBulk(ids)}>
+        bulk
+      </button>
+    ),
+  };
+}
+const selectRow = (index: number) =>
+  act(async () =>
+    container
+      .querySelectorAll<HTMLElement>(
+        'tbody tr[aria-rowindex] [role="checkbox"]'
+      )
+      [index]?.click()
+  );
+const bulkButton = () =>
+  container.querySelector<HTMLButtonElement>('[data-testid="bulk"]');
+
+it("clears the selection when the reset key changes", async () => {
+  const onBulk = vi.fn();
+  await render({ ...bulkProps(onBulk), resetKey: "a" });
+  await selectRow(0);
+  expect(bulkButton()).not.toBeNull();
+  await render({ ...bulkProps(onBulk), resetKey: "b" });
+  expect(bulkButton()).toBeNull();
+});
+
+it("hands bulk actions only the selected rows that are still loaded", async () => {
+  const onBulk = vi.fn();
+  await render({ ...bulkProps(onBulk), resetKey: "a" });
+  await selectRow(0);
+  await selectRow(1);
+  // r0 disappears from the rows (a refetch or delete); the key is unchanged.
+  await render({ ...bulkProps(onBulk), data: rowsOf(2, 1), resetKey: "a" });
+  await act(async () => bulkButton()?.click());
+  expect(onBulk).toHaveBeenCalledWith(["r1"]);
+});

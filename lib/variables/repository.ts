@@ -6,6 +6,7 @@ import {
   databaseHosts,
   deployTargets,
   type EnvironmentVariable,
+  environmentConfigComponents,
   environmentServices,
   environments,
   environmentVariables,
@@ -330,16 +331,27 @@ export async function setEnvFileManaged(
     .where(eq(environments.id, environmentId));
 }
 
-/** The services the environment's deploy targets deploy, sorted. */
+/**
+ * The environment's services, sorted and distinct: the components its deploy
+ * targets deploy and those it holds runtime config for without deploying
+ * them (environment_config_components, a client target's config).
+ */
 export async function listEnvironmentServiceKeys(
   environmentId: string
 ): Promise<string[]> {
   const rows = await db
-    .selectDistinct({ componentKey: deployTargets.componentKey })
+    .select({ componentKey: deployTargets.componentKey })
     .from(deployTargets)
     .where(eq(deployTargets.environmentId, environmentId))
-    .orderBy(asc(deployTargets.componentKey));
-  return rows.map((row) => row.componentKey);
+    .union(
+      db
+        .select({ componentKey: environmentConfigComponents.componentKey })
+        .from(environmentConfigComponents)
+        .where(eq(environmentConfigComponents.environmentId, environmentId))
+    );
+  // Sorted here: drizzle wraps a set operation in a subquery, whose order
+  // Postgres does not promise to keep.
+  return rows.map((row) => row.componentKey).sort();
 }
 
 export async function serviceKeyExists(componentKey: string): Promise<boolean> {

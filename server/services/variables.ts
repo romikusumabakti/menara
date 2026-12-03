@@ -190,8 +190,8 @@ export async function requireEnvironment(
 }
 
 /**
- * The merged templates of the services the environment deploys (its deploy
- * targets'), with the user's picks for conflicting names.
+ * The merged templates of the environment's services (its deploy targets'
+ * and its config components'), with the user's picks for conflicting names.
  */
 export async function environmentTemplates(
   environmentId: string,

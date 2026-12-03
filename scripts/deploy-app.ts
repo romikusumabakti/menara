@@ -1,7 +1,9 @@
 // Registers a service (an app component row, without an app), registers a
-// generated artifact service, or rotates a service's CI notify secret.
+// generated artifact service, rotates a service's CI notify secret, or creates
+// a config environment (a client target holding runtime config, never deployed).
 // Usage (production): docker compose exec app bun dist/deploy-app.js <create|create-artifact|set-build-spec|set-secret|rotate> <componentKey> ...
-// Local dev: bun scripts/deploy-app.ts <create|create-artifact|set-build-spec|set-secret|rotate> <componentKey> ...
+//                     docker compose exec app bun dist/deploy-app.js create-config-env --project <KEY> ...
+// Local dev: bun scripts/deploy-app.ts <command> ...
 // First: create-artifact loads lib/authz, whose auth module (better-auth's
 // passkey plugin) pulls in tsyringe, which needs the polyfill before anything.
 import "reflect-metadata";
@@ -25,13 +27,14 @@ const USAGE = `Usage:
   bun dist/deploy-app.js set-build-spec <componentKey> --spec <path.json>
   bun dist/deploy-app.js set-secret <componentKey> <secretName>   (value on stdin)
   bun dist/deploy-app.js rotate <componentKey>
+  bun dist/deploy-app.js create-config-env --project <KEY> --name <name> --kind <release|prod> [--url <url>] --component <key> [--component <key>...]
 --app <appKey> is still accepted by create and create-artifact, but ignored (deprecated).`;
 
 const rawArgs = process.argv.slice(2);
 
 if (rawArgs.includes("--help")) {
   console.log(
-    `${USAGE}\nRegisters a service (no app), registers a generated artifact service in Woodpecker (its notify secret goes straight there), replaces a generated service's build spec, or rotates a service's CI notify secret.`
+    `${USAGE}\nRegisters a service (no app), registers a generated artifact service in Woodpecker (its notify secret goes straight there), replaces a generated service's build spec, rotates a service's CI notify secret, or creates a config environment: a client target with no deploy target that holds the runtime config of the named static components.`
   );
   process.exit(0);
 }
@@ -51,6 +54,11 @@ const { values, positionals } = (() => {
         repo: { type: "string" },
         ci: { type: "string" },
         spec: { type: "string" },
+        project: { type: "string" },
+        name: { type: "string" },
+        kind: { type: "string" },
+        url: { type: "string" },
+        component: { type: "string", multiple: true },
       },
     });
   } catch {
@@ -58,6 +66,50 @@ const { values, positionals } = (() => {
   }
 })();
 const [command, componentKey, bundleImage] = positionals;
+
+if (command === "create-config-env") {
+  const { project, name, kind, url, component } = values;
+  if (
+    positionals.length !== 1 ||
+    !project ||
+    !name ||
+    !(kind === "release" || kind === "prod") ||
+    !component?.length
+  ) {
+    usage();
+  }
+  const { ConfigEnvironmentError, createConfigEnvironment } = await import(
+    "@/lib/environments/config-environment"
+  );
+  try {
+    const created = await createConfigEnvironment({
+      projectKey: project,
+      name,
+      kind,
+      url: url ?? null,
+      componentKeys: component,
+    });
+    console.log(
+      `Created config environment ${project}/${created.slug} (${created.environmentId}) for ${[...new Set(component)].sort().join(", ")}`
+    );
+    process.exit(0);
+  } catch (error) {
+    if (error instanceof ConfigEnvironmentError) {
+      console.error(error.message);
+      process.exit(1);
+    }
+    if (isUniqueViolation(error)) {
+      console.error(
+        `Project ${project} already has an environment named ${name}`
+      );
+      process.exit(1);
+    }
+    console.error(
+      `Creating the environment failed (${describeDbError(error)})`
+    );
+    process.exit(1);
+  }
+}
 
 if (
   !(

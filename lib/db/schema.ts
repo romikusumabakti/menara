@@ -1162,6 +1162,35 @@ export const deployTargets = pgTable(
   ]
 );
 
+// A component an environment holds runtime config for without deploying it:
+// a client target Menara never deploys to (a "config environment"). Its
+// services are these keys plus any deploy target's (listEnvironmentServiceKeys).
+export const environmentConfigComponents = pgTable(
+  "environment_config_components",
+  {
+    environmentId: uuid("environment_id")
+      .notNull()
+      .references(() => environments.id, {
+        name: "environment_config_components_environment_id_environments_id_fk",
+        onDelete: "cascade",
+      }),
+    componentKey: text("component_key")
+      .notNull()
+      .references(() => appComponents.componentKey, {
+        name: "environment_config_components_component_key_app_components_component_key_fk",
+        onDelete: "restrict",
+      }),
+  },
+  (t) => [
+    primaryKey({
+      name: "environment_config_components_pkey",
+      columns: [t.environmentId, t.componentKey],
+    }),
+    // FK index: the onDelete:restrict check on a component delete.
+    index("environment_config_components_component_idx").on(t.componentKey),
+  ]
+);
+
 // A CI-built image tag reported by the build-notify webhook.
 export const builds = pgTable(
   "builds",

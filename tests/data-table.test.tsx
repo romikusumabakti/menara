@@ -442,3 +442,85 @@ it("hands bulk actions only the selected rows that are still loaded", async () =
   await act(async () => bulkButton()?.click());
   expect(onBulk).toHaveBeenCalledWith(["r1"]);
 });
+
+// Linear-style keys over the loaded rows: j/k move the active row, x toggles
+// its selection, Enter opens it; j on the last loaded row asks for more.
+const press = (key: string, init: KeyboardEventInit = {}, target?: Element) =>
+  act(async () => {
+    (target ?? document.body).dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, ...init })
+    );
+  });
+const activeRow = () =>
+  container.querySelector<HTMLElement>('tbody tr[data-active="true"]');
+
+it("j/k move the active row, x selects it, Enter opens it", async () => {
+  const onOpen = vi.fn();
+  const onBulk = vi.fn();
+  await render({ ...bulkProps(onBulk), keyboardNavigation: { onOpen } });
+  expect(activeRow()).toBeNull();
+  await press("j");
+  expect(activeRow()?.textContent).toContain("host-0000");
+  await press("j");
+  await press("j");
+  // Stays on the last row: there is nothing more to load.
+  await press("j");
+  expect(activeRow()?.textContent).toContain("host-0002");
+  await press("k");
+  expect(activeRow()?.textContent).toContain("host-0001");
+  await press("x");
+  expect(container.textContent).toContain("1 row selected");
+  await act(async () => bulkButton()?.click());
+  expect(onBulk).toHaveBeenCalledWith(["r1"]);
+  await press("Enter");
+  expect(onOpen).toHaveBeenCalledWith({
+    id: "r1",
+    name: "host-0001.example.com",
+  });
+});
+
+it("keyboard navigation ignores chords and typing in a field", async () => {
+  const onOpen = vi.fn();
+  await render({ data: rowsOf(3), keyboardNavigation: { onOpen } });
+  await press("j", { ctrlKey: true });
+  await press("j", { metaKey: true });
+  expect(activeRow()).toBeNull();
+  const input = document.createElement("input");
+  document.body.append(input);
+  await press("j", {}, input);
+  input.remove();
+  expect(activeRow()).toBeNull();
+});
+
+it("j on the last loaded row asks for the next page", async () => {
+  regionHeight = 2000;
+  const fetchNextPage = vi.fn();
+  const infinite = {
+    total: 10,
+    hasNextPage: true,
+    isFetchingNextPage: false,
+    isError: false,
+    fetchNextPage,
+  };
+  await render({
+    fillHeight: true,
+    data: rowsOf(2),
+    infinite,
+    keyboardNavigation: { onOpen: vi.fn() },
+  });
+  await press("j");
+  await press("j");
+  fetchNextPage.mockClear();
+  await press("j");
+  expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  expect(activeRow()?.textContent).toContain("host-0001");
+  // The page lands: the next j moves onto its first row.
+  await render({
+    fillHeight: true,
+    data: [...rowsOf(2), ...rowsOf(2, 2)],
+    infinite,
+    keyboardNavigation: { onOpen: vi.fn() },
+  });
+  await press("j");
+  expect(activeRow()?.textContent).toContain("host-0002");
+});

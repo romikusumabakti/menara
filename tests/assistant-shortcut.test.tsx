@@ -160,14 +160,19 @@ describe("the shortcut's label", () => {
 });
 
 describe("the issues table's j/k keys", () => {
+  // The project issue list turns them on through the shared table's
+  // `keyboardNavigation` (tests/data-table.test.tsx drives them).
   it("leave modified chords (Ctrl/Cmd+J) to other handlers", () => {
-    const source = readFileSync(
-      "web/routes/$locale/_app/-components/issues-client.tsx",
-      "utf8"
-    );
-    const handler = source.slice(source.indexOf("function onKey("));
+    const source = readFileSync("components/ui/data-table.tsx", "utf8");
+    const handler = source.slice(source.indexOf("const onNavigationKey ="));
     expect(handler).toMatch(
-      /^function onKey\([^)]*\) \{[\s\S]*?if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;[\s\S]*?e\.key === "j"/
+      /^const onNavigationKey = React\.useEffectEvent\(\(e: KeyboardEvent\) => \{[\s\S]*?if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;[\s\S]*?e\.key === "j"/
     );
+    expect(
+      readFileSync(
+        "web/routes/$locale/_app/-components/issues-client.tsx",
+        "utf8"
+      )
+    ).toContain("keyboardNavigation={{");
   });
 });

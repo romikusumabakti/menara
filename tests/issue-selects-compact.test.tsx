@@ -126,7 +126,7 @@ describe("issue selects compact variant", () => {
   it("every inline issue select passes variant compact or cell", () => {
     for (const file of [
       "components/global-issues-client.tsx",
-      "web/routes/$locale/_app/-components/issues-client.tsx",
+      "components/issue-table-columns.tsx",
       "components/issues-board.tsx",
     ]) {
       const uses = inlineUses(file);
@@ -137,15 +137,13 @@ describe("issue selects compact variant", () => {
   });
 
   it("table rows use the cell variant; cards and the board keep compact", () => {
-    // The project table's three row controls.
-    const project = inlineUses(
-      "web/routes/$locale/_app/-components/issues-client.tsx"
-    );
-    expect(project).toHaveLength(3);
-    for (const use of project) expect(use).toContain('variant="cell"');
-    // The global table's column cells are cell; its mobile cards compact.
+    // The three row controls of the shared issue table columns (global and
+    // project lists).
+    const columns = inlineUses("components/issue-table-columns.tsx");
+    expect(columns).toHaveLength(3);
+    for (const use of columns) expect(use).toContain('variant="cell"');
+    // The global list's mobile cards are compact.
     const global = inlineUses("components/global-issues-client.tsx");
-    expect(global.filter((u) => u.includes('variant="cell"'))).toHaveLength(3);
     expect(global.filter((u) => u.includes('variant="compact"'))).toHaveLength(
       3
     );
@@ -181,9 +179,7 @@ describe("issue selects compact variant", () => {
     const global = uses("components/global-issues-client.tsx");
     expect(global.some((u) => u.includes('className="max-w-40"'))).toBe(true);
     expect(global.some((u) => u.includes('className="max-w-32"'))).toBe(false);
-    const project = uses(
-      "web/routes/$locale/_app/-components/issues-client.tsx"
-    );
-    expect(project.some((u) => u.includes("max-w-32"))).toBe(false);
+    const columns = uses("components/issue-table-columns.tsx");
+    expect(columns.some((u) => u.includes("max-w-32"))).toBe(false);
   });
 });

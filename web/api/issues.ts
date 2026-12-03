@@ -14,12 +14,7 @@ import {
   parseIssueParams,
 } from "@/lib/issue-query";
 import type { issueStatusSchema } from "@/lib/validation";
-import {
-  api,
-  type NO_REFETCH,
-  orFailure,
-  type PostJson,
-} from "@/web/api/client";
+import { api, NO_REFETCH, orFailure, type PostJson } from "@/web/api/client";
 import { refetchPredicate } from "@/web/query-client";
 
 type Status = z.infer<typeof issueStatusSchema>;
@@ -27,7 +22,7 @@ type Status = z.infer<typeof issueStatusSchema>;
 const routes = api.api.issues;
 type Body<K extends keyof typeof routes> = PostJson<typeof routes, K>;
 
-/** The global issues list's filters, sort and page (server: IssueQuery). */
+/** The issue list's filters, sort and page (server: IssueQuery). */
 export type IssueQuery = {
   /** Free text over the title and the human key (`CMEM-42`). */
   q?: string;
@@ -158,6 +153,26 @@ export function issueQueryFromSearch(
 }
 
 /**
+ * The server query of a project's issue table, from its URL: the search
+ * (`q`), the `status` filter and the table's sort (`iss_s`/`iss_d`, written by
+ * the table). Old page params are not read.
+ */
+export function projectIssueQuery(
+  projectId: string,
+  search: Record<string, string | string[] | undefined>
+): Omit<IssueQuery, "cursor" | "offset"> {
+  const { filters, sort, desc } = parseIssueParams(search);
+  return {
+    ...(filters.q ? { q: filters.q } : {}),
+    ...(filters.status ? { status: filters.status } : {}),
+    view: "table",
+    projectId,
+    sort,
+    desc,
+  };
+}
+
+/**
  * Edit the rows of every loaded page of an infinite list in place. A row the
  * edit no longer lets match the filter stays where it is (Linear-style) until
  * the list refetches; return `null` to drop a row (deletes), which also takes
@@ -189,6 +204,50 @@ export function patchInfiniteRows(
       return { ...old, pages: first ? [first, ...rest] : pages };
     }
   );
+}
+
+/**
+ * A list edit applied to an infinite issue list's cached rows: `patch`
+ * changes rows in place, `remove` (a delete) drops them at once.
+ */
+export type IssueListEdit =
+  | { type: "patch"; ids: string[]; changes: Partial<GlobalIssue> }
+  | { type: "remove"; ids: string[] };
+
+/**
+ * Run a list edit against an infinite issue list: patch the cached rows,
+ * call the server without the usual refetch, then either keep the patch
+ * (Linear-style, the row stays put until the next refetch) and refresh
+ * everything else, or reload the list to drop it. `notify` reports the
+ * outcome before the follow-up refetch.
+ */
+export async function editInfiniteIssues(
+  client: QueryClient,
+  queryKey: QueryKey,
+  edit: IssueListEdit,
+  run: (options: typeof NO_REFETCH) => Promise<{ success: boolean }>,
+  notify: { failed: () => void; succeeded?: () => void }
+): Promise<void> {
+  // An in-flight refetch would overwrite the patch with older rows.
+  await client.cancelQueries({ queryKey });
+  patchInfiniteRows(client, queryKey, (row) => {
+    if (!edit.ids.includes(row.id)) return row;
+    return edit.type === "remove" ? null : { ...row, ...edit.changes };
+  });
+  let succeeded = false;
+  try {
+    succeeded = (await run(NO_REFETCH)).success;
+  } catch (error) {
+    console.error("Issue update failed:", error);
+  }
+  if (!succeeded) {
+    notify.failed();
+    // Drop the optimistic patch by reloading the real rows.
+    await client.invalidateQueries({ queryKey });
+    return;
+  }
+  notify.succeeded?.();
+  await refetchBesidesIssueList(client);
 }
 
 /** `statuses` omitted lists every status. */

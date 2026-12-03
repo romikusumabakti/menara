@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
 import { IntlProvider } from "use-intl";
 import { describe, expect, it, vi } from "vitest";
@@ -20,23 +21,38 @@ vi.mock("@/hooks/use-project-name", () => ({
 }));
 
 import {
+  listAllIssuesInfiniteQuery,
+  projectIssueQuery,
+} from "@/web/api/issues";
+import {
   IssuesClient,
   statusFilterHref,
 } from "@/web/routes/$locale/_app/-components/issues-client";
 
 function render(status: string | undefined, canCreate = true) {
+  const search = status ? { status } : {};
+  // The loader's first page, already in the cache: an empty project.
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(
+    listAllIssuesInfiniteQuery(projectIssueQuery("p", search)).queryKey,
+    {
+      pages: [{ rows: [], total: 0, nextCursor: null }],
+      pageParams: [null],
+    }
+  );
   return renderToString(
-    <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <IssuesClient
-        projectId="p"
-        projectKey="CMEM"
-        currentEnvironmentId=""
-        canCreate={canCreate}
-        users={[]}
-        initialIssues={[]}
-        status={status}
-      />
-    </IntlProvider>
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <IssuesClient
+          projectId="p"
+          projectKey="CMEM"
+          currentEnvironmentId=""
+          canCreate={canCreate}
+          users={[]}
+          search={search}
+        />
+      </IntlProvider>
+    </QueryClientProvider>
   );
 }
 

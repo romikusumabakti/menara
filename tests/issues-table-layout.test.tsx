@@ -16,60 +16,49 @@ describe("issue tables use a fixed layout", () => {
     );
   });
 
-  it("the project issues table is table-fixed", () => {
-    const source = readFileSync(
-      "web/routes/$locale/_app/-components/issues-client.tsx",
-      "utf8"
-    );
-    expect(source).toMatch(/<Table\b[^>]*className="[^"]*\btable-fixed\b/);
+  // Both lists share one column set (components/issue-table-columns.tsx);
+  // the project list leaves out the Project column.
+  const PROJECT = "web/routes/$locale/_app/-components/issues-client.tsx";
+  const COLUMNS = "components/issue-table-columns.tsx";
+
+  it("the project issues table is table-fixed like the global one", () => {
+    const project = readFileSync(PROJECT, "utf8");
+    expect(project).toMatch(/tableClassName="table-fixed min-w-\[54\.5rem\]"/);
+    expect(project).toContain("issueTableColumns({");
+    expect(project).toMatch(/showProject: false/);
   });
 
   it("the global issues table is table-fixed", () => {
     const source = readFileSync("components/global-issues-client.tsx", "utf8");
     expect(source).toMatch(/tableClassName="[^"]*\btable-fixed\b/);
-  });
-
-  // Linear-style: the title gets the most width, so the secondary columns
-  // drop out below xl instead of squeezing it.
-  it("hides environment and created below xl in the project table", () => {
-    const source = readFileSync(
-      "web/routes/$locale/_app/-components/issues-client.tsx",
-      "utf8"
-    );
-    const hidden = source.match(/hidden [^"]*xl:table-cell/g) ?? [];
-    expect(hidden.length).toBe(4);
+    expect(source).toMatch(/showProject: true/);
   });
 
   // The global title takes the width the fixed columns leave (no cap), at
   // least 20rem: at 1280px with the sidebar open that is 50+ characters, so
   // Project, Created and Updated only join from 2xl. e2e/issue-create.spec.ts
   // measures it in a real browser.
-  it("gives the global title the remaining width, at least 20rem", () => {
+  it("gives the title the remaining width, at least 20rem", () => {
     const global = readFileSync("components/global-issues-client.tsx", "utf8");
-    expect(global).not.toMatch(/max-w-\[28rem\]/);
-    expect(global).toMatch(
+    const columns = readFileSync(COLUMNS, "utf8");
+    expect(columns).not.toMatch(/max-w-\[28rem\]/);
+    expect(columns).toMatch(
       /headClassName: "min-w-80",\s*cellClassName: "overflow-hidden",\s*label: t\("columnTitle"\)/
     );
     expect(global).toMatch(/tableClassName="table-fixed min-w-\[54\.5rem\]"/);
-    const hidden = global.match(/"hidden w-28 2xl:table-cell"/g) ?? [];
+    const hidden = columns.match(/"hidden w-28 2xl:table-cell"/g) ?? [];
     expect(hidden.length).toBe(3);
-    expect(global).not.toMatch(/[\s"]xl:table-cell/);
+    expect(columns).not.toMatch(/[\s"]xl:table-cell/);
   });
 
   // Keys are up to 10 letters + "-" + number; w-32 shows DEMOPORTAL-12 whole.
   it("gives the key column w-32 and the full key as a tooltip", () => {
-    const project = readFileSync(
-      "web/routes/$locale/_app/-components/issues-client.tsx",
-      "utf8"
-    );
-    expect(project).toContain('<TableHead className="w-32">{t("columnKey")}');
-    expect(project).toMatch(/title=\{issueKey\(\{\s*projectKey,/);
-    const global = readFileSync("components/global-issues-client.tsx", "utf8");
-    expect(global).toMatch(
+    const columns = readFileSync(COLUMNS, "utf8");
+    expect(columns).toMatch(
       /headClassName: "w-32",\s*cellClassName: "truncate",\s*label: t\("columnKey"\)/
     );
-    expect(global).toMatch(/title=\{shownKey\(row\.original\)\}/);
-    expect(global).toMatch(/accessorFn: \(i\) => shownKey\(i\)/);
+    expect(columns).toMatch(/title=\{shownKey\(row\.original\)\}/);
+    expect(columns).toMatch(/accessorFn: \(i\) => shownKey\(i\)/);
   });
 
   it("passes the Jira key to the board cards of both lists", () => {

@@ -213,6 +213,14 @@ type DataTableProps<TData extends RowData> = {
   /** Server mode (see `DataTableInfinite`). Leave unset for a full, client-side list. */
   infinite?: DataTableInfinite;
   /**
+   * Linear-style keys anywhere on the page while the table is shown: j/k move
+   * the active row through the rows shown, x toggles its selection (with
+   * `bulkActions`), Enter hands it to `onOpen`. Keys typed into a field or
+   * with a modifier (Ctrl/Cmd+J opens the assistant) are left alone. In
+   * infinite mode j on the last loaded row asks for the next page.
+   */
+  keyboardNavigation?: { onOpen: (row: TData) => void };
+  /**
    * The caller's own query (filters it keeps outside the table, e.g. a
    * toolbar's URL params). A change scrolls the list back to the top, as a
    * change of the table's own search, sort or facets does. Params neither of
@@ -280,6 +288,7 @@ export function DataTable<TData extends RowData>({
   emptyState,
   fillHeight,
   infinite,
+  keyboardNavigation,
   resetKey,
   isPending,
   initialSorting,
@@ -560,6 +569,75 @@ export function DataTable<TData extends RowData>({
     enabled: virtualize && hasCardLayout,
   });
 
+  // The keyboard's active row (`keyboardNavigation`); -1 = none.
+  const [activeIndex, setActiveIndex] = React.useState(-1);
+  const onNavigationKey = React.useEffectEvent((e: KeyboardEvent) => {
+    // Chords (Ctrl/Cmd+J opens the assistant) belong to other handlers.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = e.target as HTMLElement | null;
+    if (
+      el &&
+      (el.tagName === "INPUT" ||
+        el.tagName === "TEXTAREA" ||
+        el.tagName === "SELECT" ||
+        el.isContentEditable)
+    ) {
+      return;
+    }
+    if (rows.length === 0) return;
+    const current = Math.min(activeIndex, rows.length - 1);
+    if (e.key === "j") {
+      e.preventDefault();
+      if (current < rows.length - 1) {
+        setActiveIndex(current + 1);
+      } else if (
+        infinite?.hasNextPage &&
+        !infinite.isFetchingNextPage &&
+        !infinite.isError
+      ) {
+        // The end of what is loaded: the next j moves onto the new page.
+        infinite.fetchNextPage();
+      }
+    } else if (e.key === "k") {
+      e.preventDefault();
+      setActiveIndex(Math.max((current < 0 ? rows.length : current) - 1, 0));
+    } else if (e.key === "x") {
+      const row = rows[current];
+      if (row && bulkActions && row.getCanSelect()) {
+        e.preventDefault();
+        row.toggleSelected();
+      }
+    } else if (e.key === "Enter") {
+      // Enter on a focused control (a cell's select, a link) is that control's.
+      if (el?.closest("button, a, [role='combobox'], [role='menuitem']")) {
+        return;
+      }
+      const row = rows[current];
+      if (row) {
+        e.preventDefault();
+        keyboardNavigation?.onOpen(row.original);
+      }
+    }
+  });
+  const keyboardOn = keyboardNavigation != null;
+  React.useEffect(() => {
+    if (!keyboardOn) return;
+    const listener = (e: KeyboardEvent) => onNavigationKey(e);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [keyboardOn]);
+  // Keep the active row on screen as j/k walk past the visible window.
+  React.useEffect(() => {
+    if (activeIndex < 0) return;
+    if (virtualize) {
+      rowVirtualizer.scrollToIndex(activeIndex);
+      return;
+    }
+    scrollElement
+      ?.querySelector(`tr[data-index="${activeIndex}"]`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, virtualize, rowVirtualizer, scrollElement]);
+
   // A new query (the table's own search, sort and facets, or the caller's
   // `resetKey`) starts the list at the top. Pages landing for the same query,
   // and URL params neither owns, leave the scroll position alone.
@@ -570,6 +648,7 @@ export function DataTable<TData extends RowData>({
     shownQueryKey.current = queryKey;
     // Rows picked under the old query may no longer be on screen.
     setRowSelection({});
+    setActiveIndex(-1);
     if (scrollElement) scrollElement.scrollTop = 0;
     if (cardScrollElement) cardScrollElement.scrollTop = 0;
   }, [queryKey, scrollElement, cardScrollElement]);
@@ -653,6 +732,7 @@ export function DataTable<TData extends RowData>({
       data-index={index}
       aria-rowindex={headerGroups.length + index + 1}
       data-state={row.getIsSelected() && "selected"}
+      data-active={index === activeIndex || undefined}
       onClick={onRowClick ? handleRowClick(row.original) : undefined}
       onKeyDown={onRowClick ? handleRowKeyDown(row.original) : undefined}
       // No role override here: a <tr> must stay a `row` for the
@@ -660,6 +740,7 @@ export function DataTable<TData extends RowData>({
       // enough to make the shortcut reachable without a pointer.
       tabIndex={onRowClick ? 0 : undefined}
       className={cn(
+        "data-[active=true]:bg-accent/60",
         onRowClick &&
           "cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       )}

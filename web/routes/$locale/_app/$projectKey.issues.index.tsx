@@ -2,9 +2,12 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
-import { resolveStatusFilter } from "@/lib/issue-query";
 import { canProject } from "@/lib/permissions";
-import { listIssuesQuery } from "@/web/api/issues";
+import {
+  listAllIssuesInfiniteQuery,
+  listIssuesQuery,
+  projectIssueQuery,
+} from "@/web/api/issues";
 import {
   getMyProjectAccessQuery,
   getProjectByKeyWithEnvironmentsQuery,
@@ -13,17 +16,27 @@ import { listAssignableUsersQuery } from "@/web/api/users";
 import { requireProjectRole } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { IssuesPending } from "./-components/env/skeletons";
-import { IssuesClient } from "./-components/issues-client";
+import {
+  boardStatuses,
+  IssuesClient,
+  type ProjectIssuesSearch,
+} from "./-components/issues-client";
 
-/** The list's statuses for the `status` URL param (open + in progress by default). */
-const statusesFor = (status: string | undefined) =>
-  resolveStatusFilter(status, "table") ?? undefined;
+/** The params this page reads; others (old pager params) are dropped. */
+const SEARCH_KEYS = ["q", "status", "view", "iss_s", "iss_d"] as const;
 
 export const Route = createFileRoute("/$locale/_app/$projectKey/issues/")({
-  validateSearch: (search: Record<string, unknown>): { status?: string } => ({
-    status: typeof search.status === "string" ? search.status : undefined,
-  }),
-  loaderDeps: ({ search: { status } }) => ({ status }),
+  // The toolbar (search, status, view) and the table's sort live in the URL,
+  // so the table and the board read the same values and a link keeps them.
+  validateSearch: (search: Record<string, unknown>): ProjectIssuesSearch => {
+    const out: ProjectIssuesSearch = {};
+    for (const key of SEARCH_KEYS) {
+      const value = search[key];
+      if (typeof value === "string" && value) out[key] = value;
+    }
+    return out;
+  },
+  loaderDeps: ({ search }) => ({ search }),
   // 404 when the project is unknown or invisible to the caller.
   beforeLoad: async ({ params: { projectKey }, context: { queryClient } }) => {
     const project = await queryClient.query(
@@ -33,7 +46,7 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/issues/")({
     await requireProjectRole(queryClient, project.id);
   },
   loader: async ({
-    deps: { status },
+    deps: { search },
     params: { projectKey },
     context: { queryClient },
   }) => {
@@ -42,10 +55,16 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/issues/")({
     );
     if (!project) throw notFound();
     await Promise.all([
-      loaderQuery(
-        queryClient,
-        listIssuesQuery(project.id, statusesFor(status))
-      ),
+      // The table opens on its first cursor page; the board takes every
+      // issue of the chosen statuses and searches them in the browser.
+      search.view === "board"
+        ? loaderQuery(
+            queryClient,
+            listIssuesQuery(project.id, boardStatuses(search.status))
+          )
+        : queryClient.ensureInfiniteQueryData(
+            listAllIssuesInfiniteQuery(projectIssueQuery(project.id, search))
+          ),
       loaderQuery(queryClient, listAssignableUsersQuery(project.id)),
     ]);
   },
@@ -55,15 +74,12 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/issues/")({
 
 function ProjectIssuesPage() {
   const { projectKey } = Route.useParams();
-  const { status } = Route.useSearch();
+  const search = Route.useSearch();
   const t = useTranslations("issues");
   const project = useSuspenseQuery(
     getProjectByKeyWithEnvironmentsQuery(projectKey)
   ).data;
   if (!project) throw notFound();
-  const issues = useSuspenseQuery(
-    listIssuesQuery(project.id, statusesFor(status))
-  ).data;
   const users = useSuspenseQuery(listAssignableUsersQuery(project.id)).data;
   // Viewers read issues; creating one takes `issue: write` (as the server).
   const roles = useSuspenseQuery(getMyProjectAccessQuery()).data.roles;
@@ -81,8 +97,7 @@ function ProjectIssuesPage() {
         currentEnvironmentId=""
         canCreate={canCreate}
         users={users}
-        initialIssues={issues}
-        status={status}
+        search={search}
       />
     </>
   );

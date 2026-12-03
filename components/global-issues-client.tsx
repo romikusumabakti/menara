@@ -10,6 +10,11 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
 import {
+  issueHref,
+  issueTableColumns,
+  shownKey,
+} from "@/components/issue-table-columns";
+import {
   type AssignableUser,
   AssigneeSelect,
   IssueBoard,
@@ -32,13 +37,8 @@ import {
 } from "@/components/issues-saved-views";
 import { LabelChips } from "@/components/label-ui";
 import { PersonPicker } from "@/components/person-picker";
-import { RelativeTime } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
-import {
-  DataTable,
-  type DataTableColumnDef,
-  DataTableColumnHeader,
-} from "@/components/ui/data-table";
+import { DataTable } from "@/components/ui/data-table";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,32 +57,23 @@ import {
   useRouter,
   useSearchParams,
 } from "@/i18n/navigation";
-import { issueKey } from "@/lib/issue-key";
 import { BOARD_LIMIT, TABLE_URL_KEY } from "@/lib/issue-query";
 import { stripProjectPrefix } from "@/lib/nav-path";
 import type { UserRef } from "@/lib/types";
-import { NO_REFETCH } from "@/web/api/client";
+import type { NO_REFETCH } from "@/web/api/client";
 import {
   bulkDeleteIssues,
   bulkSetAssignee,
   bulkSetStatus,
+  editInfiniteIssues,
   type GlobalIssue,
+  type IssueListEdit,
   type IssueQuery,
   listAllIssuesInfiniteQuery,
   listAllIssuesQuery,
-  patchInfiniteRows,
-  refetchBesidesIssueList,
   setIssueStatus,
   updateIssue,
 } from "@/web/api/issues";
-
-/**
- * One page of issues, patched in place. `remove` covers a bulk delete: the rows
- * disappear the moment the action starts instead of after the round-trip.
- */
-type OptimisticAction =
-  | { type: "patch"; ids: string[]; changes: Partial<GlobalIssue> }
-  | { type: "remove"; ids: string[] };
 
 /**
  * What the server sorts by when the URL says nothing — kept module-level so the
@@ -107,18 +98,6 @@ export function assignableIn(
       u.projectIds === null || wanted.every((id) => u.projectIds?.includes(id))
   );
 }
-
-/** The key a person sees: the Jira key of a mirrored issue, else our own. */
-const shownKey = (issue: GlobalIssue) =>
-  issueKey({
-    projectKey: issue.project.key,
-    number: issue.number,
-    jiraKey: issue.jiraKey,
-  });
-
-/** Issue detail lives under the project key, not under the global list. */
-const issueHref = (issue: GlobalIssue) =>
-  `/${issue.project.key}/issues/${issue.number}`;
 
 type ListProps = {
   users: GlobalAssignee[];
@@ -228,7 +207,7 @@ function GlobalIssuesClient({
   // no flash of stale values in either direction.
   const [rows, applyOptimistic] = React.useOptimistic(
     issues,
-    (state: GlobalIssue[], action: OptimisticAction) =>
+    (state: GlobalIssue[], action: IssueListEdit) =>
       action.type === "remove"
         ? state.filter((i) => !action.ids.includes(i.id))
         : state.map((i) =>
@@ -278,7 +257,7 @@ function GlobalIssuesClient({
   const listKey = infinite?.queryKey;
   const mutate = React.useCallback(
     (
-      action: OptimisticAction,
+      action: IssueListEdit,
       run: (options?: typeof NO_REFETCH) => Promise<{ success: boolean }>,
       successMessage?: string
     ) => {
@@ -286,30 +265,12 @@ function GlobalIssuesClient({
         // The table patches the rows in its cached pages and keeps them there
         // (Linear-style) instead of refetching the list; everything else
         // refetches as after any mutation.
-        void (async () => {
-          // An in-flight refetch would overwrite the patch with older rows.
-          await queryClient.cancelQueries({ queryKey: listKey });
-          patchInfiniteRows(queryClient, listKey, (row) => {
-            if (!action.ids.includes(row.id)) return row;
-            return action.type === "remove"
-              ? null
-              : { ...row, ...action.changes };
-          });
-          let succeeded = false;
-          try {
-            succeeded = (await run(NO_REFETCH)).success;
-          } catch (error) {
-            console.error("Issue update failed:", error);
-          }
-          if (!succeeded) {
-            toast.error(t("updateFailed"));
-            // Drop the optimistic patch by reloading the real rows.
-            await queryClient.invalidateQueries({ queryKey: listKey });
-            return;
-          }
-          if (successMessage) toast.success(successMessage);
-          await refetchBesidesIssueList(queryClient);
-        })();
+        void editInfiniteIssues(queryClient, listKey, action, run, {
+          failed: () => toast.error(t("updateFailed")),
+          succeeded: successMessage
+            ? () => toast.success(successMessage)
+            : undefined,
+        });
         return;
       }
       startTransition(async () => {
@@ -406,177 +367,16 @@ function GlobalIssuesClient({
     [dialog, mutate, t, tCommon]
   );
 
-  const columns = React.useMemo<DataTableColumnDef<GlobalIssue>[]>(
-    () => [
-      {
-        id: "key",
-        accessorFn: (i) => shownKey(i),
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("columnKey")} />
-        ),
-        cell: ({ row }) => (
-          <Link
-            href={issueHref(row.original)}
-            title={shownKey(row.original)}
-            className="font-mono text-sm text-muted-foreground hover:text-foreground hover:underline"
-          >
-            {shownKey(row.original)}
-          </Link>
-        ),
-        enableHiding: false,
-        meta: {
-          headClassName: "w-32",
-          cellClassName: "truncate",
-          label: t("columnKey"),
-        },
-      },
-      {
-        id: "title",
-        accessorKey: "title",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("columnTitle")} />
-        ),
-        cell: ({ row }) => (
-          <span className="flex min-w-0 items-center gap-2 font-medium">
-            <TypeIcon type={row.original.type} />
-            <Link
-              href={issueHref(row.original)}
-              title={row.original.title}
-              className="truncate hover:underline"
-            >
-              {row.original.title}
-            </Link>
-            <LabelChips
-              labels={row.original.labels}
-              max={2}
-              className="inline-flex shrink-0 items-center gap-1"
-            />
-          </span>
-        ),
-        enableHiding: false,
-        // No width of its own: the title takes what the fixed columns leave.
-        // min-w-80 is the floor in an auto layout; under table-fixed the
-        // table's min width below holds it.
-        meta: {
-          headClassName: "min-w-80",
-          cellClassName: "overflow-hidden",
-          label: t("columnTitle"),
-        },
-      },
-      {
-        id: "project",
-        accessorFn: (i) => i.project.name,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("columnProject")} />
-        ),
-        cell: ({ row }) => (
-          <Link
-            href={`/${row.original.project.key}`}
-            title={row.original.project.name}
-            className="text-sm text-muted-foreground hover:underline"
-          >
-            {row.original.project.name}
-          </Link>
-        ),
-        meta: {
-          headClassName: "hidden w-28 2xl:table-cell",
-          cellClassName: "hidden truncate 2xl:table-cell",
-          label: t("columnProject"),
-        },
-      },
-      {
-        id: "status",
-        accessorKey: "status",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("columnStatus")} />
-        ),
-        cell: ({ row }) => (
-          <StatusSelect
-            variant="cell"
-            value={row.original.status}
-            onChange={(s) => onStatusChange(row.original.id, s)}
-          />
-        ),
-        meta: {
-          headClassName: "w-32",
-          cellClassName: "px-1",
-          label: t("columnStatus"),
-        },
-      },
-      {
-        id: "priority",
-        accessorKey: "priority",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("columnPriority")} />
-        ),
-        cell: ({ row }) => (
-          <PrioritySelect
-            variant="cell"
-            value={row.original.priority}
-            onChange={(p) => onPriorityChange(row.original.id, p)}
-          />
-        ),
-        meta: {
-          headClassName: "w-32",
-          cellClassName: "px-1",
-          label: t("columnPriority"),
-        },
-      },
-      {
-        id: "assignee",
-        accessorFn: (i) => i.assignee?.name ?? "",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("columnAssignee")} />
-        ),
-        cell: ({ row }) => (
-          <AssigneeSelect
-            variant="cell"
-            users={assignableIn(users, [row.original.project.id])}
-            value={row.original.assignee?.id ?? null}
-            onChange={(a) => onAssigneeChange(row.original.id, a)}
-          />
-        ),
-        meta: {
-          headClassName: "w-32",
-          cellClassName: "px-1",
-          label: t("columnAssignee"),
-        },
-      },
-      {
-        id: "createdAt",
-        accessorKey: "createdAt",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("columnCreated")} />
-        ),
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground">
-            <RelativeTime date={row.original.createdAt} />
-          </span>
-        ),
-        meta: {
-          headClassName: "hidden w-28 2xl:table-cell",
-          cellClassName: "hidden truncate 2xl:table-cell",
-          label: t("columnCreated"),
-        },
-      },
-      {
-        id: "updatedAt",
-        accessorKey: "updatedAt",
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title={t("columnUpdated")} />
-        ),
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground">
-            <RelativeTime date={row.original.updatedAt} />
-          </span>
-        ),
-        meta: {
-          headClassName: "hidden w-28 2xl:table-cell",
-          cellClassName: "hidden truncate 2xl:table-cell",
-          label: t("columnUpdated"),
-        },
-      },
-    ],
+  const columns = React.useMemo(
+    () =>
+      issueTableColumns({
+        t,
+        showProject: true,
+        usersFor: (issue) => assignableIn(users, [issue.project.id]),
+        onStatusChange,
+        onPriorityChange,
+        onAssigneeChange,
+      }),
     [onAssigneeChange, onPriorityChange, onStatusChange, t, users]
   );
 

@@ -308,9 +308,47 @@ describe("/brand routes", () => {
       expect(res.headers.get("etag")).toBe('"kx1-icon"');
     });
 
-    it("redirects a raster dark logo to the PNG icon", async () => {
-      storeLogo("light", { bytes: SEED, type: "image/png" });
+    const image = (svg: string) =>
+      Buffer.from(
+        svg.match(/<image [^>]*href="data:([^;]+);base64,([^"]+)"/)?.[2] ?? "",
+        "base64"
+      ).toString("latin1");
+
+    it("serves a light SVG with a dark raster as a dark-theme SVG of that image", async () => {
+      storeLogo("light", { bytes: LOGO, type: "image/svg+xml" });
       storeLogo("dark", { bytes: SEED, type: "image/png" });
+      const res = await app.request("/brand/icon.svg?scheme=dark");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("image/svg+xml");
+      const svg = await res.text();
+      expect(svg).toMatch(/^<svg/);
+      expect(svg).toContain("data:image/png;base64,");
+      expect(image(svg)).toContain("PNG");
+      expect(svg).not.toContain("prefers-color-scheme");
+    });
+
+    it("serves a light raster with a dark SVG as an SVG of the light image", async () => {
+      storeLogo("light", { bytes: SEED, type: "image/png" });
+      storeLogo("dark", { bytes: DARK, type: "image/svg+xml" });
+      const res = await app.request("/brand/icon.svg?scheme=light");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("image/svg+xml");
+      const svg = await res.text();
+      expect(svg).toContain("data:image/png;base64,");
+      expect(svg).not.toContain('class="dark"');
+    });
+
+    it("serves the dark SVG of a raster light logo for scheme=dark", async () => {
+      storeLogo("light", { bytes: SEED, type: "image/png" });
+      storeLogo("dark", { bytes: DARK, type: "image/svg+xml" });
+      const svg = await (
+        await app.request("/brand/icon.svg?scheme=dark")
+      ).text();
+      expect(svg).toContain('class="dark"');
+    });
+
+    it("still redirects a lone raster logo to the PNG icon", async () => {
+      storeLogo("light", { bytes: SEED, type: "image/png" });
       const res = await app.request("/brand/icon.svg?scheme=dark", {
         redirect: "manual",
       });

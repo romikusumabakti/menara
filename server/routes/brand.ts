@@ -176,11 +176,13 @@ export const brandRouter = publicRouter()
       if (!light) return c.json({ error: "Not Found" }, 404);
       let svg: string;
       if (pick) {
-        // There is no dark raster icon endpoint: a raster variant falls back
-        // to the light PNG (the only one /brand/icon.png renders).
+        // A raster variant rides in a single-image SVG (as in pairedIcon):
+        // /brand/icon.png only renders the light logo, and the link says SVG.
         const one = pick === "dark" && dark ? dark : light;
-        if (one.type !== SVG) return c.redirect("/brand/icon.png", 302);
-        svg = stillSvg(one.bytes);
+        svg =
+          one.type === SVG
+            ? stillSvg(one.bytes)
+            : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ICON_SIZE} ${ICON_SIZE}"><image width="${ICON_SIZE}" height="${ICON_SIZE}" href="${await iconDataUri(one)}"/></svg>`;
       } else if (dark) svg = await pairedIcon(light, dark);
       else if (light.type === SVG) svg = stillSvg(light.bytes);
       else return c.redirect("/brand/icon.png", 302);

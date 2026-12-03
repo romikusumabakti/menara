@@ -12,9 +12,9 @@ export type LogoStep = "logoLight" | "logoDark";
 
 /**
  * Tailwind steps per accent for the logo and focus ring. Logo: 900 light, 300
- * dark (the primary steps, so the logo reads as the accent). Ring: 500 light and 400 dark, except where that falls below 3:1
- * against the page background (WCAG 1.4.11): orange through sky use 600,
- * yellow 700. web/styles.css binds the same steps; tests/accent-theme.test.ts
+ * dark (the primary steps, so the logo reads as the accent). Ring: 500 light
+ * and 400 dark, except where that falls below 3:1 against the page background
+ * (WCAG 1.4.11): orange through sky use 600, yellow 700. web/styles.css binds the same steps; tests/accent-theme.test.ts
  * checks both agree.
  */
 export const ACCENT_STEPS: Record<TintedAccent, Steps> = {

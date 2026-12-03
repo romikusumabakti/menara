@@ -1,4 +1,5 @@
 import { getComponent } from "@/lib/apps";
+import { runtimeConfigFile } from "@/lib/ci/build-spec";
 import type { DeployTarget } from "@/lib/db/schema";
 import {
   artifactStagingDir,
@@ -35,6 +36,11 @@ import {
   createRun,
   failRun,
 } from "@/lib/run-progress";
+import { renderRuntimeConfig } from "@/lib/runtime-config/render";
+import {
+  RuntimeConfigError,
+  resolveRuntimeConfig,
+} from "@/lib/runtime-config/resolve";
 import { shq } from "@/lib/sh";
 import {
   executeRemoteCommand,
@@ -316,7 +322,8 @@ async function runClaimedDeployment(
       deployment.tag,
       { ...target, kind: target.kind },
       component.bundleImage,
-      credentials
+      credentials,
+      target.kind === "static" ? runtimeConfigFile(component.buildSpec) : null
     );
     return;
   }
@@ -529,8 +536,15 @@ async function runArtifactDeployment(
   tag: string,
   target: DeployTarget & { kind: "jar" | "static" },
   image: string,
-  credentials: SshTarget
+  credentials: SshTarget,
+  configFile: string | null = null
 ): Promise<void> {
+  // Resolved before any SSH so a missing required variable stops the deploy
+  // with nothing touched; the same result feeds the upload below.
+  const runtimeConfig = configFile
+    ? await resolveStaticRuntimeConfig(target)
+    : null;
+
   let script: string;
   if (target.kind === "jar") {
     if (!target.jarName || !target.systemdUnit) {
@@ -590,6 +604,21 @@ async function runArtifactDeployment(
       layer.stream,
       { timeoutMs: ARTIFACT_EXTRACT_TIMEOUT_MS }
     );
+    if (configFile && runtimeConfig) {
+      // Overwrites any file the artifact ships; inside the staging dir, so the
+      // script's ownership fix-up covers it and the cleanup removes it.
+      await uploadRemoteContent(
+        credentials,
+        renderRuntimeConfig(runtimeConfig),
+        `${staging}/bundle/artifact/${configFile}`,
+        0o644
+      );
+      // Key count only: values may be secrets.
+      await appendRunOutput(
+        runId,
+        `Wrote runtime config ${configFile} (${Object.keys(runtimeConfig).length} keys)`
+      );
+    }
     // The upload can take minutes; check again before touching what runs.
     await requireLiveDeployment(deploymentId);
     // Not best-effort: if it cannot be recorded, do not touch the server.
@@ -619,6 +648,27 @@ async function runArtifactDeployment(
   });
   const trimmed = output.trim();
   if (trimmed) await appendRunOutput(runId, trimmed);
+}
+
+/** The environment's runtime config values; a missing required one aborts. */
+async function resolveStaticRuntimeConfig(
+  target: DeployTarget
+): Promise<Record<string, string>> {
+  try {
+    const { values, missing } = await resolveRuntimeConfig(
+      target.environmentId,
+      target.componentKey
+    );
+    if (missing.length > 0) {
+      throw new DeployAborted(
+        `Runtime config is missing required variables: ${missing.join(", ")}`
+      );
+    }
+    return values;
+  } catch (err) {
+    if (err instanceof RuntimeConfigError) throw new DeployAborted(err.message);
+    throw err;
+  }
 }
 
 /**

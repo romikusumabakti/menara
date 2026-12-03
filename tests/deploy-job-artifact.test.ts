@@ -102,6 +102,12 @@ const variables = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/variables/managed-env", () => variables);
 
+const runtimeConfig = vi.hoisted(() => ({ resolveRuntimeConfig: vi.fn() }));
+vi.mock("@/lib/runtime-config/resolve", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/runtime-config/resolve")>()),
+  resolveRuntimeConfig: runtimeConfig.resolveRuntimeConfig,
+}));
+
 const { handleDeploy } = await import("@/lib/jobs/deploy");
 const { ArtifactImageError } = await import("@/lib/registry/artifact");
 const {
@@ -126,11 +132,15 @@ function outputLines(): string[] {
   return progress.appendRunOutput.mock.calls.map((c) => c[1] as string);
 }
 
-function useTarget(target: typeof jarTarget | typeof staticTarget) {
+function useTarget(
+  target: typeof jarTarget | typeof staticTarget,
+  buildSpec: unknown = null
+) {
   repo.getTarget.mockResolvedValue(target);
   apps.getComponent.mockResolvedValue({
     componentKey: target.componentKey,
     bundleImage: `${target.componentKey}-deploy`,
+    buildSpec,
   });
 }
 
@@ -444,5 +454,95 @@ describe("handleDeploy for a static target", () => {
     );
     expect(composeScript.buildDeployScript).not.toHaveBeenCalled();
     expect(processor.handleCreateDatabaseBackup).not.toHaveBeenCalled();
+  });
+});
+
+describe("handleDeploy runtime config for a static target", () => {
+  const specWithConfig = {
+    branches: [],
+    artifact: { kind: "static", configFile: "config.js" },
+  };
+
+  it("uploads the rendered config into the staging bundle between extract and script", async () => {
+    useTarget(staticTarget, specWithConfig);
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: { A: "1" },
+      missing: [],
+    });
+
+    await expect(handleDeploy(payload)).resolves.toEqual({
+      status: "success",
+    });
+
+    expect(runtimeConfig.resolveRuntimeConfig).toHaveBeenCalledWith(
+      ENV_ID,
+      "core-web-frontend"
+    );
+    expect(ssh.uploadRemoteContent).toHaveBeenCalledTimes(1);
+    expect(ssh.uploadRemoteContent).toHaveBeenCalledWith(
+      credentials,
+      'window.__APP_CONFIG__ = {"A":"1"};\n',
+      `${STATIC_STAGING}/bundle/artifact/config.js`,
+      0o644
+    );
+    const pipeOrder = ssh.pipeToRemoteCommand.mock.invocationCallOrder[0];
+    const uploadOrder = ssh.uploadRemoteContent.mock.invocationCallOrder[0];
+    const markOrder = repo.markScriptStarted.mock.invocationCallOrder[0];
+    const execOrder = ssh.executeRemoteCommand.mock.invocationCallOrder[0];
+    expect(pipeOrder).toBeLessThan(uploadOrder as number);
+    expect(uploadOrder).toBeLessThan(markOrder as number);
+    expect(uploadOrder).toBeLessThan(execOrder as number);
+    expect(outputLines()).toContain("Wrote runtime config config.js (1 keys)");
+    // Values never reach the run log.
+    for (const line of outputLines()) expect(line).not.toContain('"1"');
+  });
+
+  it("aborts before any SSH when a required variable is missing", async () => {
+    useTarget(staticTarget, specWithConfig);
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: {},
+      missing: ["A", "B"],
+    });
+
+    await expect(handleDeploy(payload)).resolves.toEqual({ status: "failed" });
+
+    expect(ssh.pipeToRemoteCommand).not.toHaveBeenCalled();
+    expect(ssh.executeRemoteCommand).not.toHaveBeenCalled();
+    expect(ssh.uploadRemoteContent).not.toHaveBeenCalled();
+    expect(registry.openArtifactLayer).not.toHaveBeenCalled();
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN_ID,
+      "Runtime config is missing required variables: A, B"
+    );
+  });
+
+  it("a failed upload removes the staging dir and never runs the script", async () => {
+    silenceErrors();
+    useTarget(staticTarget, specWithConfig);
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: { A: "1" },
+      missing: [],
+    });
+    ssh.uploadRemoteContent.mockRejectedValue(new Error("sftp down"));
+    ssh.executeRemoteCommand.mockResolvedValue("");
+
+    await expect(handleDeploy(payload)).resolves.toEqual({ status: "failed" });
+
+    expect(repo.markScriptStarted).not.toHaveBeenCalled();
+    expect(removeStagingCalls(STATIC_STAGING)).toHaveLength(1);
+    expect(ssh.executeRemoteCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a static component without configFile and a jar untouched", async () => {
+    useTarget(staticTarget, { branches: [], artifact: { kind: "static" } });
+    await handleDeploy(payload);
+    useTarget(jarTarget, {
+      branches: [],
+      artifact: { kind: "jar", configFile: "config.js" },
+    });
+    await handleDeploy(payload);
+
+    expect(runtimeConfig.resolveRuntimeConfig).not.toHaveBeenCalled();
+    expect(ssh.uploadRemoteContent).not.toHaveBeenCalled();
   });
 });

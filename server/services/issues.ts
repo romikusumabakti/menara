@@ -939,8 +939,10 @@ export async function listAllIssuesFor(
       nextCursor: hasMore && last ? encodeCursor(last.position) : null,
     };
   } catch (error) {
+    // Not an empty page: in an infinite list that would end the list
+    // silently mid-scroll. The caller gets the failure and can retry.
     console.error("Failed to list all issues:", error);
-    return { rows: [], total: query.cursor ? null : 0, nextCursor: null };
+    throw error;
   }
 }
 

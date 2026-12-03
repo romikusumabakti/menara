@@ -147,6 +147,14 @@ beforeEach(() => {
 });
 
 describe("list_issues", () => {
+  it("lets a service failure propagate to executeTool's generic error", async () => {
+    const cores = fakeCores();
+    cores.listIssues.mockRejectedValue(new Error("db down"));
+    await expect(listIssuesTool(contextFor(cores), NO_FILTERS)).rejects.toThrow(
+      "db down"
+    );
+  });
+
   it("an empty query lists issues", async () => {
     const cores = fakeCores();
     cores.listIssues.mockResolvedValue({ rows: [issueRow()], total: 1 });

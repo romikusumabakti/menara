@@ -3,6 +3,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import { ISSUE_SORTS } from "@/lib/issue-query";
+import { encodeCursor } from "@/lib/keyset";
 
 // Keyset cursor pages of the global issue list against a real Postgres: ties
 // on updated_at/priority, many unassigned rows, a row inserted mid-scroll.
@@ -156,6 +157,51 @@ describe.skipIf(!enabled)("issue keyset pages on Postgres", () => {
       });
     }
   }
+
+  it("orders by the sort column itself, in both directions", async () => {
+    const all = async (
+      sort: "assignee" | "updatedAt" | "priority",
+      desc: boolean
+    ) => (await drain({ sort, desc })).flatMap((p) => p.rows);
+    for (const desc of [true, false]) {
+      // Unassigned rows are last in both directions, assigned ones ordered.
+      const rows = await all("assignee", desc);
+      const firstNull = rows.findIndex((r) => r.assignee === null);
+      expect(firstNull).toBeGreaterThan(0);
+      expect(rows.slice(firstNull).every((r) => r.assignee === null)).toBe(
+        true
+      );
+      const names = rows.slice(0, firstNull).map((r) => r.assignee?.name ?? "");
+      const sorted = [...names].sort();
+      expect(names).toEqual(desc ? sorted.reverse() : sorted);
+
+      const times = (await all("updatedAt", desc)).map((r) =>
+        r.updatedAt.getTime()
+      );
+      for (let i = 1; i < times.length; i++) {
+        const [a, b] = [times[i - 1] as number, times[i] as number];
+        expect(desc ? a >= b : a <= b).toBe(true);
+      }
+
+      const ranks = (await all("priority", desc)).map((r) =>
+        ["low", "medium", "high", "urgent"].indexOf(r.priority)
+      );
+      for (let i = 1; i < ranks.length; i++) {
+        const [a, b] = [ranks[i - 1] as number, ranks[i] as number];
+        expect(desc ? a >= b : a <= b).toBe(true);
+      }
+    }
+  });
+
+  it("throws on an unexpected database error instead of ending the list", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Passes cursor validation (any text) but Postgres refuses a NUL byte.
+    const cursor = encodeCursor(["a\u0000b", ACME]);
+    await expect(
+      service.listAllIssuesFor(scope, { sort: "title", cursor })
+    ).rejects.toThrow();
+    spy.mockRestore();
+  });
 
   it("returns the total on the first page only", async () => {
     const pages = await drain({});

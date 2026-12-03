@@ -193,4 +193,54 @@ describe.skipIf(!enabled)("keyset paging on Postgres", () => {
       }
     }
   });
+
+  it("serves a keyset page from the new indexes", async () => {
+    const cases = [
+      { table: "issues", col: "updated_at", where: "" },
+      { table: "issues", col: "created_at", where: "" },
+      { table: "activity_log", col: "created_at", where: "" },
+    ];
+    // Realistic volume so the planner prefers the index over seq scan + sort.
+    await client.unsafe(`
+      insert into projects (id, name, key)
+        values ('00000000-0000-7000-8000-0000000000a1', 'ACME', 'ACME');
+      insert into issues (project_id, number, title, created_at, updated_at)
+        select '00000000-0000-7000-8000-0000000000a1', i, 'issue ' || i,
+               now() - (i * interval '1 second'), now() - (i * interval '1 second')
+        from generate_series(1, 30000) i;
+      insert into activity_log (action, data, created_at)
+        select 'test', '{}'::jsonb,
+               now() - (i * interval '1 second')
+        from generate_series(1, 30000) i;
+      analyze issues; analyze activity_log;
+    `);
+    for (const { table, col } of cases) {
+      const keys: KeysetKey[] = [{ expr: sql.raw(col), cast: "timestamp" }, ID];
+      const [first] = await db.execute<{ position: string[] }>(
+        sql`select ${keysetPosition(keys)} as position from ${sql.raw(table)}
+            order by ${sql.join(keysetOrderBy(keys, "desc"), sql`, `)} offset 100 limit 1`
+      );
+      const plan = await db.execute<{ "QUERY PLAN": string }>(
+        sql`explain select id from ${sql.raw(table)}
+            where ${keysetAfter(keys, "desc", first?.position ?? [])}
+            order by ${sql.join(keysetOrderBy(keys, "desc"), sql`, `)} limit 50`
+      );
+      const text = [...plan].map((r) => r["QUERY PLAN"]).join("\n");
+      expect(text, `${table}.${col}\n${text}`).toMatch(/Index (Only )?Scan/);
+      expect(text, text).not.toMatch(/Sort/);
+    }
+  });
+
+  it("an all-null position on nullsLast keys matches nothing", async () => {
+    const nullable: KeysetKey[] = [
+      { expr: col("name"), cast: "text", nullsLast: true },
+      { expr: col("n"), cast: "int", nullsLast: true },
+    ];
+    for (const dir of ["asc", "desc"] as const) {
+      const rows = await db.execute<{ id: string }>(
+        sql`select id from ks_rows where ${keysetAfter(nullable, dir, [null, null])}`
+      );
+      expect([...rows]).toHaveLength(0);
+    }
+  });
 });

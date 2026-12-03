@@ -666,8 +666,8 @@ export const runs = pgTable(
     // (getEnvironmentRuns, getEnvironmentKpis, findLatestByKind, DISTINCT ON).
     index("runs_environment_run_id_idx").on(
       t.environmentId,
-      t.runAt.desc(),
-      t.id.desc()
+      t.runAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst()
     ),
     // getActiveRuns filters status='started'.
     index("runs_status_idx").on(t.status),
@@ -1582,9 +1582,15 @@ export const issues = pgTable(
     index("issues_project_status_idx").on(t.projectId, t.status),
     // Default order of the cross-project list (newest activity first), keyset
     // paged on (updated_at, id): paging without it sorts the table every page.
-    index("issues_updated_at_id_idx").on(t.updatedAt.desc(), t.id.desc()),
+    index("issues_updated_at_id_idx").on(
+      t.updatedAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst()
+    ),
     // The same list sorted by creation date (the assistant's date filters).
-    index("issues_created_at_id_idx").on(t.createdAt.desc(), t.id.desc()),
+    index("issues_created_at_id_idx").on(
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst()
+    ),
     // Cross-project filters: "assigned to me" and the status dropdown.
     index("issues_assignee_idx").on(t.assigneeId),
     index("issues_status_idx").on(t.status),
@@ -1759,7 +1765,12 @@ export const activityLog = pgTable(
     data: jsonb("data").$type<Record<string, string | number>>().notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
-  (t) => [index("activity_created_id_idx").on(t.createdAt.desc(), t.id.desc())]
+  (t) => [
+    index("activity_created_id_idx").on(
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst()
+    ),
+  ]
 );
 
 // =========================

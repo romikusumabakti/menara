@@ -10,7 +10,17 @@ export type KeysetKey = {
   cast: "timestamp" | "timestamptz" | "text" | "int" | "uuid" | (string & {});
   /** NULLs sort after every value in both directions. */
   nullsLast?: boolean;
+  /** For enum keys: the allowed values, checked when a cursor is decoded. */
+  values?: readonly string[];
 };
+
+/** A cursor that is malformed or does not fit the keys; consumers answer 400 `invalid_cursor`. */
+export class InvalidCursorError extends Error {
+  constructor(message = "Invalid cursor") {
+    super(message);
+    this.name = "InvalidCursorError";
+  }
+}
 
 const CAST_PATTERN = /^[a-z_][a-z0-9_]*$/i;
 
@@ -113,4 +123,73 @@ export function decodeCursor(
     // fall through
   }
   return null;
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TIMESTAMP_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.\d{6}(?<offset>[+-]\d{2}(?::\d{2})?)?$/;
+
+function validTimestamp(value: string, withOffset: boolean): boolean {
+  const m = TIMESTAMP_RE.exec(value);
+  if (!m || Boolean(m.groups?.offset) !== withOffset) return false;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const date = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  return (
+    date.getUTCFullYear() === y &&
+    date.getUTCMonth() === mo - 1 &&
+    date.getUTCDate() === d &&
+    h < 24 &&
+    mi < 60 &&
+    s < 60
+  );
+}
+
+function validValue(key: KeysetKey, value: string): boolean {
+  switch (key.cast) {
+    case "uuid":
+      return UUID_RE.test(value);
+    case "timestamp":
+      return validTimestamp(value, false);
+    case "timestamptz":
+      return validTimestamp(value, true);
+    case "int":
+      return (
+        /^-?\d{1,10}$/.test(value) &&
+        Math.abs(Number(value)) <= 2_147_483_648 &&
+        Number(value) <= 2_147_483_647
+      );
+    case "text":
+      return true;
+    default:
+      return key.values ? key.values.includes(value) : value.length > 0;
+  }
+}
+
+/**
+ * Decodes a cursor and checks every member against its key: shape and range
+ * per cast, enum membership, and no null on a key that is not `nullsLast`.
+ * Anything else would reach Postgres as a failing cast (a 500) or silently
+ * drop a branch of the predicate.
+ */
+export function decodeKeysetCursor(
+  cursor: string,
+  keys: KeysetKey[]
+): (string | null)[] {
+  const values = decodeCursor(cursor, keys.length);
+  if (!values) throw new InvalidCursorError();
+  keys.forEach((key, i) => {
+    const value = values[i] ?? null;
+    if (value === null ? !key.nullsLast : !validValue(key, value)) {
+      throw new InvalidCursorError();
+    }
+  });
+  return values;
 }

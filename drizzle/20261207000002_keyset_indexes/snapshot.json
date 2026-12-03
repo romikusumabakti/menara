@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "451963f4-7a4d-4b35-97e4-0de409666711",
+  "id": "19fb22d2-2821-46c3-8a25-646eac1e3699",
   "prevIds": [
     "79a5483b-5635-4b06-ad7f-93ad15d7d22f"
   ],
@@ -191,14 +191,14 @@
             "value": "created_at",
             "isExpression": false,
             "asc": false,
-            "nullsFirst": false,
+            "nullsFirst": true,
             "opclass": null
           },
           {
             "value": "id",
             "isExpression": false,
             "asc": false,
-            "nullsFirst": false,
+            "nullsFirst": true,
             "opclass": null
           }
         ],
@@ -222,14 +222,14 @@
             "value": "updated_at",
             "isExpression": false,
             "asc": false,
-            "nullsFirst": false,
+            "nullsFirst": true,
             "opclass": null
           },
           {
             "value": "id",
             "isExpression": false,
             "asc": false,
-            "nullsFirst": false,
+            "nullsFirst": true,
             "opclass": null
           }
         ],
@@ -253,14 +253,14 @@
             "value": "created_at",
             "isExpression": false,
             "asc": false,
-            "nullsFirst": false,
+            "nullsFirst": true,
             "opclass": null
           },
           {
             "value": "id",
             "isExpression": false,
             "asc": false,
-            "nullsFirst": false,
+            "nullsFirst": true,
             "opclass": null
           }
         ],
@@ -291,14 +291,14 @@
             "value": "run_at",
             "isExpression": false,
             "asc": false,
-            "nullsFirst": false,
+            "nullsFirst": true,
             "opclass": null
           },
           {
             "value": "id",
             "isExpression": false,
             "asc": false,
-            "nullsFirst": false,
+            "nullsFirst": true,
             "opclass": null
           }
         ],

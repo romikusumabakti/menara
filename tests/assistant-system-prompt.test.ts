@@ -42,7 +42,7 @@ describe("buildSystemPrompt", () => {
       "Refer to a project by its name with its key in parentheses, linked to its url from the tools, e.g. [Acme Membership (ACME)](url). Never write a bare project key, except in code citations."
     );
     expect(text).toContain(
-      "Refer to a person by name, linked to their profileUrl from the tools. Use only URLs returned by tools; never construct one."
+      "Refer to a person by name, linked to their profileUrl from the tools. Link an issue by its key to that issue's url from the tools, never to a person's profileUrl. Use only URLs returned by tools; never construct one."
     );
   });
 

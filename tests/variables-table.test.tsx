@@ -39,6 +39,7 @@ import { VariablesClient } from "../web/routes/$locale/_app/-components/env/vari
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const ENGINEER = "engineer" as const;
 const t = messages.variables;
 const variable = (i: number) => ({
   name: `${i % 2 ? "API" : "DB"}_SETTING_${String(i).padStart(2, "0")}`,
@@ -61,7 +62,7 @@ async function render(count: number) {
       <QueryClientProvider client={new QueryClient()}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <DialogProvider>
-            <ProjectRoleProvider role="engineer">
+            <ProjectRoleProvider role={ENGINEER}>
               <VariablesClient
                 environmentId="0197f3a0-1b2c-7def-8000-0123456789e1"
                 listing={

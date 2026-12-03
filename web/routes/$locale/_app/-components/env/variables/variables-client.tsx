@@ -187,6 +187,7 @@ export function VariablesClient({
   const hasMasked = variables.some((v) => v.kind !== "plain");
 
   const kindLabel = (kind: VariableRow["kind"]) => t(`kind.${kind}`);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the row handlers and kindLabel are recreated each render but only read state listed here
   const columns = React.useMemo<DataTableColumnDef<VariableRow>[]>(
     () => [
       {
@@ -259,9 +260,9 @@ export function VariablesClient({
           ]
         : []),
     ],
-    // biome-ignore lint/correctness/useExhaustiveDependencies: handlers are recreated each render; rows re-render with the table
     [t, tCommon, canWrite, revealed, busy]
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: kindLabel only reads t
   const facets = React.useMemo<DataTableFacet[]>(
     () => [
       {
@@ -272,7 +273,6 @@ export function VariablesClient({
           .map((kind) => ({ value: kind, label: kindLabel(kind) })),
       },
     ],
-    // biome-ignore lint/correctness/useExhaustiveDependencies: kindLabel only reads t
     [t, variables]
   );
   return (

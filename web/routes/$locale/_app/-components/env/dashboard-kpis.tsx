@@ -97,7 +97,11 @@ function KpiCard({
         {entry ? (
           <>
             {errorText && lastRun ? (
-              <TooltipHint label={errorText}>{lastRun}</TooltipHint>
+              <TooltipHint label={errorText}>
+                <button type="button" className="min-w-0 text-left">
+                  {lastRun}
+                </button>
+              </TooltipHint>
             ) : (
               lastRun
             )}

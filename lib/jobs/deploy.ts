@@ -26,7 +26,12 @@ import {
 import { deployTagSchema, envVarNameSchema } from "@/lib/deploy/validation";
 import { DiskFullError, isDiskFullOutput } from "@/lib/disk/errors";
 import { loadServerCredentials } from "@/lib/environments";
-import { failRunFrom, runFailureFrom, serverLabel } from "@/lib/jobs/fail-run";
+import {
+  diskFullFrom,
+  failRunFrom,
+  runFailureFrom,
+  serverLabel,
+} from "@/lib/jobs/fail-run";
 import { handleCreateDatabaseBackup } from "@/lib/jobs/processor";
 import { legacy } from "@/lib/legacy";
 import { enqueue, type JobMap } from "@/lib/queue";
@@ -280,6 +285,8 @@ async function scriptFailure(
   if (output) {
     await bestEffort("append to the run", () => appendRunOutput(runId, output));
   }
+  // Accepted trade-off: a non-fatal disk warning anywhere in the output also
+  // labels the failure diskFull.
   // Checked on the full output: the one-line summary below can drop the
   // line that says the disk is full.
   if (isDiskFullOutput(output)) {
@@ -622,7 +629,10 @@ async function runArtifactDeployment(
       buildArtifactExtractCommand(staging),
       layer.stream,
       { timeoutMs: ARTIFACT_EXTRACT_TIMEOUT_MS }
-    );
+    ).catch(async (err) => {
+      // tar on a full disk: name the server here, where the target is known.
+      throw await diskFullFrom(err, credentials);
+    });
     if (runtimeConfig) {
       const artifactDir = `${staging}/bundle/artifact`;
       const configPath = `${artifactDir}/${runtimeConfig.file}`;

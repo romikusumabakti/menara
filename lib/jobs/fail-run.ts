@@ -1,7 +1,11 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { servers } from "@/lib/db/schema";
-import { DiskFullError, isDiskFullOutput } from "@/lib/disk/errors";
+import {
+  DiskFullError,
+  type DiskFullParams,
+  isDiskFullOutput,
+} from "@/lib/disk/errors";
 import type { CodedRunError } from "@/lib/disk/types";
 import { RemoteCommandError } from "@/lib/remote-command-error";
 import { failRun } from "@/lib/run-progress";
@@ -61,4 +65,19 @@ export async function failRunFrom(
   opts: FailOptions = {}
 ): Promise<boolean> {
   return failRun(runId, await runFailureFrom(err, target), opts);
+}
+
+/**
+ * The error to throw from a step that talks to `target`: a DiskFullError
+ * naming that server when the command failed on a full disk, else `err`
+ * unchanged. Lets a step on another host than the job's own keep its server.
+ */
+export async function diskFullFrom(
+  err: unknown,
+  target: FailTarget
+): Promise<unknown> {
+  const failure = await runFailureFrom(err, target);
+  return typeof failure !== "string" && failure.code === "diskFull"
+    ? new DiskFullError(failure.params as DiskFullParams)
+    : err;
 }

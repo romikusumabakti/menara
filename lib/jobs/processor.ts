@@ -48,7 +48,7 @@ import {
   sharedDbRole,
 } from "@/lib/jobs/commands";
 import { handleDeploy } from "@/lib/jobs/deploy";
-import { failRunFrom } from "@/lib/jobs/fail-run";
+import { diskFullFrom, failRunFrom } from "@/lib/jobs/fail-run";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { runProvisioning } from "@/lib/jobs/provision";
 import { handlePrepareRelease } from "@/lib/jobs/release";
@@ -549,7 +549,10 @@ async function transferBackupToTarget(
     srcCreds,
     buildExtractCommand(sourceEnvironment, sourceFile, srcHostTmp),
     DATA_COMMAND_TIMEOUT_MS
-  );
+  ).catch(async (err) => {
+    // A full disk here is the source server's, not the restore target's.
+    throw await diskFullFrom(err, srcCreds);
+  });
   try {
     await downloadRemoteFile(srcCreds, srcHostTmp, localTmp);
     await uploadRemoteFile(dstCreds, localTmp, dstHostTmp);
@@ -599,8 +602,6 @@ async function handleRestoreDatabaseBackup(
   const dbName = database ?? db.dbName;
   const credentials = { ...sshTarget(db.server), run: runId };
 
-  if (!filename) throw new Error("Filename is required");
-
   // Optional cross-environment source: read the backup from another environment.
   // - Same DB location (server + service + type): read its `dbBackupPath`
   //   directly — the target's DB server already reaches that path.
@@ -610,6 +611,8 @@ async function handleRestoreDatabaseBackup(
   let backupPath = db.dbBackupPath;
   let cleanupTransfer: (() => Promise<void>) | null = null;
   try {
+    if (!filename) throw new Error("Filename is required");
+
     if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) {
       const sourceEnvironment =
         await loadEnvironmentWithServers(sourceEnvironmentId);
@@ -711,7 +714,11 @@ async function handleRestoreDatabaseBackup(
           // Service restart waits for the unit to report started — can exceed
           // the default 10s. Allow 60s so a slow-but-healthy restart isn't
           // killed (was the cause of the SSH-timeout restore failures).
-          await executeRemoteCommand(backendCreds, cmd, 60000);
+          await executeRemoteCommand(backendCreds, cmd, 60000).catch(
+            async (err) => {
+              throw await diskFullFrom(err, backendCreds);
+            }
+          );
         }
       );
     }

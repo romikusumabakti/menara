@@ -44,11 +44,18 @@ const db = (serverId: string, host: string) => ({
 });
 const TARGET = "01a157bd-38bd-7b91-a3f3-c14d8dfffbd1";
 const SOURCE = "01a157bd-38bd-7b91-a3f3-c14d8dfffbd2";
+const backend = {
+  role: "backend",
+  serverId: "s3",
+  serviceType: "systemd",
+  serviceName: "acme-backend",
+  server: { id: "s3", host: "192.0.2.30", username: "ops", password: "pw" },
+};
 const environments: Record<string, EnvironmentWithServers> = {
   [TARGET]: {
     id: TARGET,
     name: "sandbox",
-    services: [db("s1", "192.0.2.10")],
+    services: [db("s1", "192.0.2.10"), backend],
   } as unknown as EnvironmentWithServers,
   [SOURCE]: {
     id: SOURCE,
@@ -127,6 +134,62 @@ describe("restore failures before the main step", () => {
       expect.objectContaining({ code: "diskFull" }),
       {}
     );
+  });
+});
+
+describe("restore step failures", () => {
+  const diskFull = new RemoteCommandError(1, "", "No space left on device");
+
+  it("names the source server when only the source extract fills its disk", async () => {
+    ssh.executeRemoteCommand.mockImplementation(
+      async (creds: { host: string }) => {
+        if (creds.host === "192.0.2.20") throw diskFull;
+        return "";
+      }
+    );
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: TARGET,
+          sourceEnvironmentId: SOURCE,
+          filename: "acme.sql.gz",
+          runId,
+        })
+      )
+    ).rejects.toThrow();
+    expect(progress.failRun).toHaveBeenCalledWith(
+      runId,
+      expect.objectContaining({
+        code: "diskFull",
+        params: { server: "ACME DB 1", host: "192.0.2.20" },
+      }),
+      {}
+    );
+  });
+
+  it("names the backend server when its restart fills the disk", async () => {
+    ssh.executeRemoteCommand.mockImplementation(
+      async (creds: { host: string }) => {
+        if (creds.host === "192.0.2.30") throw diskFull;
+        return "";
+      }
+    );
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: TARGET,
+          filename: "acme.sql.gz",
+          restartBackend: true,
+          runId,
+        })
+      )
+    ).rejects.toThrow();
+    expect(
+      (progress.failRun.mock.calls[0] as unknown[] | undefined)?.[1]
+    ).toMatchObject({
+      code: "diskFull",
+      params: { host: "192.0.2.30" },
+    });
   });
 });
 

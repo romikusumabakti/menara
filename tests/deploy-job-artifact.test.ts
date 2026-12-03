@@ -344,6 +344,25 @@ describe("handleDeploy for a jar target", () => {
     expect(removeStagingCalls(JAR_STAGING)).toHaveLength(1);
   });
 
+  it("a full disk while extracting the artifact is recorded as diskFull", async () => {
+    silenceErrors();
+    ssh.pipeToRemoteCommand.mockRejectedValue(
+      new RemoteCommandError(
+        2,
+        "",
+        "tar: ./app.jar: Cannot write: No space left on device"
+      )
+    );
+    ssh.executeRemoteCommand.mockResolvedValue("");
+
+    await expect(handleDeploy(payload)).resolves.toEqual({ status: "failed" });
+
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN_ID,
+      expect.objectContaining({ code: "diskFull" })
+    );
+  });
+
   it("a failing markScriptStarted removes the staging dir and never runs the script", async () => {
     repo.markScriptStarted.mockRejectedValue(new Error("db down"));
     ssh.executeRemoteCommand.mockResolvedValue("");

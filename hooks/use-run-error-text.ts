@@ -33,7 +33,7 @@ export function useRunErrorText(): (run: RunErrorFields) => string {
               ? "free"
               : path
                 ? "path"
-                : "base";
+                : "other";
         return t("diskFull", {
           variant,
           server: asString(p.server),

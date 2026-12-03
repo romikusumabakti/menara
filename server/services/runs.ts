@@ -1,4 +1,16 @@
-import { and, desc, eq, gte, inArray, like } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  like,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import {
   type AccessScope,
   accessScopeFromSession,
@@ -8,15 +20,33 @@ import {
 import { requireSession } from "@/lib/auth-session";
 import { projectIdsWhere, projectScope, requireProjectPage } from "@/lib/authz";
 import { db } from "@/lib/db";
-import { environments, type Run, runs, users } from "@/lib/db/schema";
+import {
+  environments,
+  type Run,
+  runKindEnum,
+  runStatusEnum,
+  runs,
+  users,
+} from "@/lib/db/schema";
 import {
   autoUserColumns,
   autoUserOn,
   autoUserRef,
   autoUsers,
 } from "@/lib/deploy/repository";
+import {
+  decodeKeysetCursor,
+  encodeCursor,
+  InvalidCursorError,
+  type KeysetKey,
+  keysetAfter,
+  keysetOrderBy,
+  keysetPosition,
+} from "@/lib/keyset";
+import { KIND_OTHER, USER_UNKNOWN } from "@/lib/runs-facets";
 import type { UserRef } from "@/lib/types";
 import { uuidSchema } from "@/lib/validation";
+import { badRequest } from "@/server/errors";
 
 export type RunWithUser = Run & {
   user: UserRef | null;
@@ -147,6 +177,190 @@ export async function getEnvironmentRuns(
     );
     return [];
   }
+}
+
+const RUNS_PAGE_LIMIT = 50;
+const RUNS_PAGE_MAX = 200;
+
+export type RunsPageQuery = {
+  cursor?: string;
+  limit?: number;
+  /** Case-insensitive match on the description. */
+  q?: string;
+  /** Run kinds; `other` matches runs without a recorded kind. */
+  kinds?: string[];
+  statuses?: Run["status"][];
+  /** User ids; `__unknown` matches runs with neither a user nor an auto-deploy user. */
+  users?: string[];
+};
+
+export type RunsPageFacets = {
+  users: { id: string; name: string }[];
+  hasUnknownUser: boolean;
+  kinds: string[];
+};
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * One page of an environment's run history, newest first, with the filters
+ * applied in SQL. Same access check as getEnvironmentRuns. `total` is counted
+ * on the first page only; `facets` (users and kinds over the whole
+ * environment, not the filtered set) likewise.
+ */
+export async function listEnvironmentRunsPage(
+  environmentId: string,
+  query: RunsPageQuery = {}
+): Promise<{
+  rows: RunWithUser[];
+  total: number | null;
+  nextCursor: string | null;
+  facets: RunsPageFacets | null;
+}> {
+  await requireProjectPage({ environmentId });
+
+  // The user a run shows under: its own, else the Menara user its auto-deploy
+  // trigger resolves to (see autoUsers).
+  const actorId = sql<string | null>`coalesce(${users.id}, ${autoUsers.id})`;
+
+  const conditions: SQL[] = [eq(runs.environmentId, environmentId)];
+  const q = query.q?.trim();
+  if (q) {
+    // Escape LIKE wildcards: the search is a literal substring.
+    conditions.push(
+      ilike(runs.description, `%${q.replace(/[\\%_]/g, "\\$&")}%`)
+    );
+  }
+  // Filter values arrive from the URL: junk is dropped, not a Postgres error.
+  const statuses = (query.statuses ?? []).filter((s) =>
+    runStatusEnum.enumValues.includes(s)
+  );
+  if (statuses.length) conditions.push(inArray(runs.status, statuses));
+  const kinds = query.kinds ?? [];
+  const kindValues = kinds.filter((k) =>
+    (runKindEnum.enumValues as readonly string[]).includes(k)
+  ) as (typeof runKindEnum.enumValues)[number][];
+  const kindMatches = [
+    kindValues.length ? inArray(runs.kind, kindValues) : undefined,
+    kinds.includes(KIND_OTHER) ? isNull(runs.kind) : undefined,
+  ].filter((c): c is SQL => c !== undefined);
+  if (kindMatches.length) conditions.push(or(...kindMatches) as SQL);
+  const userIds = (query.users ?? []).filter((u) => UUID_RE.test(u));
+  const userMatches = [
+    userIds.length ? inArray(actorId, userIds) : undefined,
+    query.users?.includes(USER_UNKNOWN) ? sql`${actorId} is null` : undefined,
+  ].filter((c): c is SQL => c !== undefined);
+  if (userMatches.length) conditions.push(or(...userMatches) as SQL);
+  const where = and(...conditions);
+
+  const keys: KeysetKey[] = [
+    { expr: runs.runAt, cast: "timestamp" },
+    { expr: runs.id, cast: "uuid" },
+  ];
+  // Decoded before the try below: a bad cursor must answer 400, not an empty
+  // page.
+  let after: SQL | undefined;
+  if (query.cursor) {
+    try {
+      after = keysetAfter(keys, "desc", decodeKeysetCursor(query.cursor, keys));
+    } catch (error) {
+      if (error instanceof InvalidCursorError) {
+        badRequest("Invalid cursor", "invalid_cursor");
+      }
+      throw error;
+    }
+  }
+  const limit = Math.min(
+    Math.max(1, query.limit ?? RUNS_PAGE_LIMIT),
+    RUNS_PAGE_MAX
+  );
+  const first = !query.cursor;
+
+  try {
+    const [rows, counted, facets] = await Promise.all([
+      db
+        .select({
+          run: runs,
+          userId: users.id,
+          userName: users.name,
+          userImage: users.image,
+          ...autoUserColumns,
+          position: keysetPosition(keys),
+        })
+        .from(runs)
+        .leftJoin(users, eq(users.id, runs.userId))
+        .leftJoinLateral(autoUsers, autoUserOn)
+        .where(after ? and(where, after) : where)
+        .orderBy(...keysetOrderBy(keys, "desc"))
+        .limit(limit + 1),
+      first
+        ? db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(runs)
+            .leftJoin(users, eq(users.id, runs.userId))
+            .leftJoinLateral(autoUsers, autoUserOn)
+            .where(where)
+        : undefined,
+      first ? runsPageFacets(environmentId) : undefined,
+    ]);
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const last = pageRows.at(-1);
+    return {
+      rows: pageRows.map((r) => ({
+        ...r.run,
+        user:
+          r.userId && r.userName
+            ? { id: r.userId, name: r.userName, image: r.userImage }
+            : null,
+        autoUser: autoUserRef(r),
+      })),
+      total: counted ? Number(counted[0]?.count ?? 0) : null,
+      nextCursor: hasMore && last ? encodeCursor(last.position) : null,
+      facets: facets ?? null,
+    };
+  } catch (error) {
+    // Not an empty page: in an infinite list that would end the list
+    // silently mid-scroll. The caller gets the failure and can retry.
+    console.error(
+      `Failed to list runs page for environment ${environmentId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
+async function runsPageFacets(environmentId: string): Promise<RunsPageFacets> {
+  const [actors, kindRows] = await Promise.all([
+    db
+      .select({
+        id: sql<string | null>`coalesce(${users.id}, ${autoUsers.id})`,
+        name: sql<string | null>`coalesce(${users.name}, ${autoUsers.name})`,
+      })
+      .from(runs)
+      .leftJoin(users, eq(users.id, runs.userId))
+      .leftJoinLateral(autoUsers, autoUserOn)
+      .where(eq(runs.environmentId, environmentId))
+      .groupBy(
+        sql`coalesce(${users.id}, ${autoUsers.id})`,
+        sql`coalesce(${users.name}, ${autoUsers.name})`
+      ),
+    db
+      .selectDistinct({
+        kind: sql<string>`coalesce(${runs.kind}::text, ${KIND_OTHER}::text)`,
+      })
+      .from(runs)
+      .where(eq(runs.environmentId, environmentId)),
+  ]);
+  const named = actors.flatMap((a) =>
+    a.id && a.name ? [{ id: a.id, name: a.name }] : []
+  );
+  return {
+    users: named.sort((a, b) => a.name.localeCompare(b.name)),
+    hasUnknownUser: actors.some((a) => !a.id),
+    kinds: kindRows.map((k) => k.kind).sort(),
+  };
 }
 
 export type RunSnapshot = Pick<

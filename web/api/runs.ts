@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { parseResponse } from "hono/client";
 import { api } from "@/web/api/client";
 
@@ -38,6 +38,48 @@ export const getEnvironmentRunsQuery = (
   queryOptions({
     queryKey: ["runs", "getEnvironmentRuns", args],
     queryFn: () => getEnvironmentRuns(...args),
+  });
+
+/** The history list's server-side filters (server: RunsPageQuery). */
+export type RunsPageFilters = {
+  q?: string;
+  kinds?: string[];
+  statuses?: ("started" | "success" | "failed")[];
+  users?: string[];
+};
+
+async function listEnvironmentRunsPage(
+  environmentId: string,
+  filters: RunsPageFilters,
+  cursor?: string
+) {
+  return parseResponse(
+    routes["list-environment-runs-page"].$get({
+      query: {
+        q: JSON.stringify({
+          environmentId,
+          ...filters,
+          ...(cursor ? { cursor } : {}),
+        }),
+      },
+    })
+  );
+}
+
+/**
+ * Infinite scroll over an environment's run history. Invalidate by the prefix
+ * `["runs", "listEnvironmentRunsPage", environmentId]`.
+ */
+export const listEnvironmentRunsInfiniteQuery = (
+  environmentId: string,
+  filters: RunsPageFilters
+) =>
+  infiniteQueryOptions({
+    queryKey: ["runs", "listEnvironmentRunsPage", environmentId, filters],
+    queryFn: ({ pageParam }) =>
+      listEnvironmentRunsPage(environmentId, filters, pageParam ?? undefined),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor,
   });
 
 export async function getRunSnapshot(runId: string) {

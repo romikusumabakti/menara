@@ -9,9 +9,10 @@ import {
   getEnvironmentRuns,
   getEnvironmentsLastActivity,
   getRunSnapshot,
+  listEnvironmentRunsPage,
 } from "@/server/services/runs";
 import { eventStream, pollSnapshots, sendEvent } from "@/server/sse";
-import { query } from "@/server/validation";
+import { jsonQuery, query } from "@/server/validation";
 
 // Run streams poll the DB rather than LISTEN/NOTIFY: the same snapshot feeds
 // the initial render, and one source of truth beats juggling pub/sub.
@@ -20,6 +21,19 @@ const RUNNING_POLL_INTERVAL_MS = 2000;
 // Cap a single SSE connection at 10 minutes to avoid leaking sockets when a
 // browser silently disappears. Clients reconnect via EventSource on close.
 const MAX_DURATION_MS = 10 * 60 * 1000;
+
+const runsPageQuerySchema = z.object({
+  environmentId: uuidSchema,
+  cursor: z.string().max(512).optional(),
+  limit: z.number().int().positive().max(200).optional(),
+  q: z.string().max(200).optional(),
+  kinds: z.array(z.string().max(40)).max(20).optional(),
+  statuses: z
+    .array(z.enum(["started", "success", "failed"]))
+    .max(3)
+    .optional(),
+  users: z.array(z.string().max(40)).max(100).optional(),
+});
 
 const environmentIdQuery = query(z.object({ environmentId: uuidSchema }));
 
@@ -30,6 +44,14 @@ export const runsRouter = sessionRouter()
   .get("/get-active-runs", async (c) => c.json(await getActiveRuns()))
   .get("/get-environment-runs", environmentIdQuery, async (c) =>
     c.json(await getEnvironmentRuns(c.req.valid("query").environmentId))
+  )
+  .get(
+    "/list-environment-runs-page",
+    jsonQuery(runsPageQuerySchema),
+    async (c) => {
+      const { environmentId, ...page } = c.req.valid("query");
+      return c.json(await listEnvironmentRunsPage(environmentId, page));
+    }
   )
   .get("/get-run-snapshot", query(z.object({ runId: uuidSchema })), async (c) =>
     c.json(await getRunSnapshot(c.req.valid("query").runId))

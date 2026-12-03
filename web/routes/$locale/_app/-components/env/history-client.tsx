@@ -26,11 +26,10 @@ import { UserName } from "@/components/user/user-name";
 import { runActorLabel } from "@/lib/deploy/run-actor";
 import { facetFilterFn } from "@/lib/facet-filter";
 import { DATE_TIME } from "@/lib/format-date";
+import { KIND_OTHER, USER_UNKNOWN } from "@/lib/runs-facets";
 import type { RunWithUser } from "@/web/api/runs";
 
-// Facet keys for runs without a kind or an author; labels come from i18n.
-const KIND_OTHER = "other";
-const USER_UNKNOWN = "__unknown";
+// Labels for the facet keys come from i18n.
 const KINDS = [
   "backup",
   "restore",

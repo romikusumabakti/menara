@@ -171,16 +171,16 @@ function SignedInShell({
                     <div className="hidden md:flex items-center gap-2 pe-1">
                       <ServerTime timeZone={bootstrap.appTimeZone} />
                     </div>
-                    <NotificationBell
-                      initialNotifications={notifications}
-                      initialUnread={unreadCount}
-                    />
                     <CommandPalette
                       environments={environments}
                       projects={navProjects}
                       orgRole={orgRole}
                       projectRoles={projectRoles}
                       assistantEnabled={assistantEnabled}
+                    />
+                    <NotificationBell
+                      initialNotifications={notifications}
+                      initialUnread={unreadCount}
                     />
                   </div>
                 </header>

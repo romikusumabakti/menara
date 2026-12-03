@@ -2123,7 +2123,12 @@
     "clearFilterAria": "清除{name}筛选",
     "me": "我",
     "openIssue": "打开问题",
-    "count": "{count, plural, other {# 个问题}}"
+    "count": "{count, plural, other {# 个问题}}",
+    "jumpDescription": "描述",
+    "jumpComments": "评论（{count}）",
+    "addComment": "评论",
+    "showMore": "展开",
+    "showLess": "收起"
   },
   "environmentKinds": {
     "qa": "测试",

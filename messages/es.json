@@ -2123,7 +2123,12 @@
     "clearFilterAria": "Limpiar el filtro {name}",
     "me": "Yo",
     "openIssue": "Abrir incidencia",
-    "count": "{count, plural, one {# incidencia} other {# incidencias}}"
+    "count": "{count, plural, one {# incidencia} other {# incidencias}}",
+    "jumpDescription": "Descripción",
+    "jumpComments": "Comentarios ({count})",
+    "addComment": "Comentar",
+    "showMore": "Mostrar más",
+    "showLess": "Mostrar menos"
   },
   "environmentKinds": {
     "qa": "QA",

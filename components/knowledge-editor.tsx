@@ -91,7 +91,11 @@ function imageFiles(list: FileList | null | undefined): File[] {
  * deliberate trade-off away from collab, not toward it.
  */
 /** What a parent may ask of the editor (see the `ref` prop). */
-export type EditorHandle = { flush: () => string };
+export type EditorHandle = {
+  flush: () => string;
+  /** Puts the caret at the end, without scrolling: the caller scrolls. */
+  focus: () => void;
+};
 
 export function KnowledgeEditor({
   value,
@@ -372,6 +376,9 @@ export function KnowledgeEditor({
         emit(editorMarkdown(editor));
       }
       return lastEmittedRef.current;
+    },
+    focus: () => {
+      editor?.commands.focus("end", { scrollIntoView: false });
     },
   }));
 

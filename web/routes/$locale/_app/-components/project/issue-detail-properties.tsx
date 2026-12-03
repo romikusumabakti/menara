@@ -119,13 +119,21 @@ function PropertyList({
   );
 }
 
-/** From `lg`: the properties sidebar, with the read-only dates. */
+/**
+ * From `lg`: the properties sidebar, with the read-only dates. It sticks 4rem
+ * under #main-content's top, 1rem below the issue's compact header (h-12):
+ * sticky offsets count from the scroller's padding edge (py-6), hence
+ * top-10. It scrolls on its own when taller than what is left of the
+ * viewport: 100svh less the app header (3.5rem), those 4rem and a 1.5rem
+ * bottom margin.
+ * `-m-1 p-1` keeps the rows' focus rings clear of its scroll clip.
+ */
 export function IssuePropertiesSidebar(props: PropertiesProps) {
   const t = useTranslations("issues");
   return (
     <aside
       aria-label={t("properties")}
-      className="hidden min-w-0 flex-col gap-0.5 self-start lg:flex"
+      className="sticky top-10 -m-1 hidden max-h-[calc(100svh-9rem)] min-w-0 flex-col gap-0.5 self-start overflow-y-auto p-1 lg:flex"
     >
       <PropertyList variant="row" {...props} />
       <div

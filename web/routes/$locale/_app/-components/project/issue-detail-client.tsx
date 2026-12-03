@@ -43,6 +43,7 @@ import type { LabelLite } from "@/lib/db/schema";
 import { isInlineImageMime } from "@/lib/inline-image";
 import { issueKey } from "@/lib/issue-key";
 import { MAX_ATTACHMENT_BYTES } from "@/lib/jira/client";
+import { isPageShortcutTarget } from "@/lib/page-shortcut";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   deleteIssueAttachment,
@@ -53,6 +54,8 @@ import { addComment, updateIssue } from "@/web/api/issues";
 import { listTreeNodesQuery } from "@/web/api/knowledge";
 import { setIssueLabels } from "@/web/api/labels";
 import { recordTestRun, type TestRunRow } from "@/web/api/test-runs";
+import { CollapsibleDescription } from "./collapsible-description";
+import { IssueCompactHeader, scrollBehavior } from "./issue-compact-header";
 import {
   IssueDatesLine,
   type IssuePatch,
@@ -154,7 +157,11 @@ async function downloadJiraAttachment(
  * The issue page (Linear pattern): from `lg` a main column (title,
  * description, subtasks, attachments, test runs, comments) next to a
  * properties sidebar; below `lg` the properties are a chip row under the
- * title.
+ * title. The properties sidebar stays in view while the page scrolls; once
+ * the title has scrolled away a compact header (key, title, jumps, Comment)
+ * sticks to the top, a description over 480px starts collapsed, and `c`
+ * focuses the comment composer. The header is a sibling of the layout, so the
+ * page renders into #main-content's flex column.
  *
  * Title and description save on blur (the title also on Enter), only when
  * changed, carrying the `updatedAt` the page last saw: a stale save is refused
@@ -224,6 +231,12 @@ function IssueDetailView({
     if (pendingLabelsRef.current === 0) setLabelIds(ids);
   }, [issueLabelKey]);
   const titleRef = React.useRef<HTMLInputElement>(null);
+  // The title row (the compact header shows once it scrolls out) and the
+  // sections that header jumps to.
+  const titleRowRef = React.useRef<HTMLDivElement>(null);
+  const descriptionSectionRef = React.useRef<HTMLDivElement>(null);
+  const commentsSectionRef = React.useRef<HTMLDivElement>(null);
+  const composerRef = React.useRef<HTMLDivElement>(null);
   const descriptionRef = React.useRef<EditorHandle>(null);
   const keptRef = React.useRef<HTMLDivElement>(null);
   // Set by Reload; the effect below moves focus once the new state is drawn.
@@ -522,453 +535,523 @@ function IssueDetailView({
     toast.success(t("commentAdded"));
   }
 
+  // --- Reading aids: jumps, Comment, `c` -----------------------------------
+  function jumpTo(section: HTMLElement | null) {
+    section?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+  }
+
+  function focusComposer() {
+    composerRef.current?.scrollIntoView({
+      block: "center",
+      behavior: scrollBehavior(),
+    });
+    commentEditorRef.current?.focus();
+  }
+
+  // `c` writes a comment, as in Linear: not while typing, not from a dialog
+  // or an open menu, never with a modifier (those chords are other keys').
+  const onCommentKey = React.useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== "c" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+      return;
+    }
+    if (e.isComposing || !isPageShortcutTarget(e.target)) return;
+    // Else the "c" would be typed into the editor that now has focus.
+    e.preventDefault();
+    focusComposer();
+  });
+  React.useEffect(() => {
+    if (!canEdit) return;
+    const listener = (e: KeyboardEvent) => onCommentKey(e);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [canEdit]);
+
   return (
-    <div
-      data-slot="issue-layout"
-      className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]"
-    >
+    <>
+      <IssueCompactHeader
+        watchRef={titleRowRef}
+        issueKey={issueKey({
+          projectKey,
+          number: issue.number,
+          jiraKey: issue.jiraKey,
+        })}
+        title={title.trim() || issue.title}
+        commentCount={issue.comments.length}
+        onJumpDescription={() => jumpTo(descriptionSectionRef.current)}
+        onJumpComments={() => jumpTo(commentsSectionRef.current)}
+        onComment={canEdit ? focusComposer : undefined}
+      />
       <div
-        data-slot="issue-main"
-        className="flex min-w-0 max-w-3xl flex-col gap-6"
+        data-slot="issue-layout"
+        className="grid w-full max-w-6xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]"
       >
-        {conflict ? (
-          <Alert>
-            <TriangleAlert />
-            <AlertTitle>{t("conflictTitle")}</AlertTitle>
-            <AlertDescription>
-              <p>{t("conflictBody")}</p>
-              <Button
-                size="sm"
-                variant="outline"
-                className="mt-1"
-                disabled={reloading}
-                onClick={reload}
-              >
-                <RotateCw data-icon="inline-start" />
-                {t("conflictReload")}
-              </Button>
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
-        {kept ? (
-          <div
-            ref={keptRef}
-            data-slot="kept-text"
-            className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3"
-          >
-            <div className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">{t("keptTitle")}</span>
-              <span className="text-sm text-muted-foreground">
-                {t("keptBody")}
-              </span>
-            </div>
-            {(["title", "description"] as const).map((field) =>
-              kept[field] === undefined ? null : (
-                <KeptText
-                  key={field}
-                  label={
-                    field === "title" ? tIssues("titleLabel") : t("description")
-                  }
-                  value={kept[field]}
-                />
-              )
-            )}
-            <div>
-              <Button size="sm" variant="ghost" onClick={() => setKept(null)}>
-                {t("keptDismiss")}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Title, with its save status beside it: nothing reserved under it,
-            nothing shifts when "Saving…" appears. */}
-        <div className="flex items-center gap-3">
-          {canEdit ? (
-            <input
-              ref={titleRef}
-              aria-label={tIssues("titleLabel")}
-              value={title}
-              onChange={(e) => onTitleChange(e.target.value)}
-              onBlur={(e) => saveText("title", e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  e.currentTarget.blur();
-                }
-              }}
-              placeholder={t("titlePlaceholder")}
-              maxLength={300}
-              className="min-w-0 flex-1 rounded-sm bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/50"
-            />
-          ) : (
-            <h2 className="min-w-0 flex-1 text-xl font-semibold break-words">
-              {issue.title}
-            </h2>
-          )}
-          {canEdit ? (
-            <SaveStatus
-              field="title"
-              state={saveState.title}
-              onRetry={() => saveText("title", title)}
-              inline
-            />
-          ) : null}
-        </div>
-
-        <IssuePropertyChips {...properties} />
-        <IssueDatesLine issue={issue} />
-
-        {/* Description */}
-        <div className="flex flex-col gap-1">
-          {canEdit ? (
-            <>
-              <MarkdownEditor
-                ref={descriptionRef}
-                borderless
-                value={description}
-                onChange={onDescriptionChange}
-                onBlur={(markdown) => saveText("description", markdown)}
-                linkableDocs={linkableDocs}
-                contentClassName="min-h-[8rem]"
-              />
-              <SaveStatus
-                field="description"
-                state={saveState.description}
-                onRetry={() => saveText("description", description)}
-              />
-            </>
-          ) : issue.description.trim() ? (
-            <Markdown
-              mode="static"
-              allowImages
-              className="text-sm"
-              content={issue.description}
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {t("noDescription")}
-            </p>
-          )}
-        </div>
-
-        {/* Subtasks */}
-        {issue.children.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium">
-              {t("subtasks")}
-              <span className="ms-1.5 text-muted-foreground">
-                {issue.children.length}
-              </span>
-            </span>
-            <ul className="flex flex-col gap-1">
-              {issue.children.map((c) => (
-                <li key={c.id}>
-                  <Link
-                    href={`/${projectKey}/issues/${c.number}`}
-                    className="flex items-center gap-2 rounded-md border p-2 hover:bg-muted/50"
-                  >
-                    <TypeIcon type={c.type as IssueType} />
-                    <span className="font-mono text-sm text-muted-foreground">
-                      {issueKey({
-                        projectKey,
-                        number: c.number,
-                        jiraKey: c.jiraKey,
-                      })}
-                    </span>
-                    <span className="flex-1 truncate text-sm">{c.title}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {tIssues(`status.${c.status}`)}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {/* Attachments */}
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">
-              {t("attachments")}
-              <span className="ms-1.5 text-muted-foreground">
-                {attachments.length}
-              </span>
-            </span>
-            {canEdit ? (
-              <>
+        <div
+          data-slot="issue-main"
+          className="flex min-w-0 max-w-3xl flex-col gap-6"
+        >
+          {conflict ? (
+            <Alert>
+              <TriangleAlert />
+              <AlertTitle>{t("conflictTitle")}</AlertTitle>
+              <AlertDescription>
+                <p>{t("conflictBody")}</p>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
+                  className="mt-1"
+                  disabled={reloading}
+                  onClick={reload}
                 >
-                  <Paperclip className="size-4" />
-                  {uploading ? t("attachmentUploading") : t("attachmentAdd")}
+                  <RotateCw data-icon="inline-start" />
+                  {t("conflictReload")}
                 </Button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="hidden"
-                  onChange={onUpload}
-                />
-              </>
-            ) : null}
-          </div>
-          {attachments.length > 0 ? (
-            <ul className="flex flex-col gap-1">
-              {attachments.map((a) => (
-                <li
-                  key={a.id}
-                  className="flex items-center gap-2 rounded-md border p-2"
-                >
-                  <Paperclip className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="flex-1 truncate text-sm">{a.filename}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {formatBytes(a.sizeBytes)}
-                  </span>
-                  {a.source === "jira" ? (
-                    <Badge variant="secondary">{t("attachmentFromJira")}</Badge>
-                  ) : null}
-                  {isPreviewable(a) ? (
-                    <TooltipHint label={t("attachmentPreview")}>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        aria-label={t("attachmentPreview")}
-                        onClick={() => openPreview(a)}
-                      >
-                        <Eye className="size-4" />
-                      </Button>
-                    </TooltipHint>
-                  ) : null}
-                  {isOverJiraCap(a) ? (
-                    jiraUrl ? (
-                      <a
-                        href={jiraUrl}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        <ExternalLink className="size-3.5" />
-                        {t("attachmentOpenInJira")}
-                      </a>
-                    ) : null
-                  ) : a.source === "jira" ? (
-                    <TooltipHint label={t("attachmentDownload")}>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        aria-label={t("attachmentDownload")}
-                        onClick={() => onDownloadJira(a)}
-                      >
-                        <Download className="size-4" />
-                      </Button>
-                    </TooltipHint>
-                  ) : (
-                    <a
-                      href={a.href}
-                      className="text-muted-foreground hover:text-foreground"
-                      aria-label={t("attachmentDownload")}
-                    >
-                      <Download className="size-4" />
-                    </a>
-                  )}
-                  {canEdit && a.source === "menara" ? (
-                    <TooltipHint label={t("attachmentDelete")}>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        aria-label={t("attachmentDelete")}
-                        onClick={() => onDeleteAttachment(a.id)}
-                      >
-                        <Trash2 className="size-4 text-destructive" />
-                      </Button>
-                    </TooltipHint>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+              </AlertDescription>
+            </Alert>
           ) : null}
-          <Dialog
-            open={preview !== null}
-            onOpenChange={(open) => {
-              if (!open) setPreview(null);
-            }}
-          >
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle className="truncate">
-                  {preview?.filename}
-                </DialogTitle>
-              </DialogHeader>
-              {preview && previewFailed ? (
-                <p role="alert" className="text-sm text-muted-foreground">
-                  {t(
-                    preview.source === "jira"
-                      ? "attachmentJiraUnavailable"
-                      : "attachmentLoadFailed"
-                  )}
-                </p>
-              ) : preview ? (
-                <img
-                  src={inlineHref(preview.href)}
-                  alt={preview.filename}
-                  className="max-h-[70vh] w-full object-contain"
-                  onError={() => setPreviewFailed(true)}
-                />
-              ) : null}
-            </DialogContent>
-          </Dialog>
-        </div>
 
-        {/* Test runs */}
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">
-            {t("testRuns")}
-            <span className="ms-1.5 text-muted-foreground">
-              {testRuns.length}
-            </span>
-          </span>
-          {!canEdit ? null : issue.environmentId ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-              <Input
-                value={testNote}
-                onChange={(e) => setTestNote(e.target.value)}
-                placeholder={t("testNotePlaceholder")}
-                className="min-w-52 flex-1"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={recording}
-                className="gap-1.5"
-                onClick={() => onRecordTest(true)}
-              >
-                <CircleCheck className="size-4 text-success" />
-                {t("testPass")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={recording}
-                className="gap-1.5"
-                onClick={() => onRecordTest(false)}
-              >
-                <CircleX className="size-4 text-destructive" />
-                {t("testFail")}
-              </Button>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">{t("testNeedsEnv")}</p>
-          )}
-          {testRuns.length > 0 ? (
-            <ul className="flex flex-col gap-1">
-              {testRuns.map((r) => (
-                <li
-                  key={r.id}
-                  className="flex items-center gap-2 rounded-md border p-2"
-                >
-                  {r.status === "success" ? (
-                    <CircleCheck className="size-4 shrink-0 text-success" />
-                  ) : (
-                    <CircleX className="size-4 shrink-0 text-destructive" />
-                  )}
-                  <span className="flex-1 truncate text-sm">
-                    {r.description}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    <RelativeTime date={r.runAt} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-
-        {/* Comments */}
-        <div className="flex flex-col gap-3">
-          <span className="text-sm font-medium">
-            {t("comments")}
-            <span className="ms-1.5 text-muted-foreground">
-              {issue.comments.length}
-            </span>
-          </span>
-
-          {issue.comments.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("noComments")}</p>
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {issue.comments.map((c) => (
-                <li key={c.id} className="flex gap-3">
-                  {c.author ? (
-                    <UserAvatar
-                      user={c.author}
-                      size="md"
-                      className="mt-0.5 shrink-0"
-                    />
-                  ) : (
-                    <span className="mt-0.5 size-7 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold">
-                      ?
-                    </span>
-                  )}
-                  <Card size="sm" className="flex-1 min-w-0 gap-0 p-3">
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-                      <UserName
-                        user={c.author}
-                        className="font-medium text-foreground"
-                      />
-                      <span>
-                        <RelativeTime date={c.createdAt} />
-                      </span>
-                    </div>
-                    {/* Markdown like the description; a single newline stays
-                        a line break, as the comment box's text always did. */}
-                    <Markdown
-                      mode="static"
-                      lineBreaks
-                      content={c.body}
-                      className="text-sm"
-                    />
-                  </Card>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {canEdit ? (
-            <div className="flex flex-col gap-2">
-              <MarkdownEditor
-                key={composerKey}
-                ref={commentEditorRef}
-                compact
-                value=""
-                onChange={setComment}
-                mentionPeople={users}
-                onSubmit={postComment}
-                placeholder={t("commentPlaceholder")}
-              />
-              <div className="flex justify-end">
-                <Button
-                  size="sm"
-                  onClick={postComment}
-                  disabled={posting || !comment.trim()}
-                >
-                  {posting ? t("posting") : t("post")}
+          {kept ? (
+            <div
+              ref={keptRef}
+              data-slot="kept-text"
+              className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3"
+            >
+              <div className="flex flex-col gap-0.5">
+                <span className="text-sm font-medium">{t("keptTitle")}</span>
+                <span className="text-sm text-muted-foreground">
+                  {t("keptBody")}
+                </span>
+              </div>
+              {(["title", "description"] as const).map((field) =>
+                kept[field] === undefined ? null : (
+                  <KeptText
+                    key={field}
+                    label={
+                      field === "title"
+                        ? tIssues("titleLabel")
+                        : t("description")
+                    }
+                    value={kept[field]}
+                  />
+                )
+              )}
+              <div>
+                <Button size="sm" variant="ghost" onClick={() => setKept(null)}>
+                  {t("keptDismiss")}
                 </Button>
               </div>
             </div>
           ) : null}
-        </div>
-      </div>
 
-      <IssuePropertiesSidebar {...properties} />
-    </div>
+          {/* Title, with its save status beside it: nothing reserved under it,
+            nothing shifts when "Saving…" appears. */}
+          <div ref={titleRowRef} className="flex items-center gap-3">
+            {canEdit ? (
+              <input
+                ref={titleRef}
+                aria-label={tIssues("titleLabel")}
+                value={title}
+                onChange={(e) => onTitleChange(e.target.value)}
+                onBlur={(e) => saveText("title", e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder={t("titlePlaceholder")}
+                maxLength={300}
+                className="min-w-0 flex-1 rounded-sm bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground/70 focus-visible:ring-3 focus-visible:ring-ring/50"
+              />
+            ) : (
+              <h2 className="min-w-0 flex-1 text-xl font-semibold break-words">
+                {issue.title}
+              </h2>
+            )}
+            {canEdit ? (
+              <SaveStatus
+                field="title"
+                state={saveState.title}
+                onRetry={() => saveText("title", title)}
+                inline
+              />
+            ) : null}
+          </div>
+
+          <IssuePropertyChips {...properties} />
+          <IssueDatesLine issue={issue} />
+
+          {/* Description (scroll-mt-12: clear of the compact header) */}
+          <div
+            ref={descriptionSectionRef}
+            data-slot="issue-description"
+            className="flex scroll-mt-12 flex-col gap-1"
+          >
+            {canEdit ? (
+              <>
+                <CollapsibleDescription>
+                  <MarkdownEditor
+                    ref={descriptionRef}
+                    borderless
+                    value={description}
+                    onChange={onDescriptionChange}
+                    onBlur={(markdown) => saveText("description", markdown)}
+                    linkableDocs={linkableDocs}
+                    contentClassName="min-h-[8rem]"
+                  />
+                </CollapsibleDescription>
+                <SaveStatus
+                  field="description"
+                  state={saveState.description}
+                  onRetry={() => saveText("description", description)}
+                />
+              </>
+            ) : issue.description.trim() ? (
+              <CollapsibleDescription>
+                <Markdown
+                  mode="static"
+                  allowImages
+                  className="text-sm"
+                  content={issue.description}
+                />
+              </CollapsibleDescription>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t("noDescription")}
+              </p>
+            )}
+          </div>
+
+          {/* Subtasks */}
+          {issue.children.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium">
+                {t("subtasks")}
+                <span className="ms-1.5 text-muted-foreground">
+                  {issue.children.length}
+                </span>
+              </span>
+              <ul className="flex flex-col gap-1">
+                {issue.children.map((c) => (
+                  <li key={c.id}>
+                    <Link
+                      href={`/${projectKey}/issues/${c.number}`}
+                      className="flex items-center gap-2 rounded-md border p-2 hover:bg-muted/50"
+                    >
+                      <TypeIcon type={c.type as IssueType} />
+                      <span className="font-mono text-sm text-muted-foreground">
+                        {issueKey({
+                          projectKey,
+                          number: c.number,
+                          jiraKey: c.jiraKey,
+                        })}
+                      </span>
+                      <span className="flex-1 truncate text-sm">{c.title}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {tIssues(`status.${c.status}`)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {/* Attachments */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium">
+                {t("attachments")}
+                <span className="ms-1.5 text-muted-foreground">
+                  {attachments.length}
+                </span>
+              </span>
+              {canEdit ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Paperclip className="size-4" />
+                    {uploading ? t("attachmentUploading") : t("attachmentAdd")}
+                  </Button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={onUpload}
+                  />
+                </>
+              ) : null}
+            </div>
+            {attachments.length > 0 ? (
+              <ul className="flex flex-col gap-1">
+                {attachments.map((a) => (
+                  <li
+                    key={a.id}
+                    className="flex items-center gap-2 rounded-md border p-2"
+                  >
+                    <Paperclip className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="flex-1 truncate text-sm">
+                      {a.filename}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {formatBytes(a.sizeBytes)}
+                    </span>
+                    {a.source === "jira" ? (
+                      <Badge variant="secondary">
+                        {t("attachmentFromJira")}
+                      </Badge>
+                    ) : null}
+                    {isPreviewable(a) ? (
+                      <TooltipHint label={t("attachmentPreview")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={t("attachmentPreview")}
+                          onClick={() => openPreview(a)}
+                        >
+                          <Eye className="size-4" />
+                        </Button>
+                      </TooltipHint>
+                    ) : null}
+                    {isOverJiraCap(a) ? (
+                      jiraUrl ? (
+                        <a
+                          href={jiraUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          <ExternalLink className="size-3.5" />
+                          {t("attachmentOpenInJira")}
+                        </a>
+                      ) : null
+                    ) : a.source === "jira" ? (
+                      <TooltipHint label={t("attachmentDownload")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={t("attachmentDownload")}
+                          onClick={() => onDownloadJira(a)}
+                        >
+                          <Download className="size-4" />
+                        </Button>
+                      </TooltipHint>
+                    ) : (
+                      <a
+                        href={a.href}
+                        className="text-muted-foreground hover:text-foreground"
+                        aria-label={t("attachmentDownload")}
+                      >
+                        <Download className="size-4" />
+                      </a>
+                    )}
+                    {canEdit && a.source === "menara" ? (
+                      <TooltipHint label={t("attachmentDelete")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={t("attachmentDelete")}
+                          onClick={() => onDeleteAttachment(a.id)}
+                        >
+                          <Trash2 className="size-4 text-destructive" />
+                        </Button>
+                      </TooltipHint>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <Dialog
+              open={preview !== null}
+              onOpenChange={(open) => {
+                if (!open) setPreview(null);
+              }}
+            >
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle className="truncate">
+                    {preview?.filename}
+                  </DialogTitle>
+                </DialogHeader>
+                {preview && previewFailed ? (
+                  <p role="alert" className="text-sm text-muted-foreground">
+                    {t(
+                      preview.source === "jira"
+                        ? "attachmentJiraUnavailable"
+                        : "attachmentLoadFailed"
+                    )}
+                  </p>
+                ) : preview ? (
+                  <img
+                    src={inlineHref(preview.href)}
+                    alt={preview.filename}
+                    className="max-h-[70vh] w-full object-contain"
+                    onError={() => setPreviewFailed(true)}
+                  />
+                ) : null}
+              </DialogContent>
+            </Dialog>
+          </div>
+
+          {/* Test runs */}
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium">
+              {t("testRuns")}
+              <span className="ms-1.5 text-muted-foreground">
+                {testRuns.length}
+              </span>
+            </span>
+            {!canEdit ? null : issue.environmentId ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+                <Input
+                  value={testNote}
+                  onChange={(e) => setTestNote(e.target.value)}
+                  placeholder={t("testNotePlaceholder")}
+                  className="min-w-52 flex-1"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={recording}
+                  className="gap-1.5"
+                  onClick={() => onRecordTest(true)}
+                >
+                  <CircleCheck className="size-4 text-success" />
+                  {t("testPass")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={recording}
+                  className="gap-1.5"
+                  onClick={() => onRecordTest(false)}
+                >
+                  <CircleX className="size-4 text-destructive" />
+                  {t("testFail")}
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t("testNeedsEnv")}
+              </p>
+            )}
+            {testRuns.length > 0 ? (
+              <ul className="flex flex-col gap-1">
+                {testRuns.map((r) => (
+                  <li
+                    key={r.id}
+                    className="flex items-center gap-2 rounded-md border p-2"
+                  >
+                    {r.status === "success" ? (
+                      <CircleCheck className="size-4 shrink-0 text-success" />
+                    ) : (
+                      <CircleX className="size-4 shrink-0 text-destructive" />
+                    )}
+                    <span className="flex-1 truncate text-sm">
+                      {r.description}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      <RelativeTime date={r.runAt} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+
+          {/* Comments */}
+          <div
+            ref={commentsSectionRef}
+            data-slot="issue-comments"
+            className="flex scroll-mt-12 flex-col gap-3"
+          >
+            <span className="text-sm font-medium">
+              {t("comments")}
+              <span className="ms-1.5 text-muted-foreground">
+                {issue.comments.length}
+              </span>
+            </span>
+
+            {issue.comments.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("noComments")}</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {issue.comments.map((c) => (
+                  <li key={c.id} className="flex gap-3">
+                    {c.author ? (
+                      <UserAvatar
+                        user={c.author}
+                        size="md"
+                        className="mt-0.5 shrink-0"
+                      />
+                    ) : (
+                      <span className="mt-0.5 size-7 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold">
+                        ?
+                      </span>
+                    )}
+                    <Card size="sm" className="flex-1 min-w-0 gap-0 p-3">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
+                        <UserName
+                          user={c.author}
+                          className="font-medium text-foreground"
+                        />
+                        <span>
+                          <RelativeTime date={c.createdAt} />
+                        </span>
+                      </div>
+                      {/* Markdown like the description; a single newline stays
+                        a line break, as the comment box's text always did. */}
+                      <Markdown
+                        mode="static"
+                        lineBreaks
+                        content={c.body}
+                        className="text-sm"
+                      />
+                    </Card>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {canEdit ? (
+              <div
+                ref={composerRef}
+                data-slot="comment-composer"
+                className="flex flex-col gap-2"
+              >
+                <MarkdownEditor
+                  key={composerKey}
+                  ref={commentEditorRef}
+                  compact
+                  value=""
+                  onChange={setComment}
+                  mentionPeople={users}
+                  onSubmit={postComment}
+                  placeholder={t("commentPlaceholder")}
+                />
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    onClick={postComment}
+                    disabled={posting || !comment.trim()}
+                  >
+                    {posting ? t("posting") : t("post")}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <IssuePropertiesSidebar {...properties} />
+      </div>
+    </>
   );
 }
 

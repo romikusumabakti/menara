@@ -2123,7 +2123,12 @@
     "clearFilterAria": "إزالة تصفية {name}",
     "me": "أنا",
     "openIssue": "افتح المشكلة",
-    "count": "{count, plural, zero {لا مشكلات} one {مشكلة واحدة} two {مشكلتان} few {# مشكلات} many {# مشكلة} other {# مشكلة}}"
+    "count": "{count, plural, zero {لا مشكلات} one {مشكلة واحدة} two {مشكلتان} few {# مشكلات} many {# مشكلة} other {# مشكلة}}",
+    "jumpDescription": "الوصف",
+    "jumpComments": "التعليقات ({count})",
+    "addComment": "تعليق",
+    "showMore": "عرض المزيد",
+    "showLess": "عرض أقل"
   },
   "environmentKinds": {
     "qa": "اختبار الجودة",

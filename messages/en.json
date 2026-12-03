@@ -2123,7 +2123,12 @@
     "clearFilterAria": "Clear {name} filter",
     "me": "Me",
     "openIssue": "Open issue",
-    "count": "{count, plural, one {# issue} other {# issues}}"
+    "count": "{count, plural, one {# issue} other {# issues}}",
+    "jumpDescription": "Description",
+    "jumpComments": "Comments ({count})",
+    "addComment": "Comment",
+    "showMore": "Show more",
+    "showLess": "Show less"
   },
   "environmentKinds": {
     "qa": "QA",

@@ -43,6 +43,7 @@ import { FacetedFilter, type FacetOption } from "@/components/ui/faceted-filter"
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLoadMore } from "@/hooks/use-load-more";
 import { parseFacetParam, serializeFacetParam } from "@/lib/facet-filter";
+import { isPageShortcutTarget } from "@/lib/page-shortcut";
 import {
   Table,
   TableBody,
@@ -602,18 +603,9 @@ export function DataTable<TData extends RowData>({
   const onNavigationKey = React.useEffectEvent((e: KeyboardEvent) => {
     // Chords (Ctrl/Cmd+J opens the assistant) belong to other handlers.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Typing, or a modal/menu on top: those keys are not the table's.
+    if (!isPageShortcutTarget(e.target)) return;
     const el = e.target as HTMLElement | null;
-    if (
-      el &&
-      (el.tagName === "INPUT" ||
-        el.tagName === "TEXTAREA" ||
-        el.tagName === "SELECT" ||
-        el.isContentEditable)
-    ) {
-      return;
-    }
-    // A modal is on top: its keys are not the background table's.
-    if (el?.closest('[role="dialog"], [role="alertdialog"]')) return;
     if (rows.length === 0) return;
     const current = shownActiveIndex;
     if (e.key === "j") {

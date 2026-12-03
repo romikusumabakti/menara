@@ -29,9 +29,11 @@ import {
 } from "@/server/services/issues";
 import { json, jsonQuery, query } from "@/server/validation";
 
-// Bulk triage acts on what one list page shows (at most 200 rows); the cap
-// keeps a crafted request from naming the whole table.
-const issueIds = z.array(uuidSchema).max(500);
+// Bulk triage acts on the rows an infinite list has loaded (select-all takes
+// every one of them). The services run one `IN (…)` statement per call, so the
+// cap sits far below Postgres' 65535 bind parameters while still keeping a
+// crafted request from naming the whole table.
+const issueIds = z.array(uuidSchema).max(5000);
 
 // Filter values come straight from the issues page URL. The service ignores a
 // junk status/priority/id rather than failing the page, so those stay loose

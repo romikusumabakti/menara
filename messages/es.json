@@ -4562,5 +4562,43 @@
   },
   "runErrors": {
     "diskFull": "{variant, select, needed {El disco de {server} ({host}) está lleno: {free} libres en {path}; esto necesita aproximadamente {needed}. Libere espacio en el servidor (consulte con infraestructura) o elimine copias de seguridad antiguas.} free {El disco de {server} ({host}) está lleno: {free} libres en {path}. Libere espacio en el servidor (consulte con infraestructura) o elimine copias de seguridad antiguas.} path {El disco de {server} ({host}) está lleno: {path}. Libere espacio en el servidor (consulte con infraestructura) o elimine copias de seguridad antiguas.} other {El disco de {server} ({host}) está lleno. Libere espacio en el servidor (consulte con infraestructura) o elimine copias de seguridad antiguas.}}"
+  },
+  "disk": {
+    "column": "Disco",
+    "free": "{free} libres",
+    "usedBar": "{percent}% usado",
+    "unknown": "Desconocido",
+    "status": {
+      "ok": "Bien",
+      "warning": "Bajo",
+      "critical": "Crítico",
+      "unknown": "Desconocido"
+    },
+    "inContainer": "{mount} (en {container})",
+    "bannerTitleWarning": "Poco espacio en disco",
+    "bannerTitleCritical": "Disco casi lleno",
+    "bannerLine": "{server}: {mount} tiene {free} libres de {total}. Las tareas pueden fallar; libere espacio en el servidor (consulte a infraestructura) o elimine copias de seguridad antiguas.",
+    "cardTitle": "Espacio en disco",
+    "cardDescription": "Espacio libre por punto de montaje, comprobado cada 15 minutos y antes de las tareas. Las rutas de contenedor se miden dentro del contenedor.",
+    "lastCheck": "Última comprobación {time}",
+    "never": "Aún no se ha comprobado.",
+    "checkNow": "Comprobar ahora",
+    "checking": "Comprobando…",
+    "checked": "Disco comprobado",
+    "checkFailed": "No se pudo comprobar el disco",
+    "colMount": "Montaje",
+    "colPaths": "Rutas",
+    "colFree": "Libre",
+    "colStatus": "Estado",
+    "noMounts": "No se midió ningún punto de montaje.",
+    "errors": {
+      "authFailed": "Falló el inicio de sesión en el servidor.",
+      "hostKeyMismatch": "La clave de host del servidor cambió.",
+      "unreachable": "No se puede acceder al servidor.",
+      "timeout": "El servidor no respondió a tiempo.",
+      "probeFailed": "Falló la sonda de disco."
+    },
+    "backupFooter": "{count, plural, one {# copia} other {# copias}}, {total} en total",
+    "backupFooterFree": "{count, plural, one {# copia} other {# copias}}, {total} en total · {free} libres en {mount} de {server}"
   }
 }

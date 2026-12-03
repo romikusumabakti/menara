@@ -26,6 +26,7 @@ import { canOrg } from "@/lib/permissions";
 import { getServerByIdQuery, getServerUsageQuery } from "@/web/api/servers";
 import { useMe } from "@/web/api/session";
 import { orNotFound, requireOrgRole } from "@/web/project-guard";
+import { DiskCard } from "./-components/servers/disk-card";
 import { PreflightCard } from "./-components/servers/preflight-card";
 import { ServerAccessCard } from "./-components/servers/server-access-card";
 import { ServerPending } from "./-components/servers/skeletons";
@@ -94,6 +95,10 @@ function EditServerPage() {
               />
             </CardContent>
           </Card>
+        </div>
+
+        <div className="lg:col-span-2">
+          <DiskCard serverId={id} disk={server.disk} canCheck={canManage} />
         </div>
 
         {canManage ? (

@@ -1,6 +1,7 @@
 import { DatabaseBackup, RotateCcw } from "lucide-react";
 import * as React from "react";
 import { useFormatter, useTranslations } from "use-intl";
+import { useMountLabel } from "@/components/disk-banner";
 import { RelativeTime } from "@/components/relative-time";
 import {
   DataTable,
@@ -15,7 +16,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import { backupFolderMount } from "@/lib/disk/status";
+import { dbService } from "@/lib/services";
 import type { Backup } from "@/lib/types";
+import { formatBytes } from "@/lib/utils";
 import type { DatabaseEntry } from "@/web/api/databases";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import { BackupDatabase } from "../backup-database";
@@ -52,6 +56,11 @@ export function BackupList({
   const t = useTranslations("databases");
   const tRestore = useTranslations("restoreDb");
   const format = useFormatter();
+  const tDisk = useTranslations("disk");
+  const mountLabel = useMountLabel();
+  const totalBytes = backups.reduce((sum, b) => sum + b.size, 0);
+  const db = dbService(environment);
+  const folderMount = backupFolderMount(db?.server.disk, db?.dbBackupPath);
 
   const columns = React.useMemo<DataTableColumnDef<Backup>[]>(
     () => [
@@ -147,6 +156,22 @@ export function BackupList({
           </Empty>
         }
       />
+      {backups.length > 0 ? (
+        <p className="text-sm text-muted-foreground" data-backup-footer>
+          {folderMount && db
+            ? tDisk("backupFooterFree", {
+                count: backups.length,
+                total: formatBytes(totalBytes),
+                free: formatBytes(folderMount.freeBytes),
+                mount: mountLabel(folderMount.mount),
+                server: db.server.name,
+              })
+            : tDisk("backupFooter", {
+                count: backups.length,
+                total: formatBytes(totalBytes),
+              })}
+        </p>
+      ) : null}
     </div>
   );
 }

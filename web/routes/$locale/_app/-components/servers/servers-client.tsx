@@ -14,6 +14,7 @@ import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
+import { DiskUsage } from "@/components/disk-usage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -57,6 +58,7 @@ export function ServersClient({
 }) {
   const t = useTranslations("servers");
   const tCommon = useTranslations("common");
+  const tDisk = useTranslations("disk");
   const dialog = useDialog();
   const [isPending, startTransition] = useTransition();
 
@@ -194,6 +196,12 @@ export function ServersClient({
         cell: ({ row }) => <AccessBadge server={row.original} />,
       },
       {
+        id: "disk",
+        meta: { label: tDisk("column") },
+        header: tDisk("column"),
+        cell: ({ row }) => <DiskUsage disk={row.original.disk} />,
+      },
+      {
         id: "actions",
         enableHiding: false,
         meta: {
@@ -215,7 +223,7 @@ export function ServersClient({
         ),
       },
     ],
-    [t, tCommon, isPending, onDelete, can]
+    [t, tDisk, tCommon, isPending, onDelete, can]
   );
 
   const renderCard = React.useCallback(
@@ -233,6 +241,7 @@ export function ServersClient({
             {server.username}
           </span>
           <AccessBadge server={server} />
+          <DiskUsage disk={server.disk} />
         </div>
         <ServerActions
           server={server}

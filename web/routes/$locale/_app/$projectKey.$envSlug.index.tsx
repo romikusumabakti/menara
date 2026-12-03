@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 import { useTranslations } from "use-intl";
+import { DiskBanner } from "@/components/disk-banner";
 import { EnvironmentUrlButton } from "@/components/nav/environment-url";
 import { PageHeader } from "@/components/page-header";
 import { useProjectName } from "@/hooks/use-project-name";
@@ -73,6 +74,7 @@ function DashboardPage() {
           </div>
         }
       />
+      <DiskBanner servers={environment.services.map((s) => s.server)} />
       <Suspense fallback={<DashboardKpisSkeleton />}>
         <DashboardKpis environmentId={environmentId} />
       </Suspense>

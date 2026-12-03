@@ -4562,5 +4562,43 @@
   },
   "runErrors": {
     "diskFull": "{variant, select, needed {{server}（{host}）上的磁盘已满：{path} 仅剩 {free}；此操作大约需要 {needed}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} free {{server}（{host}）上的磁盘已满：{path} 仅剩 {free}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} path {{server}（{host}）上的磁盘已满：{path}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} other {{server}（{host}）上的磁盘已满。请在服务器上释放空间（联系基础设施团队）或删除旧备份。}}"
+  },
+  "disk": {
+    "column": "磁盘",
+    "free": "剩余 {free}",
+    "usedBar": "已用 {percent}%",
+    "unknown": "未知",
+    "status": {
+      "ok": "正常",
+      "warning": "偏低",
+      "critical": "严重",
+      "unknown": "未知"
+    },
+    "inContainer": "{mount}（在 {container} 中）",
+    "bannerTitleWarning": "磁盘空间不足",
+    "bannerTitleCritical": "磁盘即将写满",
+    "bannerLine": "{server}：{mount} 总共 {total}，仅剩 {free}。任务可能失败；请在服务器上释放空间（联系基础设施团队）或删除旧备份。",
+    "cardTitle": "磁盘空间",
+    "cardDescription": "每个挂载点的剩余空间，每 15 分钟及任务运行前检查。容器内路径在容器内测量。",
+    "lastCheck": "上次检查 {time}",
+    "never": "尚未检查。",
+    "checkNow": "立即检查",
+    "checking": "正在检查…",
+    "checked": "磁盘已检查",
+    "checkFailed": "无法检查磁盘",
+    "colMount": "挂载点",
+    "colPaths": "路径",
+    "colFree": "剩余",
+    "colStatus": "状态",
+    "noMounts": "尚未测量任何挂载点。",
+    "errors": {
+      "authFailed": "登录服务器失败。",
+      "hostKeyMismatch": "服务器的主机密钥已更改。",
+      "unreachable": "无法连接服务器。",
+      "timeout": "服务器响应超时。",
+      "probeFailed": "磁盘探测失败。"
+    },
+    "backupFooter": "{count, plural, other {# 个备份}}，共 {total}",
+    "backupFooterFree": "{count, plural, other {# 个备份}}，共 {total} · {server} 上 {mount} 剩余 {free}"
   }
 }

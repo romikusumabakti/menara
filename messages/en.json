@@ -4562,5 +4562,43 @@
   },
   "runErrors": {
     "diskFull": "{variant, select, needed {The disk on {server} ({host}) is full: {free} left in {path}; this needs about {needed}. Free space on the server (ask infra) or delete old backups.} free {The disk on {server} ({host}) is full: {free} left in {path}. Free space on the server (ask infra) or delete old backups.} path {The disk on {server} ({host}) is full: {path}. Free space on the server (ask infra) or delete old backups.} other {The disk on {server} ({host}) is full. Free space on the server (ask infra) or delete old backups.}}"
+  },
+  "disk": {
+    "column": "Disk",
+    "free": "{free} free",
+    "usedBar": "{percent}% used",
+    "unknown": "Unknown",
+    "status": {
+      "ok": "OK",
+      "warning": "Low",
+      "critical": "Critical",
+      "unknown": "Unknown"
+    },
+    "inContainer": "{mount} (in {container})",
+    "bannerTitleWarning": "Low disk space",
+    "bannerTitleCritical": "Disk almost full",
+    "bannerLine": "{server}: {mount} has {free} left of {total}. Jobs may fail; free space on the server (ask infra) or delete old backups.",
+    "cardTitle": "Disk space",
+    "cardDescription": "Free space per mount, checked every 15 minutes and before jobs. Container paths are measured inside the container.",
+    "lastCheck": "Last check {time}",
+    "never": "Not checked yet.",
+    "checkNow": "Check now",
+    "checking": "Checking…",
+    "checked": "Disk checked",
+    "checkFailed": "Could not check the disk",
+    "colMount": "Mount",
+    "colPaths": "Paths",
+    "colFree": "Free",
+    "colStatus": "Status",
+    "noMounts": "No mounts measured.",
+    "errors": {
+      "authFailed": "Sign-in to the server failed.",
+      "hostKeyMismatch": "The server's host key changed.",
+      "unreachable": "The server is unreachable.",
+      "timeout": "The server did not answer in time.",
+      "probeFailed": "The disk probe failed."
+    },
+    "backupFooter": "{count, plural, one {# backup} other {# backups}}, {total} in total",
+    "backupFooterFree": "{count, plural, one {# backup} other {# backups}}, {total} in total · {free} free in {mount} on {server}"
   }
 }

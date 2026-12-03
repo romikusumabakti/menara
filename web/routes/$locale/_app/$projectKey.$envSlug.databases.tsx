@@ -2,6 +2,7 @@ import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 import { useTranslations } from "use-intl";
+import { DiskBanner } from "@/components/disk-banner";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { canAnyProject, canProject } from "@/lib/permissions";
@@ -97,6 +98,7 @@ function DatabasesPage() {
         title={t("title")}
         subtitle={t("subtitle")}
       />
+      <DiskBanner servers={environment.services.map((s) => s.server)} />
 
       {/* No `flex-1`: the card hugs its content, so the short Backup/Restore
           tabs stay compact. It still carries `min-h-0` + `overflow-hidden` so

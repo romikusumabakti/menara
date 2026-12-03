@@ -4562,5 +4562,43 @@
   },
   "runErrors": {
     "diskFull": "{variant, select, needed {Disk di {server} ({host}) penuh: {free} tersisa di {path}; pekerjaan ini membutuhkan sekitar {needed}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} free {Disk di {server} ({host}) penuh: {free} tersisa di {path}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} path {Disk di {server} ({host}) penuh: {path}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} other {Disk di {server} ({host}) penuh. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.}}"
+  },
+  "disk": {
+    "column": "Disk",
+    "free": "{free} bebas",
+    "usedBar": "{percent}% terpakai",
+    "unknown": "Tidak diketahui",
+    "status": {
+      "ok": "Baik",
+      "warning": "Menipis",
+      "critical": "Kritis",
+      "unknown": "Tidak diketahui"
+    },
+    "inContainer": "{mount} (di {container})",
+    "bannerTitleWarning": "Ruang disk menipis",
+    "bannerTitleCritical": "Disk hampir penuh",
+    "bannerLine": "{server}: {mount} tersisa {free} dari {total}. Tugas bisa gagal; kosongkan ruang di server (hubungi infra) atau hapus backup lama.",
+    "cardTitle": "Ruang disk",
+    "cardDescription": "Ruang bebas per mount, dicek setiap 15 menit dan sebelum tugas dijalankan. Path di dalam container diukur di dalam container.",
+    "lastCheck": "Pengecekan terakhir {time}",
+    "never": "Belum pernah dicek.",
+    "checkNow": "Cek sekarang",
+    "checking": "Mengecek…",
+    "checked": "Disk sudah dicek",
+    "checkFailed": "Tidak bisa mengecek disk",
+    "colMount": "Mount",
+    "colPaths": "Path",
+    "colFree": "Bebas",
+    "colStatus": "Status",
+    "noMounts": "Belum ada mount yang diukur.",
+    "errors": {
+      "authFailed": "Login ke server gagal.",
+      "hostKeyMismatch": "Host key server berubah.",
+      "unreachable": "Server tidak dapat dijangkau.",
+      "timeout": "Server tidak menjawab tepat waktu.",
+      "probeFailed": "Pengecekan disk gagal."
+    },
+    "backupFooter": "{count, plural, other {# backup}}, total {total}",
+    "backupFooterFree": "{count, plural, other {# backup}}, total {total} · {free} bebas di {mount} pada {server}"
   }
 }

@@ -86,6 +86,12 @@ export async function deleteServer(id: Body<"delete-server">["id"]) {
 
 export type ServerRow = Awaited<ReturnType<typeof getServers>>[number];
 
+// Measures the server's disks now; rejects with the ApiError (the strong
+// sign-in refusal carries its own message).
+export async function checkServerDisk(id: string) {
+  return parseResponse(routes[":id"]["check-disk"].$post({ param: { id } }));
+}
+
 export async function runServerPreflight(id: string) {
   return parseResponse(routes[":id"].preflight.$post({ param: { id } }));
 }

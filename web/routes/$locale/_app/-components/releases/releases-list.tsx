@@ -143,6 +143,12 @@ function VersionCard({
             <span>
               {t("testedOn")}{" "}
               <span className="text-foreground">{first.environmentName}</span>
+              {first.configEnvironmentName && (
+                <>
+                  {" · "}
+                  {t("configOf", { name: first.configEnvironmentName })}
+                </>
+              )}
             </span>
             <span className="flex items-center gap-1.5">
               <UserName

@@ -23,7 +23,12 @@ export type ReleaseListItem = ProjectReleases["releases"][number];
 
 export async function createRelease(
   environmentId: string,
-  input: { deploymentId: string; version: string; notes?: string }
+  input: {
+    deploymentId: string;
+    version: string;
+    notes?: string;
+    configEnvironmentId?: string;
+  }
 ) {
   return parseResponse(
     routes.environments[":environmentId"].releases.$post({
@@ -32,6 +37,27 @@ export async function createRelease(
     })
   );
 }
+
+export async function listReleaseConfigEnvironments(
+  environmentId: string,
+  deploymentId: string
+) {
+  return parseResponse(
+    routes.environments[":environmentId"].releases["config-environments"].$get({
+      param: { environmentId },
+      query: { deploymentId },
+    })
+  );
+}
+
+/** The environments a release may take its runtime config from. */
+export const releaseConfigEnvironmentsQuery = (
+  ...args: Parameters<typeof listReleaseConfigEnvironments>
+) =>
+  queryOptions({
+    queryKey: ["releases", "configEnvironments", args],
+    queryFn: () => listReleaseConfigEnvironments(...args),
+  });
 
 export async function deleteRelease(id: string) {
   return parseResponse(routes.releases[":id"].$delete({ param: { id } }));

@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -22,9 +22,19 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/web/api/client";
-import { createRelease } from "@/web/api/releases";
+import {
+  createRelease,
+  releaseConfigEnvironmentsQuery,
+} from "@/web/api/releases";
 
 export type ReleaseSource = {
   environmentId: string;
@@ -62,19 +72,34 @@ export function MarkReleaseDialog({
       .min(1, t("versionRequired"))
       .max(100, t("versionHint")),
     notes: z.string().trim().max(2000, t("notesHint")),
+    // Empty = the source environment (the default).
+    configEnvironmentId: z.string(),
   });
   type Values = z.infer<typeof schema>;
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { version: "", notes: "" },
+    defaultValues: { version: "", notes: "", configEnvironmentId: "" },
   });
 
   // A blank form for every deployment it opens on.
   const sourceId = source?.deploymentId;
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the dialog opens on another deployment
   React.useEffect(() => {
-    if (sourceId) form.reset({ version: "", notes: "" });
+    if (sourceId)
+      form.reset({ version: "", notes: "", configEnvironmentId: "" });
   }, [sourceId]);
+
+  // Which environments may supply the runtime config (a component with a
+  // config file only; otherwise the dialog is unchanged).
+  const configQuery = useQuery({
+    ...releaseConfigEnvironmentsQuery(
+      source?.environmentId ?? "",
+      source?.deploymentId ?? ""
+    ),
+    enabled: source !== null,
+  });
+  const configFile = configQuery.data?.configFile ?? null;
+  const configEnvironments = configQuery.data?.environments ?? [];
 
   async function onSubmit(values: Values) {
     if (!source) return;
@@ -83,6 +108,10 @@ export function MarkReleaseDialog({
         deploymentId: source.deploymentId,
         version: values.version,
         ...(values.notes && { notes: values.notes }),
+        ...(configFile && {
+          configEnvironmentId:
+            values.configEnvironmentId || source.environmentId,
+        }),
       });
       toast.success(tDeploys("releasePreparing"));
       queryClient.invalidateQueries({ queryKey: ["releases"] });
@@ -90,6 +119,22 @@ export function MarkReleaseDialog({
     } catch (error) {
       if (error instanceof ApiError && error.code === "releaseVersionTaken") {
         form.setError("version", { message: t("versionTaken") });
+      } else if (
+        error instanceof ApiError &&
+        error.code === "releaseConfigIncomplete"
+      ) {
+        form.setError("configEnvironmentId", {
+          message: t("configIncomplete", {
+            names: String(error.params?.names ?? ""),
+          }),
+        });
+      } else if (
+        error instanceof ApiError &&
+        error.code === "releaseConfigEnvironmentInvalid"
+      ) {
+        form.setError("configEnvironmentId", {
+          message: t("configEnvironmentInvalid"),
+        });
       } else {
         toast.error(
           error instanceof Error ? error.message : tCommon("errorGeneric")
@@ -162,6 +207,61 @@ export function MarkReleaseDialog({
                 </Field>
               )}
             />
+            {configFile && (
+              <Controller
+                name="configEnvironmentId"
+                control={form.control}
+                render={({ field, fieldState }) => {
+                  const value = field.value || (source?.environmentId ?? "");
+                  return (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor="release-config-environment">
+                        {t("configFor")}
+                      </FieldLabel>
+                      <Select
+                        value={value}
+                        onValueChange={(next) => field.onChange(next ?? "")}
+                      >
+                        <SelectTrigger
+                          id="release-config-environment"
+                          aria-invalid={fieldState.invalid}
+                          className="w-full"
+                        >
+                          <SelectValue>
+                            {(id: string) =>
+                              configEnvironments.find((e) => e.id === id)
+                                ?.name ?? id
+                            }
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {configEnvironments.map((environment) => (
+                            <SelectItem
+                              key={environment.id}
+                              value={environment.id}
+                              disabled={environment.missing.length > 0}
+                            >
+                              {environment.name}
+                              {environment.missing.length > 0 && (
+                                <span className="text-xs text-muted-foreground">
+                                  {t("configMissing", {
+                                    names: environment.missing.join(", "),
+                                  })}
+                                </span>
+                              )}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FieldDescription>
+                        {t("configForHint", { file: configFile })}
+                      </FieldDescription>
+                      <FieldError errors={[fieldState.error]} />
+                    </Field>
+                  );
+                }}
+              />
+            )}
           </FieldGroup>
           <DialogFooter>
             <Button

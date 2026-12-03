@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DialogProvider } from "@/components/dialog-provider";
 import { ProjectRoleProvider } from "@/components/project-role";
 import { locales } from "@/i18n/locales";
@@ -15,6 +15,7 @@ import messages from "../messages/en.json";
 const api = vi.hoisted(() => ({
   createRelease: vi.fn(),
   listProjectReleases: vi.fn(),
+  listConfigEnvironments: vi.fn(),
   orgRole: "admin" as string,
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
@@ -32,6 +33,11 @@ vi.mock("@/web/api/releases", async (importOriginal) => {
     ...(await importOriginal<object>()),
     createRelease: api.createRelease,
     deleteRelease: vi.fn(),
+    releaseConfigEnvironmentsQuery: (environmentId: string, id: string) =>
+      queryOptions({
+        queryKey: ["releases", "configEnvironments", environmentId, id],
+        queryFn: () => api.listConfigEnvironments(environmentId, id),
+      }),
     listProjectReleasesQuery: (projectId: string) =>
       queryOptions({
         queryKey: ["releases", "list", projectId],
@@ -87,6 +93,13 @@ async function render(ui: React.ReactNode, role: Role) {
     await new Promise((r) => setTimeout(r, 0));
   });
 }
+
+beforeEach(() => {
+  api.listConfigEnvironments.mockResolvedValue({
+    configFile: null,
+    environments: [],
+  });
+});
 
 afterEach(() => {
   act(() => root.unmount());
@@ -197,6 +210,29 @@ async function clickMarkItem() {
   throw new Error("no Mark as release item");
 }
 
+async function openDialogAndSubmit(version: string) {
+  await clickMarkItem();
+  const input = document.querySelector<HTMLInputElement>(
+    'input[name="version"]'
+  );
+  expect(input).not.toBeNull();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set;
+    setter?.call(input, version);
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const submit = [...document.querySelectorAll("button")].find(
+    (b) => b.type === "submit"
+  );
+  await act(async () => {
+    submit?.click();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
 describe("Mark as release on the Deploys page", () => {
   it("shows an engineer the action on a success jar row only", async () => {
     await mountDeploys(
@@ -237,29 +273,6 @@ describe("Mark as release on the Deploys page", () => {
     expect(dialog?.textContent).not.toContain("0123456789abcdef");
   });
 
-  async function openDialogAndSubmit(version: string) {
-    await clickMarkItem();
-    const input = document.querySelector<HTMLInputElement>(
-      'input[name="version"]'
-    );
-    expect(input).not.toBeNull();
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value"
-      )?.set;
-      setter?.call(input, version);
-      input?.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const submit = [...document.querySelectorAll("button")].find(
-      (b) => b.type === "submit"
-    );
-    await act(async () => {
-      submit?.click();
-      await new Promise((r) => setTimeout(r, 0));
-    });
-  }
-
   it("posts the release and toasts that it is being prepared", async () => {
     api.createRelease.mockResolvedValue({ releaseId: "r1", runId: "run1" });
     await mountDeploys(target("jar", [deployment("1", "success")]));
@@ -279,6 +292,77 @@ describe("Mark as release on the Deploys page", () => {
     await openDialogAndSubmit("1.4.0");
     expect(document.body.textContent).toContain(
       "This version name is already used for this component."
+    );
+    expect(api.toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("Config for in the mark-release dialog", () => {
+  const withConfig = () =>
+    api.listConfigEnvironments.mockResolvedValue({
+      configFile: "config.js",
+      environments: [
+        { id: "e1", name: "ACME QA", missing: [] },
+        { id: "e2", name: "Client UAT", missing: ["API_URL"] },
+        { id: "e3", name: "ACME Prod", missing: [] },
+      ],
+    });
+
+  it("shows no Config for select and sends no configEnvironmentId without a configFile", async () => {
+    api.createRelease.mockResolvedValue({ releaseId: "r1", runId: "run1" });
+    await mountDeploys(target("static", [deployment("1", "success")]));
+    await openDialogAndSubmit("1.4.0");
+    expect(document.body.textContent).not.toContain("Config for");
+    expect(api.createRelease).toHaveBeenCalledWith("e1", {
+      deploymentId: "1",
+      version: "1.4.0",
+    });
+  });
+
+  it("defaults to the source environment and sends it", async () => {
+    withConfig();
+    api.createRelease.mockResolvedValue({ releaseId: "r1", runId: "run1" });
+    await mountDeploys(target("static", [deployment("1", "success")]));
+    await openDialogAndSubmit("1.4.0");
+    expect(api.listConfigEnvironments).toHaveBeenCalledWith("e1", "1");
+    expect(api.createRelease).toHaveBeenCalledWith("e1", {
+      deploymentId: "1",
+      version: "1.4.0",
+      configEnvironmentId: "e1",
+    });
+  });
+
+  it("disables an environment with missing variables and names them", async () => {
+    withConfig();
+    await mountDeploys(target("static", [deployment("1", "success")]));
+    await clickMarkItem();
+    const trigger = document.querySelector<HTMLElement>(
+      "[role=dialog] [data-slot=select-trigger]"
+    );
+    expect(trigger).not.toBeNull();
+    await act(async () => trigger?.click());
+    const options = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ];
+    expect(options).toHaveLength(3);
+    const uat = options.find((o) => o.textContent?.includes("Client UAT"));
+    expect(uat?.textContent).toContain("Missing: API_URL");
+    expect(uat?.hasAttribute("data-disabled")).toBe(true);
+    const qa = options.find((o) => o.textContent?.includes("ACME Prod"));
+    expect(qa?.hasAttribute("data-disabled")).toBe(false);
+  });
+
+  it("shows an incomplete config on the Config for field", async () => {
+    withConfig();
+    api.createRelease.mockRejectedValue(
+      new ApiError(409, "incomplete", "releaseConfigIncomplete", {
+        names: "API_URL, KEY",
+      })
+    );
+    await mountDeploys(target("static", [deployment("1", "success")]));
+    await openDialogAndSubmit("1.4.0");
+    expect(document.body.textContent).toContain(
+      "API_URL, KEY must be set in this environment first."
     );
     expect(api.toast.error).not.toHaveBeenCalled();
   });
@@ -382,6 +466,21 @@ describe("Releases page", () => {
     expect(card?.querySelector("[data-slot=card-header]")?.className).toContain(
       "border-b"
     );
+  });
+
+  it("shows the config environment after tested on", async () => {
+    await mountList(
+      [release({ configEnvironmentName: "Client UAT" })],
+      "engineer"
+    );
+    const header = container.querySelector("[data-slot=card-header]");
+    expect(header?.textContent).toContain("config Client UAT");
+  });
+
+  it("shows no config text when the release has none", async () => {
+    await mountList([release({ configEnvironmentName: null })], "engineer");
+    const header = container.querySelector("[data-slot=card-header]");
+    expect(header?.textContent).not.toContain("config ");
   });
 
   it("shows release notes", async () => {

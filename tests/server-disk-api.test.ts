@@ -101,6 +101,7 @@ describe("check server disk API", () => {
 
   it("refuses a server nobody's environment uses to non-managers", async () => {
     state.orgRole = "engineer";
+    state.infraOnly = true;
     state.projectRoles = { [PROJECT_A]: "engineer" };
     repo.projectIdsUsingServer.mockResolvedValue([]);
     expect((await check()).status).toBe(403);
@@ -110,7 +111,47 @@ describe("check server disk API", () => {
   it("does not count server:manage from a weak sign-in", async () => {
     state.signInMethod = "password";
     repo.projectIdsUsingServer.mockResolvedValue([]);
-    expect((await check()).status).toBe(403);
+    const res = await check();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      code: "strong_sign_in_required",
+    });
+  });
+
+  it("answers the plain 403 when the role lacks server:manage", async () => {
+    state.orgRole = "qa";
+    state.signInMethod = "password";
+    const res = await check();
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(await res.json())).not.toContain(
+      "strong_sign_in_required"
+    );
+  });
+
+  it("shares one in-flight check between concurrent requests", async () => {
+    let finish: (disk: typeof DISK) => void = () => {};
+    monitor.checkServerDisk.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const first = check();
+    const second = check();
+    await vi.waitFor(() =>
+      expect(monitor.checkServerDisk).toHaveBeenCalledTimes(1)
+    );
+    finish(DISK);
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(await b.json()).toEqual(DISK);
+    expect(monitor.checkServerDisk).toHaveBeenCalledTimes(1);
+
+    // Once settled, the next request probes again.
+    monitor.checkServerDisk.mockResolvedValue(DISK);
+    expect((await check()).status).toBe(200);
+    expect(monitor.checkServerDisk).toHaveBeenCalledTimes(2);
   });
 
   it("answers 404 for an unknown server", async () => {

@@ -275,6 +275,65 @@ describe("probeServerDisk", () => {
     });
   });
 
+  it("reports any other connect error as probeFailed", async () => {
+    ssh.openSsh.mockRejectedValue(
+      Object.assign(new Error("Cannot parse privateKey"), {
+        level: "client-protocol",
+      })
+    );
+    expect(await probeServerDisk("s1")).toMatchObject({
+      status: "unknown",
+      error: "probeFailed",
+    });
+  });
+
+  it("reports a host key change as hostKeyMismatch", async () => {
+    const { HostKeyMismatchError } = await import("@/lib/ssh-connect");
+    ssh.openSsh.mockRejectedValue(
+      new HostKeyMismatchError("SHA256:offered", "SHA256:pinned")
+    );
+    expect(await probeServerDisk("s1")).toMatchObject({
+      status: "unknown",
+      error: "hostKeyMismatch",
+    });
+  });
+
+  it("reports a credentials-load failure as probeFailed", async () => {
+    creds.loadServerCredentials.mockRejectedValue(
+      new Error("decrypt failed: bad key")
+    );
+    const disk = await probeServerDisk("s1");
+    expect(disk).toMatchObject({ status: "unknown", error: "probeFailed" });
+    expect(JSON.stringify(disk)).not.toContain("decrypt");
+    expect(ssh.openSsh).not.toHaveBeenCalled();
+  });
+
+  it("reports a backup-folder lookup failure as probeFailed", async () => {
+    repo.backupFoldersOn.mockRejectedValue(new Error("db down"));
+    expect(await probeServerDisk("s1")).toMatchObject({
+      status: "unknown",
+      error: "probeFailed",
+    });
+  });
+
+  it("times out a remote command that never answers and disposes the session", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = session(() => "");
+      s.execCommand.mockImplementation(() => new Promise(() => {}));
+      ssh.openSsh.mockResolvedValue(s);
+      const probe = probeServerDisk("s1");
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await probe).toMatchObject({
+        status: "unknown",
+        error: "timeout",
+      });
+      expect(s.dispose).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports a failing remote command as probeFailed", async () => {
     const s = session(() => "");
     s.execCommand.mockResolvedValue({
@@ -312,6 +371,31 @@ describe("checkServerDisk", () => {
       error: "timeout",
       mounts: stored.mounts,
     });
+  });
+});
+
+describe("checkServerDisk with a newer stored result", () => {
+  it("does not let a failed probe overwrite a result stored after it started", async () => {
+    // Check now stored "ok" at t2 while a sweep probe started at t1 < t2,
+    // which then fails.
+    const newer: ServerDisk = {
+      checkedAt: new Date(Date.now() + 60_000).toISOString(),
+      status: "ok",
+      mounts: [
+        mount("/", 50 * GiB, new Date(Date.now() + 60_000).toISOString()),
+      ],
+    };
+    let written: ServerDisk | undefined;
+    repo.updateServerDisk.mockImplementation(async (_id, update) => {
+      written = update(newer);
+      return written;
+    });
+    ssh.openSsh.mockRejectedValue(
+      Object.assign(new Error("auth"), { level: "client-authentication" })
+    );
+    const disk = await checkServerDisk("s1");
+    expect(written).toEqual(newer);
+    expect(disk).toEqual(newer);
   });
 });
 

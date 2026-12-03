@@ -8,11 +8,29 @@ import { requireSession } from "@/lib/auth-session";
 import { checkServerDisk } from "@/lib/disk/monitor";
 import type { ServerDisk } from "@/lib/disk/types";
 import { canOrgAccessTarget } from "@/lib/permissions";
-import { isStrongSignIn } from "@/lib/sign-in-method";
+import {
+  isStrongSignIn,
+  STRONG_SIGN_IN_CODE,
+  STRONG_SIGN_IN_MESSAGE,
+} from "@/lib/sign-in-method";
 import {
   findServerForDiskCheck,
   projectIdsUsingServer,
 } from "@/server/services/server-disk-repository";
+
+// One probe per server at a time in this process: concurrent "Check now"
+// requests for the same server share it.
+const inFlight = new Map<string, Promise<ServerDisk | null>>();
+
+function coalescedCheck(serverId: string): Promise<ServerDisk | null> {
+  const running = inFlight.get(serverId);
+  if (running) return running;
+  const check = checkServerDisk(serverId).finally(() => {
+    inFlight.delete(serverId);
+  });
+  inFlight.set(serverId, check);
+  return check;
+}
 
 /**
  * "Check now" on a server's disk: org `server:manage` (strong sign-in, the
@@ -27,21 +45,25 @@ export async function checkServerDiskAction(
   const server = await findServerForDiskCheck(serverId);
   if (!server) throw new HTTPException(404, { message: "Not Found" });
 
-  const manages =
-    canOrgAccessTarget(
-      session.user.role,
-      { server: ["manage"] },
-      server.infraOnly
-    ) && isStrongSignIn(session.session.signInMethod);
-  if (!manages) {
+  const holdsManage = canOrgAccessTarget(
+    session.user.role,
+    { server: ["manage"] },
+    server.infraOnly
+  );
+  const strong = isStrongSignIn(session.session.signInMethod);
+  if (!(holdsManage && strong)) {
     const projectIds = await projectIdsUsingServer(serverId);
     const scope = projectIds.length > 0 ? await accessScopeFromSession() : null;
     if (!scope || !projectIds.some((id) => roleOn(scope, id) !== null)) {
-      throw new ForbiddenError();
+      // Like the other server:manage actions: the coded refusal when only the
+      // sign-in is too weak.
+      throw holdsManage
+        ? new ForbiddenError(STRONG_SIGN_IN_MESSAGE, STRONG_SIGN_IN_CODE)
+        : new ForbiddenError();
     }
   }
 
-  const disk = await checkServerDisk(serverId);
+  const disk = await coalescedCheck(serverId);
   if (!disk) throw new HTTPException(404, { message: "Not Found" });
   return disk;
 }

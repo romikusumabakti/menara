@@ -116,13 +116,17 @@ export function recordMeasuredDisk(target: SshTarget): OnMeasured {
   };
 }
 
+// A refused or dropped connection is "unreachable"; anything that is not a
+// network, sign-in, host key or timeout failure (a key that can't be loaded,
+// a malformed config) is "probeFailed".
 function connectFailure(error: unknown): DiskCheckError {
   if (error instanceof HostKeyMismatchError) return "hostKeyMismatch";
   const level = (error as { level?: unknown } | null)?.level;
   if (level === "client-authentication") return "authFailed";
   if (level === "client-timeout") return "timeout";
+  if (level === "client-socket") return "unreachable";
   const message = error instanceof Error ? error.message : String(error);
-  return /timed out/i.test(message) ? "timeout" : "unreachable";
+  return /timed out/i.test(message) ? "timeout" : "probeFailed";
 }
 
 type Session = Awaited<ReturnType<typeof openSsh>>;
@@ -268,9 +272,18 @@ function dedupe(checks: FreeSpaceCheck[]): FreeSpaceCheck[] {
  * can't be reached or measured comes back `unknown` with a DiskCheckError.
  */
 export async function probeServerDisk(serverId: string): Promise<ServerDisk> {
-  const target = await loadServerCredentials(serverId);
+  // A credentials or lookup failure (decryption, the DB) is a failed probe,
+  // never a throw that would leave the old status in place.
+  let target: SshTarget | null;
+  let folders: BackupFolder[];
+  try {
+    target = await loadServerCredentials(serverId);
+    folders = target ? await backupFoldersOn(serverId) : [];
+  } catch (error) {
+    console.error(`Disk check of server ${serverId} could not start:`, error);
+    return unknown("probeFailed", new Date().toISOString());
+  }
   if (!target) return unknown("probeFailed", new Date().toISOString());
-  const folders = await backupFoldersOn(serverId);
   const dockerNames = [
     ...new Set(
       folders
@@ -327,15 +340,22 @@ export async function probeServerDisk(serverId: string): Promise<ServerDisk> {
 export async function checkServerDisk(
   serverId: string
 ): Promise<ServerDisk | null> {
+  const startedAt = Date.now();
   const probed = await probeServerDisk(serverId);
   const { error } = probed;
   if (!error) return mergeServerDisk(serverId, probed.mounts);
-  return updateServerDisk(serverId, (stored) => ({
-    checkedAt: probed.checkedAt,
-    status: "unknown",
-    mounts: stored?.mounts ?? [],
-    error,
-  }));
+  // A result stored after this probe started (a concurrent Check now) is
+  // newer than this failure and stays.
+  return updateServerDisk(serverId, (stored) =>
+    stored && time(stored.checkedAt) >= startedAt
+      ? stored
+      : {
+          checkedAt: probed.checkedAt,
+          status: "unknown",
+          mounts: stored?.mounts ?? [],
+          error,
+        }
+  );
 }
 
 /** The 15-minute sweep: every server; one failure never stops the others. */

@@ -12,6 +12,7 @@ import {
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
   scheduleDeployLockSweep,
+  scheduleDiskCheck,
   scheduleEnvironmentArchivePrune,
   scheduleInstanceUpdateCheck,
   scheduleJiraSweep,
@@ -91,6 +92,12 @@ export function startWorker(): Worker | null {
   });
   sweepExpiredLocks().catch((error) => {
     console.error("Failed to sweep expired deploy locks:", error);
+  });
+
+  // Every server's disks are measured every 15 minutes; its scheduler lives
+  // in Redis.
+  scheduleDiskCheck().catch((error) => {
+    console.error("Failed to schedule the disk check:", error);
   });
 
   // The hourly release check (and auto-update); its scheduler lives in Redis.

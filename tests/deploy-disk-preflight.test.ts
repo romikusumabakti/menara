@@ -82,6 +82,9 @@ vi.mock("@/lib/run-progress", () => progress);
 const environments = vi.hoisted(() => ({ loadServerCredentials: vi.fn() }));
 vi.mock("@/lib/environments", () => environments);
 
+const diskRepo = vi.hoisted(() => ({ updateServerDisk: vi.fn() }));
+vi.mock("@/lib/disk/monitor-repository", () => diskRepo);
+
 vi.mock("@/lib/queue", () => ({ enqueue: vi.fn() }));
 vi.mock("@/lib/jobs/processor", () => ({
   handleCreateDatabaseBackup: vi.fn(),
@@ -202,6 +205,23 @@ describe("deploy preflight", () => {
     // The check runs before the deploy script.
     expect(commands.findIndex((c) => c.includes("__menara_df_"))).toBeLessThan(
       commands.findIndex(isScript)
+    );
+  });
+
+  it("stores the measured mounts on the target server", async () => {
+    environments.loadServerCredentials.mockResolvedValue({
+      serverId: "s9",
+      host: "192.0.2.5",
+      username: "ops",
+      password: "pw",
+      auth: "password",
+    });
+    await expect(handleDeploy(payload)).resolves.toEqual({
+      status: "success",
+    });
+    expect(diskRepo.updateServerDisk).toHaveBeenCalledWith(
+      "s9",
+      expect.any(Function)
     );
   });
 

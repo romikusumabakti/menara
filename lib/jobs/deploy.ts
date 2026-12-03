@@ -26,6 +26,7 @@ import {
 import { deployTagSchema, envVarNameSchema } from "@/lib/deploy/validation";
 import { DiskFullError, isDiskFullOutput } from "@/lib/disk/errors";
 import { DEPLOY_NEEDED_BYTES, dockerRootDir } from "@/lib/disk/estimates";
+import { recordMeasuredDisk } from "@/lib/disk/monitor";
 import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
 import { pruneDanglingImages } from "@/lib/disk/prune";
 import { loadServerCredentials } from "@/lib/environments";
@@ -590,7 +591,12 @@ async function checkDeploySpace(
       );
     }
   }
-  await ensureFreeSpace(credentials, checks, log);
+  await ensureFreeSpace(
+    credentials,
+    checks,
+    log,
+    recordMeasuredDisk(credentials)
+  );
 }
 
 /**

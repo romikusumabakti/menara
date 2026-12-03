@@ -116,6 +116,9 @@ export type JobMap = {
   "environment/archives.prune": Record<string, never>;
   // Release every expired deploy lock (repeatable; see scheduleDeployLockSweep).
   "deploy/lock-sweep": Record<string, never>;
+  // Every 15 minutes: measure every server's disks (repeatable; see
+  // scheduleDiskCheck).
+  "disk.check": Record<string, never>;
   // Hourly: delete assistant uploads no question carried within 24 h
   // (repeatable; see scheduleAssistantUploadPrune).
   "assistant/uploads.prune": Record<string, never>;
@@ -284,6 +287,33 @@ export async function scheduleDeployLockSweep(
     { every: everyMs },
     {
       name: "deploy/lock-sweep",
+      data: {},
+      opts: {
+        attempts: 1,
+        removeOnComplete: { count: 20 },
+        removeOnFail: { count: 50 },
+      },
+    }
+  );
+}
+
+// How often every server's disks are measured (lib/disk/monitor).
+export const DISK_CHECK_INTERVAL_MS = 15 * 60_000;
+const DISK_CHECK_SCHEDULER_ID = "disk-check";
+
+/**
+ * Register the recurring disk check. Keyed like the deploy lock sweep, so
+ * calling it on every worker boot replaces the schedule instead of stacking a
+ * second one.
+ */
+export async function scheduleDiskCheck(
+  everyMs: number = DISK_CHECK_INTERVAL_MS
+): Promise<void> {
+  await getQueue().upsertJobScheduler(
+    DISK_CHECK_SCHEDULER_ID,
+    { every: everyMs },
+    {
+      name: "disk.check",
       data: {},
       opts: {
         attempts: 1,

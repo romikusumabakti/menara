@@ -20,6 +20,7 @@ import {
   restoreNeededBytes,
   transferNeededBytes,
 } from "@/lib/disk/estimates";
+import { checkAllServersDisk, recordMeasuredDisk } from "@/lib/disk/monitor";
 import { ensureFreeSpace, type FreeSpaceCheck } from "@/lib/disk/preflight";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
@@ -269,7 +270,8 @@ async function checkBackupSpace(
         inside: dbShellContext(db),
       },
     ],
-    runLog(runId)
+    runLog(runId),
+    recordMeasuredDisk(credentials)
   );
 }
 
@@ -430,7 +432,8 @@ async function handleMockEnvironmentTimeLegacy(
       await ensureFreeSpace(
         credentials,
         [{ path: "/", neededBytes: MOCK_TIME_NEEDED_BYTES }],
-        runLog(runId)
+        runLog(runId),
+        recordMeasuredDisk(credentials)
       );
     }
 
@@ -888,7 +891,12 @@ async function checkRestoreSpace(
       inside,
     });
   }
-  await ensureFreeSpace(credentials, checks, log);
+  await ensureFreeSpace(
+    credentials,
+    checks,
+    log,
+    recordMeasuredDisk(credentials)
+  );
 }
 
 async function runPostgresRecreateDatabase(
@@ -1468,6 +1476,9 @@ export async function processJob(job: Job): Promise<unknown> {
     case "deploy/lock-sweep":
       parseJobPayload(name, raw);
       return sweepExpiredLocks();
+    case "disk.check":
+      parseJobPayload(name, raw);
+      return checkAllServersDisk();
     case "assistant/uploads.prune":
       parseJobPayload(name, raw);
       return pruneUnsentUploads();

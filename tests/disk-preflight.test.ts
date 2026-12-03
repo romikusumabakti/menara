@@ -166,6 +166,30 @@ describe("ensureFreeSpace", () => {
     ]);
   });
 
+  it("names a mount measured inside a Docker container after the container", async () => {
+    ssh.executeRemoteCommand.mockResolvedValue(
+      reply(row("/", 40 * GiB), row("/", 40 * GiB))
+    );
+    const onMeasured = vi.fn();
+    await ensureFreeSpace(
+      target,
+      [
+        {
+          path: "/backups",
+          neededBytes: GiB,
+          inside: { serviceType: "docker", serviceName: "acme-db" },
+        },
+        { path: "/opt/a", neededBytes: GiB },
+      ],
+      log,
+      onMeasured
+    );
+    expect(onMeasured).toHaveBeenCalledWith([
+      expect.objectContaining({ mount: "acme-db:/", paths: ["/backups"] }),
+      expect.objectContaining({ mount: "/", paths: ["/opt/a"] }),
+    ]);
+  });
+
   it("measures inside the DB container and walks up to an existing ancestor", () => {
     const command = freeSpaceCommand(
       [

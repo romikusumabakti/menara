@@ -31,6 +31,15 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+const diskRepo = vi.hoisted(() => ({
+  listServerIds: vi.fn(async () => []),
+  backupFoldersOn: vi.fn(async () => []),
+  updateServerDisk: vi.fn(
+    async (_id: string, _update: (stored: null) => unknown) => null
+  ),
+}));
+vi.mock("@/lib/disk/monitor-repository", () => diskRepo);
+
 const db = (serverId: string, host: string, dbType = "postgres") => ({
   role: "db",
   serverId,
@@ -162,6 +171,31 @@ describe("backup preflight", () => {
     expect(progress.completeRun).toHaveBeenCalledWith(runId);
     expect(dfCommands()[0]?.command).toContain("docker exec 'acme-db'");
     expect(commands.some((c) => c.command.includes("pg_dump"))).toBe(true);
+  });
+
+  it("stores the measured mount on the DB server", async () => {
+    replies = { dbSize: String(10 * GiB), free: [4 * GiB] };
+    await processJob(job("db/backup.requested", { environmentId: PG, runId }));
+    expect(diskRepo.updateServerDisk).toHaveBeenCalledWith(
+      "s1",
+      expect.any(Function)
+    );
+    const update = diskRepo.updateServerDisk.mock.calls[0]?.[1] as (
+      stored: null
+    ) => { mounts: { mount: string; paths: string[] }[] };
+    expect(update).toBeTypeOf("function");
+    expect(update(null).mounts).toEqual([
+      expect.objectContaining({ mount: "acme-db:/", paths: ["/backups"] }),
+    ]);
+  });
+
+  it("proceeds when storing the measurement fails", async () => {
+    replies = { dbSize: String(10 * GiB), free: [4 * GiB] };
+    diskRepo.updateServerDisk.mockRejectedValueOnce(new Error("db down"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await processJob(job("db/backup.requested", { environmentId: PG, runId }));
+    expect(progress.completeRun).toHaveBeenCalledWith(runId);
+    error.mockRestore();
   });
 
   it("needs 1 GiB when the size query fails", async () => {
@@ -356,5 +390,19 @@ describe("legacy mock time preflight", () => {
     );
     expect(dfCommands()[0]?.host).toBe("192.0.2.30");
     expect(progress.completeRun).toHaveBeenCalledWith(runId);
+  });
+});
+
+describe("disk.check job", () => {
+  it("sweeps every server", async () => {
+    await processJob(job("disk.check", {}));
+    expect(diskRepo.listServerIds).toHaveBeenCalled();
+  });
+
+  it("rejects a payload with extra fields", async () => {
+    await expect(
+      processJob(job("disk.check", { serverId: "s1" }))
+    ).rejects.toThrow();
+    expect(diskRepo.listServerIds).not.toHaveBeenCalled();
   });
 });

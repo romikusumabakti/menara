@@ -1,4 +1,4 @@
-import { parseDf } from "@/lib/disk/df";
+import { type DfMount, parseDf } from "@/lib/disk/df";
 import { DiskFullError } from "@/lib/disk/errors";
 import { GiB } from "@/lib/disk/status";
 import type { ServerDiskMount } from "@/lib/disk/types";
@@ -66,7 +66,8 @@ export function freeSpaceCommand(
   ].join("; ");
 }
 
-function sections(output: string, count: number): string[] {
+/** Splits freeSpaceCommand output into one section per check. */
+export function freeSpaceSections(output: string, count: number): string[] {
   const out = Array.from({ length: count }, () => "");
   let current = -1;
   for (const line of output.split("\n")) {
@@ -78,6 +79,44 @@ function sections(output: string, count: number): string[] {
     if (current >= 0 && current < count) out[current] += `${line}\n`;
   }
   return out;
+}
+
+/**
+ * The df row of each check (null when it could not be measured) and the
+ * mounts they landed on, one entry per mount with every path on it. A mount
+ * seen from inside a Docker container is named `<container>:<mount>`: its
+ * `/` is the container's own filesystem, not the host's.
+ */
+export function measuredMounts(
+  checks: FreeSpaceCheck[],
+  output: string,
+  checkedAt: string
+): { rows: (DfMount | null)[]; mounts: ServerDiskMount[] } {
+  const rows = freeSpaceSections(output, checks.length).map(
+    (text) => parseDf(text)[0] ?? null
+  );
+  const mounts: ServerDiskMount[] = [];
+  checks.forEach((check, i) => {
+    const row = rows[i];
+    if (!row) return;
+    const name =
+      check.inside?.serviceType === "docker"
+        ? `${check.inside.serviceName}:${row.mount}`
+        : row.mount;
+    const existing = mounts.find((m) => m.mount === name);
+    if (existing) {
+      if (!existing.paths.includes(check.path)) existing.paths.push(check.path);
+      return;
+    }
+    mounts.push({
+      mount: name,
+      paths: [check.path],
+      totalBytes: row.totalBytes,
+      freeBytes: row.freeBytes,
+      checkedAt,
+    });
+  });
+  return { rows, mounts };
 }
 
 /**
@@ -128,27 +167,11 @@ export async function ensureFreeSpace(
     return;
   }
 
-  const checkedAt = new Date().toISOString();
-  const measured = sections(output, measurable.length).map(
-    (text) => parseDf(text)[0] ?? null
+  const { rows: measured, mounts } = measuredMounts(
+    measurable,
+    output,
+    new Date().toISOString()
   );
-  const mounts: ServerDiskMount[] = [];
-  measurable.forEach((check, i) => {
-    const row = measured[i];
-    if (!row) return;
-    const existing = mounts.find((m) => m.mount === row.mount);
-    if (existing) {
-      if (!existing.paths.includes(check.path)) existing.paths.push(check.path);
-      return;
-    }
-    mounts.push({
-      mount: row.mount,
-      paths: [check.path],
-      totalBytes: row.totalBytes,
-      freeBytes: row.freeBytes,
-      checkedAt,
-    });
-  });
   if (mounts.length > 0) {
     try {
       await onMeasured(mounts);

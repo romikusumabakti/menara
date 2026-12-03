@@ -18,6 +18,7 @@ const queue = vi.hoisted(() => ({
   createRedisConnection: vi.fn(),
   scheduleJiraSweep: vi.fn(),
   scheduleDeployLockSweep: vi.fn(async () => {}),
+  scheduleDiskCheck: vi.fn(async () => {}),
   scheduleInstanceUpdateCheck: vi.fn(async () => {}),
   scheduleEnvironmentArchivePrune: vi.fn(async () => {}),
   scheduleAssistantUploadPrune: vi.fn(async () => {}),
@@ -101,6 +102,7 @@ describe("startWorker deploy lock sweep", () => {
     deploy.failStaleDeployments.mockResolvedValue(undefined);
     locks.sweepExpiredLocks.mockRejectedValue(new Error("db down"));
     queue.scheduleDeployLockSweep.mockRejectedValue(new Error("redis down"));
+    queue.scheduleDiskCheck.mockRejectedValue(new Error("redis down"));
 
     expect(startWorker()).not.toBeNull();
     await vi.waitFor(() => {
@@ -110,6 +112,10 @@ describe("startWorker deploy lock sweep", () => {
       );
       expect(errors).toHaveBeenCalledWith(
         "Failed to schedule the deploy lock sweep:",
+        expect.any(Error)
+      );
+      expect(errors).toHaveBeenCalledWith(
+        "Failed to schedule the disk check:",
         expect.any(Error)
       );
     });

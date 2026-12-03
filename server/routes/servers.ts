@@ -11,6 +11,7 @@ import {
   runServerPreflight,
   suggestEntryPort,
 } from "@/server/services/preflight";
+import { checkServerDiskAction } from "@/server/services/server-disk";
 import {
   checkKeyLoginAction,
   moveToKeyAction,
@@ -101,6 +102,11 @@ export const serversRouter = sessionRouter()
   )
   .get("/:id/free-port", idParam, async (c) =>
     c.json(await suggestEntryPort(c.req.valid("param").id))
+  )
+  // Measure the server's disks now; the service checks server:manage or a
+  // project role on an environment using the server.
+  .post("/:id/check-disk", idParam, async (c) =>
+    c.json(await checkServerDiskAction(c.req.valid("param").id))
   )
   // Moving to the instance SSH key; the services check server:manage. The
   // reinstall password signs in once and is never stored.

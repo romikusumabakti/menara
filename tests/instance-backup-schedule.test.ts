@@ -12,6 +12,7 @@ process.env.REDIS_URL ??= "redis://test";
 const {
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
+  scheduleDiskCheck,
   scheduleEnvironmentArchivePrune,
   scheduleInstanceBackup,
   scheduleInstanceUpdateCheck,
@@ -94,6 +95,20 @@ it("registers the hourly assistant upload prune under one id", async () => {
       "assistant-uploads-prune",
       { every: 60 * 60 * 1000 },
       expect.objectContaining({ name: "assistant/uploads.prune", data: {} }),
+    ]);
+  }
+});
+
+it("registers the disk check every 15 minutes, under one id", async () => {
+  upsert.mockClear();
+  await scheduleDiskCheck();
+  await scheduleDiskCheck();
+  expect(upsert).toHaveBeenCalledTimes(2);
+  for (const call of upsert.mock.calls as unknown[][]) {
+    expect(call).toEqual([
+      "disk-check",
+      { every: 15 * 60_000 },
+      expect.objectContaining({ name: "disk.check", data: {} }),
     ]);
   }
 });

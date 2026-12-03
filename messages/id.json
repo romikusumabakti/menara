@@ -802,6 +802,9 @@
     "kindMockTime": "Mock waktu",
     "kindTest": "Uji",
     "kindDeploy": "Deploy",
+    "kindProvision": "Provisioning",
+    "kindTeardown": "Pembongkaran",
+    "kindRelease": "Rilis",
     "kindOther": "Lainnya",
     "count": "{count, plural, other {# eksekusi}}"
   },

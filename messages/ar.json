@@ -802,6 +802,9 @@
     "kindMockTime": "محاكاة الوقت",
     "kindTest": "اختبار",
     "kindDeploy": "نشر",
+    "kindProvision": "توفير",
+    "kindTeardown": "إزالة",
+    "kindRelease": "إصدار",
     "kindOther": "أخرى",
     "count": "{count, plural, zero {لا عمليات تشغيل} one {عملية تشغيل واحدة} two {عمليتا تشغيل} few {# عمليات تشغيل} many {# عملية تشغيل} other {# عملية تشغيل}}"
   },

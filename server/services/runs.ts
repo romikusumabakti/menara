@@ -2,6 +2,7 @@ import {
   and,
   desc,
   eq,
+  getTableColumns,
   gte,
   ilike,
   inArray,
@@ -194,6 +195,9 @@ export type RunsPageQuery = {
   users?: string[];
 };
 
+/** A history row: a run without its log (`output`), which can be large. */
+export type RunPageRow = Omit<RunWithUser, "output">;
+
 export type RunsPageFacets = {
   users: { id: string; name: string }[];
   hasUnknownUser: boolean;
@@ -213,7 +217,7 @@ export async function listEnvironmentRunsPage(
   environmentId: string,
   query: RunsPageQuery = {}
 ): Promise<{
-  rows: RunWithUser[];
+  rows: RunPageRow[];
   total: number | null;
   nextCursor: string | null;
   facets: RunsPageFacets | null;
@@ -281,7 +285,9 @@ export async function listEnvironmentRunsPage(
     const [rows, counted, facets] = await Promise.all([
       db
         .select({
-          run: runs,
+          // The history list never shows a run's log; leaving it out keeps
+          // pages light.
+          run: runColumns,
           userId: users.id,
           userName: users.name,
           userImage: users.image,
@@ -330,6 +336,8 @@ export async function listEnvironmentRunsPage(
     throw error;
   }
 }
+
+const { output: _output, ...runColumns } = getTableColumns(runs);
 
 async function runsPageFacets(environmentId: string): Promise<RunsPageFacets> {
   const [actors, kindRows] = await Promise.all([

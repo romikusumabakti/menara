@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { parseResponse } from "hono/client";
+import { parseFacetParam } from "@/lib/facet-filter";
 import { api } from "@/web/api/client";
 
 const routes = api.api.runs;
@@ -47,6 +48,43 @@ export type RunsPageFilters = {
   statuses?: ("started" | "success" | "failed")[];
   users?: string[];
 };
+
+/** The URL params the history table writes (`urlKey` "hist"). */
+export const HISTORY_SEARCH_KEYS = [
+  "hist_q",
+  "hist_f_status",
+  "hist_f_kind",
+  "hist_f_user",
+] as const;
+export type HistorySearch = Partial<
+  Record<(typeof HISTORY_SEARCH_KEYS)[number], string>
+>;
+
+const RUN_STATUSES = ["started", "success", "failed"] as const;
+
+/**
+ * The server filters a history URL asks for. Unknown statuses are dropped and
+ * empty filters left out, so the query key stays the same for equal views.
+ */
+export function runsFiltersFromSearch(
+  search: Record<string, unknown>
+): RunsPageFilters {
+  const text = (key: string) =>
+    typeof search[key] === "string" ? (search[key] as string) : "";
+  const q = text("hist_q").trim();
+  const kinds = parseFacetParam(text("hist_f_kind"));
+  const statuses = parseFacetParam(text("hist_f_status")).filter(
+    (s): s is (typeof RUN_STATUSES)[number] =>
+      (RUN_STATUSES as readonly string[]).includes(s)
+  );
+  const users = parseFacetParam(text("hist_f_user"));
+  return {
+    ...(q ? { q } : {}),
+    ...(kinds.length ? { kinds } : {}),
+    ...(statuses.length ? { statuses } : {}),
+    ...(users.length ? { users } : {}),
+  };
+}
 
 async function listEnvironmentRunsPage(
   environmentId: string,
@@ -115,5 +153,11 @@ export type EnvironmentActivity = Awaited<
 export type RunWithUser = Awaited<
   ReturnType<typeof getEnvironmentRuns>
 >[number];
+export type RunPageRow = Awaited<
+  ReturnType<typeof listEnvironmentRunsPage>
+>["rows"][number];
+export type RunsPageFacets = NonNullable<
+  Awaited<ReturnType<typeof listEnvironmentRunsPage>>["facets"]
+>;
 export type EnvironmentKpis = Awaited<ReturnType<typeof getEnvironmentKpis>>;
 export type KpiEntry = EnvironmentKpis["lastBackup"];

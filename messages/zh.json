@@ -802,6 +802,9 @@
     "kindMockTime": "模拟时间",
     "kindTest": "测试",
     "kindDeploy": "部署",
+    "kindProvision": "预配",
+    "kindTeardown": "拆除",
+    "kindRelease": "发布",
     "kindOther": "其他",
     "count": "{count, plural, other {# 次运行}}"
   },

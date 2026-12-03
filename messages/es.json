@@ -802,6 +802,9 @@
     "kindMockTime": "Hora simulada",
     "kindTest": "Prueba",
     "kindDeploy": "Despliegue",
+    "kindProvision": "Aprovisionamiento",
+    "kindTeardown": "Desmantelamiento",
+    "kindRelease": "Versión",
     "kindOther": "Otro",
     "count": "{count, plural, one {# ejecución} other {# ejecuciones}}"
   },

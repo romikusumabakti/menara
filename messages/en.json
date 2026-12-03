@@ -802,6 +802,9 @@
     "kindMockTime": "Mock time",
     "kindTest": "Test",
     "kindDeploy": "Deploy",
+    "kindProvision": "Provision",
+    "kindTeardown": "Teardown",
+    "kindRelease": "Release",
     "kindOther": "Other",
     "count": "{count, plural, one {# run} other {# runs}}"
   },

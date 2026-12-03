@@ -1,5 +1,8 @@
 import {
-  ArrowUpDown,
+  useQueryClient,
+  useSuspenseInfiniteQuery,
+} from "@tanstack/react-query";
+import {
   CheckCircle2,
   CircleAlert,
   History as HistoryIcon,
@@ -8,8 +11,8 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { useFormatter, useTranslations } from "use-intl";
+import { useActiveRuns } from "@/components/active-runs-provider";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   DataTable,
   type DataTableColumnDef,
@@ -24,34 +27,33 @@ import {
 } from "@/components/ui/empty";
 import { UserName } from "@/components/user/user-name";
 import { runActorLabel } from "@/lib/deploy/run-actor";
-import { facetFilterFn } from "@/lib/facet-filter";
 import { DATE_TIME } from "@/lib/format-date";
-import { KIND_OTHER, USER_UNKNOWN } from "@/lib/runs-facets";
-import type { RunWithUser } from "@/web/api/runs";
+import { USER_UNKNOWN } from "@/lib/runs-facets";
+import {
+  listEnvironmentRunsInfiniteQuery,
+  type RunPageRow,
+  type RunsPageFacets,
+  runsFiltersFromSearch,
+} from "@/web/api/runs";
 
-// Labels for the facet keys come from i18n.
-const KINDS = [
-  "backup",
-  "restore",
-  "mock_time",
-  "test",
-  "deploy",
-  KIND_OTHER,
-] as const;
 const STATUSES = ["success", "failed", "started"] as const;
 const STATUS_LABEL_KEY = {
   success: "statusSuccess",
   failed: "statusFailed",
   started: "statusRunning",
 } as const;
-const KIND_LABEL_KEY = {
+// A kind the server reports that has no label here falls back to its raw value.
+const KIND_LABEL_KEY: Record<string, string> = {
   backup: "kindBackup",
   restore: "kindRestore",
   mock_time: "kindMockTime",
   test: "kindTest",
   deploy: "kindDeploy",
+  provision: "kindProvision",
+  teardown: "kindTeardown",
+  release: "kindRelease",
   other: "kindOther",
-} as const;
+};
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
@@ -62,12 +64,90 @@ function formatDuration(ms: number): string {
   return `${m}m ${rs}s`;
 }
 
-export function HistoryClient({ runs }: { runs: RunWithUser[] }) {
+/**
+ * The facet options. Users and kinds come from the server's facets (the whole
+ * environment, so a user whose runs sit on a page not loaded yet is still
+ * offered); statuses are fixed.
+ */
+export function historyFacets(
+  facets: RunsPageFacets | null,
+  t: (key: string) => string
+): DataTableFacet[] {
+  const userOptions = (facets?.users ?? []).map((u) => ({
+    value: u.id,
+    label: u.name,
+  }));
+  if (facets?.hasUnknownUser) {
+    userOptions.push({ value: USER_UNKNOWN, label: t("userUnknown") });
+  }
+  return [
+    {
+      columnId: "kind",
+      title: t("colKind"),
+      options: (facets?.kinds ?? []).map((kind) => ({
+        value: kind,
+        label: KIND_LABEL_KEY[kind] ? t(KIND_LABEL_KEY[kind]) : kind,
+      })),
+    },
+    {
+      columnId: "status",
+      title: t("colStatus"),
+      options: STATUSES.map((s) => ({
+        value: s,
+        label: t(STATUS_LABEL_KEY[s]),
+      })),
+    },
+    { columnId: "user", title: t("colUser"), options: userOptions },
+  ];
+}
+
+/**
+ * Refetch the history when a run of this environment starts or finishes. The
+ * shell's running-runs stream (a snapshot of every project's started runs) is
+ * the signal: this environment's set of running ids changing means a run
+ * started or ended. Other environments never move it.
+ */
+function useRunEventsRefresh(environmentId: string) {
+  const queryClient = useQueryClient();
+  const active = useActiveRuns();
+  const signature = active
+    .filter((run) => run.environmentId === environmentId)
+    .map((run) => run.id)
+    .sort()
+    .join(",");
+  const seen = React.useRef(signature);
+  React.useEffect(() => {
+    if (seen.current === signature) return;
+    seen.current = signature;
+    void queryClient.invalidateQueries({
+      queryKey: ["runs", "listEnvironmentRunsPage", environmentId],
+    });
+  }, [signature, environmentId, queryClient]);
+}
+
+export function HistoryClient({
+  environmentId,
+  search,
+}: {
+  environmentId: string;
+  /** The page's URL params; the `hist_*` ones become the server filters. */
+  search: Record<string, string | undefined>;
+}) {
   const t = useTranslations("history");
   const format = useFormatter();
+  const filters = React.useMemo(() => runsFiltersFromSearch(search), [search]);
+  const list = useSuspenseInfiniteQuery(
+    listEnvironmentRunsInfiniteQuery(environmentId, filters)
+  );
+  useRunEventsRefresh(environmentId);
+  const runs = React.useMemo(
+    () => list.data.pages.flatMap((page) => page.rows),
+    [list.data.pages]
+  );
+  const first = list.data.pages[0];
 
   // Tick every second so the duration column for in-progress runs updates
-  // live. Cheap because filteredCount is small and only re-renders cells.
+  // live. Cheap because only the loaded rows' cells re-render.
   const [, setTick] = React.useState(0);
   React.useEffect(() => {
     if (!runs.some((run) => run.status === "started")) return;
@@ -75,18 +155,19 @@ export function HistoryClient({ runs }: { runs: RunWithUser[] }) {
     return () => clearInterval(id);
   }, [runs]);
 
-  const columns = React.useMemo<DataTableColumnDef<RunWithUser>[]>(
+  const columns = React.useMemo<DataTableColumnDef<RunPageRow>[]>(
     () => [
       {
         id: "status",
         accessorKey: "status",
         header: t("colStatus"),
-        filterFn: facetFilterFn,
+        enableSorting: false,
         cell: ({ row }) => <StatusBadge status={row.original.status} t={t} />,
         meta: { headClassName: "w-32", label: t("colStatus") },
       },
       {
         accessorKey: "description",
+        enableSorting: false,
         meta: { label: t("colDescription"), cellClassName: "max-w-[28rem]" },
         header: t("colDescription"),
         cell: ({ row }) => {
@@ -100,10 +181,10 @@ export function HistoryClient({ runs }: { runs: RunWithUser[] }) {
       },
       {
         // Filter-only: `kind` has no column of its own, but the facet needs a
-        // value to match on, and a hidden column still takes part in filtering.
+        // column to hang on, and a hidden column still takes part in filtering.
         id: "kind",
-        accessorFn: (row) => row.kind ?? KIND_OTHER,
-        filterFn: facetFilterFn,
+        accessorFn: (row) => row.kind ?? "other",
+        enableSorting: false,
         enableHiding: false,
         meta: { label: t("colKind") },
       },
@@ -111,25 +192,17 @@ export function HistoryClient({ runs }: { runs: RunWithUser[] }) {
         id: "user",
         // An auto run resolved to a Menara user filters under that user.
         accessorFn: (row) => row.user?.id ?? row.autoUser?.id ?? USER_UNKNOWN,
-        filterFn: facetFilterFn,
+        enableSorting: false,
         meta: { label: t("colUser") },
         header: t("colUser"),
         cell: ({ row }) => <RunActorCell run={row.original} />,
       },
       {
+        // The server's order is fixed (newest first), so no column sorts.
         accessorKey: "runAt",
+        enableSorting: false,
         meta: { label: t("colRunAt") },
-        header: ({ column }) => (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-3 h-8"
-            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-          >
-            {t("colRunAt")}
-            <ArrowUpDown className="size-3.5" />
-          </Button>
-        ),
+        header: t("colRunAt"),
         cell: ({ row }) => (
           <span className="text-sm text-muted-foreground">
             {format.dateTime(
@@ -141,6 +214,7 @@ export function HistoryClient({ runs }: { runs: RunWithUser[] }) {
       },
       {
         id: "duration",
+        enableSorting: false,
         meta: { label: t("colDuration") },
         header: t("colDuration"),
         cell: ({ row }) => {
@@ -162,37 +236,12 @@ export function HistoryClient({ runs }: { runs: RunWithUser[] }) {
     [t, format]
   );
 
-  const facets = React.useMemo<DataTableFacet[]>(() => {
-    const users = new Map<string, string>();
-    for (const run of runs) {
-      const user = run.user ?? run.autoUser;
-      if (user) users.set(user.id, user.name);
-    }
-    const userOptions = [...users]
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-    if (runs.some((run) => !(run.user ?? run.autoUser))) {
-      userOptions.push({ value: USER_UNKNOWN, label: t("userUnknown") });
-    }
-    return [
-      {
-        columnId: "kind",
-        title: t("colKind"),
-        options: KINDS.map((k) => ({ value: k, label: t(KIND_LABEL_KEY[k]) })),
-      },
-      {
-        columnId: "status",
-        title: t("colStatus"),
-        options: STATUSES.map((s) => ({
-          value: s,
-          label: t(STATUS_LABEL_KEY[s]),
-        })),
-      },
-      { columnId: "user", title: t("colUser"), options: userOptions },
-    ];
-  }, [runs, t]);
+  const facets = React.useMemo(
+    () => historyFacets(first?.facets ?? null, t),
+    [first?.facets, t]
+  );
 
-  if (runs.length === 0) {
+  if (runs.length === 0 && Object.keys(filters).length === 0) {
     return (
       <Empty className="border border-dashed">
         <EmptyHeader>
@@ -212,16 +261,26 @@ export function HistoryClient({ runs }: { runs: RunWithUser[] }) {
       fillHeight
       columns={columns}
       data={runs}
+      getRowId={(run) => run.id}
       filterColumn="description"
       filterPlaceholder={t("searchPlaceholder")}
       urlKey="hist"
       facets={facets}
       initialColumnVisibility={{ kind: false }}
+      infinite={{
+        total: first?.total ?? null,
+        hasNextPage: list.hasNextPage,
+        isFetchingNextPage: list.isFetchingNextPage,
+        isError: list.isFetchNextPageError,
+        fetchNextPage: () => {
+          void list.fetchNextPage();
+        },
+      }}
     />
   );
 }
 
-function RunActorCell({ run }: { run: RunWithUser }) {
+function RunActorCell({ run }: { run: RunPageRow }) {
   const t = useTranslations("history");
   const actor = runActorLabel({
     userName: run.user?.name,
@@ -267,7 +326,7 @@ function StatusBadge({
   status,
   t,
 }: {
-  status: RunWithUser["status"];
+  status: RunPageRow["status"];
   t: (key: string) => string;
 }) {
   if (status === "success") {

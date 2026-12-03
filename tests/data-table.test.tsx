@@ -524,3 +524,30 @@ it("j on the last loaded row asks for the next page", async () => {
   await press("j");
   expect(activeRow()?.textContent).toContain("host-0002");
 });
+
+it("keyboard navigation leaves the table alone while a dialog has focus", async () => {
+  await render({ data: rowsOf(3), keyboardNavigation: { onOpen: vi.fn() } });
+  for (const role of ["dialog", "alertdialog"]) {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", role);
+    const button = document.createElement("button");
+    dialog.append(button);
+    document.body.append(dialog);
+    await press("j", {}, button);
+    dialog.remove();
+  }
+  expect(activeRow()).toBeNull();
+});
+
+it("the active row stays within the rows when they shrink", async () => {
+  const props = { keyboardNavigation: { onOpen: vi.fn() } };
+  await render({ ...props, data: rowsOf(3) });
+  await press("j");
+  await press("j");
+  await press("j");
+  expect(activeRow()?.textContent).toContain("host-0002");
+  await render({ ...props, data: rowsOf(1) });
+  expect(activeRow()?.textContent).toContain("host-0000");
+  await press("k");
+  expect(activeRow()?.textContent).toContain("host-0000");
+});

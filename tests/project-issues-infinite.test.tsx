@@ -265,6 +265,33 @@ describe("project issues table", () => {
   });
 });
 
+describe("project issues columns", () => {
+  it("shows the environment (or none) and the created date, not the project", async () => {
+    pages = {
+      first: {
+        rows: [
+          issue(1, { environment: { id: "e1", name: "ACME Staging" } }),
+          issue(2),
+        ],
+        total: 2,
+        nextCursor: null,
+      },
+    };
+    await render();
+    const headers = [...container.querySelectorAll("thead th")].map(
+      (th) => th.textContent
+    );
+    expect(headers).toContain(enMessages.issues.columnEnvironment);
+    expect(headers).toContain(enMessages.issues.columnCreated);
+    expect(headers).not.toContain(enMessages.issues.columnProject);
+    expect(headers).not.toContain(enMessages.issues.columnUpdated);
+    const [first, second] = tableRows();
+    expect(first?.textContent).toContain("Staging");
+    expect(first?.textContent).not.toContain("ACME Staging");
+    expect(second?.textContent).toContain(enMessages.issues.allEnvironments);
+  });
+});
+
 describe("project issues board", () => {
   it("filters its full list with the same q as the table", async () => {
     boardIssues = [

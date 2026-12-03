@@ -82,7 +82,7 @@ describe("issues New issue button", () => {
 });
 
 describe("statusFilterHref", () => {
-  it("keeps the overview's tab when the status changes", () => {
+  it("keeps the other params when the status changes", () => {
     const search = new URLSearchParams("tab=issues");
     expect(statusFilterHref("/CMEM", search, "closed")).toBe(
       "/CMEM?tab=issues&status=closed"

@@ -106,7 +106,7 @@ function statusFilterValue(status: string | undefined) {
 
 /**
  * The href of a status filter choice: `status` set (or dropped for the
- * default), every other param (the project overview's `tab`) kept.
+ * default), every other param (search, view, the table's sort) kept.
  */
 export function statusFilterHref(
   pathname: string,
@@ -393,7 +393,10 @@ function ProjectIssuesTable({
     () =>
       issueTableColumns({
         t,
-        showProject: false,
+        // One project: Environment instead of Project, and the secondary
+        // columns (Environment, Created) from xl as this table always had.
+        showEnvironment: true,
+        secondaryFrom: "xl",
         usersFor: () => users,
         onStatusChange: (id, status) =>
           edit(
@@ -441,8 +444,9 @@ function ProjectIssuesTable({
       toolbar={toolbar}
       label={t("title")}
       columns={columns}
-      // "Updated" is the default sort; "Created" stays one click away.
-      initialColumnVisibility={{ createdAt: false }}
+      // "Created" shows as it always did here; "Updated" (the default sort)
+      // is one click away in the columns menu.
+      initialColumnVisibility={{ updatedAt: false }}
       data={rows}
       getRowId={(i) => i.id}
       urlKey={TABLE_URL_KEY}

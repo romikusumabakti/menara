@@ -571,6 +571,8 @@ export function DataTable<TData extends RowData>({
 
   // The keyboard's active row (`keyboardNavigation`); -1 = none.
   const [activeIndex, setActiveIndex] = React.useState(-1);
+  // Rows can shrink under it (a delete, a refetch): it then sits on the last.
+  const shownActiveIndex = Math.min(activeIndex, rows.length - 1);
   const onNavigationKey = React.useEffectEvent((e: KeyboardEvent) => {
     // Chords (Ctrl/Cmd+J opens the assistant) belong to other handlers.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -584,8 +586,10 @@ export function DataTable<TData extends RowData>({
     ) {
       return;
     }
+    // A modal is on top: its keys are not the background table's.
+    if (el?.closest('[role="dialog"], [role="alertdialog"]')) return;
     if (rows.length === 0) return;
-    const current = Math.min(activeIndex, rows.length - 1);
+    const current = shownActiveIndex;
     if (e.key === "j") {
       e.preventDefault();
       if (current < rows.length - 1) {
@@ -628,15 +632,15 @@ export function DataTable<TData extends RowData>({
   }, [keyboardOn]);
   // Keep the active row on screen as j/k walk past the visible window.
   React.useEffect(() => {
-    if (activeIndex < 0) return;
+    if (shownActiveIndex < 0) return;
     if (virtualize) {
-      rowVirtualizer.scrollToIndex(activeIndex);
+      rowVirtualizer.scrollToIndex(shownActiveIndex);
       return;
     }
     scrollElement
-      ?.querySelector(`tr[data-index="${activeIndex}"]`)
+      ?.querySelector(`tr[data-index="${shownActiveIndex}"]`)
       ?.scrollIntoView?.({ block: "nearest" });
-  }, [activeIndex, virtualize, rowVirtualizer, scrollElement]);
+  }, [shownActiveIndex, virtualize, rowVirtualizer, scrollElement]);
 
   // A new query (the table's own search, sort and facets, or the caller's
   // `resetKey`) starts the list at the top. Pages landing for the same query,
@@ -732,7 +736,7 @@ export function DataTable<TData extends RowData>({
       data-index={index}
       aria-rowindex={headerGroups.length + index + 1}
       data-state={row.getIsSelected() && "selected"}
-      data-active={index === activeIndex || undefined}
+      data-active={index === shownActiveIndex || undefined}
       onClick={onRowClick ? handleRowClick(row.original) : undefined}
       onKeyDown={onRowClick ? handleRowKeyDown(row.original) : undefined}
       // No role override here: a <tr> must stay a `row` for the

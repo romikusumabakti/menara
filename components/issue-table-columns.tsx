@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/data-table";
 import { Link } from "@/i18n/navigation";
 import { issueKey } from "@/lib/issue-key";
+import { stripProjectPrefix } from "@/lib/nav-path";
 import type { GlobalIssue } from "@/web/api/issues";
 
 /** The key a person sees: the Jira key of a mirrored issue, else our own. */
@@ -31,26 +32,67 @@ export const issueHref = (issue: GlobalIssue) =>
   `/${issue.project.key}/issues/${issue.number}`;
 
 /**
+ * Where the secondary columns (project, environment, dates) join. Whole class
+ * names, so Tailwind sees them.
+ */
+const SECONDARY = {
+  xl: {
+    headClassName: "hidden w-28 xl:table-cell",
+    cellClassName: "hidden truncate xl:table-cell",
+  },
+  "2xl": {
+    headClassName: "hidden w-28 2xl:table-cell",
+    cellClassName: "hidden truncate 2xl:table-cell",
+  },
+} as const;
+
+/**
  * The columns of the issue tables (global and project): the same cells, pill
- * edits and widths. `showProject` adds the Project column the global list
- * needs and a single project's list does not.
+ * edits and widths. The global list adds Project; a project's list adds
+ * Environment instead and, with fewer columns, shows the secondary ones from
+ * `xl` rather than `2xl`.
  */
 export function issueTableColumns({
   t,
-  showProject,
+  showProject = false,
+  showEnvironment = false,
+  secondaryFrom = "2xl",
   usersFor,
   onStatusChange,
   onPriorityChange,
   onAssigneeChange,
 }: {
   t: ReturnType<typeof useTranslations<"issues">>;
-  showProject: boolean;
+  showProject?: boolean;
+  showEnvironment?: boolean;
+  /** The breakpoint from which the secondary columns show. */
+  secondaryFrom?: keyof typeof SECONDARY;
   /** Who the assignee pill offers for this row. */
   usersFor: (issue: GlobalIssue) => AssignableUser[];
   onStatusChange: (id: string, status: Status) => void;
   onPriorityChange: (id: string, priority: Priority) => void;
   onAssigneeChange: (id: string, assigneeId: string | null) => void;
 }): DataTableColumnDef<GlobalIssue>[] {
+  const secondary = SECONDARY[secondaryFrom];
+  const environment: DataTableColumnDef<GlobalIssue> = {
+    id: "environment",
+    accessorFn: (i) => i.environment?.name ?? "",
+    enableSorting: false,
+    header: t("columnEnvironment"),
+    cell: ({ row }) => (
+      <span className="text-sm text-muted-foreground">
+        {row.original.environment ? (
+          stripProjectPrefix(
+            row.original.environment.name,
+            row.original.project.name
+          )
+        ) : (
+          <span className="italic">{t("allEnvironments")}</span>
+        )}
+      </span>
+    ),
+    meta: { ...secondary, label: t("columnEnvironment") },
+  };
   const project: DataTableColumnDef<GlobalIssue> = {
     id: "project",
     accessorFn: (i) => i.project.name,
@@ -66,11 +108,7 @@ export function issueTableColumns({
         {row.original.project.name}
       </Link>
     ),
-    meta: {
-      headClassName: "hidden w-28 2xl:table-cell",
-      cellClassName: "hidden truncate 2xl:table-cell",
-      label: t("columnProject"),
-    },
+    meta: { ...secondary, label: t("columnProject") },
   };
   return [
     {
@@ -187,6 +225,7 @@ export function issueTableColumns({
         label: t("columnAssignee"),
       },
     },
+    ...(showEnvironment ? [environment] : []),
     {
       id: "createdAt",
       accessorKey: "createdAt",
@@ -198,11 +237,7 @@ export function issueTableColumns({
           <RelativeTime date={row.original.createdAt} />
         </span>
       ),
-      meta: {
-        headClassName: "hidden w-28 2xl:table-cell",
-        cellClassName: "hidden truncate 2xl:table-cell",
-        label: t("columnCreated"),
-      },
+      meta: { ...secondary, label: t("columnCreated") },
     },
     {
       id: "updatedAt",
@@ -215,11 +250,7 @@ export function issueTableColumns({
           <RelativeTime date={row.original.updatedAt} />
         </span>
       ),
-      meta: {
-        headClassName: "hidden w-28 2xl:table-cell",
-        cellClassName: "hidden truncate 2xl:table-cell",
-        label: t("columnUpdated"),
-      },
+      meta: { ...secondary, label: t("columnUpdated") },
     },
   ];
 }

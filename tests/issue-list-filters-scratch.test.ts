@@ -298,4 +298,39 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
       "c-closed-story-high",
     ]);
   });
+
+  // The search term is literal, as in the browser's matchesIssueSearch: `%`,
+  // `_` and `\` are not LIKE wildcards. Seeded in its own project and removed
+  // again, so the other cases keep their sets.
+  it("matches %, _ and \\ in the search literally", async () => {
+    const wild = one(
+      await d
+        .insert(schema.projects)
+        .values({ name: "WILD", key: "WILD" })
+        .returning()
+    ).id;
+    let n = 0;
+    for (const title of [
+      "user_id column",
+      "userXid column",
+      "discount 50% off",
+      "discount 500 off",
+      "path a\\b",
+      "path ab",
+    ]) {
+      n += 1;
+      await seed(title, { projectId: wild, number: n });
+    }
+    try {
+      const search = async (q: string) =>
+        (await titles({ q, projectId: wild })).titles;
+      expect(await search("user_id")).toEqual(["user_id column"]);
+      expect(await search("50%")).toEqual(["discount 50% off"]);
+      expect(await search("a\\b")).toEqual(["path a\\b"]);
+      expect(await search("USERXID")).toEqual(["userXid column"]);
+    } finally {
+      await client`delete from issues where project_id = ${wild}`;
+      await client`delete from projects where id = ${wild}`;
+    }
+  });
 });

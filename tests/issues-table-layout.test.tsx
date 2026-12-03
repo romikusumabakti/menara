@@ -25,7 +25,7 @@ describe("issue tables use a fixed layout", () => {
     const project = readFileSync(PROJECT, "utf8");
     expect(project).toMatch(/tableClassName="table-fixed min-w-\[54\.5rem\]"/);
     expect(project).toContain("issueTableColumns({");
-    expect(project).toMatch(/showProject: false/);
+    expect(project).not.toMatch(/showProject/);
   });
 
   it("the global issues table is table-fixed", () => {
@@ -46,9 +46,24 @@ describe("issue tables use a fixed layout", () => {
       /headClassName: "min-w-80",\s*cellClassName: "overflow-hidden",\s*label: t\("columnTitle"\)/
     );
     expect(global).toMatch(/tableClassName="table-fixed min-w-\[54\.5rem\]"/);
-    const hidden = columns.match(/"hidden w-28 2xl:table-cell"/g) ?? [];
-    expect(hidden.length).toBe(3);
-    expect(columns).not.toMatch(/[\s"]xl:table-cell/);
+    // Global: Project, Created and Updated from 2xl (the default).
+    expect(columns).toMatch(
+      /"2xl": \{\s*headClassName: "hidden w-28 2xl:table-cell",\s*cellClassName: "hidden truncate 2xl:table-cell",/
+    );
+    expect(columns).toMatch(/secondaryFrom = "2xl"/);
+    expect(global).not.toMatch(/secondaryFrom/);
+  });
+
+  // The project list has no Project column, so Environment and Created join
+  // from xl, as its table always did; Updated starts hidden.
+  it("shows the project table's environment and created from xl", () => {
+    const project = readFileSync(PROJECT, "utf8");
+    const columns = readFileSync(COLUMNS, "utf8");
+    expect(columns).toMatch(
+      /xl: \{\s*headClassName: "hidden w-28 xl:table-cell",\s*cellClassName: "hidden truncate xl:table-cell",/
+    );
+    expect(project).toMatch(/showEnvironment: true,\s*secondaryFrom: "xl",/);
+    expect(project).toContain("initialColumnVisibility={{ updatedAt: false }}");
   });
 
   // Keys are up to 10 letters + "-" + number; w-32 shows DEMOPORTAL-12 whole.

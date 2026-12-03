@@ -732,7 +732,10 @@ export async function listAllIssuesFor(
   if (visible) conditions.push(visible);
   const q = query.q?.trim();
   if (q) {
-    const pattern = `%${q}%`;
+    // Literal text, as the board's client-side matchesIssueSearch: `%`, `_`
+    // and `\` are escaped (`\` is ILIKE's default escape character), so
+    // "user_id" does not also find "userXid".
+    const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
     const search = or(
       ilike(issues.title, pattern),
       // Bug reports bury the searchable detail (an error string, a route, a

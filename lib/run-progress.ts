@@ -2,12 +2,20 @@ import { and, eq, type SQL, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import { environments, type NewRun, projects, runs } from "@/lib/db/schema";
+import type { CodedRunError } from "@/lib/disk/types";
 import { qualifiedEnvName } from "@/lib/nav-path";
 import { notifyRunFailed } from "@/lib/notifications";
 
 export type CreateRunInput = Omit<
   NewRun,
-  "id" | "status" | "output" | "errorMessage" | "completedAt" | "runAt"
+  | "id"
+  | "status"
+  | "output"
+  | "errorMessage"
+  | "errorCode"
+  | "errorParams"
+  | "completedAt"
+  | "runAt"
 > & { runAt?: Date };
 
 /** Inserts a `started` run with `executor` (db, or a transaction). */
@@ -90,14 +98,18 @@ export async function completeRun(
 
 export async function failRun(
   runId: string,
-  errorMessage: string,
+  error: string | CodedRunError,
   opts: FinishRunOptions = {}
 ): Promise<boolean> {
+  const coded = typeof error === "string" ? null : error;
+  const errorMessage = typeof error === "string" ? error : error.message;
   const update = db
     .update(runs)
     .set({
       status: "failed",
       errorMessage,
+      errorCode: coded?.code ?? null,
+      errorParams: coded?.params ?? null,
       completedAt: new Date(),
     })
     .where(finishWhere(runId, opts));

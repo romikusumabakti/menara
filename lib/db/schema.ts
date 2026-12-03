@@ -28,6 +28,7 @@ import type { AssistantSource } from "@/lib/assistant/sources";
 import type { AssistantPart } from "@/lib/assistant/turn-parts";
 import type { BuildSpec } from "@/lib/ci/build-spec";
 import type { PipelineFileCommits } from "@/lib/ci/types";
+import type { ServerDisk } from "@/lib/disk/types";
 import type { MotifPreference } from "@/lib/motifs";
 import type { ServerPreflight } from "@/lib/provisioning/preflight";
 import type { WorkingHours } from "@/lib/user-display";
@@ -223,6 +224,8 @@ export const servers = pgTable("servers", {
   // server has been scanned.
   preflight: jsonb("preflight").$type<ServerPreflight>(),
   preflightAt: timestamp("preflight_at"),
+  // Last disk check (status and per-mount free space); null until checked.
+  disk: jsonb("disk").$type<ServerDisk>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -647,6 +650,10 @@ export const runs = pgTable(
     // separated by `\n`; the SSE endpoint emits the full snapshot on each tick.
     output: text("output").notNull().default(""),
     errorMessage: text("error_message"),
+    // Stable failure code and its parameters; the UI prefers them over
+    // errorMessage, which keeps an English sentence for logs and old readers.
+    errorCode: text("error_code"),
+    errorParams: jsonb("error_params").$type<Record<string, unknown>>(),
     runAt: timestamp("run_at").notNull(),
     // Null while still running. Set once status transitions to success/failed.
     completedAt: timestamp("completed_at"),
@@ -3642,3 +3649,33 @@ export type AssistantToolCall = InferSelectModel<typeof assistantToolCalls>;
 export type AssistantUsage = InferSelectModel<typeof assistantUsage>;
 export type AssistantDraft = InferSelectModel<typeof assistantDrafts>;
 export type AssistantFile = InferSelectModel<typeof assistantFiles>;
+
+// Metadata of a database backup file in an environment's backup folder. Files
+// made outside Menara have no row. Keyed by (environment, file name).
+export const databaseBackups = pgTable(
+  "database_backups",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    environmentId: uuid("environment_id")
+      .notNull()
+      .references(() => environments.id, { onDelete: "cascade" }),
+    fileName: text("file_name").notNull(),
+    databaseName: text("database_name").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    // Free-text note, at most 2000 characters (enforced by the API).
+    note: text("note"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    // The run that made the backup; set null keeps the row when runs are pruned.
+    runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("database_backups_environment_file_idx").on(
+      t.environmentId,
+      t.fileName
+    ),
+  ]
+);

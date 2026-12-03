@@ -35,6 +35,7 @@ function makeServer(name: string): Server {
     infraOnly: false,
     preflight: null,
     preflightAt: null,
+    disk: null,
     createdAt: new Date("2024-01-01T00:00:00Z"),
     updatedAt: new Date("2024-01-01T00:00:00Z"),
   };

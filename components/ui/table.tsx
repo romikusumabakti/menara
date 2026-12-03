@@ -9,10 +9,16 @@ export const tableWrapperClass = "overflow-hidden rounded-md border";
 function Table({
   className,
   containerClassName,
+  containerRef,
   ...props
-}: React.ComponentProps<"table"> & { containerClassName?: string }) {
+}: React.ComponentProps<"table"> & {
+  containerClassName?: string;
+  /** The scroll container, e.g. for a row virtualizer or a load-more observer. */
+  containerRef?: React.Ref<HTMLDivElement>;
+}) {
   return (
     <div
+      ref={containerRef}
       data-slot="table-container"
       // `overflow-x-auto` computes `overflow-y` to `auto`, so this element is
       // the scroll container in BOTH axes. When a caller passes a bounded

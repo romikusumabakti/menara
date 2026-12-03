@@ -50,18 +50,12 @@
     "noResults": "No results.",
     "noMatch": "No results for “{query}”.",
     "clearFilter": "Clear filter",
-    "previous": "Previous",
-    "next": "Next",
-    "first": "First page",
-    "last": "Last page",
-    "pageOf": "Page {current} of {total}",
-    "rowsPerPage": "Rows per page",
-    "showingRange": "Showing {from}-{to} of {total}",
-    "selectAll": "Select all rows on this page",
+    "selectAll": "Select all rows",
     "selectRow": "Select row",
     "selectedCount": "{count, plural, one {# row selected} other {# rows selected}}",
     "clearSelection": "Clear",
-    "reset": "Reset"
+    "reset": "Reset",
+    "loadingMore": "Loading more…"
   },
   "breadcrumbs": {
     "projects": "Projects",
@@ -664,7 +658,8 @@
     "noMatchDescription": "No database matches your search.",
     "count": "{count, plural, one {# database} other {# databases}}",
     "dropConfirmTypingLabel": "Type the database name to confirm",
-    "dropConfirmTypingPlaceholder": "Enter the database name"
+    "dropConfirmTypingPlaceholder": "Enter the database name",
+    "backupsCount": "{count, plural, one {# backup} other {# backups}}"
   },
   "mockTime": {
     "title": "Mock time",
@@ -805,7 +800,8 @@
     "kindMockTime": "Mock time",
     "kindTest": "Test",
     "kindDeploy": "Deploy",
-    "kindOther": "Other"
+    "kindOther": "Other",
+    "count": "{count, plural, one {# run} other {# runs}}"
   },
   "liveTask": {
     "starting": "Starting…",
@@ -1194,7 +1190,8 @@
     "deleteKeyNote": "The key that {{APP_NAME}} signs in with stays in this server's ~/.ssh/authorized_keys. Remove the line ending in {marker} by hand.",
     "bulkDeleteKeyNote": "Servers that use the SSH key keep it in ~/.ssh/authorized_keys. Remove its line by hand.",
     "accessKeyNotVerified": "Key not verified yet",
-    "accessNeedsSetup": "Needs setup"
+    "accessNeedsSetup": "Needs setup",
+    "count": "{count, plural, one {# server} other {# servers}}"
   },
   "serverForm": {
     "name": "Name",
@@ -1523,7 +1520,9 @@
     "resetTwoFactorDescription": "This removes {name}'s authenticator app and backup codes and signs them out everywhere. They can set up two-factor again after signing in.",
     "resetTwoFactorConfirm": "Reset two-factor",
     "resetTwoFactorSuccess": "Two-factor reset for {name}.",
-    "cannotResetOwnTwoFactor": "You can't reset your own two-factor. Turn it off from Account > Security."
+    "cannotResetOwnTwoFactor": "You can't reset your own two-factor. Turn it off from Account > Security.",
+    "usersCount": "{count, plural, one {# user} other {# users}}",
+    "invitationsCount": "{count, plural, one {# invitation} other {# invitations}}"
   },
   "setup": {
     "title": "Initial setup",
@@ -2122,7 +2121,8 @@
     "filter": "Filter",
     "clearFilterAria": "Clear {name} filter",
     "me": "Me",
-    "openIssue": "Open issue"
+    "openIssue": "Open issue",
+    "count": "{count, plural, one {# issue} other {# issues}}"
   },
   "environmentKinds": {
     "qa": "QA",
@@ -2828,7 +2828,8 @@
     "fieldPortPlaceholder": "Choose a port",
     "fieldPortHint": "The port the container listens on inside its network.",
     "originUnreachableWarning": "{container} shares no network with {origin}, so publishing will be refused. Attach the network first.",
-    "originStoppedWarning": "{origin} is not running. Start it before publishing — a stopped origin is refused."
+    "originStoppedWarning": "{origin} is not running. Start it before publishing — a stopped origin is refused.",
+    "count": "{count, plural, one {# tunnel} other {# tunnels}}"
   },
   "zones": {
     "title": "DNS zones",
@@ -2840,7 +2841,8 @@
     "emptyTitle": "No zones",
     "empty": "Add the Cloudflare zone your hostnames live in.",
     "deleteTitle": "Delete zone",
-    "deleteDescription": "Removes {name} and its stored API token. Tunnels using it must be removed first."
+    "deleteDescription": "Removes {name} and its stored API token. Tunnels using it must be removed first.",
+    "count": "{count, plural, one {# zone} other {# zones}}"
   },
   "tunnelForm": {
     "createTitle": "Register tunnel",
@@ -3493,7 +3495,8 @@
       "fill": "Fill",
       "skip": "Skip"
     },
-    "searchPlaceholder": "Search variables…"
+    "searchPlaceholder": "Search variables…",
+    "count": "{count, plural, one {# variable} other {# variables}}"
   },
   "variableTemplates": {
     "title": "Variable templates",

@@ -4,13 +4,11 @@ import {
   type ColumnFiltersState,
   columnVisibilityFeature,
   createFilteredRowModel,
-  createPaginatedRowModel,
   createSortedRowModel,
   filterFns,
   flexRender,
-  type PaginationState,
+  type Row,
   type RowData,
-  rowPaginationFeature,
   rowSelectionFeature,
   type RowSelectionState,
   rowSortingFeature,
@@ -20,6 +18,7 @@ import {
   useTable,
   type ColumnVisibilityState as VisibilityState,
 } from "@tanstack/react-table";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Settings2 } from "lucide-react";
 import type { Column } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
@@ -41,8 +40,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { FacetedFilter, type FacetOption } from "@/components/ui/faceted-filter";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useLoadMore } from "@/hooks/use-load-more";
 import { parseFacetParam, serializeFacetParam } from "@/lib/facet-filter";
-import { TablePager } from "@/components/ui/table-pager";
 import {
   Table,
   TableBody,
@@ -57,15 +57,15 @@ import {
 // registration for every table in the app, so consumers never assemble their
 // own. The built-in `filterFns`/`sortFns` registries are passed whole to keep
 // the v8 "auto" filter/sort resolution behaviour that the column defs rely on.
+// No pagination feature: every list shows all of its (loaded) rows and
+// virtualises them instead of paging.
 export const dataTableFeatures = tableFeatures({
   columnFilteringFeature,
   columnVisibilityFeature,
-  rowPaginationFeature,
   rowSelectionFeature,
   rowSortingFeature,
   filteredRowModel: createFilteredRowModel(),
   sortedRowModel: createSortedRowModel(),
-  paginatedRowModel: createPaginatedRowModel(),
   filterFns,
   sortFns,
 });
@@ -89,10 +89,18 @@ export type DataTableColumn<TData extends RowData, TValue = unknown> = Column<
   TValue
 >;
 
-/** Rows per page unless a table asks otherwise (server-paged lists pass their own). */
-const DEFAULT_INITIAL_PAGE_SIZE = 50;
 /** The columns menu appears only above this many hideable columns. */
 const COLUMNS_MENU_MIN = 4;
+/** Row height estimates (`h-12` / dense `h-9` cells); rows are measured once rendered. */
+const ROW_ESTIMATE = 48;
+const DENSE_ROW_ESTIMATE = 36;
+/** Card layout: a typical card, plus the `gap-3` between cards. */
+const CARD_ESTIMATE = 140;
+const CARD_GAP = 12;
+/** Rows rendered beyond each edge of the viewport, so fast scrolling never shows blank space. */
+const OVERSCAN = 10;
+/** Placeholder rows after the last row while the next page loads. */
+const LOADING_ROWS = 3;
 
 /**
  * A multi-value filter on one column. The column's `filterFn` must accept a
@@ -105,13 +113,32 @@ export type DataTableFacet = {
   options: Omit<FacetOption, "count">[];
 };
 
+/**
+ * Server mode: `data` holds the pages loaded so far (already filtered and
+ * sorted by the server), and the table asks for the next one as the user nears
+ * the end. Wire it to `useInfiniteQuery`.
+ */
+export type DataTableInfinite = {
+  /** Rows matching the current query on the server; `null` when unknown. */
+  total: number | null;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  fetchNextPage: () => void;
+};
+
 type DataTableProps<TData extends RowData> = {
   columns: DataTableColumnDef<TData>[];
   data: TData[];
   filterColumn?: string;
   filterPlaceholder?: string;
   emptyMessage?: string;
-  initialPageSize?: number;
+  /**
+   * The toolbar's row count, e.g. `(n) => t("count", { count: n })` with an
+   * ICU plural ("{count, plural, one {# server} other {# servers}}"). Receives
+   * the rows matching the current filters: the server's `total` in infinite
+   * mode, the filtered row count otherwise.
+   */
+  countLabel: (count: number) => string;
   /**
    * Stable row id derived from the data. Required when `bulkActions` is set so
    * selection survives re-sort/filter/optimistic mutations.
@@ -133,8 +160,8 @@ type DataTableProps<TData extends RowData> = {
    */
   canSelectRow?: (row: TData) => boolean;
   /**
-   * When set, the filter/sort/page state is mirrored to the URL with this
-   * key as a prefix (e.g. `srv_q`, `srv_s`, `srv_d`, `srv_p`, `srv_ps`). That
+   * When set, the search/sort/facet state is mirrored to the URL with this
+   * key as a prefix (e.g. `srv_q`, `srv_s`, `srv_d`, `srv_f_<column>`). That
    * makes search results shareable and lets reloads preserve table state. Each
    * table on the same page needs a unique key so they don't fight over the
    * same params.
@@ -164,24 +191,19 @@ type DataTableProps<TData extends RowData> = {
    */
   emptyState?: React.ReactNode;
   /**
-   * Fill the parent's height and confine scrolling to the table body: the
-   * toolbar, table header (sticky), and pagination footer stay pinned while
-   * only the rows scroll. Requires the parent to give the table a bounded
-   * height (a flex column with `min-h-0`, e.g. the app `<main>`). Leave off
-   * for tables that should grow with their content and let the page scroll.
+   * Fill the parent's height and make the list region the scroller: the
+   * toolbar and the (sticky) table header stay pinned while only the rows
+   * scroll, and the rows are virtualised. Requires the parent to give the
+   * table a bounded height (a flex column with `min-h-0`, e.g. the app
+   * `<main>`). Leave off for short tables that grow with their content and
+   * let the page scroll; those render every row.
    */
   fillHeight?: boolean;
+  /** Server mode (see `DataTableInfinite`). Leave unset for a full, client-side list. */
+  infinite?: DataTableInfinite;
   /**
-   * Server-driven mode. Set to the total number of rows matching the current
-   * filter and pass only the current page as `data`; the table then reports its
-   * own state (sort/page) through `urlKey` and trusts the server to have
-   * sorted, filtered and sliced. Leave unset for the default client-side mode,
-   * where the table owns the full data set.
-   */
-  manualRowCount?: number;
-  /**
-   * True while a re-fetch triggered by the table's own state is in flight. Fades
-   * the current page instead of blanking it, so paging doesn't flash empty.
+   * True while a re-fetch triggered by the table's own state is in flight.
+   * Fades the current rows instead of blanking them.
    */
   isPending?: boolean;
   /**
@@ -222,11 +244,6 @@ type DataTableProps<TData extends RowData> = {
    * `${urlKey}_f_<columnId>=a,b`.
    */
   facets?: DataTableFacet[];
-  /**
-   * `false` shows every row with no pager: for short lists (a few hundred
-   * rows at most) that are searched rather than paged.
-   */
-  paginate?: boolean;
 };
 
 export function DataTable<TData extends RowData>({
@@ -235,7 +252,7 @@ export function DataTable<TData extends RowData>({
   filterColumn,
   filterPlaceholder,
   emptyMessage,
-  initialPageSize = DEFAULT_INITIAL_PAGE_SIZE,
+  countLabel,
   getRowId,
   bulkActions,
   canSelectRow,
@@ -244,7 +261,7 @@ export function DataTable<TData extends RowData>({
   onRowClick,
   emptyState,
   fillHeight,
-  manualRowCount,
+  infinite,
   isPending,
   initialSorting,
   label,
@@ -253,9 +270,8 @@ export function DataTable<TData extends RowData>({
   tableClassName,
   initialColumnVisibility,
   facets,
-  paginate = true,
 }: DataTableProps<TData>) {
-  const isManual = manualRowCount != null;
+  const isServer = infinite != null;
   // A stable key, so a caller passing a fresh `facets` array each render does
   // not re-run the URL effects.
   const facetIdsKey = (facets ?? []).map((f) => f.columnId).join(",");
@@ -286,9 +302,6 @@ export function DataTable<TData extends RowData>({
     () => initialColumnVisibility ?? {}
   );
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
-  const [pagination, setPagination] = React.useState<PaginationState>(() =>
-    readPaginationFromParams(searchParams, urlKey, initialPageSize)
-  );
 
   const columnsWithSelect = React.useMemo<
     DataTableColumnDef<TData>[]
@@ -296,6 +309,8 @@ export function DataTable<TData extends RowData>({
     if (!bulkActions) return columns;
     const selectColumn: DataTableColumnDef<TData> = {
       id: "__select",
+      // "All" means the rows shown — every loaded row matching the filters, as
+      // in Linear; an infinite list never selects rows it hasn't loaded.
       header: ({ table }) => {
         const all = table.getIsAllPageRowsSelected();
         const some = table.getIsSomePageRowsSelected();
@@ -329,33 +344,18 @@ export function DataTable<TData extends RowData>({
     features: dataTableFeatures,
     data,
     columns: columnsWithSelect,
-    // In server-driven mode the row models are the server's job: running them
-    // here would sort and slice the current page a second time, hiding rows the
+    // In server mode the row models are the server's job: running them here
+    // would sort and filter the loaded rows a second time, hiding rows the
     // server deliberately included. The row models are registered once on
     // `dataTableFeatures`, so the manual flags below are what switches them
-    // off — v9 skips a row model whenever its `manual*` option is set.
-    manualSorting: isManual,
-    manualFiltering: isManual,
-    // Manual pagination with no page slicing shows every row.
-    manualPagination: isManual || !paginate,
-    rowCount: manualRowCount,
+    // off — v9 skips a row model whenever its `manual*` option is set. The
+    // sort/filter state itself still drives the URL, which the parent reads.
+    manualSorting: isServer,
+    manualFiltering: isServer,
     onSortingChange: setSorting,
-    onColumnFiltersChange: (updater) => {
-      setColumnFilters(updater);
-      // Mirrors react-table's default autoReset behavior, which we disable
-      // below: a filter change should jump back to the first page so the user
-      // isn't stranded on a now-out-of-range page.
-      setPagination((p) => ({ ...p, pageIndex: 0 }));
-    },
+    onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
-    onPaginationChange: setPagination,
-    // Off because `data` arrives as a fresh reference on every parent render
-    // (useOptimistic, server re-fetch after the URL-sync router.replace). With
-    // the default `true`, each such re-render reset pageIndex to 0 — paging to
-    // page > 1 snapped straight back to page 1. Page reset on filter change is
-    // handled explicitly in onColumnFiltersChange above.
-    autoResetPageIndex: false,
     enableRowSelection: bulkActions
       ? canSelectRow
         ? (row) => canSelectRow(row.original)
@@ -367,32 +367,25 @@ export function DataTable<TData extends RowData>({
       columnFilters,
       columnVisibility,
       rowSelection,
-      pagination,
     },
   });
 
   // Sync URL -> state. The URL wins whenever it changes underneath the table:
-  // the browser's back button, a saved view, or a sibling control that resets
-  // the page because its filter changed. Without this the table would keep
-  // rendering "page 3" while the server had already returned page 1.
+  // the browser's back button, a saved view, or a sibling control.
   const paramsKey = searchParams.toString();
   const urlState = React.useMemo(() => {
     const params = new URLSearchParams(paramsKey);
     return {
       sorting: readSortingFromParams(params, urlKey),
-      pagination: readPaginationFromParams(params, urlKey, initialPageSize),
       filters: readFiltersFromParams(params, urlKey, filterColumn, facetIds),
     };
-  }, [paramsKey, urlKey, initialPageSize, filterColumn, facetIds]);
+  }, [paramsKey, urlKey, filterColumn, facetIds]);
   React.useEffect(() => {
     if (!urlKey) return;
     const nextSorting = urlState.sorting ?? initialSorting ?? [];
     // Compared by value, replaced only on a real difference — so this never
     // ping-pongs with the state -> URL effect below.
     setSorting((prev) => (sameJson(prev, nextSorting) ? prev : nextSorting));
-    setPagination((prev) =>
-      sameJson(prev, urlState.pagination) ? prev : urlState.pagination
-    );
     setColumnFilters((prev) =>
       sameJson(prev, urlState.filters) ? prev : urlState.filters
     );
@@ -402,11 +395,19 @@ export function DataTable<TData extends RowData>({
   // already populated state from the URL; running it on mount would clobber
   // the existing query string with default values.
   //
-  // The navigation runs inside a transition so that in server-driven mode the
-  // table can fade the outgoing page while the new one is fetched, instead of
+  // The navigation runs inside a transition so that in server mode the table
+  // can fade the outgoing rows while the new query is fetched, instead of
   // freezing on a click with no feedback.
   const [syncPending, startSync] = React.useTransition();
   const firstSyncRun = React.useRef(true);
+  // An effect event, so only a change of table state navigates: a router or
+  // pathname whose identity changes between renders must never re-run the
+  // sync, or every render would start another navigation.
+  const navigate = React.useEffectEvent((next: string) => {
+    startSync(() => {
+      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+    });
+  });
   React.useEffect(() => {
     if (!urlKey) return;
     if (firstSyncRun.current) {
@@ -414,9 +415,9 @@ export function DataTable<TData extends RowData>({
       return;
     }
     // Read window.location.search instead of the React `searchParams` because
-    // multiple state changes in the same tick (e.g. filter typing also resets
-    // the page) would otherwise each see a stale snapshot and clobber each
-    // other. Reading the live URL keeps the merge correct.
+    // multiple state changes in the same tick would otherwise each see a stale
+    // snapshot and clobber each other. Reading the live URL keeps the merge
+    // correct.
     const params = new URLSearchParams(window.location.search);
     const filterValue =
       filterColumn != null
@@ -436,35 +437,11 @@ export function DataTable<TData extends RowData>({
     const sort = sorting[0];
     writeParam(params, `${urlKey}_s`, sort?.id ?? "");
     writeParam(params, `${urlKey}_d`, sort ? (sort.desc ? "desc" : "asc") : "");
-    writeParam(
-      params,
-      `${urlKey}_p`,
-      pagination.pageIndex > 0 ? String(pagination.pageIndex) : ""
-    );
-    writeParam(
-      params,
-      `${urlKey}_ps`,
-      pagination.pageSize !== initialPageSize
-        ? String(pagination.pageSize)
-        : ""
-    );
     const next = params.toString();
     const current = window.location.search.replace(/^\?/, "");
     if (next === current) return;
-    startSync(() => {
-      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
-    });
-  }, [
-    urlKey,
-    filterColumn,
-    facetIds,
-    columnFilters,
-    sorting,
-    pagination,
-    initialPageSize,
-    router,
-    pathname,
-  ]);
+    navigate(next);
+  }, [urlKey, filterColumn, facetIds, columnFilters, sorting]);
 
   const selectedIds = React.useMemo(
     () => Object.keys(rowSelection).filter((id) => rowSelection[id]),
@@ -508,12 +485,15 @@ export function DataTable<TData extends RowData>({
     ? ((table.getColumn(filterColumn)?.getFilterValue() as string) ?? "")
     : "";
 
-  const hasRows = table.getRowModel().rows.length > 0;
+  const rows = table.getRowModel().rows;
+  const hasRows = rows.length > 0;
   const isFiltered = !!filterColumn && filterValue.trim().length > 0;
   const anyFilterOn = columnFilters.length > 0;
+  // Per-option counts only describe the data when the table holds all of it;
+  // an infinite list has only the pages loaded so far, so it shows none.
   const facetCounts: Record<string, Map<string, number>> = {};
   for (const id of facetIds) facetCounts[id] = new Map();
-  if (facetIds.length > 0) {
+  if (facetIds.length > 0 && !isServer) {
     for (const row of table.getCoreRowModel().rows) {
       for (const id of facetIds) {
         const key = String(row.getValue(id));
@@ -521,6 +501,61 @@ export function DataTable<TData extends RowData>({
       }
     }
   }
+
+  // The list region is the scroller only when the table fills a bounded
+  // height; only then are rows virtualised. A table that grows with its
+  // content (short lists inside a page) renders every row.
+  const virtualize = !!fillHeight;
+  const [scrollElement, setScrollElement] =
+    React.useState<HTMLDivElement | null>(null);
+  const [cardScrollElement, setCardScrollElement] =
+    React.useState<HTMLDivElement | null>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => (dense ? DENSE_ROW_ESTIMATE : ROW_ESTIMATE),
+    getItemKey: (index) => rows[index]?.id ?? index,
+    overscan: OVERSCAN,
+    enabled: virtualize,
+  });
+  const cardVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => cardScrollElement,
+    estimateSize: () => CARD_ESTIMATE,
+    getItemKey: (index) => rows[index]?.id ?? index,
+    gap: CARD_GAP,
+    overscan: OVERSCAN,
+    enabled: virtualize && hasCardLayout,
+  });
+
+  // A new query (search, sort, filters — the table's own or, in server mode,
+  // any URL param the parent reads) starts the list at the top. Pages landing
+  // for the same query leave the scroll position alone.
+  const queryKey = `${isServer ? paramsKey : ""}|${JSON.stringify(sorting)}|${JSON.stringify(columnFilters)}`;
+  const shownQueryKey = React.useRef(queryKey);
+  React.useEffect(() => {
+    if (shownQueryKey.current === queryKey) return;
+    shownQueryKey.current = queryKey;
+    if (scrollElement) scrollElement.scrollTop = 0;
+    if (cardScrollElement) cardScrollElement.scrollTop = 0;
+  }, [queryKey, scrollElement, cardScrollElement]);
+
+  // One sentinel per layout: the hidden layout's (display: none) never
+  // intersects, so only the visible one asks for pages.
+  const loadMore = {
+    hasNextPage: infinite?.hasNextPage ?? false,
+    isFetching: infinite?.isFetchingNextPage ?? false,
+    onLoadMore: () => infinite?.fetchNextPage(),
+  };
+  const tableSentinel = useLoadMore({
+    ...loadMore,
+    root: virtualize ? scrollElement : null,
+  });
+  const cardSentinel = useLoadMore({
+    ...loadMore,
+    root: virtualize ? cardScrollElement : null,
+  });
+  const loadingMore = infinite?.isFetchingNextPage ?? false;
 
   // Two distinct empty states. A filter that excludes every row is a dead end
   // the user can recover from — offer a clear-filter affordance and echo the
@@ -557,15 +592,78 @@ export function DataTable<TData extends RowData>({
   // Either source of latency dims the rows: the caller's own mutation, or the
   // table's URL-sync navigation.
   const busy = isPending || syncPending;
-  const filteredCount =
-    manualRowCount ?? table.getFilteredRowModel().rows.length;
-  const fromIdx =
-    filteredCount === 0 ? 0 : pagination.pageIndex * pagination.pageSize + 1;
-  const toIdx = Math.min(
-    (pagination.pageIndex + 1) * pagination.pageSize,
-    filteredCount
+  // Rows matching the current query — not the rows loaded so far.
+  const matchingCount = isServer
+    ? (infinite.total ?? rows.length)
+    : table.getFilteredRowModel().rows.length;
+  const headerGroups = table.getHeaderGroups();
+  const visibleColumnCount = table.getVisibleLeafColumns().length;
+
+  const renderTableRow = (row: Row<DataTableFeatures, TData>, index: number) => (
+    <TableRow
+      key={row.id}
+      ref={virtualize ? rowVirtualizer.measureElement : undefined}
+      data-index={index}
+      aria-rowindex={headerGroups.length + index + 1}
+      data-state={row.getIsSelected() && "selected"}
+      onClick={onRowClick ? handleRowClick(row.original) : undefined}
+      onKeyDown={onRowClick ? handleRowKeyDown(row.original) : undefined}
+      // No role override here: a <tr> must stay a `row` for the
+      // table's semantics to survive. Focusability + Enter/Space is
+      // enough to make the shortcut reachable without a pointer.
+      tabIndex={onRowClick ? 0 : undefined}
+      className={cn(
+        onRowClick &&
+          "cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      )}
+    >
+      {row.getVisibleCells().map((cell) => (
+        <TableCell
+          key={cell.id}
+          className={cell.column.columnDef.meta?.cellClassName}
+        >
+          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        </TableCell>
+      ))}
+    </TableRow>
   );
-  const showFooter = filteredCount > 0;
+
+  const renderCardItem = (row: Row<DataTableFeatures, TData>) => (
+    <div
+      data-state={row.getIsSelected() ? "selected" : undefined}
+      onClick={onRowClick ? handleRowClick(row.original) : undefined}
+      onKeyDown={onRowClick ? handleRowKeyDown(row.original) : undefined}
+      role={onRowClick ? "link" : undefined}
+      tabIndex={onRowClick ? 0 : undefined}
+      className={cn(
+        "rounded-lg border bg-card p-4 data-[state=selected]:border-primary data-[state=selected]:ring-1 data-[state=selected]:ring-primary",
+        onRowClick &&
+          "cursor-pointer hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      )}
+    >
+      {bulkActions && row.getCanSelect() && (
+        <div className="mb-3 flex items-center">
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(value === true)}
+            aria-label={t("selectRow")}
+          />
+        </div>
+      )}
+      {renderCard?.(row.original)}
+    </div>
+  );
+
+  // Virtualised table rows sit between two spacer rows that stand in for the
+  // rows above and below the rendered window, so the table keeps its real
+  // scroll height (and the sticky header its place) with only ~a screen of
+  // rows in the DOM.
+  const virtualRows = virtualize ? rowVirtualizer.getVirtualItems() : null;
+  const lastVirtualRow = virtualRows?.at(-1);
+  const padTop = virtualRows?.[0]?.start ?? 0;
+  const padBottom = lastVirtualRow
+    ? rowVirtualizer.getTotalSize() - lastVirtualRow.end
+    : 0;
 
   return (
     <div
@@ -585,130 +683,130 @@ export function DataTable<TData extends RowData>({
           </div>
         </div>
       )}
-      {(toolbar || filterColumn || facets?.length || hasHideableColumns) && (
-        <div className="shrink-0 flex flex-wrap items-center gap-3">
-          {toolbar}
-          {filterColumn && (
-            <Input
-              placeholder={filterPlaceholder ?? t("searchPlaceholder")}
-              value={filterValue}
-              onChange={(e) =>
-                table.getColumn(filterColumn)?.setFilterValue(e.target.value)
+      <div className="shrink-0 flex flex-wrap items-center gap-3">
+        {toolbar}
+        {filterColumn && (
+          <Input
+            placeholder={filterPlaceholder ?? t("searchPlaceholder")}
+            value={filterValue}
+            onChange={(e) =>
+              table.getColumn(filterColumn)?.setFilterValue(e.target.value)
+            }
+            className="max-w-sm"
+          />
+        )}
+        {facets?.map((facet) => {
+          const selected = columnFilters.find(
+            (f) => f.id === facet.columnId
+          )?.value;
+          return (
+            <FacetedFilter
+              key={facet.columnId}
+              title={facet.title}
+              selected={Array.isArray(selected) ? selected : []}
+              options={facet.options.map((o) => ({
+                ...o,
+                count: isServer
+                  ? undefined
+                  : (facetCounts[facet.columnId]?.get(o.value) ?? 0),
+              }))}
+              onChange={(values) =>
+                table
+                  .getColumn(facet.columnId)
+                  ?.setFilterValue(values.length > 0 ? values : undefined)
               }
-              className="max-w-sm"
             />
-          )}
-          {facets?.map((facet) => {
-            const selected = columnFilters.find(
-              (f) => f.id === facet.columnId
-            )?.value;
-            return (
-              <FacetedFilter
-                key={facet.columnId}
-                title={facet.title}
-                selected={Array.isArray(selected) ? selected : []}
-                options={facet.options.map((o) => ({
-                  ...o,
-                  count: facetCounts[facet.columnId]?.get(o.value) ?? 0,
-                }))}
-                onChange={(values) =>
-                  table
-                    .getColumn(facet.columnId)
-                    ?.setFilterValue(values.length > 0 ? values : undefined)
-                }
-              />
-            );
-          })}
-          {facets?.length && anyFilterOn ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setColumnFilters([]);
-                setPagination((p) => ({ ...p, pageIndex: 0 }));
-              }}
+          );
+        })}
+        {facets?.length && anyFilterOn ? (
+          <Button variant="ghost" size="sm" onClick={() => setColumnFilters([])}>
+            {t("reset")}
+          </Button>
+        ) : null}
+        <span
+          data-slot="table-count"
+          className="ms-auto whitespace-nowrap text-sm text-muted-foreground tabular-nums"
+        >
+          {countLabel(matchingCount)}
+        </span>
+        {hasHideableColumns && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={cn(hasCardLayout && "hidden md:flex")}
+                />
+              }
             >
-              {t("reset")}
-            </Button>
-          ) : null}
-          {hasHideableColumns && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={cn("ms-auto", hasCardLayout && "hidden md:flex")}
-                  />
-                }
-              >
-                {/* Column visibility only applies to the table layout; on the
-                    card layout (narrow screens) there are no columns to toggle,
-                    so the control is hidden there via CSS. */}
-                <Settings2 className="size-4" />
-                {t("columns")}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {table
-                  .getAllColumns()
-                  .filter((column) => column.getCanHide())
-                  .map((column) => (
-                    <DropdownMenuCheckboxItem
-                      key={column.id}
-                      checked={column.getIsVisible()}
-                      onCheckedChange={(value) =>
-                        column.toggleVisibility(!!value)
-                      }
-                    >
-                      {column.columnDef.meta?.label ?? column.id}
-                    </DropdownMenuCheckboxItem>
-                  ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-      )}
+              {/* Column visibility only applies to the table layout; on the
+                  card layout (narrow screens) there are no columns to toggle,
+                  so the control is hidden there via CSS. */}
+              <Settings2 className="size-4" />
+              {t("columns")}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {table
+                .getAllColumns()
+                .filter((column) => column.getCanHide())
+                .map((column) => (
+                  <DropdownMenuCheckboxItem
+                    key={column.id}
+                    checked={column.getIsVisible()}
+                    onCheckedChange={(value) =>
+                      column.toggleVisibility(!!value)
+                    }
+                  >
+                    {column.columnDef.meta?.label ?? column.id}
+                  </DropdownMenuCheckboxItem>
+                ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
       {hasCardLayout && (
         <div
+          ref={setCardScrollElement}
           className={cn(
             "flex flex-col gap-3 md:hidden transition-opacity",
             fillHeight && "flex-1 min-h-0 overflow-y-auto",
             busy && "opacity-60"
           )}
         >
-          {hasRows ? (
-            table.getRowModel().rows.map((row) => (
-              <div
-                key={row.id}
-                data-state={row.getIsSelected() ? "selected" : undefined}
-                onClick={onRowClick ? handleRowClick(row.original) : undefined}
-                onKeyDown={
-                  onRowClick ? handleRowKeyDown(row.original) : undefined
-                }
-                role={onRowClick ? "link" : undefined}
-                tabIndex={onRowClick ? 0 : undefined}
-                className={cn(
-                  "rounded-lg border bg-card p-4 data-[state=selected]:border-primary data-[state=selected]:ring-1 data-[state=selected]:ring-primary",
-                  onRowClick &&
-                    "cursor-pointer hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                )}
-              >
-                {bulkActions && row.getCanSelect() && (
-                  <div className="mb-3 flex items-center">
-                    <Checkbox
-                      checked={row.getIsSelected()}
-                      onCheckedChange={(value) =>
-                        row.toggleSelected(value === true)
-                      }
-                      aria-label={t("selectRow")}
-                    />
-                  </div>
-                )}
-                {renderCard?.(row.original)}
-              </div>
-            ))
-          ) : (
+          {!hasRows ? (
             <div className="rounded-md border">{emptyContent}</div>
+          ) : virtualize ? (
+            <div
+              className="relative w-full shrink-0"
+              style={{ height: cardVirtualizer.getTotalSize() }}
+            >
+              {cardVirtualizer.getVirtualItems().map((item) => {
+                const row = rows[item.index];
+                if (!row) return null;
+                return (
+                  <div
+                    key={row.id}
+                    ref={cardVirtualizer.measureElement}
+                    data-index={item.index}
+                    className="absolute inset-x-0 top-0"
+                    style={{ transform: `translateY(${item.start}px)` }}
+                  >
+                    {renderCardItem(row)}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            rows.map((row) => (
+              <React.Fragment key={row.id}>{renderCardItem(row)}</React.Fragment>
+            ))
+          )}
+          {loadingMore && (
+            <Skeleton aria-hidden className="h-28 w-full shrink-0 rounded-lg" />
+          )}
+          {infinite?.hasNextPage && (
+            <div ref={cardSentinel} aria-hidden className="h-px shrink-0" />
           )}
         </div>
       )}
@@ -729,10 +827,14 @@ export function DataTable<TData extends RowData>({
       >
         <Table
           aria-label={label}
+          // The real size of the list (header row included), so a screen
+          // reader can say "row 120 of 467" while only a window is rendered.
+          aria-rowcount={headerGroups.length + matchingCount}
           className={cn(
             dense && "[&_td]:h-9 [&_td]:py-1 [&_th]:h-8",
             tableClassName
           )}
+          containerRef={setScrollElement}
           containerClassName={cn(fillHeight && "flex-1 min-h-0")}
         >
           <TableHeader
@@ -740,14 +842,14 @@ export function DataTable<TData extends RowData>({
               // Single-<table> layout: pinning the header while the body
               // scrolls needs `sticky` (no pure-overflow equivalent inside one
               // table). bg + bottom border on the cells so rows scroll cleanly
-              // underneath. The page header and pagination footer stay visible
-              // via flex/overflow, not sticky.
+              // underneath. The page header and toolbar stay visible via
+              // flex/overflow, not sticky.
               fillHeight &&
                 "sticky top-0 z-10 [&_th]:bg-card [&_th]:border-b"
             )}
           >
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
+            {headerGroups.map((headerGroup, groupIndex) => (
+              <TableRow key={headerGroup.id} aria-rowindex={groupIndex + 1}>
                 {headerGroup.headers.map((header) => (
                   <TableHead
                     key={header.id}
@@ -774,55 +876,56 @@ export function DataTable<TData extends RowData>({
             ))}
           </TableHeader>
           <TableBody>
-            {hasRows ? (
-              table.getRowModel().rows.map((row) => (
-                <TableRow
-                  key={row.id}
-                  data-state={row.getIsSelected() && "selected"}
-                  onClick={onRowClick ? handleRowClick(row.original) : undefined}
-                  onKeyDown={
-                    onRowClick ? handleRowKeyDown(row.original) : undefined
-                  }
-                  // No role override here: a <tr> must stay a `row` for the
-                  // table's semantics to survive. Focusability + Enter/Space is
-                  // enough to make the shortcut reachable without a pointer.
-                  tabIndex={onRowClick ? 0 : undefined}
-                  className={cn(
-                    onRowClick &&
-                      "cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  )}
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell
-                      key={cell.id}
-                      className={cell.column.columnDef.meta?.cellClassName}
-                    >
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext()
-                      )}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : (
+            {!hasRows ? (
               <TableRow>
-                <TableCell colSpan={columnsWithSelect.length} className="p-0">
+                <TableCell colSpan={visibleColumnCount} className="p-0">
                   {emptyContent}
                 </TableCell>
               </TableRow>
+            ) : virtualRows ? (
+              <>
+                {padTop > 0 && (
+                  <tr aria-hidden style={{ height: padTop }} />
+                )}
+                {virtualRows.map((item) => {
+                  const row = rows[item.index];
+                  return row ? renderTableRow(row, item.index) : null;
+                })}
+                {padBottom > 0 && (
+                  <tr aria-hidden style={{ height: padBottom }} />
+                )}
+              </>
+            ) : (
+              rows.map((row, index) => renderTableRow(row, index))
+            )}
+            {loadingMore &&
+              Array.from({ length: LOADING_ROWS }, (_, i) => (
+                <TableRow
+                  // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholder rows
+                  key={`loading-${i}`}
+                  data-loading-row=""
+                  aria-hidden
+                >
+                  {Array.from({ length: visibleColumnCount }, (_, c) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholder cells
+                    <TableCell key={c}>
+                      <Skeleton className="h-4 w-full max-w-40" />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            {infinite?.hasNextPage && (
+              <tr ref={tableSentinel} aria-hidden>
+                <td colSpan={visibleColumnCount} className="h-px p-0" />
+              </tr>
             )}
           </TableBody>
         </Table>
       </div>
-      {showFooter && paginate && (
-        <TablePager
-          pageIndex={pagination.pageIndex}
-          pageSize={pagination.pageSize}
-          total={filteredCount}
-          onPageIndexChange={(index) => table.setPageIndex(index)}
-          onPageSizeChange={(size) => table.setPageSize(size)}
-        />
+      {isServer && (
+        <div role="status" aria-live="polite" className="sr-only">
+          {loadingMore ? t("loadingMore") : ""}
+        </div>
       )}
     </div>
   );
@@ -904,21 +1007,6 @@ function readFiltersFromParams(
     if (values.length > 0) filters.push({ id, value: values });
   }
   return filters;
-}
-
-function readPaginationFromParams(
-  params: URLSearchParams,
-  urlKey: string | undefined,
-  fallbackPageSize: number
-): PaginationState {
-  if (!urlKey) {
-    return { pageIndex: 0, pageSize: fallbackPageSize };
-  }
-  const pageIndex = Math.max(0, Number(params.get(`${urlKey}_p`) ?? 0) || 0);
-  const parsedSize = Number(params.get(`${urlKey}_ps`));
-  const pageSize =
-    Number.isFinite(parsedSize) && parsedSize > 0 ? parsedSize : fallbackPageSize;
-  return { pageIndex, pageSize };
 }
 
 /** Value equality for the small, JSON-safe table state objects. */

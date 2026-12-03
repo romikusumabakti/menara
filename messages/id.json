@@ -50,18 +50,12 @@
     "noResults": "Tidak ada hasil.",
     "noMatch": "Tidak ada hasil untuk “{query}”.",
     "clearFilter": "Bersihkan filter",
-    "previous": "Sebelumnya",
-    "next": "Berikutnya",
-    "first": "Halaman pertama",
-    "last": "Halaman terakhir",
-    "pageOf": "Halaman {current} dari {total}",
-    "rowsPerPage": "Baris per halaman",
-    "showingRange": "Menampilkan {from}-{to} dari {total}",
-    "selectAll": "Pilih semua baris di halaman ini",
+    "selectAll": "Pilih semua baris",
     "selectRow": "Pilih baris",
     "selectedCount": "{count, plural, one {# baris dipilih} other {# baris dipilih}}",
     "clearSelection": "Bersihkan",
-    "reset": "Atur ulang"
+    "reset": "Atur ulang",
+    "loadingMore": "Memuat lagi…"
   },
   "breadcrumbs": {
     "projects": "Proyek",
@@ -664,7 +658,8 @@
     "noMatchDescription": "Tidak ada basis data yang cocok dengan pencarian Anda.",
     "count": "{count, plural, other {# basis data}}",
     "dropConfirmTypingLabel": "Ketik nama basis data untuk konfirmasi",
-    "dropConfirmTypingPlaceholder": "Masukkan nama basis data"
+    "dropConfirmTypingPlaceholder": "Masukkan nama basis data",
+    "backupsCount": "{count, plural, other {# cadangan}}"
   },
   "mockTime": {
     "title": "Mock waktu",
@@ -805,7 +800,8 @@
     "kindMockTime": "Mock waktu",
     "kindTest": "Uji",
     "kindDeploy": "Deploy",
-    "kindOther": "Lainnya"
+    "kindOther": "Lainnya",
+    "count": "{count, plural, other {# eksekusi}}"
   },
   "liveTask": {
     "starting": "Memulai…",
@@ -1194,7 +1190,8 @@
     "deleteKeyNote": "Key yang dipakai {{APP_NAME}} untuk masuk tetap ada di ~/.ssh/authorized_keys server ini. Hapus sendiri baris yang berakhiran {marker}.",
     "bulkDeleteKeyNote": "Server yang memakai SSH key tetap menyimpannya di ~/.ssh/authorized_keys. Hapus barisnya sendiri.",
     "accessKeyNotVerified": "Key belum diverifikasi",
-    "accessNeedsSetup": "Perlu disiapkan"
+    "accessNeedsSetup": "Perlu disiapkan",
+    "count": "{count, plural, other {# server}}"
   },
   "serverForm": {
     "name": "Nama",
@@ -1523,7 +1520,9 @@
     "resetTwoFactorDescription": "Ini menghapus aplikasi autentikator dan kode cadangan {name}, lalu mengeluarkannya dari semua perangkat. Setelah masuk, mereka dapat menyiapkan autentikasi dua faktor lagi.",
     "resetTwoFactorConfirm": "Reset autentikasi dua faktor",
     "resetTwoFactorSuccess": "Autentikasi dua faktor {name} telah direset.",
-    "cannotResetOwnTwoFactor": "Anda tidak dapat mereset autentikasi dua faktor sendiri. Matikan dari Akun > Keamanan."
+    "cannotResetOwnTwoFactor": "Anda tidak dapat mereset autentikasi dua faktor sendiri. Matikan dari Akun > Keamanan.",
+    "usersCount": "{count, plural, other {# pengguna}}",
+    "invitationsCount": "{count, plural, other {# undangan}}"
   },
   "setup": {
     "title": "Pengaturan awal",
@@ -2122,7 +2121,8 @@
     "filter": "Filter",
     "clearFilterAria": "Hapus filter {name}",
     "me": "Saya",
-    "openIssue": "Buka issue"
+    "openIssue": "Buka issue",
+    "count": "{count, plural, other {# isu}}"
   },
   "environmentKinds": {
     "qa": "QA",
@@ -2828,7 +2828,8 @@
     "fieldPortPlaceholder": "Pilih port",
     "fieldPortHint": "Port yang didengarkan container di dalam network-nya.",
     "originUnreachableWarning": "{container} tidak berbagi network dengan {origin}, jadi penerbitan akan ditolak. Sambungkan network-nya dulu.",
-    "originStoppedWarning": "{origin} tidak berjalan. Jalankan dulu sebelum menerbitkan — origin yang berhenti akan ditolak."
+    "originStoppedWarning": "{origin} tidak berjalan. Jalankan dulu sebelum menerbitkan — origin yang berhenti akan ditolak.",
+    "count": "{count, plural, other {# tunnel}}"
   },
   "zones": {
     "title": "Zone DNS",
@@ -2840,7 +2841,8 @@
     "emptyTitle": "Belum ada zone",
     "empty": "Tambahkan zone Cloudflare tempat hostname kamu berada.",
     "deleteTitle": "Hapus zone",
-    "deleteDescription": "Menghapus {name} beserta API token yang tersimpan. Tunnel yang memakainya harus dihapus lebih dulu."
+    "deleteDescription": "Menghapus {name} beserta API token yang tersimpan. Tunnel yang memakainya harus dihapus lebih dulu.",
+    "count": "{count, plural, other {# zona}}"
   },
   "tunnelForm": {
     "createTitle": "Daftarkan tunnel",
@@ -3493,7 +3495,8 @@
       "fill": "Isi",
       "skip": "Lewati"
     },
-    "searchPlaceholder": "Cari variabel…"
+    "searchPlaceholder": "Cari variabel…",
+    "count": "{count, plural, other {# variabel}}"
   },
   "variableTemplates": {
     "title": "Template variabel",

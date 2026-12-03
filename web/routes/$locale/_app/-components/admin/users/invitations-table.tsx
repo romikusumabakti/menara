@@ -193,10 +193,10 @@ export function InvitationsTable({
 
   return (
     <DataTable
+      countLabel={(count) => t("invitationsCount", { count })}
       fillHeight
       columns={columns}
       data={invitations}
-      initialPageSize={25}
       getRowId={(row) => row.id}
       filterColumn="name"
       filterPlaceholder={t("searchPlaceholder")}

@@ -366,6 +366,7 @@ export function VariablesClient({
           </Empty>
         ) : (
           <DataTable
+            countLabel={(count) => t("count", { count })}
             label={t("title")}
             columns={columns}
             data={variables}
@@ -373,7 +374,6 @@ export function VariablesClient({
             filterColumn="name"
             filterPlaceholder={t("searchPlaceholder")}
             facets={facets}
-            paginate={false}
             tableClassName="table-fixed min-w-[640px]"
           />
         )}

@@ -155,6 +155,7 @@ export function UsersTable({
 
   return (
     <DataTable
+      countLabel={(count) => t("usersCount", { count })}
       fillHeight
       columns={columns}
       data={users}

@@ -274,6 +274,7 @@ export function ServersClient({
 
   return (
     <DataTable
+      countLabel={(count) => t("count", { count })}
       fillHeight
       columns={columns}
       data={optimisticServers}

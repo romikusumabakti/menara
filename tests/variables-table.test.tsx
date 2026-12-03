@@ -90,10 +90,11 @@ afterEach(() => {
 
 const bodyRows = () => [...container.querySelectorAll("tbody tr")];
 
-it("shows every variable on one page, without a pager", async () => {
+it("shows every variable, without a pager, and counts them", async () => {
   await render(60);
   expect(bodyRows()).toHaveLength(60);
-  expect(container.textContent).not.toContain(messages.dataTable.rowsPerPage);
+  expect(container.textContent).not.toMatch(/Rows per page|Page \d+ of/);
+  expect(container.textContent).toContain("60 variables");
 });
 
 it("uses a fixed layout with the row actions pinned to the end", async () => {

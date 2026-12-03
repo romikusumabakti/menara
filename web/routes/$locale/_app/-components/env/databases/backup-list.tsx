@@ -129,6 +129,7 @@ export function BackupList({
         ) : null}
       </div>
       <DataTable
+        countLabel={(count) => t("backupsCount", { count })}
         label={t("backupListTitle")}
         columns={columns}
         data={backups}

@@ -2,8 +2,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../messages/en.json";
+import { stubTableLayout } from "./support/table-layout";
 
 // The Project access tab shows membership per project (yes/no); the job role
 // lives in its own column, since it now decides the rights on every project.
@@ -63,9 +64,16 @@ async function render(matrix: Matrix) {
   });
 }
 
+// The matrix fills the height and virtualises its rows; give it room for all.
+let restoreLayout = () => {};
+beforeEach(() => {
+  restoreLayout = stubTableLayout({ regionHeight: () => 2000 });
+});
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   container.remove();
+  restoreLayout();
 });
 
 describe("AccessMatrix", () => {

@@ -6,6 +6,7 @@ import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBranding } from "@/i18n/branding";
 import enMessages from "../messages/en.json";
+import { stubTableLayout } from "./support/table-layout";
 
 const api = vi.hoisted(() => ({
   moveToKey: vi.fn(),
@@ -147,7 +148,10 @@ async function render(node: React.ReactNode) {
   });
 }
 
+// The servers list fills the height and virtualises its rows; give it room.
+let restoreLayout = () => {};
 beforeEach(() => {
+  restoreLayout = stubTableLayout({ regionHeight: () => 2000 });
   api.sshKey.mockResolvedValue({
     publicKey: PUBLIC_KEY,
     fingerprint: "SHA256:instanceFp",
@@ -168,6 +172,7 @@ afterEach(() => {
   container.remove();
   document.body.innerHTML = "";
   vi.clearAllMocks();
+  restoreLayout();
 });
 
 const text = () => document.body.textContent ?? "";

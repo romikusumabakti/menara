@@ -116,18 +116,16 @@ export function GlobalIssuesClient({
   projects,
   savedViews,
   filters,
-  pageSize,
 }: {
-  /** The current page, already filtered/sorted/sliced by the server. */
+  /** The loaded rows, already filtered and sorted by the server. */
   issues: GlobalIssue[];
-  /** Rows matching the filter across all pages — drives the pager. */
+  /** Rows matching the filters on the server — the toolbar's count. */
   total: number;
   users: GlobalAssignee[];
   allLabels: FilterOption[];
   projects: FilterOption[];
   savedViews: SavedViewItem[];
   filters: Record<string, string>;
-  pageSize: number;
 }) {
   const t = useTranslations("issues");
   const tCommon = useTranslations("common");
@@ -178,9 +176,6 @@ export function GlobalIssuesClient({
         if (value === null || value === "") next.delete(key);
         else next.set(key, value);
       }
-      // A changed filter makes the current page number meaningless — page 4 of
-      // the old result set is rarely page 4 of the new one.
-      next.delete(`${TABLE_URL_KEY}_p`);
       const qs = next.toString();
       startTransition(() => {
         router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
@@ -589,9 +584,16 @@ export function GlobalIssuesClient({
           data={rows}
           getRowId={(i) => i.id}
           urlKey={TABLE_URL_KEY}
-          initialPageSize={pageSize}
           initialSorting={DEFAULT_SORTING}
-          manualRowCount={total}
+          // Server mode. Interim: one first page until the list scrolls
+          // through cursor pages, so there is never a next page to load.
+          infinite={{
+            total,
+            hasNextPage: false,
+            isFetchingNextPage: false,
+            fetchNextPage: () => {},
+          }}
+          countLabel={(count) => t("count", { count })}
           isPending={isPending}
           emptyState={renderEmpty()}
           renderCard={(issue) => (

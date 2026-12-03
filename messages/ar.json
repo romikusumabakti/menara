@@ -50,18 +50,12 @@
     "noResults": "لا توجد نتائج.",
     "noMatch": "لا توجد نتائج لـ ”{query}“.",
     "clearFilter": "مسح عامل التصفية",
-    "previous": "السابق",
-    "next": "التالي",
-    "first": "الصفحة الأولى",
-    "last": "الصفحة الأخيرة",
-    "pageOf": "الصفحة {current} من {total}",
-    "rowsPerPage": "صفوف في الصفحة",
-    "showingRange": "عرض {from}-{to} من {total}",
-    "selectAll": "تحديد جميع الصفوف في هذه الصفحة",
+    "selectAll": "تحديد جميع الصفوف",
     "selectRow": "تحديد الصف",
     "selectedCount": "{count, plural, zero {لا صفوف محددة} one {# صف محدد} two {صفان محددان} few {# صفوف محددة} many {# صفاً محدداً} other {# صفاً محدداً}}",
     "clearSelection": "مسح",
-    "reset": "إعادة تعيين"
+    "reset": "إعادة تعيين",
+    "loadingMore": "جارٍ تحميل المزيد…"
   },
   "breadcrumbs": {
     "projects": "المشاريع",
@@ -664,7 +658,8 @@
     "noMatchDescription": "لا توجد قاعدة بيانات تطابق بحثك.",
     "count": "{count, plural, other {# قاعدة بيانات}}",
     "dropConfirmTypingLabel": "اكتب اسم قاعدة البيانات للتأكيد",
-    "dropConfirmTypingPlaceholder": "أدخل اسم قاعدة البيانات"
+    "dropConfirmTypingPlaceholder": "أدخل اسم قاعدة البيانات",
+    "backupsCount": "{count, plural, zero {لا نسخ احتياطية} one {نسخة احتياطية واحدة} two {نسختان احتياطيتان} few {# نسخ احتياطية} many {# نسخة احتياطية} other {# نسخة احتياطية}}"
   },
   "mockTime": {
     "title": "محاكاة الوقت",
@@ -805,7 +800,8 @@
     "kindMockTime": "محاكاة الوقت",
     "kindTest": "اختبار",
     "kindDeploy": "نشر",
-    "kindOther": "أخرى"
+    "kindOther": "أخرى",
+    "count": "{count, plural, zero {لا عمليات تشغيل} one {عملية تشغيل واحدة} two {عمليتا تشغيل} few {# عمليات تشغيل} many {# عملية تشغيل} other {# عملية تشغيل}}"
   },
   "liveTask": {
     "starting": "جارٍ البدء…",
@@ -1194,7 +1190,8 @@
     "deleteKeyNote": "يبقى مفتاح {{APP_NAME}} في ~/.ssh/authorized_keys على هذا الخادم. احذف يدويًا السطر الذي ينتهي بـ {marker}.",
     "bulkDeleteKeyNote": "تحتفظ الخوادم التي تستخدم مفتاح SSH به في ~/.ssh/authorized_keys. احذف سطره يدويًا.",
     "accessKeyNotVerified": "لم يُتحقَّق من المفتاح بعد",
-    "accessNeedsSetup": "يحتاج إلى إعداد"
+    "accessNeedsSetup": "يحتاج إلى إعداد",
+    "count": "{count, plural, zero {لا خوادم} one {خادم واحد} two {خادمان} few {# خوادم} many {# خادمًا} other {# خادم}}"
   },
   "serverForm": {
     "name": "الاسم",
@@ -1523,7 +1520,9 @@
     "resetTwoFactorDescription": "سيؤدي هذا إلى إزالة تطبيق المصادقة ورموز النسخ الاحتياطي الخاصة بـ {name} وتسجيل خروجه من كل مكان. يمكنه إعداد المصادقة الثنائية مجددًا بعد تسجيل الدخول.",
     "resetTwoFactorConfirm": "إعادة تعيين المصادقة الثنائية",
     "resetTwoFactorSuccess": "تمت إعادة تعيين المصادقة الثنائية لـ {name}.",
-    "cannotResetOwnTwoFactor": "لا يمكنك إعادة تعيين المصادقة الثنائية الخاصة بك. أوقفها من الحساب > الأمان."
+    "cannotResetOwnTwoFactor": "لا يمكنك إعادة تعيين المصادقة الثنائية الخاصة بك. أوقفها من الحساب > الأمان.",
+    "usersCount": "{count, plural, zero {لا مستخدمين} one {مستخدم واحد} two {مستخدمان} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}}",
+    "invitationsCount": "{count, plural, zero {لا دعوات} one {دعوة واحدة} two {دعوتان} few {# دعوات} many {# دعوة} other {# دعوة}}"
   },
   "setup": {
     "title": "الإعداد الأولي",
@@ -2122,7 +2121,8 @@
     "filter": "تصفية",
     "clearFilterAria": "إزالة تصفية {name}",
     "me": "أنا",
-    "openIssue": "افتح المشكلة"
+    "openIssue": "افتح المشكلة",
+    "count": "{count, plural, zero {لا مشكلات} one {مشكلة واحدة} two {مشكلتان} few {# مشكلات} many {# مشكلة} other {# مشكلة}}"
   },
   "environmentKinds": {
     "qa": "اختبار الجودة",
@@ -2828,7 +2828,8 @@
     "fieldPortPlaceholder": "اختر منفذاً",
     "fieldPortHint": "المنفذ الذي تستمع عليه الحاوية داخل شبكتها.",
     "originUnreachableWarning": "لا تشترك {container} في أي شبكة مع {origin}، لذا سيُرفض النشر. أوصل الشبكة أولاً.",
-    "originStoppedWarning": "‏{origin} ليست قيد التشغيل. شغّلها قبل النشر — الأصل المتوقف مرفوض."
+    "originStoppedWarning": "‏{origin} ليست قيد التشغيل. شغّلها قبل النشر — الأصل المتوقف مرفوض.",
+    "count": "{count, plural, zero {لا أنفاق} one {نفق واحد} two {نفقان} few {# أنفاق} many {# نفقًا} other {# نفق}}"
   },
   "zones": {
     "title": "نطاقات DNS",
@@ -2840,7 +2841,8 @@
     "emptyTitle": "لا نطاقات",
     "empty": "أضف نطاق Cloudflare الذي تقع فيه أسماء مضيفيك.",
     "deleteTitle": "حذف النطاق",
-    "deleteDescription": "يحذف {name} ورمز API المخزَّن معه. يجب حذف الأنفاق التي تستخدمه أولاً."
+    "deleteDescription": "يحذف {name} ورمز API المخزَّن معه. يجب حذف الأنفاق التي تستخدمه أولاً.",
+    "count": "{count, plural, zero {لا نطاقات} one {نطاق واحد} two {نطاقان} few {# نطاقات} many {# نطاقًا} other {# نطاق}}"
   },
   "tunnelForm": {
     "createTitle": "تسجيل نفق",
@@ -3493,7 +3495,8 @@
       "fill": "تعبئة",
       "skip": "تخطٍّ"
     },
-    "searchPlaceholder": "ابحث في المتغيرات…"
+    "searchPlaceholder": "ابحث في المتغيرات…",
+    "count": "{count, plural, zero {لا متغيرات} one {متغير واحد} two {متغيران} few {# متغيرات} many {# متغيرًا} other {# متغير}}"
   },
   "variableTemplates": {
     "title": "قوالب المتغيرات",

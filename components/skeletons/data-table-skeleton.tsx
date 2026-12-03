@@ -40,7 +40,8 @@ export function DataTableSkeleton({
       {withFilter && (
         <div className="shrink-0 flex items-center gap-2">
           <Skeleton className="h-9 w-full max-w-sm" />
-          <Skeleton className="h-8 w-24 ml-auto" />
+          {/* The row count, at the end of the toolbar. */}
+          <Skeleton className="ms-auto h-5 w-20" />
         </div>
       )}
       <div

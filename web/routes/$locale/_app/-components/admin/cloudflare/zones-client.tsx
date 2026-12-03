@@ -147,6 +147,7 @@ export function ZonesClient({
 
   return (
     <DataTable
+      countLabel={(count) => t("count", { count })}
       columns={visibleColumns}
       data={optimistic}
       filterColumn="name"

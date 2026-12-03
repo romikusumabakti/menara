@@ -208,6 +208,7 @@ export function HistoryClient({ runs }: { runs: RunWithUser[] }) {
 
   return (
     <DataTable
+      countLabel={(count) => t("count", { count })}
       fillHeight
       columns={columns}
       data={runs}

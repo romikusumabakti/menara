@@ -46,7 +46,6 @@ import {
   TableRow,
   tableWrapperClass,
 } from "@/components/ui/table";
-import { TablePager } from "@/components/ui/table-pager";
 import { useProjectName } from "@/hooks/use-project-name";
 import {
   Link,
@@ -143,11 +142,6 @@ export function IssuesClient({
   const [createOpen, setCreateOpen] = React.useState(false);
   const [view, setView] = React.useState<"table" | "board">("table");
   const [swimlane, setSwimlane] = React.useState<Swimlane>("none");
-  // Paging is client-side: the project's issues are already in memory, so a
-  // page is a slice. It exists to bound what the browser has to lay out and
-  // what the reader has to scan, not to save a round-trip.
-  const [pageIndex, setPageIndex] = React.useState(0);
-  const [pageSize, setPageSize] = React.useState(25);
 
   const visible = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -161,19 +155,8 @@ export function IssuesClient({
     });
   }, [issues, query, projectKey]);
 
-  // Any change to the filtered set invalidates the page number — page 4 of the
-  // old result set is rarely page 4 of the new one.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on filter change.
-  React.useEffect(() => setPageIndex(0), [query, pageSize]);
-
-  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
-  const currentPage = Math.min(pageIndex, pageCount - 1);
-  // The board draws every column at once, so it shows the whole filtered set;
-  // only the table pages.
-  const pageRows = React.useMemo(
-    () => visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize),
-    [visible, currentPage, pageSize]
-  );
+  // No pager: the table shows every filtered row, like the board.
+  const pageRows = visible;
 
   // The status filter lives in the URL like on /issues: the server returns only
   // the chosen statuses, so changing it is a navigation, not a client filter.
@@ -255,8 +238,7 @@ export function IssuesClient({
     });
   }
 
-  // "Select all" means the rows on screen — the header checkbox can't promise
-  // anything about rows the user hasn't paged to.
+  // "Select all" means the rows shown (every row matching the search).
   function toggleAll() {
     setSelected((prev) =>
       prev.size === pageRows.length
@@ -342,8 +324,8 @@ export function IssuesClient({
   }, [view, pageRows, projectKey, router]);
 
   return (
-    // `flex-1 min-h-0` so the list scrolls inside this panel instead of growing
-    // the page — the toolbar and the pager stay put while the rows move.
+    // `flex-1 min-h-0` so the list scrolls inside this region instead of
+    // growing the page — the toolbar stays put while the rows move.
     <div className="flex flex-1 min-h-0 flex-col gap-4">
       <div className="shrink-0 flex flex-col sm:flex-row sm:items-center gap-2">
         <div className="relative max-w-sm flex-1">
@@ -619,13 +601,6 @@ export function IssuesClient({
               </TableBody>
             </Table>
           </div>
-          <TablePager
-            pageIndex={currentPage}
-            pageSize={pageSize}
-            total={visible.length}
-            onPageIndexChange={setPageIndex}
-            onPageSizeChange={setPageSize}
-          />
         </div>
       )}
 

@@ -50,18 +50,12 @@
     "noResults": "Sin resultados.",
     "noMatch": "Sin resultados para “{query}”.",
     "clearFilter": "Limpiar filtro",
-    "previous": "Anterior",
-    "next": "Siguiente",
-    "first": "Primera página",
-    "last": "Última página",
-    "pageOf": "Página {current} de {total}",
-    "rowsPerPage": "Filas por página",
-    "showingRange": "Mostrando {from}-{to} de {total}",
-    "selectAll": "Seleccionar todas las filas de esta página",
+    "selectAll": "Seleccionar todas las filas",
     "selectRow": "Seleccionar fila",
     "selectedCount": "{count, plural, one {# fila seleccionada} other {# filas seleccionadas}}",
     "clearSelection": "Limpiar",
-    "reset": "Restablecer"
+    "reset": "Restablecer",
+    "loadingMore": "Cargando más…"
   },
   "breadcrumbs": {
     "projects": "Proyectos",
@@ -664,7 +658,8 @@
     "noMatchDescription": "Ninguna base de datos coincide con tu búsqueda.",
     "count": "{count, plural, one {# base de datos} other {# bases de datos}}",
     "dropConfirmTypingLabel": "Escribe el nombre de la base de datos para confirmar",
-    "dropConfirmTypingPlaceholder": "Introduce el nombre de la base de datos"
+    "dropConfirmTypingPlaceholder": "Introduce el nombre de la base de datos",
+    "backupsCount": "{count, plural, one {# copia de seguridad} other {# copias de seguridad}}"
   },
   "mockTime": {
     "title": "Tiempo simulado",
@@ -805,7 +800,8 @@
     "kindMockTime": "Hora simulada",
     "kindTest": "Prueba",
     "kindDeploy": "Despliegue",
-    "kindOther": "Otro"
+    "kindOther": "Otro",
+    "count": "{count, plural, one {# ejecución} other {# ejecuciones}}"
   },
   "liveTask": {
     "starting": "Iniciando…",
@@ -1194,7 +1190,8 @@
     "deleteKeyNote": "La clave con la que inicia sesión {{APP_NAME}} sigue en ~/.ssh/authorized_keys de este servidor. Quita a mano la línea que termina en {marker}.",
     "bulkDeleteKeyNote": "Los servidores que usan la clave SSH la conservan en ~/.ssh/authorized_keys. Quita su línea a mano.",
     "accessKeyNotVerified": "Clave aún sin verificar",
-    "accessNeedsSetup": "Falta configurar"
+    "accessNeedsSetup": "Falta configurar",
+    "count": "{count, plural, one {# servidor} other {# servidores}}"
   },
   "serverForm": {
     "name": "Nombre",
@@ -1523,7 +1520,9 @@
     "resetTwoFactorDescription": "Esto elimina la app de autenticación y los códigos de respaldo de {name} y cierra todas sus sesiones. Podrá configurar la verificación en dos pasos de nuevo tras iniciar sesión.",
     "resetTwoFactorConfirm": "Restablecer verificación en dos pasos",
     "resetTwoFactorSuccess": "Verificación en dos pasos restablecida para {name}.",
-    "cannotResetOwnTwoFactor": "No puedes restablecer tu propia verificación en dos pasos. Desactívala desde Cuenta > Seguridad."
+    "cannotResetOwnTwoFactor": "No puedes restablecer tu propia verificación en dos pasos. Desactívala desde Cuenta > Seguridad.",
+    "usersCount": "{count, plural, one {# usuario} other {# usuarios}}",
+    "invitationsCount": "{count, plural, one {# invitación} other {# invitaciones}}"
   },
   "setup": {
     "title": "Configuración inicial",
@@ -2122,7 +2121,8 @@
     "filter": "Filtrar",
     "clearFilterAria": "Limpiar el filtro {name}",
     "me": "Yo",
-    "openIssue": "Abrir incidencia"
+    "openIssue": "Abrir incidencia",
+    "count": "{count, plural, one {# incidencia} other {# incidencias}}"
   },
   "environmentKinds": {
     "qa": "QA",
@@ -2828,7 +2828,8 @@
     "fieldPortPlaceholder": "Elige un puerto",
     "fieldPortHint": "El puerto en el que el contenedor escucha dentro de su red.",
     "originUnreachableWarning": "{container} no comparte red con {origin}, así que la publicación será rechazada. Conecta antes la red.",
-    "originStoppedWarning": "{origin} no está en ejecución. Inícialo antes de publicar: un origen detenido se rechaza."
+    "originStoppedWarning": "{origin} no está en ejecución. Inícialo antes de publicar: un origen detenido se rechaza.",
+    "count": "{count, plural, one {# túnel} other {# túneles}}"
   },
   "zones": {
     "title": "Zonas DNS",
@@ -2840,7 +2841,8 @@
     "emptyTitle": "Sin zonas",
     "empty": "Añade la zona de Cloudflare donde viven tus nombres de host.",
     "deleteTitle": "Eliminar zona",
-    "deleteDescription": "Elimina {name} y su token de API guardado. Antes hay que eliminar los túneles que la usan."
+    "deleteDescription": "Elimina {name} y su token de API guardado. Antes hay que eliminar los túneles que la usan.",
+    "count": "{count, plural, one {# zona} other {# zonas}}"
   },
   "tunnelForm": {
     "createTitle": "Registrar túnel",
@@ -3493,7 +3495,8 @@
       "fill": "Rellenar",
       "skip": "Omitir"
     },
-    "searchPlaceholder": "Buscar variables…"
+    "searchPlaceholder": "Buscar variables…",
+    "count": "{count, plural, one {# variable} other {# variables}}"
   },
   "variableTemplates": {
     "title": "Plantillas de variables",

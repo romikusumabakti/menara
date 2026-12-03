@@ -23,7 +23,7 @@ import type { SearchRecord } from "@/web/search-params";
 import { HomeIssueDialogProvider } from "./-components/home/home-issue-dialog";
 import { NewIssueButton } from "./-components/home/new-issue-button";
 
-// Filters, sort and page live in the query string (see lib/issue-query.ts), so
+// Filters and sort live in the query string (see lib/issue-query.ts), so
 // every key passes through untouched: saved views and shared links keep the
 // exact shape they have always had.
 type IssuesSearch = SearchRecord;
@@ -136,7 +136,6 @@ function GlobalIssuesPage() {
       <GlobalIssuesClient
         issues={page.rows}
         total={page.total ?? 0}
-        pageSize={TABLE_PAGE_LIMIT}
         users={users}
         allLabels={allLabels}
         projects={projects.map((p) => ({ id: p.id, name: p.name }))}

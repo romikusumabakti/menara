@@ -164,6 +164,7 @@ describe("list_issues", () => {
         issues: [
           {
             key: "ACME-12",
+            url: "https://app.example.com/issues/key/ACME-12",
             title: "Iuran report empty",
             status: "open",
             type: "bug",
@@ -433,6 +434,7 @@ describe("get_issue", () => {
       ok: true,
       data: {
         key: "BETA-7",
+        url: "https://app.example.com/issues/key/BETA-7",
         jiraKey: "BETA-7",
         project: "BETA",
         labels: ["auth"],

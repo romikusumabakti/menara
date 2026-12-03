@@ -556,7 +556,10 @@ describe("MCP write tools", () => {
       labelNames: ["bug", "infra"],
     });
     expect(result.isError).toBeFalsy();
-    expect(result.structuredContent).toMatchObject({ key: "ACME-13" });
+    expect(result.structuredContent).toMatchObject({
+      key: "ACME-13",
+      url: expect.stringMatching(/\/issues\/key\/ACME-13$/),
+    });
     expect(issueCores.createIssueFor).toHaveBeenCalledWith(
       expect.objectContaining({ userId: USER_ID }),
       {

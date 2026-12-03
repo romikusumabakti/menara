@@ -21,7 +21,7 @@ import {
   unknownProjectError,
   withWithheld,
 } from "./data-shared";
-import { type PersonRef, personRef } from "./links";
+import { issueUrl, type PersonRef, personRef } from "./links";
 
 /**
  * Issue tools: list_issues (the Issues page's filters) and get_issue (one
@@ -40,6 +40,7 @@ export type ListIssuesInput = z.infer<typeof DATA_INPUTS.list_issues>;
 
 export type IssueRow = {
   key: string;
+  url: string;
   jiraKey?: string;
   title: string | null;
   status: string;
@@ -209,12 +210,14 @@ export async function listIssuesTool(
   const issues = page.rows.slice(0, ISSUE_LIST_LIMIT).map((i): IssueRow => {
     const title = safeText(i.title);
     withheld += title.redacted;
+    const key = issueKey({
+      projectKey: i.project.key,
+      number: i.number,
+      jiraKey: i.jiraKey,
+    });
     return compact({
-      key: issueKey({
-        projectKey: i.project.key,
-        number: i.number,
-        jiraKey: i.jiraKey,
-      }),
+      key,
+      url: issueUrl(key),
       jiraKey: i.jiraKey,
       title: title.text,
       status: i.status,
@@ -256,12 +259,15 @@ function detailData(
     title: string;
     status: string;
     jiraKey: string | null;
-  }) =>
-    compact({
-      key: issueKey({ projectKey, number: r.number, jiraKey: r.jiraKey }),
+  }) => {
+    const key = issueKey({ projectKey, number: r.number, jiraKey: r.jiraKey });
+    return compact({
+      key,
+      url: issueUrl(key),
       title: text(r.title),
       status: r.status,
     });
+  };
   const comments = issue.comments.slice(-MAX_ISSUE_COMMENTS).map((c) =>
     compact({
       author: c.author ? personRef(c.author) : null,
@@ -269,12 +275,14 @@ function detailData(
       body: text(c.body, MAX_ISSUE_COMMENT_BYTES),
     })
   );
+  const key = issueKey({
+    projectKey,
+    number: issue.number,
+    jiraKey: issue.jiraKey,
+  });
   return compact({
-    key: issueKey({
-      projectKey,
-      number: issue.number,
-      jiraKey: issue.jiraKey,
-    }),
+    key,
+    url: issueUrl(key),
     jiraKey: issue.jiraKey,
     project: projectKey,
     title: text(issue.title),

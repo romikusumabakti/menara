@@ -19,6 +19,11 @@ export function personRef(p: { id: string; name: string }): PersonRef {
   };
 }
 
+/** The issue's page by its displayed key (Jira key when mirrored). */
+export function issueUrl(key: string): string {
+  return `${instanceOrigin()}/issues/key/${encodeURIComponent(key)}`;
+}
+
 export function projectRef(p: { key: string; name: string }): ProjectRef {
   return {
     key: p.key,

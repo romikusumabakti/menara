@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
 import { assignableUsersWhere } from "@/lib/assignees";
+import { issueUrl } from "@/lib/assistant/tools/links";
 import { loadProjectEntries, visibleProjects } from "@/lib/assistant/viewer";
 import { db } from "@/lib/db";
 import {
@@ -407,6 +408,7 @@ function issueSummary(
 ) {
   return {
     key,
+    url: issueUrl(key),
     title: issue.title,
     status: issue.status,
     type: issue.type,

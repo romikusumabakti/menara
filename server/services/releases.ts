@@ -1,24 +1,31 @@
 import type { Readable } from "node:stream";
 import { z } from "zod";
 import { recordActivity } from "@/lib/activity";
+import { getComponent } from "@/lib/apps";
 import { requireOrgPermission, requireProjectPermission } from "@/lib/authz";
+import { runtimeConfigFile } from "@/lib/ci/build-spec";
 import type { Release } from "@/lib/db/schema";
 import { garageSource } from "@/lib/instance-backup/destination";
 import { isUniqueViolation } from "@/lib/people/names";
 import { enqueue } from "@/lib/queue";
 import {
   deleteReleaseRow,
+  getConfigEnvironment,
   getRelease,
   getReleaseSource,
   insertReleaseWithRun,
+  listProjectEnvironments,
   listProjectReleases,
   markReleaseFailed,
   type ReleaseRow,
+  type ReleaseSource,
   type ReleaseWithProject,
   setReleaseNotes,
 } from "@/lib/releases/repository";
 import { failRun } from "@/lib/run-progress";
+import { resolveRuntimeConfig } from "@/lib/runtime-config/resolve";
 import { uuidSchema } from "@/lib/validation";
+import { listEnvironmentServiceKeys } from "@/lib/variables/repository";
 import { CodedHTTPException } from "@/server/errors";
 
 // The refusals of the release API, by stable code (server/errors).
@@ -38,13 +45,28 @@ export const RELEASE_ERRORS = {
   releaseNotReady: [409, "The release is not ready to download"],
   releaseFileMissing: [404, "The release file is missing from storage"],
   releaseStorageMissing: [503, "Release storage is not configured"],
+  // A config environment sent for a jar, or a static component that
+  // declares no runtime config file.
+  releaseConfigUnsupported: [400, "This component has no runtime config"],
+  // Another project's environment, or one holding no config for the
+  // component.
+  releaseConfigEnvironmentInvalid: [
+    409,
+    "The config environment is not in this project",
+  ],
+  // params.names: the missing required variables, comma-separated.
+  releaseConfigIncomplete: [
+    409,
+    "The config environment is missing required variables",
+  ],
 } as const satisfies Record<string, readonly [400 | 404 | 409 | 503, string]>;
 
 function failRelease(
   code: keyof typeof RELEASE_ERRORS,
-  status: 400 | 404 | 409 | 503 = RELEASE_ERRORS[code][0]
+  status: 400 | 404 | 409 | 503 = RELEASE_ERRORS[code][0],
+  params?: Record<string, string>
 ): never {
-  throw new CodedHTTPException(status, code, RELEASE_ERRORS[code][1]);
+  throw new CodedHTTPException(status, code, RELEASE_ERRORS[code][1], params);
 }
 
 /**
@@ -92,6 +114,9 @@ export const createReleaseSchema = z
     deploymentId: uuidSchema,
     version: releaseVersionSchema,
     notes: releaseNotesSchema.optional(),
+    // The environment whose runtime config the release carries; defaults to
+    // the deployment's own (components with a config file only).
+    configEnvironmentId: uuidSchema.optional(),
   })
   .strict();
 
@@ -128,23 +153,78 @@ async function requireRelease(id: string): Promise<ReleaseWithProject> {
 }
 
 /**
+ * The source deployment of a release in this environment, or a 409
+ * `releaseSourceInvalid`.
+ */
+async function requireSourceIn(
+  environmentId: string,
+  deploymentId: string
+): Promise<ReleaseSource> {
+  const source = await getReleaseSource(deploymentId);
+  if (!source || source.environmentId !== environmentId) {
+    failRelease("releaseSourceInvalid");
+  }
+  return source;
+}
+
+/** The runtime config file of the source's component, or null. */
+async function sourceConfigFile(source: ReleaseSource): Promise<string | null> {
+  if (source.targetKind !== "static") return null;
+  const component = await getComponent(source.componentKey);
+  return runtimeConfigFile(component?.buildSpec);
+}
+
+/**
+ * The environment a release takes its runtime config from: the deployment's
+ * own, or another environment of the project holding config for the
+ * component. Every required variable must resolve there.
+ */
+async function requireConfigEnvironment(
+  source: ReleaseSource,
+  configEnvironmentId: string
+): Promise<{ id: string; name: string }> {
+  let name = source.environmentName;
+  if (configEnvironmentId !== source.environmentId) {
+    const env = await getConfigEnvironment(configEnvironmentId);
+    if (
+      !env ||
+      env.projectId !== source.projectId ||
+      !(await listEnvironmentServiceKeys(env.id)).includes(source.componentKey)
+    ) {
+      failRelease("releaseConfigEnvironmentInvalid");
+    }
+    name = env.name;
+  }
+  const { missing } = await resolveRuntimeConfig(
+    configEnvironmentId,
+    source.componentKey
+  );
+  if (missing.length > 0) {
+    failRelease("releaseConfigIncomplete", 409, { names: missing.join(", ") });
+  }
+  return { id: configEnvironmentId, name };
+}
+
+/**
  * Marks a successful jar/static deployment of the environment as a release.
  * The row starts `preparing`; the release/prepare job copies the artifact
  * into Garage and makes it `ready` (lib/jobs/release).
  */
 export async function createRelease(
   environmentId: string,
-  rawInput: { deploymentId: string; version: string; notes?: string | null }
+  rawInput: {
+    deploymentId: string;
+    version: string;
+    notes?: string | null;
+    configEnvironmentId?: string;
+  }
 ): Promise<{ releaseId: string; runId: string }> {
   const input = parseInput(createReleaseSchema, rawInput);
   const { session, projectId } = await requireProjectPermission(
     { environmentId },
     { release: ["create"] }
   );
-  const source = await getReleaseSource(input.deploymentId);
-  if (!source || source.environmentId !== environmentId) {
-    failRelease("releaseSourceInvalid");
-  }
+  const source = await requireSourceIn(environmentId, input.deploymentId);
   if (source.targetKind !== "jar" && source.targetKind !== "static") {
     failRelease("releaseSourceInvalid", 400);
   }
@@ -153,6 +233,17 @@ export async function createRelease(
   if (source.status !== "success" || !source.branch || !source.commitSha) {
     failRelease("releaseSourceInvalid");
   }
+
+  const configFile = await sourceConfigFile(source);
+  if (!configFile && input.configEnvironmentId) {
+    failRelease("releaseConfigUnsupported");
+  }
+  const config = configFile
+    ? await requireConfigEnvironment(
+        source,
+        input.configEnvironmentId ?? environmentId
+      )
+    : null;
 
   let created: { releaseId: string; runId: string };
   try {
@@ -169,6 +260,8 @@ export async function createRelease(
         version: input.version,
         notes: input.notes ?? null,
         createdBy: session.user.id,
+        configEnvironmentId: config?.id ?? null,
+        configEnvironmentName: config?.name ?? null,
       },
       {
         environmentId,
@@ -207,6 +300,48 @@ export async function createRelease(
     }),
   });
   return created;
+}
+
+/**
+ * The environments a release of the deployment may take its runtime config
+ * from: those of the project holding config for the component (a deploy
+ * target or a config-only link), each with the required variables it still
+ * misses. Empty, with no config file, for a component without runtime config.
+ */
+export async function listReleaseConfigEnvironments(
+  environmentId: string,
+  deploymentId: string
+): Promise<{
+  configFile: string | null;
+  environments: { id: string; name: string; missing: string[] }[];
+}> {
+  const { projectId } = await requireProjectPermission(
+    { environmentId },
+    { release: ["create"] }
+  );
+  if (!uuidSchema.safeParse(deploymentId).success) {
+    failRelease("releaseSourceInvalid");
+  }
+  const source = await requireSourceIn(environmentId, deploymentId);
+  const configFile = await sourceConfigFile(source);
+  if (!configFile) return { configFile: null, environments: [] };
+
+  const candidates = await listProjectEnvironments(projectId);
+  const environments = await Promise.all(
+    candidates.map(async (env) => {
+      const keys = await listEnvironmentServiceKeys(env.id);
+      if (!keys.includes(source.componentKey)) return null;
+      const { missing } = await resolveRuntimeConfig(
+        env.id,
+        source.componentKey
+      );
+      return { id: env.id, name: env.name, missing };
+    })
+  );
+  return {
+    configFile,
+    environments: environments.filter((env) => env !== null),
+  };
 }
 
 /** The project's releases, newest first, and the bytes they store. */

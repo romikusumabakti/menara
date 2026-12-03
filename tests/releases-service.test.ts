@@ -50,8 +50,19 @@ const repo = vi.hoisted(() => ({
   setReleaseNotes: vi.fn(),
   deleteReleaseRow: vi.fn(),
   markReleaseFailed: vi.fn(),
+  getConfigEnvironment: vi.fn(),
+  listProjectEnvironments: vi.fn(),
 }));
 vi.mock("@/lib/releases/repository", () => repo);
+
+const apps = vi.hoisted(() => ({ getComponent: vi.fn() }));
+vi.mock("@/lib/apps", () => apps);
+
+const runtimeConfig = vi.hoisted(() => ({ resolveRuntimeConfig: vi.fn() }));
+vi.mock("@/lib/runtime-config/resolve", () => runtimeConfig);
+
+const variables = vi.hoisted(() => ({ listEnvironmentServiceKeys: vi.fn() }));
+vi.mock("@/lib/variables/repository", () => variables);
 
 const activity = vi.hoisted(() => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/activity", () => activity);
@@ -79,6 +90,7 @@ const {
   createRelease,
   createReleaseSchema,
   deleteRelease,
+  listReleaseConfigEnvironments,
   listReleases,
   openReleaseDownload,
   updateReleaseNotes,
@@ -127,6 +139,30 @@ const readyRelease = {
   readyAt: new Date("2026-11-11T05:01:00Z"),
 };
 
+const CONFIG_ENV_ID = "0197f3a0-1b2c-7def-8000-0123456789e3";
+const FOREIGN_ENV_ID = "0197f3a0-1b2c-7def-8000-0123456789e4";
+
+const jarComponent = {
+  componentKey: "legacy-core-backend",
+  buildSpec: { artifact: { kind: "jar", path: "build/libs" } },
+};
+const webComponent = {
+  componentKey: "web",
+  buildSpec: {
+    artifact: { kind: "static", path: "dist", configFile: "config.js" },
+  },
+};
+const configEnvironments = [
+  { id: ENV_ID, name: "OSPREY SIT", projectId: PROJECT_ID },
+  { id: CONFIG_ENV_ID, name: "ACME Production", projectId: PROJECT_ID },
+  { id: FOREIGN_ENV_ID, name: "BETA SIT", projectId: OTHER_PROJECT_ID },
+];
+const staticSource = {
+  ...source,
+  componentKey: "web",
+  targetKind: "static",
+};
+
 function uniqueViolation() {
   return Object.assign(new Error("duplicate key"), { code: "23505" });
 }
@@ -153,6 +189,16 @@ beforeEach(() => {
   repo.getRelease.mockResolvedValue(readyRelease);
   queue.enqueue.mockResolvedValue(undefined);
   repo.deleteReleaseRow.mockResolvedValue({ objectKey: null });
+  apps.getComponent.mockImplementation(async (componentKey: string) =>
+    componentKey === "web" ? webComponent : jarComponent
+  );
+  repo.getConfigEnvironment.mockImplementation(
+    async (id: string) => configEnvironments.find((e) => e.id === id) ?? null
+  );
+  runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+    values: { API_URL: "https://api.example.com" },
+    missing: [],
+  });
 });
 
 describe("release input schemas", () => {
@@ -238,6 +284,8 @@ describe("createRelease", () => {
         version: "OSPREY 2026-11-2",
         notes: "First November drop",
         createdBy: USER_ID,
+        configEnvironmentId: null,
+        configEnvironmentName: null,
       },
       expect.objectContaining({
         environmentId: ENV_ID,
@@ -364,6 +412,207 @@ describe("createRelease", () => {
       RUN_ID,
       "Preparing the release could not be queued"
     );
+  });
+});
+
+describe("createRelease with a runtime config", () => {
+  const input = { deploymentId: DEPLOYMENT_ID, version: "v1" };
+
+  beforeEach(() => {
+    repo.getReleaseSource.mockResolvedValue(staticSource);
+  });
+
+  it("defaults the config environment to the deployment's own", async () => {
+    await createRelease(ENV_ID, input);
+    expect(runtimeConfig.resolveRuntimeConfig).toHaveBeenCalledWith(
+      ENV_ID,
+      "web"
+    );
+    expect(repo.insertReleaseWithRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        configEnvironmentId: ENV_ID,
+        configEnvironmentName: "OSPREY SIT",
+      }),
+      expect.anything()
+    );
+  });
+
+  it("stores a chosen environment of the project and its name", async () => {
+    variables.listEnvironmentServiceKeys.mockResolvedValue(["web"]);
+    await createRelease(ENV_ID, {
+      ...input,
+      configEnvironmentId: CONFIG_ENV_ID,
+    });
+    expect(runtimeConfig.resolveRuntimeConfig).toHaveBeenCalledWith(
+      CONFIG_ENV_ID,
+      "web"
+    );
+    expect(repo.insertReleaseWithRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        configEnvironmentId: CONFIG_ENV_ID,
+        configEnvironmentName: "ACME Production",
+      }),
+      expect.anything()
+    );
+  });
+
+  it("refuses an environment of another project, or none, with 409", async () => {
+    variables.listEnvironmentServiceKeys.mockResolvedValue(["web"]);
+    for (const id of [FOREIGN_ENV_ID, "0197f3a0-1b2c-7def-8000-0123456789e9"]) {
+      expect(
+        await rejection(
+          createRelease(ENV_ID, { ...input, configEnvironmentId: id })
+        )
+      ).toMatchObject({
+        status: 409,
+        code: "releaseConfigEnvironmentInvalid",
+        message: "The config environment is not in this project",
+      });
+    }
+    expect(repo.insertReleaseWithRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses an environment that holds no config for the component", async () => {
+    variables.listEnvironmentServiceKeys.mockResolvedValue(["api"]);
+    expect(
+      await rejection(
+        createRelease(ENV_ID, { ...input, configEnvironmentId: CONFIG_ENV_ID })
+      )
+    ).toMatchObject({ status: 409, code: "releaseConfigEnvironmentInvalid" });
+    expect(variables.listEnvironmentServiceKeys).toHaveBeenCalledWith(
+      CONFIG_ENV_ID
+    );
+    expect(repo.insertReleaseWithRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses a config missing required variables with 409, naming them", async () => {
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: {},
+      missing: ["A", "B"],
+    });
+    const error = (await rejection(createRelease(ENV_ID, input))) as {
+      status?: number;
+      code?: string;
+      message: string;
+      params?: Record<string, string>;
+    };
+    expect(error).toMatchObject({
+      status: 409,
+      code: "releaseConfigIncomplete",
+      message: "The config environment is missing required variables",
+    });
+    expect(error.params?.names).toBe("A, B");
+    expect(repo.insertReleaseWithRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses a config environment for a jar or a static component without a config file", async () => {
+    for (const [src, component] of [
+      [source, jarComponent],
+      [staticSource, { componentKey: "web", buildSpec: null }],
+    ] as const) {
+      repo.getReleaseSource.mockResolvedValue(src);
+      apps.getComponent.mockResolvedValue(component);
+      expect(
+        await rejection(
+          createRelease(ENV_ID, { ...input, configEnvironmentId: ENV_ID })
+        )
+      ).toMatchObject({
+        status: 400,
+        code: "releaseConfigUnsupported",
+        message: "This component has no runtime config",
+      });
+    }
+    expect(repo.insertReleaseWithRun).not.toHaveBeenCalled();
+  });
+
+  it("stores no config environment for a static component without a config file", async () => {
+    apps.getComponent.mockResolvedValue({
+      componentKey: "web",
+      buildSpec: null,
+    });
+    await createRelease(ENV_ID, input);
+    expect(runtimeConfig.resolveRuntimeConfig).not.toHaveBeenCalled();
+    expect(repo.insertReleaseWithRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        configEnvironmentId: null,
+        configEnvironmentName: null,
+      }),
+      expect.anything()
+    );
+  });
+
+  it("accepts a config environment id in the schema", () => {
+    expect(
+      createReleaseSchema.safeParse({ ...input, configEnvironmentId: "nope" })
+        .success
+    ).toBe(false);
+    expect(
+      createReleaseSchema.safeParse({ ...input, configEnvironmentId: ENV_ID })
+        .success
+    ).toBe(true);
+  });
+});
+
+describe("listReleaseConfigEnvironments", () => {
+  beforeEach(() => {
+    repo.getReleaseSource.mockResolvedValue(staticSource);
+    repo.listProjectEnvironments.mockResolvedValue([
+      { id: CONFIG_ENV_ID, name: "ACME Production" },
+      { id: "0197f3a0-1b2c-7def-8000-0123456789e5", name: "API only" },
+      { id: ENV_ID, name: "OSPREY SIT" },
+    ]);
+    variables.listEnvironmentServiceKeys.mockImplementation(
+      async (id: string) =>
+        id === "0197f3a0-1b2c-7def-8000-0123456789e5" ? ["api"] : ["api", "web"]
+    );
+    runtimeConfig.resolveRuntimeConfig.mockImplementation(async (id: string) =>
+      id === CONFIG_ENV_ID
+        ? { values: {}, missing: ["API_URL"] }
+        : { values: { API_URL: "x" }, missing: [] }
+    );
+  });
+
+  it("lists the project's environments holding the component, with what each misses", async () => {
+    await expect(
+      listReleaseConfigEnvironments(ENV_ID, DEPLOYMENT_ID)
+    ).resolves.toEqual({
+      configFile: "config.js",
+      environments: [
+        { id: CONFIG_ENV_ID, name: "ACME Production", missing: ["API_URL"] },
+        { id: ENV_ID, name: "OSPREY SIT", missing: [] },
+      ],
+    });
+    expect(repo.listProjectEnvironments).toHaveBeenCalledWith(PROJECT_ID);
+    expect(requireProjectPermission).toHaveBeenCalledWith(
+      { environmentId: ENV_ID },
+      { release: ["create"] }
+    );
+  });
+
+  it("is empty for a component without a config file", async () => {
+    repo.getReleaseSource.mockResolvedValue(source);
+    await expect(
+      listReleaseConfigEnvironments(ENV_ID, DEPLOYMENT_ID)
+    ).resolves.toEqual({ configFile: null, environments: [] });
+    expect(runtimeConfig.resolveRuntimeConfig).not.toHaveBeenCalled();
+  });
+
+  it("refuses a deployment of another environment", async () => {
+    repo.getReleaseSource.mockResolvedValue({
+      ...staticSource,
+      environmentId: CONFIG_ENV_ID,
+    });
+    expect(
+      await rejection(listReleaseConfigEnvironments(ENV_ID, DEPLOYMENT_ID))
+    ).toMatchObject({ status: 409, code: "releaseSourceInvalid" });
+  });
+
+  it("is forbidden for QA", async () => {
+    state.role = "qa";
+    expect(
+      await rejection(listReleaseConfigEnvironments(ENV_ID, DEPLOYMENT_ID))
+    ).toMatchObject({ status: 403 });
+    expect(repo.getReleaseSource).not.toHaveBeenCalled();
   });
 });
 

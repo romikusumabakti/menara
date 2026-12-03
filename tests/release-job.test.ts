@@ -26,6 +26,20 @@ vi.mock("@/lib/registry/artifact", async (importOriginal) => ({
   openArtifactLayer: registry.openArtifactLayer,
 }));
 
+const runtimeConfig = vi.hoisted(() => ({ resolveRuntimeConfig: vi.fn() }));
+vi.mock("@/lib/runtime-config/resolve", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/runtime-config/resolve")>()),
+  resolveRuntimeConfig: runtimeConfig.resolveRuntimeConfig,
+}));
+
+// The real packager, observed.
+const packager = vi.hoisted(() => ({ packageArtifactLayer: vi.fn() }));
+vi.mock("@/lib/releases/package", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/releases/package")>();
+  packager.packageArtifactLayer.mockImplementation(real.packageArtifactLayer);
+  return { ...real, packageArtifactLayer: packager.packageArtifactLayer };
+});
+
 const progress = vi.hoisted(() => ({
   appendRunOutput: vi.fn(),
   completeRun: vi.fn(),
@@ -59,6 +73,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 const { handlePrepareRelease } = await import("@/lib/jobs/release");
 const { ArtifactImageError } = await import("@/lib/registry/artifact");
+const { RuntimeConfigError } = await import("@/lib/runtime-config/resolve");
+const { renderRuntimeConfig } = await import("@/lib/runtime-config/render");
 
 const JAR = Buffer.from("PK\u0003\u0004 pretend jar bytes");
 
@@ -97,8 +113,24 @@ const subject = {
   createdBy: null,
   createdAt: new Date(),
   readyAt: null,
+  configEnvironmentId: null,
+  configEnvironmentName: null,
   bundleImage: "legacy-core-backend-deploy",
+  buildSpec: null,
   targetKind: "jar",
+};
+
+const CONFIG_ENV_ID = "0197f3a0-1b2c-7def-8000-0123456789e3";
+const staticSubject = {
+  ...subject,
+  componentKey: "web",
+  bundleImage: "web-deploy",
+  buildSpec: {
+    artifact: { kind: "static", path: "dist", configFile: "config.js" },
+  },
+  targetKind: "static",
+  configEnvironmentId: CONFIG_ENV_ID,
+  configEnvironmentName: "ACME Production",
 };
 
 const FILE = "legacy-core-backend_OSPREY-2026-11-2.jar";
@@ -322,6 +354,120 @@ describe("handlePrepareRelease", () => {
       RELEASE_ID,
       "The release's deployment no longer exists"
     );
+  });
+});
+
+describe("handlePrepareRelease with a runtime config", () => {
+  const values = { API_URL: "https://api.example.com", TITLE: "ACME" };
+
+  beforeEach(() => {
+    repo.getReleaseJobSubject.mockResolvedValue(staticSubject);
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values,
+      missing: [],
+    });
+    registry.openArtifactLayer.mockImplementation(async () => ({
+      size: 1,
+      digest: `sha256:${"b".repeat(64)}`,
+      stream: await layerOf([
+        { name: "bundle/artifact/index.html", body: "<html></html>" },
+        { name: "bundle/artifact/config.js", body: "old" },
+      ]),
+    }));
+  });
+
+  it("packages the config environment's rendered config.js", async () => {
+    await expect(handlePrepareRelease(payload)).resolves.toEqual({
+      status: "ready",
+    });
+    expect(runtimeConfig.resolveRuntimeConfig).toHaveBeenCalledWith(
+      CONFIG_ENV_ID,
+      "web"
+    );
+    expect(packager.packageArtifactLayer).toHaveBeenCalledWith(
+      expect.anything(),
+      "static",
+      expect.any(String),
+      "web_OSPREY-2026-11-2.zip",
+      { path: "config.js", content: renderRuntimeConfig(values) }
+    );
+    // Key names and counts only, never a value.
+    const output = outputText();
+    expect(output).toContain("ACME Production");
+    expect(output).not.toContain("https://api.example.com");
+  });
+
+  it("fails the release naming the missing required variables", async () => {
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: {},
+      missing: ["A", "B"],
+    });
+    await expect(handlePrepareRelease(payload)).resolves.toEqual({
+      status: "failed",
+    });
+    const message = "Runtime config is missing required variables: A, B";
+    expect(repo.markReleaseFailed).toHaveBeenCalledWith(RELEASE_ID, message);
+    expect(progress.failRun).toHaveBeenCalledWith(RUN_ID, message);
+    expect(packager.packageArtifactLayer).not.toHaveBeenCalled();
+    expect(store.upload).not.toHaveBeenCalled();
+  });
+
+  it("fails the release when its config environment is gone", async () => {
+    repo.getReleaseJobSubject.mockResolvedValue({
+      ...staticSubject,
+      configEnvironmentId: null,
+    });
+    await handlePrepareRelease(payload);
+    expect(repo.markReleaseFailed).toHaveBeenCalledWith(
+      RELEASE_ID,
+      "The config environment no longer exists"
+    );
+    expect(runtimeConfig.resolveRuntimeConfig).not.toHaveBeenCalled();
+    expect(store.upload).not.toHaveBeenCalled();
+  });
+
+  it("fails the release when the config environment is deleted while it resolves", async () => {
+    runtimeConfig.resolveRuntimeConfig.mockRejectedValue(
+      new RuntimeConfigError("Environment not found")
+    );
+    await handlePrepareRelease(payload);
+    expect(repo.markReleaseFailed).toHaveBeenCalledWith(
+      RELEASE_ID,
+      "The config environment no longer exists"
+    );
+  });
+
+  it("fails the release when the component no longer declares a config file", async () => {
+    repo.getReleaseJobSubject.mockResolvedValue({
+      ...staticSubject,
+      buildSpec: { artifact: { kind: "static", path: "dist" } },
+    });
+    await handlePrepareRelease(payload);
+    expect(repo.markReleaseFailed).toHaveBeenCalledWith(
+      RELEASE_ID,
+      "The component no longer declares a runtime config file"
+    );
+    expect(store.upload).not.toHaveBeenCalled();
+  });
+
+  it("packages without an extra file when the release has no config environment", async () => {
+    repo.getReleaseJobSubject.mockResolvedValue({
+      ...staticSubject,
+      configEnvironmentId: null,
+      configEnvironmentName: null,
+    });
+    await expect(handlePrepareRelease(payload)).resolves.toEqual({
+      status: "ready",
+    });
+    expect(runtimeConfig.resolveRuntimeConfig).not.toHaveBeenCalled();
+    expect(packager.packageArtifactLayer).toHaveBeenCalledTimes(1);
+    const call = packager.packageArtifactLayer.mock.calls[0] ?? [];
+    expect(call.slice(1, 4)).toEqual([
+      "static",
+      expect.any(String),
+      "web_OSPREY-2026-11-2.zip",
+    ]);
+    expect(call[4]).toBeUndefined();
   });
 });
 

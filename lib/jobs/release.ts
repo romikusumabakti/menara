@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runtimeConfigFile } from "@/lib/ci/build-spec";
 import {
   garageSource,
   type ObjectStore,
@@ -9,6 +10,7 @@ import type { JobMap } from "@/lib/queue";
 import { ArtifactImageError, openArtifactLayer } from "@/lib/registry/artifact";
 import {
   packageArtifactLayer,
+  type ReleaseExtraFile,
   ReleasePackageError,
   releaseFileName,
 } from "@/lib/releases/package";
@@ -17,8 +19,14 @@ import {
   getReleaseJobSubject,
   markReleaseFailed,
   markReleaseReady,
+  type ReleaseJobSubject,
 } from "@/lib/releases/repository";
 import { appendRunOutput, completeRun, failRun } from "@/lib/run-progress";
+import { renderRuntimeConfig } from "@/lib/runtime-config/render";
+import {
+  RuntimeConfigError,
+  resolveRuntimeConfig,
+} from "@/lib/runtime-config/resolve";
 
 export type PrepareReleaseResult = {
   status: "ready" | "failed" | "already-finished" | "missing";
@@ -45,6 +53,52 @@ function failureMessage(error: unknown): string {
     return "The build's artifact is no longer in the registry";
   }
   return UNEXPECTED_MESSAGE;
+}
+
+/**
+ * The rendered runtime config the release carries, or undefined for a release
+ * made without one. Rendered here, once: the stored file never changes.
+ */
+async function releaseConfigFile(
+  release: ReleaseJobSubject,
+  runId: string
+): Promise<ReleaseExtraFile | undefined> {
+  if (release.configEnvironmentId === null) {
+    // A stored name without its id: the environment was deleted.
+    if (release.configEnvironmentName !== null) {
+      throw new ReleaseAborted("The config environment no longer exists");
+    }
+    return undefined;
+  }
+  const path = runtimeConfigFile(release.buildSpec);
+  if (!path) {
+    throw new ReleaseAborted(
+      "The component no longer declares a runtime config file"
+    );
+  }
+  let resolved: Awaited<ReturnType<typeof resolveRuntimeConfig>>;
+  try {
+    resolved = await resolveRuntimeConfig(
+      release.configEnvironmentId,
+      release.componentKey
+    );
+  } catch (error) {
+    if (error instanceof RuntimeConfigError) {
+      throw new ReleaseAborted("The config environment no longer exists");
+    }
+    throw error;
+  }
+  if (resolved.missing.length > 0) {
+    throw new ReleaseAborted(
+      `Runtime config is missing required variables: ${resolved.missing.join(", ")}`
+    );
+  }
+  // Names and counts only: the values may be secret.
+  await appendRunOutput(
+    runId,
+    `Runtime config ${path} from ${release.configEnvironmentName ?? "the config environment"} (${Object.keys(resolved.values).length} values)`
+  );
+  return { path, content: renderRuntimeConfig(resolved.values) };
 }
 
 /**
@@ -81,6 +135,7 @@ export async function handlePrepareRelease(
     }
     const store = garageSource();
     if (!store) throw new ReleaseAborted("Release storage is not configured");
+    const extraFile = await releaseConfigFile(release, runId);
 
     const fileName = releaseFileName(
       release.componentKey,
@@ -99,7 +154,8 @@ export async function handlePrepareRelease(
       layer.stream,
       kind,
       tempDir,
-      fileName
+      fileName,
+      extraFile
     );
     await appendRunOutput(
       runId,

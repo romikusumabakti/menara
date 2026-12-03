@@ -6,12 +6,13 @@ import {
   createRelease,
   createReleaseSchema,
   deleteRelease,
+  listReleaseConfigEnvironments,
   listReleases,
   openReleaseDownload,
   updateReleaseNotes,
   updateReleaseNotesSchema,
 } from "@/server/services/releases";
-import { json, param } from "@/server/validation";
+import { json, param, query } from "@/server/validation";
 
 /** A download Content-Disposition that a hostile file name cannot break out of. */
 function attachmentHeader(fileName: string): string {
@@ -29,20 +30,37 @@ const idParam = param(z.object({ id: uuidSchema }));
  * whole prefix, so none may sit at /api, where public routes live.
  */
 
+const environmentParam = param(z.object({ environmentId: uuidSchema }));
+
 /** Mounted at /api/environments. */
-export const environmentReleasesRouter = sessionRouter().post(
-  "/:environmentId/releases",
-  param(z.object({ environmentId: uuidSchema })),
-  json(createReleaseSchema),
-  async (c) =>
-    c.json(
-      await createRelease(
-        c.req.valid("param").environmentId,
-        c.req.valid("json")
-      ),
-      202
-    )
-);
+export const environmentReleasesRouter = sessionRouter()
+  .post(
+    "/:environmentId/releases",
+    environmentParam,
+    json(createReleaseSchema),
+    async (c) =>
+      c.json(
+        await createRelease(
+          c.req.valid("param").environmentId,
+          c.req.valid("json")
+        ),
+        202
+      )
+  )
+  // The environments a release of the deployment may take its runtime
+  // config from (the release dialog's pick).
+  .get(
+    "/:environmentId/releases/config-environments",
+    environmentParam,
+    query(z.object({ deploymentId: uuidSchema })),
+    async (c) =>
+      c.json(
+        await listReleaseConfigEnvironments(
+          c.req.valid("param").environmentId,
+          c.req.valid("query").deploymentId
+        )
+      )
+  );
 
 /** Mounted at /api/projects. */
 export const projectReleasesRouter = sessionRouter().get(

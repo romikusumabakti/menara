@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
-import { gzip } from "node:zlib";
+import { gzip, inflateRawSync } from "node:zlib";
 import { pack } from "tar-stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -54,6 +54,32 @@ function zipNames(buf: Buffer): string[] {
     p += 46 + nameLen + extraLen + commentLen;
   }
   return names;
+}
+
+// Reads one zip entry's content (stored or deflated) by its name.
+function zipEntry(buf: Buffer, name: string): string | undefined {
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  for (let i = 0; i < count; i++) {
+    const method = buf.readUInt16LE(p + 10);
+    const compressedSize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    if (buf.subarray(p + 46, p + 46 + nameLen).toString() === name) {
+      const start =
+        local +
+        30 +
+        buf.readUInt16LE(local + 26) +
+        buf.readUInt16LE(local + 28);
+      const data = buf.subarray(start, start + compressedSize);
+      return (method === 0 ? data : inflateRawSync(data)).toString();
+    }
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return undefined;
 }
 
 let dir: string;
@@ -270,6 +296,76 @@ describe("packageArtifactLayer", () => {
     );
     expect(await readFile(join(dir, "x.jar"))).toEqual(jar);
     expect(await readdir(dir)).toEqual(["x.jar"]);
+  });
+
+  it("replaces the artifact's own config file with the extra file", async () => {
+    const out = await packageArtifactLayer(
+      await layerOf([
+        { name: "bundle/artifact/index.html", body: "<html></html>" },
+        { name: "bundle/artifact/config.js", body: "old" },
+        { name: "bundle/artifact/js/app.js", body: "console.log(1)" },
+      ]),
+      "static",
+      dir,
+      "web_1.zip",
+      { path: "config.js", content: "new" }
+    );
+    const buf = await readFile(out.filePath);
+    expect(zipNames(buf).sort()).toEqual([
+      "config.js",
+      "index.html",
+      "js/app.js",
+    ]);
+    expect(zipEntry(buf, "config.js")).toBe("new");
+    expect(zipEntry(buf, "index.html")).toBe("<html></html>");
+    expect(zipEntry(buf, "js/app.js")).toBe("console.log(1)");
+    expect(out.sizeBytes).toBe(buf.length);
+    expect(out.sha256).toBe(createHash("sha256").update(buf).digest("hex"));
+  });
+
+  it("adds the extra file when the artifact has none", async () => {
+    const out = await packageArtifactLayer(
+      await layerOf([
+        { name: "bundle/artifact/index.html", body: "<html></html>" },
+      ]),
+      "static",
+      dir,
+      "web_1.zip",
+      { path: "config.js", content: "new" }
+    );
+    const buf = await readFile(out.filePath);
+    expect(zipNames(buf).sort()).toEqual(["config.js", "index.html"]);
+    expect(zipEntry(buf, "config.js")).toBe("new");
+  });
+
+  it("keeps the artifact's config file without an extra file", async () => {
+    const out = await packageArtifactLayer(
+      await layerOf([
+        { name: "bundle/artifact/index.html", body: "<html></html>" },
+        { name: "bundle/artifact/config.js", body: "old" },
+      ]),
+      "static",
+      dir,
+      "web_1.zip"
+    );
+    const buf = await readFile(out.filePath);
+    expect(zipNames(buf).sort()).toEqual(["config.js", "index.html"]);
+    expect(zipEntry(buf, "config.js")).toBe("old");
+  });
+
+  it("refuses an extra file for a jar and leaves no file", async () => {
+    await expect(
+      packageArtifactLayer(
+        await layerOf([{ name: "bundle/artifact/a.jar", body: jar }]),
+        "jar",
+        dir,
+        "x.jar",
+        { path: "config.js", content: "new" }
+      )
+    ).rejects.toThrow(
+      new ReleasePackageError("a jar release takes no extra file")
+    );
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it("refuses a file name with a path", async () => {

@@ -59,12 +59,25 @@ function hashing() {
   };
 }
 
+/** A file written into a static release in place of the artifact's own. */
+export type ReleaseExtraFile = { path: string; content: string };
+
+/**
+ * Packages the layer into `outDir/fileName`. A static release may carry an
+ * `extraFile` (the rendered runtime config): an artifact entry at the same
+ * path is dropped, so the zip holds exactly one, the extra file.
+ */
 export async function packageArtifactLayer(
   layer: ReadableStream<Uint8Array>,
   kind: "jar" | "static",
   outDir: string,
-  fileName: string
+  fileName: string,
+  extraFile?: ReleaseExtraFile
 ): Promise<{ filePath: string; sizeBytes: number; sha256: string }> {
+  if (kind === "jar" && extraFile) {
+    await layer.cancel().catch(() => {});
+    throw new ReleasePackageError("a jar release takes no extra file");
+  }
   if (
     basename(fileName) !== fileName ||
     fileName === "." ||
@@ -89,7 +102,7 @@ export async function packageArtifactLayer(
   try {
     const result = await (kind === "jar"
       ? packageJar(layer, out)
-      : packageStatic(layer, out));
+      : packageStatic(layer, out, extraFile));
     await rename(tempPath, filePath);
     return { filePath, ...result };
   } catch (error) {
@@ -153,7 +166,11 @@ async function packageJar(layer: ReadableStream<Uint8Array>, out: Writable) {
   return result();
 }
 
-async function packageStatic(layer: ReadableStream<Uint8Array>, out: Writable) {
+async function packageStatic(
+  layer: ReadableStream<Uint8Array>,
+  out: Writable,
+  extraFile: ReleaseExtraFile | undefined
+) {
   const { tap, result } = hashing();
   const zip = new ZipFile();
   const output = pipeline(zip.outputStream as Readable, tap, out);
@@ -164,6 +181,11 @@ async function packageStatic(layer: ReadableStream<Uint8Array>, out: Writable) {
   try {
     for await (const { path, stream } of artifactFiles(layer)) {
       if (path === "index.html") hasIndex = true;
+      if (path === extraFile?.path) {
+        // Replaced by the extra file, added after the loop.
+        stream.resume();
+        continue;
+      }
       // yazl pumps entries in order, so this entry is read while the tar
       // iterator waits for it to end. If the output write fails, yazl's pipe
       // stalls and the entry never ends, so race against the output.
@@ -172,6 +194,9 @@ async function packageStatic(layer: ReadableStream<Uint8Array>, out: Writable) {
     }
     if (!hasIndex)
       throw new ReleasePackageError("static artifact has no index.html");
+    if (extraFile) {
+      zip.addBuffer(Buffer.from(extraFile.content, "utf8"), extraFile.path);
+    }
   } catch (error) {
     (zip.outputStream as Readable).destroy();
     await output.catch(() => {});

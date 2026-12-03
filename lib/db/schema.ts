@@ -3319,6 +3319,17 @@ export const releases = pgTable(
     fileName: text("file_name"),
     sizeBytes: bigint("size_bytes", { mode: "number" }),
     sha256: text("sha256"),
+    // The environment whose runtime config.js the release carries (static
+    // components with a config file only), and its name as a snapshot: the
+    // environment may be deleted later, which keeps the release.
+    configEnvironmentId: uuid("config_environment_id").references(
+      () => environments.id,
+      {
+        name: "releases_config_environment_id_environments_id_fk",
+        onDelete: "set null",
+      }
+    ),
+    configEnvironmentName: text("config_environment_name"),
     createdBy: uuid("created_by").references(() => users.id, {
       name: "releases_created_by_users_id_fk",
       onDelete: "set null",

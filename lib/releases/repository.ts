@@ -1,6 +1,7 @@
 import {
   type AnyColumn,
   and,
+  asc,
   desc,
   eq,
   inArray,
@@ -11,6 +12,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
+  type AppComponent,
   appComponents,
   builds,
   type Deployment,
@@ -119,7 +121,35 @@ export type NewReleaseRow = Pick<
   | "version"
   | "notes"
   | "createdBy"
+  | "configEnvironmentId"
+  | "configEnvironmentName"
 >;
+
+/** An environment a release may take its runtime config from. */
+export async function getConfigEnvironment(
+  id: string
+): Promise<{ id: string; name: string; projectId: string } | null> {
+  const [row] = await db
+    .select({
+      id: environments.id,
+      name: environments.name,
+      projectId: environments.projectId,
+    })
+    .from(environments)
+    .where(eq(environments.id, id));
+  return row ?? null;
+}
+
+/** The project's environments, by name. */
+export async function listProjectEnvironments(
+  projectId: string
+): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: environments.id, name: environments.name })
+    .from(environments)
+    .where(eq(environments.projectId, projectId))
+    .orderBy(asc(environments.name), asc(environments.id));
+}
 
 /**
  * Inserts a `preparing` release and its run in one transaction. A version
@@ -195,9 +225,13 @@ export async function deleteReleaseRow(
   return { objectKey: row?.objectKey ?? null };
 }
 
-/** What the preparation job needs: the release, its image and target kind. */
+/**
+ * What the preparation job needs: the release, its component's image and
+ * build spec (for the runtime config file), and the target kind.
+ */
 export type ReleaseJobSubject = Release & {
   bundleImage: string;
+  buildSpec: AppComponent["buildSpec"];
   // Null when the deployment (or its target) is gone.
   targetKind: DeployTargetKind | null;
 };
@@ -209,6 +243,7 @@ export async function getReleaseJobSubject(
     .select({
       release: releases,
       bundleImage: appComponents.bundleImage,
+      buildSpec: appComponents.buildSpec,
       targetKind: deployTargets.kind,
     })
     .from(releases)
@@ -223,6 +258,7 @@ export async function getReleaseJobSubject(
     ? {
         ...row.release,
         bundleImage: row.bundleImage,
+        buildSpec: row.buildSpec,
         targetKind: row.targetKind,
       }
     : null;

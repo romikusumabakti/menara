@@ -55,8 +55,19 @@ const repo = vi.hoisted(() => ({
   setReleaseNotes: vi.fn(),
   deleteReleaseRow: vi.fn(),
   markReleaseFailed: vi.fn(),
+  getConfigEnvironment: vi.fn(),
+  listProjectEnvironments: vi.fn(),
 }));
 vi.mock("@/lib/releases/repository", () => repo);
+
+const apps = vi.hoisted(() => ({ getComponent: vi.fn() }));
+vi.mock("@/lib/apps", () => apps);
+
+const runtimeConfig = vi.hoisted(() => ({ resolveRuntimeConfig: vi.fn() }));
+vi.mock("@/lib/runtime-config/resolve", () => runtimeConfig);
+
+const variables = vi.hoisted(() => ({ listEnvironmentServiceKeys: vi.fn() }));
+vi.mock("@/lib/variables/repository", () => variables);
 
 vi.mock("@/lib/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/queue", () => ({ enqueue: vi.fn() }));
@@ -88,6 +99,15 @@ const release = {
   objectKey: OBJECT_KEY,
   fileName: "legacy-core-backend_v1.jar",
   sizeBytes: 1234,
+  configEnvironmentId: null,
+  configEnvironmentName: "ACME Production",
+};
+
+const staticComponent = {
+  componentKey: "web",
+  buildSpec: {
+    artifact: { kind: "static", path: "dist", configFile: "config.js" },
+  },
 };
 
 function send(method: string, path: string, body?: unknown) {
@@ -151,6 +171,41 @@ describe("POST /api/environments/:id/releases", () => {
     expect(repo.insertReleaseWithRun).not.toHaveBeenCalled();
   });
 
+  it("is 409 releaseConfigIncomplete naming the missing variables", async () => {
+    repo.getReleaseSource.mockResolvedValue({
+      ...(await repo.getReleaseSource()),
+      componentKey: "web",
+      targetKind: "static",
+    });
+    apps.getComponent.mockResolvedValue(staticComponent);
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: {},
+      missing: ["A", "B"],
+    });
+    const res = await send("POST", createPath, {
+      deploymentId: DEPLOYMENT_ID,
+      version: "v1",
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "releaseConfigIncomplete",
+      params: { names: "A, B" },
+    });
+    expect(repo.insertReleaseWithRun).not.toHaveBeenCalled();
+  });
+
+  it("is 400 releaseConfigUnsupported for a jar with a config environment", async () => {
+    const res = await send("POST", createPath, {
+      deploymentId: DEPLOYMENT_ID,
+      version: "v1",
+      configEnvironmentId: ENV_ID,
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      code: "releaseConfigUnsupported",
+    });
+  });
+
   it("is 403 for QA", async () => {
     state.role = "qa";
     const res = await send("POST", createPath, {
@@ -168,12 +223,58 @@ describe("GET /api/projects/:id/releases", () => {
     const body = await res.json();
     expect(body.totalBytes).toBe(1234);
     expect(body.releases).toHaveLength(1);
+    expect(body.releases[0].configEnvironmentName).toBe("ACME Production");
   });
 
   it("is open to QA", async () => {
     state.role = "qa";
     const res = await send("GET", `/api/projects/${PROJECT_ID}/releases`);
     expect(res.status).toBe(200);
+  });
+});
+
+describe("GET /api/environments/:id/releases/config-environments", () => {
+  const listPath = `/api/environments/${ENV_ID}/releases/config-environments`;
+
+  it("lists the config environments of a static component", async () => {
+    repo.getReleaseSource.mockResolvedValue({
+      ...(await repo.getReleaseSource()),
+      componentKey: "web",
+      targetKind: "static",
+    });
+    apps.getComponent.mockResolvedValue(staticComponent);
+    repo.listProjectEnvironments.mockResolvedValue([
+      { id: ENV_ID, name: "OSPREY SIT" },
+    ]);
+    variables.listEnvironmentServiceKeys.mockResolvedValue(["web"]);
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: { API_URL: "https://api.example.com" },
+      missing: ["B"],
+    });
+    const res = await send("GET", `${listPath}?deploymentId=${DEPLOYMENT_ID}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      configFile: "config.js",
+      environments: [{ id: ENV_ID, name: "OSPREY SIT", missing: ["B"] }],
+    });
+  });
+
+  it("is empty for a jar", async () => {
+    const res = await send("GET", `${listPath}?deploymentId=${DEPLOYMENT_ID}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ configFile: null, environments: [] });
+  });
+
+  it("is 400 without a valid deployment id", async () => {
+    for (const q of ["", "?deploymentId=nope"]) {
+      expect((await send("GET", `${listPath}${q}`)).status).toBe(400);
+    }
+  });
+
+  it("is 403 for QA", async () => {
+    state.role = "qa";
+    const res = await send("GET", `${listPath}?deploymentId=${DEPLOYMENT_ID}`);
+    expect(res.status).toBe(403);
   });
 });
 

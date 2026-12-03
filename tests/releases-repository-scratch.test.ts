@@ -134,7 +134,11 @@ describe.skipIf(!scratchDb)("release repository on scratch", async () => {
     ).id;
   }
 
-  function newRelease(version: string, deploymentId: string | null) {
+  function newRelease(
+    version: string,
+    deploymentId: string | null,
+    config: { id: string; name: string } | null = null
+  ) {
     return repo.insertReleaseWithRun(
       {
         projectId: ids.project,
@@ -148,6 +152,8 @@ describe.skipIf(!scratchDb)("release repository on scratch", async () => {
         version,
         notes: null,
         createdBy: ids.user,
+        configEnvironmentId: config?.id ?? null,
+        configEnvironmentName: config?.name ?? null,
       },
       {
         environmentId: ids.env,
@@ -327,6 +333,40 @@ describe.skipIf(!scratchDb)("release repository on scratch", async () => {
     });
   });
 
+  it("reads a config environment and lists the project's environments by name", async () => {
+    expect(await repo.getConfigEnvironment(ids.other)).toEqual({
+      id: ids.other,
+      name: "REL Other",
+      projectId: ids.project,
+    });
+    expect(await repo.getConfigEnvironment(randomUUID())).toBeNull();
+    expect(await repo.listProjectEnvironments(ids.project)).toEqual([
+      { id: ids.env, name: "REL Main" },
+      { id: ids.other, name: "REL Other" },
+    ]);
+  });
+
+  it("keeps a release and its config name when the config environment is deleted", async () => {
+    const configEnv = await environment("REL Config Only");
+    const { releaseId } = await newRelease("config check", null, {
+      id: configEnv,
+      name: "REL Config Only",
+    });
+    expect(await repo.getReleaseJobSubject(releaseId)).toMatchObject({
+      configEnvironmentId: configEnv,
+      configEnvironmentName: "REL Config Only",
+      buildSpec: null,
+    });
+    await db.delete(s.environments).where(eq(s.environments.id, configEnv));
+    const listed = (await repo.listProjectReleases(ids.project)).find(
+      (r) => r.id === releaseId
+    );
+    expect(listed).toMatchObject({
+      configEnvironmentId: null,
+      configEnvironmentName: "REL Config Only",
+    });
+  });
+
   it("lists newest first with the creator's name and the stored sizes", async () => {
     const a = await newRelease("list a", null);
     const b = await newRelease("list b", null);
@@ -435,6 +475,8 @@ describe.skipIf(!scratchDb)("release repository on scratch", async () => {
         version: "kept",
         notes: null,
         createdBy: ids.user,
+        configEnvironmentId: null,
+        configEnvironmentName: null,
       },
       {
         environmentId: env,

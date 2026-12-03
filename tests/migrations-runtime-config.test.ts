@@ -39,3 +39,41 @@ describe("environment config components migration", () => {
     );
   });
 });
+
+const releaseDir = readdirSync("drizzle").find((d) =>
+  d.endsWith("_release_config_environment")
+);
+const releaseSql = releaseDir
+  ? readFileSync(`drizzle/${releaseDir}/migration.sql`, "utf8")
+  : "";
+
+describe("release config environment migration", () => {
+  it("follows the migrator rules and sorts after the config components", () => {
+    expect(releaseDir).toBe("20261207000001_release_config_environment");
+    expect(releaseSql).not.toMatch(/\b(BEGIN|COMMIT)\b/);
+    expect(
+      releaseSql.startsWith(
+        "SET LOCAL lock_timeout = '5s';--> statement-breakpoint"
+      )
+    ).toBe(true);
+    expect(dir).toBeDefined();
+    expect(releaseDir! > dir!).toBe(true);
+  });
+
+  it("is expand-only: two nullable columns", () => {
+    expect(releaseSql).not.toMatch(/\b(DROP|RENAME)\b/);
+    expect(releaseSql).not.toMatch(/NOT NULL/);
+    expect(releaseSql).toContain(
+      `ALTER TABLE "releases" ADD COLUMN "config_environment_id" uuid;`
+    );
+    expect(releaseSql).toContain(
+      `ALTER TABLE "releases" ADD COLUMN "config_environment_name" text;`
+    );
+  });
+
+  it("keeps a release when its config environment is deleted", () => {
+    expect(releaseSql).toMatch(
+      /FOREIGN KEY \("config_environment_id"\) REFERENCES "environments"\("id"\) ON DELETE SET NULL;?/
+    );
+  });
+});

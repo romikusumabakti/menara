@@ -52,6 +52,9 @@ const SCOPED_READS: Record<string, string[]> = {
     "listRecentEnvironments",
     "listIssueProjects",
   ],
+  // The release dialog's config pick: the environments of the source
+  // environment's project only, behind release:create there.
+  "server/services/releases.ts": ["listReleaseConfigEnvironments"],
 };
 
 const SCOPE_HELPERS =

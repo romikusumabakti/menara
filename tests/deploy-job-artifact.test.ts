@@ -488,13 +488,44 @@ describe("handleDeploy runtime config for a static target", () => {
     const pipeOrder = ssh.pipeToRemoteCommand.mock.invocationCallOrder[0];
     const uploadOrder = ssh.uploadRemoteContent.mock.invocationCallOrder[0];
     const markOrder = repo.markScriptStarted.mock.invocationCallOrder[0];
-    const execOrder = ssh.executeRemoteCommand.mock.invocationCallOrder[0];
+    const execOrder = ssh.executeRemoteCommand.mock.invocationCallOrder.at(-1);
     expect(pipeOrder).toBeLessThan(uploadOrder as number);
     expect(uploadOrder).toBeLessThan(markOrder as number);
     expect(uploadOrder).toBeLessThan(execOrder as number);
+
+    // A shipped symlink must not be followed: the path is removed first.
+    const rmIndex = ssh.executeRemoteCommand.mock.calls.findIndex(
+      (c) => c[1] === `rm -f -- '${STATIC_STAGING}/bundle/artifact/config.js'`
+    );
+    expect(rmIndex).toBe(0);
+    const rmOrder = ssh.executeRemoteCommand.mock.invocationCallOrder[rmIndex];
+    expect(pipeOrder).toBeLessThan(rmOrder as number);
+    expect(rmOrder).toBeLessThan(uploadOrder as number);
     expect(outputLines()).toContain("Wrote runtime config config.js (1 keys)");
     // Values never reach the run log.
     for (const line of outputLines()) expect(line).not.toContain('"1"');
+  });
+
+  it("never writes a config value to the run log, failure or console", async () => {
+    const errors = silenceErrors();
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    useTarget(staticTarget, specWithConfig);
+    runtimeConfig.resolveRuntimeConfig.mockResolvedValue({
+      values: { A: "s3cr3t-Value" },
+      missing: [],
+    });
+    ssh.uploadRemoteContent.mockRejectedValueOnce(new Error("sftp down"));
+
+    await handleDeploy(payload);
+    await handleDeploy(payload);
+
+    const seen = JSON.stringify([
+      progress.appendRunOutput.mock.calls,
+      progress.failRun.mock.calls,
+      errors.mock.calls,
+      logged.mock.calls,
+    ]);
+    expect(seen).not.toContain("s3cr3t-Value");
   });
 
   it("aborts before any SSH when a required variable is missing", async () => {
@@ -530,12 +561,26 @@ describe("handleDeploy runtime config for a static target", () => {
 
     expect(repo.markScriptStarted).not.toHaveBeenCalled();
     expect(removeStagingCalls(STATIC_STAGING)).toHaveLength(1);
-    expect(ssh.executeRemoteCommand).toHaveBeenCalledTimes(1);
+    // The config path removal, then the staging cleanup; never the script.
+    expect(ssh.executeRemoteCommand).toHaveBeenCalledTimes(2);
   });
 
   it("leaves a static component without configFile and a jar untouched", async () => {
     useTarget(staticTarget, { branches: [], artifact: { kind: "static" } });
-    await handleDeploy(payload);
+    await expect(handleDeploy(payload)).resolves.toEqual({
+      status: "success",
+    });
+    expect(ssh.executeRemoteCommand).toHaveBeenCalledTimes(1);
+    expect(ssh.executeRemoteCommand).toHaveBeenCalledWith(
+      credentials,
+      buildArtifactDeployScript({
+        kind: "static",
+        deployDir: "/var/www/core",
+        deploymentId: DEPLOYMENT_ID,
+        healthTimeoutSeconds: 180,
+      }),
+      20 * 60_000
+    );
     useTarget(jarTarget, {
       branches: [],
       artifact: { kind: "jar", configFile: "config.js" },

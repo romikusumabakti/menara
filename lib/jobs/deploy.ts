@@ -542,7 +542,7 @@ async function runArtifactDeployment(
   // Resolved before any SSH so a missing required variable stops the deploy
   // with nothing touched; the same result feeds the upload below.
   const runtimeConfig = configFile
-    ? await resolveStaticRuntimeConfig(target)
+    ? { file: configFile, values: await resolveStaticRuntimeConfig(target) }
     : null;
 
   let script: string;
@@ -604,19 +604,26 @@ async function runArtifactDeployment(
       layer.stream,
       { timeoutMs: ARTIFACT_EXTRACT_TIMEOUT_MS }
     );
-    if (configFile && runtimeConfig) {
-      // Overwrites any file the artifact ships; inside the staging dir, so the
-      // script's ownership fix-up covers it and the cleanup removes it.
+    if (runtimeConfig) {
+      const configPath = `${staging}/bundle/artifact/${runtimeConfig.file}`;
+      // The artifact is extracted with tar, which keeps symlinks: a shipped
+      // symlink here would be followed by the SFTP write and land outside the
+      // staging dir. Remove whatever is there first.
+      await executeRemoteCommand(
+        credentials,
+        `rm -f -- ${shq(configPath)}`,
+        REMOVE_STAGED_TIMEOUT_MS
+      );
       await uploadRemoteContent(
         credentials,
-        renderRuntimeConfig(runtimeConfig),
-        `${staging}/bundle/artifact/${configFile}`,
+        renderRuntimeConfig(runtimeConfig.values),
+        configPath,
         0o644
       );
       // Key count only: values may be secrets.
       await appendRunOutput(
         runId,
-        `Wrote runtime config ${configFile} (${Object.keys(runtimeConfig).length} keys)`
+        `Wrote runtime config ${runtimeConfig.file} (${Object.keys(runtimeConfig.values).length} keys)`
       );
     }
     // The upload can take minutes; check again before touching what runs.

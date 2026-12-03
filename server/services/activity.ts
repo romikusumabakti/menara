@@ -9,7 +9,6 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { HTTPException } from "hono/http-exception";
 import { type OrgScope, requireOrgPermissionIn } from "@/lib/access-scope";
 import { type ActivityArea, actionPrefixes } from "@/lib/activity-areas";
 import { requireSession } from "@/lib/auth-session";
@@ -17,6 +16,7 @@ import { db } from "@/lib/db";
 import { activityLog, users } from "@/lib/db/schema";
 import { normalizeOrgRole } from "@/lib/permissions";
 import { APP_TIMEZONE } from "@/lib/timezone";
+import { badRequest } from "@/server/errors";
 
 export type ActivityRow = {
   id: string;
@@ -126,11 +126,36 @@ function decodeCursor(
   const [createdAt, id] = Buffer.from(cursor, "base64url")
     .toString("utf8")
     .split("|");
+  const m =
+    createdAt &&
+    /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(\.\d{1,6})?$/.exec(
+      createdAt
+    );
   if (
-    !createdAt ||
+    !m ||
     !id ||
-    !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/.test(createdAt) ||
-    !/^[0-9a-f-]{36}$/i.test(id)
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  ) {
+    return null;
+  }
+  // A timestamp that matches the shape but names no instant (February 30th,
+  // hour 25) would fail the `::timestamp` cast in SQL as a 500.
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const date = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  if (
+    date.getUTCFullYear() !== y ||
+    date.getUTCMonth() !== mo - 1 ||
+    date.getUTCDate() !== d ||
+    h > 23 ||
+    mi > 59 ||
+    s > 59
   ) {
     return null;
   }
@@ -169,7 +194,7 @@ export async function listActivityPageFor(
   // A cursor that doesn't decode would restart the feed at page one, and
   // "Load more" would repeat it forever: refuse it instead.
   if (query.cursor && !cursor) {
-    throw new HTTPException(400, { message: "Invalid cursor" });
+    badRequest("Invalid cursor", "invalid_cursor");
   }
   if (query.actorId) conditions.push(eq(activityLog.actorId, query.actorId));
   if (query.area) {

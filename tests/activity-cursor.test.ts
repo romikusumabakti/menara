@@ -24,6 +24,25 @@ describe("activity cursor", () => {
       );
       expect(error).toBeInstanceOf(HTTPException);
       expect((error as HTTPException).status).toBe(400);
+      expect((error as { code?: string }).code).toBe("invalid_cursor");
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("rejects a well-formed cursor whose timestamp does not exist", async () => {
+    const id = "01890a5d-ac96-774b-bcce-b302099a8057";
+    for (const createdAt of [
+      "2026-02-30 10:00:00",
+      "2026-13-01 10:00:00",
+      "2026-12-01 25:00:00",
+      "2026-12-01 10:61:00",
+    ]) {
+      const cursor = Buffer.from(`${createdAt}|${id}`).toString("base64url");
+      const error = await listActivityPageFor(admin, { cursor }).catch(
+        (e: unknown) => e
+      );
+      expect((error as HTTPException).status).toBe(400);
+      expect((error as { code?: string }).code).toBe("invalid_cursor");
     }
     expect(query).not.toHaveBeenCalled();
   });

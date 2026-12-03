@@ -152,7 +152,7 @@ function VersionCard({
                     ? {
                         id: first.createdBy,
                         name: first.createdByName,
-                        image: null,
+                        image: first.createdByImage,
                       }
                     : null
                 }

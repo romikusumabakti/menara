@@ -187,19 +187,26 @@ export async function getRelease(
 }
 
 /** A release as the Releases list shows it. */
-export type ReleaseRow = Release & { createdByName: string | null };
+export type ReleaseRow = Release & {
+  createdByName: string | null;
+  createdByImage: string | null;
+};
 
 /** The project's releases, newest first. */
 export async function listProjectReleases(
   projectId: string
 ): Promise<ReleaseRow[]> {
   const rows = await db
-    .select({ release: releases, createdByName: users.name })
+    .select({
+      release: releases,
+      createdByName: users.name,
+      createdByImage: users.image,
+    })
     .from(releases)
     .leftJoin(users, eq(users.id, releases.createdBy))
     .where(eq(releases.projectId, projectId))
     .orderBy(desc(releases.createdAt), desc(releases.id));
-  return rows.map((r) => ({ ...r.release, createdByName: r.createdByName }));
+  return rows.map(({ release, ...creator }) => ({ ...release, ...creator }));
 }
 
 export async function setReleaseNotes(

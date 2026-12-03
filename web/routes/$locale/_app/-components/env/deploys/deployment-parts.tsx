@@ -1,6 +1,7 @@
 import { ScrollText, Zap } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
+import { UserAvatar } from "@/components/user/user-avatar";
 import { UserName } from "@/components/user/user-name";
 import { runActorLabel } from "@/lib/deploy/run-actor";
 import type { TimelineDeployment } from "./timeline-model";
@@ -84,7 +85,11 @@ export function DeploymentActor({
     case "user":
       return deployment.userId ? (
         <UserName
-          user={{ id: deployment.userId, name: text, image: null }}
+          user={{
+            id: deployment.userId,
+            name: text,
+            image: deployment.userImage,
+          }}
           avatar
         />
       ) : (
@@ -94,6 +99,9 @@ export function DeploymentActor({
     case "auto":
       return (
         <span className="inline-flex min-w-0 items-center gap-1.5">
+          {deployment.autoUser ? (
+            <UserAvatar user={deployment.autoUser} size="xs" />
+          ) : null}
           <Zap className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">{text}</span>
         </span>

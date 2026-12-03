@@ -526,6 +526,28 @@ describe("Releases page", () => {
     expect(header?.textContent).toContain("AE");
   });
 
+  it("shows the creator's photo, or initials without one", async () => {
+    // happy-dom reports an unloaded image as complete with no pixels, which
+    // UserAvatar reads as a failed load.
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(
+      false
+    );
+    const id = "33333333-3333-4333-8333-333333333333";
+    const photo = `/api/avatars/${id}/0123456789abcdef`;
+    await mountList(
+      [
+        release({
+          createdBy: id,
+          createdByName: "Alice Example",
+          createdByImage: photo,
+        }),
+      ],
+      "engineer"
+    );
+    const header = container.querySelector("[data-slot=card-header]");
+    expect(header?.querySelector("img")?.getAttribute("src")).toContain(photo);
+  });
+
   it("shows a component row on one line with the full sha and tag in titles", async () => {
     await mountList([release({ tag: "acme-be-main-42" })], "engineer");
     const row = container.querySelector("[data-slot=release-row]");

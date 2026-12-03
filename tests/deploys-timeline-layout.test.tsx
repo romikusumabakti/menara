@@ -388,6 +388,61 @@ describe("Deploy timeline layout", () => {
     expect(plain.textContent).toContain("Ada Example");
   });
 
+  it("shows the deploying user's photo, or initials without one, and the auto user's avatar", async () => {
+    // happy-dom reports an unloaded image as complete with no pixels, which
+    // UserAvatar reads as a failed load.
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(
+      false
+    );
+    const photoId = "11111111-1111-4111-8111-111111111111";
+    const photo = `/api/avatars/${photoId}/0123456789abcdef`;
+    const autoId = "22222222-2222-4222-8222-222222222222";
+    const autoPhoto = `/api/avatars/${autoId}/fedcba9876543210`;
+    await mount([
+      target({
+        currentTag: "v3",
+        currentStatus: "success",
+        previousTag: "v2",
+        recentBuilds: [
+          build("v3", at("11:00:00")),
+          build("v2", at("10:00:00")),
+          build("v1", at("09:00:00")),
+        ],
+        recentDeployments: [
+          {
+            ...deployment("v3", "success", { createdAt: at("11:10:00") }),
+            userId: photoId,
+            userImage: photo,
+          },
+          {
+            ...deployment("v2", "success", { createdAt: at("10:10:00") }),
+            userId: "u2",
+            userImage: null,
+          },
+          {
+            ...deployment("v1", "success", {
+              createdAt: at("09:10:00"),
+              trigger: "auto",
+            }),
+            autoUser: { id: autoId, name: "Bot Example", image: autoPhoto },
+            triggeredBy: "bot@example.com",
+            userName: null,
+          },
+        ],
+      }),
+    ]);
+    const withPhoto = slot("row-meta", rowOf("v3")) as HTMLElement;
+    expect(withPhoto.querySelector("img")?.getAttribute("src")).toContain(
+      photo
+    );
+    const noPhoto = slot("row-meta", rowOf("v2")) as HTMLElement;
+    expect(noPhoto.querySelector("img")).toBeNull();
+    expect(noPhoto.textContent).toContain("AE");
+    const auto = slot("row-meta", rowOf("v1")) as HTMLElement;
+    expect(auto.querySelector("svg")).not.toBeNull();
+    expect(auto.querySelector("img")?.getAttribute("src")).toContain(autoPhoto);
+  });
+
   it("hides the shortened tag when it is just the sha, keeping the full tag for copy and screen readers", async () => {
     const sha = "1a2b3c4d5e6f";
     await mount([

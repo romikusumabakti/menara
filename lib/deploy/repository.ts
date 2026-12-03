@@ -117,6 +117,7 @@ export type DeploymentEntry = Deployment & {
   /** Same user as `userName`; backs the assistant's profile links. */
   userId: string | null;
   userName: string | null;
+  userImage: string | null;
   triggeredBy: string | null;
   /** The Menara user `triggeredBy` resolves to; see {@link autoUsers}. */
   autoUser: UserRef | null;
@@ -134,6 +135,7 @@ const deploymentEntryColumns = {
   deployment: deployments,
   userId: users.id,
   userName: users.name,
+  userImage: users.image,
   triggeredBy: runs.triggeredBy,
   ...autoUserColumns,
   build: { branch: builds.branch, commitSha: builds.commitSha },
@@ -162,6 +164,7 @@ function toDeploymentEntry(r: {
   deployment: Deployment;
   userId: string | null;
   userName: string | null;
+  userImage: string | null;
   triggeredBy: string | null;
   autoUserId: string | null;
   autoUserName: string | null;
@@ -172,6 +175,7 @@ function toDeploymentEntry(r: {
     ...r.deployment,
     userId: r.userId,
     userName: r.userName,
+    userImage: r.userImage,
     triggeredBy: r.triggeredBy,
     autoUser: autoUserRef(r),
     build: r.build,

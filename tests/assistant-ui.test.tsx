@@ -304,6 +304,9 @@ const button = (label: string) =>
       b.textContent?.trim() === label || b.getAttribute("aria-label") === label
   );
 
+const usageLink = () =>
+  document.querySelector<HTMLElement>(`a[aria-label="${t.usageMenu}"]`);
+
 const menuItem = (label: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
     (item) => item.textContent?.trim() === label
@@ -3248,7 +3251,7 @@ describe("context picker", () => {
       userMessage("u1", contextOf("user", null, null)),
       answer,
     ]);
-    expect(button(t.moreActions)).toBeDefined();
+    expect(usageLink()).toBeDefined();
     await openChatMenu("Iuran");
     await act(async () => menuItem(t.deleteChat)?.click());
     await settle();
@@ -3302,7 +3305,7 @@ describe("context picker", () => {
     await settle();
     expect(api.deleteConversation).toHaveBeenCalledWith("c2");
     expect(onConversationChange).not.toHaveBeenCalled();
-    expect(button(t.moreActions)).toBeDefined();
+    expect(usageLink()).toBeDefined();
   });
 
   it("no page heading is visible; an sr-only h1 names the page", async () => {
@@ -3352,26 +3355,19 @@ describe("context picker", () => {
     expect(showMeter({ ...base, enabled: false, usedFraction: 1 })).toBe(false);
   });
 
-  it("the More menu links to the Usage tab", async () => {
+  it("the toolbar has a direct Usage link and no More menu", async () => {
     await renderWorkspace();
-    await act(async () => button(t.moreActions)?.click());
-    await settle();
-    expect(menuItem(t.usageMenu)?.getAttribute("href")).toBe(
-      "/account?tab=usage"
-    );
+    const link = usageLink();
+    expect(link?.tagName).toBe("A");
+    expect(link?.getAttribute("href")).toBe("/account?tab=usage");
+    expect(document.querySelector('[role="menuitem"]')).toBeNull();
   });
 
-  it("the menu has no BRD or Issue; only Usage remains, also at the cap", async () => {
+  it("the Usage link stays enabled at the cap", async () => {
     await renderWorkspace({ conversationId: CONV_ID }, [
       userMessage("u1", contextOf("user", null, null)),
       answer,
     ]);
-    await act(async () => button(t.moreActions)?.click());
-    await settle();
-    const items = [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ];
-    expect(items.map((el) => el.textContent?.trim())).toEqual([t.usageMenu]);
     await act(async () => {
       queryClient.setQueryData(["assistant", "getAllowance"], {
         enabled: true,
@@ -3381,12 +3377,8 @@ describe("context picker", () => {
         readsImages: true,
       });
     });
-    expect(menuItem(t.usageMenu)?.getAttribute("href")).toBe(
-      "/account?tab=usage"
-    );
-    expect(menuItem(t.usageMenu)?.getAttribute("aria-disabled")).not.toBe(
-      "true"
-    );
+    expect(usageLink()?.getAttribute("href")).toBe("/account?tab=usage");
+    expect(usageLink()?.getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("the Drafts toggle shows only when the chat has drafts", async () => {

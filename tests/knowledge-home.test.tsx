@@ -151,29 +151,33 @@ describe("knowledge landing", () => {
     );
   });
 
-  it("matches the assistant landing block: max-w-3xl at the shared top offset, list at the search width", async () => {
+  it("is top-aligned like other pages with a left-aligned Knowledge title", async () => {
     state.collections = [COLLECTION];
     await render();
     const scroller = container.firstElementChild as HTMLElement;
     const column = scroller.firstElementChild as HTMLElement;
     expect([...column.classList]).toEqual(
-      expect.arrayContaining(["max-w-3xl", "gap-6", "pt-18", LANDING_TOP])
+      expect.arrayContaining(["max-w-3xl", "gap-6", "py-6"])
     );
+    expect([...column.classList]).not.toContain(LANDING_TOP);
+    expect([...column.classList]).not.toContain("pt-18");
+    const h1 = container.querySelector("h1") as HTMLElement;
+    expect(h1.textContent).toBe(messages.nav.knowledge);
+    expect(h1.closest(".text-center")).toBeNull();
     // Not centred: a long "Recently updated" list must not push the hero up.
     expect([...column.classList]).not.toContain("justify-center");
     expect([...column.classList]).not.toContain("max-w-2xl");
   });
 
-  it("places the pending skeleton's hero where the landing's will be", async () => {
+  it("shapes the pending skeleton like the top-aligned landing", async () => {
     const Pending = Route.options.pendingComponent as React.ComponentType;
     const holder = document.createElement("div");
     document.body.append(holder);
     const r = createRoot(holder);
     await act(async () => r.render(<Pending />));
     const column = holder.firstElementChild?.firstElementChild as HTMLElement;
-    expect([...column.classList]).toEqual(
-      expect.arrayContaining(["pt-18", LANDING_TOP])
-    );
+    expect([...column.classList]).toEqual(expect.arrayContaining(["py-6"]));
+    expect([...column.classList]).not.toContain(LANDING_TOP);
     expect([...column.classList]).not.toContain("justify-center");
     await act(async () => r.unmount());
     holder.remove();
@@ -189,7 +193,7 @@ describe("knowledge landing", () => {
     const scroller = holder.firstElementChild as HTMLElement;
     expect(scroller.classList).toContain("overflow-y-auto");
     expect([...(scroller.firstElementChild?.classList ?? [])]).toEqual(
-      expect.arrayContaining(["max-w-3xl", LANDING_TOP])
+      expect.arrayContaining(["max-w-3xl", "py-6"])
     );
     await act(async () => r.unmount());
     holder.remove();

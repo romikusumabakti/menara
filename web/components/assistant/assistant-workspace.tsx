@@ -8,19 +8,12 @@ import {
   ChartNoAxesColumn,
   FileText,
   MessageCircleDashed,
-  MoreHorizontal,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Empty,
   EmptyDescription,
@@ -446,28 +439,18 @@ export function AssistantWorkspace({
           {t("drafts", { count: draftCount })}
         </Button>
       )}
-      <DropdownMenu>
-        <TooltipHint label={t("moreActions")}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t("moreActions")}
-              />
-            }
-          >
-            <MoreHorizontal />
-          </DropdownMenuTrigger>
-        </TooltipHint>
-        <DropdownMenuContent align="end">
-          {/* Reachable at the cap too, when it matters most. */}
-          <DropdownMenuItem render={<Link href="/account?tab=usage" />}>
-            <ChartNoAxesColumn />
-            {t("usageMenu")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {/* Reachable at the cap too, when it matters most. */}
+      <TooltipHint label={t("usageMenu")}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          nativeButton={false}
+          aria-label={t("usageMenu")}
+          render={<Link href="/account?tab=usage" />}
+        >
+          <ChartNoAxesColumn />
+        </Button>
+      </TooltipHint>
     </div>
   );
 

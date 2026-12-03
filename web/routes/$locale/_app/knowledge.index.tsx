@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { BookOpen, FileText, Plus } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { KnowledgeSearchTrigger } from "@/components/knowledge-search";
+import { PageHeader } from "@/components/page-header";
 import { RelativeTime } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,9 +15,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Link } from "@/i18n/navigation";
-import { LANDING_TOP } from "@/lib/landing";
 import { canOrg } from "@/lib/permissions";
-import { cn } from "@/lib/utils";
 import {
   listCollectionsQuery,
   recentKnowledgeQuery,
@@ -38,6 +37,7 @@ export const Route = createFileRoute("/$locale/_app/knowledge/")({
 
 function KnowledgeHome() {
   const t = useTranslations("knowledge");
+  const tNav = useTranslations("nav");
   const me = useMe();
   const canWrite = canOrg(me?.orgRole, { knowledge: ["write"] });
   const collections = useSuspenseQuery(listCollectionsQuery()).data;
@@ -59,18 +59,9 @@ function KnowledgeHome() {
   return (
     // WorkspaceLayout's main neither scrolls nor pads, so the page does both.
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8">
-      {/* pt-18 stands in for the Assistant's chrome above its hero (py-6,
-          the h-8 toolbar and its gap-4), so both heroes sit at one height. */}
-      <div
-        className={cn(
-          "mx-auto flex w-full max-w-3xl flex-col gap-6 pt-18 pb-10",
-          LANDING_TOP
-        )}
-      >
-        <div className="flex flex-col gap-4 text-center">
-          <h1 className="font-semibold text-2xl tracking-tight">
-            {t("landingTitle")}
-          </h1>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
+        <div className="flex flex-col gap-4">
+          <PageHeader title={tNav("knowledge")} />
           <KnowledgeSearchTrigger variant="hero" />
         </div>
         <RecentlyUpdated canWrite={canWrite} />

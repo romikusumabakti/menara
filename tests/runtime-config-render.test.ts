@@ -19,7 +19,7 @@ describe("renderRuntimeConfig", () => {
       c: "back\\slash",
       d: "Dana Pensiun – é",
       e: "x y",
-      f: "line sep para",
+      f: "line\u2028sep\u2029para",
     };
     const out = renderRuntimeConfig(values);
     const win = new Function("window", `${out} return window.__APP_CONFIG__;`)(
@@ -27,7 +27,7 @@ describe("renderRuntimeConfig", () => {
     );
     expect(win).toEqual(values);
     expect(out).not.toContain("</script>");
-    expect(out).not.toContain(" ");
-    expect(out).not.toContain(" ");
+    expect(out).not.toContain("\u2028");
+    expect(out).not.toContain("\u2029");
   });
 });

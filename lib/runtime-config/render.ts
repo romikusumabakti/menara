@@ -14,7 +14,7 @@ export function renderRuntimeConfig(values: Record<string, string>): string {
   );
   const json = JSON.stringify(sorted)
     .replaceAll("<", "\\u003c")
-    .replaceAll(" ", "\\u2028")
-    .replaceAll(" ", "\\u2029");
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029");
   return `window.__APP_CONFIG__ = ${json};\n`;
 }

@@ -3,14 +3,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBranding } from "@/i18n/branding";
 import enMessages from "../messages/en.json";
 
-type Page = { items: ReturnType<typeof row>[]; nextCursor: string | null };
+type Page = {
+  items: ReturnType<typeof row>[];
+  nextCursor: string | null;
+  total?: number | null;
+};
 const api = vi.hoisted(() => ({
   pages: new Map<string, Page>(),
   calls: [] as Record<string, unknown>[],
+  failCursor: null as string | null,
+  gate: null as Promise<void> | null,
 }));
 
 vi.mock("@/web/api/activity", async () => {
@@ -22,6 +28,10 @@ vi.mock("@/web/api/activity", async () => {
         initialPageParam: undefined as string | undefined,
         queryFn: async ({ pageParam }) => {
           api.calls.push({ ...filters, cursor: pageParam });
+          if (pageParam) await api.gate;
+          if (pageParam && pageParam === api.failCursor) {
+            throw new Error("boom");
+          }
           return (
             api.pages.get(pageParam ?? "first") ?? {
               items: [],
@@ -95,7 +105,57 @@ async function render(filters: Record<string, string> = {}) {
   });
 }
 
+type Observer = {
+  callback: IntersectionObserverCallback;
+  targets: Element[];
+  disconnected: boolean;
+};
+let observers: Observer[] = [];
+const OriginalObserver = globalThis.IntersectionObserver;
+
+beforeEach(() => {
+  observers = [];
+  globalThis.IntersectionObserver = class {
+    private entry: Observer;
+    constructor(callback: IntersectionObserverCallback) {
+      this.entry = { callback, targets: [], disconnected: false };
+      observers.push(this.entry);
+    }
+    observe(target: Element) {
+      this.entry.targets.push(target);
+    }
+    unobserve() {}
+    disconnect() {
+      this.entry.disconnected = true;
+    }
+    takeRecords() {
+      return [];
+    }
+  } as unknown as typeof IntersectionObserver;
+});
+
+/** Fires every live observer as if the sentinel scrolled into range. */
+async function intersect() {
+  await act(async () => {
+    for (const o of observers.filter((x) => !x.disconnected)) {
+      o.callback(
+        o.targets.map(
+          (target) =>
+            ({ isIntersecting: true, target }) as IntersectionObserverEntry
+        ),
+        {} as IntersectionObserver
+      );
+    }
+  });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
 afterEach(() => {
+  globalThis.IntersectionObserver = OriginalObserver;
+  api.failCursor = null;
+  api.gate = null;
   act(() => root.unmount());
   container.remove();
   api.pages.clear();
@@ -103,29 +163,105 @@ afterEach(() => {
   onFiltersChange.mockClear();
 });
 
-const loadMore = () =>
+const loadMoreButton = () =>
+  [...container.querySelectorAll("button")].find((b) =>
+    /load more/i.test(b.textContent ?? "")
+  );
+const retryButton = () =>
   [...container.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === enMessages.activity.loadMore
+    (b) => b.textContent?.trim() === enMessages.dataTable.retry
   );
 
 describe("activity feed", () => {
-  it("loads the next page on Load more", async () => {
-    api.pages.set("first", { items: [row("a"), row("b")], nextCursor: "c1" });
-    api.pages.set("c1", { items: [row("c")], nextCursor: null });
+  it("loads the next page when the sentinel nears the viewport", async () => {
+    api.pages.set("first", {
+      items: [row("a"), row("b")],
+      nextCursor: "c1",
+      total: 3,
+    });
+    api.pages.set("c1", { items: [row("c")], nextCursor: null, total: null });
     await render();
     expect(container.querySelectorAll("li")).toHaveLength(2);
-    await act(async () => loadMore()?.click());
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    expect(loadMoreButton()).toBeUndefined();
+    await intersect();
     expect(container.querySelectorAll("li")).toHaveLength(3);
     expect(api.calls.at(-1)?.cursor).toBe("c1");
   });
 
-  it("hides Load more when there is no next page", async () => {
-    api.pages.set("first", { items: [row("a")], nextCursor: null });
+  it("shows the event count from the first page and keeps it after more pages", async () => {
+    api.pages.set("first", {
+      items: [row("a")],
+      nextCursor: "c1",
+      total: 1234,
+    });
+    api.pages.set("c1", { items: [row("b")], nextCursor: null, total: null });
     await render();
-    expect(loadMore()).toBeUndefined();
+    expect(container.textContent).toContain("1,234 events");
+    await intersect();
+    expect(container.textContent).toContain("1,234 events");
+  });
+
+  it("uses the singular for one event and hides the count when total is unknown", async () => {
+    api.pages.set("first", { items: [row("a")], nextCursor: null, total: 1 });
+    await render();
+    expect(container.textContent).toContain("1 event");
+    expect(container.textContent).not.toContain("1 events");
+    act(() => root.unmount());
+    container.remove();
+    api.pages.set("first", {
+      items: [row("a")],
+      nextCursor: null,
+      total: null,
+    });
+    await render();
+    expect(container.textContent).not.toMatch(/\d events?/);
+  });
+
+  it("shows a polite status while the next page loads", async () => {
+    api.pages.set("first", { items: [row("a")], nextCursor: "c1", total: 2 });
+    api.pages.set("c1", { items: [row("b")], nextCursor: null });
+    let release: () => void = () => {};
+    api.gate = new Promise<void>((r) => {
+      release = r;
+    });
+    await render();
+    const status = () => container.querySelector('[role="status"]');
+    expect(status()?.textContent ?? "").toBe("");
+    await intersect();
+    expect(status()?.textContent).toBe(enMessages.dataTable.loadingMore);
+    release();
+    await vi.waitFor(() =>
+      expect(container.querySelectorAll("li")).toHaveLength(2)
+    );
+    expect(status()?.textContent ?? "").toBe("");
+  });
+
+  it("shows an inline retry when the next page fails, and does not loop", async () => {
+    api.pages.set("first", { items: [row("a")], nextCursor: "c1", total: 2 });
+    api.pages.set("c1", { items: [row("b")], nextCursor: null });
+    api.failCursor = "c1";
+    await render();
+    await intersect();
+    expect(container.textContent).toContain(enMessages.activity.loadMoreFailed);
+    const callsAfterFailure = api.calls.length;
+    await intersect();
+    expect(api.calls).toHaveLength(callsAfterFailure);
+    api.failCursor = null;
+    await act(async () => retryButton()?.click());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    expect(container.textContent).not.toContain(
+      enMessages.activity.loadMoreFailed
+    );
+  });
+
+  it("has no sentinel or Load more when there is no next page", async () => {
+    api.pages.set("first", { items: [row("a")], nextCursor: null, total: 1 });
+    await render();
+    expect(loadMoreButton()).toBeUndefined();
+    expect(observers.filter((o) => !o.disconnected)).toHaveLength(0);
   });
 
   it("shows empty state for a filter with no rows", async () => {

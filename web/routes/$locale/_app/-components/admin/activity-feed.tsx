@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/select";
 import { tableWrapperClass } from "@/components/ui/table";
 import { UserAvatar } from "@/components/user/user-avatar";
+import { useLoadMore } from "@/hooks/use-load-more";
 import { ACTIVITY_AREAS, type ActivityArea } from "@/lib/activity-areas";
 import { getDateFnsLocale } from "@/lib/date-fns-locale";
 import type { SignInMethod } from "@/lib/sign-in-method";
@@ -1242,8 +1243,8 @@ function parseDay(day: string | undefined): Date | undefined {
 }
 
 /**
- * The Activity page body: the filter bar, the feed newest first, and "Load
- * more" while older events remain. Filters live in the page's URL.
+ * The Activity page body: the filter bar, an event count, and the feed newest
+ * first, which loads older events as the page scrolls. Filters live in the page's URL.
  */
 export function ActivityFeed({
   filters,
@@ -1257,11 +1258,33 @@ export function ActivityFeed({
   const format = useFormatter();
   const feed = useSuspenseInfiniteQuery(listActivityInfiniteQuery(filters));
   const events = feed.data.pages.flatMap((page) => page.items);
+  const total = feed.data.pages[0]?.total ?? null;
+  const tTable = useTranslations("dataTable");
+  const loadFailed = feed.isFetchNextPageError;
+  // The page scroller owns the scroll position, so the sentinel watches it
+  // rather than the viewport. Read after mount: the element isn't there during
+  // render, and an unset root falls back to the viewport until it resolves.
+  const [scroller, setScroller] = React.useState<HTMLElement | null>(null);
+  React.useEffect(() => {
+    setScroller(document.getElementById("main-content"));
+  }, []);
+  const sentinel = useLoadMore({
+    hasNextPage: feed.hasNextPage,
+    isFetching: feed.isFetching,
+    isError: loadFailed,
+    onLoadMore: () => feed.fetchNextPage(),
+    root: scroller,
+  });
   const filtered = Object.values(filters).some(Boolean);
 
   return (
     <>
       <ActivityFilterBar filters={filters} onChange={onFiltersChange} />
+      {total !== null ? (
+        <p className="shrink-0 text-sm text-muted-foreground">
+          {t("count", { count: total })}
+        </p>
+      ) : null}
       {events.length === 0 ? (
         <Empty className="shrink-0 border border-dashed">
           <EmptyHeader>
@@ -1304,17 +1327,24 @@ export function ActivityFeed({
           ))}
         </ul>
       )}
-      {feed.hasNextPage ? (
-        <div className="flex shrink-0 justify-center">
+      {feed.hasNextPage && !loadFailed ? (
+        <div ref={sentinel} aria-hidden className="h-px shrink-0" />
+      ) : null}
+      {loadFailed ? (
+        <div className="flex shrink-0 items-center justify-center gap-3 px-4 py-3 text-sm text-muted-foreground">
+          <span>{t("loadMoreFailed")}</span>
           <Button
             variant="outline"
-            disabled={feed.isFetchingNextPage}
+            size="sm"
             onClick={() => feed.fetchNextPage()}
           >
-            {t("loadMore")}
+            {tTable("retry")}
           </Button>
         </div>
       ) : null}
+      <div role="status" aria-live="polite" className="sr-only">
+        {feed.isFetchingNextPage ? tTable("loadingMore") : ""}
+      </div>
     </>
   );
 }

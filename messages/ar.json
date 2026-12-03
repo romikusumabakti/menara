@@ -2314,7 +2314,8 @@
     "subtitle": "أحدث الأحداث عبر مساحة العمل.",
     "empty": "لا يوجد نشاط بعد.",
     "emptyFiltered": "لا يوجد نشاط يطابق هذه المرشحات.",
-    "loadMore": "تحميل المزيد",
+    "count": "{count, plural, zero {لا أحداث} one {حدث واحد} two {حدثان} few {# أحداث} many {# حدثًا} other {# حدث}}",
+    "loadMoreFailed": "تعذر تحميل المزيد من الأحداث.",
     "filters": {
       "actor": "الشخص",
       "anyone": "أي شخص",

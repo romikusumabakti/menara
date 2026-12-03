@@ -2314,7 +2314,8 @@
     "subtitle": "Eventos recientes en todo el espacio de trabajo.",
     "empty": "Aún no hay actividad.",
     "emptyFiltered": "Ninguna actividad coincide con estos filtros.",
-    "loadMore": "Cargar más",
+    "count": "{count, plural, one {# evento} many {# eventos} other {# eventos}}",
+    "loadMoreFailed": "No se pudieron cargar más eventos.",
     "filters": {
       "actor": "Persona",
       "anyone": "Cualquiera",

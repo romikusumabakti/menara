@@ -2314,7 +2314,8 @@
     "subtitle": "Kejadian terbaru di seluruh ruang kerja.",
     "empty": "Belum ada aktivitas.",
     "emptyFiltered": "Tidak ada aktivitas yang cocok dengan filter ini.",
-    "loadMore": "Muat lebih banyak",
+    "count": "{count, plural, other {# peristiwa}}",
+    "loadMoreFailed": "Tidak dapat memuat lebih banyak peristiwa.",
     "filters": {
       "actor": "Orang",
       "anyone": "Siapa saja",

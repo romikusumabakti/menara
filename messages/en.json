@@ -2314,7 +2314,8 @@
     "subtitle": "Recent events across the workspace.",
     "empty": "No activity yet.",
     "emptyFiltered": "No activity matches these filters.",
-    "loadMore": "Load more",
+    "count": "{count, plural, one {# event} other {# events}}",
+    "loadMoreFailed": "Couldn't load more events.",
     "filters": {
       "actor": "Person",
       "anyone": "Anyone",

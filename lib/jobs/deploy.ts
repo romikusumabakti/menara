@@ -24,7 +24,9 @@ import {
   stagedOverlayFileName,
 } from "@/lib/deploy/script";
 import { deployTagSchema, envVarNameSchema } from "@/lib/deploy/validation";
+import { DiskFullError, isDiskFullOutput } from "@/lib/disk/errors";
 import { loadServerCredentials } from "@/lib/environments";
+import { failRunFrom, runFailureFrom, serverLabel } from "@/lib/jobs/fail-run";
 import { handleCreateDatabaseBackup } from "@/lib/jobs/processor";
 import { legacy } from "@/lib/legacy";
 import { enqueue, type JobMap } from "@/lib/queue";
@@ -182,7 +184,7 @@ async function recordClaimedDeployment(
     // An unexpected error (a script exit, summarized by scriptFailure, or a
     // connection error) is marked as such; an abort is a plain sentence.
     const line = err instanceof DeployAborted ? message : `✗ ${message}`;
-    await failClaimedDeployment(deploymentId, runId, message, line);
+    await failClaimedDeployment(deploymentId, runId, message, line, err);
     return { status: "failed" };
   }
 
@@ -219,13 +221,17 @@ async function failClaimedDeployment(
   deploymentId: string,
   runId: string,
   message: string,
-  line: string = message
+  line: string = message,
+  cause?: unknown
 ): Promise<void> {
   await bestEffort("fail the deployment", () =>
     finishDeployment(deploymentId, "failed")
   );
   await bestEffort("append to the run", () => appendRunOutput(runId, line));
-  await bestEffort("fail the run", () => failRun(runId, message));
+  // A full disk is stored with its code; any other error as its message.
+  await bestEffort("fail the run", async () =>
+    failRun(runId, cause ? await runFailureFrom(cause) : message)
+  );
 }
 
 /**
@@ -261,7 +267,11 @@ function lastLine(text: string, match?: RegExp): string | null {
  * line on stderr, else on stdout. Anything else (connection error, timeout)
  * is returned as is.
  */
-async function scriptFailure(runId: string, err: unknown): Promise<unknown> {
+async function scriptFailure(
+  runId: string,
+  err: unknown,
+  target: SshTarget
+): Promise<unknown> {
   if (!(err instanceof RemoteCommandError)) return err;
   const output = [err.stdout, err.stderr]
     .map((s) => s.trim())
@@ -269,6 +279,14 @@ async function scriptFailure(runId: string, err: unknown): Promise<unknown> {
     .join("\n");
   if (output) {
     await bestEffort("append to the run", () => appendRunOutput(runId, output));
+  }
+  // Checked on the full output: the one-line summary below can drop the
+  // line that says the disk is full.
+  if (isDiskFullOutput(output)) {
+    return new DiskFullError({
+      server: await serverLabel(target),
+      host: target.host,
+    });
   }
   const reason =
     lastLine(err.stdout, SCRIPT_MARKER) ??
@@ -421,9 +439,10 @@ async function runClaimedDeployment(
         runId: backupRunId,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      // The backup already failed its own run with the coded error; only a
+      // run still `started` (the early throw) is failed here.
       await bestEffort("fail the backup run", () =>
-        failRun(backupRunId, message)
+        failRunFrom(backupRunId, err, undefined, { onlyIfStarted: true })
       );
       throw new DeployAborted("Backup failed — deploy aborted");
     }
@@ -504,7 +523,7 @@ async function runClaimedDeployment(
       script,
       DEPLOY_COMMAND_TIMEOUT_MS
     ).catch(async (err) => {
-      throw await scriptFailure(runId, err);
+      throw await scriptFailure(runId, err, credentials);
     });
   } catch (err) {
     // The script never ran, or failed. Either way the staged file is no longer
@@ -660,7 +679,7 @@ async function runArtifactDeployment(
     script,
     DEPLOY_COMMAND_TIMEOUT_MS
   ).catch(async (err) => {
-    throw await scriptFailure(runId, err);
+    throw await scriptFailure(runId, err, credentials);
   });
   const trimmed = output.trim();
   if (trimmed) await appendRunOutput(runId, trimmed);

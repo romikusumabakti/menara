@@ -4559,5 +4559,8 @@
     "revoked": "Acceso revocado",
     "proxyTitle": "Detrás de un proxy de acceso",
     "proxyNote": "Si esta instancia está detrás de un proxy de acceso, deja pasar estas rutas: /api/mcp, /.well-known/oauth-protected-resource*, /.well-known/oauth-authorization-server*, /api/auth/.well-known/oauth-authorization-server, /api/auth/oauth2/token, /api/auth/oauth2/revoke, /api/auth/jwks. Mantén /api/auth/oauth2/authorize y la página de consentimiento (/oauth/consent y su versión localizada /*/oauth/consent) detrás de él."
+  },
+  "runErrors": {
+    "diskFull": "{variant, select, needed {El disco de {server} ({host}) está lleno: {free} libres en {path}; esto necesita aproximadamente {needed}. Libere espacio en el servidor (consulte con infraestructura) o elimine copias de seguridad antiguas.} free {El disco de {server} ({host}) está lleno: {free} libres en {path}. Libere espacio en el servidor (consulte con infraestructura) o elimine copias de seguridad antiguas.} path {El disco de {server} ({host}) está lleno: {path}. Libere espacio en el servidor (consulte con infraestructura) o elimine copias de seguridad antiguas.} other {El disco de {server} ({host}) está lleno. Libere espacio en el servidor (consulte con infraestructura) o elimine copias de seguridad antiguas.}}"
   }
 }

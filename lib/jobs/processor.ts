@@ -48,13 +48,14 @@ import {
   sharedDbRole,
 } from "@/lib/jobs/commands";
 import { handleDeploy } from "@/lib/jobs/deploy";
+import { failRunFrom } from "@/lib/jobs/fail-run";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { runProvisioning } from "@/lib/jobs/provision";
 import { handlePrepareRelease } from "@/lib/jobs/release";
 import { runTeardown } from "@/lib/jobs/teardown";
 import { privileged } from "@/lib/privileged";
 import type { JobMap, JobName } from "@/lib/queue";
-import { appendRunOutput, completeRun, failRun } from "@/lib/run-progress";
+import { appendRunOutput, completeRun } from "@/lib/run-progress";
 import {
   backendService,
   buildControlCommand,
@@ -215,8 +216,7 @@ export async function handleCreateDatabaseBackup(
 
     return { success: true, filename };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await failRun(runId, message);
+    await failRunFrom(runId, err, credentials);
     throw err;
   }
 }
@@ -409,7 +409,6 @@ async function handleMockEnvironmentTimeLegacy(
 
     return { success: true, mockedAt };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
     // Heads-up for the operator: by the time we reach here, NTP is off and
     // the system clock may already be set. The server is in an inconsistent
     // state until someone re-enables NTP — surface that in the run log so
@@ -419,7 +418,7 @@ async function handleMockEnvironmentTimeLegacy(
       "⚠ Backend server may be in inconsistent state — NTP disabled and time potentially overridden. " +
         "To recover, run `sudo timedatectl set-ntp true` on the backend server."
     );
-    await failRun(runId, message);
+    await failRunFrom(runId, err, credentials);
     throw err;
   }
 }
@@ -484,8 +483,7 @@ async function handleMockEnvironmentTimeResetLegacy(
 
     return { success: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await failRun(runId, message);
+    await failRunFrom(runId, err, credentials);
     throw err;
   }
 }
@@ -611,54 +609,54 @@ async function handleRestoreDatabaseBackup(
   //   the dbType match here (defence in depth — the action already checked).
   let backupPath = db.dbBackupPath;
   let cleanupTransfer: (() => Promise<void>) | null = null;
-  if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) {
-    const sourceEnvironment =
-      await loadEnvironmentWithServers(sourceEnvironmentId);
-    if (!sourceEnvironment) {
-      throw new Error(`Source environment ${sourceEnvironmentId} not found`);
-    }
-    const sourceDb = dbConfig(sourceEnvironment);
-    if (sourceDb.dbType !== db.dbType) {
-      throw new Error(
-        "Source environment database type does not match the target"
-      );
-    }
-    if (
-      dbLocationMatches(
-        {
-          serverId: sourceDb.serverId,
-          serviceType: sourceDb.serviceType,
-          serviceName: sourceDb.serviceName,
-          dbType: sourceDb.dbType,
-        },
-        {
-          serverId: db.serverId,
-          serviceType: db.serviceType,
-          serviceName: db.serviceName,
-          dbType: db.dbType,
-        }
-      )
-    ) {
-      backupPath = sourceDb.dbBackupPath;
-    } else {
-      cleanupTransfer = await tracked(
-        runId,
-        `Transferring backup from ${sourceEnvironment.name}`,
-        () =>
-          transferBackupToTarget(
-            sourceEnvironment,
-            environment,
-            filename,
-            runId
-          )
-      );
-      // File now lives under `filename` in the target's own backup dir.
-      backupPath = db.dbBackupPath;
-    }
-  }
-  const source = `${backupPath}/${filename}`;
-
   try {
+    if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) {
+      const sourceEnvironment =
+        await loadEnvironmentWithServers(sourceEnvironmentId);
+      if (!sourceEnvironment) {
+        throw new Error(`Source environment ${sourceEnvironmentId} not found`);
+      }
+      const sourceDb = dbConfig(sourceEnvironment);
+      if (sourceDb.dbType !== db.dbType) {
+        throw new Error(
+          "Source environment database type does not match the target"
+        );
+      }
+      if (
+        dbLocationMatches(
+          {
+            serverId: sourceDb.serverId,
+            serviceType: sourceDb.serviceType,
+            serviceName: sourceDb.serviceName,
+            dbType: sourceDb.dbType,
+          },
+          {
+            serverId: db.serverId,
+            serviceType: db.serviceType,
+            serviceName: db.serviceName,
+            dbType: db.dbType,
+          }
+        )
+      ) {
+        backupPath = sourceDb.dbBackupPath;
+      } else {
+        cleanupTransfer = await tracked(
+          runId,
+          `Transferring backup from ${sourceEnvironment.name}`,
+          () =>
+            transferBackupToTarget(
+              sourceEnvironment,
+              environment,
+              filename,
+              runId
+            )
+        );
+        // File now lives under `filename` in the target's own backup dir.
+        backupPath = db.dbBackupPath;
+      }
+    }
+    const source = `${backupPath}/${filename}`;
+
     if (db.dbType === "mssql") {
       // RESTORE DATABASE ... WITH REPLACE overwrites in place, so there is no
       // separate recreate step.
@@ -723,8 +721,7 @@ async function handleRestoreDatabaseBackup(
 
     return { success: true, restored: filename };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await failRun(runId, message);
+    await failRunFrom(runId, err, credentials);
     throw err;
   } finally {
     // Remove the staged copy from the target's backup dir (cross-server source
@@ -857,8 +854,7 @@ async function handleControlService(
 
     return { success: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await failRun(runId, message);
+    await failRunFrom(runId, err, credentials);
     throw err;
   }
 }
@@ -944,8 +940,7 @@ async function handleCreateDatabase(
 
     return { success: true, database };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await failRun(runId, message);
+    await failRunFrom(runId, err, credentials);
     throw err;
   }
 }
@@ -1031,8 +1026,7 @@ async function handleDropDatabase(
 
     return { success: true, database };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await failRun(runId, message);
+    await failRunFrom(runId, err, credentials);
     throw err;
   }
 }
@@ -1130,8 +1124,7 @@ async function handleRenameDatabase(
 
     return { success: true, from, to };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await failRun(runId, message);
+    await failRunFrom(runId, err, credentials);
     throw err;
   }
 }

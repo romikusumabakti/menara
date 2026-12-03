@@ -59,6 +59,8 @@ export async function getAttentionGroups(): Promise<AttentionGroup[]> {
       kind: runs.kind,
       description: runs.description,
       errorMessage: runs.errorMessage,
+      errorCode: runs.errorCode,
+      errorParams: runs.errorParams,
       runAt: runs.runAt,
       environmentName: environments.name,
       projectName: projects.name,

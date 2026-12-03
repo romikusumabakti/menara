@@ -16,6 +16,8 @@ import { RelativeTime } from "@/components/relative-time";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sparkline } from "@/components/ui/sparkline";
+import { TooltipHint } from "@/components/ui/tooltip";
+import { useRunErrorText } from "@/hooks/use-run-error-text";
 import type { Run } from "@/lib/db/schema";
 import { DATE_TIME } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
@@ -75,6 +77,16 @@ function KpiCard({
   emptyText: string;
 }) {
   const format = useFormatter();
+  const runErrorText = useRunErrorText();
+  const errorText = entry?.status === "failed" ? runErrorText(entry) : "";
+  const lastRun = entry && (
+    <div className="flex items-center gap-2 min-w-0">
+      <StatusDot status={entry.status} />
+      <span className="text-sm font-medium truncate">
+        <RelativeTime date={entry.runAt} />
+      </span>
+    </div>
+  );
   return (
     <Card className="py-0">
       <CardContent className="flex flex-col gap-2 p-4">
@@ -84,12 +96,11 @@ function KpiCard({
         </span>
         {entry ? (
           <>
-            <div className="flex items-center gap-2 min-w-0">
-              <StatusDot status={entry.status} />
-              <span className="text-sm font-medium truncate">
-                <RelativeTime date={entry.runAt} />
-              </span>
-            </div>
+            {errorText && lastRun ? (
+              <TooltipHint label={errorText}>{lastRun}</TooltipHint>
+            ) : (
+              lastRun
+            )}
             <span className="text-xs text-muted-foreground tabular-nums">
               {format.dateTime(new Date(entry.runAt), DATE_TIME)}
             </span>

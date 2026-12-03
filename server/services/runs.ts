@@ -379,6 +379,8 @@ export type RunSnapshot = Pick<
   | "status"
   | "output"
   | "errorMessage"
+  | "errorCode"
+  | "errorParams"
   | "runAt"
   | "completedAt"
 >;
@@ -408,6 +410,8 @@ export async function getRunSnapshotFor(
       status: true,
       output: true,
       errorMessage: true,
+      errorCode: true,
+      errorParams: true,
       runAt: true,
       completedAt: true,
     },
@@ -426,6 +430,9 @@ export type KpiKind = "backup" | "restore" | "mock";
 export type KpiEntry = {
   runAt: Date;
   status: Run["status"];
+  errorMessage: string | null;
+  errorCode: string | null;
+  errorParams: Run["errorParams"];
 } | null;
 
 export type EnvironmentKpis = {
@@ -459,7 +466,13 @@ async function findLatestByKind(
   kind: KpiKind
 ): Promise<KpiEntry> {
   const [row] = await db
-    .select({ runAt: runs.runAt, status: runs.status })
+    .select({
+      runAt: runs.runAt,
+      status: runs.status,
+      errorMessage: runs.errorMessage,
+      errorCode: runs.errorCode,
+      errorParams: runs.errorParams,
+    })
     .from(runs)
     .where(
       and(

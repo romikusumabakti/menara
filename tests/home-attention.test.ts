@@ -16,6 +16,8 @@ function failure(over: Partial<FailureRow> = {}): FailureRow {
     kind: "restore",
     description: "Restore database dplk",
     errorMessage: "boom",
+    errorCode: null,
+    errorParams: null,
     runAt: at("2026-10-03T10:00:00Z"),
     environmentName: "Kestrel Dev",
     envPath: "/KMEM/dev",

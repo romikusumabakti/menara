@@ -4559,5 +4559,8 @@
     "revoked": "Akses dicabut",
     "proxyTitle": "Di balik proxy akses",
     "proxyNote": "Jika instans ini berada di balik proxy akses, loloskan path berikut: /api/mcp, /.well-known/oauth-protected-resource*, /.well-known/oauth-authorization-server*, /api/auth/.well-known/oauth-authorization-server, /api/auth/oauth2/token, /api/auth/oauth2/revoke, /api/auth/jwks. Biarkan /api/auth/oauth2/authorize dan halaman persetujuan (/oauth/consent beserta versi berbahasanya /*/oauth/consent) tetap di balik proxy."
+  },
+  "runErrors": {
+    "diskFull": "{variant, select, needed {Disk di {server} ({host}) penuh: {free} tersisa di {path}; pekerjaan ini membutuhkan sekitar {needed}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} free {Disk di {server} ({host}) penuh: {free} tersisa di {path}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} path {Disk di {server} ({host}) penuh: {path}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} other {Disk di {server} ({host}) penuh. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.}}"
   }
 }

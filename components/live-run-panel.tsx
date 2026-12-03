@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { cn } from "@/lib/utils";
 
 type TaskStatus = "started" | "success" | "failed";
@@ -24,6 +25,8 @@ type RunSnapshot = {
   status: TaskStatus;
   output: string;
   errorMessage: string | null;
+  errorCode: string | null;
+  errorParams: Record<string, unknown> | null;
   runAt: string;
   completedAt: string | null;
 };
@@ -63,6 +66,7 @@ function formatDuration(ms: number): string {
 
 export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
   const t = useTranslations("liveTask");
+  const runErrorText = useRunErrorText();
   const [snapshot, setSnapshot] = React.useState<RunSnapshot | null>(null);
   const [streamError, setStreamError] = React.useState<string | null>(null);
   const [reconnecting, setReconnecting] = React.useState(false);
@@ -262,7 +266,7 @@ export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
             <div className="flex flex-col gap-1 min-w-0 flex-1">
               <span className="font-medium">{t("errorLabel")}</span>
               <code className="font-mono text-sm break-all">
-                {snapshot.errorMessage}
+                {runErrorText(snapshot)}
               </code>
             </div>
           </div>

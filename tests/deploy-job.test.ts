@@ -328,6 +328,27 @@ describe("handleDeploy", () => {
     expect(progress.failRun).toHaveBeenCalledWith(RUN_ID, summary);
   });
 
+  it("a full disk in the script output is recorded as diskFull, not a one-line summary", async () => {
+    silenceErrors();
+    ssh.executeRemoteCommand.mockRejectedValue(
+      new RemoteCommandError(
+        1,
+        "Pulling\nwrite /var/lib/docker/tmp: no space left on device",
+        "Container acme-accounting-backend Started"
+      )
+    );
+
+    await expect(handleDeploy(payload)).resolves.toEqual({ status: "failed" });
+
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN_ID,
+      expect.objectContaining({
+        code: "diskFull",
+        params: { server: "10.0.0.5", host: "10.0.0.5" },
+      })
+    );
+  });
+
   it("a failing script's marker line wins over compose noise on stderr", async () => {
     silenceErrors();
     ssh.executeRemoteCommand.mockRejectedValue(
@@ -413,7 +434,8 @@ describe("handleDeploy", () => {
 
     expect(progress.failRun).toHaveBeenCalledWith(
       BACKUP_RUN_ID,
-      `Environment ${ENV_ID} not found`
+      `Environment ${ENV_ID} not found`,
+      { onlyIfStarted: true }
     );
     expect(progress.failRun).toHaveBeenCalledWith(
       RUN_ID,

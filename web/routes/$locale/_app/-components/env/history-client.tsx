@@ -25,7 +25,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
+import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { runActorLabel } from "@/lib/deploy/run-actor";
 import { DATE_TIME } from "@/lib/format-date";
 import { USER_UNKNOWN } from "@/lib/runs-facets";
@@ -134,6 +136,7 @@ export function HistoryClient({
   search: Record<string, string | undefined>;
 }) {
   const t = useTranslations("history");
+  const runErrorText = useRunErrorText();
   const format = useFormatter();
   const filters = React.useMemo(() => runsFiltersFromSearch(search), [search]);
   const list = useSuspenseInfiniteQuery(
@@ -162,7 +165,13 @@ export function HistoryClient({
         accessorKey: "status",
         header: t("colStatus"),
         enableSorting: false,
-        cell: ({ row }) => <StatusBadge status={row.original.status} t={t} />,
+        cell: ({ row }) => (
+          <StatusBadge
+            status={row.original.status}
+            errorText={runErrorText(row.original)}
+            t={t}
+          />
+        ),
         meta: { headClassName: "w-32", label: t("colStatus") },
       },
       {
@@ -233,7 +242,7 @@ export function HistoryClient({
         },
       },
     ],
-    [t, format]
+    [t, format, runErrorText]
   );
 
   const facets = React.useMemo(
@@ -324,9 +333,11 @@ function RunActorCell({ run }: { run: RunPageRow }) {
 
 function StatusBadge({
   status,
+  errorText,
   t,
 }: {
   status: RunPageRow["status"];
+  errorText: string;
   t: (key: string) => string;
 }) {
   if (status === "success") {
@@ -338,11 +349,21 @@ function StatusBadge({
     );
   }
   if (status === "failed") {
-    return (
+    const badge = (
       <Badge variant="destructive" className="gap-1">
         <CircleAlert className="size-3" />
         {t("statusFailed")}
       </Badge>
+    );
+    // Why it failed, on hover or focus of the badge.
+    return errorText ? (
+      <TooltipHint label={errorText}>
+        <button type="button" className="rounded-full">
+          {badge}
+        </button>
+      </TooltipHint>
+    ) : (
+      badge
     );
   }
   return (

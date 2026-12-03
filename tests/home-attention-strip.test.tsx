@@ -59,6 +59,8 @@ const GROUP = {
     kind: "deploy",
     description: "Deploy",
     errorMessage: null,
+    errorCode: null,
+    errorParams: null,
     runAt: new Date().toISOString(),
   },
 };

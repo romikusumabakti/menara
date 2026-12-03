@@ -1,0 +1,50 @@
+import * as React from "react";
+import { useTranslations } from "use-intl";
+import { formatBytes } from "@/lib/utils";
+
+type RunErrorFields = {
+  errorMessage: string | null;
+  errorCode?: string | null;
+  errorParams?: Record<string, unknown> | null;
+};
+
+const asString = (v: unknown) => (typeof v === "string" ? v : "");
+const asBytes = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+/**
+ * The text of a failed run's error: the localized sentence for its stable
+ * code (`runErrors.<code>`), else the stored message (old runs and codes this
+ * client does not know). Empty when the run has no error.
+ */
+export function useRunErrorText(): (run: RunErrorFields) => string {
+  const t = useTranslations("runErrors");
+  return React.useCallback(
+    (run) => {
+      if (run.errorCode === "diskFull") {
+        const p = run.errorParams ?? {};
+        const path = asString(p.path);
+        const free = asBytes(p.freeBytes);
+        const needed = asBytes(p.neededBytes);
+        const variant =
+          path && free !== null && needed !== null
+            ? "needed"
+            : path && free !== null
+              ? "free"
+              : path
+                ? "path"
+                : "base";
+        return t("diskFull", {
+          variant,
+          server: asString(p.server),
+          host: asString(p.host),
+          path,
+          free: free === null ? "" : formatBytes(free),
+          needed: needed === null ? "" : formatBytes(needed),
+        });
+      }
+      return run.errorMessage ?? "";
+    },
+    [t]
+  );
+}

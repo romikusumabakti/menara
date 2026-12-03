@@ -23,6 +23,8 @@ export type FailureRow = {
   kind: string | null;
   description: string;
   errorMessage: string | null;
+  errorCode: string | null;
+  errorParams: Record<string, unknown> | null;
   runAt: Date;
   environmentName: string;
   envPath: string;
@@ -43,6 +45,8 @@ export type FailureGroup = {
     kind: string | null;
     description: string;
     errorMessage: string | null;
+    errorCode: string | null;
+    errorParams: Record<string, unknown> | null;
     runAt: Date;
   };
 };
@@ -79,6 +83,8 @@ export function groupFailures(
       kind: f.kind,
       description: f.description,
       errorMessage: f.errorMessage,
+      errorCode: f.errorCode,
+      errorParams: f.errorParams,
       runAt: f.runAt,
     };
     const existing = groups.get(id);

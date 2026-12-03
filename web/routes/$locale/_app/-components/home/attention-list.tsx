@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { Link } from "@/i18n/navigation";
 import { failurePrefill } from "@/lib/home/attention";
 import type {
@@ -27,6 +28,7 @@ export function AttentionList({
   instanceBackup?: InstanceBackupAttentionItem | null;
 }) {
   const t = useTranslations("homePage");
+  const runErrorText = useRunErrorText();
   const issueDialog = useIssueDialog();
   const [, startTransition] = React.useTransition();
   // The acknowledged row disappears at once; the action's revalidation brings
@@ -151,7 +153,7 @@ export function AttentionList({
           <CircleAlert className="size-3.5 shrink-0 text-destructive" />
           <Link
             href={`${g.envPath}/history`}
-            title={g.latest.errorMessage ?? g.latest.description}
+            title={runErrorText(g.latest) || g.latest.description}
             className="flex min-w-0 flex-1 items-center gap-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
           >
             <span className="truncate text-sm">

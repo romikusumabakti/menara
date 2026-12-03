@@ -1,7 +1,7 @@
 // Registers a service (an app component row, without an app), registers a
 // generated artifact service, or rotates a service's CI notify secret.
-// Usage (production): docker compose exec app bun dist/deploy-app.js <create|create-artifact|set-secret|rotate> <componentKey> ...
-// Local dev: bun scripts/deploy-app.ts <create|create-artifact|set-secret|rotate> <componentKey> ...
+// Usage (production): docker compose exec app bun dist/deploy-app.js <create|create-artifact|set-build-spec|set-secret|rotate> <componentKey> ...
+// Local dev: bun scripts/deploy-app.ts <create|create-artifact|set-build-spec|set-secret|rotate> <componentKey> ...
 // First: create-artifact loads lib/authz, whose auth module (better-auth's
 // passkey plugin) pulls in tsyringe, which needs the polyfill before anything.
 import "reflect-metadata";
@@ -22,6 +22,7 @@ import { insertServices } from "@/lib/service-catalog";
 const USAGE = `Usage:
   bun dist/deploy-app.js create <componentKey> <bundleImage> --repo <owner/name> [--ci <connection name>]
   bun dist/deploy-app.js create-artifact <componentKey> --repo <owner/name> --spec <path.json> [--ci <connection name>]
+  bun dist/deploy-app.js set-build-spec <componentKey> --spec <path.json>
   bun dist/deploy-app.js set-secret <componentKey> <secretName>   (value on stdin)
   bun dist/deploy-app.js rotate <componentKey>
 --app <appKey> is still accepted by create and create-artifact, but ignored (deprecated).`;
@@ -30,7 +31,7 @@ const rawArgs = process.argv.slice(2);
 
 if (rawArgs.includes("--help")) {
   console.log(
-    `${USAGE}\nRegisters a service (no app), registers a generated artifact service in Woodpecker (its notify secret goes straight there), or rotates a service's CI notify secret.`
+    `${USAGE}\nRegisters a service (no app), registers a generated artifact service in Woodpecker (its notify secret goes straight there), replaces a generated service's build spec, or rotates a service's CI notify secret.`
   );
   process.exit(0);
 }
@@ -62,6 +63,7 @@ if (
   !(
     command === "create" ||
     command === "create-artifact" ||
+    command === "set-build-spec" ||
     command === "set-secret" ||
     command === "rotate"
   ) ||
@@ -76,6 +78,9 @@ if (
   command === "create-artifact" &&
   (bundleImage || !values.repo || !values.spec)
 ) {
+  usage();
+}
+if (command === "set-build-spec" && (bundleImage || !values.spec)) {
   usage();
 }
 // Services are registered without an app (Stage 8); the flag stays accepted
@@ -156,6 +161,33 @@ if (command === "set-secret") {
       process.exit(1);
     }
     console.error(`Storing the secret failed (${describeDbError(error)})`);
+    process.exit(1);
+  }
+}
+
+if (command === "set-build-spec") {
+  let spec: unknown;
+  try {
+    spec = JSON.parse(readFileSync(values.spec as string, "utf8"));
+  } catch {
+    console.error(`Cannot read a JSON build spec from ${values.spec}`);
+    process.exit(1);
+  }
+  const { BuildSpecUpdateError, updateBuildSpec } = await import(
+    "@/lib/ci/update-build-spec"
+  );
+  try {
+    await updateBuildSpec(componentKey, spec);
+    console.log(
+      `Updated ${componentKey}. Recommit the pipeline file from the service page if the checks changed.`
+    );
+    process.exit(0);
+  } catch (error) {
+    if (error instanceof BuildSpecUpdateError) {
+      console.error(error.message);
+      process.exit(1);
+    }
+    console.error(`Update failed (${describeDbError(error)})`);
     process.exit(1);
   }
 }

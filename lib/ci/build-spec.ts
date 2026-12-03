@@ -114,10 +114,31 @@ export const buildImageSchema = z.object({
  * jar file, or the directory of a static site (copied whole, `index.html`
  * included).
  */
-export const artifactSchema = z.object({
-  kind: z.enum(["jar", "static"]),
-  path: relativePath,
-});
+export const artifactSchema = z
+  .object({
+    kind: z.enum(["jar", "static"]),
+    path: relativePath,
+    // A static site only: the file name (one segment, `.js`) of the runtime
+    // config Menara writes next to `index.html` at deploy and release time.
+    configFile: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine(
+        (name) => SEGMENT.test(name) && name.endsWith(".js"),
+        "Config file must be one file name ending in '.js'"
+      )
+      .optional(),
+  })
+  .superRefine((artifact, ctx) => {
+    if (artifact.configFile !== undefined && artifact.kind !== "static") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["configFile"],
+        message: "Only a static artifact can have a config file",
+      });
+    }
+  });
 
 export const buildSpecSchema = z
   .object({
@@ -179,3 +200,15 @@ export const buildSpecSchema = z
   });
 
 export type BuildSpec = z.infer<typeof buildSpecSchema>;
+
+/**
+ * The runtime config file a static artifact declares, or null (every jar and
+ * every static site without one).
+ */
+export function runtimeConfigFile(
+  spec: BuildSpec | null | undefined
+): string | null {
+  return spec?.artifact?.kind === "static"
+    ? (spec.artifact.configFile ?? null)
+    : null;
+}

@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import type { BuildSpec } from "@/lib/ci/build-spec";
 import { db } from "@/lib/db";
 import {
   type AppComponent,
@@ -143,6 +144,24 @@ export async function appendBuildSpecBranch(
         eq(appComponents.componentKey, componentKey),
         eq(appComponents.pipelineMode, "generated"),
         sql`not ((${spec} -> 'branches') ? ${branch})`
+      )
+    )
+    .returning({ componentKey: appComponents.componentKey });
+  return updated.length > 0;
+}
+
+/** Replaces a generated component's build spec; false when there is none. */
+export async function setBuildSpec(
+  componentKey: string,
+  buildSpec: BuildSpec
+): Promise<boolean> {
+  const updated = await db
+    .update(appComponents)
+    .set({ buildSpec })
+    .where(
+      and(
+        eq(appComponents.componentKey, componentKey),
+        eq(appComponents.pipelineMode, "generated")
       )
     )
     .returning({ componentKey: appComponents.componentKey });

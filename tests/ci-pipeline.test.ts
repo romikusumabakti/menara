@@ -1,7 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isMap, isScalar, isSeq, parseDocument, Scalar } from "yaml";
-import { type BuildSpec, buildSpecSchema } from "@/lib/ci/build-spec";
+import {
+  type BuildSpec,
+  buildSpecSchema,
+  runtimeConfigFile,
+} from "@/lib/ci/build-spec";
 import { generateWoodpeckerPipeline } from "@/lib/ci/pipeline";
 
 // Hand-written from the real pipelines (acme-membership kestrel/development and
@@ -497,6 +501,47 @@ describe("buildSpecSchema", () => {
           checks: [check],
         }).success
       ).toBe(false);
+    });
+
+    describe("artifact.configFile", () => {
+      const withConfig = (kind: string, configFile: string) =>
+        buildSpecSchema.safeParse({
+          artifact: { kind, path: "dist", configFile },
+          checks: [check],
+          branches: [],
+        });
+
+      it("accepts a .js file name on a static artifact", () => {
+        const parsed = withConfig("static", "config.js");
+        expect(parsed.success).toBe(true);
+        expect(runtimeConfigFile(parsed.data)).toBe("config.js");
+      });
+
+      it("rejects it on a jar artifact", () => {
+        expect(withConfig("jar", "config.js").success).toBe(false);
+      });
+
+      it.each(["../config.js", "a/b.js", "config.json"])(
+        "rejects %s",
+        (configFile) => {
+          expect(withConfig("static", configFile).success).toBe(false);
+        }
+      );
+
+      it("runtimeConfigFile is null without one", () => {
+        expect(runtimeConfigFile(STATIC_SPEC)).toBeNull();
+        expect(runtimeConfigFile(JAR_SPEC)).toBeNull();
+        expect(runtimeConfigFile(null)).toBeNull();
+        expect(runtimeConfigFile(undefined)).toBeNull();
+      });
+
+      it("does not change the generated pipeline", () => {
+        const withFile = buildSpecSchema.parse({
+          ...STATIC_SPEC,
+          artifact: { kind: "static", path: "dist", configFile: "config.js" },
+        });
+        expect(render(withFile)).toBe(render(STATIC_SPEC));
+      });
     });
 
     it("still requires images and bundle files without an artifact", () => {

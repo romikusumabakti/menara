@@ -59,6 +59,8 @@ import {
   type IssueType,
   issueComments,
   issueLabels,
+  issuePriorityEnum,
+  issueStatusEnum,
   issues,
   type JiraStatusMapEntry,
   jiraProjectLinks,
@@ -78,6 +80,15 @@ import {
 } from "@/lib/issue-query";
 import { resolveStatusTarget, statusEditColumns } from "@/lib/jira/mapping";
 import type { PushableField } from "@/lib/jira/push";
+import {
+  decodeKeysetCursor,
+  encodeCursor,
+  InvalidCursorError,
+  type KeysetKey,
+  keysetAfter,
+  keysetOrderBy,
+  keysetPosition,
+} from "@/lib/keyset";
 import { resolveMentions } from "@/lib/mentions";
 import { notifyIssueAssigned, notifyIssueMention } from "@/lib/notifications";
 import { enqueue, type JobMap } from "@/lib/queue";
@@ -89,7 +100,7 @@ import {
   issueTypeSchema,
   issueUpdateSchema,
 } from "@/lib/validation";
-import { CodedHTTPException } from "@/server/errors";
+import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 import { getProjectWithEnvironments } from "@/server/services/project-catalog";
 import {
@@ -629,15 +640,22 @@ export type IssueQuery = {
   assigneeId?: string;
   sort?: IssueSort;
   desc?: boolean;
+  /** Offset paging, for callers that never scroll (assistant, MCP). */
   offset?: number;
   limit?: number;
+  /** The previous page's `nextCursor`; wins over `offset`. */
+  cursor?: string;
 };
 
 export type IssuePage = {
   rows: GlobalIssue[];
-  /** Rows matching the filter *before* limit/offset — drives the pager. */
-  total: number;
+  /** Rows matching the filter before paging; null on a cursor page. */
+  total: number | null;
+  /** Pass as `cursor` for the next page; null on the last one. */
+  nextCursor: string | null;
 };
+
+const DEFAULT_PAGE_LIMIT = 50;
 
 // Hard ceiling on one page so a crafted `?ps=100000` can't ask the database for
 // the whole table.
@@ -797,28 +815,61 @@ export async function listAllIssuesFor(
   const where = conditions.length ? and(...conditions) : undefined;
 
   const ascending = query.desc === false;
-  const dir = ascending ? asc : desc;
-  const orderBy: SQL[] = {
-    key: [dir(projects.key), dir(issues.number)],
-    title: [dir(issues.title)],
-    project: [dir(projects.name)],
-    status: [dir(issues.status)],
-    // Enum columns order by their declaration order (low → urgent), which is
-    // the urgency ranking users expect — not alphabetical.
-    priority: [dir(issues.priority)],
-    // Unassigned rows sort last in both directions — an empty cell is never the
-    // most interesting row on the page.
-    assignee: [
-      ascending
-        ? sql`${assigneeUser.name} ASC NULLS LAST`
-        : sql`${assigneeUser.name} DESC NULLS LAST`,
-    ],
-    createdAt: [dir(issues.createdAt)],
-    updatedAt: [dir(issues.updatedAt)],
-  }[query.sort ?? "updatedAt"];
+  const dir = ascending ? "asc" : "desc";
+  // Every sort ends on `id` so the order is total and a cursor can point at
+  // exactly one row. Enum columns order by declaration order (low → urgent),
+  // the urgency ranking users expect, not alphabetical. Unassigned rows sort
+  // last in both directions: an empty cell is never the most interesting row.
+  const idKey: KeysetKey = { expr: issues.id, cast: "uuid" };
+  const keys: KeysetKey[] = [
+    ...{
+      key: [
+        { expr: projects.key, cast: "text" },
+        { expr: issues.number, cast: "int" },
+      ],
+      title: [{ expr: issues.title, cast: "text" }],
+      project: [{ expr: projects.name, cast: "text" }],
+      status: [
+        {
+          expr: issues.status,
+          cast: "issue_status",
+          values: issueStatusEnum.enumValues,
+        },
+      ],
+      priority: [
+        {
+          expr: issues.priority,
+          cast: "issue_priority",
+          values: issuePriorityEnum.enumValues,
+        },
+      ],
+      assignee: [{ expr: assigneeUser.name, cast: "text", nullsLast: true }],
+      createdAt: [{ expr: issues.createdAt, cast: "timestamp" }],
+      updatedAt: [{ expr: issues.updatedAt, cast: "timestamp" }],
+    }[query.sort ?? "updatedAt"],
+    idKey,
+  ];
 
-  const limit = Math.min(Math.max(1, query.limit ?? 25), MAX_PAGE_SIZE);
-  const offset = Math.max(0, query.offset ?? 0);
+  // Decoded before the try below: a bad cursor must answer 400, not an empty
+  // page.
+  let after: SQL | undefined;
+  if (query.cursor) {
+    try {
+      after = keysetAfter(keys, dir, decodeKeysetCursor(query.cursor, keys));
+    } catch (error) {
+      if (error instanceof InvalidCursorError) {
+        badRequest("Invalid cursor", "invalid_cursor");
+      }
+      throw error;
+    }
+  }
+  const pageWhere = after ? and(where, after) : where;
+
+  const limit = Math.min(
+    Math.max(1, query.limit ?? DEFAULT_PAGE_LIMIT),
+    MAX_PAGE_SIZE
+  );
+  const offset = query.cursor ? 0 : Math.max(0, query.offset ?? 0);
 
   try {
     const [rows, [counted]] = await Promise.all([
@@ -832,26 +883,31 @@ export async function listAllIssuesFor(
           creatorName: creatorUser.name,
           creatorImage: creatorUser.image,
           environmentName: environments.name,
+          position: keysetPosition(keys),
         })
         .from(issues)
         .innerJoin(projects, eq(projects.id, issues.projectId))
         .leftJoin(assigneeUser, eq(assigneeUser.id, issues.assigneeId))
         .leftJoin(creatorUser, eq(creatorUser.id, issues.createdById))
         .leftJoin(environments, eq(environments.id, issues.environmentId))
-        .where(where)
-        // `id` last so the order is total: without it, rows sharing the sort
-        // key can swap between pages and appear twice (or never).
-        .orderBy(...orderBy, asc(issues.id))
-        .limit(limit)
+        .where(pageWhere)
+        .orderBy(...keysetOrderBy(keys, dir))
+        .limit(limit + 1)
         .offset(offset),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(issues)
-        .innerJoin(projects, eq(projects.id, issues.projectId))
-        .where(where),
+      // Counted once, on the first page; later pages must not pay for it.
+      query.cursor
+        ? Promise.resolve([{ count: null }])
+        : db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(issues)
+            .innerJoin(projects, eq(projects.id, issues.projectId))
+            .where(where),
     ]);
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const last = pageRows.at(-1);
 
-    const shaped = rows.map((r) => ({
+    const shaped = pageRows.map((r) => ({
       ...r.issue,
       project: {
         id: r.issue.projectId,
@@ -879,11 +935,12 @@ export async function listAllIssuesFor(
 
     return {
       rows: await attachLabels(shaped),
-      total: Number(counted?.count ?? 0),
+      total: query.cursor ? null : Number(counted?.count ?? 0),
+      nextCursor: hasMore && last ? encodeCursor(last.position) : null,
     };
   } catch (error) {
     console.error("Failed to list all issues:", error);
-    return { rows: [], total: 0 };
+    return { rows: [], total: query.cursor ? null : 0, nextCursor: null };
   }
 }
 

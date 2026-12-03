@@ -57,11 +57,10 @@ export const ISSUE_SORTS = [
 export type IssueSort = (typeof ISSUE_SORTS)[number];
 
 export const DEFAULT_ISSUE_SORT: IssueSort = "updatedAt";
-export const DEFAULT_PAGE_SIZE = 25;
 
 /**
- * Prefix `DataTable` uses for its own state params (`iss_s`, `iss_d`, `iss_p`,
- * `iss_ps`). Shared so the server parses exactly what the table writes.
+ * Prefix `DataTable` uses for its own state params (`iss_s`, `iss_d`; the old
+ * `iss_p`/`iss_ps` are ignored). Shared so the server parses exactly what the table writes.
  */
 export const TABLE_URL_KEY = "iss";
 
@@ -90,8 +89,6 @@ export type IssueParams = {
   filters: Record<string, string>;
   sort: IssueSort;
   desc: boolean;
-  pageIndex: number;
-  pageSize: number;
 };
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -118,17 +115,5 @@ export function parseIssueParams(sp: SearchParams): IssueParams {
   // `asc` marker.
   const desc = one(sp, `${TABLE_URL_KEY}_d`) !== "asc";
 
-  const pageIndex = Math.max(
-    0,
-    Math.trunc(Number(one(sp, `${TABLE_URL_KEY}_p`) ?? 0)) || 0
-  );
-  const rawSize = Math.trunc(
-    Number(one(sp, `${TABLE_URL_KEY}_ps`) ?? DEFAULT_PAGE_SIZE)
-  );
-  const pageSize =
-    Number.isFinite(rawSize) && rawSize > 0
-      ? Math.min(rawSize, 100)
-      : DEFAULT_PAGE_SIZE;
-
-  return { filters, sort, desc, pageIndex, pageSize };
+  return { filters, sort, desc };
 }

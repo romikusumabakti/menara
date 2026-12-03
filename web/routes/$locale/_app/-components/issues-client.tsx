@@ -55,7 +55,7 @@ import {
   useSearchParams,
 } from "@/i18n/navigation";
 import { issueKey } from "@/lib/issue-key";
-import { DEFAULT_PAGE_SIZE, STATUS_ALL } from "@/lib/issue-query";
+import { STATUS_ALL } from "@/lib/issue-query";
 import { stripProjectPrefix } from "@/lib/nav-path";
 import type { UserRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -147,7 +147,7 @@ export function IssuesClient({
   // page is a slice. It exists to bound what the browser has to lay out and
   // what the reader has to scan, not to save a round-trip.
   const [pageIndex, setPageIndex] = React.useState(0);
-  const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
+  const [pageSize, setPageSize] = React.useState(25);
 
   const visible = React.useMemo(() => {
     const q = query.trim().toLowerCase();

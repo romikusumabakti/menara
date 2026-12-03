@@ -28,8 +28,10 @@ import { NewIssueButton } from "./-components/home/new-issue-button";
 // exact shape they have always had.
 type IssuesSearch = SearchRecord;
 
+const TABLE_PAGE_LIMIT = 50;
+
 function issuesQueryFor(search: IssuesSearch, meId: string) {
-  const { filters, sort, desc, pageIndex, pageSize } = parseIssueParams(search);
+  const { filters, sort, desc } = parseIssueParams(search);
   // The board draws every matching issue in status columns, so it can't page —
   // it takes a capped slice instead and says so when the cap bites.
   const isBoard = filters.view === "board";
@@ -43,8 +45,9 @@ function issuesQueryFor(search: IssuesSearch, meId: string) {
     assigneeId: filters.mine === "1" ? meId : filters.assignee,
     sort,
     desc,
-    offset: isBoard ? 0 : pageIndex * pageSize,
-    limit: isBoard ? BOARD_LIMIT : pageSize,
+    // Interim until the table scrolls through cursor pages.
+    offset: 0,
+    limit: isBoard ? BOARD_LIMIT : TABLE_PAGE_LIMIT,
   });
 }
 
@@ -107,7 +110,7 @@ function GlobalIssuesPage() {
   const t = useTranslations("issues");
   const search = Route.useSearch();
   const me = useSuspenseQuery(meQuery()).data;
-  const { filters, pageSize } = parseIssueParams(search);
+  const { filters } = parseIssueParams(search);
   const page = useSuspenseQuery(issuesQueryFor(search, me?.user.id ?? "")).data;
   const users = useSuspenseQuery(listAssignableUsersAcrossProjectsQuery()).data;
   const allLabels = useSuspenseQuery(listLabelsQuery()).data;
@@ -132,13 +135,13 @@ function GlobalIssuesPage() {
       />
       <GlobalIssuesClient
         issues={page.rows}
-        total={page.total}
+        total={page.total ?? 0}
+        pageSize={TABLE_PAGE_LIMIT}
         users={users}
         allLabels={allLabels}
         projects={projects.map((p) => ({ id: p.id, name: p.name }))}
         savedViews={savedViews}
         filters={filters}
-        pageSize={pageSize}
       />
     </HomeIssueDialogProvider>
   );

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_PAGE_SIZE,
-  parseIssueParams,
-  resolveStatusFilter,
-} from "@/lib/issue-query";
+import { parseIssueParams, resolveStatusFilter } from "@/lib/issue-query";
 
 describe("parseIssueParams", () => {
   it("defaults to the newest-updated first page", () => {
@@ -12,8 +8,6 @@ describe("parseIssueParams", () => {
       filters: {},
       sort: "updatedAt",
       desc: true,
-      pageIndex: 0,
-      pageSize: DEFAULT_PAGE_SIZE,
     });
   });
 
@@ -65,13 +59,9 @@ describe("parseIssueParams", () => {
     );
   });
 
-  it("clamps the page and page size", () => {
-    expect(parseIssueParams({ iss_p: "-3" }).pageIndex).toBe(0);
-    expect(parseIssueParams({ iss_p: "2.7" }).pageIndex).toBe(2);
-    expect(parseIssueParams({ iss_p: "abc" }).pageIndex).toBe(0);
-    expect(parseIssueParams({ iss_ps: "100000" }).pageSize).toBe(100);
-    expect(parseIssueParams({ iss_ps: "0" }).pageSize).toBe(DEFAULT_PAGE_SIZE);
-    expect(parseIssueParams({ iss_ps: "50" }).pageSize).toBe(50);
+  it("ignores the retired pager params", () => {
+    const p = parseIssueParams({ iss_p: "3", iss_ps: "100" });
+    expect(p).toEqual({ filters: {}, sort: "updatedAt", desc: true });
   });
 
   it("ignores repeated params rather than guessing", () => {

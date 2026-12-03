@@ -230,7 +230,7 @@ export async function listIssuesTool(
     }) as IssueRow;
   });
   return ok(
-    { total: page.total, issues },
+    { total: page.total ?? page.rows.length, issues },
     withWithheld({ ...meta, issueKeys: issues.map((i) => i.key) }, withheld)
   );
 }

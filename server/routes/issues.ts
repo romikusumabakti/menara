@@ -50,6 +50,7 @@ const issueQuerySchema = z.object({
   desc: z.boolean().optional(),
   offset: z.number().int().nonnegative().optional(),
   limit: z.number().int().positive().optional(),
+  cursor: z.string().max(512).optional(),
 });
 
 export const issuesRouter = sessionRouter()

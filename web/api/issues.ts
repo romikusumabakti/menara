@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { parseResponse } from "hono/client";
 import type { z } from "zod";
 import type { IssueSort, IssueView } from "@/lib/issue-query";
@@ -25,6 +25,8 @@ export type IssueQuery = {
   desc?: boolean;
   offset?: number;
   limit?: number;
+  /** The previous page's `nextCursor`; wins over `offset`. */
+  cursor?: string;
 };
 
 export async function getOpenIssueCounts() {
@@ -96,6 +98,18 @@ export const listAllIssuesQuery = (...args: Parameters<typeof listAllIssues>) =>
   queryOptions({
     queryKey: ["issues", "listAllIssues", args],
     queryFn: () => listAllIssues(...args),
+  });
+
+/** Infinite scroll over the list: each page's `nextCursor` opens the next. */
+export const listAllIssuesInfiniteQuery = (
+  query: Omit<IssueQuery, "cursor" | "offset">
+) =>
+  infiniteQueryOptions({
+    queryKey: ["issues", "listAllIssuesInfinite", query],
+    queryFn: ({ pageParam }) =>
+      listAllIssues(pageParam ? { ...query, cursor: pageParam } : query),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor,
   });
 
 /** `statuses` omitted lists every status. */

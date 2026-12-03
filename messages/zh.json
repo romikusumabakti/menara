@@ -55,7 +55,9 @@
     "selectedCount": "{count, plural, other {已选择 # 行}}",
     "clearSelection": "清除",
     "reset": "重置",
-    "loadingMore": "正在加载更多…"
+    "loadingMore": "正在加载更多…",
+    "loadMoreFailed": "无法加载更多行。",
+    "retry": "重试"
   },
   "breadcrumbs": {
     "projects": "项目",

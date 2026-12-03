@@ -4,6 +4,11 @@ type UseLoadMoreOptions = {
   hasNextPage: boolean;
   /** True while a page is in flight; no new request starts until it lands. */
   isFetching: boolean;
+  /**
+   * The last fetch failed. Nothing is observed until it clears (the caller
+   * retries), or a fresh observer would repeat the failing request at once.
+   */
+  isError?: boolean;
   onLoadMore: () => void;
   /**
    * The scroll container the sentinel scrolls inside. `null`/unset watches the
@@ -27,6 +32,7 @@ type UseLoadMoreOptions = {
 export function useLoadMore({
   hasNextPage,
   isFetching,
+  isError = false,
   onLoadMore,
   root = null,
   rootMargin = "600px",
@@ -35,7 +41,7 @@ export function useLoadMore({
   const loadMore = React.useEffectEvent(onLoadMore);
 
   React.useEffect(() => {
-    if (!sentinel || !hasNextPage || isFetching) return;
+    if (!sentinel || !hasNextPage || isFetching || isError) return;
     let asked = false;
     const observer = new IntersectionObserver(
       (entries) => {
@@ -51,7 +57,7 @@ export function useLoadMore({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [sentinel, hasNextPage, isFetching, root, rootMargin]);
+  }, [sentinel, hasNextPage, isFetching, isError, root, rootMargin]);
 
   return setSentinel;
 }

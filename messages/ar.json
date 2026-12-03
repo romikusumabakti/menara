@@ -55,7 +55,9 @@
     "selectedCount": "{count, plural, zero {لا صفوف محددة} one {# صف محدد} two {صفان محددان} few {# صفوف محددة} many {# صفاً محدداً} other {# صفاً محدداً}}",
     "clearSelection": "مسح",
     "reset": "إعادة تعيين",
-    "loadingMore": "جارٍ تحميل المزيد…"
+    "loadingMore": "جارٍ تحميل المزيد…",
+    "loadMoreFailed": "تعذّر تحميل المزيد من الصفوف.",
+    "retry": "إعادة المحاولة"
   },
   "breadcrumbs": {
     "projects": "المشاريع",

@@ -55,7 +55,9 @@
     "selectedCount": "{count, plural, one {# baris dipilih} other {# baris dipilih}}",
     "clearSelection": "Bersihkan",
     "reset": "Atur ulang",
-    "loadingMore": "Memuat lagi…"
+    "loadingMore": "Memuat lagi…",
+    "loadMoreFailed": "Gagal memuat baris berikutnya.",
+    "retry": "Coba lagi"
   },
   "breadcrumbs": {
     "projects": "Proyek",

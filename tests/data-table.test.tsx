@@ -166,6 +166,7 @@ it("infinite mode counts the server total and asks for the next page near the en
       total: 466,
       hasNextPage: true,
       isFetchingNextPage: false,
+      isError: false,
       fetchNextPage,
     },
   });
@@ -198,6 +199,7 @@ it("infinite mode shows loading rows and announces them while the next page load
       total: 466,
       hasNextPage: true,
       isFetchingNextPage: true,
+      isError: false,
       fetchNextPage: vi.fn(),
     },
   });
@@ -220,6 +222,7 @@ it("infinite mode leaves sorting and filtering to the server", async () => {
       total: 5,
       hasNextPage: false,
       isFetchingNextPage: false,
+      isError: false,
       fetchNextPage: vi.fn(),
     },
   });
@@ -233,6 +236,7 @@ it("a new query scrolls the list region back to the top", async () => {
     total: 466,
     hasNextPage: true,
     isFetchingNextPage: false,
+    isError: false,
     fetchNextPage: vi.fn(),
   };
   await render({ fillHeight: true, data: rowsOf(100), infinite });
@@ -242,8 +246,8 @@ it("a new query scrolls the list region back to the top", async () => {
   // Same query, new data (a page landed): the scroll position stays.
   await render({ fillHeight: true, data: rowsOf(150), infinite });
   expect(el.scrollTop).toBe(2400);
-  // New filters in the URL: a new query, so the list starts at the top.
-  search = new URLSearchParams("status=open");
+  // A new sort in the table's own params: a new query, so back to the top.
+  search = new URLSearchParams("srv_s=name&srv_d=desc");
   await render({ fillHeight: true, data: rowsOf(100), infinite });
   expect(el.scrollTop).toBe(0);
 });
@@ -272,4 +276,128 @@ it("select all selects the rows shown, not the ones a search hides", async () =>
   if (!selectAll) throw new Error("no select-all checkbox");
   await act(async () => selectAll.click());
   expect(container.textContent).toContain("10 rows selected");
+});
+
+it("a failed next page shows a retry row instead of loading again", async () => {
+  regionHeight = 2000;
+  const fetchNextPage = vi.fn();
+  const onRetry = vi.fn();
+  await render({
+    fillHeight: true,
+    data: rowsOf(30),
+    infinite: {
+      total: 466,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      isError: true,
+      onRetry,
+      fetchNextPage,
+    },
+  });
+  // No sentinel is watched, so scrolling cannot repeat the failing request.
+  expect(observers.filter((o) => !o.disconnected)).toHaveLength(0);
+  expect(container.textContent).toContain(enMessages.dataTable.loadMoreFailed);
+  const retry = [...container.querySelectorAll("button")].find(
+    (b) => b.textContent === enMessages.dataTable.retry
+  );
+  if (!retry) throw new Error("no retry button");
+  await act(async () => retry.click());
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(fetchNextPage).not.toHaveBeenCalled();
+});
+
+it("only a change of the table's own query or resetKey scrolls to the top", async () => {
+  regionHeight = 10 * ROW_HEIGHT;
+  const infinite = {
+    total: 466,
+    hasNextPage: true,
+    isFetchingNextPage: false,
+    isError: false,
+    fetchNextPage: vi.fn(),
+  };
+  await render({
+    fillHeight: true,
+    data: rowsOf(100),
+    infinite,
+    resetKey: "a",
+  });
+  const el = region();
+  if (!el) throw new Error("no list region");
+  el.scrollTop = 2400;
+  // A param the table does not own (a peek dialog, a tab) leaves it alone.
+  search = new URLSearchParams("peek=r3&tab=overview");
+  await render({
+    fillHeight: true,
+    data: rowsOf(100),
+    infinite,
+    resetKey: "a",
+  });
+  expect(el.scrollTop).toBe(2400);
+  // The caller's query changed (filters it owns): back to the top.
+  await render({
+    fillHeight: true,
+    data: rowsOf(100),
+    infinite,
+    resetKey: "b",
+  });
+  expect(el.scrollTop).toBe(0);
+});
+
+it("an unknown server total hides the count and reports an unknown row count", async () => {
+  regionHeight = 2000;
+  await render({
+    fillHeight: true,
+    data: rowsOf(5),
+    infinite: {
+      total: null,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      isError: false,
+      fetchNextPage: vi.fn(),
+    },
+  });
+  expect(container.querySelector('[data-slot="table-count"]')).toBeNull();
+  expect(container.querySelector("table")?.getAttribute("aria-rowcount")).toBe(
+    "-1"
+  );
+});
+
+it("the empty state counts its message row", async () => {
+  await render({ data: [] });
+  expect(container.querySelector("table")?.getAttribute("aria-rowcount")).toBe(
+    "2"
+  );
+  expect(
+    container.querySelector("tbody tr")?.getAttribute("aria-rowindex")
+  ).toBe("2");
+});
+
+it("virtual spacer rows are hidden cells spanning every column", async () => {
+  regionHeight = 10 * ROW_HEIGHT;
+  await render({ fillHeight: true, data: rowsOf(500) });
+  const spacer = container.querySelector<HTMLElement>("tbody tr[aria-hidden]");
+  const cell = spacer?.querySelector("td");
+  expect(cell?.getAttribute("colspan")).toBe("1");
+  expect(cell?.style.height).toMatch(/px$/);
+});
+
+it("writing table state to the URL drops old pager params", async () => {
+  window.history.replaceState(null, "", "/servers?srv_p=3&srv_ps=50&tab=x");
+  try {
+    await render({ filterColumn: "name", data: rowsOf(3) });
+    const input = container.querySelector("input");
+    if (!input) throw new Error("no search box");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, "host");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(replace).toHaveBeenCalledWith("/servers?tab=x&srv_q=host", {
+      scroll: false,
+    });
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
 });

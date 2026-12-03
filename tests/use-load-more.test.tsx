@@ -72,6 +72,7 @@ function Probe(props: {
   hasNextPage: boolean;
   isFetching: boolean;
   onLoadMore: () => void;
+  isError?: boolean;
   root?: Element | null;
 }) {
   const ref = useLoadMore(props);
@@ -157,5 +158,23 @@ it("asks once per page even if the sentinel reports again before the fetch start
       );
     }
   });
+  expect(onLoadMore).toHaveBeenCalledTimes(1);
+});
+
+it("stops after a failed page until the caller retries", async () => {
+  const onLoadMore = vi.fn();
+  await render({ hasNextPage: true, isFetching: false, onLoadMore });
+  act(() => intersect(true));
+  await render({ hasNextPage: true, isFetching: true, onLoadMore });
+  // The fetch fails: `hasNextPage` stays true, but nothing is observed, so a
+  // fresh observer cannot fire the same failing request again.
+  await render({
+    hasNextPage: true,
+    isFetching: false,
+    isError: true,
+    onLoadMore,
+  });
+  expect(observers.filter((o) => !o.disconnected)).toHaveLength(0);
+  act(() => intersect(true));
   expect(onLoadMore).toHaveBeenCalledTimes(1);
 });

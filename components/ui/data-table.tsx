@@ -119,11 +119,22 @@ export type DataTableFacet = {
  * the end. Wire it to `useInfiniteQuery`.
  */
 export type DataTableInfinite = {
-  /** Rows matching the current query on the server; `null` when unknown. */
+  /**
+   * Rows matching the current query on the server, shown as the toolbar count.
+   * The server sends it with the first page only, so pass page 1's `total`;
+   * `null` (unknown) hides the count.
+   */
   total: number | null;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  /**
+   * The last next-page fetch failed (`isFetchNextPageError`). The table stops
+   * loading on scroll and offers a retry row instead.
+   */
+  isError: boolean;
   fetchNextPage: () => void;
+  /** Retry after a failed page; defaults to `fetchNextPage`. */
+  onRetry?: () => void;
 };
 
 type DataTableProps<TData extends RowData> = {
@@ -202,6 +213,13 @@ type DataTableProps<TData extends RowData> = {
   /** Server mode (see `DataTableInfinite`). Leave unset for a full, client-side list. */
   infinite?: DataTableInfinite;
   /**
+   * The caller's own query (filters it keeps outside the table, e.g. a
+   * toolbar's URL params). A change scrolls the list back to the top, as a
+   * change of the table's own search, sort or facets does. Params neither of
+   * them owns (a dialog, a tab) never move the list.
+   */
+  resetKey?: string;
+  /**
    * True while a re-fetch triggered by the table's own state is in flight.
    * Fades the current rows instead of blanking them.
    */
@@ -262,6 +280,7 @@ export function DataTable<TData extends RowData>({
   emptyState,
   fillHeight,
   infinite,
+  resetKey,
   isPending,
   initialSorting,
   label,
@@ -435,6 +454,9 @@ export function DataTable<TData extends RowData>({
       );
     }
     const sort = sorting[0];
+    // Pager params from before lists scrolled; old links still carry them.
+    params.delete(`${urlKey}_p`);
+    params.delete(`${urlKey}_ps`);
     writeParam(params, `${urlKey}_s`, sort?.id ?? "");
     writeParam(params, `${urlKey}_d`, sort ? (sort.desc ? "desc" : "asc") : "");
     const next = params.toString();
@@ -510,11 +532,15 @@ export function DataTable<TData extends RowData>({
     React.useState<HTMLDivElement | null>(null);
   const [cardScrollElement, setCardScrollElement] =
     React.useState<HTMLDivElement | null>(null);
+  const getItemKey = React.useCallback(
+    (index: number) => rows[index]?.id ?? index,
+    [rows]
+  );
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollElement,
     estimateSize: () => (dense ? DENSE_ROW_ESTIMATE : ROW_ESTIMATE),
-    getItemKey: (index) => rows[index]?.id ?? index,
+    getItemKey,
     overscan: OVERSCAN,
     enabled: virtualize,
   });
@@ -522,16 +548,16 @@ export function DataTable<TData extends RowData>({
     count: rows.length,
     getScrollElement: () => cardScrollElement,
     estimateSize: () => CARD_ESTIMATE,
-    getItemKey: (index) => rows[index]?.id ?? index,
+    getItemKey,
     gap: CARD_GAP,
     overscan: OVERSCAN,
     enabled: virtualize && hasCardLayout,
   });
 
-  // A new query (search, sort, filters — the table's own or, in server mode,
-  // any URL param the parent reads) starts the list at the top. Pages landing
-  // for the same query leave the scroll position alone.
-  const queryKey = `${isServer ? paramsKey : ""}|${JSON.stringify(sorting)}|${JSON.stringify(columnFilters)}`;
+  // A new query (the table's own search, sort and facets, or the caller's
+  // `resetKey`) starts the list at the top. Pages landing for the same query,
+  // and URL params neither owns, leave the scroll position alone.
+  const queryKey = `${resetKey ?? ""}|${JSON.stringify(sorting)}|${JSON.stringify(columnFilters)}`;
   const shownQueryKey = React.useRef(queryKey);
   React.useEffect(() => {
     if (shownQueryKey.current === queryKey) return;
@@ -542,11 +568,17 @@ export function DataTable<TData extends RowData>({
 
   // One sentinel per layout: the hidden layout's (display: none) never
   // intersects, so only the visible one asks for pages.
+  const loadFailed = infinite?.isError ?? false;
   const loadMore = {
     hasNextPage: infinite?.hasNextPage ?? false,
     isFetching: infinite?.isFetchingNextPage ?? false,
+    isError: loadFailed,
     onLoadMore: () => infinite?.fetchNextPage(),
   };
+  const retryLoad = () => (infinite?.onRetry ?? infinite?.fetchNextPage)?.();
+  // A failed page replaces the sentinel: scrolling must not repeat a request
+  // that just failed (a 4xx is never retried by the query client either).
+  const watchForMore = (infinite?.hasNextPage ?? false) && !loadFailed;
   const tableSentinel = useLoadMore({
     ...loadMore,
     root: virtualize ? scrollElement : null,
@@ -592,11 +624,18 @@ export function DataTable<TData extends RowData>({
   // Either source of latency dims the rows: the caller's own mutation, or the
   // table's URL-sync navigation.
   const busy = isPending || syncPending;
-  // Rows matching the current query — not the rows loaded so far.
+  // Rows matching the current query — not the rows loaded so far. In server
+  // mode only the server knows it; `null` until it says.
   const matchingCount = isServer
-    ? (infinite.total ?? rows.length)
+    ? infinite.total
     : table.getFilteredRowModel().rows.length;
   const headerGroups = table.getHeaderGroups();
+  // The list's real size for screen readers (header rows included); -1 means
+  // unknown. With no rows the body holds one message row.
+  const ariaRowCount =
+    matchingCount == null
+      ? -1
+      : headerGroups.length + (hasRows ? matchingCount : 1);
   const visibleColumnCount = table.getVisibleLeafColumns().length;
 
   const renderTableRow = (row: Row<DataTableFeatures, TData>, index: number) => (
@@ -723,12 +762,14 @@ export function DataTable<TData extends RowData>({
             {t("reset")}
           </Button>
         ) : null}
+        {matchingCount != null && (
         <span
           data-slot="table-count"
           className="ms-auto whitespace-nowrap text-sm text-muted-foreground tabular-nums"
         >
           {countLabel(matchingCount)}
         </span>
+        )}
         {hasHideableColumns && (
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -805,7 +846,12 @@ export function DataTable<TData extends RowData>({
           {loadingMore && (
             <Skeleton aria-hidden className="h-28 w-full shrink-0 rounded-lg" />
           )}
-          {infinite?.hasNextPage && (
+          {loadFailed && (
+            <div className="rounded-md border">
+              <LoadMoreError onRetry={retryLoad} />
+            </div>
+          )}
+          {watchForMore && (
             <div ref={cardSentinel} aria-hidden className="h-px shrink-0" />
           )}
         </div>
@@ -829,7 +875,7 @@ export function DataTable<TData extends RowData>({
           aria-label={label}
           // The real size of the list (header row included), so a screen
           // reader can say "row 120 of 467" while only a window is rendered.
-          aria-rowcount={headerGroups.length + matchingCount}
+          aria-rowcount={ariaRowCount}
           className={cn(
             dense && "[&_td]:h-9 [&_td]:py-1 [&_th]:h-8",
             tableClassName
@@ -877,7 +923,7 @@ export function DataTable<TData extends RowData>({
           </TableHeader>
           <TableBody>
             {!hasRows ? (
-              <TableRow>
+              <TableRow aria-rowindex={headerGroups.length + 1}>
                 <TableCell colSpan={visibleColumnCount} className="p-0">
                   {emptyContent}
                 </TableCell>
@@ -885,14 +931,14 @@ export function DataTable<TData extends RowData>({
             ) : virtualRows ? (
               <>
                 {padTop > 0 && (
-                  <tr aria-hidden style={{ height: padTop }} />
+                  <SpacerRow height={padTop} colSpan={visibleColumnCount} />
                 )}
                 {virtualRows.map((item) => {
                   const row = rows[item.index];
                   return row ? renderTableRow(row, item.index) : null;
                 })}
                 {padBottom > 0 && (
-                  <tr aria-hidden style={{ height: padBottom }} />
+                  <SpacerRow height={padBottom} colSpan={visibleColumnCount} />
                 )}
               </>
             ) : (
@@ -914,7 +960,14 @@ export function DataTable<TData extends RowData>({
                   ))}
                 </TableRow>
               ))}
-            {infinite?.hasNextPage && (
+            {loadFailed && (
+              <TableRow>
+                <TableCell colSpan={visibleColumnCount} className="p-0">
+                  <LoadMoreError onRetry={retryLoad} />
+                </TableCell>
+              </TableRow>
+            )}
+            {watchForMore && (
               <tr ref={tableSentinel} aria-hidden>
                 <td colSpan={visibleColumnCount} className="h-px p-0" />
               </tr>
@@ -924,9 +977,35 @@ export function DataTable<TData extends RowData>({
       </div>
       {isServer && (
         <div role="status" aria-live="polite" className="sr-only">
-          {loadingMore ? t("loadingMore") : ""}
+          {loadingMore
+            ? t("loadingMore")
+            : loadFailed
+              ? t("loadMoreFailed")
+              : ""}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Stands in for the virtualised rows above or below the rendered window. */
+function SpacerRow({ height, colSpan }: { height: number; colSpan: number }) {
+  return (
+    <tr aria-hidden>
+      <td colSpan={colSpan} className="p-0 border-0" style={{ height }} />
+    </tr>
+  );
+}
+
+/** Shown after the last loaded row when the next page failed to load. */
+function LoadMoreError({ onRetry }: { onRetry: () => void }) {
+  const t = useTranslations("dataTable");
+  return (
+    <div className="flex items-center justify-center gap-3 px-4 py-3 text-sm text-muted-foreground">
+      <span>{t("loadMoreFailed")}</span>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        {t("retry")}
+      </Button>
     </div>
   );
 }

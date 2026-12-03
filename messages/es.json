@@ -55,7 +55,9 @@
     "selectedCount": "{count, plural, one {# fila seleccionada} other {# filas seleccionadas}}",
     "clearSelection": "Limpiar",
     "reset": "Restablecer",
-    "loadingMore": "Cargando más…"
+    "loadingMore": "Cargando más…",
+    "loadMoreFailed": "No se pudieron cargar más filas.",
+    "retry": "Reintentar"
   },
   "breadcrumbs": {
     "projects": "Proyectos",

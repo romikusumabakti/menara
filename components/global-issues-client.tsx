@@ -591,8 +591,11 @@ export function GlobalIssuesClient({
             total,
             hasNextPage: false,
             isFetchingNextPage: false,
+            isError: false,
             fetchNextPage: () => {},
           }}
+          // The toolbar's filters live outside the table's own params.
+          resetKey={JSON.stringify(filters)}
           countLabel={(count) => t("count", { count })}
           isPending={isPending}
           emptyState={renderEmpty()}

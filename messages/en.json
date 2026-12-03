@@ -55,7 +55,9 @@
     "selectedCount": "{count, plural, one {# row selected} other {# rows selected}}",
     "clearSelection": "Clear",
     "reset": "Reset",
-    "loadingMore": "Loading more…"
+    "loadingMore": "Loading more…",
+    "loadMoreFailed": "Couldn't load more rows.",
+    "retry": "Retry"
   },
   "breadcrumbs": {
     "projects": "Projects",

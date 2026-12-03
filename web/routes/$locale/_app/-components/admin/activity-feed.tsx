@@ -1268,6 +1268,17 @@ export function ActivityFeed({
   React.useEffect(() => {
     setScroller(document.getElementById("main-content"));
   }, []);
+  // A different filter is a different feed: start it from its newest event
+  // rather than wherever the previous one was scrolled to.
+  const filterKey = [filters.actor, filters.area, filters.from, filters.to].join(
+    "\u0000"
+  );
+  const shownFilterKey = React.useRef(filterKey);
+  React.useEffect(() => {
+    if (shownFilterKey.current === filterKey) return;
+    shownFilterKey.current = filterKey;
+    document.getElementById("main-content")?.scrollTo({ top: 0 });
+  }, [filterKey]);
   const sentinel = useLoadMore({
     hasNextPage: feed.hasNextPage,
     isFetching: feed.isFetching,

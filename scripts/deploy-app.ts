@@ -100,7 +100,7 @@ if (command === "create-config-env") {
     }
     if (isUniqueViolation(error)) {
       console.error(
-        `Project ${project} already has an environment named ${name}`
+        `Project ${project} already has an environment with that name or URL name; choose another name`
       );
       process.exit(1);
     }

@@ -101,6 +101,8 @@ const CARD_GAP = 12;
 const OVERSCAN = 10;
 /** Placeholder rows after the last row while the next page loads. */
 const LOADING_ROWS = 3;
+/** Server-mode search waits this long after the last keystroke (as the issues filter bar does). */
+const SEARCH_DEBOUNCE_MS = 300;
 
 /**
  * A multi-value filter on one column. The column's `filterFn` must accept a
@@ -522,6 +524,30 @@ export function DataTable<TData extends RowData>({
     ? ((table.getColumn(filterColumn)?.getFilterValue() as string) ?? "")
     : "";
 
+  // The search box keeps its own text. In server mode every committed change
+  // is a URL write and a request, so typing commits once per pause; the box
+  // never shows anything but what was typed.
+  const [searchText, setSearchText] = React.useState(filterValue);
+  const committedSearch = React.useRef(filterValue);
+  const commitSearch = (value: string) => {
+    committedSearch.current = value;
+    if (filterColumn) table.getColumn(filterColumn)?.setFilterValue(value);
+  };
+  React.useEffect(() => {
+    // A change nobody here committed (back button, "clear filter") wins.
+    if (filterValue === committedSearch.current) return;
+    committedSearch.current = filterValue;
+    setSearchText(filterValue);
+  }, [filterValue]);
+  const commitPendingSearch = React.useEffectEvent(() =>
+    commitSearch(searchText)
+  );
+  React.useEffect(() => {
+    if (!isServer || searchText === committedSearch.current) return;
+    const id = setTimeout(commitPendingSearch, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [isServer, searchText]);
+
   const rows = table.getRowModel().rows;
   const hasRows = rows.length > 0;
   const isFiltered = !!filterColumn && filterValue.trim().length > 0;
@@ -820,10 +846,11 @@ export function DataTable<TData extends RowData>({
         {filterColumn && (
           <Input
             placeholder={filterPlaceholder ?? t("searchPlaceholder")}
-            value={filterValue}
-            onChange={(e) =>
-              table.getColumn(filterColumn)?.setFilterValue(e.target.value)
-            }
+            value={searchText}
+            onChange={(e) => {
+              setSearchText(e.target.value);
+              if (!isServer) commitSearch(e.target.value);
+            }}
             className="max-w-sm"
           />
         )}

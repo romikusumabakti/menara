@@ -551,3 +551,54 @@ it("the active row stays within the rows when they shrink", async () => {
   await press("k");
   expect(activeRow()?.textContent).toContain("host-0000");
 });
+
+async function typeInSearch(value: string) {
+  const input = container.querySelector("input");
+  if (!input) throw new Error("no search box");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return input;
+}
+
+it("a server-mode search writes the URL once per pause, keeping the typed text", async () => {
+  vi.useFakeTimers();
+  try {
+    window.history.replaceState(null, "", "/servers");
+    await render({
+      filterColumn: "name",
+      data: rowsOf(3),
+      infinite: {
+        hasNextPage: false,
+        isFetchingNextPage: false,
+        isError: false,
+        fetchNextPage: vi.fn(),
+        total: 3,
+      },
+    });
+    let input: HTMLInputElement | null = null;
+    for (const text of ["h", "ho", "hos", "host", "host-"]) {
+      input = await typeInSearch(text);
+      await act(async () => {
+        vi.advanceTimersByTime(50);
+      });
+    }
+    expect(input?.value).toBe("host-");
+    expect(replace).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith("/servers?srv_q=host-", {
+      scroll: false,
+    });
+    expect(container.querySelector("input")?.value).toBe("host-");
+  } finally {
+    vi.useRealTimers();
+    window.history.replaceState(null, "", "/");
+  }
+});

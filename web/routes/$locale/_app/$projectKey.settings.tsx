@@ -140,7 +140,7 @@ function ProjectSettingsPage() {
         }
         className="max-w-4xl w-full"
       >
-        <TabsList>
+        <TabsList variant="line">
           <TabsTrigger value="details">{t("tabDetails")}</TabsTrigger>
           <TabsTrigger value="sources">{t("tabSources")}</TabsTrigger>
           <TabsTrigger value="jira">{t("tabJira")}</TabsTrigger>

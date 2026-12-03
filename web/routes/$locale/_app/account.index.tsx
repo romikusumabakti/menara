@@ -98,7 +98,7 @@ function AccountPage() {
         }
         className="gap-6 max-w-3xl w-full"
       >
-        <TabsList>
+        <TabsList variant="line">
           <TabsTrigger value="profile">
             <UserRound className="size-4" />
             {t("tabs.profile")}

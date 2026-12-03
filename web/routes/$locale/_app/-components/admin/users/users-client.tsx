@@ -182,7 +182,7 @@ export function UsersClient({
         onValueChange={onTabChange}
         className="flex flex-1 min-h-0 flex-col gap-4"
       >
-        <TabsList className="shrink-0">
+        <TabsList variant="line" className="shrink-0">
           <TabsTrigger value="users">
             {t("listCardTitle")}
             <span className="text-muted-foreground">{activeCount}</span>

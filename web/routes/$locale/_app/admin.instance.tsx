@@ -45,11 +45,23 @@ export const Route = createFileRoute("/$locale/_app/admin/instance")({
 function InstancePage() {
   const t = useTranslations("instance");
   const { tab } = Route.useSearch();
+  const navigate = Route.useNavigate();
   return (
     <>
       <PageHeader title={t("title")} subtitle={t("subtitle")} />
-      <Tabs defaultValue={tab ?? "backups"} className="w-full">
-        <TabsList>
+      <Tabs
+        value={tab ?? "backups"}
+        onValueChange={(next) =>
+          navigate({
+            search: {
+              tab: next === "backups" ? undefined : (next as InstanceTab),
+            },
+            replace: true,
+          })
+        }
+        className="w-full"
+      >
+        <TabsList variant="line">
           <TabsTrigger value="backups">{t("tabBackups")}</TabsTrigger>
           <TabsTrigger value="updates">{t("tabUpdates")}</TabsTrigger>
           <TabsTrigger value="ssh-key">{t("tabSshKey")}</TabsTrigger>

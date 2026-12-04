@@ -13,6 +13,7 @@ import { loaderQuery } from "@/web/query-client";
 import { ListPending } from "./-components/list-pending";
 import {
   ServersTabs,
+  searchWithConnection,
   searchWithTab,
   serversSearch,
 } from "./-components/servers/servers-tabs";
@@ -30,7 +31,7 @@ export const Route = createFileRoute("/$locale/_app/servers/")({
 
 function ServersPage() {
   const t = useTranslations("servers");
-  const { tab } = Route.useSearch();
+  const { tab, conn } = Route.useSearch();
   const navigate = Route.useNavigate();
   const me = useMe();
   const canAccess = useCanOrg();
@@ -65,6 +66,13 @@ function ServersPage() {
         onTabChange={(next) =>
           navigate({
             search: (prev) => searchWithTab(prev, next),
+            replace: true,
+          })
+        }
+        connectionId={conn}
+        onConnectionChange={(next) =>
+          navigate({
+            search: (prev) => searchWithConnection(prev, next),
             replace: true,
           })
         }

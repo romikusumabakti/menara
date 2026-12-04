@@ -18,24 +18,48 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { Link } from "@/i18n/navigation";
 import { formatBytes } from "@/lib/utils";
 import {
   type DiscoveredGuestRow,
   hideGuest,
+  type LinkSuggestionRow,
+  linkSuggestionsQuery,
+  listConnectionsQuery,
   listDiscoveredQuery,
   unhideGuest,
 } from "@/web/api/proxmox";
 import { apiErrorText } from "../admin/proxmox/error-text";
 import { AdoptDialog } from "./adopt-dialog";
+import { SuggestedGuests, SuggestionKind, useLinkGuest } from "./proxmox-card";
 import { cpuPercent, ProxmoxStatusBadge } from "./proxmox-status";
+
+// The connection select's value for "every connection".
+const ALL_CONNECTIONS = "all";
 
 /**
  * Guests Proxmox reports that no server is linked to: adopt one into a
- * server, or hide the ones Menara will never manage (for everyone).
+ * server, or hide the ones Menara will never manage (for everyone). Above
+ * them, the servers the sync could not link by itself, each with its
+ * suggested guests. Rendered for org server:manage only (ServersTabs).
  */
-export function DiscoveredTab() {
+export function DiscoveredTab({
+  connectionId,
+  onConnectionChange,
+}: {
+  /** Only this connection's guests; from the URL (`conn`). */
+  connectionId?: string;
+  onConnectionChange: (connectionId: string | undefined) => void;
+}) {
   const t = useTranslations("serversProxmox");
   const tErrors = useTranslations("proxmox.errors");
   const [showHidden, setShowHidden] = React.useState(false);
@@ -43,9 +67,20 @@ export function DiscoveredTab() {
     null
   );
   const [busyId, setBusyId] = React.useState<string | null>(null);
+  const connections = useQuery(listConnectionsQuery());
+  const connectionList = connections.data ?? [];
+  // A stale id (a deleted connection) in the URL falls back to every one.
+  const filter =
+    connections.data && !connectionList.some((c) => c.id === connectionId)
+      ? undefined
+      : connectionId;
   const list = useQuery(
-    listDiscoveredQuery(showHidden ? { includeHidden: true } : {})
+    listDiscoveredQuery({
+      ...(filter ? { connectionId: filter } : {}),
+      ...(showHidden ? { includeHidden: true } : {}),
+    })
   );
+  const suggestions = useQuery(linkSuggestionsQuery());
 
   const setHidden = React.useCallback(
     async (guest: DiscoveredGuestRow, hidden: boolean) => {
@@ -157,17 +192,54 @@ export function DiscoveredTab() {
 
   return (
     <div className="flex flex-col gap-4">
+      {suggestions.data && suggestions.data.length > 0 ? (
+        <LinkSuggestions suggestions={suggestions.data} />
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           {t("discoveredDescription")}
         </p>
-        <div className="flex items-center gap-2">
-          <Switch
-            id="discovered-show-hidden"
-            checked={showHidden}
-            onCheckedChange={setShowHidden}
-          />
-          <Label htmlFor="discovered-show-hidden">{t("showHidden")}</Label>
+        <div className="flex items-center gap-4">
+          {connectionList.length > 1 ? (
+            <Select
+              value={filter ?? ALL_CONNECTIONS}
+              onValueChange={(value) =>
+                onConnectionChange(
+                  value && value !== ALL_CONNECTIONS ? value : undefined
+                )
+              }
+            >
+              <SelectTrigger
+                className="w-48"
+                aria-label={t("filterConnection")}
+              >
+                <SelectValue>
+                  {(value: string) =>
+                    connectionList.find((c) => c.id === value)?.name ??
+                    t("allConnections")
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_CONNECTIONS}>
+                  {t("allConnections")}
+                </SelectItem>
+                {connectionList.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <Switch
+              id="discovered-show-hidden"
+              checked={showHidden}
+              onCheckedChange={setShowHidden}
+            />
+            <Label htmlFor="discovered-show-hidden">{t("showHidden")}</Label>
+          </div>
         </div>
       </div>
       {list.isSuccess && guests.length === 0 ? (
@@ -200,6 +272,47 @@ export function DiscoveredTab() {
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The servers the sync did not link by itself (a guessed or ambiguous match,
+ * or a linked guest that moved), with their suggested guests and Link.
+ */
+function LinkSuggestions({
+  suggestions,
+}: {
+  suggestions: LinkSuggestionRow[];
+}) {
+  const t = useTranslations("serversProxmox");
+  const { busy, link } = useLinkGuest();
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border p-4">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-sm font-medium">
+          {t("suggestionsCount", { count: suggestions.length })}
+        </h2>
+        <p className="text-sm text-muted-foreground">{t("suggestionsHint")}</p>
+      </div>
+      {suggestions.map((s) => (
+        <div key={s.serverId} className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/servers/${s.serverId}`}
+              className="font-medium underline-offset-4 hover:underline"
+            >
+              {s.serverName}
+            </Link>
+            <SuggestionKind kind={s.kind} />
+          </div>
+          <SuggestedGuests
+            guests={s.guests}
+            busy={busy}
+            onLink={(guestId) => link(s.serverId, guestId, s.current)}
+          />
+        </div>
+      ))}
+    </section>
   );
 }
 

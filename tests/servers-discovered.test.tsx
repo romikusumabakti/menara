@@ -18,7 +18,11 @@ const api = vi.hoisted(() => ({
   sshKey: vi.fn(),
   line: vi.fn(),
   reinstall: vi.fn(),
+  connections: vi.fn(),
+  suggestions: vi.fn(),
+  link: vi.fn(),
 }));
+const dialog = vi.hoisted(() => ({ confirm: vi.fn() }));
 const search = vi.hoisted(() => ({ value: "" }));
 const toast = vi.hoisted(() => ({
   success: vi.fn(),
@@ -38,13 +42,24 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ),
 }));
 vi.mock("@/components/dialog-provider", () => ({
-  useDialog: () => ({ confirm: vi.fn(), confirmTyping: vi.fn() }),
+  useDialog: () => ({ confirm: dialog.confirm, confirmTyping: vi.fn() }),
 }));
 vi.mock("@/web/api/proxmox", () => ({
-  listDiscoveredQuery: (filters: { includeHidden?: boolean } = {}) => ({
+  listDiscoveredQuery: (
+    filters: { connectionId?: string; includeHidden?: boolean } = {}
+  ) => ({
     queryKey: ["proxmox", "listDiscovered", [filters]],
     queryFn: () => api.list(filters),
   }),
+  listConnectionsQuery: () => ({
+    queryKey: ["proxmox", "listConnections"],
+    queryFn: api.connections,
+  }),
+  linkSuggestionsQuery: (serverId?: string) => ({
+    queryKey: ["proxmox", "linkSuggestions", serverId ?? null],
+    queryFn: () => api.suggestions(serverId),
+  }),
+  linkServer: api.link,
   hideGuest: api.hide,
   unhideGuest: api.unhide,
   adoptDefaultsQuery: (id: string) => ({
@@ -74,6 +89,7 @@ vi.mock("@/web/api/instance", () => ({
 import { DiscoveredTab } from "../web/routes/$locale/_app/-components/servers/discovered-tab";
 import {
   ServersTabs,
+  searchWithConnection,
   searchWithTab,
   serversSearch,
 } from "../web/routes/$locale/_app/-components/servers/servers-tabs";
@@ -130,6 +146,8 @@ async function render(node: React.ReactNode) {
 
 beforeEach(() => {
   restoreLayout = stubTableLayout({ regionHeight: () => 2000 });
+  api.connections.mockResolvedValue([{ id: "c1", name: "node-a" }]);
+  api.suggestions.mockResolvedValue([]);
   api.list.mockResolvedValue([
     guest(),
     guest({
@@ -204,6 +222,8 @@ describe("servers tabs", () => {
         can={ALL}
         tab={undefined}
         onTabChange={() => {}}
+        connectionId={undefined}
+        onConnectionChange={() => {}}
       />
     );
     await flush();
@@ -218,6 +238,8 @@ describe("servers tabs", () => {
         can={NONE}
         tab="discovered"
         onTabChange={() => {}}
+        connectionId={undefined}
+        onConnectionChange={() => {}}
       />
     );
     await flush();
@@ -236,6 +258,20 @@ describe("servers search", () => {
       tab: "discovered",
     });
     expect(serversSearch({ srv_q: "x", tab: "bogus" })).toEqual({ srv_q: "x" });
+  });
+
+  it("keeps a connection filter and sets or clears it, keeping the rest", () => {
+    expect(serversSearch({ tab: "discovered", conn: "c2" })).toEqual({
+      tab: "discovered",
+      conn: "c2",
+    });
+    expect(serversSearch({ conn: "" })).toEqual({});
+    expect(serversSearch({ conn: 7 })).toEqual({});
+    const prev = { tab: "discovered", disc_q: "web" };
+    expect(searchWithConnection(prev, "c2")).toEqual({ ...prev, conn: "c2" });
+    expect(searchWithConnection({ ...prev, conn: "c2" }, undefined)).toEqual(
+      prev
+    );
   });
 
   it("keeps table state over a tab round trip", () => {
@@ -265,6 +301,8 @@ describe("servers search", () => {
         can={ALL}
         tab={undefined}
         onTabChange={() => {}}
+        connectionId={undefined}
+        onConnectionChange={() => {}}
       />
     );
     await flush();
@@ -275,11 +313,131 @@ describe("servers search", () => {
 });
 
 describe("discovered list", () => {
+  const two = [
+    { id: "c1", name: "node-a" },
+    { id: "c2", name: "node-b" },
+  ];
+  const connectionSelect = () =>
+    document.querySelector<HTMLElement>(`[aria-label='${t.filterConnection}']`);
+
+  it("filters by the connection in the URL and offers the select only for several connections", async () => {
+    api.connections.mockResolvedValue(two);
+    await render(
+      <DiscoveredTab connectionId="c2" onConnectionChange={() => {}} />
+    );
+    await flush();
+    expect(api.list).toHaveBeenLastCalledWith({ connectionId: "c2" });
+    expect(connectionSelect()?.textContent).toContain("node-b");
+  });
+
+  it("hides the connection select with a single connection", async () => {
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
+    await flush();
+    expect(api.list).toHaveBeenLastCalledWith({});
+    expect(connectionSelect()).toBeNull();
+  });
+
+  it("reports a picked connection", async () => {
+    api.connections.mockResolvedValue(two);
+    const onChange = vi.fn();
+    await render(<DiscoveredTab onConnectionChange={onChange} />);
+    await flush();
+    expect(connectionSelect()?.textContent).toContain(t.allConnections);
+    await click(connectionSelect());
+    await flush();
+    const option = (label: string) =>
+      [...document.querySelectorAll<HTMLElement>("[role='option']")].find(
+        (o) => o.textContent?.trim() === label
+      );
+    await click(option("node-b"));
+    expect(onChange).toHaveBeenLastCalledWith("c2");
+  });
+
+  it("lists link suggestions with their count and kind, and Link links", async () => {
+    api.suggestions.mockResolvedValue([
+      {
+        serverId: "s1",
+        serverName: "web-1",
+        kind: "guessed",
+        current: null,
+        guests: [
+          {
+            id: "g9",
+            name: "web-guest",
+            connectionName: "node-a",
+            node: "pve1",
+            vmid: 120,
+            type: "qemu",
+            status: "running",
+            addresses: [{ address: "10.0.0.120", source: "name" }],
+          },
+        ],
+      },
+    ]);
+    api.link.mockResolvedValue({ serverId: "s1", guestId: "g9" });
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
+    await flush();
+    expect(api.suggestions).toHaveBeenCalledWith(undefined);
+    expect(text()).toContain("1 link suggestion");
+    expect(text()).toContain(t.suggestionGuessed);
+    expect(text()).toContain("web-1");
+    expect(text()).toContain("web-guest");
+    expect(
+      document.querySelector("a[href='/servers/s1']")?.textContent
+    ).toContain("web-1");
+    await click(button(t.link));
+    await flush();
+    expect(dialog.confirm).not.toHaveBeenCalled();
+    expect(api.link).toHaveBeenCalledWith("s1", "g9");
+    expect(toast.success).toHaveBeenCalledWith(t.linked);
+  });
+
+  it("confirms before replacing the current link of a moved guest", async () => {
+    api.suggestions.mockResolvedValue([
+      {
+        serverId: "s1",
+        serverName: "web-1",
+        kind: "moved",
+        current: { connectionName: "node-a", node: "pve1", vmid: 101 },
+        guests: [
+          {
+            id: "g9",
+            name: "web-guest",
+            connectionName: "node-b",
+            node: "pve2",
+            vmid: 120,
+            type: "qemu",
+            status: "running",
+            addresses: [],
+          },
+        ],
+      },
+    ]);
+    dialog.confirm.mockResolvedValue(false);
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
+    await flush();
+    expect(text()).toContain(t.suggestionMoved);
+    await click(button(t.link));
+    await flush();
+    expect(dialog.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringContaining("node-a · pve1 · VMID 101"),
+      })
+    );
+    expect(api.link).not.toHaveBeenCalled();
+  });
+
+  it("shows no suggestions section when there are none", async () => {
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
+    await flush();
+    expect(text()).not.toContain("link suggestion");
+  });
+
   it("shows a coded adopt-defaults error with Try again", async () => {
     api.defaults.mockRejectedValueOnce(
       new ApiError(404, "gone", "proxmoxGuestNotFound")
     );
-    await render(<DiscoveredTab />);
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
     await flush();
     await click(button(t.adopt));
     await flush();
@@ -291,7 +449,7 @@ describe("discovered list", () => {
   });
 
   it("labels a name-derived address Guessed and a config one From config", async () => {
-    await render(<DiscoveredTab />);
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
     await flush();
     const rows = [...document.querySelectorAll("tbody tr")].map(
       (r) => r.textContent ?? ""
@@ -307,7 +465,7 @@ describe("discovered list", () => {
   it("hides a guest, and Show hidden brings hidden guests back with Show again", async () => {
     api.hide.mockResolvedValue({ id: "g1", hiddenAt: "2026-12-04T10:00:00Z" });
     api.unhide.mockResolvedValue({ id: "g2", hiddenAt: null });
-    await render(<DiscoveredTab />);
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
     await flush();
     await click(button(t.hide));
     expect(api.hide).toHaveBeenCalledWith("g1");
@@ -322,7 +480,7 @@ describe("discovered list", () => {
   });
 
   it("adopt opens the form prefilled and notes a guessed host", async () => {
-    await render(<DiscoveredTab />);
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
     await flush();
     await click(button(t.adopt));
     await flush();
@@ -341,7 +499,7 @@ describe("discovered list", () => {
       hostSource: "config",
       username: null,
     });
-    await render(<DiscoveredTab />);
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
     await flush();
     const adoptButtons = buttons().filter(
       (b) => b.textContent?.trim() === t.adopt
@@ -359,7 +517,7 @@ describe("discovered list", () => {
       data: { id: "s-new", name: "app-112" },
       message: "Server created",
     });
-    await render(<DiscoveredTab />);
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
     await flush();
     await click(button(t.adopt));
     await flush();
@@ -392,7 +550,7 @@ describe("discovered list", () => {
       message: "english fallback",
       code: "proxmoxGuestAlreadyLinked",
     });
-    await render(<DiscoveredTab />);
+    await render(<DiscoveredTab onConnectionChange={() => {}} />);
     await flush();
     await click(button(t.adopt));
     await flush();

@@ -342,6 +342,8 @@ export type ServerLinkSuggestion = {
   serverId: string;
   serverName: string;
   kind: LinkSuggestion["kind"];
+  /** The guest the server is linked to now; linking replaces it. */
+  current: { connectionName: string; node: string; vmid: number } | null;
   guests: SuggestedGuest[];
 };
 
@@ -366,29 +368,42 @@ export async function linkSuggestions(
     new Map(inputs.servers.map((s) => [s.id, s.proxmoxGuestId !== null]))
   ).filter((s) => !serverId || s.serverId === serverId);
   const guestById = new Map(inputs.guests.map((g) => [g.guestId, g]));
-  const serverName = new Map(inputs.servers.map((s) => [s.id, s.name]));
-  return visible.map((s) => ({
-    serverId: s.serverId,
-    serverName: serverName.get(s.serverId) ?? "",
-    kind: s.kind,
-    guests: s.guestIds.flatMap((id) => {
-      const g = guestById.get(id);
-      return g
-        ? [
-            {
-              id: g.guestId,
-              name: g.name,
-              connectionName: g.connectionName,
-              node: g.node,
-              vmid: g.vmid,
-              type: g.type,
-              status: g.status,
-              addresses: g.addresses,
-            },
-          ]
-        : [];
-    }),
-  }));
+  const serverById = new Map(inputs.servers.map((s) => [s.id, s]));
+  return visible.map((s) => {
+    const server = serverById.get(s.serverId);
+    const current = server?.proxmoxGuestId
+      ? guestById.get(server.proxmoxGuestId)
+      : undefined;
+    return {
+      serverId: s.serverId,
+      serverName: server?.name ?? "",
+      kind: s.kind,
+      current: current
+        ? {
+            connectionName: current.connectionName,
+            node: current.node,
+            vmid: current.vmid,
+          }
+        : null,
+      guests: s.guestIds.flatMap((id) => {
+        const g = guestById.get(id);
+        return g
+          ? [
+              {
+                id: g.guestId,
+                name: g.name,
+                connectionName: g.connectionName,
+                node: g.node,
+                vmid: g.vmid,
+                type: g.type,
+                status: g.status,
+                addresses: g.addresses,
+              },
+            ]
+          : [];
+      }),
+    };
+  });
 }
 
 async function lockServer(tx: Tx, id: string) {

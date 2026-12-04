@@ -447,6 +447,8 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
         serverId: srv,
         serverName: "Moved 30",
         kind: "moved",
+        // The guest the server is linked to now, for the replace confirm.
+        current: { connectionName: "Node A", node: "pve1", vmid: 150 },
         guests: [
           expect.objectContaining({
             id: after,
@@ -497,6 +499,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
     const all = await svc.linkSuggestions();
     expect(all.find((s) => s.serverId === srv)).toMatchObject({
       kind: "guessed",
+      current: null,
       guests: [expect.objectContaining({ id: g })],
     });
     const other = await server("Taker 32", "10.20.0.132");

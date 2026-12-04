@@ -78,7 +78,8 @@ the server page.
   drift, but they never auto-link.
 - A **guessed** match, an **ambiguous** match (several guests) or a guest that
   **moved** (same server, different guest) never links by itself. It becomes a
-  suggestion on the server page, linked with one click.
+  suggestion on the server page, linked with one click. Servers → Discovered in
+  Proxmox lists every suggestion with its count above the guests.
 - **Hidden** guests never link. Hiding is instance-wide and reversible with
   "Show hidden".
 - Menara never unlinks by itself. Unlink is an explicit action, and it does not
@@ -90,7 +91,8 @@ the server page.
 ## Adopting a guest
 
 On Servers → Discovered in Proxmox (needs the server manage permission), press
-**Adopt** on a guest. The server form opens prefilled with the name, the best
+**Adopt** on a guest. With more than one connection, the list can be filtered
+to one connection. The server form opens prefilled with the name, the best
 address and the connection's last used username. Saving creates the server
 already linked to the guest.
 

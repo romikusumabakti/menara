@@ -282,17 +282,118 @@ function Suggestions({
   suggestions: LinkSuggestionRow[];
 }) {
   const t = useTranslations("serversProxmox");
+  const { busy, link } = useLinkGuest();
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="font-medium">{t("suggestionsTitle")}</span>
+      {suggestions.map((s) => (
+        <div key={s.serverId} className="flex flex-col gap-2">
+          <SuggestionKind kind={s.kind} />
+          <SuggestedGuests
+            guests={s.guests}
+            busy={busy}
+            onLink={(guestId) => link(serverId, guestId, current)}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Why a guest is suggested rather than linked by itself. */
+export function SuggestionKind({ kind }: { kind: LinkSuggestionRow["kind"] }) {
+  const t = useTranslations("serversProxmox");
+  return (
+    <Badge variant="outline" className="w-fit">
+      {
+        {
+          guessed: t("suggestionGuessed"),
+          ambiguous: t("suggestionAmbiguous"),
+          moved: t("suggestionMoved"),
+        }[kind]
+      }
+    </Badge>
+  );
+}
+
+/** A suggestion's guests, each with where it runs and a Link button. */
+export function SuggestedGuests({
+  guests,
+  busy,
+  onLink,
+}: {
+  guests: LinkSuggestionRow["guests"];
+  busy: boolean;
+  onLink: (guestId: string) => void;
+}) {
+  const t = useTranslations("serversProxmox");
+  return (
+    <ul className="divide-y rounded-md border">
+      {guests.map((g) => (
+        <li
+          key={g.id}
+          className="flex items-center justify-between gap-3 px-3 py-2"
+        >
+          <div className="min-w-0">
+            <div className="font-medium truncate">{g.name}</div>
+            <div className="truncate text-xs text-muted-foreground">
+              {t("location", {
+                connection: g.connectionName,
+                node: g.node,
+                vmid: g.vmid,
+              })}
+              {g.addresses.length > 0
+                ? ` · ${g.addresses.map((a) => a.address).join(", ")}`
+                : ""}
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => onLink(g.id)}
+          >
+            {t("link")}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Where a server is linked now, as a link confirm names it. */
+export type CurrentGuest = {
+  connectionName: string;
+  node: string;
+  vmid: number;
+};
+
+/**
+ * Link a server to a suggested guest; when the server is linked already, ask
+ * first, since linking replaces that link.
+ */
+export function useLinkGuest() {
+  const t = useTranslations("serversProxmox");
   const tErrors = useTranslations("proxmox.errors");
   const tCommon = useTranslations("common");
   const dialog = useDialog();
   const [busy, setBusy] = useState(false);
 
-  async function link(guestId: string) {
+  async function link(
+    serverId: string,
+    guestId: string,
+    current: CurrentGuest | null
+  ) {
     if (current) {
       const ok = await dialog.confirm({
         title: t("linkTitle"),
         description: t("linkDescription", {
-          current: `${current.connectionName} · ${current.node} · VMID ${current.vmid}`,
+          current: t("location", {
+            connection: current.connectionName,
+            node: current.node,
+            vmid: current.vmid,
+          }),
         }),
         confirmText: t("link"),
         cancelText: tCommon("cancel"),
@@ -310,52 +411,5 @@ function Suggestions({
     }
   }
 
-  return (
-    <div className="flex flex-col gap-2">
-      <span className="font-medium">{t("suggestionsTitle")}</span>
-      {suggestions.map((s) => (
-        <div key={s.serverId} className="flex flex-col gap-2">
-          <Badge variant="outline" className="w-fit">
-            {
-              {
-                guessed: t("suggestionGuessed"),
-                ambiguous: t("suggestionAmbiguous"),
-                moved: t("suggestionMoved"),
-              }[s.kind]
-            }
-          </Badge>
-          <ul className="divide-y rounded-md border">
-            {s.guests.map((g) => (
-              <li
-                key={g.id}
-                className="flex items-center justify-between gap-3 px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <div className="font-medium truncate">{g.name}</div>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {t("location", {
-                      connection: g.connectionName,
-                      node: g.node,
-                      vmid: g.vmid,
-                    })}
-                    {g.addresses.length > 0
-                      ? ` · ${g.addresses.map((a) => a.address).join(", ")}`
-                      : ""}
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => link(g.id)}
-                >
-                  {t("link")}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-  );
+  return { busy, link };
 }

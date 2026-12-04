@@ -12,13 +12,18 @@ export type ServersTab = (typeof SERVERS_TABS)[number];
 
 /**
  * The Servers page's search params: every key passes through (the tables keep
- * their state in `srv_*` / `disc_*`), and `tab` is kept only when valid.
+ * their state in `srv_*` / `disc_*`), `tab` is kept only when valid and the
+ * discovered list's connection filter `conn` only when it is an id.
  */
 export function serversSearch(
   search: Record<string, unknown>
-): Record<string, unknown> & { tab?: ServersTab } {
-  const { tab, ...rest } = search;
-  return tab === "discovered" ? { ...rest, tab } : rest;
+): Record<string, unknown> & { tab?: ServersTab; conn?: string } {
+  const { tab, conn, ...rest } = search;
+  return {
+    ...rest,
+    ...(tab === "discovered" ? { tab } : {}),
+    ...(typeof conn === "string" && conn !== "" ? { conn } : {}),
+  };
 }
 
 /** The search after a tab switch: table state stays, `tab` only for Discovered. */
@@ -30,20 +35,35 @@ export function searchWithTab(
   return next === "servers" ? rest : { ...rest, tab: next };
 }
 
+/** The search with the discovered list's connection filter set or cleared. */
+export function searchWithConnection(
+  prev: Record<string, unknown>,
+  connectionId: string | undefined
+): Record<string, unknown> {
+  const { conn: _conn, ...rest } = prev;
+  return connectionId ? { ...rest, conn: connectionId } : rest;
+}
+
 /**
  * The server list, plus (org server:manage only) the guests Proxmox reports
- * that no server is linked to. The open tab lives in the URL.
+ * that no server is linked to. The open tab and the discovered list's
+ * connection filter live in the URL.
  */
 export function ServersTabs({
   servers,
   can,
   tab,
   onTabChange,
+  connectionId,
+  onConnectionChange,
 }: {
   servers: ServerRow[];
   can: ServerCapabilities;
   tab: ServersTab | undefined;
   onTabChange: (tab: ServersTab) => void;
+  /** The discovered list's connection filter (`conn` in the URL). */
+  connectionId: string | undefined;
+  onConnectionChange: (connectionId: string | undefined) => void;
 }) {
   const t = useTranslations("serversProxmox");
   const discovered = useQuery({
@@ -73,7 +93,10 @@ export function ServersTabs({
         <ServersClient servers={servers} can={can} />
       </TabsContent>
       <TabsContent value="discovered">
-        <DiscoveredTab />
+        <DiscoveredTab
+          connectionId={connectionId}
+          onConnectionChange={onConnectionChange}
+        />
       </TabsContent>
     </Tabs>
   );

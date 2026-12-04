@@ -45,7 +45,7 @@ export function DiskUsage({ disk }: { disk: ServerDisk | null | undefined }) {
     <span
       className="flex min-w-32 flex-col gap-1"
       data-disk-status={status}
-      title={t("status." + status)}
+      title={t(`status.${status}`)}
     >
       <span
         role="meter"

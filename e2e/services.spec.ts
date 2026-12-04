@@ -192,9 +192,7 @@ test("register services, add them to a project, target one, then create an envir
   }
   await page.getByRole("tab", { name: new RegExp(WORKER) }).click();
   await expect(
-    page
-      .locator('[data-slot="card-title"]')
-      .getByText(WORKER, { exact: true })
+    page.locator('[data-slot="card-title"]').getByText(WORKER, { exact: true })
   ).toBeVisible();
 });
 

@@ -20,32 +20,28 @@ export type TargetStatus = {
   liveTag: string | null;
 };
 
-const settledTime = (d: { createdAt: Date; finishedAt: Date | null }) =>
-  (d.finishedAt ?? d.createdAt).getTime();
+type Entry = TargetStatusInput["recentDeployments"][number];
 
+const byCreatedDesc = (a: Entry, b: Entry) =>
+  b.createdAt.getTime() - a.createdAt.getTime();
+
+/** The tag that is live: the current one when it succeeded, else the newest success. */
 function liveTagOf(t: TargetStatusInput): string | null {
   if (t.currentStatus === "success" && t.currentTag) {
     return t.currentTag;
   }
-  if (t.currentStatus === "failed" && t.previousTag) {
-    return t.previousTag;
-  }
-  let newest: (typeof t.recentDeployments)[number] | null = null;
-  for (const d of t.recentDeployments) {
-    if (
-      d.status === "success" &&
-      (!newest || settledTime(d) > settledTime(newest))
-    ) {
-      newest = d;
-    }
-  }
-  return newest?.tag ?? null;
+  return (
+    [...t.recentDeployments]
+      .filter((d) => d.status === "success")
+      .sort(byCreatedDesc)[0]?.tag ?? null
+  );
 }
 
 /**
  * The status rule shared by every target view: Deploying when a deployment is
- * queued or running; else Failed when the latest deployment failed; else Live
- * when one succeeded; else Not deployed.
+ * queued or running; else Failed when the newest deployment failed (including
+ * one that failed before its script reached the server; superseded and held
+ * entries are ignored); else Live when one succeeded; else Not deployed.
  */
 export function targetStatus(t: TargetStatusInput): TargetStatus {
   const liveTag = liveTagOf(t);
@@ -56,7 +52,10 @@ export function targetStatus(t: TargetStatusInput): TargetStatus {
   ) {
     return { kind: "deploying", liveTag };
   }
-  if (t.currentStatus === "failed") {
+  const newest = [...t.recentDeployments]
+    .filter((d) => d.status !== "superseded" && d.status !== "held")
+    .sort(byCreatedDesc)[0];
+  if (newest?.status === "failed") {
     return { kind: "failed", liveTag };
   }
   if (liveTag) {

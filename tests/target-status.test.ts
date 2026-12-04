@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { Deployment } from "@/lib/db/schema";
 import { targetStatus } from "@/lib/deploy/target-status";
 
-const d = (status: string, tag: string, minute: number) => ({
-  status: status as never,
+const d = (status: Deployment["status"], tag: string, minute: number) => ({
+  status,
   tag,
   createdAt: new Date(Date.UTC(2026, 0, 1, 0, minute)),
   finishedAt: new Date(Date.UTC(2026, 0, 1, 0, minute)),
@@ -30,7 +31,7 @@ describe("targetStatus", () => {
   });
 
   it("is deploying when one is queued or running", () => {
-    for (const s of ["queued", "running"]) {
+    for (const s of ["queued", "running"] as const) {
       expect(
         targetStatus({
           currentStatus: "success",
@@ -85,5 +86,39 @@ describe("targetStatus", () => {
         ],
       })
     ).toEqual({ kind: "live", liveTag: "v2" });
+  });
+
+  it("is failed when the newest deployment failed before its script started", () => {
+    expect(
+      targetStatus({
+        currentStatus: "success",
+        currentTag: "v1",
+        previousTag: null,
+        recentDeployments: [d("failed", "v2", 2), d("success", "v1", 1)],
+      })
+    ).toEqual({ kind: "failed", liveTag: "v1" });
+  });
+
+  it("ignores a newest superseded or held deployment", () => {
+    for (const s of ["superseded", "held"] as const) {
+      expect(
+        targetStatus({
+          currentStatus: "success",
+          currentTag: "v1",
+          recentDeployments: [
+            d(s, "v3", 3),
+            d("failed", "v2", 2),
+            d("success", "v1", 1),
+          ],
+        })
+      ).toEqual({ kind: "failed", liveTag: "v1" });
+      expect(
+        targetStatus({
+          currentStatus: "success",
+          currentTag: "v1",
+          recentDeployments: [d(s, "v3", 3), d("success", "v1", 1)],
+        })
+      ).toEqual({ kind: "live", liveTag: "v1" });
+    }
   });
 });

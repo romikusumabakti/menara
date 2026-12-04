@@ -1,0 +1,52 @@
+import { describe, expect, it, vi } from "vitest";
+
+const listeners = new Map<string, Set<() => void>>();
+vi.mock("@/lib/notifications/hub", () => ({
+  notificationHub: {
+    subscribe: (userId: string, cb: () => void) => {
+      const set = listeners.get(userId) ?? new Set();
+      set.add(cb);
+      listeners.set(userId, set);
+      return () => set.delete(cb);
+    },
+  },
+}));
+vi.mock("@/lib/auth-session", () => ({
+  requireSession: async () => ({ user: { id: "ua" } }),
+}));
+vi.mock("@/server/services/notifications", () => ({}));
+
+const { notificationsRouter } = await import("@/server/routes/notifications");
+
+async function readUntil(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  needle: string
+) {
+  const decoder = new TextDecoder();
+  let text = "";
+  while (!text.includes(needle)) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value);
+  }
+  return text;
+}
+
+describe("GET /stream", () => {
+  it("is an event stream that delivers only the session user's events", async () => {
+    const res = await notificationsRouter.request("/stream");
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    expect(res.headers.get("cache-control")).toContain("no-transform");
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    await readUntil(reader, ": connected");
+
+    expect(listeners.get("ua")?.size).toBe(1);
+    expect(listeners.get("ub")).toBeUndefined();
+    for (const cb of listeners.get("ua") ?? []) cb();
+    const text = await readUntil(reader, "event: notification");
+    expect(text).toContain("event: notification");
+
+    await reader.cancel();
+    await vi.waitFor(() => expect(listeners.get("ua")?.size).toBe(0));
+  });
+});

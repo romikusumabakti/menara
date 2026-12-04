@@ -9,7 +9,6 @@ import {
   UserRound,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { NotificationsToggle } from "@/components/notifications-toggle";
 import { PageHeader } from "@/components/page-header";
 import {
   Card,
@@ -63,7 +62,6 @@ export const Route = createFileRoute("/$locale/_app/account/")({
 function AccountPage() {
   const { tab } = Route.useSearch();
   const t = useTranslations("account");
-  const tNotif = useTranslations("notifications");
   const tPasskeys = useTranslations("account.passkeys");
   const router = useRouter();
   const me = useMe();
@@ -146,15 +144,6 @@ function AccountPage() {
                 appTimeZone={appTimeZone}
                 hasMicrosoft={account.hasMicrosoftAccount}
               />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>{tNotif("title")}</CardTitle>
-              <CardDescription>{tNotif("description")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <NotificationsToggle />
             </CardContent>
           </Card>
         </TabsContent>

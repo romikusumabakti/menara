@@ -173,22 +173,10 @@
   "activeTasks": {
     "trigger": "{count, plural, other {# 个运行中的任务}}",
     "title": "运行中的任务",
-    "subtitle": "{count, plural, other {当前 # 个任务正在运行}}",
-    "notifyTitleSuccess": "任务完成",
-    "notifyTitleFailed": "任务失败"
+    "subtitle": "{count, plural, other {当前 # 个任务正在运行}}"
   },
   "notifications": {
     "title": "通知",
-    "description": "当长时间运行的任务（备份、还原、模拟时间）完成时获得通知——即使此标签页不在焦点。",
-    "enable": "启用通知",
-    "disable": "禁用通知",
-    "enabled": "通知已启用",
-    "blockedTitle": "通知已被屏蔽",
-    "blockedDescription": "在浏览器设置中允许此网站的通知，然后刷新页面。",
-    "unsupportedTitle": "不支持",
-    "unsupportedDescription": "您的浏览器不支持网页通知。",
-    "permissionDeniedTitle": "权限被拒绝",
-    "permissionDeniedDescription": "您可以在浏览器的网站设置中重新允许通知。",
     "empty": "全部已读。",
     "markAllRead": "全部标为已读",
     "ariaLabel": "通知",
@@ -199,7 +187,14 @@
     "issue_mention": "提到了你：{key}-{number} · {title}",
     "jira_push_failed": "未发送到 Jira：{key}-{number}（{fields}）· {reason, select, conflict {Jira 中已先有更改，你的编辑已被丢弃} no_transition {Jira 工作流没有直接转到该状态的步骤} ambiguous_transition {有多个 Jira 状态符合，请在 Jira 中选择} other {Jira 中没有匹配的值}}",
     "push_summary_issue_assigned": "{count, plural, other {# 个问题已分配给你}}",
-    "push_summary_issue_status_changed": "{count, plural, other {# 个问题的状态已变更}}"
+    "push_summary_issue_status_changed": "{count, plural, other {# 个问题的状态已变更}}",
+    "run_succeeded": "{description} 在 {environment} 成功",
+    "run_succeeded_title": "{kind, select, deploy {部署成功} backup {备份完成} restore {恢复完成} mock_time {模拟时间完成} test {测试运行通过} provision {环境准备完成} teardown {拆除完成} release {发布完成} other {任务完成}} · {environment}",
+    "issue_commented": "{key}-{number} 有新评论 · {title}",
+    "issue_status_changed": "{key}-{number} 已变为{status, select, open {打开} in_progress {进行中} resolved {已解决} closed {已关闭} other {{status}}} · {title}",
+    "server_disk_low": "{server} 的磁盘{status, select, critical {空间严重不足} other {空间不足}}",
+    "server_disk_recovered": "{server} 的磁盘已恢复正常",
+    "settings": "通知设置"
   },
   "projectsEmpty": {
     "title": "暂无项目",

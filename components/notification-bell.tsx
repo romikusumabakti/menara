@@ -1,4 +1,13 @@
-import { AtSign, Bell, CircleAlert, CircleDot } from "lucide-react";
+import {
+  AtSign,
+  Bell,
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  HardDrive,
+  MessageSquare,
+  Settings,
+} from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
@@ -50,9 +59,33 @@ export function groupNotifications(items: Notification[]): NotificationGroup[] {
 
 type MessageKey =
   | "issue_assigned"
-  | "run_failed"
   | "issue_mention"
-  | "jira_push_failed";
+  | "issue_commented"
+  | "issue_status_changed"
+  | "run_failed"
+  | "run_succeeded"
+  | "jira_push_failed"
+  | "server_disk_low"
+  | "server_disk_recovered";
+
+function NotificationIcon({ type }: { type: string }) {
+  switch (type) {
+    case "run_failed":
+    case "jira_push_failed":
+      return <CircleAlert className="size-4 text-destructive" />;
+    case "run_succeeded":
+    case "server_disk_recovered":
+      return <CircleCheck className="size-4" />;
+    case "server_disk_low":
+      return <HardDrive className="size-4 text-destructive" />;
+    case "issue_mention":
+      return <AtSign className="size-4" />;
+    case "issue_commented":
+      return <MessageSquare className="size-4" />;
+    default:
+      return <CircleDot className="size-4" />;
+  }
+}
 
 export function NotificationBell({
   initialNotifications,
@@ -144,6 +177,16 @@ export function NotificationBell({
             ))}
           </ul>
         )}
+        <div className="border-t px-1.5 py-1.5">
+          <Link
+            href="/account?tab=notifications"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:bg-muted"
+          >
+            <Settings className="size-3.5" />
+            {t("settings")}
+          </Link>
+        </div>
       </PopoverContent>
     </Popover>
   );
@@ -159,23 +202,19 @@ function NotificationItem({
   const t = useTranslations("notifications");
   const n = group.head;
   const data = n.data as Record<string, string | number>;
-  // A failed run written since runs carry their kind gets a short title and
-  // the run's own description as the detail; older rows keep one line.
-  const titled = n.type === "run_failed" && data.kind !== undefined;
+  // A run written since runs carry their kind gets a short title and the
+  // run's own description as the detail; older rows keep one line.
+  const titled =
+    (n.type === "run_failed" || n.type === "run_succeeded") &&
+    data.kind !== undefined;
   const title = titled
-    ? t("run_failed_title", data)
+    ? t(`${n.type as "run_failed" | "run_succeeded"}_title`, data)
     : t(n.type as MessageKey, data);
   const detail = titled ? String(data.description ?? "") : null;
   const body = (
     <>
       <span className="mt-0.5 shrink-0 text-muted-foreground">
-        {n.type === "run_failed" || n.type === "jira_push_failed" ? (
-          <CircleAlert className="size-4 text-destructive" />
-        ) : n.type === "issue_mention" ? (
-          <AtSign className="size-4" />
-        ) : (
-          <CircleDot className="size-4" />
-        )}
+        <NotificationIcon type={n.type} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span data-slot="title" className="text-sm leading-snug">

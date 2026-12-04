@@ -173,22 +173,10 @@
   "activeTasks": {
     "trigger": "{count, plural, one {# tugas berjalan} other {# tugas berjalan}}",
     "title": "Tugas berjalan",
-    "subtitle": "{count, plural, one {# tugas sedang berjalan} other {# tugas sedang berjalan}}",
-    "notifyTitleSuccess": "Tugas selesai",
-    "notifyTitleFailed": "Tugas gagal"
+    "subtitle": "{count, plural, one {# tugas sedang berjalan} other {# tugas sedang berjalan}}"
   },
   "notifications": {
     "title": "Notifikasi",
-    "description": "Dapatkan notifikasi saat tugas berdurasi panjang (backup, restore, mock time) selesai — bahkan ketika tab ini tidak aktif.",
-    "enable": "Aktifkan notifikasi",
-    "disable": "Nonaktifkan notifikasi",
-    "enabled": "Notifikasi aktif",
-    "blockedTitle": "Notifikasi diblokir",
-    "blockedDescription": "Izinkan notifikasi untuk situs ini di pengaturan browser, lalu muat ulang.",
-    "unsupportedTitle": "Tidak didukung",
-    "unsupportedDescription": "Browser Anda tidak mendukung notifikasi web.",
-    "permissionDeniedTitle": "Izin ditolak",
-    "permissionDeniedDescription": "Anda dapat mengizinkan ulang notifikasi dari pengaturan situs di browser.",
     "empty": "Semua sudah terbaca.",
     "markAllRead": "Tandai semua dibaca",
     "ariaLabel": "Notifikasi",
@@ -199,7 +187,14 @@
     "issue_mention": "Menyebut Anda: {key}-{number} · {title}",
     "jira_push_failed": "Tidak terkirim ke Jira: {key}-{number} ({fields}) · {reason, select, conflict {sudah berubah di Jira lebih dulu, edit Anda dibuang} no_transition {workflow Jira tidak punya langkah langsung ke status itu} ambiguous_transition {ada beberapa status Jira yang cocok, pilih langsung di Jira} other {nilainya tidak ada di Jira}}",
     "push_summary_issue_assigned": "{count, plural, other {# isu ditugaskan ke Anda}}",
-    "push_summary_issue_status_changed": "{count, plural, other {# isu berganti status}}"
+    "push_summary_issue_status_changed": "{count, plural, other {# isu berganti status}}",
+    "run_succeeded": "{description} berhasil di {environment}",
+    "run_succeeded_title": "{kind, select, deploy {Deploy berhasil} backup {Backup selesai} restore {Restore selesai} mock_time {Mock time selesai} test {Test run lulus} provision {Provisioning selesai} teardown {Teardown selesai} release {Release selesai} other {Tugas selesai}} · {environment}",
+    "issue_commented": "Komentar baru di {key}-{number} · {title}",
+    "issue_status_changed": "{key}-{number} pindah ke {status, select, open {Open} in_progress {In progress} resolved {Resolved} closed {Closed} other {{status}}} · {title}",
+    "server_disk_low": "Disk di {server} {status, select, critical {hampir penuh} other {mulai menipis}}",
+    "server_disk_recovered": "Disk di {server} sudah normal kembali",
+    "settings": "Pengaturan notifikasi"
   },
   "projectsEmpty": {
     "title": "Belum ada proyek",

@@ -12,6 +12,7 @@ import { IssueKeyPrefixesProvider } from "@/components/issue-key-prefixes";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { MotifProvider } from "@/components/motif-provider";
 import { NotificationBell } from "@/components/notification-bell";
+import { NotificationsLive } from "@/components/notifications-live";
 import { ServerTime } from "@/components/server-time";
 import {
   SidebarInset,
@@ -125,6 +126,7 @@ function SignedInShell({
         today={todayMotif}
       >
         <ActiveRunsProvider>
+          <NotificationsLive />
           <IssueKeyPrefixesProvider>
             <SidebarProvider>
               <a

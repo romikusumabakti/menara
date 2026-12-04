@@ -173,22 +173,10 @@
   "activeTasks": {
     "trigger": "{count, plural, one {# tarea en ejecución} other {# tareas en ejecución}}",
     "title": "Tareas en ejecución",
-    "subtitle": "{count, plural, one {# tarea ejecutándose ahora} other {# tareas ejecutándose ahora}}",
-    "notifyTitleSuccess": "Tarea completada",
-    "notifyTitleFailed": "La tarea falló"
+    "subtitle": "{count, plural, one {# tarea ejecutándose ahora} other {# tareas ejecutándose ahora}}"
   },
   "notifications": {
     "title": "Notificaciones",
-    "description": "Recibe un aviso cuando terminen las tareas largas (copia de seguridad, restauración, tiempo simulado), incluso si esta pestaña no está activa.",
-    "enable": "Activar notificaciones",
-    "disable": "Desactivar notificaciones",
-    "enabled": "Notificaciones activadas",
-    "blockedTitle": "Las notificaciones están bloqueadas",
-    "blockedDescription": "Permite las notificaciones para este sitio en los ajustes de tu navegador y luego recarga la página.",
-    "unsupportedTitle": "No compatible",
-    "unsupportedDescription": "Tu navegador no admite notificaciones web.",
-    "permissionDeniedTitle": "Permiso denegado",
-    "permissionDeniedDescription": "Puedes volver a permitir las notificaciones desde los ajustes del sitio en tu navegador.",
     "empty": "Estás al día.",
     "markAllRead": "Marcar todo como leído",
     "ariaLabel": "Notificaciones",
@@ -199,7 +187,14 @@
     "issue_mention": "Te mencionó: {key}-{number} · {title}",
     "jira_push_failed": "No enviado a Jira: {key}-{number} ({fields}) · {reason, select, conflict {cambió antes en Jira, tu edición se descartó} no_transition {el flujo de Jira no tiene un paso directo a ese estado} ambiguous_transition {varios estados de Jira encajan, elígelo en Jira} other {no hay un valor equivalente en Jira}}",
     "push_summary_issue_assigned": "{count, plural, one {# incidencia asignada a ti} other {# incidencias asignadas a ti}}",
-    "push_summary_issue_status_changed": "{count, plural, one {# incidencia cambió de estado} other {# incidencias cambiaron de estado}}"
+    "push_summary_issue_status_changed": "{count, plural, one {# incidencia cambió de estado} other {# incidencias cambiaron de estado}}",
+    "run_succeeded": "{description} se completó en {environment}",
+    "run_succeeded_title": "{kind, select, deploy {Despliegue correcto} backup {Copia de seguridad completada} restore {Restauración completada} mock_time {Hora simulada completada} test {Prueba superada} provision {Aprovisionamiento completado} teardown {Desmontaje completado} release {Release completada} other {Tarea completada}} · {environment}",
+    "issue_commented": "Nuevo comentario en {key}-{number} · {title}",
+    "issue_status_changed": "{key}-{number} pasó a {status, select, open {Abierta} in_progress {En curso} resolved {Resuelta} closed {Cerrada} other {{status}}} · {title}",
+    "server_disk_low": "El disco de {server} está {status, select, critical {casi lleno} other {bajo de espacio}}",
+    "server_disk_recovered": "El disco de {server} volvió a la normalidad",
+    "settings": "Ajustes de notificaciones"
   },
   "projectsEmpty": {
     "title": "Aún no hay proyectos",

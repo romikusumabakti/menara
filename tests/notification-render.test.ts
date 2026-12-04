@@ -65,11 +65,64 @@ describe("renderPush", () => {
 
   it("falls back to a generic title for a kind with no sentence yet", async () => {
     const out = await renderPush(
-      { type: "server_disk_recovered", data: {} },
+      { type: "future_kind" as never, data: {} },
       "en"
     );
-    expect(out.title).toBeTruthy();
-    expect(out.title).not.toContain("server_disk_recovered");
+    expect(out.title).toBe("Notifications");
+  });
+
+  it("has a sentence for every kind, in every locale", async () => {
+    const data = {
+      key: "ACME",
+      number: 12,
+      title: "Report empty",
+      status: "resolved",
+      server: "web-1",
+      environment: "ACME · Staging",
+      description: "Deploy web v1 (manual)",
+      fields: "title",
+      reason: "conflict",
+    };
+    const types = [
+      "issue_assigned",
+      "issue_mention",
+      "issue_commented",
+      "issue_status_changed",
+      "run_failed",
+      "run_succeeded",
+      "jira_push_failed",
+      "server_disk_low",
+      "server_disk_recovered",
+    ] as const;
+    for (const locale of ["en", "id", "es", "ar", "zh"]) {
+      for (const type of types) {
+        const out = await renderPush({ type, data }, locale);
+        expect(out.title, `${type}/${locale}`).not.toBe(
+          locale === "en" ? "Notifications" : undefined
+        );
+        expect(out.title).not.toContain(type);
+      }
+    }
+    expect(
+      (await renderPush({ type: "issue_status_changed", data }, "en")).title
+    ).toBe("ACME-12 moved to Resolved · Report empty");
+    expect(
+      (
+        await renderPush(
+          { type: "server_disk_low", data: { ...data, status: "critical" } },
+          "en"
+        )
+      ).title
+    ).toBe("Disk on web-1 is critically low");
+    expect(
+      await renderPush(
+        { type: "run_succeeded", data: { ...data, kind: "deploy" } },
+        "en"
+      )
+    ).toEqual({
+      title: "Deploy succeeded · ACME · Staging",
+      body: "Deploy web v1 (manual)",
+    });
   });
 });
 

@@ -173,22 +173,10 @@
   "activeTasks": {
     "trigger": "{count, plural, zero {لا مهام قيد التشغيل} one {# مهمة قيد التشغيل} two {مهمتان قيد التشغيل} few {# مهام قيد التشغيل} many {# مهمةً قيد التشغيل} other {# مهمةً قيد التشغيل}}",
     "title": "المهام الجارية",
-    "subtitle": "{count, plural, zero {لا توجد مهام قيد التشغيل} one {# مهمة تعمل حالياً} two {مهمتان تعملان حالياً} few {# مهام تعمل حالياً} many {# مهمةً تعمل حالياً} other {# مهمةً تعمل حالياً}}",
-    "notifyTitleSuccess": "اكتملت المهمة",
-    "notifyTitleFailed": "فشلت المهمة"
+    "subtitle": "{count, plural, zero {لا توجد مهام قيد التشغيل} one {# مهمة تعمل حالياً} two {مهمتان تعملان حالياً} few {# مهام تعمل حالياً} many {# مهمةً تعمل حالياً} other {# مهمةً تعمل حالياً}}"
   },
   "notifications": {
     "title": "الإشعارات",
-    "description": "احصل على إشعارات عند اكتمال المهام طويلة الأمد (النسخ الاحتياطي، الاستعادة، محاكاة الوقت) — حتى عندما لا يكون هذا التبويب في التركيز.",
-    "enable": "تفعيل الإشعارات",
-    "disable": "تعطيل الإشعارات",
-    "enabled": "الإشعارات مفعّلة",
-    "blockedTitle": "الإشعارات محظورة",
-    "blockedDescription": "اسمح بالإشعارات لهذا الموقع في إعدادات المتصفح، ثم أعد التحميل.",
-    "unsupportedTitle": "غير مدعوم",
-    "unsupportedDescription": "متصفحك لا يدعم إشعارات الويب.",
-    "permissionDeniedTitle": "تم رفض الإذن",
-    "permissionDeniedDescription": "يمكنك إعادة السماح بالإشعارات من إعدادات موقع المتصفح.",
     "empty": "لا جديد لديك.",
     "markAllRead": "تحديد الكل كمقروء",
     "ariaLabel": "الإشعارات",
@@ -199,7 +187,14 @@
     "issue_mention": "أشار إليك: {key}-{number} · {title}",
     "jira_push_failed": "لم يُرسَل إلى Jira: {key}-{number} ({fields}) · {reason, select, conflict {تغيّر في Jira أولاً، وتم تجاهل تعديلك} no_transition {لا يحتوي سير عمل Jira على خطوة مباشرة إلى هذه الحالة} ambiguous_transition {تطابق عدة حالات في Jira، اخترها في Jira} other {لا توجد قيمة مطابقة في Jira}}",
     "push_summary_issue_assigned": "{count, plural, zero {لا مشكلات مسندة إليك} one {مشكلة واحدة مسندة إليك} two {مشكلتان مسندتان إليك} few {# مشكلات مسندة إليك} many {# مشكلة مسندة إليك} other {# مشكلة مسندة إليك}}",
-    "push_summary_issue_status_changed": "{count, plural, zero {لم تتغير حالة أي مشكلة} one {تغيّرت حالة مشكلة واحدة} two {تغيّرت حالة مشكلتين} few {تغيّرت حالة # مشكلات} many {تغيّرت حالة # مشكلة} other {تغيّرت حالة # مشكلة}}"
+    "push_summary_issue_status_changed": "{count, plural, zero {لم تتغير حالة أي مشكلة} one {تغيّرت حالة مشكلة واحدة} two {تغيّرت حالة مشكلتين} few {تغيّرت حالة # مشكلات} many {تغيّرت حالة # مشكلة} other {تغيّرت حالة # مشكلة}}",
+    "run_succeeded": "نجحت {description} في {environment}",
+    "run_succeeded_title": "{kind, select, deploy {نجح النشر} backup {اكتمل النسخ الاحتياطي} restore {اكتملت الاستعادة} mock_time {اكتمل الوقت المحاكى} test {نجح الاختبار} provision {اكتمل التجهيز} teardown {اكتملت الإزالة} release {اكتمل الإصدار} other {اكتملت المهمة}} · {environment}",
+    "issue_commented": "تعليق جديد على {key}-{number} · {title}",
+    "issue_status_changed": "انتقلت {key}-{number} إلى {status, select, open {مفتوحة} in_progress {قيد التنفيذ} resolved {تم الحل} closed {مغلقة} other {{status}}} · {title}",
+    "server_disk_low": "القرص على {server} {status, select, critical {شبه ممتلئ} other {يوشك على الامتلاء}}",
+    "server_disk_recovered": "عاد القرص على {server} إلى وضعه الطبيعي",
+    "settings": "إعدادات الإشعارات"
   },
   "projectsEmpty": {
     "title": "لا توجد مشاريع بعد",

@@ -147,4 +147,47 @@ describe("groupNotifications", () => {
     ];
     expect(groupNotifications(items).map((g) => g.count)).toEqual([1, 1, 1]);
   });
+
+  it("renders a sentence for every kind", async () => {
+    const issue = { key: "ACME", number: "12", title: "Report empty" };
+    const popup = await open([
+      n(issue, { type: "issue_assigned", href: "/ACME/issues/1" }),
+      n(issue, { type: "issue_mention", href: "/ACME/issues/2" }),
+      n(issue, { type: "issue_commented", href: "/ACME/issues/3" }),
+      n(
+        { ...issue, status: "resolved" },
+        { type: "issue_status_changed", href: "/ACME/issues/4" }
+      ),
+      n(
+        { ...RUN, kind: "deploy" },
+        { type: "run_succeeded", href: "/ACME/staging/history/1" }
+      ),
+      n(
+        { server: "web-1", status: "critical" },
+        { type: "server_disk_low", href: "/servers/s1" }
+      ),
+      n(
+        { server: "web-1" },
+        { type: "server_disk_recovered", href: "/servers/s1" }
+      ),
+    ]);
+    const titles = [...popup.querySelectorAll("[data-slot=title]")].map(
+      (el) => el.textContent
+    );
+    expect(titles).toEqual([
+      "Assigned to you: ACME-12 · Report empty",
+      "Mentioned you: ACME-12 · Report empty",
+      "New comment on ACME-12 · Report empty",
+      "ACME-12 moved to Resolved · Report empty",
+      "Deploy succeeded · ACME · Staging",
+      "Disk on web-1 is critically low",
+      "Disk on web-1 is back to normal",
+    ]);
+  });
+
+  it("links to the notification settings", async () => {
+    const popup = await open([n({ ...RUN, kind: "deploy" })]);
+    const link = popup.querySelector("a[href='/account?tab=notifications']");
+    expect(link?.textContent).toBe("Notification settings");
+  });
 });

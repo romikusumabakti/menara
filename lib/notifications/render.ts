@@ -13,8 +13,8 @@ export function pushLocale(stored: string | null | undefined): Locale {
 
 /**
  * A row's push text in `locale`, from the same `notifications.*` messages
- * the bell renders: a failed run that carries its kind gets the short title
- * and its description as the body; every other row is one sentence. A kind
+ * the bell renders: a finished run that carries its kind gets the short
+ * title and its description as the body; every other row is one sentence. A kind
  * the catalogue has no sentence for yet gets the generic "Notifications".
  */
 export async function renderPush(
@@ -26,9 +26,12 @@ export async function renderPush(
     "notifications"
   );
   const data = n.data;
-  if (n.type === "run_failed" && data.kind !== undefined) {
+  if (
+    (n.type === "run_failed" || n.type === "run_succeeded") &&
+    data.kind !== undefined
+  ) {
     return {
-      title: t("run_failed_title", data),
+      title: t(`${n.type}_title`, data),
       body: String(data.description ?? ""),
     };
   }

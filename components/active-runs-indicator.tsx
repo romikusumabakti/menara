@@ -9,7 +9,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { useRunCompletionNotifications } from "@/hooks/use-run-notifications";
 import { formatElapsed } from "@/lib/elapsed";
 import { qualifiedEnvName } from "@/lib/nav-path";
 
@@ -21,11 +20,6 @@ export function ActiveRunsIndicator() {
   const [open, setOpen] = React.useState(false);
   const [activeTaskId, setActiveTaskId] = React.useState<string | null>(null);
   const [now, setNow] = React.useState(() => Date.now());
-
-  useRunCompletionNotifications(runs, {
-    titleSuccess: t("notifyTitleSuccess"),
-    titleFailed: t("notifyTitleFailed"),
-  });
 
   // Tick the elapsed display once a second only while something is running.
   React.useEffect(() => {

@@ -54,9 +54,6 @@ vi.mock("@/web/api/session", () => ({
   useBootstrap: () => ({ appTimeZone: "UTC" }),
 }));
 vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
-vi.mock("@/components/notifications-toggle", () => ({
-  NotificationsToggle: () => null,
-}));
 vi.mock(
   "@/web/routes/$locale/_app/-components/account/change-password-form",
   () => ({ ChangePasswordForm: () => null })

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   exchangeTempName,
   previousName,
+  retiringName,
   scratchName,
 } from "@/lib/db-restore/names";
 import {
@@ -365,6 +366,52 @@ describe.skipIf(!enabled)("safe restore SQL on a real Postgres", () => {
     expect(exists(d)).toBe(true);
     expect(exists(scratch)).toBe(true);
     expect(exists(previous)).toBe(true);
+  });
+
+  it("swaps with an older previous copy present, retiring it and dropping nothing", () => {
+    const d = `${PREFIX}_retire`;
+    const previous = previousName("postgres", d);
+    const retiring = retiringName("postgres", d);
+    const scratch = scratchName("postgres", d, new Date());
+    run(`CREATE DATABASE ${pgQuoteId(d)};`);
+    value(
+      "create table live_data(id int); insert into live_data values (1)",
+      d
+    );
+    run(`CREATE DATABASE ${pgQuoteId(previous)};`);
+    value(
+      "create table older_data(id int); insert into older_data values (1), (2), (3)",
+      previous
+    );
+    run(pgCreateScratchSql(d, scratch));
+    value(
+      "create table new_data(id int); insert into new_data values (1), (2)",
+      scratch
+    );
+    run(pgCopyDatabaseSettingsSql(d, scratch));
+    run(pgFinalizeDatabaseSql(d, scratch));
+    run(pgSwapSql(d, scratch, previous, retiring));
+    expect(tables(d)).toBe("new_data=2");
+    expect(tables(previous)).toBe("live_data=1");
+    expect(tables(retiring)).toBe("older_data=3");
+    expect(exists(scratch)).toBe(false);
+  });
+
+  it("rolls all three renames back when the third one fails", () => {
+    const d = `${PREFIX}_third`;
+    const previous = previousName("postgres", d);
+    const retiring = retiringName("postgres", d);
+    run(`CREATE DATABASE ${pgQuoteId(d)};`);
+    value("create table live_data(id int)", d);
+    run(`CREATE DATABASE ${pgQuoteId(previous)};`);
+    value("create table older_data(id int)", previous);
+    // The scratch is missing: the first two renames succeed, the third fails.
+    const r = script(pgSwapSql(d, `${d}__restoring_1`, previous, retiring));
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("does not exist");
+    expect(tables(d)).toBe("live_data=0");
+    expect(tables(previous)).toBe("older_data=0");
+    expect(exists(retiring)).toBe(false);
   });
 
   it("rolls the first rename back when the second one fails", () => {

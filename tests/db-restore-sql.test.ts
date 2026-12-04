@@ -125,6 +125,22 @@ describe("pgExchangeSql", () => {
   });
 });
 
+describe("pgSwapSql with an older previous copy", () => {
+  it("ends sessions on all three, then retires previous before the swap, in one transaction", () => {
+    expect(
+      pgSwapSql("acme", "acme__restoring_1", "acme__previous", "acme__retiring")
+    ).toBe(
+      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity " +
+        "WHERE datname IN ('acme', 'acme__restoring_1', 'acme__previous') AND pid <> pg_backend_pid();\n" +
+        "BEGIN;\n" +
+        'ALTER DATABASE "acme__previous" RENAME TO "acme__retiring";\n' +
+        'ALTER DATABASE "acme" RENAME TO "acme__previous";\n' +
+        'ALTER DATABASE "acme__restoring_1" RENAME TO "acme";\n' +
+        "COMMIT;"
+    );
+  });
+});
+
 describe("pgFinalizeDatabaseSql", () => {
   const sql = pgFinalizeDatabaseSql("acme", "acme__restoring_1");
 
@@ -169,6 +185,7 @@ describe("pgDropDatabaseIfExistsSql", () => {
     "acme__previous",
     "acme__restoring_20261205070809",
     "acme__swapping",
+    "acme__retiring",
   ])("drops %s", (name) => {
     expect(() => pgDropDatabaseIfExistsSql(name)).not.toThrow();
   });
@@ -186,16 +203,36 @@ describe("mssqlSwapSteps", () => {
   const s = mssqlSwapSteps("acme", "acme__restoring_1", "acme__previous");
 
   it("renames D away first, then the scratch in", () => {
-    expect(s.first).toContain(
+    expect(s).toHaveLength(2);
+    expect(s[0]).toContain(
       "ALTER DATABASE [acme] MODIFY NAME = [acme__previous];"
     );
-    expect(s.second).toContain(
+    expect(s[1]).toContain(
+      "ALTER DATABASE [acme__restoring_1] MODIFY NAME = [acme];"
+    );
+  });
+
+  it("retires an older previous copy first when given", () => {
+    const r = mssqlSwapSteps(
+      "acme",
+      "acme__restoring_1",
+      "acme__previous",
+      "acme__retiring"
+    );
+    expect(r).toHaveLength(3);
+    expect(r[0]).toContain(
+      "ALTER DATABASE [acme__previous] MODIFY NAME = [acme__retiring];"
+    );
+    expect(r[1]).toContain(
+      "ALTER DATABASE [acme] MODIFY NAME = [acme__previous];"
+    );
+    expect(r[2]).toContain(
       "ALTER DATABASE [acme__restoring_1] MODIFY NAME = [acme];"
     );
   });
 
   it("puts D back to MULTI_USER when MODIFY NAME fails; a failing trailing MULTI_USER does not fail the step", () => {
-    expect(s.first).toBe(
+    expect(s[0]).toBe(
       "ALTER DATABASE [acme] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\n" +
         "BEGIN TRY\n" +
         "  ALTER DATABASE [acme] MODIFY NAME = [acme__previous];\n" +
@@ -210,7 +247,7 @@ describe("mssqlSwapSteps", () => {
 
   it("doubles closing brackets", () => {
     const odd = mssqlSwapSteps(ODD, `${ODD}_s`, `${ODD}_p`);
-    expect(odd.first).toContain(`[ac"me'x]]] MODIFY NAME = [ac"me'x]]_p]`);
+    expect(odd[0]).toContain(`[ac"me'x]]] MODIFY NAME = [ac"me'x]]_p]`);
   });
 });
 
@@ -309,6 +346,63 @@ describe("mssqlSwapRecovery", () => {
         db("acme__previous", 4),
       ])
     ).toBeNull();
+  });
+});
+
+describe("mssqlSwapRecovery with an older previous copy", () => {
+  const recover = (states: MssqlDatabaseState[]) =>
+    mssqlSwapRecovery(
+      "acme",
+      "acme__restoring_1",
+      "acme__previous",
+      states,
+      "acme__retiring"
+    );
+
+  it("knows before and after from the names", () => {
+    expect(
+      recover([
+        db("acme", 5),
+        db("acme__restoring_1", 6),
+        db("acme__previous", 4),
+      ])
+    ).toEqual({ state: "before", script: "" });
+    expect(
+      recover([db("acme", 6), db("acme__previous", 5), db("acme__retiring", 4)])
+    ).toEqual({ state: "after", script: "" });
+  });
+
+  it("renames retiring back after the first step", () => {
+    const r = recover([
+      db("acme", 5),
+      db("acme__restoring_1", 6),
+      db("acme__retiring", 4),
+    ]);
+    expect(r?.state).toBe("partial");
+    expect(r?.script).toContain(
+      "ALTER DATABASE [acme__retiring] MODIFY NAME = [acme__previous];"
+    );
+    expect(r?.script).not.toContain("MODIFY NAME = [acme];");
+  });
+
+  it("puts D and previous back, in order, after the second step", () => {
+    const r = recover([
+      db("acme__restoring_1", 6),
+      db("acme__previous", 5),
+      db("acme__retiring", 4),
+    ]);
+    expect(r?.state).toBe("partial");
+    const script = r?.script ?? "";
+    const home = script.indexOf("[acme__previous] MODIFY NAME = [acme];");
+    const back = script.indexOf(
+      "[acme__retiring] MODIFY NAME = [acme__previous];"
+    );
+    expect(home).toBeGreaterThan(-1);
+    expect(back).toBeGreaterThan(home);
+  });
+
+  it("returns null for a state it does not know", () => {
+    expect(recover([db("acme", 5), db("acme__retiring", 4)])).toBeNull();
   });
 });
 

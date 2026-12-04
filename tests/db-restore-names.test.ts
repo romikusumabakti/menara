@@ -5,6 +5,7 @@ import {
   parseRestoreArtifact,
   previousName,
   type RestoreEngine,
+  retiringName,
   safetyDumpFilename,
   scratchName,
 } from "@/lib/db-restore/names";
@@ -32,6 +33,8 @@ describe("short names", () => {
       `acme__restoring_${STAMP}`
     );
     expect(exchangeTempName("postgres", "acme")).toBe("acme__swapping");
+    expect(retiringName("postgres", "acme")).toBe("acme__retiring");
+    expect(retiringName("mssql", "acme")).toBe("acme__retiring");
     expect(previousName("mssql", "acme")).toBe("acme__previous");
     expect(scratchName("mssql", "acme", AT)).toBe(`acme__restoring_${STAMP}`);
   });
@@ -56,9 +59,11 @@ describe.each([
         previousName(engine, d),
         scratchName(engine, d, AT),
         exchangeTempName(engine, d),
+        retiringName(engine, d),
       ];
       for (const n of names) expect(limitOf[engine](n)).toBe(true);
-      expect(new Set([d, ...names]).size).toBe(4);
+      expect(new Set([d, ...names]).size).toBe(5);
+      expect(retiringName(engine, d)).toBe(retiringName(engine, d));
       expect(previousName(engine, d)).toBe(previousName(engine, d));
       expect(scratchName(engine, d, AT)).toBe(scratchName(engine, d, AT));
       // Never a broken UTF-8 sequence (U+FFFD after a round trip).
@@ -117,6 +122,8 @@ describe("isReservedFor", () => {
       true
     );
     expect(isReservedFor("postgres", "acme", "acme__swapping")).toBe(true);
+    expect(isReservedFor("postgres", "acme", "acme__retiring")).toBe(true);
+    expect(isReservedFor("mssql", "acme", "ACME__Retiring")).toBe(true);
     expect(
       isReservedFor(
         "postgres",
@@ -161,6 +168,7 @@ describe("parseRestoreArtifact", () => {
     ["acme__previous", "acme", "previous"],
     [`acme__restoring_${STAMP}`, "acme", "restoring"],
     ["acme__swapping", "acme", "swapping"],
+    ["acme__retiring", "acme", "retiring"],
     [`acme_previous_${STAMP}.sql.gz`, "acme", "safetyDump"],
     [`acme_previous_${STAMP}.sql`, "acme", "safetyDump"],
     [`acme_previous_${STAMP}.bak`, "acme", "safetyDump"],

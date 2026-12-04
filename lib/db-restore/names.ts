@@ -18,6 +18,7 @@ export type RestoreEngine = DatabaseType;
 const PREVIOUS = "__previous";
 const RESTORING = "__restoring_";
 const SWAPPING = "__swapping";
+const RETIRING = "__retiring";
 const SAFETY = "_previous_";
 
 /** The length of a name as the engine counts it, against its limit. */
@@ -79,6 +80,14 @@ export function exchangeTempName(engine: RestoreEngine, d: string): string {
   return fitName(LIMITS[engine], d, SWAPPING);
 }
 
+/**
+ * The name an older previous copy moves to while a swap makes room for the
+ * new one; it is dropped once the swap has succeeded.
+ */
+export function retiringName(engine: RestoreEngine, d: string): string {
+  return fitName(LIMITS[engine], d, RETIRING);
+}
+
 /** `ext` is the backup extension, with or without its leading dot. */
 export function safetyDumpFilename(d: string, at: Date, ext: string): string {
   return fitName(
@@ -105,6 +114,7 @@ export function isReservedFor(
   const n = norm(name);
   if (n === norm(previousName(engine, d))) return true;
   if (n === norm(exchangeTempName(engine, d))) return true;
+  if (n === norm(retiringName(engine, d))) return true;
   // The stamp has a fixed width, so the part before it depends on D only.
   const head = norm(scratchName(engine, d, new Date(0)).slice(0, -14));
   return n.startsWith(head) && /^\d{14}$/.test(n.slice(head.length));
@@ -114,12 +124,14 @@ export type RestoreArtifactKind =
   | "previous"
   | "restoring"
   | "swapping"
+  | "retiring"
   | "safetyDump";
 
 const ARTIFACTS: [RestoreArtifactKind, RegExp][] = [
   ["previous", /^(.+)__previous$/s],
   ["restoring", /^(.+)__restoring_\d{14}$/s],
   ["swapping", /^(.+)__swapping$/s],
+  ["retiring", /^(.+)__retiring$/s],
   ["safetyDump", /^(.+)_previous_\d{14}\.(sql|sql\.gz|bak)$/s],
 ];
 

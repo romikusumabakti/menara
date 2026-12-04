@@ -181,16 +181,26 @@ function pgRenamesSql(renames: [string, string][]): string {
 
 /**
  * Swap the loaded scratch in: D → previous, scratch → D, in one
- * transaction. A session that connects between the terminate and the
- * renames makes them fail with 55006 and change nothing; the caller retries
- * and reads pg_database back.
+ * transaction. When an older previous copy exists, pass `retiring`: it is
+ * renamed previous → retiring first, in the same transaction (the caller
+ * drops it once the swap has succeeded). A session that connects between
+ * the terminate and the renames makes them fail with 55006 and change
+ * nothing; the caller retries and reads pg_database back.
  */
 export function pgSwapSql(
   d: string,
   scratch: string,
-  previous: string
+  previous: string,
+  retiring?: string
 ): string {
-  return `${pgTerminateSql([d, scratch])}\n${pgRenamesSql([
+  if (retiring === undefined) {
+    return `${pgTerminateSql([d, scratch])}\n${pgRenamesSql([
+      [d, previous],
+      [scratch, d],
+    ])}`;
+  }
+  return `${pgTerminateSql([d, scratch, previous])}\n${pgRenamesSql([
+    [previous, retiring],
     [d, previous],
     [scratch, d],
   ])}`;
@@ -276,16 +286,21 @@ function mssqlRenameStep(from: string, to: string): string {
   );
 }
 
-/** The swap: `first` renames D → previous, `second` scratch → D. */
+/**
+ * The swap as rename steps: D → previous, scratch → D; with `retiring` (an
+ * older previous copy exists) previous → retiring comes first.
+ */
 export function mssqlSwapSteps(
   d: string,
   scratch: string,
-  previous: string
-): { first: string; second: string } {
-  return {
-    first: mssqlRenameStep(d, previous),
-    second: mssqlRenameStep(scratch, d),
-  };
+  previous: string,
+  retiring?: string
+): string[] {
+  return [
+    ...(retiring === undefined ? [] : [mssqlRenameStep(previous, retiring)]),
+    mssqlRenameStep(d, previous),
+    mssqlRenameStep(scratch, d),
+  ];
 }
 
 /** The exchange: D → tmp, previous → D, tmp → previous. */
@@ -369,18 +384,39 @@ function recovery(
   return { state, script };
 }
 
-/** See the contract above. `states` = mssqlRenameStateQuery([d, scratch, previous]). */
+/**
+ * See the contract above. `states` = mssqlRenameStateQuery([d, scratch,
+ * previous, retiring?]); pass the same `retiring` as to mssqlSwapSteps.
+ */
 export function mssqlSwapRecovery(
   d: string,
   scratch: string,
   previous: string,
-  states: MssqlDatabaseState[]
+  states: MssqlDatabaseState[],
+  retiring?: string
 ): MssqlRecovery | null {
   const get = stateLookup(states);
   const [D, S, P] = [get(d), get(scratch), get(previous)];
-  if (D && S && !P) return recovery("before", states, []);
-  if (D && !S && P) return recovery("after", states, []);
-  if (!D && S && P) return recovery("partial", states, [[previous, d]]);
+  if (retiring === undefined) {
+    if (D && S && !P) return recovery("before", states, []);
+    if (D && !S && P) return recovery("after", states, []);
+    if (!D && S && P) return recovery("partial", states, [[previous, d]]);
+    return null;
+  }
+  const R = get(retiring);
+  if (D && S && P && !R) return recovery("before", states, []);
+  if (D && !S && P && R) return recovery("after", states, []);
+  // previous → retiring done.
+  if (D && S && !P && R) {
+    return recovery("partial", states, [[retiring, previous]]);
+  }
+  // … and D → previous done.
+  if (!D && S && P && R) {
+    return recovery("partial", states, [
+      [previous, d],
+      [retiring, previous],
+    ]);
+  }
   return null;
 }
 

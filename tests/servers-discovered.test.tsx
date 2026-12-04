@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/web/api/client";
 import enMessages from "../messages/en.json";
 import { stubTableLayout } from "./support/table-layout";
 
@@ -18,6 +19,7 @@ const api = vi.hoisted(() => ({
   line: vi.fn(),
   reinstall: vi.fn(),
 }));
+const search = vi.hoisted(() => ({ value: "" }));
 const toast = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useRouter: () => ({ push: api.push, replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/servers",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(search.value),
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
@@ -70,7 +72,11 @@ vi.mock("@/web/api/instance", () => ({
 }));
 
 import { DiscoveredTab } from "../web/routes/$locale/_app/-components/servers/discovered-tab";
-import { ServersTabs } from "../web/routes/$locale/_app/-components/servers/servers-tabs";
+import {
+  ServersTabs,
+  searchWithTab,
+  serversSearch,
+} from "../web/routes/$locale/_app/-components/servers/servers-tabs";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -220,7 +226,70 @@ describe("servers tabs", () => {
   });
 });
 
+describe("servers search", () => {
+  it("passes table params through and keeps only a valid tab", () => {
+    expect(
+      serversSearch({ srv_q: "x", srv_s: "name", tab: "discovered" })
+    ).toEqual({
+      srv_q: "x",
+      srv_s: "name",
+      tab: "discovered",
+    });
+    expect(serversSearch({ srv_q: "x", tab: "bogus" })).toEqual({ srv_q: "x" });
+  });
+
+  it("keeps table state over a tab round trip", () => {
+    const there = searchWithTab({ srv_q: "x" }, "discovered");
+    expect(there).toEqual({ srv_q: "x", tab: "discovered" });
+    expect(searchWithTab(there, "servers")).toEqual({ srv_q: "x" });
+  });
+
+  it("applies srv_q from the URL to the list", async () => {
+    search.value = "srv_q=web";
+    const row = (id: string, name: string) => ({
+      id,
+      name,
+      host: "10.0.0.1",
+      username: "root",
+      auth: "key",
+      hostKeyFingerprint: null,
+      hostKeyMismatch: false,
+      keyMarker: null,
+      infraOnly: false,
+      disk: null,
+      proxmox: null,
+    });
+    await render(
+      <ServersTabs
+        servers={[row("a", "web-1"), row("b", "db-1")] as never}
+        can={ALL}
+        tab={undefined}
+        onTabChange={() => {}}
+      />
+    );
+    await flush();
+    expect(text()).toContain("web-1");
+    expect(text()).not.toContain("db-1");
+    search.value = "";
+  });
+});
+
 describe("discovered list", () => {
+  it("shows a coded adopt-defaults error with Try again", async () => {
+    api.defaults.mockRejectedValueOnce(
+      new ApiError(404, "gone", "proxmoxGuestNotFound")
+    );
+    await render(<DiscoveredTab />);
+    await flush();
+    await click(button(t.adopt));
+    await flush();
+    expect(text()).toContain(enMessages.proxmox.errors.proxmoxGuestNotFound);
+    await click(button(enMessages.common.tryAgain));
+    await flush();
+    expect(api.defaults).toHaveBeenCalledTimes(2);
+    expect(input("name")?.value).toBe("app-112");
+  });
+
   it("labels a name-derived address Guessed and a config one From config", async () => {
     await render(<DiscoveredTab />);
     await flush();

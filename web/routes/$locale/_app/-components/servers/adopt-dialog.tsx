@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { ServerForm } from "@/components/server-form";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { useRouter } from "@/i18n/navigation";
 import { adoptDefaultsQuery, type DiscoveredGuestRow } from "@/web/api/proxmox";
+import { apiErrorText } from "../admin/proxmox/error-text";
 
 /**
  * The server form for one discovered guest, prefilled with what Proxmox
@@ -25,6 +27,8 @@ export function AdoptDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations("serversProxmox");
+  const tErrors = useTranslations("proxmox.errors");
+  const tCommon = useTranslations("common");
   const router = useRouter();
   const defaults = useQuery(adoptDefaultsQuery(guest.id));
 
@@ -53,6 +57,20 @@ export function AdoptDialog({
               router.push(`/servers/${server.id}`);
             }}
           />
+        ) : defaults.isError ? (
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-sm text-destructive" role="alert">
+              {apiErrorText(tErrors, defaults.error)}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={defaults.isFetching}
+              onClick={() => defaults.refetch()}
+            >
+              {tCommon("tryAgain")}
+            </Button>
+          </div>
         ) : (
           <Loader2 className="size-5 animate-spin text-muted-foreground" />
         )}

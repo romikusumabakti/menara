@@ -212,13 +212,13 @@ function LinkedGuest({
               })}
             </p>
             <p className="text-muted-foreground">{t("driftHelp")}</p>
-            {canManage && isIpv4(host) ? (
+            {canManage && isIpv4(host) && addresses.length === 1 ? (
               <Button
                 size="sm"
                 variant="outline"
                 className="mt-2"
                 disabled={busy}
-                onClick={() => updateAddress(addresses.join(", "))}
+                onClick={() => updateAddress(addresses[0] ?? "")}
               >
                 {t("updateAddress")}
               </Button>

@@ -174,6 +174,26 @@ describe("Proxmox card drift", () => {
     expect(api.updateAddress).toHaveBeenCalledWith("s1");
   });
 
+  it("lists several config addresses without an Update address button", async () => {
+    await render({
+      proxmox: proxmox({
+        drift: { configAddresses: ["10.0.0.98", "10.0.0.99"] },
+      }),
+    });
+    await flush();
+    expect(text()).toContain(t.driftTitle);
+    expect(text()).toContain("10.0.0.98, 10.0.0.99");
+    expect(button(t.updateAddress)).toBeUndefined();
+  });
+
+  it("names the single new address in the confirm", async () => {
+    api.confirm.mockResolvedValue(false);
+    await render({ proxmox: proxmox({ drift }) });
+    await flush();
+    await click(button(t.updateAddress));
+    expect(JSON.stringify(api.confirm.mock.calls[0])).toContain("10.0.0.99");
+  });
+
   it("does not update when the confirm is declined", async () => {
     api.confirm.mockResolvedValue(false);
     await render({ proxmox: proxmox({ drift }) });

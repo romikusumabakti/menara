@@ -11,7 +11,11 @@ import { useCanOrg, useMe } from "@/web/api/session";
 import { requireOrgRole } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 import { ListPending } from "./-components/list-pending";
-import { ServersTabs, serversSearch } from "./-components/servers/servers-tabs";
+import {
+  ServersTabs,
+  searchWithTab,
+  serversSearch,
+} from "./-components/servers/servers-tabs";
 
 export const Route = createFileRoute("/$locale/_app/servers/")({
   validateSearch: serversSearch,
@@ -60,7 +64,7 @@ function ServersPage() {
         tab={tab}
         onTabChange={(next) =>
           navigate({
-            search: next === "servers" ? {} : { tab: next },
+            search: (prev) => searchWithTab(prev, next),
             replace: true,
           })
         }

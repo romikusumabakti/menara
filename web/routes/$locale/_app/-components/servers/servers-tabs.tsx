@@ -10,11 +10,24 @@ import { type ServerCapabilities, ServersClient } from "./servers-client";
 export const SERVERS_TABS = ["servers", "discovered"] as const;
 export type ServersTab = (typeof SERVERS_TABS)[number];
 
-/** The Servers page's search params: the open tab. */
-export function serversSearch(search: Record<string, unknown>): {
-  tab?: ServersTab;
-} {
-  return search.tab === "discovered" ? { tab: "discovered" } : {};
+/**
+ * The Servers page's search params: every key passes through (the tables keep
+ * their state in `srv_*` / `disc_*`), and `tab` is kept only when valid.
+ */
+export function serversSearch(
+  search: Record<string, unknown>
+): Record<string, unknown> & { tab?: ServersTab } {
+  const { tab, ...rest } = search;
+  return tab === "discovered" ? { ...rest, tab } : rest;
+}
+
+/** The search after a tab switch: table state stays, `tab` only for Discovered. */
+export function searchWithTab(
+  prev: Record<string, unknown>,
+  next: ServersTab
+): Record<string, unknown> {
+  const { tab: _tab, ...rest } = prev;
+  return next === "servers" ? rest : { ...rest, tab: next };
 }
 
 /**

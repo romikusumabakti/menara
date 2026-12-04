@@ -38,6 +38,9 @@ import {
 // redacted or cut view that read_knowledge shows), so text the agent never saw
 // can't be lost. Publishing is allowed: the UI lets the same person do it.
 
+/** What slugify returns for text with no letters or digits. */
+const SLUG_FALLBACK = "untitled";
+
 /** The most bytes of a document read_knowledge shows (lib/assistant/tools/context). */
 const MAX_VIEW_BYTES = 64 * 1024;
 
@@ -52,7 +55,9 @@ const collectionInput = z
   .trim()
   .min(1)
   .max(255)
-  .describe("Collection name or slug");
+  .describe(
+    "Collection name, slug, or id (an ambiguousCollection refusal lists ids)"
+  );
 
 const createInput = z.object({
   title: z.string().trim().min(1).max(255),
@@ -110,18 +115,31 @@ function viewerOf(caller: McpCaller): KnowledgeViewer {
   };
 }
 
-/** A collection the viewer sees, by name or by the slug of its name. */
+/**
+ * A collection the viewer sees. Its id (what an ambiguity refusal lists) wins;
+ * else an exact name (any case); only without one, the slug of its name. Names
+ * are not unique and slugs collapse punctuation, so more than one match at the
+ * deciding step is refused with the candidates rather than picking one. A
+ * wanted text that slugifies to the "untitled" fallback never slug-matches.
+ */
 async function resolveCollection(
   caller: McpCaller,
   wanted: string
 ): Promise<{ id: string; name: string }> {
   const collections = await loadCollections(viewerOf(caller));
-  const name = wanted.trim().toLowerCase();
-  const slug = slugify(wanted);
-  const found = collections.find(
-    (c) => c.name.toLowerCase() === name || slugify(c.name) === slug
-  );
-  if (!found) {
+  const text = wanted.trim();
+  const byId = collections.find((c) => c.id === text);
+  if (byId) return byId;
+  const name = text.toLowerCase();
+  let matches = collections.filter((c) => c.name.toLowerCase() === name);
+  if (matches.length === 0) {
+    const slug = slugify(text);
+    if (slug !== SLUG_FALLBACK) {
+      matches = collections.filter((c) => slugify(c.name) === slug);
+    }
+  }
+  const [only, ...others] = matches;
+  if (!only) {
     throw unknownName(
       "unknownCollection",
       "knowledge collection",
@@ -129,7 +147,17 @@ async function resolveCollection(
       collections.map((c) => c.name)
     );
   }
-  return found;
+  if (others.length > 0) {
+    const candidates = matches.map((c) => ({ name: c.name, id: c.id }));
+    throw new ToolRefusal(
+      "ambiguousCollection",
+      `"${wanted}" matches more than one collection: ${candidates
+        .map((c) => `${c.name} (${c.id})`)
+        .join(", ")}. Retry with the id.`,
+      { name: wanted, candidates }
+    );
+  }
+  return only;
 }
 
 /** A document the viewer sees, with its stored content. */
@@ -311,7 +339,6 @@ export function registerKnowledgeTools(
           readOnlyHint: false,
           openWorldHint: false,
           destructiveHint: false,
-          idempotentHint: true,
         },
       },
       run("move_document", async (input: z.infer<typeof moveInput>) => {

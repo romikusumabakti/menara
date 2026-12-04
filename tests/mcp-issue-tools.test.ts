@@ -413,6 +413,7 @@ describe("MCP issue write tools", () => {
           openWorldHint: false,
         });
         expect(tool?.annotations?.destructiveHint).not.toBe(true);
+        expect(tool?.annotations?.idempotentHint).not.toBe(true);
       }
     } finally {
       await client.close();

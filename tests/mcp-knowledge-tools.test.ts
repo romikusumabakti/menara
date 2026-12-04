@@ -531,6 +531,70 @@ describe("MCP knowledge write tools", () => {
     expect(knowledgeCores.moveDocumentFor).not.toHaveBeenCalled();
   });
 
+  it("refuses a collection name that two collections share, then takes the id", async () => {
+    knowledgeReads.loadCollections.mockResolvedValue([
+      { id: COLLECTION_ID, name: "Runbooks" },
+      { id: OTHER_COLLECTION_ID, name: "Runbooks" },
+    ]);
+    const result = await call("move_document", {
+      slug: "deploy-runbook",
+      collection: "runbooks",
+    });
+    expect(textOf(result)).toMatch(/^ambiguousCollection: /);
+    expect(result.structuredContent).toMatchObject({
+      code: "ambiguousCollection",
+      params: {
+        candidates: [
+          { name: "Runbooks", id: COLLECTION_ID },
+          { name: "Runbooks", id: OTHER_COLLECTION_ID },
+        ],
+      },
+    });
+    expect(knowledgeCores.moveDocumentFor).not.toHaveBeenCalled();
+
+    const retry = await call("move_document", {
+      slug: "deploy-runbook",
+      collection: OTHER_COLLECTION_ID,
+    });
+    expect(retry.isError).toBeFalsy();
+    expect(knowledgeCores.moveDocumentFor.mock.calls[0]?.[1]).toMatchObject({
+      collectionId: OTHER_COLLECTION_ID,
+    });
+  });
+
+  it("refuses a slug that two names collapse to, and prefers an exact name", async () => {
+    knowledgeReads.loadCollections.mockResolvedValue([
+      { id: COLLECTION_ID, name: "Ops & Infra" },
+      { id: OTHER_COLLECTION_ID, name: "Ops Infra" },
+    ]);
+    const ambiguous = await call("move_document", {
+      slug: "deploy-runbook",
+      collection: "ops-infra",
+    });
+    expect(textOf(ambiguous)).toMatch(/^ambiguousCollection: /);
+
+    const exact = await call("move_document", {
+      slug: "deploy-runbook",
+      collection: "Ops Infra",
+    });
+    expect(exact.isError).toBeFalsy();
+    expect(knowledgeCores.moveDocumentFor.mock.calls[0]?.[1]).toMatchObject({
+      collectionId: OTHER_COLLECTION_ID,
+    });
+  });
+
+  it("does not slug-match input that has no letters or digits", async () => {
+    knowledgeReads.loadCollections.mockResolvedValue([
+      { id: COLLECTION_ID, name: "!!!" },
+    ]);
+    const result = await call("move_document", {
+      slug: "deploy-runbook",
+      collection: "🚀",
+    });
+    expect(textOf(result)).toMatch(/^unknownCollection: /);
+    expect(knowledgeCores.moveDocumentFor).not.toHaveBeenCalled();
+  });
+
   it("lists the tools by role, with the scope sentence and write annotations", async () => {
     const names = ["create_document", "update_document", "move_document"];
     const client = await connect();
@@ -544,6 +608,7 @@ describe("MCP knowledge write tools", () => {
           openWorldHint: false,
         });
         expect(tool?.annotations?.destructiveHint).not.toBe(true);
+        expect(tool?.annotations?.idempotentHint).not.toBe(true);
       }
     } finally {
       await client.close();

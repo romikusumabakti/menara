@@ -173,7 +173,6 @@ export function registerIssueTools(
           readOnlyHint: false,
           openWorldHint: false,
           destructiveHint: false,
-          idempotentHint: true,
         },
       },
       run("bulk_update_issues", async (input: z.infer<typeof bulkInput>) => {

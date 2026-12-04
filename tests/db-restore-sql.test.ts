@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  type MssqlDatabaseState,
   mssqlDropScratchQuery,
+  mssqlExchangeRecovery,
   mssqlExchangeSteps,
+  mssqlRenameStateQuery,
+  mssqlSwapRecovery,
   mssqlSwapSteps,
+  parseMssqlRenameState,
   pgCopyDatabaseSettingsSql,
   pgCreateScratchSql,
   pgDropDatabaseIfExistsSql,
   pgExchangeSql,
+  pgFinalizeDatabaseSql,
   pgSwapSql,
 } from "@/lib/db-restore/sql";
 
@@ -28,6 +34,8 @@ describe("pgCreateScratchSql", () => {
     expect(sql).toContain("LOCALE_PROVIDER icu ICU_LOCALE %L");
     expect(sql).toContain("LOCALE_PROVIDER builtin BUILTIN_LOCALE %L");
     expect(sql).toContain("ICU_RULES %L");
+    expect(sql).toContain("TABLESPACE %I");
+    expect(sql).toContain("t.spcname = 'pg_default'");
     expect(sql).toContain("WHERE d.datname = 'acme'");
     expect(sql.trimEnd().endsWith("\\gexec")).toBe(true);
   });
@@ -48,6 +56,13 @@ describe("pgCopyDatabaseSettingsSql", () => {
     expect(sql).toContain("pg_db_role_setting");
     expect(sql).toContain("ALTER DATABASE %I SET %I TO %s");
     expect(sql).toContain("ALTER ROLE %I IN DATABASE %I SET %I TO %s");
+  });
+
+  it("never emits a stored value as SQL text", () => {
+    // Plain settings: one literal. List settings: one literal per element.
+    expect(sql).toContain("ELSE quote_literal(p.raw) END AS value");
+    expect(sql).toContain("string_agg(quote_literal(");
+    expect(sql).not.toMatch(/ELSE p\.raw/);
   });
 
   it("resets the scratch ACL and regrants every datacl entry", () => {
@@ -110,13 +125,62 @@ describe("pgExchangeSql", () => {
   });
 });
 
-describe("pgDropDatabaseIfExistsSql", () => {
-  it("drops with FORCE and quotes", () => {
-    expect(pgDropDatabaseIfExistsSql(ODD)).toBe(
-      `DROP DATABASE IF EXISTS "ac""me'x]" WITH (FORCE);`
+describe("pgFinalizeDatabaseSql", () => {
+  const sql = pgFinalizeDatabaseSql("acme", "acme__restoring_1");
+
+  it("re-applies security labels, ALLOW_CONNECTIONS and IS_TEMPLATE", () => {
+    expect(sql).toContain("SECURITY LABEL FOR %I ON DATABASE %I IS %L");
+    expect(sql).toContain("pg_shseclabel");
+    expect(sql).toContain("ALLOW_CONNECTIONS false");
+    expect(sql).toContain("NOT d.datallowconn");
+    expect(sql).toContain("IS_TEMPLATE true");
+    expect(sql).toContain("d.datistemplate");
+    expect(sql.match(/\\gexec$/gm)).toHaveLength(3);
+    // IS_TEMPLATE last: nothing after it needs the database to be ordinary.
+    expect(sql.indexOf("IS_TEMPLATE")).toBeGreaterThan(
+      sql.indexOf("ALLOW_CONNECTIONS")
     );
   });
 });
+
+describe("pgDropDatabaseIfExistsSql", () => {
+  it("clears a template flag, then drops with FORCE and quotes", () => {
+    const sql = pgDropDatabaseIfExistsSql(`${ODD}__previous`);
+    expect(sql).toContain(
+      `WHERE datname = 'ac"me''x]__previous' AND datistemplate \\gexec`
+    );
+    expect(
+      sql.endsWith(
+        `DROP DATABASE IF EXISTS "ac""me'x]__previous" WITH (FORCE);`
+      )
+    ).toBe(true);
+  });
+
+  it.each(["acme", "acme_previous", `acme_previous_20261205070809.sql.gz`])(
+    "refuses to drop %s",
+    (name) => {
+      expect(() => pgDropDatabaseIfExistsSql(name)).toThrow(
+        /not a restore artifact/
+      );
+    }
+  );
+
+  it.each([
+    "acme__previous",
+    "acme__restoring_20261205070809",
+    "acme__swapping",
+  ])("drops %s", (name) => {
+    expect(() => pgDropDatabaseIfExistsSql(name)).not.toThrow();
+  });
+});
+
+const STEP_TAIL =
+  "BEGIN TRY\n" +
+  "  ALTER DATABASE [acme__previous] SET MULTI_USER;\n" +
+  "END TRY\n" +
+  "BEGIN CATCH\n" +
+  "  PRINT 'MULTI_USER not restored after the rename';\n" +
+  "END CATCH;";
 
 describe("mssqlSwapSteps", () => {
   const s = mssqlSwapSteps("acme", "acme__restoring_1", "acme__previous");
@@ -128,12 +192,9 @@ describe("mssqlSwapSteps", () => {
     expect(s.second).toContain(
       "ALTER DATABASE [acme__restoring_1] MODIFY NAME = [acme];"
     );
-    expect(s.compensate).toContain(
-      "ALTER DATABASE [acme__previous] MODIFY NAME = [acme];"
-    );
   });
 
-  it("puts the database back to MULTI_USER when MODIFY NAME fails", () => {
+  it("puts D back to MULTI_USER when MODIFY NAME fails; a failing trailing MULTI_USER does not fail the step", () => {
     expect(s.first).toBe(
       "ALTER DATABASE [acme] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\n" +
         "BEGIN TRY\n" +
@@ -143,7 +204,7 @@ describe("mssqlSwapSteps", () => {
         "  ALTER DATABASE [acme] SET MULTI_USER;\n" +
         "  THROW;\n" +
         "END CATCH;\n" +
-        "ALTER DATABASE [acme__previous] SET MULTI_USER;"
+        STEP_TAIL
     );
   });
 
@@ -154,38 +215,163 @@ describe("mssqlSwapSteps", () => {
 });
 
 describe("mssqlExchangeSteps", () => {
-  const e = mssqlExchangeSteps("acme", "acme__previous", "acme__swapping");
-
   it("rotates D, previous and the temporary name in three steps", () => {
-    expect(e.steps).toHaveLength(3);
-    expect(e.steps[0]).toContain("[acme] MODIFY NAME = [acme__swapping]");
-    expect(e.steps[1]).toContain("[acme__previous] MODIFY NAME = [acme]");
-    expect(e.steps[2]).toContain(
+    const steps = mssqlExchangeSteps(
+      "acme",
+      "acme__previous",
+      "acme__swapping"
+    );
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toContain("[acme] MODIFY NAME = [acme__swapping]");
+    expect(steps[1]).toContain("[acme__previous] MODIFY NAME = [acme]");
+    expect(steps[2]).toContain(
       "[acme__swapping] MODIFY NAME = [acme__previous]"
     );
   });
+});
 
-  it("has, per step, the compensation for when that step fails", () => {
-    expect(e.compensate).toHaveLength(3);
-    expect(e.compensate[0]).toBe("");
-    expect(e.compensate[1]).toContain("[acme__swapping] MODIFY NAME = [acme]");
-    const c2 = e.compensate[2] ?? "";
-    const back = c2.indexOf("[acme] MODIFY NAME = [acme__previous]");
-    const home = c2.indexOf("[acme__swapping] MODIFY NAME = [acme]");
+describe("mssqlRenameStateQuery / parseMssqlRenameState", () => {
+  it("selects name, id, state and user access for the given names", () => {
+    expect(mssqlRenameStateQuery(["acme", ODD])).toBe(
+      "SET NOCOUNT ON;\n" +
+        "SELECT name, database_id, state_desc, user_access_desc FROM sys.databases " +
+        `WHERE name IN (N'acme', N'ac"me''x]');`
+    );
+  });
+
+  it("parses ~-separated rows and skips noise", () => {
+    expect(
+      parseMssqlRenameState(
+        "acme~5~ONLINE~MULTI_USER\nac~me__previous~7~RESTORING~SINGLE_USER  \n\n(2 rows affected)\n"
+      )
+    ).toEqual([
+      {
+        name: "acme",
+        databaseId: 5,
+        state: "ONLINE",
+        userAccess: "MULTI_USER",
+      },
+      {
+        name: "ac~me__previous",
+        databaseId: 7,
+        state: "RESTORING",
+        userAccess: "SINGLE_USER",
+      },
+    ]);
+  });
+});
+
+const db = (
+  name: string,
+  databaseId: number,
+  userAccess = "MULTI_USER"
+): MssqlDatabaseState => ({ name, databaseId, state: "ONLINE", userAccess });
+
+describe("mssqlSwapRecovery", () => {
+  const recover = (states: MssqlDatabaseState[]) =>
+    mssqlSwapRecovery("acme", "acme__restoring_1", "acme__previous", states);
+
+  it("reads the state from the names that exist", () => {
+    expect(recover([db("acme", 5), db("acme__restoring_1", 6)])).toEqual({
+      state: "before",
+      script: "",
+    });
+    expect(recover([db("acme", 6), db("acme__previous", 5)])).toEqual({
+      state: "after",
+      script: "",
+    });
+    const half = recover([db("acme__restoring_1", 6), db("acme__previous", 5)]);
+    expect(half?.state).toBe("partial");
+    expect(half?.script).toContain(
+      "ALTER DATABASE [acme__previous] MODIFY NAME = [acme];"
+    );
+  });
+
+  it("compares names case-insensitively", () => {
+    expect(recover([db("ACME", 5), db("Acme__Restoring_1", 6)])?.state).toBe(
+      "before"
+    );
+  });
+
+  it("puts a database left in SINGLE_USER back to MULTI_USER", () => {
+    expect(
+      recover([db("acme", 5, "SINGLE_USER"), db("acme__restoring_1", 6)])
+        ?.script
+    ).toBe("ALTER DATABASE [acme] SET MULTI_USER;");
+  });
+
+  it("returns null for a state it does not know", () => {
+    expect(recover([db("acme__restoring_1", 6)])).toBeNull();
+    expect(
+      recover([
+        db("acme", 5),
+        db("acme__restoring_1", 6),
+        db("acme__previous", 4),
+      ])
+    ).toBeNull();
+  });
+});
+
+describe("mssqlExchangeRecovery", () => {
+  const recover = (states: MssqlDatabaseState[]) =>
+    mssqlExchangeRecovery(
+      "acme",
+      "acme__previous",
+      "acme__swapping",
+      states,
+      5
+    );
+
+  it("tells not-started from done by D's database_id", () => {
+    expect(recover([db("acme", 5), db("acme__previous", 6)])?.state).toBe(
+      "before"
+    );
+    expect(recover([db("acme", 6), db("acme__previous", 5)])?.state).toBe(
+      "after"
+    );
+    expect(recover([db("acme", 7), db("acme__previous", 6)])).toBeNull();
+  });
+
+  it("puts the names back after one step", () => {
+    const r = recover([db("acme__swapping", 5), db("acme__previous", 6)]);
+    expect(r?.state).toBe("partial");
+    expect(r?.script).toContain(
+      "ALTER DATABASE [acme__swapping] MODIFY NAME = [acme];"
+    );
+  });
+
+  it("puts the names back after two steps, in order", () => {
+    const r = recover([db("acme__swapping", 5), db("acme", 6)]);
+    expect(r?.state).toBe("partial");
+    const script = r?.script ?? "";
+    const back = script.indexOf("[acme] MODIFY NAME = [acme__previous]");
+    const home = script.indexOf("[acme__swapping] MODIFY NAME = [acme]");
     expect(back).toBeGreaterThan(-1);
     expect(home).toBeGreaterThan(back);
+  });
+
+  it("returns null when tmp is not the original D", () => {
+    expect(
+      recover([db("acme__swapping", 9), db("acme__previous", 6)])
+    ).toBeNull();
   });
 });
 
 describe("mssqlDropScratchQuery", () => {
   it("only sets SINGLE_USER when the database is ONLINE", () => {
-    expect(mssqlDropScratchQuery(ODD)).toBe(
-      `IF DB_ID(N'ac"me''x]') IS NOT NULL\n` +
+    expect(mssqlDropScratchQuery(`${ODD}__restoring_20261205070809`)).toBe(
+      `IF DB_ID(N'ac"me''x]__restoring_20261205070809') IS NOT NULL\n` +
         "BEGIN\n" +
-        `  IF (SELECT state_desc FROM sys.databases WHERE name = N'ac"me''x]') = N'ONLINE'\n` +
-        `    ALTER DATABASE [ac"me'x]]] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\n` +
-        `  DROP DATABASE [ac"me'x]]];\n` +
+        `  IF (SELECT state_desc FROM sys.databases WHERE name = N'ac"me''x]__restoring_20261205070809') = N'ONLINE'\n` +
+        `    ALTER DATABASE [ac"me'x]]__restoring_20261205070809] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\n` +
+        `  DROP DATABASE [ac"me'x]]__restoring_20261205070809];\n` +
         "END;"
+    );
+  });
+
+  it("refuses a name that is not a restore artifact", () => {
+    expect(() => mssqlDropScratchQuery("acme")).toThrow(
+      /not a restore artifact/
     );
   });
 });

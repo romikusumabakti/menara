@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   exchangeTempName,
   isReservedFor,
-  isRestoreArtifact,
+  parseRestoreArtifact,
   previousName,
   type RestoreEngine,
   safetyDumpFilename,
@@ -112,45 +112,78 @@ describe("shortening", () => {
 
 describe("isReservedFor", () => {
   it("matches D's previous, scratch and exchange names", () => {
-    expect(isReservedFor("acme", "acme__previous")).toBe(true);
-    expect(isReservedFor("acme", `acme__restoring_${STAMP}`)).toBe(true);
-    expect(isReservedFor("acme", "acme__swapping")).toBe(true);
+    expect(isReservedFor("postgres", "acme", "acme__previous")).toBe(true);
+    expect(isReservedFor("postgres", "acme", `acme__restoring_${STAMP}`)).toBe(
+      true
+    );
+    expect(isReservedFor("postgres", "acme", "acme__swapping")).toBe(true);
     expect(
-      isReservedFor(LONG63, scratchName("postgres", LONG63, new Date(0)))
+      isReservedFor(
+        "postgres",
+        LONG63,
+        scratchName("postgres", LONG63, new Date(0))
+      )
     ).toBe(true);
-    expect(isReservedFor(LONG63, previousName("postgres", LONG63))).toBe(true);
-    expect(isReservedFor(LONG63, previousName("mssql", LONG63))).toBe(true);
+    expect(
+      isReservedFor("postgres", LONG63, previousName("postgres", LONG63))
+    ).toBe(true);
+    expect(isReservedFor("mssql", LONG63, `${LONG63}__previous`)).toBe(true);
   });
 
   it("does not match other names", () => {
-    expect(isReservedFor("acme", "acme")).toBe(false);
-    expect(isReservedFor("acme", "acme_previous")).toBe(false);
-    expect(isReservedFor("acme", "acme__restoring_2026")).toBe(false);
-    expect(isReservedFor("acme", "other__previous")).toBe(false);
-    expect(isReservedFor("acme", `acme2__restoring_${STAMP}`)).toBe(false);
+    for (const name of [
+      "acme",
+      "acme_previous",
+      "acme__restoring_2026",
+      `acme__restoring_${STAMP}0`,
+      "other__previous",
+      `acme2__restoring_${STAMP}`,
+    ]) {
+      expect(isReservedFor("postgres", "acme", name)).toBe(false);
+    }
+  });
+
+  it("is exact for PostgreSQL and case-insensitive for SQL Server and MySQL", () => {
+    expect(isReservedFor("postgres", "acme", "ACME__previous")).toBe(false);
+    expect(isReservedFor("postgres", "Acme", "acme__previous")).toBe(false);
+    for (const engine of ["mssql", "mysql"] as const) {
+      expect(isReservedFor(engine, "acme", "ACME__Previous")).toBe(true);
+      expect(isReservedFor(engine, "Acme", "acme__swapping")).toBe(true);
+      expect(isReservedFor(engine, "acme", `Acme__RESTORING_${STAMP}`)).toBe(
+        true
+      );
+    }
   });
 });
 
-describe("isRestoreArtifact", () => {
+describe("parseRestoreArtifact", () => {
   it.each([
-    "acme__previous",
-    `acme__restoring_${STAMP}`,
-    "acme__swapping",
-    `acme_previous_${STAMP}.sql.gz`,
-    `acme_previous_${STAMP}.bak`,
-    `acme_previous_${STAMP}`,
-  ])("%s is an artifact", (name) => {
-    expect(isRestoreArtifact(name)).toBe(true);
+    ["acme__previous", "acme", "previous"],
+    [`acme__restoring_${STAMP}`, "acme", "restoring"],
+    ["acme__swapping", "acme", "swapping"],
+    [`acme_previous_${STAMP}.sql.gz`, "acme", "safetyDump"],
+    [`acme_previous_${STAMP}.sql`, "acme", "safetyDump"],
+    [`acme_previous_${STAMP}.bak`, "acme", "safetyDump"],
+    ["sales__previous", "sales", "previous"],
+    ["a__previous__previous", "a__previous", "previous"],
+  ])("%s → %s (%s)", (name, base, kind) => {
+    expect(parseRestoreArtifact(name)).toEqual({ base, kind });
   });
 
   it.each([
     "acme",
     "acme_previous",
+    "__previous",
     "acme__restoring_",
     "acme__restoring_2026120507080",
+    `acme__restoring_${STAMP}0`,
+    `acme__restoring_${STAMP}.sql`,
+    // A safety dump needs its extension.
+    `acme_previous_${STAMP}`,
+    `acme_previous_${STAMP}.txt`,
     // An ordinary backup of a database named acme_previous.
     "acme_previous_2026-12-05T07-08-09-000Z.sql.gz",
   ])("%s is not an artifact", (name) => {
-    expect(isRestoreArtifact(name)).toBe(false);
+    expect(parseRestoreArtifact(name)).toBeNull();
   });
 });

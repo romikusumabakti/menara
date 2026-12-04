@@ -19,7 +19,6 @@ const PREVIOUS = "__previous";
 const RESTORING = "__restoring_";
 const SWAPPING = "__swapping";
 const SAFETY = "_previous_";
-const ENGINES: readonly RestoreEngine[] = ["postgres", "mssql", "mysql"];
 
 /** The length of a name as the engine counts it, against its limit. */
 const LIMITS: Record<
@@ -90,24 +89,53 @@ export function safetyDumpFilename(d: string, at: Date, ext: string): string {
 }
 
 /**
- * Whether `name` is one of the names a restore of D would create (for any
- * engine), so a real database by that name blocks the restore instead of
- * being overwritten.
+ * Whether `name` is one of the names a restore of D on `engine` would
+ * create, so a real database by that name blocks the restore instead of
+ * being overwritten. SQL Server and MySQL compare names case-insensitively
+ * (the default collation / lower_case_table_names on the hosts we manage),
+ * so they are compared that way here too; PostgreSQL names are exact.
  */
-export function isReservedFor(d: string, name: string): boolean {
-  return ENGINES.some((engine) => {
-    if (name === previousName(engine, d)) return true;
-    if (name === exchangeTempName(engine, d)) return true;
-    // The stamp has a fixed width, so the part before it depends on D only.
-    const head = scratchName(engine, d, new Date(0)).slice(0, -14);
-    return name.startsWith(head) && /^\d{14}$/.test(name.slice(head.length));
-  });
+export function isReservedFor(
+  engine: RestoreEngine,
+  d: string,
+  name: string
+): boolean {
+  const norm =
+    engine === "postgres" ? (s: string) => s : (s: string) => s.toLowerCase();
+  const n = norm(name);
+  if (n === norm(previousName(engine, d))) return true;
+  if (n === norm(exchangeTempName(engine, d))) return true;
+  // The stamp has a fixed width, so the part before it depends on D only.
+  const head = norm(scratchName(engine, d, new Date(0)).slice(0, -14));
+  return n.startsWith(head) && /^\d{14}$/.test(n.slice(head.length));
 }
 
-const ARTIFACT =
-  /(__previous|__restoring_\d{14}|__swapping|_previous_\d{14}(\.(sql|sql\.gz|bak))?)$/;
+export type RestoreArtifactKind =
+  | "previous"
+  | "restoring"
+  | "swapping"
+  | "safetyDump";
 
-/** Any restore artifact: a previous copy, scratch, exchange name or safety dump. */
-export function isRestoreArtifact(name: string): boolean {
-  return ARTIFACT.test(name);
+const ARTIFACTS: [RestoreArtifactKind, RegExp][] = [
+  ["previous", /^(.+)__previous$/s],
+  ["restoring", /^(.+)__restoring_\d{14}$/s],
+  ["swapping", /^(.+)__swapping$/s],
+  ["safetyDump", /^(.+)_previous_\d{14}\.(sql|sql\.gz|bak)$/s],
+];
+
+/**
+ * Parse a database or file name shaped like a restore artifact. Only the
+ * shape: a real database can carry such a name, so whether it IS an
+ * artifact is decided by the caller (bookkeeping, whether `base` exists).
+ * `base` is the name without its suffix; for a shortened name that is D's
+ * cut head plus `_<hash>`, not D itself.
+ */
+export function parseRestoreArtifact(
+  name: string
+): { base: string; kind: RestoreArtifactKind } | null {
+  for (const [kind, pattern] of ARTIFACTS) {
+    const m = pattern.exec(name);
+    if (m?.[1]) return { base: m[1], kind };
+  }
+  return null;
 }

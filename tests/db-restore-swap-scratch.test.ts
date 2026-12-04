@@ -10,6 +10,7 @@ import {
   pgCreateScratchSql,
   pgDropDatabaseIfExistsSql,
   pgExchangeSql,
+  pgFinalizeDatabaseSql,
   pgSwapSql,
 } from "@/lib/db-restore/sql";
 import { pgPsqlPipeline, pgQuoteId, pgQuoteLiteral } from "@/lib/jobs/commands";
@@ -29,7 +30,11 @@ const OWNER = `${PREFIX}_owner`;
 const APP = `${PREFIX}_app`;
 const GRANTOR = `${PREFIX}_grantor`;
 const READER = `${PREFIX}_reader`;
-const ROLES = [READER, GRANTOR, APP, OWNER];
+// Must never come to exist: the role a planted setting tries to create.
+const PWNED = `${PREFIX}_pwned`;
+const ROLES = [PWNED, READER, GRANTOR, APP, OWNER];
+const TABLESPACE = `${PREFIX}_ts`;
+const TABLESPACE_DIR = `/tmp/${PREFIX}_ts`;
 
 /** A script through the same pipeline the jobs use. */
 function script(sql: string) {
@@ -72,8 +77,9 @@ function value(sql: string, db = "postgres"): string {
 }
 
 /**
- * Everything a scratch must share with D: owner, encoding, locale, the
- * connection limit, the ACL, the comment and the settings rows (role name +
+ * Everything a scratch must share with D: owner, encoding, locale,
+ * tablespace, template / allow-connections flags, the connection limit, the
+ * ACL, the comment and the settings rows (role name +
  * setting, so per-role rows compare by role).
  */
 function props(name: string): unknown {
@@ -84,6 +90,8 @@ function props(name: string): unknown {
       'collate', d.datcollate, 'ctype', d.datctype,
       'provider', d.datlocprovider, 'locale', d.datlocale,
       'rules', d.daticurules, 'connlimit', d.datconnlimit,
+      'tablespace', (select spcname from pg_tablespace where oid = d.dattablespace),
+      'template', d.datistemplate, 'allowconn', d.datallowconn,
       'acl', (select array_agg(a::text order by a::text) from unnest(d.datacl) a),
       'comment', shobj_description(d.oid, 'pg_database'),
       'settings', (select array_agg(x order by x) from (
@@ -114,12 +122,35 @@ function exists(name: string): boolean {
 
 function dropAll(): void {
   const names = value(
-    `select string_agg(datname, E'\\n') from pg_database where datname like '${PREFIX}%'`
+    `select string_agg(datname, E'\\n') from pg_database where starts_with(datname, ${pgQuoteLiteral(PREFIX)})`
   );
+  // Not pgDropDatabaseIfExistsSql: it refuses names that are not artifacts.
   for (const n of names.split("\n").filter(Boolean)) {
-    run(pgDropDatabaseIfExistsSql(n));
+    run(
+      `ALTER DATABASE ${pgQuoteId(n)} IS_TEMPLATE false;\n` +
+        `DROP DATABASE ${pgQuoteId(n)} WITH (FORCE);`
+    );
   }
+  run(`DROP TABLESPACE IF EXISTS ${pgQuoteId(TABLESPACE)};`);
   for (const r of ROLES) run(`DROP ROLE IF EXISTS ${pgQuoteId(r)};`);
+  spawnSync("podman", ["exec", CONTAINER, "rm", "-rf", TABLESPACE_DIR]);
+}
+
+function roleExists(name: string): boolean {
+  return (
+    value(
+      `select count(*) from pg_roles where rolname = ${pgQuoteLiteral(name)}`
+    ) === "1"
+  );
+}
+
+function settingsOf(name: string): string[] {
+  const out = value(
+    `select string_agg(c, E'\\n' order by c) from pg_db_role_setting s
+      join pg_database d on d.oid = s.setdatabase, unnest(s.setconfig) c
+      where d.datname = ${pgQuoteLiteral(name)} and s.setrole = 0`
+  );
+  return out.split("\n");
 }
 
 /** D with owner, settings (wide, per role, list, custom), ACL and data. */
@@ -146,17 +177,22 @@ function createSource(d: string, create: string): void {
   value("create table old_data(id int); insert into old_data values (1)", d);
 }
 
-/** Create-scratch, copy settings, load, swap; returns the names used. */
+/**
+ * The job's order: create the scratch, load it, copy settings and grants,
+ * finalize, swap. Returns the names used and the scratch's properties just
+ * before the swap.
+ */
 function restoreToSide(d: string) {
   const scratch = scratchName("postgres", d, new Date());
   const previous = previousName("postgres", d);
   run(pgCreateScratchSql(d, scratch));
-  run(pgCopyDatabaseSettingsSql(d, scratch));
-  const copied = props(scratch);
   value(
     "create table new_data(id int); insert into new_data values (1), (2)",
     scratch
   );
+  run(pgCopyDatabaseSettingsSql(d, scratch));
+  run(pgFinalizeDatabaseSql(d, scratch));
+  const copied = props(scratch);
   run(pgSwapSql(d, scratch, previous));
   return { scratch, previous, copied };
 }
@@ -233,7 +269,69 @@ describe.skipIf(!enabled)("safe restore SQL on a real Postgres", () => {
     const scratch = scratchName("postgres", d, new Date());
     run(pgCreateScratchSql(d, scratch));
     run(pgCopyDatabaseSettingsSql(d, scratch));
+    run(pgFinalizeDatabaseSql(d, scratch));
     expect(props(scratch)).toEqual(before);
+  });
+
+  it("never runs a planted setting value as SQL, and keeps the value", () => {
+    const d = `${PREFIX}_planted`;
+    const id = pgQuoteId(d);
+    run(
+      `CREATE DATABASE ${id} OWNER ${pgQuoteId(OWNER)};\n` +
+        // As the owner, not a superuser: plant raw text into a list setting
+        // (set_config skips Postgres' own quoting) and a plain one.
+        `SET ROLE ${pgQuoteId(OWNER)};\n` +
+        `SELECT set_config('search_path', ${pgQuoteLiteral(`x;CREATE/**/ROLE/**/${PWNED};--`)}, false);\n` +
+        `ALTER DATABASE ${id} SET search_path FROM CURRENT;\n` +
+        `SELECT set_config('application_name', ${pgQuoteLiteral(`'; CREATE ROLE ${PWNED}; --`)}, false);\n` +
+        `ALTER DATABASE ${id} SET application_name FROM CURRENT;\n` +
+        "RESET ROLE;"
+    );
+    expect(settingsOf(d)).toContain(
+      `search_path=x;CREATE/**/ROLE/**/${PWNED};--`
+    );
+    restoreToSide(d);
+    expect(roleExists(PWNED)).toBe(false);
+    // The list element survives, in Postgres' canonical quoted form.
+    expect(settingsOf(d)).toEqual([
+      `application_name='; CREATE ROLE ${PWNED}; --`,
+      `search_path="x;CREATE/**/ROLE/**/${PWNED};--"`,
+    ]);
+  });
+
+  it("copies the tablespace, IS_TEMPLATE and ALLOW_CONNECTIONS; the drop clears the template flag", () => {
+    const mk = spawnSync("podman", [
+      "exec",
+      CONTAINER,
+      "sh",
+      "-c",
+      `mkdir -p ${TABLESPACE_DIR} && chown postgres:postgres ${TABLESPACE_DIR}`,
+    ]);
+    expect(mk.status).toBe(0);
+    run(
+      `CREATE TABLESPACE ${pgQuoteId(TABLESPACE)} LOCATION ${pgQuoteLiteral(TABLESPACE_DIR)};`
+    );
+    const d = `${PREFIX}_tmpl`;
+    run(
+      `CREATE DATABASE ${pgQuoteId(d)} OWNER ${pgQuoteId(OWNER)} TABLESPACE ${pgQuoteId(TABLESPACE)};`
+    );
+    value("create table old_data(id int); insert into old_data values (1)", d);
+    run(
+      `ALTER DATABASE ${pgQuoteId(d)} IS_TEMPLATE true;\n` +
+        `ALTER DATABASE ${pgQuoteId(d)} ALLOW_CONNECTIONS false;`
+    );
+    const before = props(d) as Record<string, unknown>;
+    expect(before).toMatchObject({
+      tablespace: TABLESPACE,
+      template: true,
+      allowconn: false,
+    });
+    const { previous, copied } = restoreToSide(d);
+    expect(copied).toEqual(before);
+    expect(props(d)).toEqual(before);
+    expect(props(previous)).toEqual(before);
+    run(pgDropDatabaseIfExistsSql(previous));
+    expect(exists(previous)).toBe(false);
   });
 
   it("stops with a non-zero exit when the source is missing or the scratch exists", () => {
@@ -267,5 +365,17 @@ describe.skipIf(!enabled)("safe restore SQL on a real Postgres", () => {
     expect(exists(d)).toBe(true);
     expect(exists(scratch)).toBe(true);
     expect(exists(previous)).toBe(true);
+  });
+
+  it("rolls the first rename back when the second one fails", () => {
+    const d = `${PREFIX}_second`;
+    run(`CREATE DATABASE ${pgQuoteId(d)};`);
+    const previous = previousName("postgres", d);
+    // The scratch is missing: D → previous succeeds, scratch → D fails.
+    const r = script(pgSwapSql(d, `${d}__restoring_1`, previous));
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("does not exist");
+    expect(exists(d)).toBe(true);
+    expect(exists(previous)).toBe(false);
   });
 });

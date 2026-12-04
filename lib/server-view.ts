@@ -47,8 +47,8 @@ export function serverView({
 /**
  * For everyone else who sees a server through another object (an
  * environment's services, a tunnel): where it is, not how Menara signs in.
- * Everything serverView drops, plus the fingerprints, the key, from= and the
- * key error.
+ * Everything serverView drops, plus the fingerprints, the key, from=, the
+ * key error and the Proxmox sync's DNS lookup of the host (admin views only).
  */
 export function toSafeServer({
   password: _password,
@@ -62,6 +62,8 @@ export function toSafeServer({
   sshKeyId: _sshKeyId,
   sshFrom: _sshFrom,
   keyError: _keyError,
+  resolvedAddresses: _resolvedAddresses,
+  resolvedAt: _resolvedAt,
   ...safe
 }: Server): SafeServer {
   return safe;

@@ -97,6 +97,9 @@ vi.mock("@/lib/environments", () => ({
   loadEnvironmentWithServers: async (id: string) => environments[id],
 }));
 
+const proxmoxSync = vi.hoisted(() => ({ syncAll: vi.fn(async () => []) }));
+vi.mock("@/lib/proxmox/sync", () => proxmoxSync);
+
 const { processJob } = await import("@/lib/jobs/processor");
 const runId = "01a157b8-794f-7f5c-8a72-59f1cdc6808a";
 const job = (name: string, data: Record<string, unknown>) =>
@@ -431,5 +434,32 @@ describe("disk.check job", () => {
       processJob(job("disk.check", { serverId: "s1" }))
     ).rejects.toThrow();
     expect(diskRepo.listSweepServers).not.toHaveBeenCalled();
+  });
+});
+
+describe("proxmox.sync job", () => {
+  it("syncs every connection under a lock outliving any sync", async () => {
+    queue.runExclusive.mockClear();
+    proxmoxSync.syncAll.mockClear();
+    await processJob(job("proxmox.sync", {}));
+    expect(proxmoxSync.syncAll).toHaveBeenCalledTimes(1);
+    const [key, ttlMs] = queue.runExclusive.mock.calls[0] ?? [];
+    expect(key).toBe("menara:proxmox-sync:lock");
+    expect(ttlMs).toBeGreaterThan(60_000);
+  });
+
+  it("skips while another sync holds the lock", async () => {
+    proxmoxSync.syncAll.mockClear();
+    queue.runExclusive.mockResolvedValueOnce(false);
+    await processJob(job("proxmox.sync", {}));
+    expect(proxmoxSync.syncAll).not.toHaveBeenCalled();
+  });
+
+  it("rejects a payload with extra fields", async () => {
+    proxmoxSync.syncAll.mockClear();
+    await expect(
+      processJob(job("proxmox.sync", { connectionId: "c1" }))
+    ).rejects.toThrow();
+    expect(proxmoxSync.syncAll).not.toHaveBeenCalled();
   });
 });

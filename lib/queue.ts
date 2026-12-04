@@ -138,6 +138,9 @@ export type JobMap = {
   // Every 15 minutes: measure every server's disks (repeatable; see
   // scheduleDiskCheck).
   "disk.check": Record<string, never>;
+  // Every minute: read every Proxmox connection's guests (repeatable; see
+  // scheduleProxmoxSync).
+  "proxmox.sync": Record<string, never>;
   // Hourly: delete assistant uploads no question carried within 24 h
   // (repeatable; see scheduleAssistantUploadPrune).
   "assistant/uploads.prune": Record<string, never>;
@@ -433,6 +436,39 @@ export async function scheduleDiskCheck(
     { every: everyMs },
     {
       name: "disk.check",
+      data: {},
+      opts: {
+        attempts: 1,
+        removeOnComplete: { count: 20 },
+        removeOnFail: { count: 50 },
+      },
+    }
+  );
+}
+
+// How often every Proxmox connection's guests are read (lib/proxmox/sync).
+export const PROXMOX_SYNC_INTERVAL_MS = 60_000;
+const PROXMOX_SYNC_SCHEDULER_ID = "proxmox-sync";
+// Held while a sync runs (the job and "Sync now"), so two never overlap. The
+// TTL only frees the lock of a process that died mid-sync: a sync is one list
+// call per connection plus at most a few dozen config reads, each bounded by
+// the client's 15 s timeout.
+export const PROXMOX_SYNC_LOCK_KEY = "menara:proxmox-sync:lock";
+export const PROXMOX_SYNC_LOCK_TTL_MS = 10 * 60_000;
+
+/**
+ * Register the recurring Proxmox sync. Keyed like the disk check, so calling
+ * it on every worker boot replaces the schedule instead of stacking a second
+ * one.
+ */
+export async function scheduleProxmoxSync(
+  everyMs: number = PROXMOX_SYNC_INTERVAL_MS
+): Promise<void> {
+  await getQueue().upsertJobScheduler(
+    PROXMOX_SYNC_SCHEDULER_ID,
+    { every: everyMs },
+    {
+      name: "proxmox.sync",
       data: {},
       opts: {
         attempts: 1,

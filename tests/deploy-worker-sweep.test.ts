@@ -19,6 +19,7 @@ const queue = vi.hoisted(() => ({
   scheduleJiraSweep: vi.fn(),
   scheduleDeployLockSweep: vi.fn(async () => {}),
   scheduleDiskCheck: vi.fn(async () => {}),
+  scheduleProxmoxSync: vi.fn(async () => {}),
   scheduleInstanceUpdateCheck: vi.fn(async () => {}),
   scheduleEnvironmentArchivePrune: vi.fn(async () => {}),
   scheduleAssistantUploadPrune: vi.fn(async () => {}),

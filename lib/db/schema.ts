@@ -18,6 +18,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -184,6 +185,82 @@ export const sshKeys = pgTable(
   ]
 );
 
+// One entry per Proxmox node or cluster Menara reads guests from. The token
+// secret is encrypted with lib/secrets.ts; the TLS certificate is pinned by
+// SHA-256 fingerprint.
+export const proxmoxConnections = pgTable(
+  "proxmox_connections",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    name: text("name").notNull().unique(),
+    apiUrl: text("api_url").notNull(),
+    tokenId: text("token_id").notNull(),
+    tokenSecret: text("token_secret").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    lastSyncAt: timestamp("last_sync_at"),
+    lastErrorCode: text("last_error_code"),
+    lastErrorParams:
+      jsonb("last_error_params").$type<Record<string, string | number>>(),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    // FK index: `on delete set null` scans by creator when a user is deleted.
+    index("proxmox_connections_created_by_idx").on(t.createdBy),
+  ]
+);
+
+// A VM or container seen on a connection. Guests that disappear are kept with
+// `missingSince`; `hiddenAt` removes one from the discovered list.
+export const proxmoxGuests = pgTable(
+  "proxmox_guests",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => proxmoxConnections.id, { onDelete: "cascade" }),
+    node: text("node").notNull(),
+    vmid: integer("vmid").notNull(),
+    type: text("type").$type<"qemu" | "lxc">().notNull(),
+    name: text("name").notNull(),
+    status: text("status").notNull(),
+    template: boolean("template").notNull().default(false),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    maxcpu: integer("maxcpu").notNull().default(0),
+    // Usage as a 0-1 fraction of maxcpu.
+    cpu: real("cpu").notNull().default(0),
+    maxmem: bigint("maxmem", { mode: "number" }).notNull().default(0),
+    mem: bigint("mem", { mode: "number" }).notNull().default(0),
+    maxdisk: bigint("maxdisk", { mode: "number" }).notNull().default(0),
+    uptime: integer("uptime").notNull().default(0),
+    // Address candidates from the guest config and the name; see
+    // lib/proxmox/addresses.
+    addresses: jsonb("addresses")
+      .$type<Array<{ address: string; source: "config" | "name" }>>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    configReadAt: timestamp("config_read_at"),
+    lastSeenAt: timestamp("last_seen_at").notNull(),
+    missingSince: timestamp("missing_since"),
+    hiddenAt: timestamp("hidden_at"),
+    hiddenBy: uuid("hidden_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+  (t) => [
+    uniqueIndex("proxmox_guests_connection_node_vmid_idx").on(
+      t.connectionId,
+      t.node,
+      t.vmid
+    ),
+    // FK index: `on delete set null` scans by hider when a user is deleted.
+    index("proxmox_guests_hidden_by_idx").on(t.hiddenBy),
+  ]
+);
+
 export const servers = pgTable("servers", {
   id: uuid("id").primaryKey().default(sql`uuidv7()`),
   name: text("name").notNull(),
@@ -226,6 +303,16 @@ export const servers = pgTable("servers", {
   preflightAt: timestamp("preflight_at"),
   // Last disk check (status and per-mount free space); null until checked.
   disk: jsonb("disk").$type<ServerDisk>(),
+  // The Proxmox guest this server runs as; one server per guest.
+  proxmoxGuestId: uuid("proxmox_guest_id")
+    .unique()
+    .references(() => proxmoxGuests.id, { onDelete: "set null" }),
+  // The IPv4 addresses a DNS-name host resolved to at the last successful
+  // lookup of the Proxmox sync (the link rules compare them; requests never
+  // resolve). Null for an IP host or a name never resolved; a failed lookup
+  // keeps the last value. Cleared when the host changes.
+  resolvedAddresses: text("resolved_addresses").array(),
+  resolvedAt: timestamp("resolved_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -2895,6 +2982,8 @@ export type KnowledgeTreeNode = Pick<
 > & { publishedAt: Date | null };
 
 export type Server = InferSelectModel<typeof servers>;
+export type ProxmoxConnection = InferSelectModel<typeof proxmoxConnections>;
+export type ProxmoxGuest = InferSelectModel<typeof proxmoxGuests>;
 export type NewServer = InferInsertModel<typeof servers>;
 
 // The logical project (parent). Deployment-level data lives on `Environment`.
@@ -2995,7 +3084,8 @@ export type EnvironmentListItem = EnvironmentSummary & {
 // full `EnvironmentWithServers` via lib/projects#loadEnvironmentWithServers;
 // anything passed to a client component must be sanitized to these shapes first.
 // A server seen through another object (lib/server-view#toSafeServer): no
-// password and nothing about how Menara signs in.
+// password, nothing about how Menara signs in, and not the Proxmox sync's DNS
+// lookup of its host.
 export type SafeServer = Omit<
   Server,
   | "password"
@@ -3009,6 +3099,8 @@ export type SafeServer = Omit<
   | "sshKeyId"
   | "sshFrom"
   | "keyError"
+  | "resolvedAddresses"
+  | "resolvedAt"
 >;
 
 // A service stripped of its secrets, with presence flags so edit forms can show

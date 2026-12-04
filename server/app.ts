@@ -53,6 +53,7 @@ import { projectGroupsRouter } from "@/server/routes/project-groups";
 import { projectMembersRouter } from "@/server/routes/project-members";
 import { projectSourcesRouter } from "@/server/routes/project-sources";
 import { provisioningRouter } from "@/server/routes/provisioning";
+import { proxmoxRouter } from "@/server/routes/proxmox";
 import { pwaRouter } from "@/server/routes/pwa";
 import {
   environmentReleasesRouter,
@@ -182,6 +183,7 @@ export const app = createBaseApp()
   .route("/api/oauth", oauthConsentRouter)
   .route("/api/ci-connections", ciConnectionsRouter)
   .route("/api/cloudflare-account", cloudflareAccountRouter)
+  .route("/api/proxmox", proxmoxRouter)
   // Before /api/instance: its instance:manage guard would answer first.
   .route("/api/instance/ssh-key", instanceSshKeyRouter)
   .route("/api/instance/environment-archives", environmentArchivesRouter)

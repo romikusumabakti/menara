@@ -73,6 +73,7 @@ import { Route as LocaleAppAdminCloudflareIndexRouteImport } from './routes/$loc
 import { Route as LocaleAppAdminJiraIndexRouteImport } from './routes/$locale/_app/admin.jira.index'
 import { Route as LocaleAppAdminJiraIdRouteImport } from './routes/$locale/_app/admin.jira.$id'
 import { Route as LocaleAppAdminJiraNewRouteImport } from './routes/$locale/_app/admin.jira.new'
+import { Route as LocaleAppAdminProxmoxIndexRouteImport } from './routes/$locale/_app/admin.proxmox.index'
 import { Route as LocaleAppAdminRepositoriesIndexRouteImport } from './routes/$locale/_app/admin.repositories.index'
 import { Route as LocaleAppAdminServicesIndexRouteImport } from './routes/$locale/_app/admin.services.index'
 import { Route as LocaleAppAdminServicesServiceKeyRouteImport } from './routes/$locale/_app/admin.services.$serviceKey'
@@ -455,6 +456,12 @@ const LocaleAppAdminJiraNewRoute = LocaleAppAdminJiraNewRouteImport.update({
   path: '/jira/new',
   getParentRoute: () => LocaleAppAdminRouteRoute,
 } as any)
+const LocaleAppAdminProxmoxIndexRoute =
+  LocaleAppAdminProxmoxIndexRouteImport.update({
+    id: '/proxmox/',
+    path: '/proxmox/',
+    getParentRoute: () => LocaleAppAdminRouteRoute,
+  } as any)
 const LocaleAppAdminRepositoriesIndexRoute =
   LocaleAppAdminRepositoriesIndexRouteImport.update({
     id: '/repositories/',
@@ -741,6 +748,7 @@ export interface FileRoutesByFullPath {
   '/$locale/admin/ci/': typeof LocaleAppAdminCiIndexRoute
   '/$locale/admin/cloudflare/': typeof LocaleAppAdminCloudflareIndexRoute
   '/$locale/admin/jira/': typeof LocaleAppAdminJiraIndexRoute
+  '/$locale/admin/proxmox/': typeof LocaleAppAdminProxmoxIndexRoute
   '/$locale/admin/repositories/': typeof LocaleAppAdminRepositoriesIndexRoute
   '/$locale/admin/services/': typeof LocaleAppAdminServicesIndexRoute
   '/$locale/admin/tunnels/': typeof LocaleAppAdminTunnelsIndexRoute
@@ -838,6 +846,7 @@ export interface FileRoutesByTo {
   '/$locale/admin/ci': typeof LocaleAppAdminCiIndexRoute
   '/$locale/admin/cloudflare': typeof LocaleAppAdminCloudflareIndexRoute
   '/$locale/admin/jira': typeof LocaleAppAdminJiraIndexRoute
+  '/$locale/admin/proxmox': typeof LocaleAppAdminProxmoxIndexRoute
   '/$locale/admin/repositories': typeof LocaleAppAdminRepositoriesIndexRoute
   '/$locale/admin/services': typeof LocaleAppAdminServicesIndexRoute
   '/$locale/admin/tunnels': typeof LocaleAppAdminTunnelsIndexRoute
@@ -941,6 +950,7 @@ export interface FileRoutesById {
   '/$locale/_app/admin/ci/': typeof LocaleAppAdminCiIndexRoute
   '/$locale/_app/admin/cloudflare/': typeof LocaleAppAdminCloudflareIndexRoute
   '/$locale/_app/admin/jira/': typeof LocaleAppAdminJiraIndexRoute
+  '/$locale/_app/admin/proxmox/': typeof LocaleAppAdminProxmoxIndexRoute
   '/$locale/_app/admin/repositories/': typeof LocaleAppAdminRepositoriesIndexRoute
   '/$locale/_app/admin/services/': typeof LocaleAppAdminServicesIndexRoute
   '/$locale/_app/admin/tunnels/': typeof LocaleAppAdminTunnelsIndexRoute
@@ -1044,6 +1054,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/ci/'
     | '/$locale/admin/cloudflare/'
     | '/$locale/admin/jira/'
+    | '/$locale/admin/proxmox/'
     | '/$locale/admin/repositories/'
     | '/$locale/admin/services/'
     | '/$locale/admin/tunnels/'
@@ -1141,6 +1152,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/ci'
     | '/$locale/admin/cloudflare'
     | '/$locale/admin/jira'
+    | '/$locale/admin/proxmox'
     | '/$locale/admin/repositories'
     | '/$locale/admin/services'
     | '/$locale/admin/tunnels'
@@ -1243,6 +1255,7 @@ export interface FileRouteTypes {
     | '/$locale/_app/admin/ci/'
     | '/$locale/_app/admin/cloudflare/'
     | '/$locale/_app/admin/jira/'
+    | '/$locale/_app/admin/proxmox/'
     | '/$locale/_app/admin/repositories/'
     | '/$locale/_app/admin/services/'
     | '/$locale/_app/admin/tunnels/'
@@ -1726,6 +1739,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleAppAdminJiraNewRouteImport
       parentRoute: typeof LocaleAppAdminRouteRoute
     }
+    '/$locale/_app/admin/proxmox/': {
+      id: '/$locale/_app/admin/proxmox/'
+      path: '/proxmox'
+      fullPath: '/$locale/admin/proxmox/'
+      preLoaderRoute: typeof LocaleAppAdminProxmoxIndexRouteImport
+      parentRoute: typeof LocaleAppAdminRouteRoute
+    }
     '/$locale/_app/admin/repositories/': {
       id: '/$locale/_app/admin/repositories/'
       path: '/repositories'
@@ -1996,6 +2016,7 @@ interface LocaleAppAdminRouteRouteChildren {
   LocaleAppAdminCiIndexRoute: typeof LocaleAppAdminCiIndexRoute
   LocaleAppAdminCloudflareIndexRoute: typeof LocaleAppAdminCloudflareIndexRoute
   LocaleAppAdminJiraIndexRoute: typeof LocaleAppAdminJiraIndexRoute
+  LocaleAppAdminProxmoxIndexRoute: typeof LocaleAppAdminProxmoxIndexRoute
   LocaleAppAdminRepositoriesIndexRoute: typeof LocaleAppAdminRepositoriesIndexRoute
   LocaleAppAdminServicesIndexRoute: typeof LocaleAppAdminServicesIndexRoute
   LocaleAppAdminTunnelsIndexRoute: typeof LocaleAppAdminTunnelsIndexRoute
@@ -2028,6 +2049,7 @@ const LocaleAppAdminRouteRouteChildren: LocaleAppAdminRouteRouteChildren = {
   LocaleAppAdminCiIndexRoute: LocaleAppAdminCiIndexRoute,
   LocaleAppAdminCloudflareIndexRoute: LocaleAppAdminCloudflareIndexRoute,
   LocaleAppAdminJiraIndexRoute: LocaleAppAdminJiraIndexRoute,
+  LocaleAppAdminProxmoxIndexRoute: LocaleAppAdminProxmoxIndexRoute,
   LocaleAppAdminRepositoriesIndexRoute: LocaleAppAdminRepositoriesIndexRoute,
   LocaleAppAdminServicesIndexRoute: LocaleAppAdminServicesIndexRoute,
   LocaleAppAdminTunnelsIndexRoute: LocaleAppAdminTunnelsIndexRoute,

@@ -59,6 +59,18 @@ const AUTH_METHODS: readonly SignInMethod[] = [
   "microsoft",
 ];
 
+// A Proxmox guest row's names: the server (when the row has one) and the
+// guest by name, VMID, connection and node.
+function proxmoxGuestParams(d: Record<string, string | number>) {
+  return {
+    server: String(d.server ?? ""),
+    guest: String(d.guest),
+    vmid: String(d.vmid),
+    connection: String(d.connection),
+    node: String(d.node),
+  };
+}
+
 // The changed fields of an "updated" row, from changedFields(): `label: old →
 // new` for a shown field, the bare label for a secret (its value is never
 // stored), then the services added or removed and a cleared host key pin.
@@ -893,6 +905,59 @@ function message(
         fingerprint: String(d.fingerprint),
         pinned: String(d.pinned),
       });
+    // Made by the Proxmox sync, so there is no actor.
+    case "server.proxmoxAutoLinked":
+      return t("serverProxmoxAutoLinked", {
+        server: String(d.server),
+        connection: String(d.connection),
+        node: String(d.node),
+        vmid: String(d.vmid),
+        address: String(d.address),
+      });
+    // A re-link also names the guest it moved from (`from…` keys).
+    case "server.proxmoxLinked":
+      return d.fromGuest !== undefined
+        ? t("serverProxmoxRelinked", {
+            actor,
+            ...proxmoxGuestParams(d),
+            fromGuest: String(d.fromGuest),
+            fromVmid: String(d.fromVmid),
+            fromConnection: String(d.fromConnection),
+            fromNode: String(d.fromNode),
+          })
+        : t("serverProxmoxLinked", { actor, ...proxmoxGuestParams(d) });
+    case "server.proxmoxUnlinked":
+      return t("serverProxmoxUnlinked", { actor, ...proxmoxGuestParams(d) });
+    case "proxmox.connection.created":
+      return t("proxmoxConnectionCreated", {
+        actor,
+        connection: String(d.connection),
+        apiUrl: String(d.apiUrl),
+      });
+    case "proxmox.connection.updated":
+      return t("proxmoxConnectionUpdated", {
+        actor,
+        connection: String(d.connection),
+        fields: String(d.fields),
+      });
+    case "proxmox.connection.deleted":
+      return t("proxmoxConnectionDeleted", {
+        actor,
+        connection: String(d.connection),
+      });
+    case "proxmox.connection.certificateTrusted":
+      return t("proxmoxConnectionCertificateTrusted", {
+        actor,
+        connection: String(d.connection),
+        previous: String(d.previous),
+        fingerprint: String(d.fingerprint),
+      });
+    case "proxmox.guest.adopted":
+      return t("proxmoxGuestAdopted", { actor, ...proxmoxGuestParams(d) });
+    case "proxmox.guest.hidden":
+      return t("proxmoxGuestHidden", { actor, ...proxmoxGuestParams(d) });
+    case "proxmox.guest.unhidden":
+      return t("proxmoxGuestUnhidden", { actor, ...proxmoxGuestParams(d) });
     case "server.hostKeyTrusted":
       return t("serverHostKeyTrusted", {
         actor,

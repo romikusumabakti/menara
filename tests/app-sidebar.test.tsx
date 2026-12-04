@@ -155,7 +155,7 @@ describe("app sidebar", () => {
     );
   });
 
-  it("admin group: Users, Activity, Repositories, Instance, then Integrations: Jira, CI, Cloudflare, Assistant; no Tunnels", async () => {
+  it("admin group: Users, Activity, Repositories, Instance, then Integrations: Jira, CI, Cloudflare, Proxmox, Assistant; no Tunnels", async () => {
     await renderSidebar("admin", "/admin/activity");
     expect(groupRows(messages.nav.admin)).toEqual([
       messages.nav.users,
@@ -167,6 +167,7 @@ describe("app sidebar", () => {
       messages.nav.jira,
       messages.nav.ci,
       messages.nav.cloudflare,
+      messages.nav.proxmox,
       messages.nav.assistant,
     ]);
     const headings = [...container.querySelectorAll("h2")].map(
@@ -195,6 +196,15 @@ describe("app sidebar", () => {
   it("hides Servers from a QA", async () => {
     await renderSidebar("qa", "/", { projectRoles: { p1: "qa" } });
     expect(hrefs()).not.toContain("/servers");
+  });
+
+  it("shows Proxmox to an admin and hides it from a QA", async () => {
+    await renderSidebar("admin", "/admin/activity");
+    expect(hrefs()).toContain("/admin/proxmox");
+    act(() => root.unmount());
+    container.remove();
+    await renderSidebar("qa", "/", { projectRoles: { p1: "qa" } });
+    expect(hrefs()).not.toContain("/admin/proxmox");
   });
 
   it("has no Admin › Storage item for anyone", async () => {

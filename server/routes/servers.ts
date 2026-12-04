@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { one } from "@/lib/db/one";
 import { serverView } from "@/lib/server-view";
 import {
   serverInputSchema,
@@ -28,14 +29,15 @@ import {
   getServerUsage,
   testServerConnection,
   updateServer,
+  withProxmox,
 } from "@/server/services/servers";
 import { json, param, query } from "@/server/validation";
 
 const fromSchema = z.string().trim().min(1).max(64);
 
-// The reads return serverView already; create returns the whole row, so
-// serverView keeps the password and the host key blobs on the server (edit
-// forms send a new password or none).
+// The reads return serverView (plus `proxmox`) already; create returns the
+// whole row, so serverView keeps the password and the host key blobs
+// on the server (edit forms send a new password or none).
 
 // Bulk delete acts on what the servers table shows; the cap keeps a crafted
 // request from naming the whole table.
@@ -58,9 +60,9 @@ export const serversRouter = sessionRouter()
     json(z.object({ data: serverInputSchema })),
     async (c) => {
       const result = await createServer(c.req.valid("json").data);
-      return c.json(
-        result.success ? { ...result, data: serverView(result.data) } : result
-      );
+      if (!result.success) return c.json(result);
+      const data = one(await withProxmox([serverView(result.data)]), "server");
+      return c.json({ ...result, data });
     }
   )
   .post(

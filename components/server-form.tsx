@@ -37,6 +37,7 @@ import {
   getAuthorizedKeysLineQuery,
   getInstanceSshKeyQuery,
 } from "@/web/api/instance";
+import { adoptGuest } from "@/web/api/proxmox";
 import {
   createServer,
   reinstallServerKey,
@@ -44,6 +45,7 @@ import {
   testServerConnection,
   updateServer,
 } from "@/web/api/servers";
+import { proxmoxErrorText } from "@/web/routes/$locale/_app/-components/admin/proxmox/error-text";
 
 const PLACEMENTS = ["restricted", "open"] as const;
 
@@ -58,8 +60,20 @@ const FROM_DEBOUNCE_MS = 400;
 
 type Mode = { type: "create" } | { type: "edit"; server: Server };
 
+/**
+ * Creating from a discovered Proxmox guest: the form starts with `defaults`,
+ * saves through the adopt route (the server is created linked to the guest),
+ * and notes a host that was only guessed from the VM name.
+ */
+type Adopt = {
+  guestId: string;
+  defaults: { name: string; host: string; username: string };
+  hostGuessed: boolean;
+};
+
 type Props = {
   mode: Mode;
+  adopt?: Adopt;
   /**
    * Optional callbacks to override default navigation behaviour. When provided,
    * the form skips `router.push("/servers")` so it can be embedded in a modal.
@@ -79,12 +93,14 @@ type TestState =
 
 export function ServerForm({
   mode,
+  adopt,
   onSuccess,
   onCancel,
   readOnly = false,
 }: Props) {
   const t = useTranslations("serverForm");
   const tCommon = useTranslations("common");
+  const tProxmox = useTranslations("proxmox.errors");
   const router = useRouter();
   const initial = mode.type === "edit" ? mode.server : null;
 
@@ -125,10 +141,11 @@ export function ServerForm({
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
-      name: initial?.name ?? "",
-      host: initial?.host ?? "",
-      username: initial?.username ?? "",
-      method: "key",
+      name: initial?.name ?? adopt?.defaults.name ?? "",
+      host: initial?.host ?? adopt?.defaults.host ?? "",
+      username: initial?.username ?? adopt?.defaults.username ?? "",
+      // An adopted VM is usually fresh: the one-time password is the main way.
+      method: adopt ? "passwordOnce" : "key",
       sshFrom: "",
       password: "",
       sftpRoot: initial?.sftpRoot ?? "/",
@@ -181,13 +198,19 @@ export function ServerForm({
       };
       // The password of the passwordOnce method never goes into the row: the
       // server is created without one, then the key is installed with it.
-      const result = await createServer(
+      const payload =
         values.method === "key"
-          ? { ...fields, auth: "key", sshFrom: values.sshFrom.trim() }
-          : fields
-      );
+          ? { ...fields, auth: "key" as const, sshFrom: values.sshFrom.trim() }
+          : fields;
+      const result = adopt
+        ? await adoptGuest(adopt.guestId, payload)
+        : await createServer(payload);
       if (!result.success) {
-        toast.error(result.message);
+        toast.error(
+          "code" in result
+            ? proxmoxErrorText(tProxmox, result.code, undefined, result.message)
+            : result.message
+        );
         return;
       }
       const created = result.data;
@@ -341,6 +364,9 @@ export function ServerForm({
                     field.onChange(e);
                   }}
                 />
+                {adopt?.hostGuessed && field.value === adopt.defaults.host ? (
+                  <FieldDescription>{t("hostGuessedNote")}</FieldDescription>
+                ) : null}
                 <FieldError errors={[fieldState.error]} />
               </Field>
             )}
@@ -394,12 +420,16 @@ export function ServerForm({
                             <FieldContent>
                               <FieldTitle>
                                 {method === "key"
-                                  ? t("methodKey")
+                                  ? adopt
+                                    ? t("methodKeyAdopt")
+                                    : t("methodKey")
                                   : t("methodPassword")}
                               </FieldTitle>
                               <FieldDescription>
                                 {method === "key"
-                                  ? t("methodKeyDescription")
+                                  ? adopt
+                                    ? t("methodKeyAdoptDescription")
+                                    : t("methodKeyDescription")
                                   : t("methodPasswordDescription")}
                               </FieldDescription>
                             </FieldContent>

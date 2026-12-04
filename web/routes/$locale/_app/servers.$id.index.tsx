@@ -28,6 +28,7 @@ import { useMe } from "@/web/api/session";
 import { orNotFound, requireOrgRole } from "@/web/project-guard";
 import { DiskCard } from "./-components/servers/disk-card";
 import { PreflightCard } from "./-components/servers/preflight-card";
+import { ProxmoxCard } from "./-components/servers/proxmox-card";
 import { ServerAccessCard } from "./-components/servers/server-access-card";
 import { ServerPending } from "./-components/servers/skeletons";
 
@@ -95,6 +96,16 @@ function EditServerPage() {
               />
             </CardContent>
           </Card>
+        </div>
+
+        <div className="lg:col-span-2">
+          <ProxmoxCard
+            serverId={id}
+            serverName={server.name}
+            host={server.host}
+            proxmox={server.proxmox}
+            canManage={canManage}
+          />
         </div>
 
         <div className="lg:col-span-2">

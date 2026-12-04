@@ -14,6 +14,8 @@
 # misc
 .DS_Store
 *.pem
+# Test-only self-signed certificate for the mocked Proxmox node; not a secret.
+!tests/fixtures/proxmox-tls/*.pem
 
 # debug
 npm-debug.log*

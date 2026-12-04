@@ -21,15 +21,22 @@ import { getTranslatorFor } from "@/server/i18n";
 // The browsers a user turned push on in (Account → Notifications → This
 // device). Every statement here is scoped to the session user. A row also
 // belongs to the sign-in session that registered it (deleted with it). The
-// subscribe upsert moves an endpoint to another account only when that
+// explicit Enable moves an endpoint to another account only when that
 // account presents the subscription's own auth secret, i.e. it is signed in
-// on the same browser profile.
+// on the same browser profile; the re-send on app load never moves one.
 
 /** What `PushSubscription.toJSON()` gives, validated by the route. */
 export type DeviceSubscriptionInput = {
   endpoint: string;
   keys: { p256dh: string; auth: string };
 };
+
+/**
+ * `enable`: the user clicked Enable on this device, which may take the
+ * endpoint over from another account (same auth secret). `refresh`: the
+ * re-send on app load, which only updates a row the caller already owns.
+ */
+export type DeviceSubscriptionMode = "enable" | "refresh";
 
 /** The page that "Send test notification" opens when clicked. */
 const TEST_HREF = "/account?tab=notifications";
@@ -38,6 +45,14 @@ const TEST_TTL_SECONDS = 300;
 const USER_AGENT_MAX = 512;
 /** Test pushes a user may send per minute. */
 const TEST_PER_MINUTE = 5;
+
+function refuseImpersonation(): never {
+  throw new CodedHTTPException(
+    403,
+    "pushImpersonation",
+    "Push cannot be managed while impersonating a user"
+  );
+}
 
 function endpointInvalid(): never {
   throw new CodedHTTPException(
@@ -53,22 +68,19 @@ function endpointInvalid(): never {
  * before it is stored; an impersonation session may not subscribe (403
  * pushImpersonation): the admin's browser would get the user's pushes.
  * Re-subscribing replaces the keys and forgets earlier failures. Another
- * user's endpoint moves to the caller only with the same auth secret;
- * otherwise 409 pushEndpointTaken and the row is left as it was.
+ * user's endpoint moves to the caller only on `enable` with the same auth
+ * secret; otherwise (always on `refresh`) 409 pushEndpointTaken and the row
+ * is left as it was.
  */
 export async function saveDeviceSubscription(
   input: DeviceSubscriptionInput,
-  userAgent: string | undefined
+  userAgent: string | undefined,
+  mode: DeviceSubscriptionMode = "enable"
 ): Promise<{ success: true }> {
   if (!isAllowedPushEndpoint(input.endpoint)) endpointInvalid();
   const session = await requireSession();
-  if (session.session.impersonatedBy) {
-    throw new CodedHTTPException(
-      403,
-      "pushImpersonation",
-      "Push cannot be enabled while impersonating a user"
-    );
-  }
+  if (session.session.impersonatedBy) refuseImpersonation();
+  const ownRow = eq(pushSubscriptions.userId, sql`excluded.user_id`);
   const saved = await db
     .insert(pushSubscriptions)
     .values({
@@ -90,10 +102,10 @@ export async function saveDeviceSubscription(
         failureCount: 0,
         lastFailureAt: null,
       },
-      setWhere: or(
-        eq(pushSubscriptions.userId, sql`excluded.user_id`),
-        eq(pushSubscriptions.auth, sql`excluded.auth`)
-      ),
+      setWhere:
+        mode === "refresh"
+          ? ownRow
+          : or(ownRow, eq(pushSubscriptions.auth, sql`excluded.auth`)),
     })
     .returning({ id: pushSubscriptions.id });
   if (saved.length === 0) {
@@ -108,12 +120,14 @@ export async function saveDeviceSubscription(
 
 /**
  * Forgets one of the session user's subscriptions. Another user's endpoint
- * is left alone and answers like an unknown one.
+ * is left alone and answers like an unknown one. Refused in an impersonation
+ * session (403 pushImpersonation): the admin may not drop the user's devices.
  */
 export async function removeDeviceSubscription(
   endpoint: string
 ): Promise<{ removed: boolean }> {
   const session = await requireSession();
+  if (session.session.impersonatedBy) refuseImpersonation();
   const removed = await db
     .delete(pushSubscriptions)
     .where(
@@ -133,12 +147,14 @@ export async function removeDeviceSubscription(
  * pushTestRateLimited `{ retryAfterSeconds }`). 404 pushSubscriptionNotFound when the endpoint is not
  * the caller's; 410 pushSubscriptionGone (and the row is deleted) when the
  * push service no longer knows it; 502 pushTestFailed `{ status }` for any
- * other refusal or no answer (status 0).
+ * other refusal or no answer (status 0). Refused in an impersonation session
+ * (403 pushImpersonation).
  */
 export async function sendTestPush(
   endpoint: string
 ): Promise<{ success: true }> {
   const session = await requireSession();
+  if (session.session.impersonatedBy) refuseImpersonation();
   // Counted before the lookup, so probing endpoints is limited too.
   const quota = await consumeMinuteQuota(
     `push:test:${session.user.id}`,

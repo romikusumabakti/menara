@@ -23,8 +23,16 @@ const { useStoredLocaleSync } = await import("@/web/locale-sync");
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-function Probe({ locale, stored }: { locale: Locale; stored: string | null }) {
-  useStoredLocaleSync(locale, stored);
+function Probe({
+  locale,
+  stored,
+  impersonated,
+}: {
+  locale: Locale;
+  stored: string | null;
+  impersonated: boolean;
+}) {
+  useStoredLocaleSync(locale, stored, impersonated);
   return null;
 }
 
@@ -32,11 +40,15 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let client: QueryClient;
 
-async function render(locale: Locale, stored: string | null) {
+async function render(
+  locale: Locale,
+  stored: string | null,
+  impersonated = false
+) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <Probe locale={locale} stored={stored} />
+        <Probe locale={locale} stored={stored} impersonated={impersonated} />
       </QueryClientProvider>
     );
   });
@@ -81,6 +93,13 @@ describe("useStoredLocaleSync", () => {
     await render("en", null);
     await render("es", "en");
     expect(sent.calls).toEqual(["en", "es"]);
+  });
+
+  it("never writes the user's language from an impersonation session", async () => {
+    // The admin's UI language is not the user's.
+    await render("id", "en", true);
+    await render("zh", "en", true);
+    expect(sent.calls).toEqual([]);
   });
 
   it("does not retry a failed save in a loop", async () => {

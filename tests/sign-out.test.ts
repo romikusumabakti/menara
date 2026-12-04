@@ -26,14 +26,35 @@ vi.mock("@/lib/auth-client", () => ({
 }));
 
 const { signOut } = await import("@/web/sign-out");
+const { ME_QUERY_KEY, queryClient } = await import("@/web/query-client");
 
 beforeEach(() => {
   order.steps = [];
   order.forget = "ok";
+  queryClient.removeQueries({ queryKey: ME_QUERY_KEY });
 });
 
 describe("signOut", () => {
   it("forgets this browser's push subscription, then signs out", async () => {
+    await signOut();
+    expect(order.steps).toEqual(["forget", "signOut"]);
+  });
+
+  it("leaves this browser's push alone in an impersonation session", async () => {
+    // The browser's subscription is the admin's own, not the user's.
+    queryClient.setQueryData(ME_QUERY_KEY, {
+      user: { id: "u1" },
+      session: { id: "s1", impersonated: true },
+    });
+    await signOut();
+    expect(order.steps).toEqual(["signOut"]);
+  });
+
+  it("forgets push in a session that is not an impersonation", async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, {
+      user: { id: "u1" },
+      session: { id: "s1", impersonated: false },
+    });
     await signOut();
     expect(order.steps).toEqual(["forget", "signOut"]);
   });

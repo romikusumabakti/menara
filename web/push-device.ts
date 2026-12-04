@@ -1,3 +1,4 @@
+import { ApiError } from "@/web/api/client";
 import {
   removeDeviceSubscription,
   saveDeviceSubscription,
@@ -97,12 +98,25 @@ function remember(env: PushEnv, endpoint: string | null): void {
   }
 }
 
+/**
+ * `enable` (a click on Enable) may take the endpoint over from another
+ * account signed in on this browser profile; `refresh` (app load) only
+ * updates the caller's own row.
+ */
+type SaveMode = "enable" | "refresh";
+
 async function save(
   env: PushEnv,
-  subscription: BrowserSubscription
+  subscription: BrowserSubscription,
+  mode: SaveMode
 ): Promise<void> {
-  await saveDeviceSubscription(subscription.toJSON() as never);
+  await saveDeviceSubscription(subscription.toJSON() as never, mode);
   remember(env, subscription.endpoint);
+}
+
+/** The server kept the endpoint with the account that owns it. */
+function isTaken(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "pushEndpointTaken";
 }
 
 export type DevicePushSupport = "supported" | "unsupported" | "ios-install";
@@ -188,14 +202,15 @@ function sameKey(a: ArrayBuffer, b: Uint8Array): boolean {
 async function subscribeAndSave(
   env: PushEnv,
   registration: Registration,
-  applicationServerKey: Uint8Array<ArrayBuffer>
+  applicationServerKey: Uint8Array<ArrayBuffer>,
+  mode: SaveMode
 ): Promise<void> {
   const subscription = await registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey,
   });
   try {
-    await save(env, subscription);
+    await save(env, subscription, mode);
   } catch (error) {
     // A subscription the server refused would never get a push: drop it so
     // the page shows push as off.
@@ -225,7 +240,7 @@ export async function enableDevicePush(
   const registration =
     (await existingRegistration(env)) ??
     (await container.register("/sw.js", { scope: "/" }));
-  await subscribeAndSave(env, registration, keyBytes(publicKey));
+  await subscribeAndSave(env, registration, keyBytes(publicKey), "enable");
   return "on";
 }
 
@@ -255,10 +270,13 @@ export async function disableDevicePush(
 /**
  * On app load: when push is allowed and this browser holds a subscription,
  * send it to the server again (it may have been renewed by the browser, and
- * the upsert ties it to the current sign-in session). One made with a
- * different VAPID key than the server's current one is replaced. Asks for
- * the key only when there is a subscription to check. Once permission was
- * revoked, the subscription is forgotten on both sides.
+ * the upsert ties it to the current sign-in session). Only a refresh: an
+ * endpoint another account owns stays with it (the server answers 409
+ * pushEndpointTaken, ignored here, and the browser keeps its subscription);
+ * moving it takes a click on Enable. One made with a different VAPID key
+ * than the server's current one is replaced. Asks for the key only when
+ * there is a subscription to check. Once permission was revoked, the
+ * subscription is forgotten on both sides.
  */
 export async function syncDevicePush(
   getPublicKey: () => Promise<string>,
@@ -282,14 +300,21 @@ export async function syncDevicePush(
   if (!registration || !subscription) return "none";
 
   const key = keyBytes(await getPublicKey());
+  // First, and also before a renewal: the refresh tells whether the
+  // subscription is the caller's to touch at all.
+  try {
+    await save(env, subscription, "refresh");
+  } catch (error) {
+    if (isTaken(error)) return "none";
+    throw error;
+  }
   const used = subscription.options.applicationServerKey;
   if (used && !sameKey(used, key)) {
     const { endpoint } = subscription;
     await subscription.unsubscribe();
     await removeDeviceSubscription(endpoint).catch(() => undefined);
-    await subscribeAndSave(env, registration, key);
+    await subscribeAndSave(env, registration, key, "refresh");
     return "renewed";
   }
-  await save(env, subscription);
   return "resent";
 }

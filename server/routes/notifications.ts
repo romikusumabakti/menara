@@ -54,6 +54,9 @@ const endpointSchema = z.string().min(1).max(2048);
 const subscriptionSchema = z.object({
   endpoint: endpointSchema,
   keys: z.object({ p256dh: p256Point, auth: base64urlBytes(16) }),
+  // `refresh`: the re-send on app load, which never moves an endpoint to
+  // another account; Enable sends `enable` (the default).
+  mode: z.enum(["enable", "refresh"]).optional(),
 });
 // A change to some kinds' push choice; at least one kind, booleans only.
 const preferencesSchema = z.object({
@@ -121,14 +124,16 @@ export const notificationsRouter = sessionRouter()
   })
   // This browser's subscription, stored for the session user (upsert by
   // endpoint).
-  .post("/subscriptions", json(subscriptionSchema), async (c) =>
-    c.json(
+  .post("/subscriptions", json(subscriptionSchema), async (c) => {
+    const { mode, ...subscription } = c.req.valid("json");
+    return c.json(
       await saveDeviceSubscription(
-        c.req.valid("json"),
-        c.req.header("user-agent")
+        subscription,
+        c.req.header("user-agent"),
+        mode
       )
-    )
-  )
+    );
+  })
   // Forget one of the session user's own subscriptions.
   .delete(
     "/subscriptions",

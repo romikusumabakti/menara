@@ -10,17 +10,19 @@ import { ME_QUERY_KEY } from "@/web/query-client";
  * language changes the URL's locale, and the shell remounts under it, so one
  * check in the shell covers both the first load and every switch: when the
  * locale differs from the stored one, send it once. A failed save is not
- * retried until the next load or switch.
+ * retried until the next load or switch. Never in an impersonation session:
+ * the admin's language is not the user's (the server refuses it too).
  */
 export function useStoredLocaleSync(
   locale: Locale,
-  stored: string | null | undefined
+  stored: string | null | undefined,
+  impersonated: boolean
 ): void {
   const queryClient = useQueryClient();
   const sent = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (locale === stored || sent.current === locale) return;
+    if (impersonated || locale === stored || sent.current === locale) return;
     sent.current = locale;
     void setMyLocale(locale)
       .then((result) => {
@@ -32,5 +34,5 @@ export function useStoredLocaleSync(
         );
       })
       .catch(() => {});
-  }, [locale, stored, queryClient]);
+  }, [locale, stored, impersonated, queryClient]);
 }

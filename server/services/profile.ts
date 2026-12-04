@@ -18,6 +18,7 @@ import {
   timeZoneSchema,
   uuidSchema,
 } from "@/lib/validation";
+import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 
 // Self-service profile edits. Every action here edits only the caller,
@@ -192,10 +193,19 @@ export async function setAccentColor(input: unknown): Promise<ActionResponse> {
 /**
  * Store the caller's UI language, which their pushes are written in. The
  * client sends it on load when it differs from the stored one, and after a
- * switch.
+ * switch. Refused in an impersonation session (403 localeImpersonation).
  */
 export async function setMyLocale(locale: Locale): Promise<{ success: true }> {
   const session = await requireSession();
+  // An admin acting as the user would write the admin's language into the
+  // user's pushes.
+  if (session.session.impersonatedBy) {
+    throw new CodedHTTPException(
+      403,
+      "localeImpersonation",
+      "The stored language cannot be changed while impersonating a user"
+    );
+  }
   await db.update(users).set({ locale }).where(eq(users.id, session.user.id));
   return { success: true };
 }

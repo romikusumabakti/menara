@@ -6,20 +6,33 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   saved: [] as unknown[],
+  modes: [] as string[],
   removed: [] as string[],
   failSave: false,
+  /** The server answers 409 pushEndpointTaken (another account's endpoint). */
+  taken: false,
 }));
-vi.mock("@/web/api/notifications", () => ({
-  saveDeviceSubscription: async (json: unknown) => {
-    if (api.failSave) throw new Error("refused");
-    api.saved.push(json);
-    return { success: true };
-  },
-  removeDeviceSubscription: async (endpoint: string) => {
-    api.removed.push(endpoint);
-    return { removed: true };
-  },
-}));
+vi.mock("@/web/api/notifications", async () => {
+  const { ApiError } = await import("@/web/api/client");
+  return {
+    saveDeviceSubscription: async (
+      json: unknown,
+      mode: "enable" | "refresh" = "enable"
+    ) => {
+      api.modes.push(mode);
+      if (api.failSave) throw new Error("refused");
+      if (api.taken) {
+        throw new ApiError(409, "taken", "pushEndpointTaken");
+      }
+      api.saved.push(json);
+      return { success: true };
+    },
+    removeDeviceSubscription: async (endpoint: string) => {
+      api.removed.push(endpoint);
+      return { removed: true };
+    },
+  };
+});
 
 const {
   forgetDevicePush,
@@ -146,8 +159,10 @@ function env(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   api.saved = [];
+  api.modes = [];
   api.removed = [];
   api.failSave = false;
+  api.taken = false;
   fake.subscription = null;
   fake.subscribeCalls = [];
   fake.permission = "default";
@@ -214,6 +229,12 @@ describe("readDevicePushState", () => {
 });
 
 describe("enableDevicePush", () => {
+  it("is the explicit enable: the one save that may move an endpoint", async () => {
+    fake.permission = "granted";
+    await enableDevicePush(SERVER_KEY, env());
+    expect(api.modes).toEqual(["enable"]);
+  });
+
   it("asks for permission, subscribes with the server's key and stores the subscription", async () => {
     expect(await enableDevicePush(SERVER_KEY, env())).toBe("on");
     expect(fake.subscribeCalls).toHaveLength(1);
@@ -279,6 +300,36 @@ describe("syncDevicePush", () => {
     expect(fake.subscribeCalls).toEqual([]);
   });
 
+  it("only refreshes: it never asks the server to move an endpoint", async () => {
+    fake.permission = "granted";
+    fake.subscription = new FakeSubscription(
+      "https://fcm.googleapis.com/fcm/send/kept",
+      { applicationServerKey: keyBytes(SERVER_KEY) }
+    );
+    await syncDevicePush(getKey, env());
+    const old = new FakeSubscription(
+      "https://fcm.googleapis.com/fcm/send/old",
+      { applicationServerKey: keyBytes(OTHER_KEY) }
+    );
+    fake.subscription = old;
+    await syncDevicePush(getKey, env());
+    expect(api.modes).toEqual(["refresh", "refresh", "refresh"]);
+  });
+
+  it("leaves another account's subscription alone when the server says it is taken", async () => {
+    fake.permission = "granted";
+    const theirs = new FakeSubscription(
+      "https://fcm.googleapis.com/fcm/send/theirs",
+      { applicationServerKey: keyBytes(SERVER_KEY) }
+    );
+    fake.subscription = theirs;
+    api.taken = true;
+    expect(await syncDevicePush(getKey, env())).toBe("none");
+    expect(theirs.unsubscribed).toBe(false);
+    expect(fake.storage.items.size).toBe(0);
+    expect(api.removed).toEqual([]);
+  });
+
   it("renews a subscription made with another key", async () => {
     fake.permission = "granted";
     const old = new FakeSubscription(
@@ -289,8 +340,23 @@ describe("syncDevicePush", () => {
     expect(await syncDevicePush(getKey, env())).toBe("renewed");
     expect(old.unsubscribed).toBe(true);
     expect(fake.subscribeCalls).toHaveLength(1);
-    expect(api.saved).toEqual([fake.subscription?.toJSON()]);
+    // The old one is refreshed first (is it the caller's?), then replaced.
+    expect(api.saved).toEqual([old.toJSON(), fake.subscription?.toJSON()]);
     expect(api.removed).toEqual([old.endpoint]);
+  });
+
+  it("does not renew another account's subscription made with another key", async () => {
+    fake.permission = "granted";
+    const theirs = new FakeSubscription(
+      "https://fcm.googleapis.com/fcm/send/theirs-old",
+      { applicationServerKey: keyBytes(OTHER_KEY) }
+    );
+    fake.subscription = theirs;
+    api.taken = true;
+    expect(await syncDevicePush(getKey, env())).toBe("none");
+    expect(theirs.unsubscribed).toBe(false);
+    expect(fake.subscribeCalls).toEqual([]);
+    expect(api.removed).toEqual([]);
   });
 });
 

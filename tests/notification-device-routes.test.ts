@@ -22,8 +22,12 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/auth", () => ({
   auth: { api: { getSession: async () => null }, handler: vi.fn() },
 }));
+const impersonation = vi.hoisted(() => ({ by: null as string | null }));
 vi.mock("@/lib/auth-session", () => {
-  const current = async () => ({ user: { id: "ua" }, session: {} });
+  const current = async () => ({
+    user: { id: "ua" },
+    session: { impersonatedBy: impersonation.by },
+  });
   return { requireSession: current, getServerSession: current };
 });
 vi.mock("@/lib/push/vapid", () => ({
@@ -39,9 +43,11 @@ vi.mock("@/lib/notifications/hub", () => ({
 
 const { onError } = await import("@/server/errors");
 const { notificationsRouter } = await import("@/server/routes/notifications");
+const { profileRouter } = await import("@/server/routes/profile");
 const app = new Hono()
   .onError(onError)
-  .route("/api/notifications", notificationsRouter);
+  .route("/api/notifications", notificationsRouter)
+  .route("/api/profile", profileRouter);
 
 function keys() {
   const ecdh = createECDH("prime256v1");
@@ -52,9 +58,9 @@ function keys() {
   };
 }
 
-const post = (path: string, body: unknown) =>
+const post = (path: string, body: unknown, method = "POST") =>
   app.request(path, {
-    method: "POST",
+    method,
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -103,5 +109,37 @@ describe("device routes", () => {
       expect(res.status).toBe(400);
     }
     expect(dbTouched.count).toBe(0);
+  });
+
+  it("refuse the test push, removing a subscription and the stored language while impersonating", async () => {
+    // An admin acting as the user must not reach the user's devices, delete
+    // them, or write the admin's UI language into the user's pushes.
+    impersonation.by = "admin-id";
+    try {
+      for (const [method, path, body] of [
+        [
+          "POST",
+          "/api/notifications/test",
+          { endpoint: "https://fcm.googleapis.com/fcm/send/x" },
+        ],
+        [
+          "DELETE",
+          "/api/notifications/subscriptions",
+          { endpoint: "https://fcm.googleapis.com/fcm/send/x" },
+        ],
+      ] as const) {
+        const res = await post(path, body, method);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: "pushImpersonation" });
+      }
+      const locale = await post("/api/profile/locale", { locale: "id" }, "PUT");
+      expect(locale.status).toBe(403);
+      expect(await locale.json()).toMatchObject({
+        code: "localeImpersonation",
+      });
+      expect(dbTouched.count).toBe(0);
+    } finally {
+      impersonation.by = null;
+    }
   });
 });

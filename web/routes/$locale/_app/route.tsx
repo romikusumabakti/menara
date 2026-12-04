@@ -109,8 +109,9 @@ function SignedInShell({
   const assistantOpen = assistantEnabled && projects.length > 0;
 
   const { user, orgRole, timeZone } = me;
-  // Pushes are written in the stored language: keep it the app's.
-  useStoredLocaleSync(locale, user.locale);
+  // Pushes are written in the stored language: keep it the app's (not while
+  // an admin impersonates the user).
+  useStoredLocaleSync(locale, user.locale, me.session.impersonated);
   const rtl = isRtlLocale(locale);
   // Slim projection for the client-side pickers (header switchers, palette).
   const navProjects = projects.map(({ id, key, name }) => ({ id, key, name }));

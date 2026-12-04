@@ -424,6 +424,72 @@ describe.skipIf(!enabled)("notification devices on Postgres", () => {
       });
     });
 
+    it("refresh on load never moves an endpoint to another account; only Enable does", async () => {
+      // Alice enabled push on this browser; her session then expired (its
+      // row stays until better-auth meets the cookie again).
+      const shared = keys();
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: shared,
+      });
+      await d
+        .update(schema.sessions)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(schema.sessions.id, SESSION_OF[ALICE] ?? ""));
+
+      // Bob signs in on the same browser profile; the app load re-sends the
+      // subscription the browser still holds (same auth secret).
+      as(BOB);
+      const refreshed = await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: shared,
+        mode: "refresh",
+      });
+      expect(refreshed.status).toBe(409);
+      expect((await refreshed.json()).code).toBe("pushEndpointTaken");
+      let rows = await subs();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        userId: ALICE,
+        sessionId: SESSION_OF[ALICE],
+      });
+
+      // Bob clicks Enable: the explicit choice moves the device to him.
+      const enabled = await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: shared,
+      });
+      expect(enabled.status).toBe(200);
+      rows = await subs();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        userId: BOB,
+        sessionId: SESSION_OF[BOB],
+      });
+    });
+
+    it("refresh on load updates the caller's own row and ties it to this session", async () => {
+      as(ALICE, ALICE_OLD);
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: keys(),
+      });
+      as(ALICE);
+      const fresh = keys();
+      const res = await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: fresh,
+        mode: "refresh",
+      });
+      expect(res.status).toBe(200);
+      expect(await subs()).toHaveLength(1);
+      expect((await subs())[0]).toMatchObject({
+        userId: ALICE,
+        sessionId: SESSION_OF[ALICE],
+        auth: fresh.auth,
+      });
+    });
+
     it("let the owner re-subscribe from another of their sessions, with new keys", async () => {
       as(ALICE, ALICE_OLD);
       await call("POST", "/api/notifications/subscriptions", {
@@ -453,6 +519,34 @@ describe.skipIf(!enabled)("notification devices on Postgres", () => {
       expect(res.status).toBe(403);
       expect((await res.json()).code).toBe("pushImpersonation");
       expect(await subs()).toEqual([]);
+    });
+
+    it("refuse removal, the test push and the stored language while impersonating", async () => {
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: keys(),
+      });
+      session.session.impersonatedBy = BOB;
+      const removed = await call("DELETE", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+      });
+      expect(removed.status).toBe(403);
+      expect((await removed.json()).code).toBe("pushImpersonation");
+      const test = await call("POST", "/api/notifications/test", {
+        endpoint: ENDPOINT_A,
+      });
+      expect(test.status).toBe(403);
+      expect((await test.json()).code).toBe("pushImpersonation");
+      const locale = await call("PUT", "/api/profile/locale", { locale: "id" });
+      expect(locale.status).toBe(403);
+      expect((await locale.json()).code).toBe("localeImpersonation");
+      expect(push.calls).toEqual([]);
+      expect((await subs()).map((r) => r.endpoint)).toEqual([ENDPOINT_A]);
+      const [alice] = await d
+        .select({ locale: schema.users.locale })
+        .from(schema.users)
+        .where(eq(schema.users.id, ALICE));
+      expect(alice?.locale).toBeNull();
     });
 
     it("end with the session that registered them (sign-out, revoke)", async () => {

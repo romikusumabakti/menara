@@ -97,13 +97,19 @@ export async function getVapidPublicKey() {
 /**
  * Stores this browser's subscription (`PushSubscription.toJSON()`) for the
  * signed-in user. Nothing on screen shows it, so no refetch follows; rejects
- * with the ApiError (`pushEndpointInvalid`) when refused.
+ * with the ApiError (`pushEndpointInvalid`, `pushEndpointTaken`) when
+ * refused. `refresh` (the re-send on app load) never takes another
+ * account's endpoint over; only Enable (`enable`) may.
  */
 export async function saveDeviceSubscription(
-  subscription: InferRequestType<(typeof routes.subscriptions)["$post"]>["json"]
+  subscription: Omit<
+    InferRequestType<(typeof routes.subscriptions)["$post"]>["json"],
+    "mode"
+  >,
+  mode: "enable" | "refresh" = "enable"
 ) {
   return parseResponse(
-    routes.subscriptions.$post({ json: subscription }, NO_REFETCH)
+    routes.subscriptions.$post({ json: { ...subscription, mode } }, NO_REFETCH)
   );
 }
 

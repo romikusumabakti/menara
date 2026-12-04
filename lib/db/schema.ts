@@ -1784,12 +1784,29 @@ export const activityLog = pgTable(
 // Notifications
 // =========================
 
-export const notificationTypeEnum = pgEnum("notification_type", [
+export const NOTIFICATION_TYPES = [
   "issue_assigned",
   "run_failed",
   "issue_mention",
   "jira_push_failed",
-]);
+  "run_succeeded",
+  "issue_commented",
+  "issue_status_changed",
+  "server_disk_low",
+  "server_disk_recovered",
+] as const;
+
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+export const notificationTypeEnum = pgEnum(
+  "notification_type",
+  NOTIFICATION_TYPES
+);
+
+// Per-kind delivery preferences stored on `users.notification_prefs`.
+export type NotificationPrefs = Partial<
+  Record<NotificationType, { push: boolean }>
+>;
 
 // Per-user inbox items. Text is NOT stored — only a `type` + structured `data`
 // so the message renders in the recipient's own locale at read time (their
@@ -1815,6 +1832,27 @@ export const notifications = pgTable(
     // The bell lists one user's notifications newest-first and counts unread.
     index("notifications_user_created_idx").on(t.userId, t.createdAt.desc()),
   ]
+);
+
+// One row per browser/device a user enabled Web Push on. The endpoint is
+// globally unique: the same browser re-subscribing replaces its row.
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    lastSuccessAt: timestamp("last_success_at"),
+    lastFailureAt: timestamp("last_failure_at"),
+    failureCount: integer("failure_count").notNull().default(0),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)]
 );
 
 // =========================
@@ -1865,6 +1903,11 @@ export const users = pgTable(
     // lib/motifs.ts: 'none' or a motif slug; null = daily rotation
     // (effectiveMotifPreference).
     motif: text("motif").$type<Exclude<MotifPreference, "daily">>(),
+    // UI language (one of the app locales) used to render pushes; null = the
+    // instance default.
+    locale: text("locale"),
+    // Per-kind push opt-outs; null = every kind on (defaults apply).
+    notificationPrefs: jsonb("notification_prefs").$type<NotificationPrefs>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

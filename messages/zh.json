@@ -2577,6 +2577,11 @@
     "serverHostKeyPinnedBy": "{actor} 固定了 {server} 的主机密钥（{fingerprint}）",
     "serverHostKeyMismatch": "{server} 提供了不同的主机密钥（{fingerprint}，已固定 {pinned}）",
     "serverProxmoxAutoLinked": "{server} 已自动关联到 {connection} · {node} 上的 Proxmox 客户机 {vmid}（配置地址 {address}）",
+    "proxmoxGuestAdopted": "{actor} 将 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）纳管为服务器 {server}",
+    "proxmoxGuestHidden": "{actor} 从已发现列表中隐藏了 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）",
+    "proxmoxGuestUnhidden": "{actor} 将 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）重新显示在已发现列表中",
+    "serverProxmoxLinked": "{actor} 将 {server} 关联到 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）",
+    "serverProxmoxUnlinked": "{actor} 取消了 {server} 与 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）的关联",
     "serverHostKeyTrusted": "{actor} 信任了 {server} 的新主机密钥（{fingerprint}）",
     "serverKeyInstalled": "{actor} 将 {server} 切换为 SSH 密钥登录（来源 {from}）",
     "serverKeyReinstalled": "{actor} 在 {server} 上重新安装了 SSH 密钥（来源 {from}）",
@@ -4725,5 +4730,16 @@
     "backupFooter": "{count, plural, other {# 个备份}}，共 {total}",
     "backupFooterFree": "{count, plural, other {# 个备份}}，共 {total} · {server} 上 {mount} 剩余 {free}",
     "notChecked": "尚未检查"
+  },
+  "proxmox": {
+    "errors": {
+      "proxmoxGuestNotFound": "未找到 Proxmox 客户机。",
+      "proxmoxServerNotFound": "未找到服务器。",
+      "proxmoxGuestAlreadyLinked": "已有其他服务器关联到此 Proxmox 客户机。",
+      "proxmoxGuestMissing": "Proxmox 已不再报告此客户机。",
+      "proxmoxNotLinked": "此服务器未关联 Proxmox 客户机。",
+      "proxmoxAddressNotIp": "服务器的主机是 DNS 名称，不会被替换为 IP 地址。请改为更新 DNS 记录。",
+      "proxmoxNoConfigAddress": "客户机配置中必须恰好有一个静态地址才能据此更新。"
+    }
   }
 }

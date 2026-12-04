@@ -2577,6 +2577,11 @@
     "serverHostKeyPinnedBy": "{actor} pinned the host key of {server} ({fingerprint})",
     "serverHostKeyMismatch": "{server} offered a different host key ({fingerprint}, pinned {pinned})",
     "serverProxmoxAutoLinked": "{server} was linked automatically to Proxmox guest {vmid} on {connection} · {node} (config address {address})",
+    "proxmoxGuestAdopted": "{actor} adopted Proxmox guest {guest} ({vmid} on {connection} · {node}) as server {server}",
+    "proxmoxGuestHidden": "{actor} hid Proxmox guest {guest} ({vmid} on {connection} · {node}) from the discovered list",
+    "proxmoxGuestUnhidden": "{actor} brought Proxmox guest {guest} ({vmid} on {connection} · {node}) back to the discovered list",
+    "serverProxmoxLinked": "{actor} linked {server} to Proxmox guest {guest} ({vmid} on {connection} · {node})",
+    "serverProxmoxUnlinked": "{actor} unlinked {server} from Proxmox guest {guest} ({vmid} on {connection} · {node})",
     "serverHostKeyTrusted": "{actor} trusted the new host key of {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} moved {server} to the SSH key (from {from})",
     "serverKeyReinstalled": "{actor} reinstalled the SSH key on {server} (from {from})",
@@ -4725,5 +4730,16 @@
     "backupFooter": "{count, plural, one {# backup} other {# backups}}, {total} in total",
     "backupFooterFree": "{count, plural, one {# backup} other {# backups}}, {total} in total · {free} free in {mount} on {server}",
     "notChecked": "Not checked yet"
+  },
+  "proxmox": {
+    "errors": {
+      "proxmoxGuestNotFound": "Proxmox guest not found.",
+      "proxmoxServerNotFound": "Server not found.",
+      "proxmoxGuestAlreadyLinked": "Another server is already linked to this Proxmox guest.",
+      "proxmoxGuestMissing": "Proxmox no longer reports this guest.",
+      "proxmoxNotLinked": "This server is not linked to a Proxmox guest.",
+      "proxmoxAddressNotIp": "The server's host is a DNS name, which is never replaced with an IP address. Update the DNS record instead.",
+      "proxmoxNoConfigAddress": "The guest's config needs exactly one static address to update from."
+    }
   }
 }

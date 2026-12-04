@@ -59,6 +59,18 @@ const AUTH_METHODS: readonly SignInMethod[] = [
   "microsoft",
 ];
 
+// A Proxmox guest row's names: the server (when the row has one) and the
+// guest by name, VMID, connection and node.
+function proxmoxGuestParams(d: Record<string, string | number>) {
+  return {
+    server: String(d.server ?? ""),
+    guest: String(d.guest),
+    vmid: String(d.vmid),
+    connection: String(d.connection),
+    node: String(d.node),
+  };
+}
+
 // The changed fields of an "updated" row, from changedFields(): `label: old →
 // new` for a shown field, the bare label for a secret (its value is never
 // stored), then the services added or removed and a cleared host key pin.
@@ -902,6 +914,16 @@ function message(
         vmid: String(d.vmid),
         address: String(d.address),
       });
+    case "server.proxmoxLinked":
+      return t("serverProxmoxLinked", { actor, ...proxmoxGuestParams(d) });
+    case "server.proxmoxUnlinked":
+      return t("serverProxmoxUnlinked", { actor, ...proxmoxGuestParams(d) });
+    case "proxmox.guest.adopted":
+      return t("proxmoxGuestAdopted", { actor, ...proxmoxGuestParams(d) });
+    case "proxmox.guest.hidden":
+      return t("proxmoxGuestHidden", { actor, ...proxmoxGuestParams(d) });
+    case "proxmox.guest.unhidden":
+      return t("proxmoxGuestUnhidden", { actor, ...proxmoxGuestParams(d) });
     case "server.hostKeyTrusted":
       return t("serverHostKeyTrusted", {
         actor,

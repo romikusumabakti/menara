@@ -42,12 +42,17 @@ const messages = applyBranding(enMessages, {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const row = (id: string, action: string, data: Record<string, unknown>) => ({
+const row = (
+  id: string,
+  action: string,
+  data: Record<string, unknown>,
+  actorName: string | null = null
+) => ({
   id,
   action,
   data,
-  actorId: null,
-  actorName: null,
+  actorId: actorName ? "00000000-0000-7000-8000-00000000a001" : null,
+  actorName,
   actorImage: null,
   createdAt: new Date().toISOString(),
 });
@@ -89,6 +94,49 @@ describe("activity page Proxmox auto-link", () => {
     expect(text).toContain(
       "Example 1 was linked automatically to Proxmox guest 101 on Node A · pve1 (config address 10.20.0.15)"
     );
+    expect(text).not.toContain("did something");
+  });
+});
+
+describe("activity page Proxmox guests and links", () => {
+  const guest = {
+    guest: "app-15",
+    connection: "Node A",
+    node: "pve1",
+    vmid: 101,
+  };
+
+  it("names the actor, the server and the guest", async () => {
+    const text = await renderEvents([
+      row(
+        "1",
+        "proxmox.guest.adopted",
+        { server: "Example 1", ...guest },
+        "Admin One"
+      ),
+      row("2", "proxmox.guest.hidden", guest, "Admin One"),
+      row("3", "proxmox.guest.unhidden", guest, "Admin One"),
+      row(
+        "4",
+        "server.proxmoxLinked",
+        { server: "Example 1", ...guest },
+        "Admin One"
+      ),
+      row(
+        "5",
+        "server.proxmoxUnlinked",
+        { server: "Example 1", ...guest },
+        "Admin One"
+      ),
+    ]);
+    for (const sentence of [
+      "Admin One adopted Proxmox guest app-15 (101 on Node A · pve1) as server Example 1",
+      "Admin One hid Proxmox guest app-15 (101 on Node A · pve1) from the discovered list",
+      "Admin One brought Proxmox guest app-15 (101 on Node A · pve1) back to the discovered list",
+      "Admin One linked Example 1 to Proxmox guest app-15 (101 on Node A · pve1)",
+      "Admin One unlinked Example 1 from Proxmox guest app-15 (101 on Node A · pve1)",
+    ])
+      expect(text).toContain(sentence);
     expect(text).not.toContain("did something");
   });
 });

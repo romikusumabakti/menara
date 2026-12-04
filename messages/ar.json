@@ -2577,6 +2577,11 @@
     "serverHostKeyPinnedBy": "{actor} ثبّت مفتاح المضيف لـ {server} ({fingerprint})",
     "serverHostKeyMismatch": "{server} عرض مفتاح مضيف مختلفًا ({fingerprint}، المثبّت {pinned})",
     "serverProxmoxAutoLinked": "رُبط {server} تلقائيًا بالضيف {vmid} في Proxmox على {connection} · {node} (عنوان الإعداد {address})",
+    "proxmoxGuestAdopted": "اعتمد {actor} الضيف {guest} ({vmid}) في Proxmox على {connection} · {node} كخادم {server}",
+    "proxmoxGuestHidden": "أخفى {actor} الضيف {guest} ({vmid}) في Proxmox على {connection} · {node} من قائمة المكتشَفة",
+    "proxmoxGuestUnhidden": "أعاد {actor} إظهار الضيف {guest} ({vmid}) في Proxmox على {connection} · {node} في قائمة المكتشَفة",
+    "serverProxmoxLinked": "ربط {actor} {server} بالضيف {guest} ({vmid}) في Proxmox على {connection} · {node}",
+    "serverProxmoxUnlinked": "فكّ {actor} ربط {server} بالضيف {guest} ({vmid}) في Proxmox على {connection} · {node}",
     "serverHostKeyTrusted": "{actor} وثق بمفتاح المضيف الجديد لـ {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} نقل {server} إلى مفتاح SSH (من {from})",
     "serverKeyReinstalled": "{actor} أعاد تثبيت مفتاح SSH على {server} (من {from})",
@@ -4725,5 +4730,16 @@
     "backupFooter": "{count, plural, zero {# نسخة} one {نسخة واحدة} two {نسختان} few {# نسخ} many {# نسخة} other {# نسخة}}، الإجمالي {total}",
     "backupFooterFree": "{count, plural, zero {# نسخة} one {نسخة واحدة} two {نسختان} few {# نسخ} many {# نسخة} other {# نسخة}}، الإجمالي {total} · {free} متاح في {mount} على {server}",
     "notChecked": "لم يُفحص بعد"
+  },
+  "proxmox": {
+    "errors": {
+      "proxmoxGuestNotFound": "لم يُعثر على ضيف Proxmox.",
+      "proxmoxServerNotFound": "لم يُعثر على الخادم.",
+      "proxmoxGuestAlreadyLinked": "خادم آخر مرتبط بالفعل بضيف Proxmox هذا.",
+      "proxmoxGuestMissing": "لم يعد Proxmox يُبلغ عن هذا الضيف.",
+      "proxmoxNotLinked": "هذا الخادم غير مرتبط بضيف في Proxmox.",
+      "proxmoxAddressNotIp": "مضيف الخادم اسم DNS، ولا يُستبدل أبدًا بعنوان IP. حدّث سجل DNS بدلًا من ذلك.",
+      "proxmoxNoConfigAddress": "يجب أن يحتوي إعداد الضيف على عنوان ثابت واحد بالضبط للتحديث منه."
+    }
   }
 }

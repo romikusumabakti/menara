@@ -164,11 +164,18 @@ export async function recordSyncFailure(
     .where(eq(proxmoxConnections.id, connectionId));
 }
 
-/** A guest for the link rules, with what an activity row names it by. */
+/**
+ * A guest for the link rules, with what an activity row and a link
+ * suggestion name it by.
+ */
 export type LinkGuest = GuestAddrs & {
   connectionName: string;
   node: string;
   vmid: number;
+  name: string;
+  type: "qemu" | "lxc";
+  status: string;
+  hidden: boolean;
 };
 
 /** Every server and every guest, as the link rules compare them. */
@@ -191,7 +198,11 @@ export async function loadLinkInputs(): Promise<{
       connectionName: proxmoxConnections.name,
       node: proxmoxGuests.node,
       vmid: proxmoxGuests.vmid,
+      name: proxmoxGuests.name,
+      type: proxmoxGuests.type,
+      status: proxmoxGuests.status,
       missingSince: proxmoxGuests.missingSince,
+      hiddenAt: proxmoxGuests.hiddenAt,
       addresses: proxmoxGuests.addresses,
     })
     .from(proxmoxGuests)
@@ -210,6 +221,10 @@ export async function loadLinkInputs(): Promise<{
       connectionName: g.connectionName,
       node: g.node,
       vmid: g.vmid,
+      name: g.name,
+      type: g.type,
+      status: g.status,
+      hidden: g.hiddenAt !== null,
       missing: g.missingSince !== null,
       linkedServerId: linkedBy.get(g.id) ?? null,
       addresses: g.addresses,

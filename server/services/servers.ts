@@ -19,6 +19,11 @@ import {
   servers,
 } from "@/lib/db/schema";
 import { normalizeOrgRole } from "@/lib/permissions";
+import {
+  type ReadOptions,
+  type ServerProxmox,
+  serverProxmoxFor,
+} from "@/lib/proxmox/server-status";
 import { decryptNullable, encryptSecret } from "@/lib/secrets";
 import { type ServerView, serverView, toSafeServer } from "@/lib/server-view";
 import { testSshConnection } from "@/lib/ssh";
@@ -113,23 +118,50 @@ async function serverRowsIn(
     .orderBy(...orderBy);
 }
 
-/** The Servers page (server:read): no password or host key blobs. */
-export async function getServers(): Promise<ServerView[]> {
+/** A server on the servers pages with its Proxmox guest's status. */
+export type ServerWithProxmox = ServerView & { proxmox: ServerProxmox | null };
+
+/**
+ * serverView rows with their Proxmox status, as the servers pages get them
+ * (also a created or adopted server, from its route).
+ */
+export async function withProxmox(
+  views: ServerView[],
+  options?: ReadOptions
+): Promise<ServerWithProxmox[]> {
+  const proxmox = await serverProxmoxFor(views, options);
+  return views.map((view) => ({
+    ...view,
+    proxmox: proxmox.get(view.id) ?? null,
+  }));
+}
+
+/**
+ * The Servers page (server:read): no password or host key blobs. Whoever sees
+ * a server sees its Proxmox status.
+ */
+export async function getServers(
+  options?: ReadOptions
+): Promise<ServerWithProxmox[]> {
   const session = await requireSession();
-  return (
-    await serverRowsIn({ orgRole: normalizeOrgRole(session.user.role) })
-  ).map(serverView);
+  const rows = await serverRowsIn({
+    orgRole: normalizeOrgRole(session.user.role),
+  });
+  return withProxmox(rows.map(serverView), options);
 }
 
 export async function getServerById(
-  id: string
-): Promise<ServerView | undefined> {
+  id: string,
+  options?: ReadOptions
+): Promise<ServerWithProxmox | undefined> {
   const session = await requireSession();
   const [row] = await serverRowsIn(
     { orgRole: normalizeOrgRole(session.user.role) },
     eq(servers.id, id)
   );
-  return row && serverView(row);
+  if (!row) return undefined;
+  const [view] = await withProxmox([serverView(row)], options);
+  return view;
 }
 
 /**
@@ -163,17 +195,24 @@ export async function getServerFor(
   return rows.length === 1 && rows[0] ? toSafeServer(rows[0]) : undefined;
 }
 
-export async function createServer(
+export type PreparedServer =
+  | { success: true; values: NewServer }
+  | { success: false; message: string };
+
+/**
+ * A new server's row from the form input, or the translated refusal. Checks
+ * no permission: createServer and adoptGuest do. A key server gets the
+ * current instance key (created on first use).
+ */
+export async function prepareNewServer(
   data: ServerInput
-): Promise<ActionResponse<Server>> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+): Promise<PreparedServer> {
   const t = await getServerTranslator("actionErrors");
   const parsed = serverInputSchema.safeParse(data);
   if (!parsed.success) {
     return { success: false, message: t("invalidInput") };
   }
   const { auth = "password", password, sshFrom, ...fields } = parsed.data;
-  let values: NewServer;
   if (auth === "key") {
     // Installed by hand: the server signs in with the current key, restricted
     // to the from= address its line was written with. No password at all.
@@ -184,47 +223,73 @@ export async function createServer(
       return { success: false, message: t("invalidFrom") };
     }
     const key = await ensureCurrentKey();
-    values = {
-      ...fields,
-      auth: "key",
-      password: null,
-      sshKeyId: key.id,
-      sshFrom,
-      // Not proven until a key login succeeds: Check key login on the server
-      // page (or a move or rotation) clears it.
-      keyError: KEY_NOT_VERIFIED,
+    return {
+      success: true,
+      values: {
+        ...fields,
+        auth: "key",
+        password: null,
+        sshKeyId: key.id,
+        sshFrom,
+        // Not proven until a key login succeeds: Check key login on the
+        // server page (or a move or rotation) clears it.
+        keyError: KEY_NOT_VERIFIED,
+      },
     };
-  } else {
-    if (sshFrom !== undefined) {
-      return { success: false, message: t("invalidInput") };
-    }
-    values = {
+  }
+  if (sshFrom !== undefined) {
+    return { success: false, message: t("invalidInput") };
+  }
+  return {
+    success: true,
+    values: {
       ...fields,
       auth: "password",
       password: password === undefined ? null : encryptSecret(password),
-    };
-  }
+    },
+  };
+}
+
+/** Insert a prepared server, on `tx` when the caller holds a transaction. */
+export async function insertServer(
+  tx: Pick<typeof db, "insert">,
+  values: NewServer
+): Promise<Server> {
+  return one(await tx.insert(servers).values(values).returning(), "server");
+}
+
+/** The `server.created` row. Display fields only: never the password. */
+export async function recordServerCreated(
+  actorId: string,
+  created: Server
+): Promise<void> {
+  await recordActivity({
+    actorId,
+    action: "server.created",
+    entityType: "server",
+    entityId: created.id,
+    data: {
+      server: created.name,
+      host: created.host,
+      username: created.username,
+      auth: created.auth,
+      placement: created.placement,
+      infraOnly: String(created.infraOnly),
+      ...(created.sshFrom ? { sshFrom: created.sshFrom } : {}),
+    },
+  });
+}
+
+export async function createServer(
+  data: ServerInput
+): Promise<ActionResponse<Server>> {
+  const session = await requireOrgPermission({ server: ["manage"] });
+  const prepared = await prepareNewServer(data);
+  if (!prepared.success) return prepared;
+  const t = await getServerTranslator("actionErrors");
   try {
-    const created = one(
-      await db.insert(servers).values(values).returning(),
-      "server"
-    );
-    // Display fields only: never the password.
-    await recordActivity({
-      actorId: session.user.id,
-      action: "server.created",
-      entityType: "server",
-      entityId: created.id,
-      data: {
-        server: created.name,
-        host: created.host,
-        username: created.username,
-        auth: created.auth,
-        placement: created.placement,
-        infraOnly: String(created.infraOnly),
-        ...(created.sshFrom ? { sshFrom: created.sshFrom } : {}),
-      },
-    });
+    const created = await insertServer(db, prepared.values);
+    await recordServerCreated(session.user.id, created);
     return { success: true, data: created, message: t("serverCreated") };
   } catch (error) {
     console.error("Failed to create server:", error);

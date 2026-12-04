@@ -2577,6 +2577,11 @@
     "serverHostKeyPinnedBy": "{actor} menyimpan host key {server} ({fingerprint})",
     "serverHostKeyMismatch": "{server} menawarkan host key yang berbeda ({fingerprint}, tersimpan {pinned})",
     "serverProxmoxAutoLinked": "{server} ditautkan otomatis ke guest Proxmox {vmid} di {connection} · {node} (alamat config {address})",
+    "proxmoxGuestAdopted": "{actor} mengadopsi guest Proxmox {guest} ({vmid} di {connection} · {node}) sebagai server {server}",
+    "proxmoxGuestHidden": "{actor} menyembunyikan guest Proxmox {guest} ({vmid} di {connection} · {node}) dari daftar yang ditemukan",
+    "proxmoxGuestUnhidden": "{actor} menampilkan kembali guest Proxmox {guest} ({vmid} di {connection} · {node}) di daftar yang ditemukan",
+    "serverProxmoxLinked": "{actor} menautkan {server} ke guest Proxmox {guest} ({vmid} di {connection} · {node})",
+    "serverProxmoxUnlinked": "{actor} melepas tautan {server} dari guest Proxmox {guest} ({vmid} di {connection} · {node})",
     "serverHostKeyTrusted": "{actor} memercayai host key baru {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} memindahkan {server} ke SSH key (dari {from})",
     "serverKeyReinstalled": "{actor} memasang ulang SSH key di {server} (dari {from})",
@@ -4725,5 +4730,16 @@
     "backupFooter": "{count, plural, other {# backup}}, total {total}",
     "backupFooterFree": "{count, plural, other {# backup}}, total {total} · {free} bebas di {mount} pada {server}",
     "notChecked": "Belum dicek"
+  },
+  "proxmox": {
+    "errors": {
+      "proxmoxGuestNotFound": "Guest Proxmox tidak ditemukan.",
+      "proxmoxServerNotFound": "Server tidak ditemukan.",
+      "proxmoxGuestAlreadyLinked": "Server lain sudah ditautkan ke guest Proxmox ini.",
+      "proxmoxGuestMissing": "Proxmox tidak lagi melaporkan guest ini.",
+      "proxmoxNotLinked": "Server ini tidak ditautkan ke guest Proxmox.",
+      "proxmoxAddressNotIp": "Host server ini berupa nama DNS, yang tidak pernah diganti dengan alamat IP. Perbarui record DNS-nya.",
+      "proxmoxNoConfigAddress": "Config guest harus punya tepat satu alamat statis untuk dipakai."
+    }
   }
 }

@@ -2577,6 +2577,11 @@
     "serverHostKeyPinnedBy": "{actor} fijó la clave de host de {server} ({fingerprint})",
     "serverHostKeyMismatch": "{server} ofreció una clave de host distinta ({fingerprint}, fijada {pinned})",
     "serverProxmoxAutoLinked": "{server} se vinculó automáticamente al invitado de Proxmox {vmid} en {connection} · {node} (dirección de configuración {address})",
+    "proxmoxGuestAdopted": "{actor} adoptó el invitado de Proxmox {guest} ({vmid} en {connection} · {node}) como el servidor {server}",
+    "proxmoxGuestHidden": "{actor} ocultó el invitado de Proxmox {guest} ({vmid} en {connection} · {node}) de la lista de descubiertos",
+    "proxmoxGuestUnhidden": "{actor} volvió a mostrar el invitado de Proxmox {guest} ({vmid} en {connection} · {node}) en la lista de descubiertos",
+    "serverProxmoxLinked": "{actor} vinculó {server} al invitado de Proxmox {guest} ({vmid} en {connection} · {node})",
+    "serverProxmoxUnlinked": "{actor} desvinculó {server} del invitado de Proxmox {guest} ({vmid} en {connection} · {node})",
     "serverHostKeyTrusted": "{actor} confió en la nueva clave de host de {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} pasó {server} a la clave SSH (desde {from})",
     "serverKeyReinstalled": "{actor} reinstaló la clave SSH en {server} (desde {from})",
@@ -4725,5 +4730,16 @@
     "backupFooter": "{count, plural, one {# copia} other {# copias}}, {total} en total",
     "backupFooterFree": "{count, plural, one {# copia} other {# copias}}, {total} en total · {free} libres en {mount} de {server}",
     "notChecked": "Aún no comprobado"
+  },
+  "proxmox": {
+    "errors": {
+      "proxmoxGuestNotFound": "No se encontró el invitado de Proxmox.",
+      "proxmoxServerNotFound": "No se encontró el servidor.",
+      "proxmoxGuestAlreadyLinked": "Otro servidor ya está vinculado a este invitado de Proxmox.",
+      "proxmoxGuestMissing": "Proxmox ya no informa de este invitado.",
+      "proxmoxNotLinked": "Este servidor no está vinculado a un invitado de Proxmox.",
+      "proxmoxAddressNotIp": "El host del servidor es un nombre DNS, que nunca se reemplaza por una dirección IP. Actualiza el registro DNS.",
+      "proxmoxNoConfigAddress": "La configuración del invitado necesita exactamente una dirección estática para actualizar desde ella."
+    }
   }
 }

@@ -3,8 +3,6 @@
 // that match a guest's config address. Permission checks belong to callers;
 // the job runs without a session.
 
-import { resolve4 } from "node:dns/promises";
-import { isIP } from "node:net";
 import { recordActivity } from "@/lib/activity";
 import type { ProxmoxConnection } from "@/lib/db/schema";
 import {
@@ -20,6 +18,12 @@ import {
   ProxmoxError,
 } from "@/lib/proxmox/client";
 import { computeLinks } from "@/lib/proxmox/matching";
+import {
+  comparableAddresses,
+  defaultResolve,
+  normalizeHost,
+  type Resolve,
+} from "@/lib/proxmox/resolve";
 import {
   findSyncConnection,
   type GuestWrite,
@@ -42,7 +46,7 @@ const CONFIG_READ_CONCURRENCY = 4;
 export type SyncOptions = {
   now?: Date;
   /** IPv4 addresses of a DNS name; a rejection counts as none. */
-  resolve?: (host: string) => Promise<string[]>;
+  resolve?: Resolve;
 };
 
 export type ConnectionSyncResult = { guests: number; error?: string };
@@ -166,49 +170,23 @@ async function syncRow(
   }
 }
 
-const defaultResolve = (host: string) => resolve4(host);
-
 // Auto-link every unlinked server whose address matches exactly one guest's
 // config address. Suggestions and drift are left to the readers. Only
 // unlinked servers can be auto-linked, so only their DNS names are resolved,
 // once per distinct name.
-async function applyAutoLinks(
-  resolve: (host: string) => Promise<string[]>
-): Promise<void> {
+async function applyAutoLinks(resolve: Resolve): Promise<void> {
   const inputs = await loadLinkInputs();
   if (inputs.guests.length === 0) return;
   const unlinked = inputs.servers.filter((s) => !s.proxmoxGuestId);
-  const names = [
-    ...new Set(
-      unlinked
-        .map((s) => s.host.trim().toLowerCase())
-        .filter((h) => h && isIP(h) === 0)
-    ),
-  ];
-  const resolved = new Map(
-    await Promise.all(
-      names.map(
-        async (host) =>
-          [
-            host,
-            await Promise.resolve()
-              .then(() => resolve(host))
-              .then((ips) => ips.filter((ip) => isIP(ip) === 4))
-              .catch(() => [] as string[]),
-          ] as const
-      )
-    )
+  const comparable = await comparableAddresses(
+    unlinked.map((s) => s.host),
+    resolve
   );
-  const serverAddrs = unlinked.map((s) => {
-    const host = s.host.trim().toLowerCase();
-    const kind = isIP(host);
-    return {
-      serverId: s.id,
-      linkedGuestId: null,
-      addresses:
-        kind === 4 ? [host] : kind === 6 ? [] : (resolved.get(host) ?? []),
-    };
-  });
+  const serverAddrs = unlinked.map((s) => ({
+    serverId: s.id,
+    linkedGuestId: null,
+    addresses: comparable.get(normalizeHost(s.host)) ?? [],
+  }));
   const { autoLinks } = computeLinks(serverAddrs, inputs.guests);
   const serverById = new Map(unlinked.map((s, i) => [s.id, { s, i }]));
   const guestById = new Map(inputs.guests.map((g) => [g.guestId, g]));
@@ -239,9 +217,7 @@ async function applyAutoLinks(
   }
 }
 
-async function linkSafely(
-  resolve: (host: string) => Promise<string[]>
-): Promise<void> {
+async function linkSafely(resolve: Resolve): Promise<void> {
   await applyAutoLinks(resolve).catch((error: unknown) => {
     console.error("Linking servers to Proxmox guests failed:", error);
   });

@@ -116,6 +116,7 @@ function server(extra: Record<string, unknown> = {}) {
     preflight: null,
     preflightAt: null,
     disk: null,
+    proxmoxGuestId: null,
     createdAt: "2026-11-01T00:00:00.000Z",
     updatedAt: "2026-11-09T10:00:00.000Z",
     ...extra,

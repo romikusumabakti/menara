@@ -358,6 +358,19 @@ export async function requireAnyProjectPermissionIn(
   );
 }
 
+// All-or-nothing bulk guard: one project that is invisible or refuses `perms`
+// is a 403 for the whole set (lib/authz#requireProjectPermissionForAll applies
+// it to the session).
+export function requireProjectPermissionForAllIn(
+  scope: AccessScope,
+  projectIds: readonly string[],
+  perms: ProjectPermissions
+): void {
+  if (!canAll(scope, [...new Set(projectIds)], perms)) {
+    throw new ForbiddenError();
+  }
+}
+
 /**
  * The one org decision: the plain 403 when the job role (plus the engineer
  * grant, lib/permissions#canOrgAccess) lacks `perms`, the coded one when only

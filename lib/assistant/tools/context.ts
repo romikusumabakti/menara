@@ -310,6 +310,7 @@ export async function readKnowledgeTool(
     collection: string | null;
     markdown: string;
     truncated: boolean;
+    version: number;
   }>
 > {
   const doc = await loadDocumentBySlug(slug.trim(), knowledgeViewer(viewer));
@@ -324,6 +325,7 @@ export async function readKnowledgeTool(
       collection: doc.collection?.name ?? null,
       markdown: body.text,
       truncated: body.truncated,
+      version: doc.version,
     },
     meta:
       redacted.redacted > 0

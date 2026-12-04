@@ -364,9 +364,13 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     updateIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
     // setIssueStatus delegates to updateIssue, which owns the guard.
     setIssueStatus: /return updateIssue\(/,
-    bulkSetStatus: /requireProjectPermissionForAll\([\s\S]*issue: \["write"\]/,
+    bulkSetStatus: /return bulkSetStatusFor\(await accessScopeFromSession\(\)/,
     bulkSetAssignee:
-      /requireProjectPermissionForAll\([\s\S]*issue: \["write"\]/,
+      /return bulkSetAssigneeFor\(await accessScopeFromSession\(\)/,
+    bulkSetStatusFor:
+      /requireProjectPermissionForAllIn\([\s\S]*issue: \["write"\]/,
+    bulkSetAssigneeFor:
+      /requireProjectPermissionForAllIn\([\s\S]*issue: \["write"\]/,
     bulkDeleteIssues:
       /requireProjectPermissionForAll\([\s\S]*issue: \["delete"\]/,
     deleteIssue: /issue: \["delete"\]/,

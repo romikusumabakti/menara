@@ -27,6 +27,7 @@ type DocRow = {
   content: string;
   publishedAt: Date | null;
   createdById: string | null;
+  version?: number;
   collection: { name: string; visibleToRoles: string[] } | null;
 };
 
@@ -529,6 +530,13 @@ describe("knowledge tools", () => {
     createdById: "someone-else",
     collection: { name: "Ops", visibleToRoles: [] },
   };
+
+  it("returns the version the optimistic update check uses", async () => {
+    state.docs = [{ ...draft, publishedAt: new Date(), version: 7 }];
+    const result = await readKnowledgeTool(qa, "draft-plan");
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.version).toBe(7);
+  });
 
   it("keeps a draft invisible to a qa viewer", async () => {
     state.docs = [draft];

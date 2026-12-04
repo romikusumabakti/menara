@@ -765,4 +765,53 @@ describe.skipIf(!enabled)("knowledge write cores on Postgres", () => {
     if (!ok.success) throw new Error(ok.message);
     expect(ok.data.slug).toBe("slug-probe-custom");
   });
+
+  it("stamps the client on the activity rows of create, update and move", async () => {
+    const { createDocumentFor, updateDocumentFor, moveDocumentFor } =
+      await import("@/server/services/knowledge");
+    const via = { client: "Test Agent", clientId: "https://example.com/agent" };
+    const rows = async (action: string) =>
+      d
+        .select()
+        .from(schema.activityLog)
+        .where(eq(schema.activityLog.action, action));
+    const created = await createDocumentFor(
+      admin,
+      {
+        collectionId: ids.guides,
+        title: "Via probe",
+        publishedAt: new Date().toISOString(),
+      },
+      { via }
+    );
+    if (!created.success) throw new Error(created.message);
+    expect(
+      (await rows("knowledge.documentCreated")).at(-1)?.data
+    ).toMatchObject({ viaClient: "Test Agent", viaClientId: via.clientId });
+    const updated = await updateDocumentFor(
+      admin,
+      created.data.id,
+      { content: "changed" },
+      { via }
+    );
+    expect(updated.success).toBe(true);
+    expect(
+      (await rows("knowledge.documentUpdated")).at(-1)?.data
+    ).toMatchObject({ viaClient: "Test Agent", viaClientId: via.clientId });
+    const moved = await moveDocumentFor(
+      admin,
+      {
+        documentId: created.data.id,
+        collectionId: ids.guides,
+        parentId: null,
+        rank: "a9",
+      },
+      { via }
+    );
+    expect(moved.success).toBe(true);
+    expect((await rows("knowledge.documentMoved")).at(-1)?.data).toMatchObject({
+      viaClient: "Test Agent",
+      viaClientId: via.clientId,
+    });
+  });
 });

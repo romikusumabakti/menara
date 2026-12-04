@@ -24,6 +24,7 @@ import { z } from "zod";
 import {
   type AccessScope,
   accessScopeFromSession,
+  requireProjectPermissionForAllIn,
   requireProjectPermissionIn,
   roleOn,
   scopedProjectFilter,
@@ -1547,15 +1548,25 @@ export async function bulkSetStatus(
   ids: string[],
   status: string
 ): Promise<{ success: boolean; message?: string }> {
+  return bulkSetStatusFor(await accessScopeFromSession(), ids, status);
+}
+
+/** bulkSetStatus for a scope (the session's, or an MCP token's). */
+export async function bulkSetStatusFor(
+  scope: AccessScope,
+  ids: string[],
+  status: string,
+  via?: WriteVia
+): Promise<{ success: boolean; message?: string }> {
   const parsed = issueStatusSchema.safeParse(status);
   if (!parsed.success) return { success: false, message: "Invalid status" };
   if (ids.length === 0) return { success: true };
   if (!ids.every(isUuid))
     return { success: false, message: "Invalid issue data" };
-  const session = await requireProjectPermissionForAll(
-    await owningProjectIds(ids),
-    { issue: ["write"] }
-  );
+  requireProjectPermissionForAllIn(scope, await owningProjectIds(ids), {
+    issue: ["write"],
+  });
+  const actorId = scope.userId;
   try {
     const touched = await bestEffort(() => issueRefsOf(ids), []);
     // The issues whose status really moves, and who follows each.
@@ -1587,29 +1598,28 @@ export async function bulkSetStatus(
     const keys = await projectKeysOf(moving.map((i) => i.projectId));
     await createBulkNotifications(
       moving.flatMap((issue) =>
-        recipientsExcept(
-          [issue.createdById, issue.assigneeId],
-          session.user.id
-        ).map((userId) =>
-          issueNotification(
-            "issue_status_changed",
-            { ...issue, projectKey: keys.get(issue.projectId) ?? "" },
-            userId,
-            { status: parsed.data }
-          )
+        recipientsExcept([issue.createdById, issue.assigneeId], actorId).map(
+          (userId) =>
+            issueNotification(
+              "issue_status_changed",
+              { ...issue, projectKey: keys.get(issue.projectId) ?? "" },
+              userId,
+              { status: parsed.data }
+            )
         )
       ),
       { type: "issue_status_changed", href: `/issues?status=${parsed.data}` }
     );
     if (touched.length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId,
         action: "issue.bulkStatusChanged",
         entityType: "issue",
         data: {
           keys: joinNames(await issueKeysOf(touched)),
           count: touched.length,
           status: parsed.data,
+          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
         },
       });
     }
@@ -1630,13 +1640,22 @@ export async function bulkSetAssignee(
   ids: string[],
   assigneeId: string | null
 ): Promise<{ success: boolean; message?: string }> {
+  return bulkSetAssigneeFor(await accessScopeFromSession(), ids, assigneeId);
+}
+
+/** bulkSetAssignee for a scope (the session's, or an MCP token's). */
+export async function bulkSetAssigneeFor(
+  scope: AccessScope,
+  ids: string[],
+  assigneeId: string | null,
+  via?: WriteVia
+): Promise<{ success: boolean; message?: string }> {
   if (ids.length === 0) return { success: true };
   if (!ids.every(isUuid) || (assigneeId !== null && !isUuid(assigneeId)))
     return { success: false, message: "Invalid issue data" };
   const projectIds = [...new Set(await owningProjectIds(ids))];
-  const session = await requireProjectPermissionForAll(projectIds, {
-    issue: ["write"],
-  });
+  requireProjectPermissionForAllIn(scope, projectIds, { issue: ["write"] });
+  const actorId = scope.userId;
   if (assigneeId !== null) {
     const allowed = await Promise.all(
       projectIds.map((projectId) => canAssignTo(assigneeId, projectId))
@@ -1664,7 +1683,7 @@ export async function bulkSetAssignee(
       });
     const keys = await projectKeysOf(updated.map((i) => i.projectId));
     // One row per issue, but one push for the assignee.
-    const assignee = recipientsExcept([assigneeId], session.user.id);
+    const assignee = recipientsExcept([assigneeId], actorId);
     await createBulkNotifications(
       updated.flatMap((issue) =>
         assignee.map((userId) =>
@@ -1682,13 +1701,13 @@ export async function bulkSetAssignee(
         await enqueueJiraPush("jira/push.issue", {
           issueId: issue.id,
           fields: ["assignee"],
-          actorId: session.user.id,
+          actorId,
         });
       }
     }
     if (updated.length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId,
         action: "issue.bulkAssigned",
         entityType: "issue",
         data: {
@@ -1698,6 +1717,7 @@ export async function bulkSetAssignee(
           // empty when it could not be read.
           assignee: await userNameOf(assigneeId),
           ...(assigneeId ? { assigneeId } : {}),
+          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
         },
       });
     }

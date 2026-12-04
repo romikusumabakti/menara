@@ -296,6 +296,61 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
       expect((await allRows("issue.bulkAssigned")).length).toBe(count);
     });
 
+    it("bulk cores for a scope stamp the client on their one row", async () => {
+      const { accessScopeForUser } = await import("@/lib/access-scope");
+      const { bulkSetAssigneeFor, bulkSetStatusFor } = await import(
+        "@/server/services/issues"
+      );
+      const scope = await accessScopeForUser(ADMIN);
+      const via = {
+        client: "Test Agent",
+        clientId: "https://example.com/agent",
+      };
+      const a = await seed();
+      const b = await seed();
+      const statusRows = (await allRows("issue.bulkStatusChanged")).length;
+      expect(
+        await bulkSetStatusFor(scope, [a.id, b.id], "in_progress", via)
+      ).toEqual({
+        success: true,
+      });
+      const status = await allRows("issue.bulkStatusChanged");
+      expect(status).toHaveLength(statusRows + 1);
+      expect(status.at(-1)).toMatchObject({
+        actorId: ADMIN,
+        data: {
+          count: 2,
+          status: "in_progress",
+          viaClient: "Test Agent",
+          viaClientId: "https://example.com/agent",
+        },
+      });
+      const assignedRows = (await allRows("issue.bulkAssigned")).length;
+      await bulkSetAssigneeFor(scope, [a.id, b.id], ALICE, via);
+      const assigned = await allRows("issue.bulkAssigned");
+      expect(assigned).toHaveLength(assignedRows + 1);
+      expect(assigned.at(-1)?.data).toMatchObject({
+        count: 2,
+        assigneeId: ALICE,
+        viaClient: "Test Agent",
+        viaClientId: "https://example.com/agent",
+      });
+    });
+
+    it("bulk cores refuse the whole set when one project is out of scope", async () => {
+      const { accessScopeForUser } = await import("@/lib/access-scope");
+      const { bulkSetStatusFor } = await import("@/server/services/issues");
+      const a = await seed();
+      const scope = {
+        ...(await accessScopeForUser(ADMIN)),
+        seesAllProjects: false,
+        projectRoles: {},
+      };
+      await expect(
+        bulkSetStatusFor(scope, [a.id], "in_progress")
+      ).rejects.toThrow();
+    });
+
     it("bulkDeleteIssues records the keys and titles read before the delete", async () => {
       const { bulkDeleteIssues } = await import("@/server/services/issues");
       const a = await seed({ title: "Gone one" });

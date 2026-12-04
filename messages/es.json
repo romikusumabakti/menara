@@ -194,7 +194,9 @@
     "issue_status_changed": "{key}-{number} pasó a {status, select, open {Abierta} in_progress {En curso} resolved {Resuelta} closed {Cerrada} other {{status}}} · {title}",
     "server_disk_low": "El disco de {server} está {status, select, critical {casi lleno} other {bajo de espacio}}",
     "server_disk_recovered": "El disco de {server} volvió a la normalidad",
-    "settings": "Ajustes de notificaciones"
+    "settings": "Ajustes de notificaciones",
+    "test_title": "Notificación de prueba",
+    "test_body": "Las notificaciones push funcionan en este dispositivo."
   },
   "projectsEmpty": {
     "title": "Aún no hay proyectos",
@@ -1133,7 +1135,8 @@
       "security": "Seguridad",
       "sessions": "Sesiones",
       "usage": "Uso",
-      "connectedApps": "Apps conectadas"
+      "connectedApps": "Apps conectadas",
+      "notifications": "Notificaciones"
     },
     "profile": {
       "title": "Perfil",
@@ -1213,6 +1216,51 @@
       "summary": "{used}% usado hoy · {left}% restante",
       "capReached": "Has alcanzado el límite de hoy. Las preguntas nuevas están en pausa hasta que se restablezca.",
       "note": "El límite es por persona y por día, y lo define un administrador."
+    },
+    "notifications": {
+      "title": "Notificaciones push",
+      "description": "Elige qué llega también a tus dispositivos como notificación push. Todo aparece siempre en la bandeja de entrada.",
+      "loadFailed": "No se pudo cargar tu configuración de notificaciones.",
+      "saveFailed": "No se pudo guardar tu configuración de notificaciones.",
+      "groups": {
+        "issues": "Incidencias",
+        "runs": "Tareas",
+        "jira": "Jira",
+        "servers": "Servidores"
+      },
+      "kinds": {
+        "issue_assigned": "Me asignan una incidencia",
+        "issue_mention": "Alguien me menciona",
+        "issue_commented": "Nuevo comentario en una incidencia que sigo",
+        "issue_status_changed": "Una incidencia que sigo cambia de estado",
+        "run_failed": "Mi tarea falla",
+        "run_succeeded": "Mi tarea se completa",
+        "jira_push_failed": "Mi cambio no se pudo enviar a Jira",
+        "server_disk_low": "Un servidor se queda sin espacio en disco",
+        "server_disk_recovered": "El disco de un servidor vuelve a la normalidad"
+      },
+      "device": {
+        "title": "Este dispositivo",
+        "description": "Las notificaciones push llegan a este navegador aunque {{APP_NAME}} esté cerrado.",
+        "unsupported": "Este navegador no puede recibir notificaciones push.",
+        "iosInstall": "Añade {{APP_NAME}} a tu pantalla de inicio para recibir notificaciones",
+        "iosInstallSteps": "En Safari, toca Compartir, luego Añadir a pantalla de inicio, y abre {{APP_NAME}} desde el nuevo icono.",
+        "denied": "Las notificaciones están bloqueadas para este sitio.",
+        "deniedHelp": "Permite las notificaciones en la configuración del sitio de tu navegador (el icono junto a la dirección) y vuelve a cargar esta página.",
+        "on": "Las notificaciones push están activadas en este navegador.",
+        "off": "Las notificaciones push están desactivadas en este navegador.",
+        "enable": "Activar",
+        "disable": "Desactivar",
+        "sendTest": "Enviar notificación de prueba",
+        "testSent": "Notificación de prueba enviada. Aparecerá en un momento.",
+        "errors": {
+          "pushEndpointInvalid": "El servicio push de este navegador no es compatible.",
+          "pushSubscriptionGone": "La suscripción de este navegador ha caducado. Vuelve a activar las notificaciones push.",
+          "pushSubscriptionNotFound": "Este navegador no está suscrito en tu cuenta. Vuelve a activar las notificaciones push.",
+          "pushTestFailed": "El servicio push no aceptó la notificación de prueba. Inténtalo más tarde.",
+          "failed": "No se pudieron cambiar las notificaciones push en este navegador."
+        }
+      }
     }
   },
   "servers": {

@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { parseResponse } from "hono/client";
-import { api, orFailure, type PostJson } from "@/web/api/client";
+import type { Locale } from "@/i18n/locales";
+import { api, NO_REFETCH, orFailure, type PostJson } from "@/web/api/client";
 
 const routes = api.api.profile;
 type Body<K extends keyof typeof routes> = PostJson<typeof routes, K>;
@@ -80,3 +81,16 @@ export const getAccountQuery = (...args: Parameters<typeof getAccount>) =>
     queryKey: ["profile", "getAccount", args],
     queryFn: () => getAccount(...args),
   });
+
+/**
+ * Stores the UI language the server writes this user's pushes in. Nothing on
+ * screen depends on it, so no refetch follows.
+ */
+export async function setMyLocale(
+  locale: Locale
+): Promise<{ success: boolean }> {
+  return orFailure<{ success: boolean }>(
+    () => parseResponse(routes.locale.$put({ json: { locale } }, NO_REFETCH)),
+    () => ({ success: false }) as const
+  );
+}

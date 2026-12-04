@@ -194,7 +194,9 @@
     "issue_status_changed": "{key}-{number} 已变为{status, select, open {打开} in_progress {进行中} resolved {已解决} closed {已关闭} other {{status}}} · {title}",
     "server_disk_low": "{server} 的磁盘{status, select, critical {空间严重不足} other {空间不足}}",
     "server_disk_recovered": "{server} 的磁盘已恢复正常",
-    "settings": "通知设置"
+    "settings": "通知设置",
+    "test_title": "测试通知",
+    "test_body": "此设备可以接收推送通知。"
   },
   "projectsEmpty": {
     "title": "暂无项目",
@@ -1133,7 +1135,8 @@
       "security": "安全",
       "sessions": "会话",
       "usage": "用量",
-      "connectedApps": "已连接的应用"
+      "connectedApps": "已连接的应用",
+      "notifications": "通知"
     },
     "profile": {
       "title": "个人资料",
@@ -1213,6 +1216,51 @@
       "summary": "今日已用 {used}% · 剩余 {left}%",
       "capReached": "你已达到今日额度。新问题将暂停，直到额度重置。",
       "note": "额度按每人每天计算，由管理员设定。"
+    },
+    "notifications": {
+      "title": "推送通知",
+      "description": "选择哪些通知还要以推送方式发送到你的设备。所有通知都会出现在收件箱中。",
+      "loadFailed": "无法加载你的通知设置。",
+      "saveFailed": "无法保存你的通知设置。",
+      "groups": {
+        "issues": "问题",
+        "runs": "任务",
+        "jira": "Jira",
+        "servers": "服务器"
+      },
+      "kinds": {
+        "issue_assigned": "有问题分配给我",
+        "issue_mention": "有人提到我",
+        "issue_commented": "我关注的问题有新评论",
+        "issue_status_changed": "我关注的问题状态变更",
+        "run_failed": "我的任务失败",
+        "run_succeeded": "我的任务成功",
+        "jira_push_failed": "我的更改未能发送到 Jira",
+        "server_disk_low": "服务器磁盘空间不足",
+        "server_disk_recovered": "服务器磁盘恢复正常"
+      },
+      "device": {
+        "title": "此设备",
+        "description": "即使 {{APP_NAME}} 已关闭，推送通知也会送达此浏览器。",
+        "unsupported": "此浏览器无法接收推送通知。",
+        "iosInstall": "将 {{APP_NAME}} 添加到主屏幕以接收通知",
+        "iosInstallSteps": "在 Safari 中轻点“分享”，再轻点“添加到主屏幕”，然后从新图标打开 {{APP_NAME}}。",
+        "denied": "此网站的通知已被阻止。",
+        "deniedHelp": "在浏览器的网站设置中（地址旁的图标）允许通知，然后重新加载此页面。",
+        "on": "此浏览器已开启推送通知。",
+        "off": "此浏览器已关闭推送通知。",
+        "enable": "开启",
+        "disable": "关闭",
+        "sendTest": "发送测试通知",
+        "testSent": "测试通知已发送，稍后就会显示。",
+        "errors": {
+          "pushEndpointInvalid": "不支持此浏览器的推送服务。",
+          "pushSubscriptionGone": "此浏览器的订阅已过期，请重新开启推送。",
+          "pushSubscriptionNotFound": "此浏览器未在你的账户中订阅，请重新开启推送。",
+          "pushTestFailed": "推送服务未接受测试通知，请稍后重试。",
+          "failed": "无法更改此浏览器的推送通知。"
+        }
+      }
     }
   },
   "servers": {

@@ -1,6 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
-import { parseResponse } from "hono/client";
-import { api, orFailure, type PostJson } from "@/web/api/client";
+import { type InferRequestType, parseResponse } from "hono/client";
+import type { NotificationType } from "@/lib/db/schema";
+import { api, NO_REFETCH, orFailure, type PostJson } from "@/web/api/client";
+import { queryClient } from "@/web/query-client";
 
 const routes = api.api.notifications;
 type Body<K extends keyof typeof routes> = PostJson<typeof routes, K>;
@@ -49,3 +51,73 @@ export async function markAllNotificationsRead() {
 export type Notification = Awaited<
   ReturnType<typeof listNotifications>
 >[number];
+
+/** The caller's push choice for every kind (defaults filled in). */
+export async function getNotificationPreferences() {
+  return parseResponse(routes.preferences.$get());
+}
+
+export const getNotificationPreferencesQuery = () =>
+  queryOptions({
+    queryKey: ["notifications", "getNotificationPreferences"],
+    queryFn: getNotificationPreferences,
+  });
+
+/**
+ * Turns push for one kind on or off; resolves `{ success }`. The switch shows
+ * the change at once, so only the preferences entry is refreshed, not every
+ * query on the page.
+ */
+export async function setNotificationPush(
+  kind: NotificationType,
+  push: boolean
+): Promise<{ success: boolean }> {
+  return orFailure<{ success: boolean }>(
+    async () => {
+      await parseResponse(
+        routes.preferences.$put(
+          { json: { push: { [kind]: push } } },
+          NO_REFETCH
+        )
+      );
+      void queryClient.invalidateQueries({
+        queryKey: getNotificationPreferencesQuery().queryKey,
+      });
+      return { success: true };
+    },
+    () => ({ success: false })
+  );
+}
+
+/** The VAPID public key this browser subscribes with. */
+export async function getVapidPublicKey() {
+  return parseResponse(routes["vapid-public-key"].$get());
+}
+
+/**
+ * Stores this browser's subscription (`PushSubscription.toJSON()`) for the
+ * signed-in user. Nothing on screen shows it, so no refetch follows; rejects
+ * with the ApiError (`pushEndpointInvalid`) when refused.
+ */
+export async function saveDeviceSubscription(
+  subscription: InferRequestType<(typeof routes.subscriptions)["$post"]>["json"]
+) {
+  return parseResponse(
+    routes.subscriptions.$post({ json: subscription }, NO_REFETCH)
+  );
+}
+
+/** Forgets this browser's subscription; `{ removed }`. */
+export async function removeDeviceSubscription(endpoint: string) {
+  return parseResponse(
+    routes.subscriptions.$delete({ json: { endpoint } }, NO_REFETCH)
+  );
+}
+
+/**
+ * Pushes the fixed test message to this browser. Rejects with the ApiError:
+ * `pushSubscriptionNotFound`, `pushSubscriptionGone`, `pushTestFailed`.
+ */
+export async function sendTestNotification(endpoint: string) {
+  return parseResponse(routes.test.$post({ json: { endpoint } }, NO_REFETCH));
+}

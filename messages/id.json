@@ -194,7 +194,9 @@
     "issue_status_changed": "{key}-{number} pindah ke {status, select, open {Open} in_progress {In progress} resolved {Resolved} closed {Closed} other {{status}}} · {title}",
     "server_disk_low": "Disk di {server} {status, select, critical {hampir penuh} other {mulai menipis}}",
     "server_disk_recovered": "Disk di {server} sudah normal kembali",
-    "settings": "Pengaturan notifikasi"
+    "settings": "Pengaturan notifikasi",
+    "test_title": "Notifikasi uji",
+    "test_body": "Notifikasi push berfungsi di perangkat ini."
   },
   "projectsEmpty": {
     "title": "Belum ada proyek",
@@ -1133,7 +1135,8 @@
       "security": "Keamanan",
       "sessions": "Sesi",
       "usage": "Penggunaan",
-      "connectedApps": "Aplikasi terhubung"
+      "connectedApps": "Aplikasi terhubung",
+      "notifications": "Notifikasi"
     },
     "profile": {
       "title": "Profil",
@@ -1213,6 +1216,51 @@
       "summary": "{used}% terpakai hari ini · {left}% tersisa",
       "capReached": "Anda telah mencapai batas hari ini. Pertanyaan baru dijeda sampai batas direset.",
       "note": "Batas berlaku per orang per hari dan ditetapkan oleh admin."
+    },
+    "notifications": {
+      "title": "Notifikasi push",
+      "description": "Pilih apa saja yang juga dikirim ke perangkat Anda sebagai notifikasi push. Semuanya selalu muncul di kotak masuk.",
+      "loadFailed": "Gagal memuat pengaturan notifikasi Anda.",
+      "saveFailed": "Gagal menyimpan pengaturan notifikasi Anda.",
+      "groups": {
+        "issues": "Isu",
+        "runs": "Tugas",
+        "jira": "Jira",
+        "servers": "Server"
+      },
+      "kinds": {
+        "issue_assigned": "Isu ditugaskan kepada saya",
+        "issue_mention": "Seseorang menyebut saya",
+        "issue_commented": "Komentar baru pada isu yang saya ikuti",
+        "issue_status_changed": "Status isu yang saya ikuti berubah",
+        "run_failed": "Tugas saya gagal",
+        "run_succeeded": "Tugas saya berhasil",
+        "jira_push_failed": "Perubahan saya tidak dapat dikirim ke Jira",
+        "server_disk_low": "Disk server hampir penuh",
+        "server_disk_recovered": "Disk server kembali normal"
+      },
+      "device": {
+        "title": "Perangkat ini",
+        "description": "Notifikasi push sampai ke browser ini meskipun {{APP_NAME}} sedang ditutup.",
+        "unsupported": "Browser ini tidak dapat menerima notifikasi push.",
+        "iosInstall": "Tambahkan {{APP_NAME}} ke Layar Utama untuk menerima notifikasi",
+        "iosInstallSteps": "Di Safari, ketuk Bagikan, lalu Tambahkan ke Layar Utama, dan buka {{APP_NAME}} dari ikon barunya.",
+        "denied": "Notifikasi diblokir untuk situs ini.",
+        "deniedHelp": "Izinkan notifikasi di pengaturan situs browser Anda (ikon di samping alamat), lalu muat ulang halaman ini.",
+        "on": "Notifikasi push aktif untuk browser ini.",
+        "off": "Notifikasi push nonaktif untuk browser ini.",
+        "enable": "Aktifkan",
+        "disable": "Nonaktifkan",
+        "sendTest": "Kirim notifikasi uji",
+        "testSent": "Notifikasi uji terkirim. Sebentar lagi akan muncul.",
+        "errors": {
+          "pushEndpointInvalid": "Layanan push browser ini tidak didukung.",
+          "pushSubscriptionGone": "Langganan browser ini sudah kedaluwarsa. Aktifkan push lagi.",
+          "pushSubscriptionNotFound": "Browser ini belum berlangganan di akun Anda. Aktifkan push lagi.",
+          "pushTestFailed": "Layanan push tidak menerima notifikasi uji. Coba lagi nanti.",
+          "failed": "Gagal mengubah notifikasi push di browser ini."
+        }
+      }
     }
   },
   "servers": {

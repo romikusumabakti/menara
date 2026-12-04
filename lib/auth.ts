@@ -219,6 +219,10 @@ export const auth = betterAuth({
       avatarSource: { type: "string", required: false, input: false },
       accentColor: { type: "string", required: false, input: false },
       motif: { type: "string", required: false, input: false },
+      // The UI language pushes are written in; written by PUT
+      // /api/profile/locale. On the session so the client can tell when the
+      // app's language differs from it.
+      locale: { type: "string", required: false, input: false },
     },
   },
   account: {

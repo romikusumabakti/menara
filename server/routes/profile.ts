@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { locales } from "@/i18n/locales";
 import { accentSchema } from "@/lib/accents";
 import { recordActivity } from "@/lib/activity";
 import { requireSession } from "@/lib/auth-session";
@@ -22,6 +23,7 @@ import {
   clearStatus,
   setAccentColor,
   setMotif,
+  setMyLocale,
   setMyTimeZone,
   setStatus,
   updateProfile,
@@ -93,6 +95,10 @@ export const profileRouter = sessionRouter()
     "/set-motif",
     json(z.object({ input: motifPreferenceSchema })),
     async (c) => c.json(await setMotif(c.req.valid("json").input))
+  )
+  // The caller's UI language, for the pushes the server writes to them.
+  .put("/locale", json(z.object({ locale: z.enum(locales) })), async (c) =>
+    c.json(await setMyLocale(c.req.valid("json").locale))
   );
 
 /**

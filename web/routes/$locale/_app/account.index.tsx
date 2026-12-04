@@ -1,6 +1,7 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
+  Bell,
   ChartNoAxesColumn,
   KeyRound,
   Loader2,
@@ -27,6 +28,7 @@ import { useBootstrap, useMe } from "@/web/api/session";
 import { loaderQuery } from "@/web/query-client";
 import { ChangePasswordForm } from "./-components/account/change-password-form";
 import { ConnectedApps } from "./-components/account/connected-apps";
+import { NotificationsTab } from "./-components/account/notifications-tab";
 import { PasskeysList } from "./-components/account/passkeys-list";
 import { ProfileForm } from "./-components/account/profile-form";
 import { SessionsList } from "./-components/account/sessions-list";
@@ -37,6 +39,7 @@ type AccountTab =
   | "profile"
   | "security"
   | "sessions"
+  | "notifications"
   | "connected-apps"
   | "usage";
 
@@ -45,6 +48,7 @@ export const Route = createFileRoute("/$locale/_app/account/")({
     tab:
       search.tab === "security" ||
       search.tab === "sessions" ||
+      search.tab === "notifications" ||
       search.tab === "connected-apps" ||
       search.tab === "usage"
         ? search.tab
@@ -108,6 +112,10 @@ function AccountPage() {
           <TabsTrigger value="sessions">
             <Monitor className="size-4" />
             {t("tabs.sessions")}
+          </TabsTrigger>
+          <TabsTrigger value="notifications">
+            <Bell className="size-4" />
+            {t("tabs.notifications")}
           </TabsTrigger>
           <TabsTrigger value="connected-apps">
             <Plug className="size-4" />
@@ -186,6 +194,10 @@ function AccountPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="notifications">
+          <NotificationsTab />
         </TabsContent>
 
         <TabsContent value="connected-apps" className="flex flex-col gap-6">

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import type { Locale } from "@/i18n/locales";
 import { accentSchema } from "@/lib/accents";
 import { recordActivity } from "@/lib/activity";
 import { requireSession } from "@/lib/auth-session";
@@ -185,6 +186,17 @@ export async function setAccentColor(input: unknown): Promise<ActionResponse> {
     .where(eq(users.id, session.user.id));
 
   // The accent is on <html> and in the favicon link on every page.
+  return { success: true };
+}
+
+/**
+ * Store the caller's UI language, which their pushes are written in. The
+ * client sends it on load when it differs from the stored one, and after a
+ * switch.
+ */
+export async function setMyLocale(locale: Locale): Promise<{ success: true }> {
+  const session = await requireSession();
+  await db.update(users).set({ locale }).where(eq(users.id, session.user.id));
   return { success: true };
 }
 

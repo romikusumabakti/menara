@@ -1,6 +1,6 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { useTranslations } from "use-intl";
 import { AccentProvider } from "@/components/accent-provider";
 import { ActiveRunsIndicator } from "@/components/active-runs-indicator";
@@ -32,6 +32,7 @@ import {
 } from "@/web/api/issues";
 import {
   getUnreadNotificationCountQuery,
+  getVapidPublicKey,
   listNotificationsQuery,
 } from "@/web/api/notifications";
 import {
@@ -41,6 +42,8 @@ import {
 import { useBootstrap, useMe } from "@/web/api/session";
 import { AssistantShortcut } from "@/web/components/assistant/assistant-shortcut";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
+import { useStoredLocaleSync } from "@/web/locale-sync";
+import { syncDevicePush } from "@/web/push-device";
 import { loaderQuery } from "@/web/query-client";
 import { StrongSignInBanner } from "./-components/strong-sign-in-banner";
 
@@ -84,6 +87,22 @@ function AppShell({ children }: { children?: ReactNode }) {
   return <SignedInShell me={me}>{children ?? <Outlet />}</SignedInShell>;
 }
 
+/**
+ * Re-sends this browser's push subscription once per load, so one the
+ * browser renewed on its own (there is no pushsubscriptionchange handler in
+ * the worker) or one made with an older VAPID key keeps receiving pushes.
+ */
+function DevicePushSync() {
+  useEffect(() => {
+    syncDevicePush(async () => (await getVapidPublicKey()).publicKey).catch(
+      (error: unknown) => {
+        console.warn("Push subscription sync failed:", error);
+      }
+    );
+  }, []);
+  return null;
+}
+
 function SignedInShell({
   me,
   children,
@@ -107,6 +126,8 @@ function SignedInShell({
   const assistantOpen = assistantEnabled && projects.length > 0;
 
   const { user, orgRole, timeZone } = me;
+  // Pushes are written in the stored language: keep it the app's.
+  useStoredLocaleSync(locale, user.locale);
   const rtl = isRtlLocale(locale);
   // Slim projection for the client-side pickers (header switchers, palette).
   const navProjects = projects.map(({ id, key, name }) => ({ id, key, name }));
@@ -127,6 +148,7 @@ function SignedInShell({
       >
         <ActiveRunsProvider>
           <NotificationsLive />
+          <DevicePushSync />
           <IssueKeyPrefixesProvider>
             <SidebarProvider>
               <a

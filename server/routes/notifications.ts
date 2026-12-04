@@ -1,19 +1,73 @@
+import { ECDH } from "node:crypto";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth-session";
+import { NOTIFICATION_TYPES } from "@/lib/db/schema";
 import { notificationHub } from "@/lib/notifications/hub";
+import { getVapidKeys } from "@/lib/push/vapid";
 import { uuidSchema } from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
 import {
+  getNotificationPreferences,
   getUnreadNotificationCount,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  setNotificationPreferences,
 } from "@/server/services/notifications";
+import {
+  removeDeviceSubscription,
+  saveDeviceSubscription,
+  sendTestPush,
+} from "@/server/services/push-devices";
 import { eventChannel, eventStream } from "@/server/sse";
 import { json } from "@/server/validation";
 
 const MAX_DURATION_MS = 10 * 60 * 1000;
 const HEARTBEAT_MS = 25 * 1000;
+
+// What a browser's PushSubscription.toJSON() holds. The endpoint's push
+// service is checked by the service (a coded refusal); the keys are checked
+// here: an uncompressed P-256 point and a 16-byte secret, base64url.
+const BASE64URL = /^[A-Za-z0-9_-]+={0,2}$/;
+const base64urlBytes = (length: number) =>
+  z
+    .string()
+    .max(256)
+    .regex(BASE64URL)
+    .refine((value) => Buffer.from(value, "base64url").length === length);
+const p256Point = base64urlBytes(65).refine((value) => {
+  try {
+    // Throws unless the bytes are a point on the curve.
+    ECDH.convertKey(
+      Buffer.from(value, "base64url"),
+      "prime256v1",
+      undefined,
+      undefined,
+      "uncompressed"
+    );
+    return true;
+  } catch {
+    return false;
+  }
+});
+const endpointSchema = z.string().min(1).max(2048);
+const subscriptionSchema = z.object({
+  endpoint: endpointSchema,
+  keys: z.object({ p256dh: p256Point, auth: base64urlBytes(16) }),
+});
+// A change to some kinds' push choice; at least one kind, booleans only.
+const preferencesSchema = z.object({
+  push: z
+    .strictObject(
+      Object.fromEntries(
+        NOTIFICATION_TYPES.map((kind) => [kind, z.boolean().optional()])
+      ) as Record<
+        (typeof NOTIFICATION_TYPES)[number],
+        z.ZodOptional<z.ZodBoolean>
+      >
+    )
+    .refine((push) => Object.values(push).some((v) => v !== undefined)),
+});
 
 export const notificationsRouter = sessionRouter()
   /**
@@ -52,4 +106,37 @@ export const notificationsRouter = sessionRouter()
   )
   .post("/mark-all-notifications-read", async (c) =>
     c.json(await markAllNotificationsRead())
+  )
+  // The session user's push choice per kind (defaults filled in); the inbox
+  // is always on, so there is nothing else to choose.
+  .get("/preferences", async (c) => c.json(await getNotificationPreferences()))
+  .put("/preferences", json(preferencesSchema), async (c) =>
+    c.json(await setNotificationPreferences(c.req.valid("json").push))
+  )
+  // The instance's VAPID public key, which a browser subscribes with. Public
+  // by nature; the private key never leaves the server.
+  .get("/vapid-public-key", async (c) => {
+    const { publicKey } = await getVapidKeys();
+    return c.json({ publicKey });
+  })
+  // This browser's subscription, stored for the session user (upsert by
+  // endpoint).
+  .post("/subscriptions", json(subscriptionSchema), async (c) =>
+    c.json(
+      await saveDeviceSubscription(
+        c.req.valid("json"),
+        c.req.header("user-agent")
+      )
+    )
+  )
+  // Forget one of the session user's own subscriptions.
+  .delete(
+    "/subscriptions",
+    json(z.object({ endpoint: endpointSchema })),
+    async (c) =>
+      c.json(await removeDeviceSubscription(c.req.valid("json").endpoint))
+  )
+  // A fixed test message to one of the session user's own subscriptions.
+  .post("/test", json(z.object({ endpoint: endpointSchema })), async (c) =>
+    c.json(await sendTestPush(c.req.valid("json").endpoint))
   );

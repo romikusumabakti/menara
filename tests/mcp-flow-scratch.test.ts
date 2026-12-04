@@ -17,7 +17,7 @@ import * as schema from "@/lib/db/schema";
 // rotates its refresh token, and loses everything once the grant is revoked.
 // It also covers the write tools against real rows: the step-up from a
 // read-only grant to databases:write, exact document edits (version race, the
-// long-document refusal), collection resolution and bulk issue updates.
+// refusal on documents whose view hides text), collection resolution and bulk issue updates.
 // Same setup as issue-writes-scratch.test.ts: the local menara-postgres
 // container, a scratch database migrated with `menara migrate` and dropped
 // afterwards. Only the CIMD transport (no network), the job queue, Valkey
@@ -183,7 +183,7 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
     psql("postgres", ["-c", `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`]);
   });
 
-  const ids = { docs: "", docsTwin: "", longDoc: "" };
+  const ids = { docs: "", docsTwin: "", longDoc: "", secretDoc: "" };
 
   /** An environment with a database, two same-named collections, documents and issues. */
   async function seedFixtures(projectId: string) {
@@ -247,9 +247,18 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
           rank: "a1",
           publishedAt: published,
         },
+        {
+          collectionId: ids.docs,
+          title: "Database login",
+          slug: "database-login",
+          content: "Intro.\npassword=Hunter2Xyz9\nOutro.",
+          rank: "a2",
+          publishedAt: published,
+        },
       ])
       .returning({ id: schema.knowledgeDocuments.id });
     ids.longDoc = documents[1]?.id ?? "";
+    ids.secretDoc = documents[2]?.id ?? "";
     await d.insert(schema.issues).values([
       { projectId, number: 1, title: "First bulk issue" },
       { projectId, number: 2, title: "Second bulk issue" },
@@ -738,10 +747,34 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
         edits: [{ oldText: "start marker", newText: "begin marker" }],
       });
       expect(result.isError).toBe(true);
-      expect(JSON.stringify(body)).toContain("documentTooLongForEdits");
+      expect(JSON.stringify(body)).toContain("documentHasHiddenText");
       const after = await stored(ids.longDoc);
       expect(after?.content).toBe(before?.content);
       expect(after?.version).toBe(before?.version);
+    });
+
+    it("refuses text edits that could unmask a redacted line, but renames", async () => {
+      const before = await stored(ids.secretDoc);
+      const { result, body } = await callTool(mcp, "update_document", {
+        slug: "database-login",
+        version: before?.version ?? 0,
+        edits: [{ oldText: "password=", newText: "pw note " }],
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(body)).toContain("documentHasHiddenText");
+      const after = await stored(ids.secretDoc);
+      expect(after?.content).toBe(before?.content);
+      expect(after?.version).toBe(before?.version);
+
+      const renamed = await callTool(mcp, "update_document", {
+        slug: "database-login",
+        version: before?.version ?? 0,
+        title: "Database sign-in",
+      });
+      expect(renamed.result.isError).toBeFalsy();
+      const final = await stored(ids.secretDoc);
+      expect(final?.title).toBe("Database sign-in");
+      expect(final?.content).toBe(before?.content);
     });
 
     it("refuses two collections named alike, then resolves the retry by id", async () => {

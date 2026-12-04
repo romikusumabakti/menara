@@ -10,7 +10,8 @@ import { MCP_RESOURCE } from "@/lib/mcp/config";
 // The MCP knowledge write tools (create_document, update_document,
 // move_document) through /api/mcp: collections found by name or slug inside
 // what the person sees, the version guard, exact text edits on the stored
-// (unredacted) content, the cut-view refusal, and the client in `via`. The
+// content, the refusal of edits on a document whose view hides text
+// (redacted secret lines or a cut tail), and the client in `via`. The
 // knowledge cores and readers are stubbed (their own suites cover them).
 
 // Derived from the instance URL (BETTER_AUTH_URL), so the Host/Origin checks
@@ -196,7 +197,7 @@ function storedDocument(overrides: Record<string, unknown> = {}) {
     id: DOC_ID,
     slug: "deploy-runbook",
     title: "Deploy runbook",
-    content: "Step one.\nSecret: hunter2\nStep two.",
+    content: "Step one.\nCheck the logs.\nStep two.",
     version: 3,
     publishedAt: null,
     collection: { id: COLLECTION_ID, name: "Runbooks" },
@@ -376,17 +377,72 @@ describe("MCP knowledge write tools", () => {
     expect(options).toEqual({ via: VIA });
   });
 
-  it("update_document applies edits to the stored text, not the redacted view", async () => {
-    await call("update_document", {
+  it("update_document applies edits to a document that hides nothing", async () => {
+    const result = await call("update_document", {
       slug: "deploy-runbook",
       version: 3,
       edits: [{ oldText: "Step two.", newText: "Step 2." }],
     });
+    expect(result.isError).toBeFalsy();
     const [, , data] = knowledgeCores.updateDocumentFor.mock.calls[0] ?? [];
     expect(data).toEqual({
-      content: "Step one.\nSecret: hunter2\nStep 2.",
+      content: "Step one.\nCheck the logs.\nStep 2.",
       expectedVersion: 3,
     });
+  });
+
+  const SECRET_DOC = "Intro.\npassword=Hunter2Xyz9\nOutro.";
+
+  it("update_document refuses an edit that would unmask a redacted line", async () => {
+    knowledgeReads.loadDocumentBySlug.mockResolvedValue(
+      storedDocument({ content: SECRET_DOC })
+    );
+    const result = await call("update_document", {
+      slug: "deploy-runbook",
+      version: 3,
+      edits: [{ oldText: "password=", newText: "pw note " }],
+    });
+    expect(textOf(result)).toMatch(/^documentHasHiddenText: /);
+    expect(textOf(result)).toMatch(/web UI/);
+    expect(result.structuredContent).toMatchObject({
+      code: "documentHasHiddenText",
+      params: { redactedLines: 1, truncated: false },
+    });
+    expect(knowledgeCores.updateDocumentFor).not.toHaveBeenCalled();
+  });
+
+  it("update_document gives no match oracle on redacted text", async () => {
+    knowledgeReads.loadDocumentBySlug.mockResolvedValue(
+      storedDocument({ content: SECRET_DOC })
+    );
+    const probe = async (oldText: string) =>
+      call("update_document", {
+        slug: "deploy-runbook",
+        version: 3,
+        edits: [{ oldText, newText: oldText }],
+      });
+    const hit = await probe("password=H");
+    const miss = await probe("password=A");
+    expect(hit.structuredContent).toMatchObject({
+      code: "documentHasHiddenText",
+    });
+    expect(miss.structuredContent).toEqual(hit.structuredContent);
+    expect(textOf(miss)).toBe(textOf(hit));
+    expect(knowledgeCores.updateDocumentFor).not.toHaveBeenCalled();
+  });
+
+  it("update_document still changes the title of a document with a redacted line", async () => {
+    knowledgeReads.loadDocumentBySlug.mockResolvedValue(
+      storedDocument({ content: SECRET_DOC })
+    );
+    const result = await call("update_document", {
+      slug: "deploy-runbook",
+      version: 3,
+      title: "Deploy guide",
+    });
+    expect(result.isError).toBeFalsy();
+    const [, , data] = knowledgeCores.updateDocumentFor.mock.calls[0] ?? [];
+    expect(data).toEqual({ title: "Deploy guide", expectedVersion: 3 });
   });
 
   it("update_document refuses a stale version and writes nothing", async () => {
@@ -452,10 +508,10 @@ describe("MCP knowledge write tools", () => {
       version: 3,
       edits: [{ oldText: "tail", newText: "end" }],
     });
-    expect(textOf(refused)).toMatch(/^documentTooLongForEdits: /);
+    expect(textOf(refused)).toMatch(/^documentHasHiddenText: /);
     expect(refused.structuredContent).toMatchObject({
-      code: "documentTooLongForEdits",
-      params: { maxBytes: 65_536 },
+      code: "documentHasHiddenText",
+      params: { redactedLines: 0, truncated: true },
     });
     expect(knowledgeCores.updateDocumentFor).not.toHaveBeenCalled();
 

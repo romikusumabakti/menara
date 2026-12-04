@@ -11,9 +11,10 @@ export type TextEditsResult =
 
 /**
  * Exact text replacement, the only way an agent edits a stored document: each
- * `oldText` must occur exactly once in the running text (edits apply in order),
- * so text the agent never quoted, such as a redacted line or a truncated tail,
- * is never touched. Pure; the caller writes the result.
+ * `oldText` must occur exactly once in the running text (edits apply in order).
+ * It matches anywhere in `content`, so the caller must refuse it when the
+ * agent's view hides any of that text (MCP update_document does). Pure; the
+ * caller writes the result.
  */
 export function applyTextEdits(
   content: string,

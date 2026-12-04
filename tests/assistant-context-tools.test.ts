@@ -106,7 +106,7 @@ const { REDACTED_LINE } = await import("@/lib/assistant/secret-filter");
 const {
   listIssueAttachments,
   readAttachmentTool,
-  isKnowledgeViewTruncated,
+  knowledgeViewHidden,
   readKnowledgeTool,
   searchKnowledgeTool,
   visibleIssueByKey,
@@ -539,26 +539,45 @@ describe("knowledge tools", () => {
     expect(result.data.version).toBe(7);
   });
 
-  it("tells whether the read_knowledge view of a document is cut", async () => {
+  it("tells what the read_knowledge view of a document withholds", async () => {
     const cap = 64 * 1024;
     const read = async (content: string) => {
       state.docs = [{ ...draft, publishedAt: new Date(), content }];
       const result = await readKnowledgeTool(qa, "draft-plan");
       if (!result.ok) throw new Error(result.error);
-      return result.data.truncated;
+      return {
+        redactedLines: result.meta.withheld ?? 0,
+        truncated: result.data.truncated,
+      };
     };
     const under = "x".repeat(cap);
     const over = "x".repeat(cap + 1);
-    expect(isKnowledgeViewTruncated(under)).toBe(false);
-    expect(isKnowledgeViewTruncated(over)).toBe(true);
-    expect(await read(under)).toBe(false);
-    expect(await read(over)).toBe(true);
+    expect(knowledgeViewHidden(under)).toEqual({
+      redactedLines: 0,
+      truncated: false,
+    });
+    expect(knowledgeViewHidden(over)).toEqual({
+      redactedLines: 0,
+      truncated: true,
+    });
+    expect(await read(under)).toEqual(knowledgeViewHidden(under));
+    expect(await read(over)).toEqual(knowledgeViewHidden(over));
+    // A redacted line is hidden text too, counted like the tool's withheld.
+    const withSecret = "Intro.\npassword=Hunter2Xyz9\nOutro.";
+    expect(knowledgeViewHidden(withSecret)).toEqual({
+      redactedLines: 1,
+      truncated: false,
+    });
+    expect(await read(withSecret)).toEqual(knowledgeViewHidden(withSecret));
     // Redaction shrinks the stored text under the cap: not cut, like the tool.
     const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789AB";
     const bigSecret = `${"x".repeat(cap - 100)}\n${secret}${"z".repeat(200)}\n`;
     expect(Buffer.byteLength(bigSecret)).toBeGreaterThan(cap);
-    expect(isKnowledgeViewTruncated(bigSecret)).toBe(await read(bigSecret));
-    expect(isKnowledgeViewTruncated(bigSecret)).toBe(false);
+    expect(knowledgeViewHidden(bigSecret)).toEqual({
+      redactedLines: 1,
+      truncated: false,
+    });
+    expect(await read(bigSecret)).toEqual(knowledgeViewHidden(bigSecret));
   });
 
   it("keeps a draft invisible to a qa viewer", async () => {

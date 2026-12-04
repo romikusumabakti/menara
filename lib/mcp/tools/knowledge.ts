@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
-import { isKnowledgeViewTruncated } from "@/lib/assistant/tools/context";
+import { knowledgeViewHidden } from "@/lib/assistant/tools/context";
 import { instanceOrigin } from "@/lib/assistant/tools/links";
 import {
   appendDocumentRank,
@@ -34,15 +34,14 @@ import {
 
 // Knowledge write tools. A collection is named the way a person names it (its
 // name, or the slug of its name) and found among the ones the person can see.
-// Edits are exact text replacements applied to the stored text (never the
-// redacted or cut view that read_knowledge shows), so text the agent never saw
-// can't be lost. Publishing is allowed: the UI lets the same person do it.
+// Edits are exact text replacements applied to the stored text, and only when
+// read_knowledge shows all of it: on a document with redacted secret lines or a
+// cut tail, a match against hidden text could unmask a secret or reveal it
+// through match/no-match answers, so edits are refused before any matching.
+// Publishing is allowed: the UI lets the same person do it.
 
 /** What slugify returns for text with no letters or digits. */
 const SLUG_FALLBACK = "untitled";
-
-/** The most bytes of a document read_knowledge shows (lib/assistant/tools/context). */
-const MAX_VIEW_BYTES = 64 * 1024;
 
 const slugInput = z
   .string()
@@ -248,7 +247,7 @@ export function registerKnowledgeTools(
         title: "Update document",
         description: describeWithScope(
           "update_document",
-          "Change a knowledge document's title or publish state, or edit its text by exact replacement (edits: oldText must occur once). Give the version you read; a newer one is refused (versionConflict). Text edits are refused on a document longer than read_knowledge shows (documentTooLongForEdits). Nothing is written when any edit fails."
+          "Change a knowledge document's title or publish state, or edit its text by exact replacement (edits: oldText must occur once). Give the version you read; a newer one is refused (versionConflict). Text edits are refused on a document whose read_knowledge view hides text, redacted lines or a cut tail (documentHasHiddenText); edit those in the web UI. Nothing is written when any edit fails."
         ),
         inputSchema: updateInput,
         scopeChallenge: scopeChallengeFor(caller, "update_document"),
@@ -275,13 +274,14 @@ export function registerKnowledgeTools(
         }
         let content: string | undefined;
         if (input.edits) {
-          // The stored text is what is edited; a cut view would hide the rest
-          // of a sentence that an edit then glues onto the new text.
-          if (isKnowledgeViewTruncated(doc.content)) {
+          // Checked before any matching: a match or no-match answer must never
+          // depend on text the agent cannot see.
+          const hidden = knowledgeViewHidden(doc.content);
+          if (hidden.redactedLines > 0 || hidden.truncated) {
             throw new ToolRefusal(
-              "documentTooLongForEdits",
-              `This document is longer than the ${MAX_VIEW_BYTES} bytes read_knowledge shows, so text edits are refused. Change its title or publish state, or edit it in the web UI.`,
-              { maxBytes: MAX_VIEW_BYTES }
+              "documentHasHiddenText",
+              "read_knowledge hides part of this document (redacted secret lines or a cut tail), so text edits are refused. Change its title or publish state here, or edit its text in the web UI.",
+              hidden
             );
           }
           const applied = applyTextEdits(doc.content, input.edits);

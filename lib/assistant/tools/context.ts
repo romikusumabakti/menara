@@ -303,7 +303,7 @@ export async function searchKnowledgeTool(
 /**
  * The text read_knowledge shows for a stored document: secret lines redacted,
  * then cut at MAX_KNOWLEDGE_BYTES. The one path for the view and for
- * isKnowledgeViewTruncated, so they cannot disagree.
+ * knowledgeViewHidden, so they cannot disagree.
  */
 function knowledgeView(content: string): {
   text: string;
@@ -320,12 +320,18 @@ function knowledgeView(content: string): {
 }
 
 /**
- * Does read_knowledge cut this stored content? An agent that saw only a cut
- * view must not edit by text replacement: a quote ending at the cut would
- * leave the unseen rest of its sentence glued after the new text.
+ * What read_knowledge withholds from this stored content: the redacted secret
+ * lines (and key blocks) and whether the tail is cut. An agent must not edit
+ * by text replacement when anything is withheld: a match against hidden text
+ * could rewrite a redacted line so the filter no longer hides its secret, and
+ * whether a quote matches would reveal the hidden text piece by piece.
  */
-export function isKnowledgeViewTruncated(content: string): boolean {
-  return knowledgeView(content).truncated;
+export function knowledgeViewHidden(content: string): {
+  redactedLines: number;
+  truncated: boolean;
+} {
+  const view = knowledgeView(content);
+  return { redactedLines: view.redacted, truncated: view.truncated };
 }
 
 export async function readKnowledgeTool(

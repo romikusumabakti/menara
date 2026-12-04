@@ -15,6 +15,9 @@ import * as schema from "@/lib/db/schema";
 // its client metadata document, a signed-in user approves part of what it
 // asks for, the agent redeems the code with PKCE, lists and calls tools,
 // rotates its refresh token, and loses everything once the grant is revoked.
+// It also covers the write tools against real rows: the step-up from a
+// read-only grant to databases:write, exact document edits (version race, the
+// refusal on documents whose view hides text), collection resolution and bulk issue updates.
 // Same setup as issue-writes-scratch.test.ts: the local menara-postgres
 // container, a scratch database migrated with `menara migrate` and dropped
 // afterwards. Only the CIMD transport (no network), the job queue, Valkey
@@ -153,7 +156,11 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
       providerId: "credential",
       password: await hashPassword(PASSWORD),
     });
-    await d.insert(schema.projects).values({ name: "Acme", key: "ACME" });
+    const [project] = await d
+      .insert(schema.projects)
+      .values({ name: "Acme", key: "ACME" })
+      .returning({ id: schema.projects.id });
+    await seedFixtures(project?.id ?? "");
     await d
       .update(schema.instanceSettings)
       .set({ mcpEnabled: true })
@@ -175,6 +182,88 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
     else process.env.DATABASE_URL = previousUrl;
     psql("postgres", ["-c", `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`]);
   });
+
+  const ids = { docs: "", docsTwin: "", longDoc: "", secretDoc: "" };
+
+  /** An environment with a database, two same-named collections, documents and issues. */
+  async function seedFixtures(projectId: string) {
+    const [server] = await d
+      .insert(schema.servers)
+      .values({
+        name: "acme server",
+        host: "192.0.2.10",
+        username: "deploy",
+        password: "unused",
+        placement: "open",
+      })
+      .returning({ id: schema.servers.id });
+    const [env] = await d
+      .insert(schema.environments)
+      .values({
+        projectId,
+        name: "Acme QA",
+        slug: "qa",
+        kind: "qa",
+      })
+      .returning({ id: schema.environments.id });
+    await d.insert(schema.environmentServices).values({
+      environmentId: env?.id ?? "",
+      role: "db",
+      serverId: server?.id ?? "",
+      serviceType: "docker",
+      serviceName: "acme-qa-postgres",
+      dbType: "postgres",
+      dbKind: "container",
+      dbName: "acme_qa",
+      dbBackupPath: "/backups",
+    });
+    const collections = await d
+      .insert(schema.knowledgeCollections)
+      .values([
+        { name: "Runbooks", rank: "a0" },
+        { name: "Runbooks", rank: "a1" },
+      ])
+      .returning({ id: schema.knowledgeCollections.id });
+    ids.docs = collections[0]?.id ?? "";
+    ids.docsTwin = collections[1]?.id ?? "";
+    const published = new Date();
+    const documents = await d
+      .insert(schema.knowledgeDocuments)
+      .values([
+        {
+          collectionId: ids.docs,
+          title: "Restart guide",
+          slug: "restart-guide",
+          content: "Restart the backend first, then the worker.",
+          contentText: "Restart the backend first, then the worker.",
+          rank: "a0",
+          publishedAt: published,
+        },
+        {
+          collectionId: ids.docs,
+          title: "Huge log",
+          slug: "huge-log",
+          content: `start marker\n${"x".repeat(70_000)}`,
+          rank: "a1",
+          publishedAt: published,
+        },
+        {
+          collectionId: ids.docs,
+          title: "Database login",
+          slug: "database-login",
+          content: "Intro.\npassword=Hunter2Xyz9\nOutro.",
+          rank: "a2",
+          publishedAt: published,
+        },
+      ])
+      .returning({ id: schema.knowledgeDocuments.id });
+    ids.longDoc = documents[1]?.id ?? "";
+    ids.secretDoc = documents[2]?.id ?? "";
+    await d.insert(schema.issues).values([
+      { projectId, number: 1, title: "First bulk issue" },
+      { projectId, number: 2, title: "Second bulk issue" },
+    ]);
+  }
 
   async function signIn(): Promise<string> {
     const res = await app.request("/api/auth/sign-in/email", {
@@ -371,12 +460,24 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
     ]);
     expect(first.refresh_token).toBeTruthy();
 
-    // 4. The granted scopes decide the tools.
+    // 4. The role decides the tools; a call outside the granted scopes gets
+    // the step-up challenge, asking for the token's scopes plus the missing one.
     const names = await toolNames(first.access_token);
     expect(names).toContain("list_issues");
     expect(names).toContain("create_issue");
-    expect(names).not.toContain("deploy");
-    expect(names).not.toContain("rollback");
+    expect(names).toContain("deploy");
+    expect(names).toContain("rollback");
+    const stepUp = await rawCall(first.access_token, "deploy", {});
+    expect(stepUp.status).toBe(403);
+    const challenge = stepUp.headers.get("www-authenticate") ?? "";
+    expect(challenge).toContain('error="insufficient_scope"');
+    const asked = /scope="([^"]*)"/.exec(challenge)?.[1]?.split(" ") ?? [];
+    expect(asked.sort()).toEqual([
+      "deploys:write",
+      "issues:write",
+      "offline_access",
+      "read",
+    ]);
 
     // 5. A write through MCP names the client in its activity row.
     const mcp = await connect(first.access_token);
@@ -457,6 +558,287 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
     expect(stale.headers.get("www-authenticate")).toContain("invalid_token");
     expect(await toolNames(fourth.access_token)).toContain("list_issues");
   });
+
+  /** The tool result's text: parsed JSON on success, `{ text }` for a refusal. */
+  const payload = (result: { content?: unknown }): Record<string, unknown> => {
+    const text =
+      (result.content as { text: string }[] | undefined)?.[0]?.text ?? "";
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return { text };
+    }
+  };
+
+  /** Calls a tool as the agent and returns the refusal code, or null on success. */
+  async function callTool(
+    mcp: Client,
+    name: string,
+    args: Record<string, unknown>
+  ) {
+    const result = await mcp.callTool({ name, arguments: args });
+    return { result, body: payload(result) };
+  }
+
+  it("steps up from a read-only grant to databases:write for create_backup", async () => {
+    const cookie = await signIn();
+    // Start from no grant so the first approval is read-only.
+    await grants.revokeGrant(ADMIN, ADMIN, CLIENT_ID);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+
+    const first = await authorize(
+      cookie,
+      "offline_access read",
+      "offline_access read"
+    );
+    const readOnly = await redeem(first.code, first.verifier);
+    // The role lists the tool, but the grant lacks its scope: 403 challenge.
+    expect(await toolNames(readOnly.access_token)).toContain("create_backup");
+    const args = { project: "ACME", environment: "qa" };
+    const denied = await rawCall(readOnly.access_token, "create_backup", args);
+    expect(denied.status).toBe(403);
+    const challenge = denied.headers.get("www-authenticate") ?? "";
+    expect(challenge).toContain('error="insufficient_scope"');
+    const asked = /scope="([^"]*)"/.exec(challenge)?.[1]?.split(" ") ?? [];
+    expect(asked.sort()).toEqual(["databases:write", "offline_access", "read"]);
+    expect(
+      await d
+        .select()
+        .from(schema.activityLog)
+        .where(eq(schema.activityLog.action, "database.backupRequested"))
+    ).toHaveLength(0);
+
+    // The client re-authorizes with the asked scopes; the consent page shows
+    // (the new scope is beyond the stored consent) and the user approves.
+    const approved = asked.join(" ");
+    const stepped = await authorize(cookie, approved, approved);
+    const widened = await redeem(stepped.code, stepped.verifier);
+    expect(widened.scope.split(" ").sort()).toEqual(asked.sort());
+
+    const mcp = await connect(widened.access_token);
+    try {
+      const { result } = await callTool(mcp, "create_backup", args);
+      expect(result.isError ?? false).toBe(false);
+    } finally {
+      await mcp.close();
+    }
+    const [row] = await d
+      .select()
+      .from(schema.activityLog)
+      .where(eq(schema.activityLog.action, "database.backupRequested"));
+    expect(row?.actorId).toBe(ADMIN);
+    expect(row?.data).toMatchObject({
+      viaClient: CLIENT_NAME,
+      viaClientId: CLIENT_ID,
+      database: "acme_qa",
+    });
+  });
+
+  describe("write tools on stored rows", () => {
+    let mcp: Client;
+    const ALL =
+      "offline_access read issues:write knowledge:write deploys:write databases:write";
+
+    beforeAll(async () => {
+      const cookie = await signIn();
+      const { code, verifier } = await authorize(cookie, ALL, ALL);
+      mcp = await connect((await redeem(code, verifier)).access_token);
+    });
+    afterAll(async () => {
+      await mcp?.close();
+      // Leave no standing consent behind for the tests that follow.
+      await grants.revokeGrant(ADMIN, ADMIN, CLIENT_ID);
+    });
+
+    const stored = async (id: string) => {
+      const [row] = await d
+        .select()
+        .from(schema.knowledgeDocuments)
+        .where(eq(schema.knowledgeDocuments.id, id));
+      return row;
+    };
+
+    it("edits a stored document by exact replacement and bumps its version", async () => {
+      const { result, body } = await callTool(mcp, "update_document", {
+        slug: "restart-guide",
+        version: 0,
+        edits: [{ oldText: "the worker", newText: "the queue worker" }],
+      });
+      expect(result.isError ?? false).toBe(false);
+      expect(body.version).toBe(1);
+      const row = await d
+        .select()
+        .from(schema.knowledgeDocuments)
+        .where(eq(schema.knowledgeDocuments.slug, "restart-guide"));
+      expect(row[0]?.content).toBe(
+        "Restart the backend first, then the queue worker."
+      );
+      expect(row[0]?.updatedById).toBe(ADMIN);
+    });
+
+    it("refuses a write that lost a race with another save (versionConflict)", async () => {
+      const [before] = await d
+        .select()
+        .from(schema.knowledgeDocuments)
+        .where(eq(schema.knowledgeDocuments.slug, "restart-guide"));
+      const version = before?.version ?? 0;
+      // A second connection holds the row lock. The tool reads the old
+      // version (a plain select is not blocked) and its UPDATE waits on the
+      // lock: poll until a backend is waiting, which proves the call reached
+      // the write with the old version. Then the lock holder saves a newer
+      // version with its own content and commits.
+      const url = process.env.DATABASE_URL ?? "";
+      const other = postgres(url, { max: 1, onnotice: () => {} });
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const competing = other.begin(async (trx) => {
+        await trx`select id from knowledge_documents where slug = 'restart-guide' for update`;
+        locked();
+        await gate;
+        await trx`update knowledge_documents set version = version + 1, content = 'Written by the concurrent saver.' where slug = 'restart-guide'`;
+      });
+      await held;
+      const call = callTool(mcp, "update_document", {
+        slug: "restart-guide",
+        version,
+        edits: [{ oldText: "backend", newText: "API" }],
+      });
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const waiting = await client`
+          select 1 from pg_stat_activity
+          where datname = ${DB_NAME} and wait_event_type = 'Lock'
+            and pid <> pg_backend_pid()`;
+        if (waiting.length > 0) break;
+        if (Date.now() > deadline) {
+          release();
+          await competing;
+          await other.end();
+          throw new Error("the tool call never waited on the row lock");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      release();
+      await competing;
+      await other.end();
+      const { result, body } = await call;
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(body)).toContain("versionConflict");
+      const [after] = await d
+        .select()
+        .from(schema.knowledgeDocuments)
+        .where(eq(schema.knowledgeDocuments.slug, "restart-guide"));
+      expect(after?.version).toBe(version + 1);
+      expect(after?.content).toBe("Written by the concurrent saver.");
+      expect(before?.content).not.toBe(after?.content);
+    });
+
+    it("refuses text edits on a stored document longer than the agent view", async () => {
+      const before = await stored(ids.longDoc);
+      const { result, body } = await callTool(mcp, "update_document", {
+        slug: "huge-log",
+        version: before?.version ?? 0,
+        edits: [{ oldText: "start marker", newText: "begin marker" }],
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(body)).toContain("documentHasHiddenText");
+      const after = await stored(ids.longDoc);
+      expect(after?.content).toBe(before?.content);
+      expect(after?.version).toBe(before?.version);
+    });
+
+    it("refuses text edits that could unmask a redacted line, but renames", async () => {
+      const before = await stored(ids.secretDoc);
+      const { result, body } = await callTool(mcp, "update_document", {
+        slug: "database-login",
+        version: before?.version ?? 0,
+        edits: [{ oldText: "password=", newText: "pw note " }],
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(body)).toContain("documentHasHiddenText");
+      const after = await stored(ids.secretDoc);
+      expect(after?.content).toBe(before?.content);
+      expect(after?.version).toBe(before?.version);
+
+      const renamed = await callTool(mcp, "update_document", {
+        slug: "database-login",
+        version: before?.version ?? 0,
+        title: "Database sign-in",
+      });
+      expect(renamed.result.isError).toBeFalsy();
+      const final = await stored(ids.secretDoc);
+      expect(final?.title).toBe("Database sign-in");
+      expect(final?.content).toBe(before?.content);
+    });
+
+    it("refuses two collections named alike, then resolves the retry by id", async () => {
+      const { result, body } = await callTool(mcp, "create_document", {
+        title: "Failover steps",
+        content: "Promote the replica.",
+        collection: "runbooks",
+      });
+      expect(result.isError).toBe(true);
+      const text = JSON.stringify(body);
+      expect(text).toContain("ambiguousCollection");
+      expect(text).toContain(ids.docs);
+      expect(text).toContain(ids.docsTwin);
+
+      const retry = await callTool(mcp, "create_document", {
+        title: "Failover steps",
+        content: "Promote the replica.",
+        collection: ids.docsTwin,
+      });
+      expect(retry.result.isError ?? false).toBe(false);
+      const [doc] = await d
+        .select()
+        .from(schema.knowledgeDocuments)
+        .where(eq(schema.knowledgeDocuments.title, "Failover steps"));
+      expect(doc?.collectionId).toBe(ids.docsTwin);
+      expect(doc?.createdById).toBe(ADMIN);
+    });
+
+    it("resolves real issue keys in a visible project for bulk_update_issues", async () => {
+      const { result, body } = await callTool(mcp, "bulk_update_issues", {
+        keys: ["ACME-1", "acme-2"],
+        status: "resolved",
+      });
+      expect(result.isError ?? false).toBe(false);
+      expect(body.updated).toBe(2);
+      const rows = await d
+        .select()
+        .from(schema.issues)
+        .where(eq(schema.issues.projectId, (await projectId()) ?? ""));
+      expect(
+        rows.filter((r) => r.title.endsWith("bulk issue")).map((r) => r.status)
+      ).toEqual(["resolved", "resolved"]);
+
+      // All or nothing: an unknown key refuses the whole call.
+      const refused = await callTool(mcp, "bulk_update_issues", {
+        keys: ["ACME-1", "ACME-999"],
+        status: "closed",
+      });
+      expect(refused.result.isError).toBe(true);
+      const [first] = await d
+        .select()
+        .from(schema.issues)
+        .where(eq(schema.issues.title, "First bulk issue"));
+      expect(first?.status).toBe("resolved");
+    });
+  });
+
+  async function projectId() {
+    const [p] = await d
+      .select({ id: schema.projects.id })
+      .from(schema.projects)
+      .where(eq(schema.projects.key, "ACME"));
+    return p?.id;
+  }
 
   it("resumes the authorization after a Microsoft sign-in", async () => {
     // Entra's token endpoint answers with an (unverified, as in the code

@@ -414,6 +414,26 @@ function counted(counts: Map<string, number>, kind: "read" | "write"): number {
   return total;
 }
 
+const WRITE_TOOLS = [
+  "create_issue",
+  "update_issue",
+  "add_issue_comment",
+  "bulk_update_issues",
+  "record_test_run",
+  "create_document",
+  "update_document",
+  "move_document",
+  "deploy",
+  "rollback",
+  "lock_deploys",
+  "unlock_deploys",
+  "create_backup",
+  "set_backup_note",
+  "create_database",
+  "control_service",
+  "set_mock_time",
+];
+
 const callBody = (name: string, id = 1) => ({
   jsonrpc: "2.0",
   id,
@@ -535,7 +555,12 @@ describe("MCP endpoint authentication", () => {
 
   it("counts a write call from the body, whatever Mcp-Name claims", async () => {
     const counts = useFakeValkey();
-    const bearer = await token();
+    // With the scope, so the calls get past the step-up to the quota.
+    state.grant = {
+      ...(state.grant as Grant),
+      scopes: ["read", "deploys:write"],
+    };
+    const bearer = await token({ scope: "read deploys:write" });
     // A 2025-era request (no protocol claims): the SDK never compares the
     // header with the body there.
     await app.request(RESOURCE, {
@@ -577,7 +602,12 @@ describe("MCP endpoint authentication", () => {
 
   it("counts every write call of a legacy batch", async () => {
     const counts = useFakeValkey();
-    const bearer = await token();
+    // With the scope, so the calls get past the step-up to the quota.
+    state.grant = {
+      ...(state.grant as Grant),
+      scopes: ["read", "deploys:write"],
+    };
+    const bearer = await token({ scope: "read deploys:write" });
     const batch = (n: number) =>
       app.request(RESOURCE, {
         method: "POST",
@@ -788,30 +818,39 @@ describe("MCP endpoint authentication", () => {
 });
 
 describe("MCP read tools", () => {
-  it("lists read tools only for scope read", async () => {
-    const names = await toolNames(await token({ scope: "read" }));
-    expect(names).toContain("list_issues");
-    expect(names).toContain("get_service_logs");
-    expect(names).not.toContain("query_database");
-    expect(names).not.toContain("list_tables");
-    expect(names).not.toContain("read_attachment");
-    expect(names).not.toContain("read_upload");
-    for (const write of [
-      "create_issue",
-      "update_issue",
-      "deploy",
-      "rollback",
-    ]) {
-      expect(names).not.toContain(write);
+  it("names database:read at the end of the database tools' descriptions", async () => {
+    const client = await connect(await token({ scope: "read" }));
+    try {
+      const { tools } = await client.listTools();
+      const byName = new Map(tools.map((t) => [t.name, t.description]));
+      for (const tool of ["list_tables", "query_database"]) {
+        expect(byName.get(tool)).toMatch(/ Needs scope `database:read`\.$/);
+      }
+      expect(byName.get("list_issues")).not.toContain("Needs scope");
+    } finally {
+      await client.close();
     }
   });
 
-  it("marks every tool read-only and closed-world", async () => {
+  it("lists tools by role, whatever the grant's scopes", async () => {
+    const names = await toolNames(await token({ scope: "read" }));
+    expect(names).toContain("list_issues");
+    expect(names).toContain("get_service_logs");
+    // Listed for the role; a call without database:read gets the step-up.
+    expect(names).toContain("query_database");
+    expect(names).toContain("list_tables");
+    expect(names).not.toContain("read_attachment");
+    expect(names).not.toContain("read_upload");
+    for (const write of WRITE_TOOLS) expect(names).toContain(write);
+  });
+
+  it("marks every read tool read-only and closed-world", async () => {
     const client = await connect(await token());
     try {
       const { tools } = await client.listTools();
-      expect(tools.length).toBeGreaterThan(0);
-      for (const tool of tools) {
+      const reads = tools.filter((tool) => !WRITE_TOOLS.includes(tool.name));
+      expect(reads.length).toBeGreaterThan(0);
+      for (const tool of reads) {
         expect(tool.annotations).toMatchObject({
           readOnlyHint: true,
           openWorldHint: false,
@@ -836,7 +875,19 @@ describe("MCP read tools", () => {
   it("narrows the token's scopes to what the grant holds now", async () => {
     const bearer = await token();
     state.grant = { ...(state.grant as Grant), scopes: ["read"] };
-    expect(await toolNames(bearer)).not.toContain("query_database");
+    const response = await post(
+      {
+        authorization: `Bearer ${bearer}`,
+        "mcp-method": "tools/call",
+        "mcp-name": "query_database",
+      },
+      callBody("query_database")
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toContain(
+      'scope="read database:read offline_access"'
+    );
+    expect(queryGate.calls).toBe(0);
   });
 
   it("a demotion takes effect on the next call", async () => {
@@ -952,6 +1003,117 @@ describe("MCP read tools", () => {
       expect(tools.map((t) => t.name)).toContain("list_issues");
     } finally {
       await client.close();
+    }
+  });
+});
+
+describe("MCP step-up", () => {
+  const RESOURCE_METADATA = `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/mcp"`;
+
+  /** A 2026-07-28 tools/call of `name` with `bearer`. */
+  const callTool = (bearer: string, name: string) =>
+    post(
+      {
+        authorization: `Bearer ${bearer}`,
+        "mcp-method": "tools/call",
+        "mcp-name": name,
+      },
+      {
+        ...callBody(name),
+        params: { name, arguments: {}, _meta: LIST_TOOLS.params._meta },
+      }
+    );
+
+  /** A 2025-era batch of tools/call messages. */
+  const legacyBatch = (bearer: string, names: string[]) =>
+    app.request(RESOURCE, {
+      method: "POST",
+      headers: {
+        host: HOST,
+        authorization: `Bearer ${bearer}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(names.map((name, i) => callBody(name, i + 1))),
+    });
+
+  it("asks for a missing write scope with a 403 insufficient_scope challenge", async () => {
+    const counts = useFakeValkey();
+    const response = await callTool(
+      await token({ scope: "read" }),
+      "create_issue"
+    );
+    expect(response.status).toBe(403);
+    const challenge = response.headers.get("www-authenticate") ?? "";
+    expect(challenge).toMatch(/^Bearer /);
+    expect(challenge).toContain('error="insufficient_scope"');
+    expect(challenge).toContain('scope="read issues:write"');
+    expect(challenge).toContain(RESOURCE_METADATA);
+    const body = (await response.json()) as {
+      jsonrpc: string;
+      id: unknown;
+      error: { code: number; message: string };
+    };
+    expect(body).toMatchObject({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32000 },
+    });
+    expect(body.error.message).toContain("issues:write");
+    // Refused before the quota and the handler.
+    expect(counts.size).toBe(0);
+  });
+
+  it("keeps the token's own scopes, offline_access included, in the challenge", async () => {
+    const response = await callTool(
+      await token({ scope: "read offline_access" }),
+      "deploy"
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toContain(
+      'scope="read offline_access deploys:write"'
+    );
+  });
+
+  it("refuses a legacy batch whole with every missing scope", async () => {
+    const response = await legacyBatch(await token({ scope: "read" }), [
+      "deploy",
+      "create_issue",
+      "list_issues",
+    ]);
+    expect(response.status).toBe(403);
+    const challenge = response.headers.get("www-authenticate") ?? "";
+    expect(challenge).toContain('error="insufficient_scope"');
+    expect(challenge).toContain('scope="read issues:write deploys:write"');
+  });
+
+  it("lets a call with the scope through to the tool", async () => {
+    state.grant = {
+      ...(state.grant as Grant),
+      scopes: ["read", "issues:write"],
+    };
+    const response = await callTool(
+      await token({ scope: "read issues:write" }),
+      "list_issues"
+    );
+    expect(response.status).toBe(200);
+  });
+
+  it("never challenges for a tool the role cannot use", async () => {
+    state.scope = scopeAs("observer", { [ACME_ID]: "viewer" });
+    state.grant = {
+      ...(state.grant as Grant),
+      scopes: ["read", "issues:write"],
+    };
+    const names = await toolNames(await token({ scope: "read" }));
+    expect(names).toContain("list_issues");
+    for (const write of WRITE_TOOLS) expect(names).not.toContain(write);
+
+    for (const scope of ["read", "read issues:write"]) {
+      const response = await callTool(await token({ scope }), "create_issue");
+      expect(response.status).not.toBe(403);
+      expect(response.headers.get("www-authenticate")).toBeNull();
+      expect(await response.text()).toMatch(/Tool create_issue not found/);
     }
   });
 });

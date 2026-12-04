@@ -1,4 +1,11 @@
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+  scopeGrantRole,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { requireSession } from "@/lib/auth-session";
 import { orgGrantRole, requireProjectPermission } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
@@ -193,10 +200,45 @@ export async function createDatabase(
   environmentId: string,
   options: { database: string }
 ): Promise<{ runId: string }> {
+  const session = await requireSession();
+  return requestDatabaseCreate(
+    await accessScopeFromSession(),
+    orgGrantRole(session),
+    environmentId,
+    options
+  );
+}
+
+/** createDatabase for a scope (an MCP token's); never a strong sign-in. */
+export async function createDatabaseFor(
+  scope: AccessScope,
+  environmentId: string,
+  options: { database: string },
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return requestDatabaseCreate(
+    scope,
+    scopeGrantRole(scope),
+    environmentId,
+    options,
+    via
+  );
+}
+
+// grantRole is the org role the shared-database confinement reads: the
+// session's for a strong sign-in, none for a scope (lib/access-scope).
+async function requestDatabaseCreate(
+  scope: AccessScope,
+  grantRole: string | null | undefined,
+  environmentId: string,
+  options: { database: string },
+  via?: WriteVia
+): Promise<{ runId: string }> {
   if (!uuidSchema.safeParse(environmentId).success) {
     throw new Error("Invalid environment id");
   }
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { database: ["create"] }
   );
@@ -207,11 +249,11 @@ export async function createDatabase(
   const database = parsed.data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error("Environment not found");
-  await requireUnconfined(environment, orgGrantRole(session));
+  await requireUnconfined(environment, grantRole);
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
-    userId: session.user.id,
+    userId: scope.userId,
     description: `Create database (${database})`,
   });
   await enqueue("db/database.create.requested", {
@@ -220,11 +262,16 @@ export async function createDatabase(
     runId,
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "database.created",
     entityType: "environment",
     entityId: environment.id,
-    data: { environment: environment.name, database, runId },
+    data: {
+      environment: environment.name,
+      database,
+      runId,
+      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+    },
   });
   return { runId };
 }

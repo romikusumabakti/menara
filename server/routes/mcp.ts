@@ -6,10 +6,20 @@ import { type AuthInfo, createMcpHandler } from "@modelcontextprotocol/server";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { isMcpEnabled, MCP_RESOURCE } from "@/lib/mcp/config";
-import { authenticateMcpRequest, type McpCaller } from "@/lib/mcp/gate";
+import {
+  authenticateMcpRequest,
+  type McpCaller,
+  scopeChallenge,
+} from "@/lib/mcp/gate";
 import { consumeMcpQuota, type McpCallKind } from "@/lib/mcp/rate-limit";
 import { createMenaraMcpServer } from "@/lib/mcp/server";
-import { isWriteTool } from "@/lib/mcp/write-tools";
+import {
+  isWriteTool,
+  mayList,
+  missingScopes,
+  requiredScope,
+  stepUpScopes,
+} from "@/lib/mcp/tool-access";
 import type { AppEnv } from "@/server/context";
 import { publicRouter } from "@/server/router";
 
@@ -97,28 +107,63 @@ function calledToolOf(body: unknown): string | undefined {
 }
 
 /**
- * What the request costs against the quota, read from the body (a copy;
- * the handler parses its own) and never from `Mcp-Name`: the SDK compares
- * that header with the body only on 2026-07-28 traffic and accepts it
- * Base64-encoded, so it cannot decide alone. Every message of a 2025-era
- * batch counts: one write per write call, one read per other message; a
- * single request (or a body that does not parse, which the handler then
- * refuses) costs one unit.
+ * The request body, parsed once from a copy and handed to the handler too
+ * (`parsedBody`), so the route's checks and the SDK read the same messages.
+ * A body that does not parse is `undefined`: the handler then reads the
+ * request itself and refuses it.
  */
-async function quotaCostOf(
-  request: Request
-): Promise<Record<McpCallKind, number>> {
-  const body: unknown = await request
+async function bodyOf(request: Request): Promise<unknown> {
+  return request
     .clone()
     .json()
     .catch(() => undefined);
-  const messages = Array.isArray(body) ? body : [body];
+}
+
+/** The body's JSON-RPC messages: a 2025-era batch is several, anything else one. */
+function messagesOf(body: unknown): unknown[] {
+  return Array.isArray(body) ? body : [body];
+}
+
+/**
+ * What the request costs against the quota, read from the body and never
+ * from `Mcp-Name`: the SDK compares that header with the body only on
+ * 2026-07-28 traffic and accepts it Base64-encoded, so it cannot decide
+ * alone. Every message of a 2025-era batch counts: one write per write call,
+ * one read per other message; a single request costs one unit.
+ */
+function quotaCostOf(messages: unknown[]): Record<McpCallKind, number> {
   const write = messages.filter((message) => {
     const name = calledToolOf(message);
     return name !== undefined && isWriteTool(name);
   }).length;
   const read = messages.length - write;
   return { write, read: write > 0 ? read : Math.max(1, read) };
+}
+
+/**
+ * The step-up challenge when a call of the request needs a scope the grant
+ * lacks, else null. Only a tool listed for the caller (by role) can ask for a
+ * scope, so no challenge leads to a scope the role could never use; any
+ * other name is the handler's to answer. A 2025-era batch is refused whole,
+ * naming every missing scope; the challenge asks for the token's own scopes
+ * plus those.
+ */
+function stepUpChallengeOf(
+  request: Request,
+  caller: McpCaller,
+  messages: unknown[]
+): Response | null {
+  const names = messages
+    .map(calledToolOf)
+    .filter(
+      (name): name is string =>
+        name !== undefined &&
+        !caller.scopes.has(requiredScope(name)) &&
+        mayList(caller, name)
+    );
+  const missing = missingScopes(names, caller.scopes);
+  if (missing.length === 0) return null;
+  return scopeChallenge(request, stepUpScopes(caller.tokenScopes, missing));
 }
 
 /** Takes the request's cost from each quota; the first one over refuses it. */
@@ -152,7 +197,11 @@ export const mcpRouter = publicRouter()
     async (c) => {
       const caller = await authenticateMcpRequest(c.req.raw);
       if (caller instanceof Response) return caller;
-      const quota = await consumeQuotas(caller, await quotaCostOf(c.req.raw));
+      const body = await bodyOf(c.req.raw);
+      const messages = messagesOf(body);
+      const challenge = stepUpChallengeOf(c.req.raw, caller, messages);
+      if (challenge) return challenge;
+      const quota = await consumeQuotas(caller, quotaCostOf(messages));
       if (!quota.ok) {
         return jsonRpcError(
           c,
@@ -167,6 +216,7 @@ export const mcpRouter = publicRouter()
       }
       return handler.fetch(c.req.raw, {
         authInfo: authInfoOf(c.req.raw, caller),
+        ...(body !== undefined && { parsedBody: body }),
       });
     }
   )

@@ -24,6 +24,11 @@ export function issueUrl(key: string): string {
   return `${instanceOrigin()}/issues/key/${encodeURIComponent(key)}`;
 }
 
+/** The environment's history page, where its runs are listed. */
+export function runUrl(projectKey: string, environmentSlug: string): string {
+  return `${instanceOrigin()}/${encodeURIComponent(projectKey)}/${encodeURIComponent(environmentSlug)}/history`;
+}
+
 export function projectRef(p: { key: string; name: string }): ProjectRef {
   return {
     key: p.key,

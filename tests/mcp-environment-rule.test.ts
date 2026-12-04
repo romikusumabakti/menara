@@ -64,6 +64,8 @@ describe("assertAgentWritableEnvironment", () => {
       status: 409,
       code: "mcpEnvironmentReadOnly",
       params: { kind: param },
+      message:
+        "Agents may change only dev, qa and sandbox environments. Use the web UI for this one.",
     });
   });
 

@@ -364,9 +364,13 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     updateIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
     // setIssueStatus delegates to updateIssue, which owns the guard.
     setIssueStatus: /return updateIssue\(/,
-    bulkSetStatus: /requireProjectPermissionForAll\([\s\S]*issue: \["write"\]/,
+    bulkSetStatus: /return bulkSetStatusFor\(await accessScopeFromSession\(\)/,
     bulkSetAssignee:
-      /requireProjectPermissionForAll\([\s\S]*issue: \["write"\]/,
+      /return bulkSetAssigneeFor\(await accessScopeFromSession\(\)/,
+    bulkSetStatusFor:
+      /requireProjectPermissionForAllIn\([\s\S]*issue: \["write"\]/,
+    bulkSetAssigneeFor:
+      /requireProjectPermissionForAllIn\([\s\S]*issue: \["write"\]/,
     bulkDeleteIssues:
       /requireProjectPermissionForAll\([\s\S]*issue: \["delete"\]/,
     deleteIssue: /issue: \["delete"\]/,
@@ -392,10 +396,16 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   },
   "server/services/test-runs.ts": {
     listIssueTestRuns: /project: \["read"\]/,
-    recordTestRun: /issue: \["write"\]/,
+    recordTestRun:
+      /return recordTestRunFor\(\s*await accessScopeFromSession\(\)/,
+    recordTestRunFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
   },
   "server/services/services.ts": {
-    controlService: /service: \["control"\]/,
+    controlService:
+      /return requestServiceControl\(\s*await accessScopeFromSession\(\)/,
+    controlServiceFor: /return requestServiceControl\(/,
+    requestServiceControl:
+      /requireAnyProjectPermissionIn\([\s\S]*service: \["control"\]/,
   },
   "server/services/deploys.ts": {
     createDeployTarget: /deploy: \["configure"\]/,
@@ -420,14 +430,26 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   "server/services/backups.ts": {
     getBackupList:
       /requireAnyProjectPermission\([^)]*database: \["backup"\][^)]*database: \["restore"\]/s,
-    createDatabaseBackup: /database: \["backup"\]/,
-    setBackupNote: /database: \["backup"\]/,
+    createDatabaseBackup:
+      /return requestDatabaseBackup\(\s*await accessScopeFromSession\(\)/,
+    createDatabaseBackupFor: /return requestDatabaseBackup\(/,
+    requestDatabaseBackup:
+      /requireProjectPermissionIn\([\s\S]*database: \["backup"\]/,
+    setBackupNote:
+      /return writeBackupNote\(\s*await accessScopeFromSession\(\)/,
+    setBackupNoteFor: /return writeBackupNote\(/,
+    writeBackupNote:
+      /requireProjectPermissionIn\([\s\S]*database: \["backup"\]/,
     deleteBackups: /database: \["backup"\]/,
     restoreDatabaseBackup: /database: \["restore"\]/,
   },
   "server/services/databases.ts": {
     getDatabaseList: /project: \["read"\]/,
-    createDatabase: /database: \["create"\]/,
+    createDatabase:
+      /return requestDatabaseCreate\(\s*await accessScopeFromSession\(\)/,
+    createDatabaseFor: /return requestDatabaseCreate\(/,
+    requestDatabaseCreate:
+      /requireProjectPermissionIn\([\s\S]*database: \["create"\]/,
     dropDatabase: /database: \["drop"\]/,
     renameDatabase: /database: \["rename"\]/,
   },

@@ -27,6 +27,7 @@ type DocRow = {
   content: string;
   publishedAt: Date | null;
   createdById: string | null;
+  version?: number;
   collection: { name: string; visibleToRoles: string[] } | null;
 };
 
@@ -105,6 +106,7 @@ const { REDACTED_LINE } = await import("@/lib/assistant/secret-filter");
 const {
   listIssueAttachments,
   readAttachmentTool,
+  knowledgeViewHidden,
   readKnowledgeTool,
   searchKnowledgeTool,
   visibleIssueByKey,
@@ -529,6 +531,54 @@ describe("knowledge tools", () => {
     createdById: "someone-else",
     collection: { name: "Ops", visibleToRoles: [] },
   };
+
+  it("returns the version the optimistic update check uses", async () => {
+    state.docs = [{ ...draft, publishedAt: new Date(), version: 7 }];
+    const result = await readKnowledgeTool(qa, "draft-plan");
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.version).toBe(7);
+  });
+
+  it("tells what the read_knowledge view of a document withholds", async () => {
+    const cap = 64 * 1024;
+    const read = async (content: string) => {
+      state.docs = [{ ...draft, publishedAt: new Date(), content }];
+      const result = await readKnowledgeTool(qa, "draft-plan");
+      if (!result.ok) throw new Error(result.error);
+      return {
+        redactedLines: result.meta.withheld ?? 0,
+        truncated: result.data.truncated,
+      };
+    };
+    const under = "x".repeat(cap);
+    const over = "x".repeat(cap + 1);
+    expect(knowledgeViewHidden(under)).toEqual({
+      redactedLines: 0,
+      truncated: false,
+    });
+    expect(knowledgeViewHidden(over)).toEqual({
+      redactedLines: 0,
+      truncated: true,
+    });
+    expect(await read(under)).toEqual(knowledgeViewHidden(under));
+    expect(await read(over)).toEqual(knowledgeViewHidden(over));
+    // A redacted line is hidden text too, counted like the tool's withheld.
+    const withSecret = "Intro.\npassword=Hunter2Xyz9\nOutro.";
+    expect(knowledgeViewHidden(withSecret)).toEqual({
+      redactedLines: 1,
+      truncated: false,
+    });
+    expect(await read(withSecret)).toEqual(knowledgeViewHidden(withSecret));
+    // Redaction shrinks the stored text under the cap: not cut, like the tool.
+    const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789AB";
+    const bigSecret = `${"x".repeat(cap - 100)}\n${secret}${"z".repeat(200)}\n`;
+    expect(Buffer.byteLength(bigSecret)).toBeGreaterThan(cap);
+    expect(knowledgeViewHidden(bigSecret)).toEqual({
+      redactedLines: 1,
+      truncated: false,
+    });
+    expect(await read(bigSecret)).toEqual(knowledgeViewHidden(bigSecret));
+  });
 
   it("keeps a draft invisible to a qa viewer", async () => {
     state.docs = [draft];

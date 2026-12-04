@@ -12,27 +12,19 @@ import { users } from "@/lib/db/schema";
 import { errorSummary } from "@/lib/error-summary";
 import { effectiveTimeZone } from "@/lib/timezone";
 import type { McpCaller } from "./gate";
-import type { McpScope } from "./scopes";
+import { describeWithScope, scopeChallengeFor } from "./tool-access";
 
 // Menara's read tools over MCP: the Assistant's automatic-mode tools
 // (lib/assistant/tool-defs#autoToolCatalog), with the same cores, per-viewer
 // scoping, secret/PII filters and limits. The catalog already leaves out what
 // the viewer's role may not use (gated data tools; the database tools for
-// roles below engineer); the grant's scopes narrow it further.
+// roles below engineer); scopes never narrow the list: a call whose scope the
+// grant lacks (list_tables/query_database without database:read) gets the
+// step-up challenge before it reaches a tool (lib/mcp/tool-access).
 
-/** The tools that need `database:read` on top of `read`. */
-const DATABASE_TOOLS = new Set<string>(["list_tables", "query_database"]);
-
-/** The scope a catalog entry needs. */
-export function scopeFor(name: string): McpScope {
-  return DATABASE_TOOLS.has(name) ? "database:read" : "read";
-}
-
-/** The catalog entries the caller may call: role (catalog) and scope. */
+/** The catalog entries listed for the caller: by role alone. */
 export function readToolsFor(caller: McpCaller): CatalogEntry[] {
-  return autoToolCatalog(caller.viewer).filter((entry) =>
-    caller.scopes.has(scopeFor(entry.name))
-  );
+  return autoToolCatalog(caller.viewer);
 }
 
 async function userTimeZone(userId: string): Promise<string> {
@@ -74,7 +66,7 @@ export function logCall(
   );
 }
 
-/** Registers the read tools the caller may call on `server`. */
+/** Registers the read tools listed for the caller on `server`. */
 export function registerReadTools(server: McpServer, caller: McpCaller): void {
   // The tool context of this request, built on the first call (stateless:
   // one MCP server per HTTP request).
@@ -90,9 +82,10 @@ export function registerReadTools(server: McpServer, caller: McpCaller): void {
     server.registerTool(
       entry.name,
       {
-        description: entry.description,
+        description: describeWithScope(entry.name, entry.description),
         inputSchema: entry.input,
         annotations: { readOnlyHint: true, openWorldHint: false },
+        scopeChallenge: scopeChallengeFor(caller, entry.name),
       },
       async (input: unknown) => {
         const startedAt = performance.now();

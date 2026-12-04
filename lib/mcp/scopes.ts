@@ -2,17 +2,34 @@
 // pulling lib/mcp/config's database client into the browser bundle.
 
 /**
- * What an agent may ask for. `read` is required on every grant; the write
- * scopes widen it. `offline_access` (refresh tokens) is an authorization
- * server scope and is not listed here.
+ * What an agent may ask for, one scope per area. `read` is required on every
+ * grant; the others widen it, and within each area every tool still runs the
+ * UI's permission check. `offline_access` (refresh tokens) is an
+ * authorization server scope and is not listed here.
  */
 export const MCP_SCOPES = [
   "read",
   "database:read",
   "issues:write",
   "deploys:write",
+  "knowledge:write",
+  "databases:write",
+  "services:write",
+  "clock:write",
 ] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
+
+/** The `oauthConsent` message that describes each scope to the user. */
+export const MCP_SCOPE_MESSAGES = {
+  read: "scopeRead",
+  "database:read": "scopeDatabaseRead",
+  "issues:write": "scopeIssuesWrite",
+  "deploys:write": "scopeDeploysWrite",
+  "knowledge:write": "scopeKnowledgeWrite",
+  "databases:write": "scopeDatabasesWrite",
+  "services:write": "scopeServicesWrite",
+  "clock:write": "scopeClockWrite",
+} as const satisfies Record<McpScope, string>;
 
 /** Whether `scope` is one of MCP_SCOPES. */
 export function isMcpScope(scope: string): scope is McpScope {

@@ -2,6 +2,7 @@ import { createMcpProtectedRequestHandler } from "@better-auth/mcp";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
 import { getLocalJwksSource } from "@better-auth/oauth-provider/internal";
 import { APIError } from "better-auth/api";
+import { createInsufficientScopeError } from "better-auth/oauth2";
 import { and, eq, lt, sql } from "drizzle-orm";
 import {
   type AssistantViewer,
@@ -20,7 +21,10 @@ export type McpCaller = {
   viewer: AssistantViewer;
   clientId: string;
   clientName: string;
+  /** The token's scopes narrowed to what the grant holds now. */
   scopes: ReadonlySet<McpScope>;
+  /** The token's `scope` claim as issued, `offline_access` included. */
+  tokenScopes: ReadonlySet<string>;
 };
 
 // Bearer tokens only. lib/auth.ts offers no DPoP algorithm, so no token is
@@ -58,6 +62,24 @@ function challengeResponse(error: unknown, request: Request): Response {
       id: null,
     }),
     { status: challenge.statusCode, headers }
+  );
+}
+
+/**
+ * The 403 step-up challenge for a call the token's scopes do not cover
+ * (RFC 6750 §3.1, MCP step-up authorization): `scope` names every scope the
+ * client should ask for (the token's own plus the missing ones), so a client
+ * that replaces rather than merges its scopes loses none. A client without
+ * step-up shows the message, which names them.
+ */
+export function scopeChallenge(request: Request, scopes: string[]): Response {
+  const list = scopes.join(" ");
+  return challengeResponse(
+    createInsufficientScopeError(
+      scopes,
+      `This call needs more access. Reconnect the app and approve the scopes: ${list}`
+    ),
+    request
   );
 }
 
@@ -190,7 +212,8 @@ export function resetGrantUsageThrottle(): void {
  *      invalid_token;
  *   5. the grant's "last used", at most once a minute.
  *
- * The caller's scopes are the token's, narrowed to what the grant holds now.
+ * The caller's scopes are the token's, narrowed to what the grant holds now;
+ * `tokenScopes` keeps the claim as issued, for the step-up challenge.
  */
 export async function authenticateMcpRequest(
   request: Request
@@ -231,7 +254,9 @@ export async function authenticateMcpRequest(
 
   const granted = new Set(grant.scopes);
   const tokenScopes =
-    typeof claims.scope === "string" ? claims.scope.split(" ") : [];
+    typeof claims.scope === "string"
+      ? claims.scope.split(" ").filter(Boolean)
+      : [];
   const scopes = new Set(
     tokenScopes.filter(
       (scope): scope is McpScope => isMcpScope(scope) && granted.has(scope)
@@ -247,5 +272,6 @@ export async function authenticateMcpRequest(
     clientId,
     clientName: grant.clientName ?? clientId,
     scopes,
+    tokenScopes: new Set(tokenScopes),
   };
 }

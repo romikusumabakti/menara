@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { requireOrgPermissionIn } from "@/lib/access-scope";
-import { recordActivity } from "@/lib/activity";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import { bestEffort, openToAuditors } from "@/lib/activity-names";
 import { requireSession } from "@/lib/auth-session";
@@ -473,7 +473,15 @@ export async function createDocument(
  * front matter). It goes through the same uniqueness rule, so it may come back
  * suffixed.
  */
-export type DocumentWriteOptions = { slug?: string };
+export type DocumentWriteOptions = {
+  slug?: string;
+  /** The MCP client the write came through; stamped on the activity row. */
+  via?: WriteVia;
+};
+
+// The flat keys a via client adds to an activity row's data.
+const viaData = (via?: WriteVia): Record<string, string> =>
+  via ? { viaClient: via.client, viaClientId: via.clientId } : {};
 
 // The slug is unique across every document, hidden ones included, so a title
 // that collides with a document the actor cannot see is suffixed like any
@@ -565,8 +573,9 @@ export async function createDocumentFor(
             collection: info?.name ?? "",
             // A parent shares the collection, so it is as open as the document.
             ...(createdParent && { parent: createdParent.title }),
+            ...viaData(options.via),
           }
-        : RESTRICTED,
+        : { ...RESTRICTED, ...viaData(options.via) },
   });
   return { success: true, data: created };
 }
@@ -726,7 +735,7 @@ export async function updateDocumentFor(
       message: "Document changed since you opened it — reload and retry",
     };
   }
-  await recordDocumentUpdate(actor, result.before, result.doc);
+  await recordDocumentUpdate(actor, result.before, result.doc, options.via);
   return { success: true, data: result.doc };
 }
 
@@ -734,7 +743,8 @@ export async function updateDocumentFor(
 async function recordDocumentUpdate(
   actor: KnowledgeActor,
   before: KnowledgeDocument,
-  doc: KnowledgeDocument
+  doc: KnowledgeDocument,
+  via?: WriteVia
 ): Promise<void> {
   const [from, to] = await Promise.all([
     collectionInfoOf(before.collectionId),
@@ -773,8 +783,9 @@ async function recordDocumentUpdate(
           collection: target?.name ?? "",
           version: doc.version,
           ...changes,
+          ...viaData(via),
         }
-      : { ...RESTRICTED, version: doc.version },
+      : { ...RESTRICTED, version: doc.version, ...viaData(via) },
   });
 }
 
@@ -786,7 +797,8 @@ export async function moveDocument(
 
 export async function moveDocumentFor(
   actor: KnowledgeActor,
-  data: unknown
+  data: unknown,
+  options: DocumentWriteOptions = {}
 ): Promise<ActionResponse<never>> {
   requireOrgPermissionIn({ orgRole: actor.role }, { knowledge: ["write"] });
   const parsed = documentMoveSchema.safeParse(data);
@@ -860,14 +872,15 @@ export async function moveDocumentFor(
   if (outcome === "foreignParent") {
     return { success: false, message: PARENT_IN_OTHER_COLLECTION };
   }
-  if (moved) await recordDocumentMove(actor, moved, collectionId);
+  if (moved) await recordDocumentMove(actor, moved, collectionId, options.via);
   return { success: true };
 }
 
 async function recordDocumentMove(
   actor: KnowledgeActor,
   before: KnowledgeDocument,
-  toCollectionId: string
+  toCollectionId: string,
+  via?: WriteVia
 ): Promise<void> {
   const changed = before.collectionId !== toCollectionId;
   const [from, to] = await Promise.all([
@@ -887,8 +900,9 @@ async function recordDocumentMove(
             from: from?.name ?? "",
             to: target?.name ?? "",
             ...(changed && { collectionChanged: "true" }),
+            ...viaData(via),
           }
-        : RESTRICTED,
+        : { ...RESTRICTED, ...viaData(via) },
   });
 }
 

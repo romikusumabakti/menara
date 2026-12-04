@@ -296,6 +296,95 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
       expect((await allRows("issue.bulkAssigned")).length).toBe(count);
     });
 
+    it("bulk cores for a scope stamp the client on their one row", async () => {
+      const { accessScopeForUser } = await import("@/lib/access-scope");
+      const { bulkSetAssigneeFor, bulkSetStatusFor } = await import(
+        "@/server/services/issues"
+      );
+      const scope = await accessScopeForUser(ADMIN);
+      const via = {
+        client: "Test Agent",
+        clientId: "https://example.com/agent",
+      };
+      const a = await seed();
+      const b = await seed();
+      const statusRows = (await allRows("issue.bulkStatusChanged")).length;
+      expect(
+        await bulkSetStatusFor(scope, [a.id, b.id], "in_progress", via)
+      ).toEqual({
+        success: true,
+      });
+      const status = await allRows("issue.bulkStatusChanged");
+      expect(status).toHaveLength(statusRows + 1);
+      expect(status.at(-1)).toMatchObject({
+        actorId: ADMIN,
+        data: {
+          count: 2,
+          status: "in_progress",
+          viaClient: "Test Agent",
+          viaClientId: "https://example.com/agent",
+        },
+      });
+      const assignedRows = (await allRows("issue.bulkAssigned")).length;
+      await bulkSetAssigneeFor(scope, [a.id, b.id], ALICE, via);
+      const assigned = await allRows("issue.bulkAssigned");
+      expect(assigned).toHaveLength(assignedRows + 1);
+      expect(assigned.at(-1)?.data).toMatchObject({
+        count: 2,
+        assigneeId: ALICE,
+        viaClient: "Test Agent",
+        viaClientId: "https://example.com/agent",
+      });
+    });
+
+    it("bulk cores refuse the whole set when one project lacks issue:write", async () => {
+      const { ForbiddenError } = await import("@/lib/access-scope");
+      const { bulkSetAssigneeFor, bulkSetStatusFor } = await import(
+        "@/server/services/issues"
+      );
+      const other = one(
+        await d
+          .insert(schema.projects)
+          .values({ name: "Other Shop", key: "OTHR" })
+          .returning()
+      ).id;
+      const a = await seed({ status: "open", assigneeId: null });
+      const b = await seed({
+        projectId: other,
+        status: "open",
+        assigneeId: null,
+      });
+      // issue:write on the first project only; the second is read-only.
+      const scope = {
+        userId: ADMIN,
+        orgRole: "admin" as const,
+        seesAllProjects: false,
+        projectRoles: {
+          [ids.project]: "engineer" as const,
+          [other]: "viewer" as const,
+        },
+      };
+      const statusRows = (await allRows("issue.bulkStatusChanged")).length;
+      const assignedRows = (await allRows("issue.bulkAssigned")).length;
+      await expect(
+        bulkSetStatusFor(scope, [a.id, b.id], "in_progress")
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(
+        bulkSetAssigneeFor(scope, [a.id, b.id], ALICE)
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      for (const id of [a.id, b.id]) {
+        const row = one(
+          await d.select().from(schema.issues).where(eq(schema.issues.id, id))
+        );
+        expect(row.status).toBe("open");
+        expect(row.assigneeId).toBeNull();
+      }
+      expect((await allRows("issue.bulkStatusChanged")).length).toBe(
+        statusRows
+      );
+      expect((await allRows("issue.bulkAssigned")).length).toBe(assignedRows);
+    });
+
     it("bulkDeleteIssues records the keys and titles read before the delete", async () => {
       const { bulkDeleteIssues } = await import("@/server/services/issues");
       const a = await seed({ title: "Gone one" });

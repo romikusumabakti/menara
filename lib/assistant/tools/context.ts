@@ -300,6 +300,40 @@ export async function searchKnowledgeTool(
   };
 }
 
+/**
+ * The text read_knowledge shows for a stored document: secret lines redacted,
+ * then cut at MAX_KNOWLEDGE_BYTES. The one path for the view and for
+ * knowledgeViewHidden, so they cannot disagree.
+ */
+function knowledgeView(content: string): {
+  text: string;
+  truncated: boolean;
+  redacted: number;
+} {
+  const redacted = redactSecretLines(content);
+  const body = capBytes(redacted.text, MAX_KNOWLEDGE_BYTES);
+  return {
+    text: body.text,
+    truncated: body.truncated,
+    redacted: redacted.redacted,
+  };
+}
+
+/**
+ * What read_knowledge withholds from this stored content: the redacted secret
+ * lines (and key blocks) and whether the tail is cut. An agent must not edit
+ * by text replacement when anything is withheld: a match against hidden text
+ * could rewrite a redacted line so the filter no longer hides its secret, and
+ * whether a quote matches would reveal the hidden text piece by piece.
+ */
+export function knowledgeViewHidden(content: string): {
+  redactedLines: number;
+  truncated: boolean;
+} {
+  const view = knowledgeView(content);
+  return { redactedLines: view.redacted, truncated: view.truncated };
+}
+
 export async function readKnowledgeTool(
   viewer: AssistantViewer,
   slug: string
@@ -310,12 +344,12 @@ export async function readKnowledgeTool(
     collection: string | null;
     markdown: string;
     truncated: boolean;
+    version: number;
   }>
 > {
   const doc = await loadDocumentBySlug(slug.trim(), knowledgeViewer(viewer));
   if (!doc) return fail(`knowledge document ${slug.trim()} not found`);
-  const redacted = redactSecretLines(doc.content);
-  const body = capBytes(redacted.text, MAX_KNOWLEDGE_BYTES);
+  const body = knowledgeView(doc.content);
   return {
     ok: true,
     data: {
@@ -324,10 +358,11 @@ export async function readKnowledgeTool(
       collection: doc.collection?.name ?? null,
       markdown: body.text,
       truncated: body.truncated,
+      version: doc.version,
     },
     meta:
-      redacted.redacted > 0
-        ? { docSlugs: [doc.slug], withheld: redacted.redacted }
+      body.redacted > 0
+        ? { docSlugs: [doc.slug], withheld: body.redacted }
         : { docSlugs: [doc.slug] },
   };
 }

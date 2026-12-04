@@ -1,11 +1,13 @@
 import {
   type AccessScope,
   accessScopeFromSession,
+  requireAnyProjectPermissionIn,
   requireProjectPermissionIn,
   scopeGrantRole,
 } from "@/lib/access-scope";
-import { recordActivity } from "@/lib/activity";
-import { orgGrantRole, requireAnyProjectPermission } from "@/lib/authz";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { requireSession } from "@/lib/auth-session";
+import { orgGrantRole } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { enqueue } from "@/lib/queue";
@@ -148,9 +150,48 @@ export async function controlService(
   role: ServiceRole,
   action: ServiceAction
 ): Promise<{ runId: string }> {
+  const session = await requireSession();
+  return requestServiceControl(
+    await accessScopeFromSession(),
+    orgGrantRole(session),
+    environmentId,
+    role,
+    action
+  );
+}
+
+/** controlService for a scope (an MCP token's); never a strong sign-in. */
+export async function controlServiceFor(
+  scope: AccessScope,
+  environmentId: string,
+  role: ServiceRole,
+  action: ServiceAction,
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return requestServiceControl(
+    scope,
+    scopeGrantRole(scope),
+    environmentId,
+    role,
+    action,
+    via
+  );
+}
+
+// grantRole is the org role the shared-database rule reads: the session's for
+// a strong sign-in, none for a scope (lib/access-scope).
+async function requestServiceControl(
+  scope: AccessScope,
+  grantRole: string | null | undefined,
+  environmentId: string,
+  role: ServiceRole,
+  action: ServiceAction,
+  via?: WriteVia
+): Promise<{ runId: string }> {
   // Restart is open to QA (service:restart); start and stop need service:control,
   // which also covers restart.
-  const { session } = await requireAnyProjectPermission(
+  await requireAnyProjectPermissionIn(
+    scope,
     { environmentId },
     action === "restart"
       ? [{ service: ["restart"] }, { service: ["control"] }]
@@ -171,15 +212,11 @@ export async function controlService(
   if (!hasService(environment, parsedRole.data)) {
     throw new Error(`Environment has no ${parsedRole.data} service`);
   }
-  await requireSharedDbServiceAccess(
-    environment,
-    orgGrantRole(session),
-    parsedRole.data
-  );
+  await requireSharedDbServiceAccess(environment, grantRole, parsedRole.data);
   const cfg = getServiceConfig(environment, parsedRole.data);
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
-    userId: session.user.id,
+    userId: scope.userId,
     description: `${actionLabel(parsedAction.data)} ${parsedRole.data} service (${cfg.serviceName})`,
   });
   await enqueue("service/control.requested", {
@@ -189,7 +226,7 @@ export async function controlService(
     runId,
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: `service.${SERVICE_ACTION_PAST[parsedAction.data]}`,
     entityType: "environment",
     entityId: environment.id,
@@ -198,6 +235,7 @@ export async function controlService(
       role: parsedRole.data,
       serviceName: cfg.serviceName,
       runId,
+      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
     },
   });
   return { runId };

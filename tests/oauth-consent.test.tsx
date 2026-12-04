@@ -119,6 +119,9 @@ describe("ConsentCard", () => {
 
   it("sends only ticked scopes plus read on Allow", async () => {
     await render(info(["read", "issues:write", "deploys:write"]));
+    expect(
+      document.querySelector('[data-scope-row="deploys:write"]')?.textContent
+    ).toContain("lock and unlock deploys");
     expect(checkbox("issues:write")?.getAttribute("aria-checked")).toBe("true");
     expect(checkbox("deploys:write")?.getAttribute("aria-checked")).toBe(
       "true"
@@ -158,6 +161,38 @@ describe("ConsentCard", () => {
       "Query databases where Assistant database access is on"
     );
     expect(row?.textContent).toContain(warning);
+  });
+
+  it("labels the knowledge, databases, services and clock scopes", async () => {
+    await render(
+      info([
+        "read",
+        "knowledge:write",
+        "databases:write",
+        "services:write",
+        "clock:write",
+      ])
+    );
+    const label = (scope: string) =>
+      document.querySelector(`[data-scope-row="${scope}"]`)?.textContent;
+    expect(label("knowledge:write")).toBe(
+      "Create, edit, publish and move knowledge documents as you"
+    );
+    expect(label("databases:write")).toBe(
+      "Back up and create databases on dev, QA and sandbox environments as you"
+    );
+    expect(label("services:write")).toBe(
+      "Restart, start and stop services on dev, QA and sandbox environments as you"
+    );
+    expect(label("clock:write")).toBe(
+      "Move the mock clock on dev, QA and sandbox environments as you"
+    );
+    await click(button("Allow"));
+    expect(auth.consent).toHaveBeenCalledWith({
+      accept: true,
+      scope:
+        "offline_access read knowledge:write databases:write services:write clock:write",
+    });
   });
 
   it("shows the client_id host, not only the self-asserted name", async () => {

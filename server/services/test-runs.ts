@@ -1,5 +1,10 @@
 import { and, desc, eq } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { runs } from "@/lib/db/schema";
@@ -44,12 +49,22 @@ export async function listIssueTestRuns(
 export async function recordTestRun(
   data: unknown
 ): Promise<{ success: boolean; message?: string }> {
+  return recordTestRunFor(await accessScopeFromSession(), data);
+}
+
+/** recordTestRun for a scope (an MCP token's); the activity row names the client. */
+export async function recordTestRunFor(
+  scope: AccessScope,
+  data: unknown,
+  via?: WriteVia
+): Promise<{ success: boolean; message?: string }> {
   const parsed = testRunSchema.safeParse(data);
   if (!parsed.success) {
     return { success: false, message: "Invalid test data" };
   }
   const input = parsed.data;
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { issueId: input.issueId },
     { issue: ["write"] }
   );
@@ -68,7 +83,7 @@ export async function recordTestRun(
   try {
     await db.insert(runs).values({
       environmentId: issue.environmentId,
-      userId: session.user.id,
+      userId: scope.userId,
       description:
         input.note?.trim() || (input.passed ? "Test passed" : "Test failed"),
       status: input.passed ? "success" : "failed",
@@ -79,7 +94,7 @@ export async function recordTestRun(
       completedAt: now,
     });
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "test.recorded",
       entityType: "test",
       entityId: input.issueId,
@@ -90,6 +105,7 @@ export async function recordTestRun(
           jiraKey: issue.jiraKey,
         }),
         result: input.passed ? "pass" : "fail",
+        ...(via && { viaClient: via.client, viaClientId: via.clientId }),
       },
     });
     return { success: true };

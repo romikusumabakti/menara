@@ -93,7 +93,7 @@ test.describe("signed in", () => {
     // Untick one write scope: the grant carries only what stays ticked.
     await page
       .getByRole("checkbox", {
-        name: "Deploy and roll back dev, QA and sandbox environments as you",
+        name: "Deploy and roll back dev, QA and sandbox environments, and lock and unlock deploys, as you",
       })
       .click();
     await page.getByRole("button", { name: "Allow", exact: true }).click();
@@ -118,6 +118,36 @@ test.describe("signed in", () => {
     } finally {
       await sql.end();
     }
+  });
+
+  test("lists every write scope, each ticked and tickable", async ({
+    page,
+    baseURL,
+  }) => {
+    const callback = catchCallback(page);
+    const { url } = mcpAuthorizeUrl(
+      baseURL ?? "",
+      clientId,
+      "read issues:write knowledge:write deploys:write databases:write services:write clock:write"
+    );
+    await page.goto(url);
+    await expect(page).toHaveURL(/\/en\/oauth\/consent\?.*sig=/);
+    for (const label of [
+      "Create and update issues and add comments as you",
+      "Create, edit, publish and move knowledge documents as you",
+      "Deploy and roll back dev, QA and sandbox environments, and lock and unlock deploys, as you",
+      "Back up and create databases on dev, QA and sandbox environments as you",
+      "Restart, start and stop services on dev, QA and sandbox environments as you",
+      "Move the mock clock on dev, QA and sandbox environments as you",
+    ]) {
+      const box = page.getByRole("checkbox", { name: label });
+      await expect(box).toBeVisible();
+      await expect(box).toBeChecked();
+      await box.click();
+      await expect(box).not.toBeChecked();
+    }
+    await page.getByRole("button", { name: "Deny", exact: true }).click();
+    await callback;
   });
 
   test("deny returns access_denied", async ({ page, baseURL }) => {

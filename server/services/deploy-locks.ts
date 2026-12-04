@@ -4,8 +4,8 @@ import {
   accessScopeFromSession,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
-import { recordActivity } from "@/lib/activity";
-import { requireOrgPermission, requireProjectPermission } from "@/lib/authz";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { requireOrgPermission } from "@/lib/authz";
 import {
   canLock,
   canUnlock,
@@ -69,15 +69,16 @@ export async function assertNotDeployLocked(
   }
 }
 
-async function lockContext(environmentId: string) {
+async function lockContext(scope: AccessScope, environmentId: string) {
   // At least `viewer` on the project: without it the environment is a 404.
-  const { session, role } = await requireProjectPermission(
+  const { role } = await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { deploy: ["view"] }
   );
   const environment =
     (await getEnvironmentForLock(environmentId)) ?? notFound();
-  const userId = session.user.id;
+  const userId = scope.userId;
   return {
     userId,
     role,
@@ -138,8 +139,24 @@ export async function lockEnvironment(
   environmentId: string,
   input: { reason?: string; expiresAt?: string }
 ): Promise<DeployLockState> {
-  const { userId, role, environment, isOwner } =
-    await lockContext(environmentId);
+  return lockEnvironmentFor(
+    await accessScopeFromSession(),
+    environmentId,
+    input
+  );
+}
+
+/** lockEnvironment for a scope (an MCP token's); the activity row names the client. */
+export async function lockEnvironmentFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: { reason?: string; expiresAt?: string },
+  via?: WriteVia
+): Promise<DeployLockState> {
+  const { userId, role, environment, isOwner } = await lockContext(
+    scope,
+    environmentId
+  );
   if (!canLock(role, isOwner)) forbidden();
 
   const t = await getServerTranslator("actionErrors");
@@ -198,6 +215,7 @@ export async function lockEnvironment(
       environment: environment.name,
       reason: lock.reason,
       expiresAt: lock.expiresAt.toISOString(),
+      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
     },
   });
   return readState(environmentId, now);
@@ -212,7 +230,16 @@ export async function lockEnvironment(
 export async function unlockEnvironment(
   environmentId: string
 ): Promise<{ queued: string[] }> {
-  const { userId, isOwner } = await lockContext(environmentId);
+  return unlockEnvironmentFor(await accessScopeFromSession(), environmentId);
+}
+
+/** unlockEnvironment for a scope (an MCP token's); same owner/locker rules. */
+export async function unlockEnvironmentFor(
+  scope: AccessScope,
+  environmentId: string,
+  via?: WriteVia
+): Promise<{ queued: string[] }> {
+  const { userId, isOwner } = await lockContext(scope, environmentId);
   const lock = await getDeployLock(environmentId);
   if (!lock) return { queued: [] };
   const now = new Date();
@@ -231,7 +258,7 @@ export async function unlockEnvironment(
     environmentId,
     "unlock",
     userId,
-    { expectedCreatedAt: lock.createdAt }
+    { expectedCreatedAt: lock.createdAt, via }
   );
   if (!released) await assertLockUnchanged(environmentId);
   return { queued };

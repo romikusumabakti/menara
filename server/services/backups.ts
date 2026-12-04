@@ -1,4 +1,11 @@
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+  scopeGrantRole,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { requireSession } from "@/lib/auth-session";
 import {
   orgGrantRole,
   requireAnyProjectPermission,
@@ -160,10 +167,45 @@ export async function createDatabaseBackup(
   environmentId: string,
   options: { compress?: boolean; database?: string; note?: string } = {}
 ): Promise<{ runId: string }> {
+  const session = await requireSession();
+  return requestDatabaseBackup(
+    await accessScopeFromSession(),
+    orgGrantRole(session),
+    environmentId,
+    options
+  );
+}
+
+/** createDatabaseBackup for a scope (an MCP token's); never a strong sign-in. */
+export async function createDatabaseBackupFor(
+  scope: AccessScope,
+  environmentId: string,
+  options: { compress?: boolean; database?: string; note?: string } = {},
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return requestDatabaseBackup(
+    scope,
+    scopeGrantRole(scope),
+    environmentId,
+    options,
+    via
+  );
+}
+
+// grantRole is the org role the shared-database confinement reads: the
+// session's for a strong sign-in, none for a scope (lib/access-scope).
+async function requestDatabaseBackup(
+  scope: AccessScope,
+  grantRole: string | null | undefined,
+  environmentId: string,
+  options: { compress?: boolean; database?: string; note?: string },
+  via?: WriteVia
+): Promise<{ runId: string }> {
   if (!uuidSchema.safeParse(environmentId).success) {
     throw new Error("Invalid environment id");
   }
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { database: ["backup"] }
   );
@@ -173,16 +215,14 @@ export async function createDatabaseBackup(
     dbConfig(environment),
     options.database
   );
-  await requireAllowedDatabaseNames(environment, orgGrantRole(session), [
-    database,
-  ]);
+  await requireAllowedDatabaseNames(environment, grantRole, [database]);
 
   const note = backupNoteSchema.safeParse(options.note ?? "");
   if (!note.success) throw new Error("Note is too long");
   const compress = options.compress ?? true;
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
-    userId: session.user.id,
+    userId: scope.userId,
     description: compress
       ? `Backup database (${database})`
       : `Backup database (${database}, uncompressed)`,
@@ -198,7 +238,7 @@ export async function createDatabaseBackup(
     ...(note.data.trim() && { note: note.data }),
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "database.backupRequested",
     entityType: "environment",
     entityId: environment.id,
@@ -207,6 +247,7 @@ export async function createDatabaseBackup(
       database,
       compress: compress ? "true" : "false",
       runId,
+      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
     },
   });
   return { runId };
@@ -217,10 +258,45 @@ export async function setBackupNote(
   filename: string,
   note: string
 ): Promise<void> {
+  const session = await requireSession();
+  return writeBackupNote(
+    await accessScopeFromSession(),
+    orgGrantRole(session),
+    environmentId,
+    filename,
+    note
+  );
+}
+
+/** setBackupNote for a scope (an MCP token's); never a strong sign-in. */
+export async function setBackupNoteFor(
+  scope: AccessScope,
+  environmentId: string,
+  filename: string,
+  note: string,
+  _via?: WriteVia
+): Promise<void> {
+  return writeBackupNote(
+    scope,
+    scopeGrantRole(scope),
+    environmentId,
+    filename,
+    note
+  );
+}
+
+async function writeBackupNote(
+  scope: AccessScope,
+  grantRole: string | null | undefined,
+  environmentId: string,
+  filename: string,
+  note: string
+): Promise<void> {
   if (!uuidSchema.safeParse(environmentId).success) {
     throw new Error("Invalid environment id");
   }
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { database: ["backup"] }
   );
@@ -233,11 +309,7 @@ export async function setBackupNote(
   if (!environment) throw new Error("Environment not found");
   // A shared host keeps every environment's backups in one folder; a confined
   // caller may annotate only their own.
-  await requireAllowedBackup(
-    environment,
-    orgGrantRole(session),
-    parsedFilename.data
-  );
+  await requireAllowedBackup(environment, grantRole, parsedFilename.data);
   // Only a file that is really in the folder may carry a note: a row for an
   // unknown name would be inherited by a later backup of the same name.
   const files = await probeBackupList(environment);
@@ -246,7 +318,7 @@ export async function setBackupNote(
     throw new CodedHTTPException(404, "backupNotFound", t("backupNotFound"));
   }
   await storeBackupNote(environmentId, parsedFilename.data, note, {
-    id: session.user.id,
+    id: scope.userId,
   });
 }
 

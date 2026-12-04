@@ -7,13 +7,13 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import { MCP_RESOURCE } from "@/lib/mcp/config";
 
-// The MCP write tools (lib/mcp/write-tools) through /api/mcp: listed only
-// with their scope, names resolved inside the viewer's scope, the agent
-// environment rule before every deploy and rollback, and every refusal of a
-// core returned as a tool error with a stable code. The issue cores are
-// stubbed (their own suite covers them); the deploy cores run for real on a
-// stubbed deploy repository, so their permission checks and refusals are the
-// ones the UI gets.
+// The MCP write tools (lib/mcp/write-tools) through /api/mcp: listed by
+// role, run only with their scope (else the step-up challenge), names
+// resolved inside the viewer's scope, the agent environment rule before every
+// deploy and rollback, and every refusal of a core returned as a tool error
+// with a stable code. The issue cores are stubbed (their own suite covers
+// them); the deploy cores run for real on a stubbed deploy repository, so
+// their permission checks and refusals are the ones the UI gets.
 
 // Derived from the instance URL (BETTER_AUTH_URL), so the Host/Origin checks
 // and the token audience hold under any configured base URL, including a
@@ -376,7 +376,7 @@ const deployArgs = {
 };
 
 describe("MCP write tools", () => {
-  it("hides write tools without their scope", async () => {
+  it("lists write tools by role, whatever the grant's scopes", async () => {
     const names = async (scope: string) => {
       const client = await connect(scope);
       try {
@@ -385,35 +385,143 @@ describe("MCP write tools", () => {
         await client.close();
       }
     };
-    const readOnly = await names("read");
-    for (const tool of WRITE_TOOLS) expect(readOnly).not.toContain(tool);
+    for (const tool of WRITE_TOOLS) expect(await names("read")).toContain(tool);
 
-    const issues = await names("read issues:write");
-    expect(issues).toEqual(
+    // A scope the token carries but the grant no longer holds lists them too.
+    state.grantScopes = ["read"];
+    for (const tool of WRITE_TOOLS) {
+      expect(await names(ALL_SCOPES)).toContain(tool);
+    }
+
+    // A qa lists the issue tools, not deploy or rollback, which its role
+    // never runs.
+    state.scope = scopeAs("qa");
+    const qa = await names(ALL_SCOPES);
+    expect(qa).toEqual(
       expect.arrayContaining([
         "create_issue",
         "update_issue",
         "add_issue_comment",
       ])
     );
-    expect(issues).not.toContain("deploy");
-    expect(issues).not.toContain("rollback");
+    expect(qa).not.toContain("deploy");
+    expect(qa).not.toContain("rollback");
+  });
 
-    const deploys = await names("read deploys:write");
-    expect(deploys).toEqual(expect.arrayContaining(["deploy", "rollback"]));
-    expect(deploys).not.toContain("create_issue");
-
-    // A scope the token carries but the grant no longer holds hides them too.
-    state.grantScopes = ["read"];
-    const revoked = await names(ALL_SCOPES);
-    for (const tool of WRITE_TOOLS) expect(revoked).not.toContain(tool);
-
-    // A write call outside the scope is not executed: the tool does not
-    // exist for this token.
-    await expect(call("deploy", deployArgs, "read")).rejects.toThrow(
-      /Tool deploy not found/
-    );
+  it("asks for the missing scope instead of running the call", async () => {
+    await expect(call("deploy", deployArgs, "read")).rejects.toThrow();
+    await expect(
+      call("create_issue", { projectKey: "ACME", title: "x" }, "read")
+    ).rejects.toThrow();
     expect(deployments.requestDeployment).not.toHaveBeenCalled();
+    expect(issueCores.createIssueFor).not.toHaveBeenCalled();
+  });
+
+  it("names the scope each write tool needs at the end of its description", async () => {
+    const client = await connect();
+    try {
+      const { tools } = await client.listTools();
+      const byName = new Map(tools.map((t) => [t.name, t.description]));
+      for (const tool of [
+        "create_issue",
+        "update_issue",
+        "add_issue_comment",
+      ]) {
+        expect(byName.get(tool)).toMatch(/ Needs scope `issues:write`\.$/);
+      }
+      for (const tool of ["deploy", "rollback"]) {
+        expect(byName.get(tool)).toMatch(/ Needs scope `deploys:write`\.$/);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("refuses a write call without its scope in the MCP server itself, past the route", async () => {
+    const { createMcpHandler } = await import("@modelcontextprotocol/server");
+    const { createMenaraMcpServer } = await import("@/lib/mcp/server");
+    const { buildAssistantViewer } = await import("@/lib/assistant/viewer");
+    const caller = {
+      viewer: buildAssistantViewer(scopeAs("engineer")),
+      clientId: CLIENT_ID,
+      clientName: "Acme Agent",
+      scopes: new Set(["read"] as const),
+      tokenScopes: new Set(["read", "offline_access"]),
+    };
+    // The handler alone: no route, so no step-up pre-check before it.
+    const handler = createMcpHandler(() => createMenaraMcpServer(caller));
+    const authInfo = {
+      token: "t",
+      clientId: CLIENT_ID,
+      scopes: ["read"],
+      resource: new URL(RESOURCE),
+    };
+    const message = (name: string, args: Record<string, unknown>) => ({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+    const modern = (name: string, args: Record<string, unknown>) =>
+      new Request(RESOURCE, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "tools/call",
+          "mcp-name": name,
+        },
+        body: JSON.stringify({
+          ...message(name, args),
+          params: {
+            name,
+            arguments: args,
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientInfo": {
+                name: "acme-agent",
+                version: "1",
+              },
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+    const legacy = (name: string, args: Record<string, unknown>) =>
+      new Request(RESOURCE, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify(message(name, args)),
+      });
+
+    for (const build of [modern, legacy]) {
+      const deploy = await handler.fetch(build("deploy", deployArgs), {
+        authInfo,
+      });
+      expect(deploy.status).toBe(403);
+      const challenge = deploy.headers.get("www-authenticate") ?? "";
+      expect(challenge).toContain('error="insufficient_scope"');
+      expect(challenge).toContain('scope="read offline_access deploys:write"');
+      // The same resource_metadata as the route's own challenges.
+      expect(challenge).toContain(
+        `resource_metadata="${new URL(RESOURCE).origin}/.well-known/oauth-protected-resource/api/mcp"`
+      );
+
+      const create = await handler.fetch(
+        build("create_issue", { projectKey: "ACME", title: "x" }),
+        { authInfo }
+      );
+      expect(create.status).toBe(403);
+      expect(create.headers.get("www-authenticate")).toContain(
+        'scope="read offline_access issues:write"'
+      );
+    }
+    expect(deployments.requestDeployment).not.toHaveBeenCalled();
+    expect(issueCores.createIssueFor).not.toHaveBeenCalled();
   });
 
   it("refuses deploy on a release/prod/demo/unset environment with mcpEnvironmentReadOnly", async () => {
@@ -484,11 +592,11 @@ describe("MCP write tools", () => {
     });
   });
 
-  it("refuses deploy for a role without deploy:run as a tool error", async () => {
+  it("hides deploy from a role without deploy:run: the tool does not exist", async () => {
     state.scope = scopeAs("qa");
-    const result = await call("deploy", deployArgs);
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent).toMatchObject({ code: "forbidden" });
+    await expect(call("deploy", deployArgs)).rejects.toThrow(
+      /Tool deploy not found/
+    );
     expect(deployments.requestDeployment).not.toHaveBeenCalled();
   });
 
@@ -750,6 +858,13 @@ describe("MCP write tools", () => {
       expect(byName.get("add_issue_comment")).toMatchObject({
         destructiveHint: false,
       });
+      // Every write tool: not read-only, closed-world (Menara only).
+      for (const tool of WRITE_TOOLS) {
+        expect(byName.get(tool), tool).toMatchObject({
+          readOnlyHint: false,
+          openWorldHint: false,
+        });
+      }
     } finally {
       await client.close();
     }

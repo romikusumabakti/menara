@@ -1,204 +1,56 @@
-import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
-import { and, asc, eq, sql } from "drizzle-orm";
-import { HTTPException } from "hono/http-exception";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
-import { assignableUsersWhere } from "@/lib/assignees";
 import { issueUrl } from "@/lib/assistant/tools/links";
-import { loadProjectEntries, visibleProjects } from "@/lib/assistant/viewer";
 import { db } from "@/lib/db";
-import {
-  deployTargets,
-  environments,
-  issues,
-  labels,
-  projectMembers,
-  users,
-} from "@/lib/db/schema";
-import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
-import { errorSummary } from "@/lib/error-summary";
+import { deployTargets, labels } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
 import {
   issuePrioritySchema,
   issueStatusSchema,
   issueTypeSchema,
 } from "@/lib/validation";
-import { CodedHTTPException, errorCode } from "@/server/errors";
 import { deployTagFor, rollbackTargetFor } from "@/server/services/deploys";
 import {
   addCommentFor,
   createIssueFor,
-  resolveIssueKeyFor,
   updateIssueFor,
 } from "@/server/services/issues";
 import { setIssueLabelsFor } from "@/server/services/labels";
 import { assertAgentWritableEnvironment } from "./environment-rule";
 import type { McpCaller } from "./gate";
-import { logCall } from "./read-tools";
-import type { McpScope } from "./scopes";
+import {
+  describeWithScope,
+  mayList,
+  scopeChallengeFor,
+  type WriteToolName,
+} from "./tool-access";
+import {
+  refuseAction,
+  resolveAssignee,
+  resolveEnvironment,
+  resolveIssue,
+  resolveProject,
+  runnerFor,
+  ToolRefusal,
+  toolOk,
+  unknownName,
+} from "./tool-kit";
+import { registerIssueTools } from "./tools/issues";
+import { registerKnowledgeTools } from "./tools/knowledge";
+import { registerOperationTools } from "./tools/operations";
 
 // Menara's write tools over MCP. Each one resolves the names an agent knows
 // (project key, issue key, environment slug, component, label, email) inside
 // the viewer's scope, then calls the same scope-taking core the UI's routes
 // call, so permissions, validation and the activity row are the UI's; the
 // row also names the MCP client (`via`). Deploy and rollback first pass the
-// agent environment rule (lib/mcp/environment-rule).
-
-/** The write tools and the scope each needs (the route counts them as writes). */
-export const WRITE_TOOL_SCOPES = {
-  create_issue: "issues:write",
-  update_issue: "issues:write",
-  add_issue_comment: "issues:write",
-  deploy: "deploys:write",
-  rollback: "deploys:write",
-} as const satisfies Record<string, McpScope>;
-
-type WriteToolName = keyof typeof WRITE_TOOL_SCOPES;
-
-/** Whether `name` is one of the write tools. */
-export function isWriteTool(name: string): name is WriteToolName {
-  return Object.hasOwn(WRITE_TOOL_SCOPES, name);
-}
-
-/** How many valid names an "unknown name" error lists. */
-const MAX_VALID_NAMES = 20;
-
-/** A refusal the tool answers itself, as `"<code>: <message>"`. */
-class ToolRefusal extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly params: Record<string, unknown> = {}
-  ) {
-    super(message);
-    this.name = "ToolRefusal";
-  }
-}
-
-function unknownName(
-  code: string,
-  what: string,
-  name: string,
-  valid: string[]
-): ToolRefusal {
-  const listed = valid.slice(0, MAX_VALID_NAMES);
-  const more = valid.length > listed.length ? ", …" : "";
-  return new ToolRefusal(
-    code,
-    listed.length > 0
-      ? `No ${what} "${name}". Valid: ${listed.join(", ")}${more}`
-      : `No ${what} "${name}", and none to choose from.`,
-    { name, valid: listed }
-  );
-}
-
-// A refusal thrown by a core without a code still gets a stable one: its
-// status, by name. The message stays the core's, as the UI shows it.
-const STATUS_CODES: Record<number, string> = {
-  400: "badRequest",
-  401: "unauthorized",
-  403: "forbidden",
-  404: "notFound",
-  409: "conflict",
-  413: "tooLarge",
-  422: "invalidRequest",
-  423: "locked",
-  429: "rateLimited",
-  503: "unavailable",
-};
-
-function toolError(
-  code: string,
-  message: string,
-  params: Record<string, unknown> = {}
-): CallToolResult {
-  return {
-    isError: true,
-    content: [{ type: "text", text: `${code}: ${message}` }],
-    structuredContent: { code, params },
-  };
-}
-
-function toolOk(data: Record<string, unknown>): CallToolResult {
-  return {
-    structuredContent: data,
-    content: [{ type: "text", text: JSON.stringify(data) }],
-  };
-}
-
-/** A core's ActionResponse failure: its code, or a generic one. */
-function refuseAction(response: { message: string; code?: string }): never {
-  throw new ToolRefusal(response.code ?? "invalidRequest", response.message);
-}
-
-/** Maps what a tool body threw to its MCP result; anything unknown is logged. */
-function errorResult(tool: string, error: unknown): CallToolResult {
-  if (error instanceof ToolRefusal) {
-    return toolError(error.code, error.message, error.params);
-  }
-  if (error instanceof HTTPException) {
-    const code =
-      errorCode(error) ?? STATUS_CODES[error.status] ?? `http${error.status}`;
-    const params =
-      error instanceof CodedHTTPException ? (error.params ?? {}) : {};
-    return toolError(code, error.message || code, params);
-  }
-  console.error(`[mcp] tool ${tool} failed: ${errorSummary(error)}`);
-  return {
-    isError: true,
-    content: [{ type: "text", text: `${tool} failed unexpectedly` }],
-  };
-}
+// agent environment rule (lib/mcp/environment-rule). A tool is registered
+// when the caller's role could use it (lib/mcp/tool-access#mayList); its
+// scope is checked before the call reaches it (server/routes/mcp).
 
 // --- Name resolution, inside the viewer's scope -----------------------------
-
-type Project = { id: string; key: string };
-
-/** A project the viewer sees, by key (any case). */
-async function resolveProject(
-  caller: McpCaller,
-  projectKey: string
-): Promise<Project> {
-  const visible = visibleProjects(caller.viewer, await loadProjectEntries());
-  const key = projectKey.trim().toUpperCase();
-  const project = visible.find((p) => p.key.toUpperCase() === key);
-  if (!project) {
-    throw unknownName(
-      "unknownProject",
-      "project",
-      projectKey,
-      visible.map((p) => p.key)
-    );
-  }
-  return project;
-}
-
-/**
- * An environment of the project, by slug: its current one, or one it had
- * before a rename (as a `/KEY/slug` link resolves).
- */
-async function resolveEnvironment(
-  project: Project,
-  slug: string
-): Promise<{ id: string }> {
-  const resolved = await resolveEnvironmentBySlug(project.id, slug.trim());
-  // An alias keeps naming an environment that moved to another project,
-  // which the viewer may not see: only this project's count.
-  if (resolved && resolved.environment.projectId === project.id) {
-    return resolved.environment;
-  }
-  const rows = await db
-    .select({ slug: environments.slug })
-    .from(environments)
-    .where(eq(environments.projectId, project.id))
-    .orderBy(asc(environments.slug));
-  throw unknownName(
-    "unknownEnvironment",
-    `environment in ${project.key}`,
-    slug,
-    rows.map((row) => row.slug)
-  );
-}
 
 /** The deploy target of `component` in the environment. */
 async function resolveTarget(
@@ -221,80 +73,6 @@ async function resolveTarget(
     );
   }
   return target;
-}
-
-const ISSUE_KEY = /^([A-Z][A-Z0-9_]*)-([1-9][0-9]{0,8})$/;
-
-/**
- * An issue the viewer sees, by Menara key ("ACME-12") or the Jira key of a
- * mirrored one ("BETA-7"). `key` is the key to show: the Jira key when mirrored.
- */
-async function resolveIssue(
-  caller: McpCaller,
-  key: string
-): Promise<{ id: string; projectId: string; key: string }> {
-  const match = ISSUE_KEY.exec(key.trim().toUpperCase());
-  const resolved = await resolveIssueKeyFor(caller.viewer.scope, key);
-  const target =
-    resolved ??
-    (match?.[1] && match[2]
-      ? { projectKey: match[1], number: Number(match[2]) }
-      : null);
-  if (!target) {
-    throw new ToolRefusal(
-      "invalidIssueKey",
-      `"${key}" is not an issue key like ACME-12.`,
-      { key }
-    );
-  }
-  const notFound = new ToolRefusal("issueNotFound", `Issue ${key} not found.`, {
-    key,
-  });
-  const visible = visibleProjects(caller.viewer, await loadProjectEntries());
-  const project = visible.find(
-    (p) => p.key.toUpperCase() === target.projectKey.toUpperCase()
-  );
-  if (!project) throw notFound;
-  const [issue] = await db
-    .select({ id: issues.id, jiraKey: issues.jiraKey })
-    .from(issues)
-    .where(
-      and(eq(issues.projectId, project.id), eq(issues.number, target.number))
-    )
-    .limit(1);
-  if (!issue) throw notFound;
-  return {
-    id: issue.id,
-    projectId: project.id,
-    key: issueKey({
-      projectKey: project.key,
-      number: target.number,
-      jiraKey: issue.jiraKey,
-    }),
-  };
-}
-
-/** A user the issue may be assigned to in the project, by email (any case). */
-async function resolveAssignee(
-  projectId: string,
-  email: string
-): Promise<string> {
-  const rows = await db
-    .select({ id: users.id, email: users.email })
-    .from(users)
-    .where(assignableUsersWhere(eq(projectMembers.projectId, projectId)))
-    .orderBy(asc(sql`lower(${users.email})`));
-  const wanted = email.trim().toLowerCase();
-  const user = rows.find((row) => row.email.toLowerCase() === wanted);
-  if (!user) {
-    throw unknownName(
-      "unknownAssignee",
-      "assignable user with the email",
-      email,
-      rows.map((row) => row.email)
-    );
-  }
-  return user.id;
 }
 
 /** Workspace labels by name (any case), in the given order, once each. */
@@ -416,40 +194,33 @@ function issueSummary(
   };
 }
 
-/** Registers the write tools the caller's scopes allow on `server`. */
+/** Registers the write tools the caller's role could use on `server`. */
 export function registerWriteTools(server: McpServer, caller: McpCaller): void {
   const scope = caller.viewer.scope;
   const via: WriteVia = {
     client: caller.clientName,
     clientId: caller.clientId,
   };
-  const allowed = (name: WriteToolName) =>
-    caller.scopes.has(WRITE_TOOL_SCOPES[name]);
+  const allowed = (name: WriteToolName) => mayList(caller, name);
 
-  /** Runs a tool body with the per-call log line and the error mapping. */
-  const run =
-    <I>(name: WriteToolName, body: (input: I) => Promise<CallToolResult>) =>
-    async (input: I): Promise<CallToolResult> => {
-      const startedAt = performance.now();
-      let result: CallToolResult;
-      try {
-        result = await body(input);
-      } catch (error) {
-        result = errorResult(name, error);
-      }
-      logCall(name, caller, startedAt, result.isError ? "error" : "ok");
-      return result;
-    };
+  const run = runnerFor(caller);
 
   if (allowed("create_issue")) {
     server.registerTool(
       "create_issue",
       {
         title: "Create issue",
-        description:
-          "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names.",
+        description: describeWithScope(
+          "create_issue",
+          "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names."
+        ),
         inputSchema: createIssueInput,
-        annotations: { readOnlyHint: false, destructiveHint: false },
+        scopeChallenge: scopeChallengeFor(caller, "create_issue"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
       },
       run("create_issue", async (input: z.infer<typeof createIssueInput>) => {
         const project = await resolveProject(caller, input.projectKey);
@@ -494,10 +265,18 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "update_issue",
       {
         title: "Update issue",
-        description:
-          "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set.",
+        description: describeWithScope(
+          "update_issue",
+          "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set."
+        ),
         inputSchema: updateIssueInput,
-        annotations: { destructiveHint: false, idempotentHint: true },
+        scopeChallenge: scopeChallengeFor(caller, "update_issue"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+        },
       },
       run("update_issue", async (input: z.infer<typeof updateIssueInput>) => {
         const issue = await resolveIssue(caller, input.key);
@@ -554,9 +333,17 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "add_issue_comment",
       {
         title: "Comment on issue",
-        description: "Add a comment (Markdown) to an issue.",
+        description: describeWithScope(
+          "add_issue_comment",
+          "Add a comment (Markdown) to an issue."
+        ),
         inputSchema: addCommentInput,
-        annotations: { destructiveHint: false },
+        scopeChallenge: scopeChallengeFor(caller, "add_issue_comment"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
       },
       run(
         "add_issue_comment",
@@ -597,10 +384,17 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "deploy",
       {
         title: "Deploy build",
-        description:
-          "Deploy a CI build tag of the target's branch to a component of a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly); use the web UI for them.",
+        description: describeWithScope(
+          "deploy",
+          "Deploy a CI build tag of the target's branch to a component of a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly); use the web UI for them."
+        ),
         inputSchema: deployInput,
-        annotations: { destructiveHint: true },
+        scopeChallenge: scopeChallengeFor(caller, "deploy"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+        },
       },
       run("deploy", async (input: z.infer<typeof deployInput>) => {
         const target = await writableTarget(input);
@@ -615,10 +409,17 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "rollback",
       {
         title: "Roll back",
-        description:
-          "Deploy the component's previous successful tag again, on a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly).",
+        description: describeWithScope(
+          "rollback",
+          "Deploy the component's previous successful tag again, on a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly)."
+        ),
         inputSchema: rollbackInput,
-        annotations: { destructiveHint: true },
+        scopeChallenge: scopeChallengeFor(caller, "rollback"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+        },
       },
       run("rollback", async (input: z.infer<typeof rollbackInput>) => {
         const target = await writableTarget(input);
@@ -626,4 +427,8 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       })
     );
   }
+
+  registerIssueTools(server, caller, run, allowed);
+  registerKnowledgeTools(server, caller, run, allowed);
+  registerOperationTools(server, caller, run, allowed);
 }

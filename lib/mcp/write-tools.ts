@@ -35,7 +35,12 @@ import { setIssueLabelsFor } from "@/server/services/labels";
 import { assertAgentWritableEnvironment } from "./environment-rule";
 import type { McpCaller } from "./gate";
 import { logCall } from "./read-tools";
-import { describeWithScope, mayList, type WriteToolName } from "./tool-access";
+import {
+  describeWithScope,
+  mayList,
+  scopeChallengeFor,
+  type WriteToolName,
+} from "./tool-access";
 
 // Menara's write tools over MCP. Each one resolves the names an agent knows
 // (project key, issue key, environment slug, component, label, email) inside
@@ -436,7 +441,12 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
           "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names."
         ),
         inputSchema: createIssueInput,
-        annotations: { readOnlyHint: false, destructiveHint: false },
+        scopeChallenge: scopeChallengeFor(caller, "create_issue"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
       },
       run("create_issue", async (input: z.infer<typeof createIssueInput>) => {
         const project = await resolveProject(caller, input.projectKey);
@@ -486,7 +496,13 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
           "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set."
         ),
         inputSchema: updateIssueInput,
-        annotations: { destructiveHint: false, idempotentHint: true },
+        scopeChallenge: scopeChallengeFor(caller, "update_issue"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+        },
       },
       run("update_issue", async (input: z.infer<typeof updateIssueInput>) => {
         const issue = await resolveIssue(caller, input.key);
@@ -548,7 +564,12 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
           "Add a comment (Markdown) to an issue."
         ),
         inputSchema: addCommentInput,
-        annotations: { destructiveHint: false },
+        scopeChallenge: scopeChallengeFor(caller, "add_issue_comment"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
       },
       run(
         "add_issue_comment",
@@ -594,7 +615,12 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
           "Deploy a CI build tag of the target's branch to a component of a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly); use the web UI for them."
         ),
         inputSchema: deployInput,
-        annotations: { destructiveHint: true },
+        scopeChallenge: scopeChallengeFor(caller, "deploy"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+        },
       },
       run("deploy", async (input: z.infer<typeof deployInput>) => {
         const target = await writableTarget(input);
@@ -614,7 +640,12 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
           "Deploy the component's previous successful tag again, on a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly)."
         ),
         inputSchema: rollbackInput,
-        annotations: { destructiveHint: true },
+        scopeChallenge: scopeChallengeFor(caller, "rollback"),
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+        },
       },
       run("rollback", async (input: z.infer<typeof rollbackInput>) => {
         const target = await writableTarget(input);

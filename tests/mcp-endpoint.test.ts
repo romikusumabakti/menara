@@ -806,6 +806,20 @@ describe("MCP endpoint authentication", () => {
 });
 
 describe("MCP read tools", () => {
+  it("names database:read at the end of the database tools' descriptions", async () => {
+    const client = await connect(await token({ scope: "read" }));
+    try {
+      const { tools } = await client.listTools();
+      const byName = new Map(tools.map((t) => [t.name, t.description]));
+      for (const tool of ["list_tables", "query_database"]) {
+        expect(byName.get(tool)).toMatch(/ Needs scope `database:read`\.$/);
+      }
+      expect(byName.get("list_issues")).not.toContain("Needs scope");
+    } finally {
+      await client.close();
+    }
+  });
+
   it("lists tools by role, whatever the grant's scopes", async () => {
     const names = await toolNames(await token({ scope: "read" }));
     expect(names).toContain("list_issues");

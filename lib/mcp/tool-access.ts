@@ -1,3 +1,4 @@
+import type { ScopeChallengeHandler } from "@modelcontextprotocol/server";
 import { autoToolCatalog } from "@/lib/assistant/tool-defs";
 import {
   canOrgAccess,
@@ -101,10 +102,46 @@ export function mayList(caller: McpCaller, name: string): boolean {
   return autoToolCatalog(caller.viewer).some((entry) => entry.name === name);
 }
 
-/** A tool's description with the scope it needs, when that is not `read`. */
+/**
+ * The scopes a step-up challenge asks for: the token's own, in their order,
+ * then the missing ones, so a client that replaces rather than merges its
+ * scopes loses none.
+ */
+export function stepUpScopes(
+  tokenScopes: ReadonlySet<string>,
+  missing: readonly McpScope[]
+): string[] {
+  return [...new Set([...tokenScopes, ...missing])];
+}
+
+/**
+ * The SDK's per-tool scope check for a tool that needs more than `read`:
+ * the transport runs it on every tools/call of the tool, before the tool,
+ * and answers a missing scope with the 403 step-up challenge. A backstop to
+ * the route's own check (server/routes/mcp), which comes first so that a
+ * legacy batch gets one challenge with every missing scope and a challenged
+ * call costs no quota.
+ */
+export function scopeChallengeFor(
+  caller: McpCaller,
+  name: string
+): ScopeChallengeHandler | undefined {
+  const scope = requiredScope(name);
+  if (scope === "read") return undefined;
+  return () => {
+    if (caller.scopes.has(scope)) return undefined;
+    const [first, ...rest] = stepUpScopes(caller.tokenScopes, [scope]);
+    return {
+      scopes: [first ?? scope, ...rest],
+      errorDescription: `This call needs more access. Reconnect the app and approve the scope: ${scope}`,
+    };
+  };
+}
+
+/** A tool's description, ending with the scope it needs when that is not `read`. */
 export function describeWithScope(name: string, description: string): string {
   const scope = requiredScope(name);
   return scope === "read"
     ? description
-    : `${description} Needs the ${scope} scope.`;
+    : `${description} Needs scope \`${scope}\`.`;
 }

@@ -18,6 +18,7 @@ import {
   mayList,
   missingScopes,
   requiredScope,
+  stepUpScopes,
 } from "@/lib/mcp/tool-access";
 import type { AppEnv } from "@/server/context";
 import { publicRouter } from "@/server/router";
@@ -106,15 +107,20 @@ function calledToolOf(body: unknown): string | undefined {
 }
 
 /**
- * The request's JSON-RPC messages, read from a copy of the body (the handler
- * parses its own): a 2025-era batch is several, anything else one (a body
- * that does not parse is `undefined`, which the handler then refuses).
+ * The request body, parsed once from a copy and handed to the handler too
+ * (`parsedBody`), so the route's checks and the SDK read the same messages.
+ * A body that does not parse is `undefined`: the handler then reads the
+ * request itself and refuses it.
  */
-async function messagesOf(request: Request): Promise<unknown[]> {
-  const body: unknown = await request
+async function bodyOf(request: Request): Promise<unknown> {
+  return request
     .clone()
     .json()
     .catch(() => undefined);
+}
+
+/** The body's JSON-RPC messages: a 2025-era batch is several, anything else one. */
+function messagesOf(body: unknown): unknown[] {
   return Array.isArray(body) ? body : [body];
 }
 
@@ -157,9 +163,7 @@ function stepUpChallengeOf(
     );
   const missing = missingScopes(names, caller.scopes);
   if (missing.length === 0) return null;
-  return scopeChallenge(request, [
-    ...new Set([...caller.tokenScopes, ...missing]),
-  ]);
+  return scopeChallenge(request, stepUpScopes(caller.tokenScopes, missing));
 }
 
 /** Takes the request's cost from each quota; the first one over refuses it. */
@@ -193,7 +197,8 @@ export const mcpRouter = publicRouter()
     async (c) => {
       const caller = await authenticateMcpRequest(c.req.raw);
       if (caller instanceof Response) return caller;
-      const messages = await messagesOf(c.req.raw);
+      const body = await bodyOf(c.req.raw);
+      const messages = messagesOf(body);
       const challenge = stepUpChallengeOf(c.req.raw, caller, messages);
       if (challenge) return challenge;
       const quota = await consumeQuotas(caller, quotaCostOf(messages));
@@ -211,6 +216,7 @@ export const mcpRouter = publicRouter()
       }
       return handler.fetch(c.req.raw, {
         authInfo: authInfoOf(c.req.raw, caller),
+        ...(body !== undefined && { parsedBody: body }),
       });
     }
   )

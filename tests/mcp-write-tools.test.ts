@@ -417,16 +417,111 @@ describe("MCP write tools", () => {
     expect(issueCores.createIssueFor).not.toHaveBeenCalled();
   });
 
-  it("names the scope each write tool needs in its description", async () => {
+  it("names the scope each write tool needs at the end of its description", async () => {
     const client = await connect();
     try {
       const { tools } = await client.listTools();
       const byName = new Map(tools.map((t) => [t.name, t.description]));
-      expect(byName.get("create_issue")).toContain("issues:write");
-      expect(byName.get("deploy")).toContain("deploys:write");
+      for (const tool of [
+        "create_issue",
+        "update_issue",
+        "add_issue_comment",
+      ]) {
+        expect(byName.get(tool)).toMatch(/ Needs scope `issues:write`\.$/);
+      }
+      for (const tool of ["deploy", "rollback"]) {
+        expect(byName.get(tool)).toMatch(/ Needs scope `deploys:write`\.$/);
+      }
     } finally {
       await client.close();
     }
+  });
+
+  it("refuses a write call without its scope in the MCP server itself, past the route", async () => {
+    const { createMcpHandler } = await import("@modelcontextprotocol/server");
+    const { createMenaraMcpServer } = await import("@/lib/mcp/server");
+    const { buildAssistantViewer } = await import("@/lib/assistant/viewer");
+    const caller = {
+      viewer: buildAssistantViewer(scopeAs("engineer")),
+      clientId: CLIENT_ID,
+      clientName: "Acme Agent",
+      scopes: new Set(["read"] as const),
+      tokenScopes: new Set(["read", "offline_access"]),
+    };
+    // The handler alone: no route, so no step-up pre-check before it.
+    const handler = createMcpHandler(() => createMenaraMcpServer(caller));
+    const authInfo = {
+      token: "t",
+      clientId: CLIENT_ID,
+      scopes: ["read"],
+      resource: new URL(RESOURCE),
+    };
+    const message = (name: string, args: Record<string, unknown>) => ({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    });
+    const modern = (name: string, args: Record<string, unknown>) =>
+      new Request(RESOURCE, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "tools/call",
+          "mcp-name": name,
+        },
+        body: JSON.stringify({
+          ...message(name, args),
+          params: {
+            name,
+            arguments: args,
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+              "io.modelcontextprotocol/clientInfo": {
+                name: "acme-agent",
+                version: "1",
+              },
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+    const legacy = (name: string, args: Record<string, unknown>) =>
+      new Request(RESOURCE, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify(message(name, args)),
+      });
+
+    for (const build of [modern, legacy]) {
+      const deploy = await handler.fetch(build("deploy", deployArgs), {
+        authInfo,
+      });
+      expect(deploy.status).toBe(403);
+      const challenge = deploy.headers.get("www-authenticate") ?? "";
+      expect(challenge).toContain('error="insufficient_scope"');
+      expect(challenge).toContain('scope="read offline_access deploys:write"');
+      // The same resource_metadata as the route's own challenges.
+      expect(challenge).toContain(
+        `resource_metadata="${new URL(RESOURCE).origin}/.well-known/oauth-protected-resource/api/mcp"`
+      );
+
+      const create = await handler.fetch(
+        build("create_issue", { projectKey: "ACME", title: "x" }),
+        { authInfo }
+      );
+      expect(create.status).toBe(403);
+      expect(create.headers.get("www-authenticate")).toContain(
+        'scope="read offline_access issues:write"'
+      );
+    }
+    expect(deployments.requestDeployment).not.toHaveBeenCalled();
+    expect(issueCores.createIssueFor).not.toHaveBeenCalled();
   });
 
   it("refuses deploy on a release/prod/demo/unset environment with mcpEnvironmentReadOnly", async () => {
@@ -763,6 +858,13 @@ describe("MCP write tools", () => {
       expect(byName.get("add_issue_comment")).toMatchObject({
         destructiveHint: false,
       });
+      // Every write tool: not read-only, closed-world (Menara only).
+      for (const tool of WRITE_TOOLS) {
+        expect(byName.get(tool), tool).toMatchObject({
+          readOnlyHint: false,
+          openWorldHint: false,
+        });
+      }
     } finally {
       await client.close();
     }

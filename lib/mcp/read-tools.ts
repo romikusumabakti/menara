@@ -12,7 +12,7 @@ import { users } from "@/lib/db/schema";
 import { errorSummary } from "@/lib/error-summary";
 import { effectiveTimeZone } from "@/lib/timezone";
 import type { McpCaller } from "./gate";
-import { describeWithScope } from "./tool-access";
+import { describeWithScope, scopeChallengeFor } from "./tool-access";
 
 // Menara's read tools over MCP: the Assistant's automatic-mode tools
 // (lib/assistant/tool-defs#autoToolCatalog), with the same cores, per-viewer
@@ -85,6 +85,7 @@ export function registerReadTools(server: McpServer, caller: McpCaller): void {
         description: describeWithScope(entry.name, entry.description),
         inputSchema: entry.input,
         annotations: { readOnlyHint: true, openWorldHint: false },
+        scopeChallenge: scopeChallengeFor(caller, entry.name),
       },
       async (input: unknown) => {
         const startedAt = performance.now();

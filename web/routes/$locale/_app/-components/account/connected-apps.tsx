@@ -96,7 +96,6 @@ export function ConnectedApps() {
 
 function GrantsList() {
   const t = useTranslations("connectedApps");
-  const tScope = useTranslations("oauthConsent");
   const tCommon = useTranslations("common");
   const dialog = useDialog();
   const queryClient = useQueryClient();
@@ -159,22 +158,7 @@ function GrantsList() {
                   </span>
                 )}
               </div>
-              <div className="flex flex-wrap gap-1">
-                {grant.scopes.map((scope) => (
-                  <Badge
-                    key={scope}
-                    variant="outline"
-                    className="font-mono"
-                    title={
-                      isMcpScope(scope)
-                        ? tScope(MCP_SCOPE_MESSAGES[scope])
-                        : undefined
-                    }
-                  >
-                    {scope}
-                  </Badge>
-                ))}
-              </div>
+              <GrantScopes scopes={grant.scopes} />
               <GrantTimes t={t} grant={grant} />
             </div>
           </div>
@@ -191,6 +175,31 @@ function GrantsList() {
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * A grant's scopes: each one's localized label (the consent page's wording),
+ * with the scope id beside it. A scope outside MCP_SCOPES (offline_access)
+ * shows its id alone.
+ */
+export function GrantScopes({ scopes }: { scopes: readonly string[] }) {
+  const t = useTranslations("oauthConsent");
+  return (
+    <div className="flex flex-col gap-1">
+      {scopes.map((scope) => (
+        <div
+          key={scope}
+          data-scope={scope}
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm"
+        >
+          {isMcpScope(scope) && <span>{t(MCP_SCOPE_MESSAGES[scope])}</span>}
+          <Badge variant="outline" className="font-mono text-muted-foreground">
+            {scope}
+          </Badge>
+        </div>
+      ))}
+    </div>
   );
 }
 

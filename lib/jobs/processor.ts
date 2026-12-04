@@ -70,11 +70,14 @@ import { runProvisioning } from "@/lib/jobs/provision";
 import { handlePrepareRelease } from "@/lib/jobs/release";
 import { runTeardown } from "@/lib/jobs/teardown";
 import { privileged } from "@/lib/privileged";
+import { syncAll as syncProxmox } from "@/lib/proxmox/sync";
 import {
   DISK_CHECK_LOCK_KEY,
   DISK_CHECK_LOCK_TTL_MS,
   type JobMap,
   type JobName,
+  PROXMOX_SYNC_LOCK_KEY,
+  PROXMOX_SYNC_LOCK_TTL_MS,
   runExclusive,
 } from "@/lib/queue";
 import { appendRunOutput, completeRun } from "@/lib/run-progress";
@@ -168,6 +171,20 @@ async function runDiskCheck(): Promise<void> {
   );
   if (!ran)
     console.info("Disk check skipped: the previous one is still running");
+}
+
+// The one-minute Proxmox inventory sync, skipped while another one (or a
+// "Sync now") still runs.
+async function runProxmoxSync(): Promise<void> {
+  const ran = await runExclusive(
+    PROXMOX_SYNC_LOCK_KEY,
+    PROXMOX_SYNC_LOCK_TTL_MS,
+    async () => {
+      await syncProxmox();
+    }
+  );
+  if (!ran)
+    console.info("Proxmox sync skipped: the previous one is still running");
 }
 
 export async function handleCreateDatabaseBackup(
@@ -1502,6 +1519,9 @@ export async function processJob(job: Job): Promise<unknown> {
     case "disk.check":
       parseJobPayload(name, raw);
       return runDiskCheck();
+    case "proxmox.sync":
+      parseJobPayload(name, raw);
+      return runProxmoxSync();
     case "assistant/uploads.prune":
       parseJobPayload(name, raw);
       return pruneUnsentUploads();

@@ -16,6 +16,7 @@ import {
   scheduleEnvironmentArchivePrune,
   scheduleInstanceUpdateCheck,
   scheduleJiraSweep,
+  scheduleProxmoxSync,
   TASKS_QUEUE,
 } from "@/lib/queue";
 import { failStaleTeardownRuns } from "@/lib/teardown/repository";
@@ -98,6 +99,12 @@ export function startWorker(): Worker | null {
   // in Redis.
   scheduleDiskCheck().catch((error) => {
     console.error("Failed to schedule the disk check:", error);
+  });
+
+  // Every Proxmox connection's guests are read every minute; its scheduler
+  // lives in Redis.
+  scheduleProxmoxSync().catch((error) => {
+    console.error("Failed to schedule the Proxmox sync:", error);
   });
 
   // The hourly release check (and auto-update); its scheduler lives in Redis.

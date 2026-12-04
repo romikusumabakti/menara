@@ -2976,6 +2976,8 @@ export type KnowledgeTreeNode = Pick<
 > & { publishedAt: Date | null };
 
 export type Server = InferSelectModel<typeof servers>;
+export type ProxmoxConnection = InferSelectModel<typeof proxmoxConnections>;
+export type ProxmoxGuest = InferSelectModel<typeof proxmoxGuests>;
 export type NewServer = InferInsertModel<typeof servers>;
 
 // The logical project (parent). Deployment-level data lives on `Environment`.

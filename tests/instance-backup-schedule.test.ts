@@ -16,6 +16,7 @@ const {
   scheduleEnvironmentArchivePrune,
   scheduleInstanceBackup,
   scheduleInstanceUpdateCheck,
+  scheduleProxmoxSync,
 } = await import("@/lib/queue");
 
 it("registers one daily scheduler in the instance time zone", async () => {
@@ -109,6 +110,20 @@ it("registers the disk check every 15 minutes, under one id", async () => {
       "disk-check",
       { every: 15 * 60_000 },
       expect.objectContaining({ name: "disk.check", data: {} }),
+    ]);
+  }
+});
+
+it("registers the Proxmox sync every minute, under one id", async () => {
+  upsert.mockClear();
+  await scheduleProxmoxSync();
+  await scheduleProxmoxSync();
+  expect(upsert).toHaveBeenCalledTimes(2);
+  for (const call of upsert.mock.calls as unknown[][]) {
+    expect(call).toEqual([
+      "proxmox-sync",
+      { every: 60_000 },
+      expect.objectContaining({ name: "proxmox.sync", data: {} }),
     ]);
   }
 });

@@ -23,6 +23,7 @@ const queue = vi.hoisted(() => ({
   scheduleJiraSweep: vi.fn(async () => {}),
   scheduleDeployLockSweep: vi.fn(async () => {}),
   scheduleDiskCheck: vi.fn(async () => {}),
+  scheduleProxmoxSync: vi.fn(async () => {}),
   scheduleInstanceUpdateCheck: vi.fn(async () => {}),
   scheduleEnvironmentArchivePrune: vi.fn(async () => {}),
   scheduleAssistantUploadPrune: vi.fn(async () => {}),
@@ -55,6 +56,7 @@ describe("startWorker schedules", () => {
     await vi.waitFor(() => {
       expect(queue.scheduleDeployLockSweep).toHaveBeenCalledTimes(1);
       expect(queue.scheduleDiskCheck).toHaveBeenCalledTimes(1);
+      expect(queue.scheduleProxmoxSync).toHaveBeenCalledTimes(1);
       expect(queue.scheduleInstanceUpdateCheck).toHaveBeenCalledTimes(1);
       expect(queue.scheduleEnvironmentArchivePrune).toHaveBeenCalledTimes(1);
       expect(queue.scheduleAssistantUploadPrune).toHaveBeenCalledTimes(1);

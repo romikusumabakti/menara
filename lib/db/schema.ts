@@ -3195,9 +3195,18 @@ export const instanceSettings = pgTable(
     // The MCP server (/api/mcp) for AI agents. Off until an admin turns it
     // on; off also stops calls made with tokens issued before.
     mcpEnabled: boolean("mcp_enabled").notNull().default(false),
+    // The instance's VAPID key pair for Web Push (lib/push/vapid.ts),
+    // generated on first use; both null = not generated yet. base64url; the
+    // private key is ciphertext (encryptSecret).
+    vapidPublicKey: text("vapid_public_key"),
+    vapidPrivateKey: text("vapid_private_key"),
   },
   (t) => [
     check("instance_settings_singleton", sql`${t.id} = 1`),
+    check(
+      "instance_settings_vapid_complete_check",
+      sql`num_nonnulls(${t.vapidPublicKey}, ${t.vapidPrivateKey}) in (0, 2)`
+    ),
     check(
       "instance_settings_backup_s3_complete_check",
       sql`num_nonnulls(${t.backupS3Endpoint}, ${t.backupS3Region}, ${t.backupS3Bucket}, ${t.backupS3AccessKeyId}, ${t.backupS3SecretKey}) in (0, 5)`

@@ -225,24 +225,51 @@ describe("setMockTimeFor on a native environment", () => {
     });
   });
 
-  it("turns a failing clock API into a 502", async () => {
+  it("answers a clock API error as mockTimeClockFailed (rejected)", async () => {
     fetchMock.mockImplementation(
       async () => new Response("{}", { status: 500, statusText: "Boom" })
     );
     await expect(
       mockTime.setMockTimeFor(scopeOf("engineer"), ENV_ID, { action: "reset" })
-    ).rejects.toMatchObject({ status: 502 });
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "mockTimeClockFailed",
+      params: { reason: "rejected" },
+    });
   });
 
-  it("turns a malformed input into a 400", async () => {
+  it("answers an unreachable clock API as mockTimeClockFailed (unreachable)", async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("fetch failed");
+    });
     await expect(
       mockTime.setMockTimeFor(scopeOf("engineer"), ENV_ID, {
-        action: "advance",
-        by: "soon",
+        action: "travel",
+        to: "2026-03-01T00:00:00Z",
       })
-    ).rejects.toMatchObject({ status: 400 });
-    expect(fetchMock).not.toHaveBeenCalled();
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "mockTimeClockFailed",
+      params: { reason: "unreachable" },
+    });
   });
+
+  it.each([
+    [{ action: "advance", by: "soon" } as const, "by"],
+    [{ action: "travel", to: "yesterday" } as const, "to"],
+  ])(
+    "answers invalid input %o as mockTimeInvalidInput",
+    async (change, field) => {
+      await expect(
+        mockTime.setMockTimeFor(scopeOf("engineer"), ENV_ID, change)
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "mockTimeInvalidInput",
+        params: { field },
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
 
   it("refuses a viewer with 403", async () => {
     await expect(
@@ -297,6 +324,42 @@ describe("setMockTimeFor on a legacy environment", () => {
       "environment/mock-time.legacy",
       expect.objectContaining({ mockedAt: "2026-01-01T01:30:00.000Z" })
     );
+  });
+
+  it.each([
+    [{ action: "advance", by: "soon" } as const, "by"],
+    [{ action: "travel", to: "yesterday" } as const, "to"],
+  ])(
+    "answers invalid input %o as mockTimeInvalidInput",
+    async (change, field) => {
+      await expect(
+        mockTime.setMockTimeFor(scopeOf("engineer"), ENV_ID, change)
+      ).rejects.toMatchObject({
+        status: 400,
+        code: "mockTimeInvalidInput",
+        params: { field },
+      });
+      expect(jobs.enqueue).not.toHaveBeenCalled();
+    }
+  );
+
+  it("lets an enqueue failure propagate rather than answer 502", async () => {
+    jobs.enqueue.mockRejectedValueOnce(new Error("queue down"));
+    const error = await mockTime
+      .setMockTimeFor(scopeOf("engineer"), ENV_ID, { action: "reset" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as { status?: number }).status).toBeUndefined();
+    expect((error as Error).message).toBe("queue down");
+  });
+
+  it("keeps the session wrapper's error text and JSON shape", async () => {
+    const result = await mockTime.advanceClockLegacy(ENV_ID, "soon");
+    expect(JSON.parse(JSON.stringify(result))).toEqual({
+      success: false,
+      mode: "legacy",
+      error: "Invalid duration: soon",
+    });
   });
 
   it("refuses freeze with mockTimeFreezeUnsupported and changes nothing", async () => {

@@ -1836,6 +1836,8 @@
     "oauthConsentInvalid": "طلب التفويض هذا غير صالح أو منتهي الصلاحية. ابدأ من جديد من التطبيق.",
     "mcpEnvironmentReadOnly": "لا يمكن للوكلاء التغيير إلا في بيئات dev وQA وsandbox. استخدم {{APP_NAME}} مباشرةً لهذه البيئة.",
     "mockTimeFreezeUnsupported": "لا تحتوي هذه البيئة على واجهة برمجة للساعة، لذا لا يمكن تجميد ساعتها. استخدم الانتقال أو التقديم أو إعادة الضبط بدلاً من ذلك.",
+    "mockTimeInvalidInput": "طلب تغيير الوقت المحاكى غير صالح: تحقق من {field}.",
+    "mockTimeClockFailed": "تعذّر تغيير الساعة: {reason, select, unreachable {تعذّر الوصول إليها} other {رفضتها واجهة الساعة أو الخادم}}.",
     "mcpRateLimited": "طلبات كثيرة جدًا من هذا الوكيل. حاول مرة أخرى بعد {retryAfterSeconds} ثانية.",
     "buildNotFound": "لم تعد هذه البنية متاحة لفرع الهدف.",
     "noPreviousDeploy": "لا يوجد نشر ناجح سابق للتراجع إليه.",

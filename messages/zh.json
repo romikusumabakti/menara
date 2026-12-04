@@ -1836,6 +1836,8 @@
     "oauthConsentInvalid": "此授权请求无效或已过期。请从应用中重新开始。",
     "mcpEnvironmentReadOnly": "智能体只能修改 dev、QA 和 sandbox 环境。此环境请直接使用 {{APP_NAME}}。",
     "mockTimeFreezeUnsupported": "此环境没有时钟 API，因此无法冻结其时钟。请改用跳转、快进或重置。",
+    "mockTimeInvalidInput": "模拟时间请求无效：请检查 {field}。",
+    "mockTimeClockFailed": "无法更改时钟：{reason, select, unreachable {无法连接} other {被时钟 API 或服务器拒绝}}。",
     "mcpRateLimited": "此智能体的请求过多。请在 {retryAfterSeconds} 秒后重试。",
     "buildNotFound": "该构建已不再适用于目标的分支。",
     "noPreviousDeploy": "没有可回滚的上一次成功部署。",

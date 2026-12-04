@@ -1,4 +1,3 @@
-import { HTTPException } from "hono/http-exception";
 import {
   type AccessScope,
   accessScopeFromSession,
@@ -22,7 +21,7 @@ import {
   isoDurationSchema,
   uuidSchema,
 } from "@/lib/validation";
-import { CodedHTTPException } from "@/server/errors";
+import { CodedHTTPException, notFound } from "@/server/errors";
 
 // Run descriptions are read in the audit log, so instants go in as
 // `yyyy-MM-dd HH:mm <zone>` in the app zone rather than raw ISO strings.
@@ -36,13 +35,40 @@ export type ClockState = {
   frozen: boolean;
 };
 
+// Why an action failed, set where it happens (never read back from the
+// message text, which the UI shows as is). `failure` is not enumerable, so the
+// session routes answer with the same `{ success, error }` JSON as before.
+type Failure =
+  | { kind: "invalid"; field: string }
+  | { kind: "unreachable" }
+  | { kind: "rejected" }
+  | { kind: "internal"; cause: unknown };
+
 export type LegacyResult =
   | { success: true; mode: "legacy"; runId: string }
-  | { success: false; mode: "legacy"; error: string };
+  | { success: false; mode: "legacy"; error: string; failure?: Failure };
 
 export type ApiResult<T = ClockState> =
   | { success: true; data: T }
-  | { success: false; error: string };
+  | { success: false; error: string; failure?: Failure };
+
+function failed(
+  error: string,
+  failure: Failure
+): { success: false; error: string; failure?: Failure } {
+  const result = { success: false as const, error };
+  Object.defineProperty(result, "failure", { value: failure });
+  return result;
+}
+
+function failedLegacy(
+  error: string,
+  failure: Failure
+): Extract<LegacyResult, { success: false }> {
+  const result = { success: false as const, mode: "legacy" as const, error };
+  Object.defineProperty(result, "failure", { value: failure });
+  return result;
+}
 
 // 30s leaves headroom for endpoints that do non-trivial work on receiving the
 // new time (e.g. restarting workers). The previous 5s timed out under normal
@@ -198,7 +224,7 @@ async function callMutating(
       "failed",
       error
     );
-    return { success: false, error };
+    return failed(error, { kind: "unreachable" });
   }
   if (!response.ok) {
     const error = await describeHttpError(response);
@@ -210,7 +236,7 @@ async function callMutating(
       "failed",
       error
     );
-    return { success: false, error };
+    return failed(error, { kind: "rejected" });
   }
 
   let data: ClockState | null = null;
@@ -227,7 +253,7 @@ async function callMutating(
           "failed",
           error
         );
-        return { success: false, error };
+        return failed(error, { kind: "rejected" });
       }
       data = parsed;
     } catch (err) {
@@ -240,7 +266,7 @@ async function callMutating(
         "failed",
         error
       );
-      return { success: false, error };
+      return failed(error, { kind: "rejected" });
     }
   }
 
@@ -253,30 +279,29 @@ async function getClockStateIn(
   environmentId: string
 ): Promise<ApiResult<ClockState>> {
   const ctx = await requireEnvironment(scope, environmentId);
-  if (!ctx.ok) return { success: false, error: ctx.error };
+  if (!ctx.ok)
+    return failed(ctx.error, { kind: "invalid", field: "environmentId" });
   let response: Response;
   try {
     response = await clockFetch(ctx.environment, { method: "GET" });
   } catch (err) {
-    return { success: false, error: describeFetchError(err) };
+    return failed(describeFetchError(err), { kind: "unreachable" });
   }
   if (!response.ok) {
-    return { success: false, error: await describeHttpError(response) };
+    return failed(await describeHttpError(response), { kind: "rejected" });
   }
   try {
     const parsed = await response.json();
     if (!isClockState(parsed)) {
-      return {
-        success: false,
-        error: "Unexpected response shape from clock API",
-      };
+      return failed("Unexpected response shape from clock API", {
+        kind: "rejected",
+      });
     }
     return { success: true, data: parsed };
   } catch (err) {
-    return {
-      success: false,
-      error: `Invalid JSON from clock API: ${describeFetchError(err)}`,
-    };
+    return failed(`Invalid JSON from clock API: ${describeFetchError(err)}`, {
+      kind: "rejected",
+    });
   }
 }
 
@@ -289,9 +314,10 @@ async function travelClockIn(
   const ctx = await requireEnvironment(scope, environmentId, {
     clock: ["control"],
   });
-  if (!ctx.ok) return { success: false, error: ctx.error };
+  if (!ctx.ok)
+    return failed(ctx.error, { kind: "invalid", field: "environmentId" });
   if (!isoDateTimeSchema.safeParse(target).success) {
-    return { success: false, error: "Invalid target timestamp" };
+    return failed("Invalid target timestamp", { kind: "invalid", field: "to" });
   }
   const result = await callMutating(
     ctx.environment,
@@ -321,9 +347,10 @@ async function freezeClockIn(
   const ctx = await requireEnvironment(scope, environmentId, {
     clock: ["control"],
   });
-  if (!ctx.ok) return { success: false, error: ctx.error };
+  if (!ctx.ok)
+    return failed(ctx.error, { kind: "invalid", field: "environmentId" });
   if (at !== null && !isoDateTimeSchema.safeParse(at).success) {
-    return { success: false, error: "Invalid freeze timestamp" };
+    return failed("Invalid freeze timestamp", { kind: "invalid", field: "at" });
   }
   const body = at ? { at } : undefined;
   const description = at
@@ -357,9 +384,10 @@ async function advanceClockIn(
   const ctx = await requireEnvironment(scope, environmentId, {
     clock: ["control"],
   });
-  if (!ctx.ok) return { success: false, error: ctx.error };
+  if (!ctx.ok)
+    return failed(ctx.error, { kind: "invalid", field: "environmentId" });
   if (!isoDurationSchema.safeParse(duration).success) {
-    return { success: false, error: "Invalid duration" };
+    return failed("Invalid duration", { kind: "invalid", field: "by" });
   }
   const result = await callMutating(
     ctx.environment,
@@ -388,7 +416,8 @@ async function resetClockIn(
   const ctx = await requireEnvironment(scope, environmentId, {
     clock: ["control"],
   });
-  if (!ctx.ok) return { success: false, error: ctx.error };
+  if (!ctx.ok)
+    return failed(ctx.error, { kind: "invalid", field: "environmentId" });
   // DELETE /clock returns 204 No Content — don't try to parse a body.
   const result = await callMutating(
     ctx.environment,
@@ -418,9 +447,10 @@ async function mockProjectTimeLegacyIn(
   const ctx = await requireEnvironment(scope, environmentId, {
     clock: ["control"],
   });
-  if (!ctx.ok) return { success: false, mode: "legacy", error: ctx.error };
+  if (!ctx.ok)
+    return failedLegacy(ctx.error, { kind: "invalid", field: "environmentId" });
   if (!isoDateTimeSchema.safeParse(mockedAt).success) {
-    return { success: false, mode: "legacy", error: "Invalid timestamp" };
+    return failedLegacy("Invalid timestamp", { kind: "invalid", field: "to" });
   }
   try {
     const runId = await createRun({
@@ -444,7 +474,10 @@ async function mockProjectTimeLegacyIn(
     );
     return { success: true, mode: "legacy", runId };
   } catch (error) {
-    return { success: false, mode: "legacy", error: describeFetchError(error) };
+    return failedLegacy(describeFetchError(error), {
+      kind: "internal",
+      cause: error,
+    });
   }
 }
 
@@ -483,7 +516,8 @@ async function getClockStateLegacyIn(
   environmentId: string
 ): Promise<ApiResult<ClockState>> {
   const ctx = await requireEnvironment(scope, environmentId);
-  if (!ctx.ok) return { success: false, error: ctx.error };
+  if (!ctx.ok)
+    return failed(ctx.error, { kind: "invalid", field: "environmentId" });
   try {
     const stdout = await executeRemoteCommand(
       legacyCredentials(ctx.environment),
@@ -492,10 +526,9 @@ async function getClockStateLegacyIn(
     const now = stdout.trim();
     const remoteMs = new Date(now).getTime();
     if (Number.isNaN(remoteMs)) {
-      return {
-        success: false,
-        error: `Invalid date output from server: ${now}`,
-      };
+      return failed(`Invalid date output from server: ${now}`, {
+        kind: "rejected",
+      });
     }
     const drift = Math.abs(Date.now() - remoteMs);
     return {
@@ -507,7 +540,7 @@ async function getClockStateLegacyIn(
       },
     };
   } catch (err) {
-    return { success: false, error: describeFetchError(err) };
+    return failed(describeFetchError(err), { kind: "unreachable" });
   }
 }
 
@@ -520,14 +553,14 @@ async function advanceClockLegacyIn(
   const ctx = await requireEnvironment(scope, environmentId, {
     clock: ["control"],
   });
-  if (!ctx.ok) return { success: false, mode: "legacy", error: ctx.error };
+  if (!ctx.ok)
+    return failedLegacy(ctx.error, { kind: "invalid", field: "environmentId" });
   const offsetMs = parseIsoDurationMs(duration);
   if (offsetMs === null) {
-    return {
-      success: false,
-      mode: "legacy",
-      error: `Invalid duration: ${duration}`,
-    };
+    return failedLegacy(`Invalid duration: ${duration}`, {
+      kind: "invalid",
+      field: "by",
+    });
   }
   // Anchor on the backend server's *current* clock so an advance applied to an
   // already-mocked time shifts from there, not from Menara's wall clock.
@@ -541,7 +574,7 @@ async function advanceClockLegacyIn(
     const parsed = new Date(stdout.trim()).getTime();
     baseMs = Number.isNaN(parsed) ? Date.now() : parsed;
   } catch (err) {
-    return { success: false, mode: "legacy", error: describeFetchError(err) };
+    return failedLegacy(describeFetchError(err), { kind: "unreachable" });
   }
   const targetIso = new Date(baseMs + offsetMs).toISOString();
   try {
@@ -566,7 +599,10 @@ async function advanceClockLegacyIn(
     );
     return { success: true, mode: "legacy", runId };
   } catch (err) {
-    return { success: false, mode: "legacy", error: describeFetchError(err) };
+    return failedLegacy(describeFetchError(err), {
+      kind: "internal",
+      cause: err,
+    });
   }
 }
 
@@ -578,7 +614,8 @@ async function resetClockLegacyIn(
   const ctx = await requireEnvironment(scope, environmentId, {
     clock: ["control"],
   });
-  if (!ctx.ok) return { success: false, mode: "legacy", error: ctx.error };
+  if (!ctx.ok)
+    return failedLegacy(ctx.error, { kind: "invalid", field: "environmentId" });
   try {
     const runId = await createRun({
       environmentId: ctx.environment.id,
@@ -600,7 +637,10 @@ async function resetClockLegacyIn(
     );
     return { success: true, mode: "legacy", runId };
   } catch (err) {
-    return { success: false, mode: "legacy", error: describeFetchError(err) };
+    return failedLegacy(describeFetchError(err), {
+      kind: "internal",
+      cause: err,
+    });
   }
 }
 
@@ -705,8 +745,10 @@ export async function setMockTimeFor(
     clock: ["control"],
   });
   if (!ctx.ok) {
-    throw new HTTPException(ctx.error === "Environment not found" ? 404 : 400, {
-      message: ctx.error,
+    if (ctx.error === "Environment not found") notFound();
+    throw mockTimeFailure(ctx.error, {
+      kind: "invalid",
+      field: "environmentId",
     });
   }
   const legacy = clockUrl(ctx.environment) === null;
@@ -725,13 +767,13 @@ export async function setMockTimeFor(
         : change.action === "advance"
           ? await advanceClockLegacyIn(scope, environmentId, change.by, via)
           : await resetClockLegacyIn(scope, environmentId, via);
-    if (!result.success) throw mockTimeFailure(result.error);
+    if (!result.success) throw mockTimeFailure(result.error, result.failure);
     return { mode: "legacy", runId: result.runId };
   }
 
   if (change.action === "reset") {
     const result = await resetClockIn(scope, environmentId, via);
-    if (!result.success) throw mockTimeFailure(result.error);
+    if (!result.success) throw mockTimeFailure(result.error, result.failure);
     // Reset hands the clock back to real time; the API answers 204.
     return {
       mode: "native",
@@ -744,14 +786,29 @@ export async function setMockTimeFor(
       : change.action === "advance"
         ? await advanceClockIn(scope, environmentId, change.by, via)
         : await freezeClockIn(scope, environmentId, null, via);
-  if (!result.success) throw mockTimeFailure(result.error);
+  if (!result.success) throw mockTimeFailure(result.error, result.failure);
   return { mode: "native", clock: result.data };
 }
 
-// The services answer a refused input as "Invalid …"; anything else is the
-// clock API or the server failing, which is a bad gateway.
-function mockTimeFailure(error: string): HTTPException {
-  return new HTTPException(error.startsWith("Invalid") ? 400 : 502, {
-    message: error,
-  });
+// A refused input is a 400 and an unreachable or refusing clock a 502, each
+// with its code; an internal fault (run, queue, database) is not the caller's
+// or the clock's and propagates as it was thrown.
+function mockTimeFailure(error: string, failure?: Failure): Error {
+  switch (failure?.kind) {
+    case "invalid":
+      return new CodedHTTPException(400, "mockTimeInvalidInput", error, {
+        field: failure.field,
+      });
+    case "unreachable":
+    case "rejected":
+      return new CodedHTTPException(502, "mockTimeClockFailed", error, {
+        reason: failure.kind,
+      });
+    case "internal":
+      return failure.cause instanceof Error
+        ? failure.cause
+        : new Error(error, { cause: failure.cause });
+    default:
+      return new Error(error);
+  }
 }

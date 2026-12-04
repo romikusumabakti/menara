@@ -1836,6 +1836,8 @@
     "oauthConsentInvalid": "Permintaan otorisasi ini tidak valid atau sudah kedaluwarsa. Mulai lagi dari aplikasinya.",
     "mcpEnvironmentReadOnly": "Agent hanya boleh mengubah environment dev, QA, dan sandbox. Gunakan {{APP_NAME}} langsung untuk environment ini.",
     "mockTimeFreezeUnsupported": "Environment ini tidak punya API jam, jadi jamnya tidak bisa dibekukan. Gunakan travel, advance, atau reset.",
+    "mockTimeInvalidInput": "Permintaan mock time tidak valid: periksa {field}.",
+    "mockTimeClockFailed": "Jam tidak bisa diubah: {reason, select, unreachable {tidak dapat dijangkau} other {ditolak oleh API jam atau server}}.",
     "mcpRateLimited": "Terlalu banyak permintaan dari agent ini. Coba lagi dalam {retryAfterSeconds} detik.",
     "buildNotFound": "Build ini sudah tidak tersedia untuk branch target.",
     "noPreviousDeploy": "Tidak ada deploy sukses sebelumnya untuk di-rollback.",

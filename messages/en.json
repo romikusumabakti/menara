@@ -1836,6 +1836,8 @@
     "oauthConsentInvalid": "This authorization request is invalid or has expired. Start again from the app.",
     "mcpEnvironmentReadOnly": "Agents can change only dev, QA and sandbox environments. Use {{APP_NAME}} itself for this one.",
     "mockTimeFreezeUnsupported": "This environment has no clock API, so its clock cannot be frozen. Travel, advance or reset it instead.",
+    "mockTimeInvalidInput": "The mock-time request is invalid: check {field}.",
+    "mockTimeClockFailed": "The clock could not be changed: it was {reason, select, unreachable {unreachable} other {rejected by the clock API or server}}.",
     "mcpRateLimited": "Too many requests from this agent. Try again in {retryAfterSeconds} seconds.",
     "buildNotFound": "This build is no longer available for the target's branch.",
     "noPreviousDeploy": "There is no previous successful deploy to roll back to.",

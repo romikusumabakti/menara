@@ -3,6 +3,7 @@ import { bootBrandName } from "@/lib/instance-branding";
 import { MENARA_VERSION } from "@/lib/version";
 import type { McpCaller } from "./gate";
 import { registerReadTools } from "./read-tools";
+import { registerRunTools } from "./tools/runs";
 import { registerWriteTools } from "./write-tools";
 
 /**
@@ -20,6 +21,7 @@ export function createMenaraMcpServer(caller: McpCaller): McpServer {
     version: MENARA_VERSION,
   });
   registerReadTools(server, caller);
+  registerRunTools(server, caller);
   registerWriteTools(server, caller);
   return server;
 }

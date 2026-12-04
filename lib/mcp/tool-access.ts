@@ -32,6 +32,13 @@ export const WRITE_TOOL_SCOPES = {
   move_document: "knowledge:write",
   deploy: "deploys:write",
   rollback: "deploys:write",
+  lock_deploys: "deploys:write",
+  unlock_deploys: "deploys:write",
+  create_backup: "databases:write",
+  set_backup_note: "databases:write",
+  create_database: "databases:write",
+  control_service: "services:write",
+  set_mock_time: "clock:write",
 } as const satisfies Record<string, McpScope>;
 
 export type WriteToolName = keyof typeof WRITE_TOOL_SCOPES;
@@ -85,6 +92,16 @@ export const TOOL_REQUIREMENTS: Readonly<
   move_document: { org: { knowledge: ["write"] } },
   deploy: { project: { deploy: ["run"] } },
   rollback: { project: { deploy: ["rollback"] } },
+  // Locking is for the environment's owner and engineers (canLock); every
+  // engineer holds deploy:run, so that is the statement that lists it.
+  lock_deploys: { project: { deploy: ["run"] } },
+  unlock_deploys: { project: { deploy: ["run"] } },
+  create_backup: { project: { database: ["backup"] } },
+  set_backup_note: { project: { database: ["backup"] } },
+  create_database: { project: { database: ["create"] } },
+  // QA restarts; start and stop get the core's coded 403 for them.
+  control_service: { project: { service: ["restart"] } },
+  set_mock_time: { project: { clock: ["control"] } },
 };
 
 /** Whether the caller's role meets `requirement` anywhere it could act. */

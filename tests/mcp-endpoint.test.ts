@@ -425,6 +425,13 @@ const WRITE_TOOLS = [
   "move_document",
   "deploy",
   "rollback",
+  "lock_deploys",
+  "unlock_deploys",
+  "create_backup",
+  "set_backup_note",
+  "create_database",
+  "control_service",
+  "set_mock_time",
 ];
 
 const callBody = (name: string, id = 1) => ({

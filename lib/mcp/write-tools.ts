@@ -3,10 +3,8 @@ import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
 import { issueUrl } from "@/lib/assistant/tools/links";
-import { loadProjectEntries, visibleProjects } from "@/lib/assistant/viewer";
 import { db } from "@/lib/db";
-import { deployTargets, environments, labels } from "@/lib/db/schema";
-import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
+import { deployTargets, labels } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
 import {
   issuePrioritySchema,
@@ -31,7 +29,9 @@ import {
 import {
   refuseAction,
   resolveAssignee,
+  resolveEnvironment,
   resolveIssue,
+  resolveProject,
   runnerFor,
   ToolRefusal,
   toolOk,
@@ -39,6 +39,7 @@ import {
 } from "./tool-kit";
 import { registerIssueTools } from "./tools/issues";
 import { registerKnowledgeTools } from "./tools/knowledge";
+import { registerOperationTools } from "./tools/operations";
 
 // Menara's write tools over MCP. Each one resolves the names an agent knows
 // (project key, issue key, environment slug, component, label, email) inside
@@ -50,54 +51,6 @@ import { registerKnowledgeTools } from "./tools/knowledge";
 // scope is checked before the call reaches it (server/routes/mcp).
 
 // --- Name resolution, inside the viewer's scope -----------------------------
-
-type Project = { id: string; key: string };
-
-/** A project the viewer sees, by key (any case). */
-async function resolveProject(
-  caller: McpCaller,
-  projectKey: string
-): Promise<Project> {
-  const visible = visibleProjects(caller.viewer, await loadProjectEntries());
-  const key = projectKey.trim().toUpperCase();
-  const project = visible.find((p) => p.key.toUpperCase() === key);
-  if (!project) {
-    throw unknownName(
-      "unknownProject",
-      "project",
-      projectKey,
-      visible.map((p) => p.key)
-    );
-  }
-  return project;
-}
-
-/**
- * An environment of the project, by slug: its current one, or one it had
- * before a rename (as a `/KEY/slug` link resolves).
- */
-async function resolveEnvironment(
-  project: Project,
-  slug: string
-): Promise<{ id: string }> {
-  const resolved = await resolveEnvironmentBySlug(project.id, slug.trim());
-  // An alias keeps naming an environment that moved to another project,
-  // which the viewer may not see: only this project's count.
-  if (resolved && resolved.environment.projectId === project.id) {
-    return resolved.environment;
-  }
-  const rows = await db
-    .select({ slug: environments.slug })
-    .from(environments)
-    .where(eq(environments.projectId, project.id))
-    .orderBy(asc(environments.slug));
-  throw unknownName(
-    "unknownEnvironment",
-    `environment in ${project.key}`,
-    slug,
-    rows.map((row) => row.slug)
-  );
-}
 
 /** The deploy target of `component` in the environment. */
 async function resolveTarget(
@@ -477,4 +430,5 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
 
   registerIssueTools(server, caller, run, allowed);
   registerKnowledgeTools(server, caller, run, allowed);
+  registerOperationTools(server, caller, run, allowed);
 }

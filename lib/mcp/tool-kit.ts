@@ -4,14 +4,14 @@ import { HTTPException } from "hono/http-exception";
 import { assignableUsersWhere } from "@/lib/assignees";
 import { loadProjectEntries, visibleProjects } from "@/lib/assistant/viewer";
 import { db } from "@/lib/db";
-import { issues, projectMembers, users } from "@/lib/db/schema";
+import { environments, issues, projectMembers, users } from "@/lib/db/schema";
+import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
 import { errorSummary } from "@/lib/error-summary";
 import { issueKey } from "@/lib/issue-key";
 import { CodedHTTPException, errorCode } from "@/server/errors";
 import { resolveIssueKeyFor } from "@/server/services/issues";
 import type { McpCaller } from "./gate";
 import { logCall } from "./read-tools";
-import type { WriteToolName } from "./tool-access";
 
 // What every MCP write tool shares: the refusal type, the result shapes, the
 // per-call runner with its error mapping, and the name resolvers that work
@@ -172,6 +172,54 @@ export async function resolveIssue(
   };
 }
 
+export type Project = { id: string; key: string };
+
+/** A project the viewer sees, by key (any case). */
+export async function resolveProject(
+  caller: McpCaller,
+  projectKey: string
+): Promise<Project> {
+  const visible = visibleProjects(caller.viewer, await loadProjectEntries());
+  const key = projectKey.trim().toUpperCase();
+  const project = visible.find((p) => p.key.toUpperCase() === key);
+  if (!project) {
+    throw unknownName(
+      "unknownProject",
+      "project",
+      projectKey,
+      visible.map((p) => p.key)
+    );
+  }
+  return project;
+}
+
+/**
+ * An environment of the project, by slug: its current one, or one it had
+ * before a rename (as a `/KEY/slug` link resolves).
+ */
+export async function resolveEnvironment(
+  project: Project,
+  slug: string
+): Promise<{ id: string; slug: string }> {
+  const resolved = await resolveEnvironmentBySlug(project.id, slug.trim());
+  // An alias keeps naming an environment that moved to another project,
+  // which the viewer may not see: only this project's count.
+  if (resolved && resolved.environment.projectId === project.id) {
+    return resolved.environment;
+  }
+  const rows = await db
+    .select({ slug: environments.slug })
+    .from(environments)
+    .where(eq(environments.projectId, project.id))
+    .orderBy(asc(environments.slug));
+  throw unknownName(
+    "unknownEnvironment",
+    `environment in ${project.key}`,
+    slug,
+    rows.map((row) => row.slug)
+  );
+}
+
 /** A user the issue may be assigned to in the project, by email (any case). */
 export async function resolveAssignee(
   projectId: string,
@@ -198,7 +246,7 @@ export async function resolveAssignee(
 /** Runs a tool body with the per-call log line and the error mapping. */
 export const runnerFor =
   (caller: McpCaller) =>
-  <I>(name: WriteToolName, body: (input: I) => Promise<CallToolResult>) =>
+  <I>(name: string, body: (input: I) => Promise<CallToolResult>) =>
   async (input: I): Promise<CallToolResult> => {
     const startedAt = performance.now();
     let result: CallToolResult;

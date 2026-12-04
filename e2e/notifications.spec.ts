@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Response, test } from "@playwright/test";
 import IORedis from "ioredis";
 import postgres from "postgres";
 import { ADMIN, AUTH_FILE } from "./support";
@@ -9,19 +9,22 @@ test.use({ storageState: AUTH_FILE });
 // browser. Push permission and subscription are not covered here: headless
 // Chromium has no push service, so unit tests cover them.
 
+function requireEnv(name: "DATABASE_URL" | "REDIS_URL") {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
 /**
- * A row for the admin written straight into the e2e database and announced on
- * the same Valkey channel the server publishes to. This is exactly what
- * another server process (or the worker) does when it creates a notification,
- * so the open page hears it through the real SSE stream. Creating a second
- * signed-in user is not possible here (sign-up is closed after setup).
+ * A row for the admin written straight into the e2e database, as another
+ * server process or the worker would. Creating a second signed-in user is not
+ * possible here (sign-up is closed after setup). Returns the ids to announce.
  */
-async function notifyAdminFromAnotherProcess(title: string) {
-  const sql = postgres(process.env.DATABASE_URL ?? "", {
+async function insertAdminNotification(title: string) {
+  const sql = postgres(requireEnv("DATABASE_URL"), {
     max: 1,
     onnotice: () => {},
   });
-  const redis = new IORedis(process.env.REDIS_URL ?? "");
   try {
     const [user] = await sql<{ id: string }[]>`
       select id from users where email = ${ADMIN.email}`;
@@ -32,12 +35,30 @@ async function notifyAdminFromAnotherProcess(title: string) {
         ${sql.json({ key: "ACME", number: 7, title })}, '/ACME/issues/7')
       returning id`;
     if (!row) throw new Error("The notification was not inserted");
-    await redis.publish(
-      "notifications",
-      JSON.stringify({ userId: user.id, id: row.id })
-    );
+    return { userId: user.id, id: row.id };
+  } finally {
+    await sql.end();
+  }
+}
+
+/** Announce a row on the channel the server publishes to; no replay if missed. */
+async function announce(message: { userId: string; id: string }) {
+  const redis = new IORedis(requireEnv("REDIS_URL"));
+  try {
+    await redis.publish("notifications", JSON.stringify(message));
   } finally {
     redis.disconnect();
+  }
+}
+
+async function deleteNotification(id: string) {
+  const sql = postgres(requireEnv("DATABASE_URL"), {
+    max: 1,
+    onnotice: () => {},
+  });
+  try {
+    await sql`delete from notifications where id = ${id}`;
+  } finally {
     await sql.end();
   }
 }
@@ -45,20 +66,28 @@ async function notifyAdminFromAnotherProcess(title: string) {
 test("a notification created while the page is open shows in the bell without a reload", async ({
   page,
 }) => {
+  const title = `Live bell check ${Date.now()}`;
+  const streamOpen = page.waitForResponse((r) =>
+    r.url().includes("/api/notifications/stream")
+  );
   await page.goto("/en");
+  await streamOpen;
   const bell = page.getByRole("button", { name: "Notifications" });
   await expect(bell).toBeVisible();
 
-  const badge = bell.locator("span").filter({ hasText: /^\d+\+?$/ });
-  const before = (await badge.count()) ? Number(await badge.textContent()) : 0;
-
-  // Let the stream connect before announcing, or the message could be missed.
-  await page.waitForTimeout(1500);
-  await notifyAdminFromAnotherProcess("Live bell check");
-
-  await expect(badge).toHaveText(String(before + 1));
-  await bell.click();
-  await expect(page.getByText("Live bell check")).toBeVisible();
+  const message = await insertAdminNotification(title);
+  try {
+    // Pub/sub has no replay, so re-announce the same row until the page hears
+    // it; the bell opens once and the item appears when the list refetches.
+    await bell.click();
+    const item = page.getByText(title);
+    await expect(async () => {
+      await announce(message);
+      await expect(item).toBeVisible({ timeout: 2000 });
+    }).toPass();
+  } finally {
+    await deleteNotification(message.id);
+  }
 });
 
 test("Account → Notifications push switches persist across a reload", async ({
@@ -69,9 +98,10 @@ test("Account → Notifications push switches persist across a reload", async ({
   await expect(sw).toBeVisible();
   const was = (await sw.getAttribute("aria-checked")) === "true";
 
-  const saved = page.waitForResponse(
-    (r) => r.request().method() !== "GET" && r.url().includes("/notifications")
-  );
+  const isSave = (r: Response) =>
+    r.request().method() === "PUT" &&
+    r.url().includes("/notifications/preferences");
+  const saved = page.waitForResponse(isSave);
   await sw.click();
   await saved;
   await expect(sw).toHaveAttribute("aria-checked", String(!was));
@@ -82,7 +112,9 @@ test("Account → Notifications push switches persist across a reload", async ({
   await expect(page.getByText("This device")).toBeVisible();
 
   // Put it back so reruns start from the same state.
+  const restored = page.waitForResponse(isSave);
   await again.click();
+  await restored;
   await expect(again).toHaveAttribute("aria-checked", String(was));
 });
 

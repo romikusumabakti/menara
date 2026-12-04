@@ -34,18 +34,24 @@ vi.mock("@/components/dialog-provider", () => ({
   useDialog: () => ({ confirm: (o: unknown) => h.confirm(o) }),
 }));
 
-function Harness({ dirty }: { dirty: boolean }) {
-  h.release = useUnsavedChangesGuard(dirty).release;
+function Harness({
+  dirty,
+  saving = false,
+}: {
+  dirty: boolean;
+  saving?: boolean;
+}) {
+  h.release = useUnsavedChangesGuard(dirty, saving).release;
   return null;
 }
 
 let container: HTMLDivElement;
 let root: Root;
-const render = (dirty: boolean) =>
+const render = (dirty: boolean, saving = false) =>
   act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages}>
-        <Harness dirty={dirty} />
+        <Harness dirty={dirty} saving={saving} />
       </IntlProvider>
     );
   });
@@ -72,14 +78,14 @@ describe("useUnsavedChangesGuard", () => {
     expect(h.confirm).not.toHaveBeenCalled();
   });
 
-  it("asks with a destructive Discard / Keep editing dialog while dirty", async () => {
+  it("asks with a destructive Leave / Stay dialog while dirty", async () => {
     await render(true);
     expect(await h.opts?.shouldBlockFn()).toBe(true);
     expect(h.confirm).toHaveBeenCalledWith({
-      title: "Discard changes?",
+      title: "Discard unsaved changes?",
       description: expect.any(String),
-      confirmText: "Discard",
-      cancelText: "Keep editing",
+      confirmText: "Leave",
+      cancelText: "Stay",
       destructive: true,
     });
     expect(h.opts?.enableBeforeUnload()).toBe(true);
@@ -105,5 +111,40 @@ describe("useUnsavedChangesGuard", () => {
     expect(await h.opts?.shouldBlockFn()).toBe(false);
     expect(h.opts?.enableBeforeUnload()).toBe(false);
     expect(h.confirm).not.toHaveBeenCalled();
+  });
+
+  it("blocks without a dialog while a save is in flight", async () => {
+    await render(true, true);
+    expect(await h.opts?.shouldBlockFn()).toBe(true);
+    expect(h.confirm).not.toHaveBeenCalled();
+  });
+
+  it("lets the save's own redirect through even while pending", async () => {
+    await render(true, true);
+    act(() => h.release?.());
+    expect(await h.opts?.shouldBlockFn()).toBe(false);
+    expect(h.confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks normally again after a failed save", async () => {
+    await render(true, true);
+    await render(true, false);
+    expect(await h.opts?.shouldBlockFn()).toBe(true);
+    expect(h.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one dialog between two quick navigations", async () => {
+    let answer: (v: boolean) => void = () => {};
+    h.confirm.mockReturnValue(new Promise<boolean>((r) => (answer = r)));
+    await render(true);
+    const first = h.opts?.shouldBlockFn();
+    const second = h.opts?.shouldBlockFn();
+    answer(true);
+    expect(await first).toBe(false);
+    expect(await second).toBe(false);
+    expect(h.confirm).toHaveBeenCalledTimes(1);
+    h.confirm.mockResolvedValue(false);
+    expect(await h.opts?.shouldBlockFn()).toBe(true);
+    expect(h.confirm).toHaveBeenCalledTimes(2);
   });
 });

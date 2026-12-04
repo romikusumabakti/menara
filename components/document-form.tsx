@@ -143,7 +143,7 @@ export function DocumentForm({
     docType !== initial.docType;
 
   // One router blocker covers in-app navigation, back/forward and tab close.
-  const { release } = useUnsavedChangesGuard(dirty);
+  const { release } = useUnsavedChangesGuard(dirty, isPending);
 
   const canSubmit = title.trim().length > 0 && collectionId && !isPending;
 
@@ -191,17 +191,24 @@ export function DocumentForm({
   // Latest handler through a ref so the listener is bound once.
   const saveRef = useRef(onSubmit);
   saveRef.current = onSubmit;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const isEdit = mode.type === "edit";
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key.toLowerCase() !== "s" || e.isComposing) return;
+      // `code` covers layouts where the S key types a non-Latin letter.
+      if ((e.key.toLowerCase() !== "s" && e.code !== "KeyS") || e.isComposing)
+        return;
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       if (!isSaveShortcutTarget(e.target)) return;
       e.preventDefault();
+      // An untouched edit has nothing to save; don't write a no-op revision.
+      if (isEdit && !dirtyRef.current) return;
       saveRef.current();
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [isEdit]);
 
   function onDelete() {
     if (mode.type !== "edit") return;
@@ -212,6 +219,7 @@ export function DocumentForm({
         return;
       }
       toast.success(t("deleted"));
+      release();
       router.push("/knowledge");
     });
   }

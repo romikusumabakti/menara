@@ -108,6 +108,7 @@ beforeEach(() => {
   nav.router.push.mockClear();
   api.updateDocument.mockReset();
   api.createDocument.mockReset();
+  api.deleteDocument.mockReset();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -269,6 +270,13 @@ async function press(
 
 const indicator = () =>
   document.querySelector('[data-slot="unsaved-indicator"]');
+// A save that stays in flight until `finish()` ends it as a failure. Leaving
+// an async transition pending would bleed into the next test's render.
+function holdSave() {
+  let end: (v: { success: boolean }) => void = () => {};
+  api.updateDocument.mockReturnValue(new Promise((r) => (end = r)));
+  return () => act(async () => end({ success: false }));
+}
 const saved = { success: true, data: { slug: "intro" } };
 
 describe("unsaved-changes indicator", () => {
@@ -294,6 +302,7 @@ describe("Ctrl/Cmd+S", () => {
   it("saves from the title, swallowing the browser's save dialog", async () => {
     api.updateDocument.mockResolvedValue(saved);
     await render(edit);
+    await typeTitle("Changed");
     const ev = await press(title());
     expect(ev.defaultPrevented).toBe(true);
     expect(api.updateDocument).toHaveBeenCalledTimes(1);
@@ -302,6 +311,7 @@ describe("Ctrl/Cmd+S", () => {
   it("accepts Cmd+S and ignores other chords", async () => {
     api.updateDocument.mockResolvedValue(saved);
     await render(edit);
+    await typeTitle("Changed");
     await press(title(), { metaKey: true });
     expect(api.updateDocument).toHaveBeenCalledTimes(1);
     const plain = await press(title(), {});
@@ -312,12 +322,34 @@ describe("Ctrl/Cmd+S", () => {
   });
 
   it("does not start a second save while one is in flight", async () => {
-    api.updateDocument.mockReturnValue(new Promise(() => {}));
+    const finish = holdSave();
     await render(edit);
+    await typeTitle("Changed");
     await press(title());
     const again = await press(title());
     expect(again.defaultPrevented).toBe(true);
     expect(api.updateDocument).toHaveBeenCalledTimes(1);
+    await finish();
+  });
+
+  it("saves on the physical S key under a non-Latin layout", async () => {
+    api.updateDocument.mockResolvedValue(saved);
+    await render(edit);
+    await typeTitle("Changed");
+    const ev = await press(title(), {
+      ctrlKey: true,
+      key: "ы",
+      code: "KeyS",
+    });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(api.updateDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("swallows the browser dialog but writes nothing when an edit is clean", async () => {
+    await render(edit);
+    const ev = await press(title());
+    expect(ev.defaultPrevented).toBe(true);
+    expect(api.updateDocument).not.toHaveBeenCalled();
   });
 
   it("does not save an untitled document", async () => {
@@ -364,9 +396,9 @@ describe("leaving with unsaved edits", () => {
     expect(await nav.blocker?.shouldBlockFn()).toBe(false);
     expect(nav.confirm).toHaveBeenCalledTimes(2);
     expect(nav.confirm.mock.calls[0]?.[0]).toMatchObject({
-      title: "Discard changes?",
-      confirmText: "Discard",
-      cancelText: "Keep editing",
+      title: "Discard unsaved changes?",
+      confirmText: "Leave",
+      cancelText: "Stay",
     });
   });
 
@@ -396,12 +428,50 @@ describe("leaving with unsaved edits", () => {
     expect(nav.blocker?.enableBeforeUnload()).toBe(false);
   });
 
+  it("blocks silently while a save is in flight", async () => {
+    const finish = holdSave();
+    await render(edit);
+    await typeTitle("Changed");
+    await press(title());
+    expect(await nav.blocker?.shouldBlockFn()).toBe(true);
+    expect(nav.confirm).not.toHaveBeenCalled();
+    await finish();
+  });
+
+  it("does not ask after a confirmed delete navigates away", async () => {
+    api.deleteDocument.mockResolvedValue({ success: true });
+    await render(
+      <DocumentForm
+        mode={{ type: "edit", canDelete: true, document: existing }}
+        collections={collections}
+      />
+    );
+    await typeTitle("Changed");
+    await act(async () => {
+      (
+        document.querySelector('[aria-label="More"]') as HTMLElement
+      ).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (n) => n.textContent === "Delete"
+    ) as HTMLElement;
+    await act(async () => item.click());
+    const confirmBtn = [...document.querySelectorAll("button")]
+      .reverse()
+      .find((b) => b.textContent === "Delete") as HTMLElement;
+    await act(async () => confirmBtn.click());
+    expect(nav.router.push).toHaveBeenCalledWith("/knowledge");
+    expect(await nav.blocker?.shouldBlockFn()).toBe(false);
+    expect(nav.confirm).not.toHaveBeenCalled();
+  });
+
   it("keeps asking when the save fails", async () => {
     api.updateDocument.mockResolvedValue({ success: false, message: "boom" });
     await render(edit);
     await typeTitle("Changed");
     await press(title());
     expect(nav.router.push).not.toHaveBeenCalled();
+    await act(async () => {}); // let the transition settle back to idle
     expect(await nav.blocker?.shouldBlockFn()).toBe(true);
     expect(nav.confirm).toHaveBeenCalledTimes(1);
   });

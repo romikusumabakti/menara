@@ -27,6 +27,7 @@ import {
   mcpClientSetups,
   mcpServerName,
 } from "@/lib/mcp/client-setup";
+import { isMcpScope, MCP_SCOPE_MESSAGES } from "@/lib/mcp/scopes";
 import { canOrg } from "@/lib/permissions";
 import { ApiError } from "@/web/api/client";
 import {
@@ -95,6 +96,7 @@ export function ConnectedApps() {
 
 function GrantsList() {
   const t = useTranslations("connectedApps");
+  const tScope = useTranslations("oauthConsent");
   const tCommon = useTranslations("common");
   const dialog = useDialog();
   const queryClient = useQueryClient();
@@ -159,7 +161,16 @@ function GrantsList() {
               </div>
               <div className="flex flex-wrap gap-1">
                 {grant.scopes.map((scope) => (
-                  <Badge key={scope} variant="outline" className="font-mono">
+                  <Badge
+                    key={scope}
+                    variant="outline"
+                    className="font-mono"
+                    title={
+                      isMcpScope(scope)
+                        ? tScope(MCP_SCOPE_MESSAGES[scope])
+                        : undefined
+                    }
+                  >
                     {scope}
                   </Badge>
                 ))}

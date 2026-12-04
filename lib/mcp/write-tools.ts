@@ -35,30 +35,16 @@ import { setIssueLabelsFor } from "@/server/services/labels";
 import { assertAgentWritableEnvironment } from "./environment-rule";
 import type { McpCaller } from "./gate";
 import { logCall } from "./read-tools";
-import type { McpScope } from "./scopes";
+import { describeWithScope, mayList, type WriteToolName } from "./tool-access";
 
 // Menara's write tools over MCP. Each one resolves the names an agent knows
 // (project key, issue key, environment slug, component, label, email) inside
 // the viewer's scope, then calls the same scope-taking core the UI's routes
 // call, so permissions, validation and the activity row are the UI's; the
 // row also names the MCP client (`via`). Deploy and rollback first pass the
-// agent environment rule (lib/mcp/environment-rule).
-
-/** The write tools and the scope each needs (the route counts them as writes). */
-export const WRITE_TOOL_SCOPES = {
-  create_issue: "issues:write",
-  update_issue: "issues:write",
-  add_issue_comment: "issues:write",
-  deploy: "deploys:write",
-  rollback: "deploys:write",
-} as const satisfies Record<string, McpScope>;
-
-type WriteToolName = keyof typeof WRITE_TOOL_SCOPES;
-
-/** Whether `name` is one of the write tools. */
-export function isWriteTool(name: string): name is WriteToolName {
-  return Object.hasOwn(WRITE_TOOL_SCOPES, name);
-}
+// agent environment rule (lib/mcp/environment-rule). A tool is registered
+// when the caller's role could use it (lib/mcp/tool-access#mayList); its
+// scope is checked before the call reaches it (server/routes/mcp).
 
 /** How many valid names an "unknown name" error lists. */
 const MAX_VALID_NAMES = 20;
@@ -416,15 +402,14 @@ function issueSummary(
   };
 }
 
-/** Registers the write tools the caller's scopes allow on `server`. */
+/** Registers the write tools the caller's role could use on `server`. */
 export function registerWriteTools(server: McpServer, caller: McpCaller): void {
   const scope = caller.viewer.scope;
   const via: WriteVia = {
     client: caller.clientName,
     clientId: caller.clientId,
   };
-  const allowed = (name: WriteToolName) =>
-    caller.scopes.has(WRITE_TOOL_SCOPES[name]);
+  const allowed = (name: WriteToolName) => mayList(caller, name);
 
   /** Runs a tool body with the per-call log line and the error mapping. */
   const run =
@@ -446,8 +431,10 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "create_issue",
       {
         title: "Create issue",
-        description:
-          "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names.",
+        description: describeWithScope(
+          "create_issue",
+          "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names."
+        ),
         inputSchema: createIssueInput,
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
@@ -494,8 +481,10 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "update_issue",
       {
         title: "Update issue",
-        description:
-          "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set.",
+        description: describeWithScope(
+          "update_issue",
+          "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set."
+        ),
         inputSchema: updateIssueInput,
         annotations: { destructiveHint: false, idempotentHint: true },
       },
@@ -554,7 +543,10 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "add_issue_comment",
       {
         title: "Comment on issue",
-        description: "Add a comment (Markdown) to an issue.",
+        description: describeWithScope(
+          "add_issue_comment",
+          "Add a comment (Markdown) to an issue."
+        ),
         inputSchema: addCommentInput,
         annotations: { destructiveHint: false },
       },
@@ -597,8 +589,10 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "deploy",
       {
         title: "Deploy build",
-        description:
-          "Deploy a CI build tag of the target's branch to a component of a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly); use the web UI for them.",
+        description: describeWithScope(
+          "deploy",
+          "Deploy a CI build tag of the target's branch to a component of a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly); use the web UI for them."
+        ),
         inputSchema: deployInput,
         annotations: { destructiveHint: true },
       },
@@ -615,8 +609,10 @@ export function registerWriteTools(server: McpServer, caller: McpCaller): void {
       "rollback",
       {
         title: "Roll back",
-        description:
-          "Deploy the component's previous successful tag again, on a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly).",
+        description: describeWithScope(
+          "rollback",
+          "Deploy the component's previous successful tag again, on a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly)."
+        ),
         inputSchema: rollbackInput,
         annotations: { destructiveHint: true },
       },

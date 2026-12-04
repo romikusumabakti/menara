@@ -7,8 +7,10 @@ import { registerWriteTools } from "./write-tools";
 
 /**
  * The MCP server for one authenticated request (createMcpHandler builds one
- * per request): only the tools the caller's role and scopes allow are
- * registered, so a tool outside them is neither listed nor callable.
+ * per request): only the tools the caller's role could use are registered,
+ * so a tool outside it is neither listed nor callable. A call whose scope the
+ * grant lacks never gets here: the route answers it with the step-up
+ * challenge (lib/mcp/tool-access).
  */
 export function createMenaraMcpServer(caller: McpCaller): McpServer {
   const server = new McpServer({

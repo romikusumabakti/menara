@@ -7,13 +7,13 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import { MCP_RESOURCE } from "@/lib/mcp/config";
 
-// The MCP write tools (lib/mcp/write-tools) through /api/mcp: listed only
-// with their scope, names resolved inside the viewer's scope, the agent
-// environment rule before every deploy and rollback, and every refusal of a
-// core returned as a tool error with a stable code. The issue cores are
-// stubbed (their own suite covers them); the deploy cores run for real on a
-// stubbed deploy repository, so their permission checks and refusals are the
-// ones the UI gets.
+// The MCP write tools (lib/mcp/write-tools) through /api/mcp: listed by
+// role, run only with their scope (else the step-up challenge), names
+// resolved inside the viewer's scope, the agent environment rule before every
+// deploy and rollback, and every refusal of a core returned as a tool error
+// with a stable code. The issue cores are stubbed (their own suite covers
+// them); the deploy cores run for real on a stubbed deploy repository, so
+// their permission checks and refusals are the ones the UI gets.
 
 // Derived from the instance URL (BETTER_AUTH_URL), so the Host/Origin checks
 // and the token audience hold under any configured base URL, including a
@@ -376,7 +376,7 @@ const deployArgs = {
 };
 
 describe("MCP write tools", () => {
-  it("hides write tools without their scope", async () => {
+  it("lists write tools by role, whatever the grant's scopes", async () => {
     const names = async (scope: string) => {
       const client = await connect(scope);
       try {
@@ -385,35 +385,48 @@ describe("MCP write tools", () => {
         await client.close();
       }
     };
-    const readOnly = await names("read");
-    for (const tool of WRITE_TOOLS) expect(readOnly).not.toContain(tool);
+    for (const tool of WRITE_TOOLS) expect(await names("read")).toContain(tool);
 
-    const issues = await names("read issues:write");
-    expect(issues).toEqual(
+    // A scope the token carries but the grant no longer holds lists them too.
+    state.grantScopes = ["read"];
+    for (const tool of WRITE_TOOLS) {
+      expect(await names(ALL_SCOPES)).toContain(tool);
+    }
+
+    // A qa lists the issue tools, not deploy or rollback, which its role
+    // never runs.
+    state.scope = scopeAs("qa");
+    const qa = await names(ALL_SCOPES);
+    expect(qa).toEqual(
       expect.arrayContaining([
         "create_issue",
         "update_issue",
         "add_issue_comment",
       ])
     );
-    expect(issues).not.toContain("deploy");
-    expect(issues).not.toContain("rollback");
+    expect(qa).not.toContain("deploy");
+    expect(qa).not.toContain("rollback");
+  });
 
-    const deploys = await names("read deploys:write");
-    expect(deploys).toEqual(expect.arrayContaining(["deploy", "rollback"]));
-    expect(deploys).not.toContain("create_issue");
-
-    // A scope the token carries but the grant no longer holds hides them too.
-    state.grantScopes = ["read"];
-    const revoked = await names(ALL_SCOPES);
-    for (const tool of WRITE_TOOLS) expect(revoked).not.toContain(tool);
-
-    // A write call outside the scope is not executed: the tool does not
-    // exist for this token.
-    await expect(call("deploy", deployArgs, "read")).rejects.toThrow(
-      /Tool deploy not found/
-    );
+  it("asks for the missing scope instead of running the call", async () => {
+    await expect(call("deploy", deployArgs, "read")).rejects.toThrow();
+    await expect(
+      call("create_issue", { projectKey: "ACME", title: "x" }, "read")
+    ).rejects.toThrow();
     expect(deployments.requestDeployment).not.toHaveBeenCalled();
+    expect(issueCores.createIssueFor).not.toHaveBeenCalled();
+  });
+
+  it("names the scope each write tool needs in its description", async () => {
+    const client = await connect();
+    try {
+      const { tools } = await client.listTools();
+      const byName = new Map(tools.map((t) => [t.name, t.description]));
+      expect(byName.get("create_issue")).toContain("issues:write");
+      expect(byName.get("deploy")).toContain("deploys:write");
+    } finally {
+      await client.close();
+    }
   });
 
   it("refuses deploy on a release/prod/demo/unset environment with mcpEnvironmentReadOnly", async () => {
@@ -484,11 +497,11 @@ describe("MCP write tools", () => {
     });
   });
 
-  it("refuses deploy for a role without deploy:run as a tool error", async () => {
+  it("hides deploy from a role without deploy:run: the tool does not exist", async () => {
     state.scope = scopeAs("qa");
-    const result = await call("deploy", deployArgs);
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent).toMatchObject({ code: "forbidden" });
+    await expect(call("deploy", deployArgs)).rejects.toThrow(
+      /Tool deploy not found/
+    );
     expect(deployments.requestDeployment).not.toHaveBeenCalled();
   });
 

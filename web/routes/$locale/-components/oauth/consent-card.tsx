@@ -18,7 +18,11 @@ import { Separator } from "@/components/ui/separator";
 import type { Locale } from "@/i18n/locales";
 import { localizeHref } from "@/i18n/navigation";
 import { authClient } from "@/lib/auth-client";
-import { MCP_SCOPES, type McpScope } from "@/lib/mcp/scopes";
+import {
+  MCP_SCOPE_MESSAGES,
+  MCP_SCOPES,
+  type McpScope,
+} from "@/lib/mcp/scopes";
 import { signOut } from "@/web/sign-out";
 
 /** What GET /api/oauth/consent-info answers (server/routes/oauth-consent.ts). */
@@ -32,13 +36,6 @@ export type ConsentInfo = {
 
 /** The scopes the user may leave out; `read` is part of every grant. */
 type OptionalScope = Exclude<McpScope, "read">;
-
-const SCOPE_COPY = {
-  read: "scopeRead",
-  "database:read": "scopeDatabaseRead",
-  "issues:write": "scopeIssuesWrite",
-  "deploys:write": "scopeDeploysWrite",
-} as const satisfies Record<McpScope, string>;
 
 /**
  * The consent step of an MCP agent's authorization: who is asking, where the
@@ -136,7 +133,7 @@ export function ConsentCard({
         <FieldGroup className="gap-4">
           <Field orientation="horizontal" data-scope-row="read">
             <FieldContent>
-              <FieldTitle>{t(SCOPE_COPY.read)}</FieldTitle>
+              <FieldTitle>{t(MCP_SCOPE_MESSAGES.read)}</FieldTitle>
               <FieldDescription>{t("alwaysIncluded")}</FieldDescription>
             </FieldContent>
           </Field>
@@ -164,7 +161,7 @@ export function ConsentCard({
                 />
                 <FieldContent>
                   <FieldLabel htmlFor={id} className="font-normal">
-                    {t(SCOPE_COPY[scope])}
+                    {t(MCP_SCOPE_MESSAGES[scope])}
                   </FieldLabel>
                   {scope === "database:read" && (
                     <FieldDescription className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400">

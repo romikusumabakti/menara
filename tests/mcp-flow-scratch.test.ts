@@ -371,12 +371,24 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
     ]);
     expect(first.refresh_token).toBeTruthy();
 
-    // 4. The granted scopes decide the tools.
+    // 4. The role decides the tools; a call outside the granted scopes gets
+    // the step-up challenge, asking for the token's scopes plus the missing one.
     const names = await toolNames(first.access_token);
     expect(names).toContain("list_issues");
     expect(names).toContain("create_issue");
-    expect(names).not.toContain("deploy");
-    expect(names).not.toContain("rollback");
+    expect(names).toContain("deploy");
+    expect(names).toContain("rollback");
+    const stepUp = await rawCall(first.access_token, "deploy", {});
+    expect(stepUp.status).toBe(403);
+    const challenge = stepUp.headers.get("www-authenticate") ?? "";
+    expect(challenge).toContain('error="insufficient_scope"');
+    const asked = /scope="([^"]*)"/.exec(challenge)?.[1]?.split(" ") ?? [];
+    expect(asked.sort()).toEqual([
+      "deploys:write",
+      "issues:write",
+      "offline_access",
+      "read",
+    ]);
 
     // 5. A write through MCP names the client in its activity row.
     const mcp = await connect(first.access_token);

@@ -119,6 +119,7 @@ export function KnowledgeEditor({
   mentionLabel = "People",
   onSubmit,
   onBlur,
+  ariaLabel,
   ref,
 }: {
   value: string;
@@ -154,6 +155,8 @@ export function KnowledgeEditor({
   /** Focus left the editing surface; gets the markdown as last reported
    *  through `onChange` (already flushed), for save-on-blur surfaces. */
   onBlur?: (markdown: string) => void;
+  /** The editing surface's accessible name (it has no visible label). */
+  ariaLabel?: string;
   /** `flush()` reports a pending (debounced) change now and returns the
    *  current markdown — for a submit that may come mid-debounce. */
   ref?: Ref<EditorHandle>;
@@ -264,6 +267,7 @@ export function KnowledgeEditor({
       attributes: {
         // Screen readers announce how to reach the contextual menus.
         "aria-keyshortcuts": MENU_SHORTCUT,
+        ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
         class: cn(
           compact ? "min-h-24" : "min-h-[24rem]",
           // The block handle (32px) hangs at the inline-start side of the

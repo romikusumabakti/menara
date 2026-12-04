@@ -148,3 +148,33 @@ describe("useUnsavedChangesGuard", () => {
     expect(h.confirm).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("useUnsavedChangesGuard refocus", () => {
+  it("returns focus to the previously focused element on Stay", async () => {
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    btn.focus();
+    h.confirm.mockImplementation(async () => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      return false;
+    });
+    await render(true);
+    expect(await h.opts?.shouldBlockFn()).toBe(true);
+    expect(document.activeElement).toBe(btn);
+    btn.remove();
+  });
+
+  it("does not refocus when the user leaves", async () => {
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    btn.focus();
+    h.confirm.mockImplementation(async () => {
+      btn.blur();
+      return true;
+    });
+    await render(true);
+    expect(await h.opts?.shouldBlockFn()).toBe(false);
+    expect(document.activeElement).not.toBe(btn);
+    btn.remove();
+  });
+});

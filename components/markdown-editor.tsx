@@ -30,6 +30,7 @@ export function MarkdownEditor({
   mentionPeople,
   onSubmit,
   onBlur,
+  ariaLabel,
   ref,
 }: {
   value: string;
@@ -46,6 +47,8 @@ export function MarkdownEditor({
   onSubmit?: () => void;
   /** Focus left the editor; gets the (flushed) markdown. */
   onBlur?: (markdown: string) => void;
+  /** The editing surface's accessible name. */
+  ariaLabel?: string;
   /** `flush()` returns the current markdown, a pending change included. */
   ref?: Ref<EditorHandle>;
 }) {
@@ -65,6 +68,7 @@ export function MarkdownEditor({
       mentionLabel={t("mentionPeople")}
       onSubmit={onSubmit}
       onBlur={onBlur}
+      ariaLabel={ariaLabel}
       ref={ref}
       linkLabels={{
         title: t("linkDocument"),

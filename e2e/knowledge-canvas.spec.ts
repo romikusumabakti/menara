@@ -75,21 +75,32 @@ async function makeDirty(page: import("@playwright/test").Page) {
 const leaveDialog = (page: import("@playwright/test").Page) =>
   page.getByRole("alertdialog").or(page.getByRole("dialog"));
 
-test("the title keeps its position from the read view to the edit view", async ({
-  page,
-}) => {
-  await page.goto(`/en/knowledge/${FIRST}`);
-  const heading = page.getByRole("heading", { level: 1, name: "Canvas first" });
-  await expect(heading).toBeVisible();
-  const readY = (await heading.boundingBox())?.y ?? Number.NaN;
+for (const width of [1440, 1024]) {
+  test(`the title keeps its position from the read view to the edit view at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/en/knowledge/${FIRST}`);
+    const heading = page.getByRole("heading", {
+      level: 1,
+      name: "Canvas first",
+    });
+    await expect(heading).toBeVisible();
+    const read = await heading.boundingBox();
 
-  await page.locator(`a[href$="/edit"]`).first().click();
-  const title = page.getByRole("textbox", { name: "Title" });
-  await expect(title).toHaveValue("Canvas first");
-  const editY = (await title.boundingBox())?.y ?? Number.NaN;
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const title = page.getByRole("textbox", { name: "Title" });
+    await expect(title).toHaveValue("Canvas first");
+    const edit = await title.boundingBox();
 
-  expect(Math.abs(editY - readY)).toBeLessThanOrEqual(4);
-});
+    expect(
+      Math.abs((edit?.y ?? Number.NaN) - (read?.y ?? Number.NaN))
+    ).toBeLessThanOrEqual(4);
+    expect(
+      Math.abs((edit?.x ?? Number.NaN) - (read?.x ?? Number.NaN))
+    ).toBeLessThanOrEqual(4);
+  });
+}
 
 test("typing shows the unsaved changes indicator", async ({ page }) => {
   await openEditor(page);
@@ -124,7 +135,7 @@ test("browser back while dirty asks exactly once and raises no native dialog", a
 }) => {
   const native = trapNativeDialogs(page);
   await page.goto(`/en/knowledge/${FIRST}`);
-  await page.locator(`a[href$="/edit"]`).first().click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${FIRST}/edit$`));
   await makeDirty(page);
 
@@ -147,6 +158,30 @@ test("browser back while dirty asks exactly once and raises no native dialog", a
   expect(native).toEqual([]);
 });
 
+test("Ctrl+S right after typing in the body saves that text", async ({
+  page,
+}) => {
+  const native = trapNativeDialogs(page);
+  await openEditor(page);
+  const body = page.getByRole("textbox", { name: "Content" });
+  await body.click();
+  await body.press("ControlOrMeta+End");
+  // No pause: the editor's 300 ms debounce has not reported this yet.
+  await body.pressSequentially(" Fresh tail.");
+  await page.keyboard.press("ControlOrMeta+s");
+
+  await expect(page).toHaveURL(new RegExp(`${FIRST}$`));
+  await expect(page.getByText("Plain body text. Fresh tail.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(
+    "Canvas first"
+  );
+  await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  await expect(page.locator('[data-slot="unsaved-indicator"]')).toHaveText("");
+  expect(native).toEqual([]);
+});
+
 test("Ctrl+S saves, clears the indicator and leaves without a dialog", async ({
   page,
 }) => {
@@ -164,7 +199,7 @@ test("Ctrl+S saves, clears the indicator and leaves without a dialog", async ({
 
   // The saved title is the new baseline: back in the editor it is clean, and
   // leaving needs no confirmation.
-  await page.locator(`a[href$="/edit"]`).first().click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(
     "Canvas first edited"
   );

@@ -15,13 +15,20 @@ import { useDialog } from "@/components/dialog-provider";
  * While `saving` (a save or delete is in flight) navigation is blocked without
  * a dialog.
  *
+ * `readDirty` (optional) recomputes dirtiness at the moment of asking, for
+ * forms whose latest edits sit in a debounce (it flushes them first); without
+ * it the `dirty` argument decides.
+ *
+ * After "Stay", focus returns to the element that had it before the dialog.
+ *
  * Returns `release`: call it right after a successful save, before navigating
  * on, so the app's own redirect isn't treated as leaving. A failed save never
  * calls it, so the guard stays up.
  */
 export function useUnsavedChangesGuard(
   dirty: boolean,
-  saving = false
+  saving = false,
+  readDirty?: () => boolean
 ): {
   release: () => void;
 } {
@@ -41,6 +48,12 @@ export function useUnsavedChangesGuard(
   labelsRef.current = labels;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const readDirtyRef = useRef(readDirty);
+  readDirtyRef.current = readDirty;
+  const isDirty = useCallback(
+    () => (readDirtyRef.current ? readDirtyRef.current() : dirtyRef.current),
+    []
+  );
   const savingRef = useRef(saving);
   savingRef.current = saving;
   const releasedRef = useRef(false);
@@ -48,24 +61,30 @@ export function useUnsavedChangesGuard(
   const askingRef = useRef<Promise<boolean> | null>(null);
 
   const shouldBlockFn = useCallback(() => {
-    if (releasedRef.current || !dirtyRef.current) return Promise.resolve(false);
+    if (releasedRef.current || !isDirty()) return Promise.resolve(false);
     // A save or delete in flight decides the exit itself: on success it
     // releases the guard and redirects, on failure the user stays and may
     // navigate again. Asking now would race that redirect.
     if (savingRef.current) return Promise.resolve(true);
     if (askingRef.current) return askingRef.current;
+    const before = document.activeElement;
     const asking = confirmRef
       .current({ ...labelsRef.current, destructive: true })
-      .then((leave) => !leave)
+      .then((leave) => {
+        if (!leave && before instanceof HTMLElement && before.isConnected) {
+          before.focus();
+        }
+        return !leave;
+      })
       .finally(() => {
         askingRef.current = null;
       });
     askingRef.current = asking;
     return asking;
-  }, []);
+  }, [isDirty]);
   const enableBeforeUnload = useCallback(
-    () => dirtyRef.current && !releasedRef.current,
-    []
+    () => !releasedRef.current && isDirty(),
+    [isDirty]
   );
 
   useBlocker({ shouldBlockFn, enableBeforeUnload });

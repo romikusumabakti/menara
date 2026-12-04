@@ -16,6 +16,8 @@ import messages from "../messages/en.json";
 const editor = vi.hoisted(() => ({
   focus: vi.fn(() => true),
   props: null as null | Record<string, unknown>,
+  /** What flush() reports; null = the form's own value (nothing pending). */
+  flushed: null as null | string,
 }));
 
 const nav = vi.hoisted(() => ({
@@ -46,12 +48,13 @@ vi.mock("@/components/dialog-provider", () => ({
 vi.mock("@/web/api/knowledge", () => api);
 vi.mock("@/components/markdown-editor", () => ({
   MarkdownEditor: (props: {
+    value: string;
     ref?: React.Ref<{ focus: () => boolean; flush: () => string }>;
   }) => {
     editor.props = props as Record<string, unknown>;
     useImperativeHandle(props.ref, () => ({
       focus: editor.focus,
-      flush: () => "",
+      flush: () => editor.flushed ?? props.value,
     }));
     return <div data-testid="editor" />;
   },
@@ -102,6 +105,8 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   editor.focus.mockClear();
+  editor.flushed = null;
+  nav.router.back.mockClear();
   nav.blocker = null;
   nav.confirm.mockReset();
   nav.confirm.mockResolvedValue(false);
@@ -270,6 +275,8 @@ async function press(
 
 const indicator = () =>
   document.querySelector('[data-slot="unsaved-indicator"]');
+/** The status text; the live region itself stays mounted. */
+const indicatorText = () => indicator()?.textContent ?? null;
 // A save that stays in flight until `finish()` ends it as a failure. Leaving
 // an async transition pending would bleed into the next test's render.
 function holdSave() {
@@ -282,18 +289,28 @@ const saved = { success: true, data: { slug: "intro" } };
 describe("unsaved-changes indicator", () => {
   it("shows only while the form differs from what was loaded", async () => {
     await render(edit);
-    expect(indicator()).toBeNull();
+    expect(indicatorText()).toBe("");
     await typeTitle("Intro 2");
-    expect(indicator()?.textContent).toBe("Unsaved changes");
+    expect(indicatorText()).toBe("Unsaved changes");
     await typeTitle("Intro");
-    expect(indicator()).toBeNull();
+    expect(indicatorText()).toBe("");
+  });
+
+  it("keeps the status element mounted so screen readers hear the change", async () => {
+    await render(edit);
+    const el = indicator();
+    expect(el?.getAttribute("role")).toBe("status");
+    await typeTitle("Intro 2");
+    expect(indicator()).toBe(el);
+    await typeTitle("Intro");
+    expect(indicator()).toBe(el);
   });
 
   it("counts a new document with only a title as dirty", async () => {
     await render(create);
-    expect(indicator()).toBeNull();
+    expect(indicatorText()).toBe("");
     await typeTitle("Draft");
-    expect(indicator()).not.toBeNull();
+    expect(indicatorText()).toBe("Unsaved changes");
     expect(nav.blocker?.enableBeforeUnload()).toBe(true);
   });
 });
@@ -486,5 +503,86 @@ describe("leaving with unsaved edits", () => {
     await act(async () => {}); // let the transition settle back to idle
     expect(await nav.blocker?.shouldBlockFn()).toBe(true);
     expect(nav.confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("body edits still inside the editor's debounce", () => {
+  it("Ctrl+S saves the flushed body, not the last reported one", async () => {
+    api.updateDocument.mockResolvedValue(saved);
+    await render(edit);
+    // The title is untouched and onChange has not fired: only flush() knows.
+    editor.flushed = "Body text, typed just now";
+    await press(title());
+    expect(api.updateDocument).toHaveBeenCalledTimes(1);
+    expect(api.updateDocument.mock.calls[0]?.[1]).toMatchObject({
+      content: "Body text, typed just now",
+    });
+  });
+
+  it("the Save button also sends the flushed body", async () => {
+    api.updateDocument.mockResolvedValue(saved);
+    await render(edit);
+    editor.flushed = "Newest";
+    const save = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Save"
+    ) as HTMLElement;
+    await act(async () => save.click());
+    expect(api.updateDocument.mock.calls[0]?.[1]).toMatchObject({
+      content: "Newest",
+    });
+  });
+
+  it("a flushed body that equals the original is still clean", async () => {
+    await render(edit);
+    editor.flushed = "Body text";
+    const ev = await press(title());
+    expect(ev.defaultPrevented).toBe(true);
+    expect(api.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it("leaving asks when only the pending body differs", async () => {
+    await render(edit);
+    editor.flushed = "Body text, typed just now";
+    expect(nav.blocker?.enableBeforeUnload()).toBe(true);
+    expect(await nav.blocker?.shouldBlockFn()).toBe(true);
+    expect(nav.confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("editor accessible name", () => {
+  it("labels the body with the Content message", async () => {
+    await render(edit);
+    expect(editor.props?.ariaLabel).toBe("Content");
+  });
+});
+
+describe("Cancel", () => {
+  it("clears the guard, then goes back without asking", async () => {
+    await render(edit);
+    await typeTitle("Changed");
+    const cancel = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Cancel"
+    ) as HTMLElement;
+    await act(async () => cancel.click());
+    expect(nav.router.back).toHaveBeenCalledTimes(1);
+    expect(await nav.blocker?.shouldBlockFn()).toBe(false);
+    expect(nav.confirm).not.toHaveBeenCalled();
+    expect(nav.blocker?.enableBeforeUnload()).toBe(false);
+  });
+});
+
+describe("edit column", () => {
+  it("is centred together with a TOC-width spacer, like the read view", async () => {
+    await render(edit);
+    const column = title().closest("div.max-w-\\[46rem\\]") as HTMLElement;
+    expect(column.className).toContain("min-w-0");
+    const row = column.parentElement as HTMLElement;
+    for (const cls of ["flex", "justify-center", "gap-10"]) {
+      expect(row.className).toContain(cls);
+    }
+    const spacer = row.querySelector(":scope > [aria-hidden]") as HTMLElement;
+    expect(spacer.className).toContain("w-56");
+    expect(spacer.className).toContain("xl:block");
+    expect(spacer.className).toContain("hidden");
   });
 });

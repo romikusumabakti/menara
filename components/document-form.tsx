@@ -135,27 +135,33 @@ export function DocumentForm({
     docType,
   });
   const initial = initialRef.current;
-  const dirty =
+  const differs = (body: string) =>
     title !== initial.title ||
-    content !== initial.content ||
+    body !== initial.content ||
     collectionId !== initial.collectionId ||
     published !== initial.published ||
     docType !== initial.docType;
+  const dirty = differs(content);
+  // The editor reports typing after a 300 ms debounce, so `content` can lag
+  // the text on screen. Anything that decides on the spot (the save shortcut,
+  // leaving the page) asks the editor for its latest text first.
+  const dirtyNow = () => differs(editorRef.current?.flush() ?? content);
 
   // One router blocker covers in-app navigation, back/forward and tab close.
-  const { release } = useUnsavedChangesGuard(dirty, isPending);
+  const { release } = useUnsavedChangesGuard(dirty, isPending, dirtyNow);
 
   const canSubmit = title.trim().length > 0 && collectionId && !isPending;
 
   function onSubmit() {
     if (!canSubmit) return;
+    const body = editorRef.current?.flush() ?? content;
     startTransition(async () => {
       if (mode.type === "create") {
         const res = await createDocument({
           collectionId,
           title,
           docType,
-          content,
+          content: body,
           publishedAt: published ? new Date().toISOString() : null,
         });
         if (!res.success || !res.data) {
@@ -169,7 +175,7 @@ export function DocumentForm({
         const res = await updateDocument(mode.document.id, {
           title,
           docType,
-          content,
+          content: body,
           collectionId,
           publishedAt: published ? new Date().toISOString() : null,
           // Optimistic-concurrency guard: reject if the doc changed since load.
@@ -191,8 +197,8 @@ export function DocumentForm({
   // Latest handler through a ref so the listener is bound once.
   const saveRef = useRef(onSubmit);
   saveRef.current = onSubmit;
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
+  const dirtyNowRef = useRef(dirtyNow);
+  dirtyNowRef.current = dirtyNow;
   const isEdit = mode.type === "edit";
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -205,7 +211,7 @@ export function DocumentForm({
       if (!isSaveShortcutTarget(e.target)) return;
       e.preventDefault();
       // An untouched edit has nothing to save; don't write a no-op revision.
-      if (isEdit && !dirtyRef.current) return;
+      if (isEdit && !dirtyNowRef.current()) return;
       saveRef.current();
     }
     document.addEventListener("keydown", onKeyDown);
@@ -250,24 +256,32 @@ export function DocumentForm({
             <TooltipContent>{t("publishedHint")}</TooltipContent>
           </Tooltip>
 
-          {dirty && (
-            <span
-              role="status"
-              data-slot="unsaved-indicator"
-              className="flex items-center gap-1.5 pe-1 text-xs text-muted-foreground"
-            >
-              <span
-                aria-hidden
-                className="size-1.5 rounded-full bg-amber-500"
-              />
-              {t("unsavedChanges")}
-            </span>
-          )}
+          {/* Always mounted: a live region only announces changes to a node
+              that already exists. Empty, it takes no room (`empty:` undoes the
+              row gap), so the toolbar does not shift. */}
+          <span
+            role="status"
+            data-slot="unsaved-indicator"
+            className="flex items-center gap-1.5 pe-1 text-xs text-muted-foreground empty:-me-2 empty:p-0"
+          >
+            {dirty && (
+              <>
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-amber-500"
+                />
+                {t("unsavedChanges")}
+              </>
+            )}
+          </span>
 
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => router.back()}
+            onClick={() => {
+              release();
+              router.back();
+            }}
             disabled={isPending}
           >
             {tCommon("cancel")}
@@ -330,9 +344,9 @@ export function DocumentForm({
 
       <div
         data-scroll-shadow
-        className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8"
+        className="flex min-h-0 flex-1 justify-center gap-10 overflow-y-auto px-4 sm:px-6 lg:px-8"
       >
-        <div className="mx-auto flex w-full max-w-[46rem] flex-col gap-4 pt-6 pb-6">
+        <div className="flex w-full min-w-0 max-w-[46rem] flex-col gap-4 pt-6 pb-6">
           {/* Same size, weight and position as the read view's PageHeader h1. */}
           <textarea
             ref={titleRef}
@@ -414,8 +428,13 @@ export function DocumentForm({
             placeholder={t("contentPlaceholder")}
             linkableDocs={linkableDocs}
             contentClassName={CANVAS_BODY}
+            ariaLabel={t("content")}
           />
         </div>
+
+        {/* Takes the read view's contents rail's place, so the column sits at
+            the same x in both views. */}
+        <div aria-hidden className="hidden w-56 shrink-0 xl:block" />
       </div>
     </div>
   );

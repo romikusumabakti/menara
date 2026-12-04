@@ -337,18 +337,52 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
       });
     });
 
-    it("bulk cores refuse the whole set when one project is out of scope", async () => {
-      const { accessScopeForUser } = await import("@/lib/access-scope");
-      const { bulkSetStatusFor } = await import("@/server/services/issues");
-      const a = await seed();
+    it("bulk cores refuse the whole set when one project lacks issue:write", async () => {
+      const { ForbiddenError } = await import("@/lib/access-scope");
+      const { bulkSetAssigneeFor, bulkSetStatusFor } = await import(
+        "@/server/services/issues"
+      );
+      const other = one(
+        await d
+          .insert(schema.projects)
+          .values({ name: "Other Shop", key: "OTHR" })
+          .returning()
+      ).id;
+      const a = await seed({ status: "open", assigneeId: null });
+      const b = await seed({
+        projectId: other,
+        status: "open",
+        assigneeId: null,
+      });
+      // issue:write on the first project only; the second is read-only.
       const scope = {
-        ...(await accessScopeForUser(ADMIN)),
+        userId: ADMIN,
+        orgRole: "admin" as const,
         seesAllProjects: false,
-        projectRoles: {},
+        projectRoles: {
+          [ids.project]: "engineer" as const,
+          [other]: "viewer" as const,
+        },
       };
+      const statusRows = (await allRows("issue.bulkStatusChanged")).length;
+      const assignedRows = (await allRows("issue.bulkAssigned")).length;
       await expect(
-        bulkSetStatusFor(scope, [a.id], "in_progress")
-      ).rejects.toThrow();
+        bulkSetStatusFor(scope, [a.id, b.id], "in_progress")
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(
+        bulkSetAssigneeFor(scope, [a.id, b.id], ALICE)
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      for (const id of [a.id, b.id]) {
+        const row = one(
+          await d.select().from(schema.issues).where(eq(schema.issues.id, id))
+        );
+        expect(row.status).toBe("open");
+        expect(row.assigneeId).toBeNull();
+      }
+      expect((await allRows("issue.bulkStatusChanged")).length).toBe(
+        statusRows
+      );
+      expect((await allRows("issue.bulkAssigned")).length).toBe(assignedRows);
     });
 
     it("bulkDeleteIssues records the keys and titles read before the delete", async () => {

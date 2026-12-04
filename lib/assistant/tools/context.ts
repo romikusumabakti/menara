@@ -300,6 +300,34 @@ export async function searchKnowledgeTool(
   };
 }
 
+/**
+ * The text read_knowledge shows for a stored document: secret lines redacted,
+ * then cut at MAX_KNOWLEDGE_BYTES. The one path for the view and for
+ * isKnowledgeViewTruncated, so they cannot disagree.
+ */
+function knowledgeView(content: string): {
+  text: string;
+  truncated: boolean;
+  redacted: number;
+} {
+  const redacted = redactSecretLines(content);
+  const body = capBytes(redacted.text, MAX_KNOWLEDGE_BYTES);
+  return {
+    text: body.text,
+    truncated: body.truncated,
+    redacted: redacted.redacted,
+  };
+}
+
+/**
+ * Does read_knowledge cut this stored content? An agent that saw only a cut
+ * view must not edit by text replacement: a quote ending at the cut would
+ * leave the unseen rest of its sentence glued after the new text.
+ */
+export function isKnowledgeViewTruncated(content: string): boolean {
+  return knowledgeView(content).truncated;
+}
+
 export async function readKnowledgeTool(
   viewer: AssistantViewer,
   slug: string
@@ -315,8 +343,7 @@ export async function readKnowledgeTool(
 > {
   const doc = await loadDocumentBySlug(slug.trim(), knowledgeViewer(viewer));
   if (!doc) return fail(`knowledge document ${slug.trim()} not found`);
-  const redacted = redactSecretLines(doc.content);
-  const body = capBytes(redacted.text, MAX_KNOWLEDGE_BYTES);
+  const body = knowledgeView(doc.content);
   return {
     ok: true,
     data: {
@@ -328,8 +355,8 @@ export async function readKnowledgeTool(
       version: doc.version,
     },
     meta:
-      redacted.redacted > 0
-        ? { docSlugs: [doc.slug], withheld: redacted.redacted }
+      body.redacted > 0
+        ? { docSlugs: [doc.slug], withheld: body.redacted }
         : { docSlugs: [doc.slug] },
   };
 }

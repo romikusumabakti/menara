@@ -106,6 +106,7 @@ const { REDACTED_LINE } = await import("@/lib/assistant/secret-filter");
 const {
   listIssueAttachments,
   readAttachmentTool,
+  isKnowledgeViewTruncated,
   readKnowledgeTool,
   searchKnowledgeTool,
   visibleIssueByKey,
@@ -536,6 +537,28 @@ describe("knowledge tools", () => {
     const result = await readKnowledgeTool(qa, "draft-plan");
     if (!result.ok) throw new Error(result.error);
     expect(result.data.version).toBe(7);
+  });
+
+  it("tells whether the read_knowledge view of a document is cut", async () => {
+    const cap = 64 * 1024;
+    const read = async (content: string) => {
+      state.docs = [{ ...draft, publishedAt: new Date(), content }];
+      const result = await readKnowledgeTool(qa, "draft-plan");
+      if (!result.ok) throw new Error(result.error);
+      return result.data.truncated;
+    };
+    const under = "x".repeat(cap);
+    const over = "x".repeat(cap + 1);
+    expect(isKnowledgeViewTruncated(under)).toBe(false);
+    expect(isKnowledgeViewTruncated(over)).toBe(true);
+    expect(await read(under)).toBe(false);
+    expect(await read(over)).toBe(true);
+    // Redaction shrinks the stored text under the cap: not cut, like the tool.
+    const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789AB";
+    const bigSecret = `${"x".repeat(cap - 100)}\n${secret}${"z".repeat(200)}\n`;
+    expect(Buffer.byteLength(bigSecret)).toBeGreaterThan(cap);
+    expect(isKnowledgeViewTruncated(bigSecret)).toBe(await read(bigSecret));
+    expect(isKnowledgeViewTruncated(bigSecret)).toBe(false);
   });
 
   it("keeps a draft invisible to a qa viewer", async () => {

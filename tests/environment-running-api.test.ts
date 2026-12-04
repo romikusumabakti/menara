@@ -9,6 +9,7 @@ const P2 = "0197f3a0-1b2c-7def-8000-0000000000a2";
 const ENV1 = "0197f3a0-1b2c-7def-8000-0000000000e1";
 const T_API = "0197f3a0-1b2c-7def-8000-0000000000d1";
 const T_WEB = "0197f3a0-1b2c-7def-8000-0000000000d2";
+const SRV = "0197f3a0-1b2c-7def-8000-0000000000c1";
 const B1 = "0197f3a0-1b2c-7def-8000-0000000000b1";
 
 const state = vi.hoisted(() => ({
@@ -19,17 +20,34 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/db", async () => {
   const schema = await import("@/lib/db/schema");
   // A thenable over `rows`: awaited directly, or after join/where/orderBy.
+  const RANKED = { ranked: true };
   const answer = (rows: () => unknown[]) => {
     const q: Record<string, unknown> = {};
     const self = () => Object.assign(Promise.resolve(rows()), q);
     q.innerJoin = () => self();
     q.where = () => self();
+    q.as = () => RANKED;
     q.limit = async () => rows().slice(0, 1);
     q.orderBy = async () => rows();
     return self();
   };
   const select = () => ({
     from: (table: unknown) => {
+      if (table === RANKED) {
+        return answer(() => [
+          {
+            id: "0197f3a0-1b2c-7def-8000-0000000000f1",
+            targetId: T_API,
+            status: "success",
+            tag: "v1.4.0",
+            createdAt: new Date("2026-11-10T08:00:00Z"),
+            startedAt: new Date("2026-11-10T08:00:30Z"),
+            finishedAt: new Date("2026-11-10T08:03:00Z"),
+            scriptStartedAt: new Date("2026-11-10T08:00:30Z"),
+            rank: 1,
+          },
+        ]);
+      }
       if (table === schema.projects) {
         return answer(() => [{ id: P1 }, { id: P2 }]);
       }
@@ -47,6 +65,10 @@ vi.mock("@/lib/db", async () => {
             id: T_API,
             componentKey: "api",
             sourceBranch: "main",
+            serverId: SRV,
+            kind: "compose",
+            services: ["api"],
+            autoDeploy: true,
             repoFullName: "acme/api",
             ciConnectionId: "ci-1",
           },
@@ -54,6 +76,10 @@ vi.mock("@/lib/db", async () => {
             id: T_WEB,
             componentKey: "web",
             sourceBranch: "develop",
+            serverId: SRV,
+            kind: "static",
+            services: [],
+            autoDeploy: false,
             repoFullName: "acme/web",
             ciConnectionId: "ci-1",
           },
@@ -116,6 +142,11 @@ const EXPECTED = [
     ref: "0123456789abcdef0123456789abcdef01234567",
     deployed: true,
     deployedAt: "2026-11-10T08:03:00.000Z",
+    serverId: SRV,
+    kind: "compose",
+    services: ["api"],
+    autoDeploy: true,
+    status: { kind: "live", liveTag: "v1.4.0" },
   },
   {
     componentKey: "web",
@@ -125,6 +156,11 @@ const EXPECTED = [
     ref: "develop",
     deployed: false,
     deployedAt: null,
+    serverId: SRV,
+    kind: "static",
+    services: [],
+    autoDeploy: false,
+    status: { kind: "never", liveTag: null },
   },
 ];
 

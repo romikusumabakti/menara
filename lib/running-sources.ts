@@ -1,11 +1,17 @@
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   appComponents,
   builds,
+  type Deployment,
   deployments,
   deployTargets,
 } from "@/lib/db/schema";
+import { deriveTagState } from "@/lib/deploy/repository";
+import { type TargetStatus, targetStatus } from "@/lib/deploy/target-status";
+
+// Deployments read per target for its status, as lib/deploy/repository.
+const RECENT_LIMIT = 20;
 
 /**
  * What one deploy target of an environment runs: a component's repository at
@@ -77,13 +83,104 @@ export function pickRunningCommit(
   };
 }
 
+/**
+ * What the Services card shows per deploy target: where it runs, how it
+ * deploys and its status (see targetStatus), next to the commit it runs.
+ */
+export type RunningTarget = RunningSource & {
+  serverId: string;
+  kind: "compose" | "jar" | "static";
+  services: string[];
+  autoDeploy: boolean;
+  status: TargetStatus;
+};
+
+type StatusRow = Pick<
+  Deployment,
+  "id" | "status" | "tag" | "createdAt" | "startedAt" | "finishedAt"
+> & { scriptStartedAt: Date | null };
+
+/** The status of one target from its recent deployments (newest 20 suffice). */
+export function runningStatusOf(rows: StatusRow[]): TargetStatus {
+  const { currentTag, currentStatus } = deriveTagState(rows);
+  return targetStatus({
+    currentTag,
+    currentStatus,
+    recentDeployments: rows,
+  });
+}
+
 /** Every deploy target of the environment with the commit it runs. */
 export async function resolveRunningSources(
   environmentId: string
 ): Promise<RunningSource[]> {
+  return (await loadRunning(environmentId)).map(
+    ({
+      targetId: _t,
+      serverId: _s,
+      kind: _k,
+      services: _v,
+      autoDeploy: _a,
+      ...source
+    }) => source
+  );
+}
+
+/** resolveRunningSources plus each target's server, kind, services and status. */
+export async function resolveRunningTargets(
+  environmentId: string
+): Promise<RunningTarget[]> {
+  const base = await loadRunning(environmentId);
+  if (base.length === 0) return [];
+  // One query for all targets: the newest RECENT_LIMIT deployments of each.
+  const ranked = db
+    .select({
+      id: deployments.id,
+      targetId: deployments.targetId,
+      status: deployments.status,
+      tag: deployments.tag,
+      createdAt: deployments.createdAt,
+      startedAt: deployments.startedAt,
+      finishedAt: deployments.finishedAt,
+      scriptStartedAt: deployments.scriptStartedAt,
+      rank: sql<number>`row_number() over (partition by ${deployments.targetId} order by ${deployments.createdAt} desc, ${deployments.id} desc)`.as(
+        "rank"
+      ),
+    })
+    .from(deployments)
+    .where(
+      inArray(
+        deployments.targetId,
+        base.map((t) => t.targetId)
+      )
+    )
+    .as("ranked");
+  const recent = await db
+    .select()
+    .from(ranked)
+    .where(lte(ranked.rank, RECENT_LIMIT));
+  return base.map(({ targetId, ...item }) => ({
+    ...item,
+    status: runningStatusOf(recent.filter((d) => d.targetId === targetId)),
+  }));
+}
+
+type LoadedTarget = RunningSource & {
+  targetId: string;
+  serverId: string;
+  kind: "compose" | "jar" | "static";
+  services: string[];
+  autoDeploy: boolean;
+};
+
+async function loadRunning(environmentId: string): Promise<LoadedTarget[]> {
   const targets = await db
     .select({
       id: deployTargets.id,
+      serverId: deployTargets.serverId,
+      kind: deployTargets.kind,
+      services: deployTargets.services,
+      autoDeploy: deployTargets.autoDeploy,
       componentKey: deployTargets.componentKey,
       sourceBranch: deployTargets.sourceBranch,
       repoFullName: appComponents.repoFullName,
@@ -156,6 +253,11 @@ export async function resolveRunningSources(
       buildRows.filter((b) => b.componentKey === t.componentKey)
     );
     return {
+      targetId: t.id,
+      serverId: t.serverId,
+      kind: t.kind,
+      services: t.services,
+      autoDeploy: t.autoDeploy,
       componentKey: t.componentKey,
       repoFullName: t.repoFullName,
       ciConnectionId: t.ciConnectionId,

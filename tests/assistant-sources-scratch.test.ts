@@ -244,6 +244,27 @@ describe.skipIf(!enabled)(
         "comp-c": { tag: null, commitSha: null },
         "comp-d": { tag: "v9", commitSha: null },
       });
+
+      // The Services card's view: where each target runs and its status.
+      const { resolveRunningTargets } = await import("@/lib/running-sources");
+      const targetsByKey = Object.fromEntries(
+        (await resolveRunningTargets(env.id)).map((s) => [s.componentKey, s])
+      );
+      expect(targetsByKey["comp-a"]).toMatchObject({
+        serverId: server.id,
+        kind: "compose",
+        services: ["app"],
+        autoDeploy: false,
+        status: { kind: "failed", liveTag: "v2" },
+      });
+      expect(targetsByKey["comp-b"]?.status).toEqual({
+        kind: "live",
+        liveTag: "v7",
+      });
+      expect(targetsByKey["comp-c"]?.status).toEqual({
+        kind: "never",
+        liveTag: null,
+      });
     });
 
     it("resolves the project branches of every project service, with each one's connection", async () => {

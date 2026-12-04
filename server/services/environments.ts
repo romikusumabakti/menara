@@ -85,8 +85,8 @@ import { recordTargetSourceIn } from "@/lib/project-sources";
 import { projectReleasableSql } from "@/lib/releases/repository";
 import { RESERVED_ENV_SLUGS } from "@/lib/reserved-paths";
 import {
-  type RunningSource,
-  resolveRunningSources,
+  type RunningTarget,
+  resolveRunningTargets,
 } from "@/lib/running-sources";
 import { encryptNullable } from "@/lib/secrets";
 import { findService, hasService, type ServiceRole } from "@/lib/services";
@@ -393,7 +393,7 @@ export async function getEnvironmentByIdFor(
 }
 
 /** A running source as the client sees it: no CI connection id. */
-export type EnvironmentRunningItem = Omit<RunningSource, "ciConnectionId">;
+export type EnvironmentRunningItem = Omit<RunningTarget, "ciConnectionId">;
 
 /**
  * What each deploy target of the environment runs (the dashboard's Running
@@ -419,7 +419,7 @@ export async function getEnvironmentRunningFor(
     { environmentId },
     { project: ["read"] }
   );
-  const sources = await resolveRunningSources(environmentId);
+  const sources = await resolveRunningTargets(environmentId);
   return {
     items: sources.map(({ ciConnectionId: _ci, ...item }) => item),
   };

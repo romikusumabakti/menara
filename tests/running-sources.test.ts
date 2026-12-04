@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { pickRunningCommit } from "@/lib/running-sources";
+import type { Deployment } from "@/lib/db/schema";
+import { pickRunningCommit, runningStatusOf } from "@/lib/running-sources";
 
 const d = (
   over: Partial<{
@@ -116,5 +117,57 @@ describe("pickRunningCommit", () => {
     );
     expect(result?.tag).toBe("v1.1.0");
     expect(result?.commitSha).toBe("bbb");
+  });
+});
+
+describe("runningStatusOf", () => {
+  const row = (
+    id: string,
+    status: Deployment["status"],
+    tag: string,
+    minute: number,
+    touched = true
+  ) => {
+    const at = new Date(Date.UTC(2026, 0, 1, 0, minute));
+    return {
+      id,
+      status,
+      tag,
+      createdAt: at,
+      startedAt: at,
+      finishedAt: status === "queued" || status === "running" ? null : at,
+      scriptStartedAt: touched ? at : null,
+    };
+  };
+
+  it("is never without deployments", () => {
+    expect(runningStatusOf([])).toEqual({ kind: "never", liveTag: null });
+  });
+
+  it("is live with the newest succeeded tag", () => {
+    expect(
+      runningStatusOf([
+        row("a", "success", "v1", 1),
+        row("b", "success", "v2", 2),
+      ])
+    ).toEqual({ kind: "live", liveTag: "v2" });
+  });
+
+  it("is deploying while one is running, keeping the live tag", () => {
+    expect(
+      runningStatusOf([
+        row("a", "success", "v1", 1),
+        row("b", "running", "v2", 2),
+      ])
+    ).toEqual({ kind: "deploying", liveTag: "v1" });
+  });
+
+  it("is failed when the newest deployment failed, even before its script started", () => {
+    expect(
+      runningStatusOf([
+        row("a", "success", "v1", 1),
+        row("b", "failed", "v2", 2, false),
+      ])
+    ).toEqual({ kind: "failed", liveTag: "v1" });
   });
 });

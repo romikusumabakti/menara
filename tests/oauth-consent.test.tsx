@@ -119,6 +119,9 @@ describe("ConsentCard", () => {
 
   it("sends only ticked scopes plus read on Allow", async () => {
     await render(info(["read", "issues:write", "deploys:write"]));
+    expect(
+      document.querySelector('[data-scope-row="deploys:write"]')?.textContent
+    ).toContain("lock and unlock deploys");
     expect(checkbox("issues:write")?.getAttribute("aria-checked")).toBe("true");
     expect(checkbox("deploys:write")?.getAttribute("aria-checked")).toBe(
       "true"

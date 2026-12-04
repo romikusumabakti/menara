@@ -100,7 +100,7 @@ const updateInput = z.object({
 const moveInput = z.object({
   slug: slugInput,
   collection: collectionInput.describe(
-    "Destination collection name or slug; the document goes to its top level"
+    "Destination collection name, slug or id; the document goes to its top level"
   ),
 });
 
@@ -211,7 +211,7 @@ export function registerKnowledgeTools(
         title: "Create document",
         description: describeWithScope(
           "create_document",
-          "Create a knowledge document in a collection (by name or slug). It is a draft only you see unless publish is true. An unknown collection is refused with the valid names."
+          "Create a knowledge document in a collection (by name, slug or id). It is a draft only you see unless publish is true. An unknown collection is refused with the valid names."
         ),
         inputSchema: createInput,
         scopeChallenge: scopeChallengeFor(caller, "create_document"),
@@ -331,7 +331,7 @@ export function registerKnowledgeTools(
         title: "Move document",
         description: describeWithScope(
           "move_document",
-          "Move a knowledge document, with its sub-documents, to the top level of another collection (by name or slug)."
+          "Move a knowledge document, with its sub-documents, to the top level of another collection (by name, slug or id)."
         ),
         inputSchema: moveInput,
         scopeChallenge: scopeChallengeFor(caller, "move_document"),

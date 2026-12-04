@@ -4624,7 +4624,7 @@
     "scopeDatabaseRead": "Query databases where Assistant database access is on",
     "scopeDatabaseReadWarning": "Query results are sent to the AI model this app uses.",
     "scopeIssuesWrite": "Create and update issues and add comments as you",
-    "scopeDeploysWrite": "Deploy and roll back dev, QA and sandbox environments as you",
+    "scopeDeploysWrite": "Deploy and roll back dev, QA and sandbox environments, and lock and unlock deploys, as you",
     "scopeKnowledgeWrite": "Create, edit, publish and move knowledge documents as you",
     "scopeDatabasesWrite": "Back up and create databases on dev, QA and sandbox environments as you",
     "scopeServicesWrite": "Restart, start and stop services on dev, QA and sandbox environments as you",

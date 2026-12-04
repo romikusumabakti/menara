@@ -93,7 +93,7 @@ test.describe("signed in", () => {
     // Untick one write scope: the grant carries only what stays ticked.
     await page
       .getByRole("checkbox", {
-        name: "Deploy and roll back dev, QA and sandbox environments as you",
+        name: "Deploy and roll back dev, QA and sandbox environments, and lock and unlock deploys, as you",
       })
       .click();
     await page.getByRole("button", { name: "Allow", exact: true }).click();
@@ -135,7 +135,7 @@ test.describe("signed in", () => {
     for (const label of [
       "Create and update issues and add comments as you",
       "Create, edit, publish and move knowledge documents as you",
-      "Deploy and roll back dev, QA and sandbox environments as you",
+      "Deploy and roll back dev, QA and sandbox environments, and lock and unlock deploys, as you",
       "Back up and create databases on dev, QA and sandbox environments as you",
       "Restart, start and stop services on dev, QA and sandbox environments as you",
       "Move the mock clock on dev, QA and sandbox environments as you",

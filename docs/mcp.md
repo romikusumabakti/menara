@@ -40,7 +40,7 @@ servers and service logs, code (list, read, search), commit history
 | `deploys:write` | `deploy`, `rollback`, `lock_deploys`, `unlock_deploys` |
 | `databases:write` | `create_backup`, `set_backup_note`, `create_database` |
 | `services:write` | `control_service` (restart, start or stop a service; start and stop need an engineer) |
-| `clock:write` | `set_mock_time` (travel, freeze, advance or reset the mock clock; durations are ISO-8601, such as `PT90M` or `P3D`; an environment on the legacy clock refuses freeze) |
+| `clock:write` | `set_mock_time` (travel, freeze, advance or reset the mock clock; durations are ISO-8601 with D, H, M and S units only, such as `PT90M` or `P3D` (weeks, months and years are refused); an environment on the legacy clock refuses freeze) |
 
 Clients may also ask for `offline_access` (refresh tokens). Every write runs
 the same permission check as the matching UI action, respects deploy locks,
@@ -68,13 +68,17 @@ nothing is written unless every edit applies. The call carries the `version`
 that `read_knowledge` returned; if the document has a newer version by the
 time of the write (someone saved meanwhile), the call is refused with
 `versionConflict` and the current version, and the agent reads again and
-retries. Edits apply to the stored text, never to the redacted or cut view the
-agent reads, so a document longer than `read_knowledge` shows (64 KB) refuses
-text edits with `documentTooLongForEdits`; its title and publish state can
-still change, and the text is edited in the web UI. `create_document` and
-`move_document` name a collection by id, exact name or slug of its name; two
-collections that match are refused with `ambiguousCollection` and their ids,
-and the retry uses the id.
+retries. Edits apply to the stored text, so they are refused with
+`documentHasHiddenText` (params `redactedLines`, `truncated`) on any document
+whose `read_knowledge` view withholds text: one with redacted secret lines, or
+one longer than the 64 KB the view shows. The check runs before any matching,
+so whether a quote matches never depends on hidden text; otherwise an edit
+could rewrite a redacted line until the secret filter stops hiding it, or
+probe the hidden text through match and no-match answers. The title and
+publish state of such a document can still change; its text is edited in the
+web UI. `create_document` and `move_document` name a collection by id, exact
+name or slug of its name; two collections that match are refused with
+`ambiguousCollection` and their ids, and the retry uses the id.
 
 ### Scopes and step-up
 

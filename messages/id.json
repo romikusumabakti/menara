@@ -4624,7 +4624,7 @@
     "scopeDatabaseRead": "Menjalankan query di basis data yang akses basis data Asisten-nya aktif",
     "scopeDatabaseReadWarning": "Hasil query dikirim ke model AI yang dipakai aplikasi ini.",
     "scopeIssuesWrite": "Membuat dan memperbarui issue serta menambah komentar atas nama Anda",
-    "scopeDeploysWrite": "Men-deploy dan me-rollback environment dev, QA, dan sandbox atas nama Anda",
+    "scopeDeploysWrite": "Men-deploy dan me-rollback environment dev, QA, dan sandbox, serta mengunci dan membuka kunci deploy, atas nama Anda",
     "scopeKnowledgeWrite": "Membuat, mengedit, menerbitkan, dan memindahkan dokumen basis pengetahuan atas nama Anda",
     "scopeDatabasesWrite": "Mem-backup dan membuat database di environment dev, QA, dan sandbox atas nama Anda",
     "scopeServicesWrite": "Me-restart, menyalakan, dan menghentikan service di environment dev, QA, dan sandbox atas nama Anda",

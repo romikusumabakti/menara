@@ -4624,7 +4624,7 @@
     "scopeDatabaseRead": "Consultar las bases de datos que tienen activado el acceso del asistente",
     "scopeDatabaseReadWarning": "Los resultados de las consultas se envían al modelo de IA que usa esta aplicación.",
     "scopeIssuesWrite": "Crear y actualizar incidencias y añadir comentarios en tu nombre",
-    "scopeDeploysWrite": "Desplegar y revertir entornos de desarrollo, QA y sandbox en tu nombre",
+    "scopeDeploysWrite": "Desplegar y revertir entornos de desarrollo, QA y sandbox, y bloquear y desbloquear despliegues, en tu nombre",
     "scopeKnowledgeWrite": "Crear, editar, publicar y mover documentos de la base de conocimiento en tu nombre",
     "scopeDatabasesWrite": "Respaldar y crear bases de datos en entornos de desarrollo, QA y sandbox en tu nombre",
     "scopeServicesWrite": "Reiniciar, iniciar y detener servicios en entornos de desarrollo, QA y sandbox en tu nombre",

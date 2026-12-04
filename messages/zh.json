@@ -4624,7 +4624,7 @@
     "scopeDatabaseRead": "查询已开启助手数据库访问的数据库",
     "scopeDatabaseReadWarning": "查询结果会发送给此应用使用的 AI 模型。",
     "scopeIssuesWrite": "以你的身份创建和更新问题并添加评论",
-    "scopeDeploysWrite": "以你的身份部署和回滚开发、QA 和沙盒环境",
+    "scopeDeploysWrite": "以你的身份部署和回滚开发、QA 和沙盒环境，并锁定和解锁部署",
     "scopeKnowledgeWrite": "以你的身份创建、编辑、发布和移动知识库文档",
     "scopeDatabasesWrite": "以你的身份在开发、QA 和沙盒环境中备份和创建数据库",
     "scopeServicesWrite": "以你的身份在开发、QA 和沙盒环境中重启、启动和停止服务",

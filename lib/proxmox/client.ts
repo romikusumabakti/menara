@@ -48,7 +48,8 @@ export type ProxmoxErrorCode =
   | "proxmoxUnauthorized"
   | "proxmoxForbidden"
   | "proxmoxUnreachable"
-  | "proxmoxBadResponse";
+  | "proxmoxBadResponse"
+  | "proxmoxInvalidUrl";
 
 /**
  * A failed Proxmox call. `params` carries only what the UI needs to word it
@@ -70,15 +71,16 @@ const MAX_BODY_BYTES = 16 * 1024 * 1024;
 
 type Endpoint = { host: string; port: number; servername?: string };
 
+/** Throws ProxmoxInvalidUrl; callers are async so it surfaces as a rejection. */
 function endpoint(apiUrl: string): Endpoint & { basePath: string } {
   let url: URL;
   try {
     url = new URL(apiUrl);
   } catch {
-    throw new ProxmoxError("proxmoxUnreachable", { reason: "invalidUrl" });
+    throw new ProxmoxError("proxmoxInvalidUrl", { reason: "unparsable" });
   }
   if (url.protocol !== "https:") {
-    throw new ProxmoxError("proxmoxUnreachable", { reason: "invalidUrl" });
+    throw new ProxmoxError("proxmoxInvalidUrl", { reason: "notHttps" });
   }
   const host = url.hostname.replace(/^\[|\]$/g, "");
   return {
@@ -107,7 +109,7 @@ function unreachable(error: unknown): ProxmoxError {
  * to confirm before it is pinned. Connects without CA verification and sends
  * nothing: the handshake alone yields the certificate.
  */
-export function fetchCertificateFingerprint(
+export async function fetchCertificateFingerprint(
   apiUrl: string,
   options: { timeoutMs?: number } = {}
 ): Promise<string> {
@@ -145,7 +147,7 @@ export function fetchCertificateFingerprint(
  * GET `/api2/json{path}` on a pinned connection and parse `{ data }` with
  * `schema`. `timeoutMs` covers connect, response and body (default 15 s).
  */
-export function proxmoxGet<T>(
+export async function proxmoxGet<T>(
   creds: ProxmoxCreds,
   path: string,
   schema: z.ZodType<T>,
@@ -188,23 +190,29 @@ export function proxmoxGet<T>(
       const tlsSocket = socket as TLSSocket;
       const verify = () => {
         if (settled) return;
-        const actual = normalizeFingerprint(
-          tlsSocket.getPeerCertificate().fingerprint256 ?? ""
-        );
-        if (actual !== pinned) {
-          finish(
-            new ProxmoxError("proxmoxCertificateChanged", {
-              expected: pinned,
-              actual,
-            })
+        try {
+          const actual = normalizeFingerprint(
+            tlsSocket.getPeerCertificate().fingerprint256 ?? ""
           );
-          return;
+          // Both must be present: an empty pin never matches an empty peer.
+          if (!pinned || !actual || actual !== pinned) {
+            finish(
+              new ProxmoxError("proxmoxCertificateChanged", {
+                expected: pinned,
+                actual,
+              })
+            );
+            return;
+          }
+          req.setHeader(
+            "Authorization",
+            `PVEAPIToken=${creds.tokenId}=${creds.tokenSecret}`
+          );
+          req.end();
+        } catch (error) {
+          // A throw in a socket listener would otherwise be uncaught.
+          finish(unreachable(error));
         }
-        req.setHeader(
-          "Authorization",
-          `PVEAPIToken=${creds.tokenId}=${creds.tokenSecret}`
-        );
-        req.end();
       };
       if (tlsSocket.getPeerCertificate?.().fingerprint256) verify();
       else tlsSocket.once("secureConnect", verify);

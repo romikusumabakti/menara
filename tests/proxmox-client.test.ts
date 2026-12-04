@@ -1,8 +1,16 @@
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
-import { createServer as createTlsServer } from "node:tls";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createServer as createTlsServer, TLSSocket } from "node:tls";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import {
   fetchCertificateFingerprint,
@@ -157,7 +165,10 @@ describe("proxmoxGet", () => {
     expect(seen).toEqual([]);
   });
 
-  it("writes no bytes at all on a connection whose certificate does not match", async () => {
+  it.each([
+    ["a different pin", OTHER_FINGERPRINT],
+    ["an empty pin", ""],
+  ])("writes no bytes at all on a connection with %s", async (_label, pin) => {
     // A raw TLS endpoint: it records every application byte the client sends,
     // so even a request aborted mid-way (headers only) would show up here.
     const received: Buffer[] = [];
@@ -172,7 +183,7 @@ describe("proxmoxGet", () => {
       const port = (raw.address() as AddressInfo).port;
       const error = await caught(
         getVersion({
-          ...creds(OTHER_FINGERPRINT),
+          ...creds(pin),
           apiUrl: `https://127.0.0.1:${port}`,
         })
       );
@@ -182,6 +193,61 @@ describe("proxmoxGet", () => {
     } finally {
       await new Promise<void>((resolve) => raw.close(() => resolve()));
     }
+  });
+
+  it("fails closed when neither a pin nor a peer fingerprint is there", async () => {
+    // "" === "" must not count as a match.
+    const spy = vi
+      .spyOn(TLSSocket.prototype, "getPeerCertificate")
+      .mockReturnValue({} as ReturnType<TLSSocket["getPeerCertificate"]>);
+    try {
+      const error = await caught(getVersion(creds("")));
+      expect(error.code).toBe("proxmoxCertificateChanged");
+      expect(spy).toHaveBeenCalled();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(seen).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    ["a non-https URL", "http://10.0.0.5:8006"],
+    ["a garbage URL", "not a url"],
+  ])(
+    "rejects %s with proxmoxInvalidUrl instead of throwing",
+    async (_label, url) => {
+      const get = proxmoxGet(
+        { ...creds(), apiUrl: url },
+        "/version",
+        z.unknown()
+      );
+      expect(get).toBeInstanceOf(Promise);
+      const error = await caught(get);
+      expect(error.code).toBe("proxmoxInvalidUrl");
+      expect(error.params).toEqual({ reason: expect.any(String) });
+      expectNoSecret(error);
+
+      const fingerprint = fetchCertificateFingerprint(url);
+      expect(fingerprint).toBeInstanceOf(Promise);
+      expect((await caught(fingerprint)).code).toBe("proxmoxInvalidUrl");
+    }
+  );
+
+  it("lets one bad connection fail without aborting the others", async () => {
+    routes["/api2/json/version"] = {
+      status: 200,
+      body: { data: { version: "8.3.0" } },
+    };
+    const results = await Promise.allSettled(
+      ["not a url", apiUrl].map((url) =>
+        getVersion({ ...creds(), apiUrl: url })
+      )
+    );
+    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled"]);
+    expect((results[0] as PromiseRejectedResult).reason).toMatchObject({
+      code: "proxmoxInvalidUrl",
+    });
   });
 
   it("maps 401 to proxmoxUnauthorized without the secret", async () => {

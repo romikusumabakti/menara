@@ -109,10 +109,18 @@ export function computeLinks(
 
   for (const p of pending) {
     if (p.linked) {
+      // A move is claimed only on a config address; one name-only match is
+      // a guess like any other.
+      const kind =
+        p.matches.length > 1
+          ? "ambiguous"
+          : p.configMatches.length === 1
+            ? "moved"
+            : "guessed";
       result.suggestions.push({
         serverId: p.serverId,
         guestIds: p.matches,
-        kind: p.matches.length === 1 ? "moved" : "ambiguous",
+        kind,
       });
       continue;
     }

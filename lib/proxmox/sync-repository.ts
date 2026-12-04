@@ -263,7 +263,8 @@ export async function clearResolvedAddresses(name: string): Promise<void> {
 
 /**
  * Link a server to a guest unless either is linked by now (an adopt or a
- * manual link may have raced the sync). True when the link was made.
+ * manual link may have raced the sync) or the guest is hidden or missing by
+ * now. True when the link was made.
  * `updated_at` is left alone: it marks credential changes (lib/disk).
  */
 export async function linkServerToGuest(
@@ -277,7 +278,10 @@ export async function linkServerToGuest(
       and(
         eq(servers.id, serverId),
         isNull(servers.proxmoxGuestId),
-        sql`not exists (select 1 from ${servers} s where s.proxmox_guest_id = ${guestId})`
+        sql`not exists (select 1 from ${servers} s where s.proxmox_guest_id = ${guestId})`,
+        // Hidden or gone since the run read it: never linked by the sync.
+        sql`exists (select 1 from ${proxmoxGuests} g where g.id = ${guestId}
+          and g.hidden_at is null and g.missing_since is null)`
       )
     )
     .returning({ id: servers.id })

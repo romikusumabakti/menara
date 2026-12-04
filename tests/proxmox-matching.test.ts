@@ -112,7 +112,7 @@ describe("computeLinks", () => {
     ]);
   });
 
-  it("suggests a move on a name match too", () => {
+  it("calls a single name-only match of a server whose guest is missing a guess, not a move", () => {
     const r = computeLinks(
       [server("s1", ["10.0.0.5"], "g1")],
       [
@@ -120,8 +120,9 @@ describe("computeLinks", () => {
         guest("g2", [nm("10.0.0.5")]),
       ]
     );
+    expect(r.autoLinks).toEqual([]);
     expect(r.suggestions).toEqual([
-      { serverId: "s1", guestIds: ["g2"], kind: "moved" },
+      { serverId: "s1", guestIds: ["g2"], kind: "guessed" },
     ]);
   });
 

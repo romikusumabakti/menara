@@ -344,6 +344,21 @@ describe("PATCH /api/proxmox/connections/:id", () => {
     );
   });
 
+  it("replaces a secret that no longer decrypts", async () => {
+    // A rotated SECRETS_KEY: the stored secret is unreadable.
+    state.rows = [
+      row({ tokenSecret: `enc:v1:${Buffer.alloc(40, 1).toString("base64")}` }),
+    ];
+    const res = await send("PATCH", `/api/proxmox/connections/${CONN_ID}`, {
+      tokenSecret: SECRET,
+    });
+    expect(res.status).toBe(200);
+    expect(pve.getVersion.mock.calls[0]?.[0]).toMatchObject({
+      tokenSecret: SECRET,
+    });
+    expect(decryptSecret(state.lastSet?.tokenSecret as string)).toBe(SECRET);
+  });
+
   it("renames without touching Proxmox", async () => {
     const res = await send("PATCH", `/api/proxmox/connections/${CONN_ID}`, {
       name: "Node B",

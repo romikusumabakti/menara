@@ -259,6 +259,37 @@ describe.skipIf(!enabled)("proxmox sync on Postgres", () => {
     expect(count).toBe(1);
   });
 
+  it("links a server only to a guest that is neither hidden nor missing", async () => {
+    const { linkServerToGuest } = await import("@/lib/proxmox/sync-repository");
+    const insertGuest = async (
+      vmid: number,
+      extra: { hidden?: boolean; missing?: boolean } = {}
+    ) => {
+      const [row] = await client`
+        insert into proxmox_guests (connection_id, node, vmid, type, name, status,
+          last_seen_at, hidden_at, missing_since)
+        values (${connB}::uuid, 'pve2', ${vmid}, 'qemu', ${`guest-${vmid}`}, 'running',
+          '2026-12-01 00:00:00',
+          ${extra.hidden ? "2026-12-01 00:00:00" : null},
+          ${extra.missing ? "2026-12-01 00:00:00" : null})
+        returning id`;
+      return row?.id as string;
+    };
+    const hidden = await insertGuest(310, { hidden: true });
+    const missing = await insertGuest(311, { missing: true });
+    const plain = await insertGuest(312);
+    const [srv] = await client`
+      insert into servers (name, host, username, auth)
+      values ('Example 3', '10.20.0.31', 'ops', 'key') returning id`;
+    const id = srv?.id as string;
+
+    expect(await linkServerToGuest(id, hidden)).toBe(false);
+    expect(await linkServerToGuest(id, missing)).toBe(false);
+    expect(await linkOf(id)).toBeNull();
+    expect(await linkServerToGuest(id, plain)).toBe(true);
+    expect(await linkOf(id)).toBe(plain);
+  });
+
   it("drops a connection's guests and their server links with the connection", async () => {
     await client`delete from proxmox_connections where id = ${connA}::uuid`;
     const [{ count }] = (await client`

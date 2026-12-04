@@ -310,11 +310,13 @@ export async function updateConnection(
     if (newSecret === undefined)
       refuse("proxmoxInvalidToken", { field: "tokenSecret" });
     checkTokenSecret(newSecret);
-    const creds = connectionCreds(current);
+    // Built from the new secret alone: an old secret that no longer
+    // decrypts (a rotated key) must not block replacing it.
     await checkToken({
-      ...creds,
+      apiUrl: current.apiUrl,
       tokenId: newTokenId ?? current.tokenId,
       tokenSecret: newSecret,
+      fingerprint: current.fingerprint,
     });
     if (newTokenId !== undefined) {
       patch.tokenId = newTokenId;

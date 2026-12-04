@@ -3084,7 +3084,8 @@ export type EnvironmentListItem = EnvironmentSummary & {
 // full `EnvironmentWithServers` via lib/projects#loadEnvironmentWithServers;
 // anything passed to a client component must be sanitized to these shapes first.
 // A server seen through another object (lib/server-view#toSafeServer): no
-// password and nothing about how Menara signs in.
+// password, nothing about how Menara signs in, and not the Proxmox sync's DNS
+// lookup of its host.
 export type SafeServer = Omit<
   Server,
   | "password"
@@ -3098,6 +3099,8 @@ export type SafeServer = Omit<
   | "sshKeyId"
   | "sshFrom"
   | "keyError"
+  | "resolvedAddresses"
+  | "resolvedAt"
 >;
 
 // A service stripped of its secrets, with presence flags so edit forms can show

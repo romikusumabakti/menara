@@ -2576,6 +2576,7 @@
     "serverHostKeyPinned": "Host key {server} disimpan ({fingerprint})",
     "serverHostKeyPinnedBy": "{actor} menyimpan host key {server} ({fingerprint})",
     "serverHostKeyMismatch": "{server} menawarkan host key yang berbeda ({fingerprint}, tersimpan {pinned})",
+    "serverProxmoxAutoLinked": "{server} ditautkan otomatis ke guest Proxmox {vmid} di {connection} · {node} (alamat config {address})",
     "serverHostKeyTrusted": "{actor} memercayai host key baru {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} memindahkan {server} ke SSH key (dari {from})",
     "serverKeyReinstalled": "{actor} memasang ulang SSH key di {server} (dari {from})",

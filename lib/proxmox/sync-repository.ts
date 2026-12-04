@@ -34,6 +34,7 @@ export type GuestWrite = ClusterGuest & {
 
 export type LinkServer = {
   id: string;
+  name: string;
   host: string;
   proxmoxGuestId: string | null;
 };
@@ -163,14 +164,22 @@ export async function recordSyncFailure(
     .where(eq(proxmoxConnections.id, connectionId));
 }
 
+/** A guest for the link rules, with what an activity row names it by. */
+export type LinkGuest = GuestAddrs & {
+  connectionName: string;
+  node: string;
+  vmid: number;
+};
+
 /** Every server and every guest, as the link rules compare them. */
 export async function loadLinkInputs(): Promise<{
   servers: LinkServer[];
-  guests: GuestAddrs[];
+  guests: LinkGuest[];
 }> {
   const serverRows = await db
     .select({
       id: servers.id,
+      name: servers.name,
       host: servers.host,
       proxmoxGuestId: servers.proxmoxGuestId,
     })
@@ -179,10 +188,17 @@ export async function loadLinkInputs(): Promise<{
     .select({
       id: proxmoxGuests.id,
       connectionId: proxmoxGuests.connectionId,
+      connectionName: proxmoxConnections.name,
+      node: proxmoxGuests.node,
+      vmid: proxmoxGuests.vmid,
       missingSince: proxmoxGuests.missingSince,
       addresses: proxmoxGuests.addresses,
     })
-    .from(proxmoxGuests);
+    .from(proxmoxGuests)
+    .innerJoin(
+      proxmoxConnections,
+      eq(proxmoxConnections.id, proxmoxGuests.connectionId)
+    );
   const linkedBy = new Map<string, string>();
   for (const s of serverRows)
     if (s.proxmoxGuestId) linkedBy.set(s.proxmoxGuestId, s.id);
@@ -191,6 +207,9 @@ export async function loadLinkInputs(): Promise<{
     guests: guestRows.map((g) => ({
       guestId: g.id,
       connectionId: g.connectionId,
+      connectionName: g.connectionName,
+      node: g.node,
+      vmid: g.vmid,
       missing: g.missingSince !== null,
       linkedServerId: linkedBy.get(g.id) ?? null,
       addresses: g.addresses,

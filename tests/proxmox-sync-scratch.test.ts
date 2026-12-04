@@ -212,6 +212,23 @@ describe.skipIf(!enabled)("proxmox sync on Postgres", () => {
 
     expect(await linkOf(srvConfig)).toBe((await guest(101))?.id);
     expect(await linkOf(srvGuess)).toBeNull();
+    const rows = await client`
+      select actor_id, entity_type, entity_id, data from activity_log
+      where action = 'server.proxmoxAutoLinked'`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      {
+        actor_id: null,
+        entity_type: "server",
+        entity_id: srvConfig,
+        data: {
+          server: "Example 1",
+          connection: "Node A",
+          node: "pve1",
+          vmid: 101,
+          address: "10.20.0.15",
+        },
+      },
+    ]);
   });
 
   it("keeps the config read time between reads and marks a vanished guest missing once", async () => {
@@ -232,8 +249,14 @@ describe.skipIf(!enabled)("proxmox sync on Postgres", () => {
     serveInventory(nodeA, full(), configs);
     await syncAll({ now: at(3), resolve: noDns });
     expect((await guest(112))?.missing_since).toBeNull();
-    // Still linked: nothing unlinks automatically.
+    // Still linked: nothing unlinks automatically, and no second record.
     expect(await linkOf(srvConfig)).toBe((await guest(101))?.id);
+    const [{ count }] = (await client`
+      select count(*)::int as count from activity_log
+      where action = 'server.proxmoxAutoLinked'`) as unknown as [
+      { count: number },
+    ];
+    expect(count).toBe(1);
   });
 
   it("drops a connection's guests and their server links with the connection", async () => {

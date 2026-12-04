@@ -2576,6 +2576,7 @@
     "serverHostKeyPinned": "تم تثبيت مفتاح المضيف لـ {server} ({fingerprint})",
     "serverHostKeyPinnedBy": "{actor} ثبّت مفتاح المضيف لـ {server} ({fingerprint})",
     "serverHostKeyMismatch": "{server} عرض مفتاح مضيف مختلفًا ({fingerprint}، المثبّت {pinned})",
+    "serverProxmoxAutoLinked": "رُبط {server} تلقائيًا بالضيف {vmid} في Proxmox على {connection} · {node} (عنوان الإعداد {address})",
     "serverHostKeyTrusted": "{actor} وثق بمفتاح المضيف الجديد لـ {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} نقل {server} إلى مفتاح SSH (من {from})",
     "serverKeyReinstalled": "{actor} أعاد تثبيت مفتاح SSH على {server} (من {from})",

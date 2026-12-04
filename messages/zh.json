@@ -2576,6 +2576,7 @@
     "serverHostKeyPinned": "已固定 {server} 的主机密钥（{fingerprint}）",
     "serverHostKeyPinnedBy": "{actor} 固定了 {server} 的主机密钥（{fingerprint}）",
     "serverHostKeyMismatch": "{server} 提供了不同的主机密钥（{fingerprint}，已固定 {pinned}）",
+    "serverProxmoxAutoLinked": "{server} 已自动关联到 {connection} · {node} 上的 Proxmox 客户机 {vmid}（配置地址 {address}）",
     "serverHostKeyTrusted": "{actor} 信任了 {server} 的新主机密钥（{fingerprint}）",
     "serverKeyInstalled": "{actor} 将 {server} 切换为 SSH 密钥登录（来源 {from}）",
     "serverKeyReinstalled": "{actor} 在 {server} 上重新安装了 SSH 密钥（来源 {from}）",

@@ -2576,6 +2576,7 @@
     "serverHostKeyPinned": "Host key of {server} pinned ({fingerprint})",
     "serverHostKeyPinnedBy": "{actor} pinned the host key of {server} ({fingerprint})",
     "serverHostKeyMismatch": "{server} offered a different host key ({fingerprint}, pinned {pinned})",
+    "serverProxmoxAutoLinked": "{server} was linked automatically to Proxmox guest {vmid} on {connection} · {node} (config address {address})",
     "serverHostKeyTrusted": "{actor} trusted the new host key of {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} moved {server} to the SSH key (from {from})",
     "serverKeyReinstalled": "{actor} reinstalled the SSH key on {server} (from {from})",

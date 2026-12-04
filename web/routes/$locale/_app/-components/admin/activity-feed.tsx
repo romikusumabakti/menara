@@ -893,6 +893,15 @@ function message(
         fingerprint: String(d.fingerprint),
         pinned: String(d.pinned),
       });
+    // Made by the Proxmox sync, so there is no actor.
+    case "server.proxmoxAutoLinked":
+      return t("serverProxmoxAutoLinked", {
+        server: String(d.server),
+        connection: String(d.connection),
+        node: String(d.node),
+        vmid: String(d.vmid),
+        address: String(d.address),
+      });
     case "server.hostKeyTrusted":
       return t("serverHostKeyTrusted", {
         actor,

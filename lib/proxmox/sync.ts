@@ -5,6 +5,7 @@
 
 import { resolve4 } from "node:dns/promises";
 import { isIP } from "node:net";
+import { recordActivity } from "@/lib/activity";
 import type { ProxmoxConnection } from "@/lib/db/schema";
 import {
   type AddressCandidate,
@@ -198,21 +199,44 @@ async function applyAutoLinks(
       )
     )
   );
-  const { autoLinks } = computeLinks(
-    unlinked.map((s) => {
-      const host = s.host.trim().toLowerCase();
-      const kind = isIP(host);
-      return {
-        serverId: s.id,
-        linkedGuestId: null,
-        addresses:
-          kind === 4 ? [host] : kind === 6 ? [] : (resolved.get(host) ?? []),
-      };
-    }),
-    inputs.guests
-  );
-  for (const link of autoLinks)
-    await linkServerToGuest(link.serverId, link.guestId);
+  const serverAddrs = unlinked.map((s) => {
+    const host = s.host.trim().toLowerCase();
+    const kind = isIP(host);
+    return {
+      serverId: s.id,
+      linkedGuestId: null,
+      addresses:
+        kind === 4 ? [host] : kind === 6 ? [] : (resolved.get(host) ?? []),
+    };
+  });
+  const { autoLinks } = computeLinks(serverAddrs, inputs.guests);
+  const serverById = new Map(unlinked.map((s, i) => [s.id, { s, i }]));
+  const guestById = new Map(inputs.guests.map((g) => [g.guestId, g]));
+  for (const link of autoLinks) {
+    if (!(await linkServerToGuest(link.serverId, link.guestId))) continue;
+    const server = serverById.get(link.serverId);
+    const guest = guestById.get(link.guestId);
+    if (!server || !guest) continue;
+    const own = new Set(serverAddrs[server.i]?.addresses ?? []);
+    const address =
+      guest.addresses.find((a) => a.source === "config" && own.has(a.address))
+        ?.address ?? "";
+    // No actor: the sync made the link. A wrong one (a reused IP) is traced
+    // back from here.
+    await recordActivity({
+      actorId: null,
+      action: "server.proxmoxAutoLinked",
+      entityType: "server",
+      entityId: server.s.id,
+      data: {
+        server: server.s.name,
+        connection: guest.connectionName,
+        node: guest.node,
+        vmid: guest.vmid,
+        address,
+      },
+    });
+  }
 }
 
 async function linkSafely(

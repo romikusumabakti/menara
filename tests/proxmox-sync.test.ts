@@ -48,7 +48,12 @@ const store = vi.hoisted(() => ({
   guests: [] as StoredGuest[],
   servers: [] as StoredServer[],
   nextId: 1,
+  // Simulates a link that lost a race with an adopt or a manual link.
+  refuseLinks: false,
 }));
+
+const activity = vi.hoisted(() => ({ record: vi.fn(async () => {}) }));
+vi.mock("@/lib/activity", () => ({ recordActivity: activity.record }));
 
 vi.mock("@/lib/proxmox/sync-repository", () => ({
   listSyncConnections: async () => store.connections.map((c) => ({ ...c })),
@@ -119,11 +124,21 @@ vi.mock("@/lib/proxmox/sync-repository", () => ({
     if (c) Object.assign(c, { lastErrorCode: code, lastErrorParams: params });
   },
   loadLinkInputs: async () => ({
-    servers: store.servers.map((s) => ({ ...s })),
+    servers: store.servers.map((s) => ({ ...s, name: `Server ${s.id}` })),
     guests: store.guests.map(
-      (g): GuestAddrs => ({
+      (
+        g
+      ): GuestAddrs & {
+        connectionName: string;
+        node: string;
+        vmid: number;
+      } => ({
         guestId: g.id,
         connectionId: g.connectionId,
+        connectionName:
+          store.connections.find((c) => c.id === g.connectionId)?.name ?? "",
+        node: g.node,
+        vmid: g.vmid,
         missing: g.missingSince !== null,
         linkedServerId:
           store.servers.find((s) => s.proxmoxGuestId === g.id)?.id ?? null,
@@ -133,7 +148,7 @@ vi.mock("@/lib/proxmox/sync-repository", () => ({
   }),
   linkServerToGuest: async (serverId: string, guestId: string) => {
     const server = store.servers.find((s) => s.id === serverId);
-    if (!server || server.proxmoxGuestId) return false;
+    if (store.refuseLinks || !server || server.proxmoxGuestId) return false;
     if (store.servers.some((s) => s.proxmoxGuestId === guestId)) return false;
     server.proxmoxGuestId = guestId;
     return true;
@@ -199,6 +214,8 @@ beforeEach(() => {
   nodeB.routes = {};
   nodeB.seen = [];
   noDns.mockClear();
+  store.refuseLinks = false;
+  activity.record.mockClear();
 });
 
 describe("syncConnection", () => {
@@ -405,6 +422,35 @@ describe("syncAll", () => {
     ]);
     // Neither host is a name: nothing to resolve.
     expect(noDns).not.toHaveBeenCalled();
+    expect(activity.record).toHaveBeenCalledTimes(1);
+    expect(activity.record).toHaveBeenCalledWith({
+      actorId: null,
+      action: "server.proxmoxAutoLinked",
+      entityType: "server",
+      entityId: "srv-config",
+      data: {
+        server: "Server srv-config",
+        connection: "conn-a",
+        node: "pve1",
+        vmid: 101,
+        address: "10.20.0.15",
+      },
+    });
+  });
+
+  it("records nothing when the link loses a race", async () => {
+    serveInventory(nodeA, [rawGuest("pve1", 101, "app")], {
+      "pve1/101": { ipconfig0: "ip=10.20.0.15/24" },
+    });
+    store.servers = [
+      { id: "srv-config", host: "10.20.0.15", proxmoxGuestId: null },
+    ];
+    store.refuseLinks = true;
+
+    await syncAll({ now: T0, resolve: noDns });
+
+    expect(store.servers[0]?.proxmoxGuestId).toBeNull();
+    expect(activity.record).not.toHaveBeenCalled();
   });
 
   it("resolves each DNS host once and treats a failed lookup as no address", async () => {
@@ -455,6 +501,12 @@ describe("syncAll", () => {
     });
 
     expect(store.servers[0]?.proxmoxGuestId).toBe(guestOf("conn-a", 101).id);
+    expect(activity.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityId: "srv-1",
+        data: expect.objectContaining({ address: "10.20.0.15" }),
+      })
+    );
   });
 });
 

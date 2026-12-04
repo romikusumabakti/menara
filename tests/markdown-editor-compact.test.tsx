@@ -137,3 +137,15 @@ describe("compact markdown editor", () => {
     expect(mentionList()).toBeNull();
   });
 });
+
+describe("MarkdownEditor ariaLabel", () => {
+  it("names the editing surface when given a label", async () => {
+    const { dom } = await mount({ value: "Text", ariaLabel: "Content" });
+    expect(dom.getAttribute("aria-label")).toBe("Content");
+  });
+
+  it("leaves the surface unnamed for callers that pass none", async () => {
+    const { dom } = await mount({ value: "Text" });
+    expect(dom.hasAttribute("aria-label")).toBe(false);
+  });
+});

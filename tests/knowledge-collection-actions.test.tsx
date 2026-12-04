@@ -44,6 +44,15 @@ vi.mock("@/web/api/knowledge", () => ({
   updateCollection: api.updateCollection,
   deleteCollection: api.deleteCollection,
 }));
+// The form's unsaved-changes guard needs a router and a dialog provider; the
+// guard itself is covered in unsaved-changes-guard.test.tsx.
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useBlocker: () => undefined,
+}));
+vi.mock("@/components/dialog-provider", () => ({
+  useDialog: () => ({ confirm: vi.fn() }),
+}));
 vi.mock("@/components/markdown-editor", () => ({
   MarkdownEditor: () => <div data-testid="editor" />,
 }));
@@ -296,10 +305,10 @@ describe("new document page", () => {
     expect(document.body.textContent).toContain("Handbook");
     await render(view(COL_B));
     expect(document.body.textContent).toContain("Runbooks");
-    const title = document.querySelector("#doc-title") as HTMLInputElement;
+    const title = document.querySelector("#doc-title") as HTMLTextAreaElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
+        HTMLTextAreaElement.prototype,
         "value"
       )?.set?.call(title, "Hello");
       title.dispatchEvent(new Event("input", { bubbles: true }));

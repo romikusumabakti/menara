@@ -209,9 +209,11 @@ test("on an issue, the description shares the title's column and the handle show
   ).toBe(true);
 });
 
-test("a framed editor keeps the handle below lg", async ({ page }) => {
-  const doc = await createDoc(page, "Framed narrow");
-  await page.setViewportSize({ width: 800, height: 900 });
+test("the knowledge canvas hangs the handle in the margin and hides it below lg", async ({
+  page,
+}) => {
+  const doc = await createDoc(page, "Canvas narrow");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/en/knowledge/${doc.slug}/edit`);
   const editor = page.locator(".ProseMirror");
   const bravo = editor.locator(":scope > p", { hasText: "Bravo line" });
@@ -220,6 +222,13 @@ test("a framed editor keeps the handle below lg", async ({ page }) => {
   const plus = page.getByRole("button", { name: "Add a block below" });
   await expect(plus).toBeVisible();
   expect(await hitsItself(plus)).toBe(true);
+
+  // The edit page is a borderless canvas: below lg its margin is too narrow
+  // for the handle, so it hides (the `/` menu remains).
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.mouse.move(0, 0);
+  await bravo.hover();
+  await expect(plus).toBeHidden();
 });
 
 test("issue row controls have the same width in every row, chevron on hover", async ({

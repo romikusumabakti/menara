@@ -1889,6 +1889,7 @@
     "restored": "Revision restored",
     "titleLabel": "Title",
     "titlePlaceholder": "Document title",
+    "unsavedChanges": "Unsaved changes",
     "collection": "Collection",
     "content": "Content",
     "contentPlaceholder": "Start writing, or type / for commands",

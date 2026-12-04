@@ -1889,6 +1889,7 @@
     "restored": "已恢复修订版本",
     "titleLabel": "标题",
     "titlePlaceholder": "文档标题",
+    "unsavedChanges": "有未保存的更改",
     "collection": "集合",
     "content": "内容",
     "contentPlaceholder": "开始撰写，或输入 / 查看命令",

@@ -1,14 +1,15 @@
-import { Loader2, MoreHorizontal, Trash2 } from "lucide-react";
+import { Folder, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
 } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
-import type { LinkableDoc } from "@/components/knowledge-editor";
+import type { EditorHandle, LinkableDoc } from "@/components/knowledge-editor";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { SearchSelect } from "@/components/search-select";
 import {
@@ -28,8 +29,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -44,11 +43,13 @@ import {
   TooltipHint,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { useRouter } from "@/i18n/navigation";
 import type {
   KnowledgeCollectionView,
   KnowledgeDocument,
 } from "@/lib/db/schema";
+import { isSaveShortcutTarget } from "@/lib/page-shortcut";
 import type { Serialized } from "@/web/api/client";
 import {
   createDocument,
@@ -59,6 +60,18 @@ import {
 type DocType = KnowledgeDocument["docType"];
 
 const DOC_TYPES: readonly DocType[] = ["doc", "runbook", "spec", "requirement"];
+
+// The editor body takes the read view's Markdown typography (components/markdown.tsx).
+const CANVAS_BODY = [
+  "text-base",
+  "[&_h1]:text-xl [&_h1]:mt-6 [&_h1]:mb-3",
+  "[&_h2]:text-lg [&_h2]:mt-5 [&_h2]:mb-2",
+  "[&_p]:my-3",
+  "[&_blockquote]:my-3",
+].join(" ");
+
+/** A title is one line: pasted line breaks become spaces. */
+const flattenLines = (value: string) => value.replace(/\s*[\r\n]+\s*/g, " ");
 
 type Mode =
   | { type: "create"; defaultCollectionId?: string }
@@ -98,6 +111,19 @@ export function DocumentForm({
   );
   const [docType, setDocType] = useState<DocType>(doc?.docType ?? "doc");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const collectionName =
+    collections.find((c) => c.id === collectionId)?.name ?? t("collection");
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<EditorHandle>(null);
+
+  // Browsers without `field-sizing: content` get the height from the content.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever the title text changes
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el || CSS.supports?.("field-sizing", "content")) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [title]);
 
   // Snapshot of the form as first rendered; edits are diffed against it to drive
   // the unsaved-changes guard below.
@@ -109,37 +135,33 @@ export function DocumentForm({
     docType,
   });
   const initial = initialRef.current;
-  const dirty =
+  const differs = (body: string) =>
     title !== initial.title ||
-    content !== initial.content ||
+    body !== initial.content ||
     collectionId !== initial.collectionId ||
     published !== initial.published ||
     docType !== initial.docType;
+  const dirty = differs(content);
+  // The editor reports typing after a 300 ms debounce, so `content` can lag
+  // the text on screen. Anything that decides on the spot (the save shortcut,
+  // leaving the page) asks the editor for its latest text first.
+  const dirtyNow = () => differs(editorRef.current?.flush() ?? content);
 
-  // Warn before a full-page unload (refresh, tab close, external nav) drops
-  // unsaved edits. Browsers ignore any custom message, so none is set. Client
-  // router navigations don't trigger this and intentionally aren't blocked.
-  useEffect(() => {
-    if (!dirty) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [dirty]);
+  // One router blocker covers in-app navigation, back/forward and tab close.
+  const { release } = useUnsavedChangesGuard(dirty, isPending, dirtyNow);
 
   const canSubmit = title.trim().length > 0 && collectionId && !isPending;
 
   function onSubmit() {
     if (!canSubmit) return;
+    const body = editorRef.current?.flush() ?? content;
     startTransition(async () => {
       if (mode.type === "create") {
         const res = await createDocument({
           collectionId,
           title,
           docType,
-          content,
+          content: body,
           publishedAt: published ? new Date().toISOString() : null,
         });
         if (!res.success || !res.data) {
@@ -147,12 +169,13 @@ export function DocumentForm({
           return;
         }
         toast.success(t("created"));
+        release();
         router.push(`/knowledge/${res.data.slug}`);
       } else {
         const res = await updateDocument(mode.document.id, {
           title,
           docType,
-          content,
+          content: body,
           collectionId,
           publishedAt: published ? new Date().toISOString() : null,
           // Optimistic-concurrency guard: reject if the doc changed since load.
@@ -163,10 +186,37 @@ export function DocumentForm({
           return;
         }
         toast.success(t("saved"));
+        release();
         router.push(`/knowledge/${res.data.slug}`);
       }
     });
   }
+
+  // Ctrl/Cmd+S saves like the button. Always swallow the browser's own
+  // "save page" dialog when the page owns the key, even if a save is running.
+  // Latest handler through a ref so the listener is bound once.
+  const saveRef = useRef(onSubmit);
+  saveRef.current = onSubmit;
+  const dirtyNowRef = useRef(dirtyNow);
+  dirtyNowRef.current = dirtyNow;
+  const isEdit = mode.type === "edit";
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      // A Latin `key` decides (so Dvorak's Ctrl+O stays Ctrl+O); `code`
+      // covers layouts where the S key types a non-Latin letter.
+      const latin = /^[a-z]$/i.test(e.key);
+      const isS = latin ? e.key.toLowerCase() === "s" : e.code === "KeyS";
+      if (!isS || e.isComposing) return;
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (!isSaveShortcutTarget(e.target)) return;
+      e.preventDefault();
+      // An untouched edit has nothing to save; don't write a no-op revision.
+      if (isEdit && !dirtyNowRef.current()) return;
+      saveRef.current();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isEdit]);
 
   function onDelete() {
     if (mode.type !== "edit") return;
@@ -177,6 +227,7 @@ export function DocumentForm({
         return;
       }
       toast.success(t("deleted"));
+      release();
       router.push("/knowledge");
     });
   }
@@ -205,10 +256,32 @@ export function DocumentForm({
             <TooltipContent>{t("publishedHint")}</TooltipContent>
           </Tooltip>
 
+          {/* Always mounted: a live region only announces changes to a node
+              that already exists. Empty, it takes no room (`empty:` undoes the
+              row gap), so the toolbar does not shift. */}
+          <span
+            role="status"
+            data-slot="unsaved-indicator"
+            className="flex items-center gap-1.5 pe-1 text-xs text-muted-foreground empty:-me-2 empty:p-0"
+          >
+            {dirty && (
+              <>
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-amber-500"
+                />
+                {t("unsavedChanges")}
+              </>
+            )}
+          </span>
+
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => router.back()}
+            onClick={() => {
+              release();
+              router.back();
+            }}
             disabled={isPending}
           >
             {tCommon("cancel")}
@@ -271,66 +344,97 @@ export function DocumentForm({
 
       <div
         data-scroll-shadow
-        className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8"
+        className="flex min-h-0 flex-1 justify-center gap-10 overflow-y-auto px-4 sm:px-6 lg:px-8"
       >
-        <div className="mx-auto flex w-full max-w-[46rem] flex-col gap-4 pt-6 pb-6">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <div className="flex-1 flex flex-col gap-1.5">
-              <Label htmlFor="doc-title">{t("titleLabel")}</Label>
-              <Input
-                id="doc-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={t("titlePlaceholder")}
-                className="text-base font-medium"
-              />
-            </div>
+        <div className="flex w-full min-w-0 max-w-[46rem] flex-col gap-4 pt-6 pb-6">
+          {/* Same size, weight and position as the read view's PageHeader h1. */}
+          <textarea
+            ref={titleRef}
+            id="doc-title"
+            aria-label={t("titleLabel")}
+            rows={1}
+            value={title}
+            onChange={(e) => setTitle(flattenLines(e.target.value))}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              editorRef.current?.focus(content ? "start" : "end");
+            }}
+            placeholder={t("titlePlaceholder")}
+            className="block min-h-8 w-full resize-none break-words border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight outline-none field-sizing-content placeholder:text-muted-foreground/60"
+          />
+
+          <div
+            data-slot="doc-properties"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+          >
             {mode.type === "edit" && (
-              <div className="flex shrink-0 flex-col gap-1.5">
-                <Label htmlFor="doc-collection">{t("collection")}</Label>
-                <SearchSelect
-                  id="doc-collection"
-                  className="w-48"
-                  value={collectionId || null}
-                  onChange={(v) => setCollectionId(v ?? "")}
-                  options={collections.map((c) => ({
-                    value: c.id,
-                    label: c.name,
-                  }))}
-                  placeholder={t("collection")}
-                />
-              </div>
+              <SearchSelect
+                value={collectionId || null}
+                onChange={(v) => setCollectionId(v ?? "")}
+                options={collections.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                }))}
+                placeholder={t("collection")}
+                trigger={{
+                  render: (
+                    <Button
+                      type="button"
+                      id="doc-collection"
+                      aria-label={`${t("collection")}: ${collectionName}`}
+                      variant="outline"
+                      size="xs"
+                      className="max-w-60 font-normal"
+                    />
+                  ),
+                  content: (
+                    <>
+                      <Folder className="size-3" aria-hidden />
+                      <span className="truncate">{collectionName}</span>
+                    </>
+                  ),
+                }}
+              />
             )}
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <Label htmlFor="doc-type">{t("docTypeLabel")}</Label>
-              <Select
-                value={docType}
-                onValueChange={(v) => setDocType(v ?? "doc")}
+            <Select
+              value={docType}
+              onValueChange={(v) => setDocType(v ?? "doc")}
+            >
+              <SelectTrigger
+                id="doc-type"
+                aria-label={`${t("docTypeLabel")}: ${t(`docType.${docType}`)}`}
+                size="sm"
+                className="h-6 gap-1 px-2 text-xs"
               >
-                <SelectTrigger id="doc-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DOC_TYPES.map((dt) => (
-                    <SelectItem key={dt} value={dt}>
-                      {t(`docType.${dt}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DOC_TYPES.map((dt) => (
+                  <SelectItem key={dt} value={dt}>
+                    {t(`docType.${dt}`)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label>{t("content")}</Label>
-            <MarkdownEditor
-              value={content}
-              onChange={setContent}
-              placeholder={t("contentPlaceholder")}
-              linkableDocs={linkableDocs}
-            />
-          </div>
+          {/* Boxless, and typeset like the read view's Markdown. */}
+          <MarkdownEditor
+            ref={editorRef}
+            borderless
+            value={content}
+            onChange={setContent}
+            placeholder={t("contentPlaceholder")}
+            linkableDocs={linkableDocs}
+            contentClassName={CANVAS_BODY}
+            ariaLabel={t("content")}
+          />
         </div>
+
+        {/* Takes the read view's contents rail's place, so the column sits at
+            the same x in both views. */}
+        <div aria-hidden className="hidden w-56 shrink-0 xl:block" />
       </div>
     </div>
   );

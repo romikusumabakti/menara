@@ -5,9 +5,24 @@ import { migrateLegacyPayload } from "@/lib/jobs/legacy-payload";
 import type { ServiceAction, ServiceRole } from "@/lib/services";
 import { APP_TIMEZONE } from "@/lib/timezone";
 
-// The single BullMQ queue that carries every background operation. Job type is
-// discriminated by the job *name* (a key of JobMap); the worker switches on it.
+// The BullMQ queue that carries every background operation but push
+// delivery. Job type is discriminated by the job *name* (a key of JobMap);
+// the worker switches on it.
 export const TASKS_QUEUE = "menara-tasks";
+
+// Push delivery runs on its own queue and worker (lib/notifications/worker),
+// so a push never waits behind a deploy or a restore, and a push service
+// outage (retries, slow answers) never takes the tasks worker's slots.
+export const NOTIFICATIONS_QUEUE = "menara-notifications";
+export const NOTIFICATION_JOB_NAMES = [
+  "notifications/push",
+  "notifications/push.summary",
+] as const;
+export type NotificationJobName = (typeof NOTIFICATION_JOB_NAMES)[number];
+
+export function isNotificationJob(name: string): name is NotificationJobName {
+  return (NOTIFICATION_JOB_NAMES as readonly string[]).includes(name);
+}
 
 // Job name → payload contract, shared by the enqueue side (server actions) and
 // the worker. As with the old Inngest events, payloads carry only ids —
@@ -178,17 +193,27 @@ export function createRedisConnection(): IORedis {
   return new IORedis(url, { maxRetriesPerRequest: null });
 }
 
-// One producer queue (and its connection) per process, created on first use.
+// One producer queue per queue name (sharing one connection) per process,
+// created on first use.
 let runsQueue: Queue | undefined;
+let notificationsQueue: Queue | undefined;
 let queueConnection: IORedis | undefined;
 
+function getConnection(): ConnectionOptions {
+  queueConnection ??= createRedisConnection();
+  return queueConnection;
+}
+
 function getQueue(): Queue {
-  if (!runsQueue) {
-    queueConnection = createRedisConnection();
-    const connection: ConnectionOptions = queueConnection;
-    runsQueue = new Queue(TASKS_QUEUE, { connection });
-  }
+  runsQueue ??= new Queue(TASKS_QUEUE, { connection: getConnection() });
   return runsQueue;
+}
+
+function getNotificationsQueue(): Queue {
+  notificationsQueue ??= new Queue(NOTIFICATIONS_QUEUE, {
+    connection: getConnection(),
+  });
+  return notificationsQueue;
 }
 
 /** The producer queue's Valkey connection, for plain commands (locks). */
@@ -231,7 +256,8 @@ export async function enqueue<N extends JobName>(
   data: JobMap[N],
   options: EnqueueOptions = {}
 ): Promise<void> {
-  await getQueue().add(name, data, {
+  const queue = isNotificationJob(name) ? getNotificationsQueue() : getQueue();
+  await queue.add(name, data, {
     attempts: options.attempts ?? 1,
     ...(options.delayMs ? { delay: options.delayMs } : {}),
     ...(options.backoffMs

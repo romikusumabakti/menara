@@ -25,6 +25,7 @@ validateEnv();
 await primeBranding();
 const { startAssistantWorker } = await import("@/lib/assistant/queue");
 const { startWorker } = await import("@/lib/jobs/worker");
+const { startNotificationWorker } = await import("@/lib/notifications/worker");
 const { app } = await import("@/server/app");
 const { syncInstanceBackupOnBoot } = await import(
   "@/server/services/instance-backups"
@@ -32,6 +33,8 @@ const { syncInstanceBackupOnBoot } = await import(
 const { mountStatic } = await import("@/server/static");
 
 startWorker();
+// Pushes on their own queue, so they and deploys never wait for each other.
+startNotificationWorker();
 // Assistant turns on their own queue, so they never take deploy worker slots.
 startAssistantWorker();
 // Store the SECRETS_KEY fingerprint once and register the daily backup.

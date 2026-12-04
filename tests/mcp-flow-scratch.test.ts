@@ -673,8 +673,11 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
         .from(schema.knowledgeDocuments)
         .where(eq(schema.knowledgeDocuments.slug, "restart-guide"));
       const version = before?.version ?? 0;
-      // A second connection holds the row, the tool reads the old version and
-      // blocks on its write, then the other save commits a newer version.
+      // A second connection holds the row lock. The tool reads the old
+      // version (a plain select is not blocked) and its UPDATE waits on the
+      // lock: poll until a backend is waiting, which proves the call reached
+      // the write with the old version. Then the lock holder saves a newer
+      // version with its own content and commits.
       const url = process.env.DATABASE_URL ?? "";
       const other = postgres(url, { max: 1, onnotice: () => {} });
       let release: () => void = () => {};
@@ -689,7 +692,7 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
         await trx`select id from knowledge_documents where slug = 'restart-guide' for update`;
         locked();
         await gate;
-        await trx`update knowledge_documents set version = version + 1 where slug = 'restart-guide'`;
+        await trx`update knowledge_documents set version = version + 1, content = 'Written by the concurrent saver.' where slug = 'restart-guide'`;
       });
       await held;
       const call = callTool(mcp, "update_document", {
@@ -697,7 +700,21 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
         version,
         edits: [{ oldText: "backend", newText: "API" }],
       });
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const waiting = await client`
+          select 1 from pg_stat_activity
+          where datname = ${DB_NAME} and wait_event_type = 'Lock'
+            and pid <> pg_backend_pid()`;
+        if (waiting.length > 0) break;
+        if (Date.now() > deadline) {
+          release();
+          await competing;
+          await other.end();
+          throw new Error("the tool call never waited on the row lock");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
       release();
       await competing;
       await other.end();
@@ -709,7 +726,8 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
         .from(schema.knowledgeDocuments)
         .where(eq(schema.knowledgeDocuments.slug, "restart-guide"));
       expect(after?.version).toBe(version + 1);
-      expect(after?.content).toBe(before?.content);
+      expect(after?.content).toBe("Written by the concurrent saver.");
+      expect(before?.content).not.toBe(after?.content);
     });
 
     it("refuses text edits on a stored document longer than the agent view", async () => {

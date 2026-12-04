@@ -312,6 +312,13 @@ function message(
       });
     case "projectGroup.reordered":
       return t("projectGroupReordered", { actor, group: String(d.group) });
+    case "serviceCatalog.registered":
+      return t("serviceRegistered", {
+        actor,
+        service: String(d.componentKey),
+        repo: String(d.repo),
+        project: String(d.project),
+      });
     case "project.sourceAdded":
       return t("projectSourceAdded", {
         actor,

@@ -2527,6 +2527,7 @@
     "projectDeleted": "{actor} eliminó el proyecto {project} ({key}){hasCounts, select, true { con {environmentCount, plural, one {# entorno} other {# entornos}}{hasEnvironments, select, true { ({environments})} other {}} y {issueCount, plural, one {# incidencia} other {# incidencias}}} other {}}{escrowConfirmed, select, true {, confirmando la pérdida de las variables en custodia} other {}}",
     "projectGroupSet": "{actor} movió {project} al grupo {group}",
     "projectGroupCleared": "{actor} quitó {project} de su grupo",
+    "serviceRegistered": "{actor} registró {service} desde {repo} para {project}",
     "projectSourceAdded": "{actor} añadió {app} a las fuentes de {project}",
     "projectSourceRemoved": "{actor} quitó {app} de las fuentes de {project}",
     "projectDefaultBranchSet": "{actor} fijó la rama predeterminada de {component} en {project} en {to}",

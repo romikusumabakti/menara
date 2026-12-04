@@ -2527,6 +2527,7 @@
     "projectDeleted": "{actor} deleted the project {project} ({key}){hasCounts, select, true { with {environmentCount, plural, one {# environment} other {# environments}}{hasEnvironments, select, true { ({environments})} other {}} and {issueCount, plural, one {# issue} other {# issues}}} other {}}{escrowConfirmed, select, true {, confirming the loss of escrowed variables} other {}}",
     "projectGroupSet": "{actor} moved {project} to the group {group}",
     "projectGroupCleared": "{actor} removed {project} from its group",
+    "serviceRegistered": "{actor} registered {service} from {repo} for {project}",
     "projectSourceAdded": "{actor} added {app} to the sources of {project}",
     "projectSourceRemoved": "{actor} removed {app} from the sources of {project}",
     "projectDefaultBranchSet": "{actor} set the default branch of {component} in {project} to {to}",

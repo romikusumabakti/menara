@@ -52,7 +52,8 @@ export const importRepositorySchema = z
     environmentId: uuidSchema,
     ciConnectionId: uuidSchema,
     forgeRemoteId: z.string().trim().min(1).max(255),
-    // Which service of a repository building several.
+    // Which service of an already registered repository building several;
+    // ignored otherwise (a new registration's key is always derived).
     componentKey: componentKeySchema.optional(),
   })
   .strict();
@@ -81,10 +82,10 @@ export type ImportOptions = {
   connections: { id: string; name: string }[];
 };
 
+type Importer = { userId: string; projectId: string };
+
 /** deploy:configure on the environment's project, and canRegisterApp. */
-async function requireImporter(
-  environmentId: string
-): Promise<{ userId: string; projectId: string }> {
+async function requireImporter(environmentId: string): Promise<Importer> {
   const { session, projectId } = await requireProjectPermission(
     { environmentId },
     { deploy: ["configure"] }
@@ -201,6 +202,15 @@ async function registerRepo(
   return { componentKey, buildSpec, pipelineFileFailures };
 }
 
+async function projectName(projectId: string): Promise<string> {
+  const [project] = await db
+    .select({ name: projects.name })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  return project?.name ?? "?";
+}
+
 /**
  * Adds the service to the project's sources directly (insertProjectService,
  * as a target insert does), not through addProjectSource: an importer holds
@@ -208,8 +218,7 @@ async function registerRepo(
  * logged as the explicit action it is.
  */
 async function ensureSource(
-  userId: string,
-  projectId: string,
+  { userId, projectId }: Importer,
   componentKey: string
 ): Promise<void> {
   let added: boolean;
@@ -225,17 +234,12 @@ async function ensureSource(
     );
   }
   if (!added) return;
-  const [project] = await db
-    .select({ name: projects.name })
-    .from(projects)
-    .where(eq(projects.id, projectId))
-    .limit(1);
   await recordActivity({
     actorId: userId,
     action: "project.sourceAdded",
     entityType: "project",
     entityId: projectId,
-    data: { project: project?.name ?? "?", service: componentKey },
+    data: { project: await projectName(projectId), service: componentKey },
   });
 }
 
@@ -244,9 +248,12 @@ export async function importRepository(
   environmentId: string,
   input: ImportRepositoryInput
 ): Promise<ImportedRepository> {
-  const { userId, projectId } = await requireImporter(environmentId);
+  const importer = await requireImporter(environmentId);
   const { ciConnectionId, forgeRemoteId } = input;
-  if (!(await importConnections()).some((c) => c.id === ciConnectionId)) {
+  const connection = (await importConnections()).find(
+    (c) => c.id === ciConnectionId
+  );
+  if (!connection) {
     throw new CodedHTTPException(
       400,
       "noRegistrationConnection",
@@ -268,7 +275,7 @@ export async function importRepository(
   const existing = await servicesOfRepo(ciConnectionId, repo);
   if (existing.length > 0) {
     const componentKey = chooseService(existing, input.componentKey);
-    await ensureSource(userId, projectId, componentKey);
+    await ensureSource(importer, componentKey);
     const buildSpec = (await getComponent(componentKey))?.buildSpec ?? null;
     return {
       componentKey,
@@ -281,7 +288,21 @@ export async function importRepository(
   }
 
   const registered = await registerRepo(ciConnectionId, repo, defaultBranch);
-  await ensureSource(userId, projectId, registered.componentKey);
+  // Recorded before the source step, which may still fail (importSourceFailed).
+  await recordActivity({
+    actorId: importer.userId,
+    action: "serviceCatalog.registered",
+    entityType: "service",
+    entityId: registered.componentKey,
+    data: {
+      componentKey: registered.componentKey,
+      repo: repo.fullName,
+      connection: connection.name,
+      pipelineMode: "generated",
+      project: await projectName(importer.projectId),
+    },
+  });
+  await ensureSource(importer, registered.componentKey);
   return {
     ...registered,
     defaultBranch,

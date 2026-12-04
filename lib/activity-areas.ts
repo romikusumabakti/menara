@@ -53,6 +53,7 @@ const PREFIXES: Record<ActivityArea, readonly string[]> = {
     "jiraConnection.",
     "jiraLink.",
     "cloudflareZone.",
+    "serviceCatalog.",
   ],
 };
 

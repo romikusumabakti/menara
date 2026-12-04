@@ -2527,6 +2527,7 @@
     "projectDeleted": "{actor} 删除了项目 {project}（{key}）{hasCounts, select, true {，包含 {environmentCount} 个环境{hasEnvironments, select, true {（{environments}）} other {}}和 {issueCount} 个问题} other {}}{escrowConfirmed, select, true {，并确认丢失托管变量} other {}}",
     "projectGroupSet": "{actor} 将 {project} 移到分组 {group}",
     "projectGroupCleared": "{actor} 将 {project} 移出其分组",
+    "serviceRegistered": "{actor} 从 {repo} 为 {project} 注册了 {service}",
     "projectSourceAdded": "{actor} 将 {app} 添加到 {project} 的来源",
     "projectSourceRemoved": "{actor} 将 {app} 从 {project} 的来源中移除",
     "projectDefaultBranchSet": "{actor} 将 {project} 中 {component} 的默认分支设为 {to}",

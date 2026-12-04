@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { locales } from "@/i18n/locales";
+import { activityArea } from "@/lib/activity-areas";
 
 // Import repository (server/services/deploys-import): who may import, how a
 // repository becomes a service with the New environment defaults, and how the
@@ -311,9 +314,25 @@ describe("importRepository: an unregistered repository", () => {
       pipelineFileFailures: [],
     });
     expect(result.buildSpec?.branches).toEqual(["develop"]);
-    expect(state.activity).toMatchObject([
+    // The registration is recorded first, then the source.
+    expect(state.activity).toEqual([
       {
+        actorId: "user-1",
+        action: "serviceCatalog.registered",
+        entityType: "service",
+        entityId: "canary-a",
+        data: {
+          componentKey: "canary-a",
+          repo: "acme/canary-a",
+          connection: "Woodpecker",
+          pipelineMode: "generated",
+          project: "Canary",
+        },
+      },
+      {
+        actorId: "user-1",
         action: "project.sourceAdded",
+        entityType: "project",
         entityId: PROJECT_ID,
         data: { project: "Canary", service: "canary-a" },
       },
@@ -399,6 +418,10 @@ describe("importRepository: an unregistered repository", () => {
       params: { componentKey: "canary-a" },
     });
     expect(apps.registerSetupServices).toHaveBeenCalledTimes(1);
+    // The registration happened, so it is in the feed.
+    expect(state.activity.map((a) => a.action)).toEqual([
+      "serviceCatalog.registered",
+    ]);
 
     state.calls = [];
     const retry = await importRepository(ENV_ID, importInput());
@@ -419,6 +442,9 @@ describe("importRepository: a registered repository", () => {
     );
     expect(detect.detectComponentRepo).not.toHaveBeenCalled();
     expect(apps.registerSetupServices).not.toHaveBeenCalled();
+    expect(state.activity.map((a) => a.action)).toEqual([
+      "project.sourceAdded",
+    ]);
     expect(sources.insertProjectService).toHaveBeenCalledWith(
       PROJECT_ID,
       "hris"
@@ -638,4 +664,26 @@ describe("routes", () => {
     const bad = await request("/api/deploys/import-options?environmentId=x");
     expect(bad.status).toBe(400);
   });
+});
+
+describe("the registration in the activity feed", () => {
+  it("is in the integrations area and rendered by the feed", () => {
+    expect(activityArea("serviceCatalog.registered")).toBe("integrations");
+    const feed = readFileSync(
+      "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
+      "utf8"
+    );
+    expect(feed).toContain('case "serviceCatalog.registered":');
+  });
+
+  for (const locale of locales) {
+    it(`${locale} has the sentence`, () => {
+      const { activity } = JSON.parse(
+        readFileSync(`messages/${locale}.json`, "utf8")
+      ) as { activity: Record<string, string> };
+      for (const name of ["actor", "service", "repo", "project"]) {
+        expect(activity.serviceRegistered).toContain(`{${name}}`);
+      }
+    });
+  }
 });

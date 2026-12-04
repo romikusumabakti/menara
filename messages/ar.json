@@ -2527,6 +2527,7 @@
     "projectDeleted": "حذف {actor} المشروع {project} ({key}){hasCounts, select, true { مع {environmentCount, plural, one {بيئة واحدة} other {# من البيئات}}{hasEnvironments, select, true { ({environments})} other {}} و{issueCount, plural, one {مشكلة واحدة} other {# من المشكلات}}} other {}}{escrowConfirmed, select, true {، مع تأكيد فقدان المتغيرات المودعة} other {}}",
     "projectGroupSet": "نقل {actor} {project} إلى المجموعة {group}",
     "projectGroupCleared": "أزال {actor} {project} من مجموعته",
+    "serviceRegistered": "سجّل {actor} {service} من {repo} لـ {project}",
     "projectSourceAdded": "أضاف {actor} {app} إلى مصادر {project}",
     "projectSourceRemoved": "أزال {actor} {app} من مصادر {project}",
     "projectDefaultBranchSet": "عيّن {actor} الفرع الافتراضي لـ {component} في {project} إلى {to}",

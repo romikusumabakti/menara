@@ -6,6 +6,7 @@ import {
   type Deployment,
   deployments,
   deployTargets,
+  servers,
 } from "@/lib/db/schema";
 import { deriveTagState } from "@/lib/deploy/repository";
 import { type TargetStatus, targetStatus } from "@/lib/deploy/target-status";
@@ -16,7 +17,7 @@ const RECENT_LIMIT = 20;
 /**
  * What one deploy target of an environment runs: a component's repository at
  * the commit actually running there, and the tag that deployed it. Read by the
- * dashboard's Running card and, without the tag, by the code assistant
+ * dashboard's Services card and, without the tag, by the code assistant
  * (lib/assistant/sources). Three states:
  * - deployed, `commitSha` set: `ref` is that commit.
  * - deployed, `commitSha` null: a deployment succeeded but its build (and so
@@ -89,6 +90,7 @@ export function pickRunningCommit(
  */
 export type RunningTarget = RunningSource & {
   serverId: string;
+  serverName: string;
   kind: "compose" | "jar" | "static";
   services: string[];
   autoDeploy: boolean;
@@ -118,6 +120,7 @@ export async function resolveRunningSources(
     ({
       targetId: _t,
       serverId: _s,
+      serverName: _n,
       kind: _k,
       services: _v,
       autoDeploy: _a,
@@ -168,6 +171,7 @@ export async function resolveRunningTargets(
 type LoadedTarget = RunningSource & {
   targetId: string;
   serverId: string;
+  serverName: string;
   kind: "compose" | "jar" | "static";
   services: string[];
   autoDeploy: boolean;
@@ -178,6 +182,7 @@ async function loadRunning(environmentId: string): Promise<LoadedTarget[]> {
     .select({
       id: deployTargets.id,
       serverId: deployTargets.serverId,
+      serverName: servers.name,
       kind: deployTargets.kind,
       services: deployTargets.services,
       autoDeploy: deployTargets.autoDeploy,
@@ -191,6 +196,7 @@ async function loadRunning(environmentId: string): Promise<LoadedTarget[]> {
       appComponents,
       eq(appComponents.componentKey, deployTargets.componentKey)
     )
+    .innerJoin(servers, eq(servers.id, deployTargets.serverId))
     .where(eq(deployTargets.environmentId, environmentId))
     .orderBy(deployTargets.componentKey, deployTargets.id);
   if (targets.length === 0) return [];
@@ -255,6 +261,7 @@ async function loadRunning(environmentId: string): Promise<LoadedTarget[]> {
     return {
       targetId: t.id,
       serverId: t.serverId,
+      serverName: t.serverName,
       kind: t.kind,
       services: t.services,
       autoDeploy: t.autoDeploy,

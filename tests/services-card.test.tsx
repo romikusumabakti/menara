@@ -105,6 +105,7 @@ function target(over: Record<string, unknown> = {}) {
     deployed: true,
     deployedAt: "2026-11-10T08:03:00.000Z",
     serverId: S1,
+    serverName: "s1",
     kind: "compose",
     services: ["api"],
     autoDeploy: false,
@@ -120,6 +121,7 @@ const defaultStatuses = [
 
 let root: Root;
 let container: HTMLDivElement;
+let queryClient: QueryClient;
 
 async function mount({
   services = [db, backend],
@@ -128,7 +130,7 @@ async function mount({
   services?: unknown[];
   role?: "viewer" | "qa" | "engineer";
 } = {}) {
-  const queryClient = new QueryClient({
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   container = document.createElement("div");
@@ -263,6 +265,9 @@ describe("ServicesCard rows and deploy info", () => {
 
     expect(apiRow?.textContent).toContain("Backend");
     expect(apiRow?.textContent).toContain("acme-api");
+    expect(
+      apiRow?.querySelector('[data-slot="deploy-line"]')?.textContent
+    ).toContain("acme/api");
     expect(apiRow?.textContent).toContain("v1.4.0");
     const sha = apiRow?.querySelector("code[data-slot='commit']");
     expect(sha?.textContent).toBe("0123456");
@@ -337,6 +342,8 @@ describe("ServicesCard rows and deploy info", () => {
         target({
           componentKey: "acme-worker",
           repoFullName: "acme/worker",
+          serverId: "00000000-0000-4000-8000-000000000003",
+          serverName: "worker-host",
           services: ["worker"],
           tag: "v0.9.0",
         }),
@@ -353,7 +360,8 @@ describe("ServicesCard rows and deploy info", () => {
     const [worker] = targetRows();
     expect(worker?.textContent).toContain("acme-worker");
     expect(worker?.textContent).toContain("acme/worker");
-    expect(worker?.textContent).toContain("s1");
+    // Its own server, which no service row names.
+    expect(worker?.textContent).toContain("worker-host");
     expect(worker?.textContent).toContain("v0.9.0");
     expect(deploysLinks(worker as HTMLElement)).toEqual([
       "/HMEM/dev/deploys?service=acme-worker",
@@ -398,6 +406,57 @@ describe("ServicesCard rows and deploy info", () => {
     for (const row of serviceRows()) {
       expect(row.textContent).toContain(messages.services.states.checking);
       expect(row.querySelector('[data-slot="deploy-skeleton"]')).not.toBeNull();
+      expect(button(row, "Restart").disabled).toBe(true);
+    }
+  });
+
+  it("a failed deploy fetch keeps the service rows and offers Retry, not the empty state", async () => {
+    getRunning.mockRejectedValue(new Error("boom"));
+    await mount();
+    await settle();
+    expect(serviceRows()).toHaveLength(2);
+    const alert = container.querySelector('[data-slot="deploys-error"]');
+    expect(alert?.textContent).toContain(s.loadFailed);
+    expect(container.textContent).not.toContain(s.empty);
+    expect(container.querySelector('[data-slot="deploy-skeleton"]')).toBeNull();
+
+    getRunning.mockResolvedValue({ items: [target()] });
+    await act(async () => button(alert as HTMLElement, s.retry).click());
+    await settle();
+    expect(getRunning).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-slot="deploys-error"]')).toBeNull();
+    expect(deploysLinks(rows()[1])).toEqual([
+      "/HMEM/dev/deploys?service=acme-api",
+    ]);
+  });
+
+  it("a failed deploy fetch without services shows the error, not the empty state", async () => {
+    getRunning.mockRejectedValue(new Error("boom"));
+    await mount({ services: [] });
+    await settle();
+    expect(
+      container.querySelector('[data-slot="deploys-error"]')
+    ).not.toBeNull();
+    expect(container.textContent).not.toContain(s.empty);
+  });
+
+  it("a background refetch keeps the actions usable; an explicit Refresh shows Checking", async () => {
+    await mount();
+    await settle();
+    getAllServiceStatuses.mockReturnValue(new Promise(() => {}));
+    await act(async () => {
+      void queryClient.invalidateQueries();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(getAllServiceStatuses).toHaveBeenCalledTimes(2);
+    for (const row of rows()) {
+      expect(row.textContent).not.toContain(messages.services.states.checking);
+      expect(button(row, "Restart").disabled).toBe(false);
+    }
+    await act(async () => button(container, "Refresh").click());
+    await settle();
+    for (const row of rows()) {
+      expect(row.textContent).toContain(messages.services.states.checking);
       expect(button(row, "Restart").disabled).toBe(true);
     }
   });

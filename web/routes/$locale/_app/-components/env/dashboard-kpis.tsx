@@ -72,7 +72,7 @@ export function DashboardKpis({ environmentId }: { environmentId: string }) {
 // One card, four items in a row (two by two on narrow screens), each item a
 // fixed height so the skeleton and the data line up.
 const ITEM =
-  "flex h-16 min-w-0 flex-col justify-center gap-1 px-4 border-border/60 even:border-s nth-[n+3]:border-t lg:nth-[n+3]:border-t-0 lg:not-first:border-s";
+  "flex h-20 min-w-0 flex-col justify-center gap-1 px-4 border-border/60 even:border-s nth-[n+3]:border-t lg:nth-[n+3]:border-t-0 lg:not-first:border-s";
 
 function KpiStrip({ children }: { children: React.ReactNode }) {
   return (
@@ -87,10 +87,13 @@ function KpiStrip({ children }: { children: React.ReactNode }) {
 function KpiItem({
   icon: Icon,
   label,
+  stacked = false,
   children,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
+  // Two value lines instead of one (the activity item).
+  stacked?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -99,7 +102,14 @@ function KpiItem({
         <Icon className="size-3 shrink-0" />
         {label}
       </dt>
-      <dd className="flex min-w-0 items-center gap-2">{children}</dd>
+      <dd
+        className={cn(
+          "flex min-w-0",
+          stacked ? "flex-col gap-0.5" : "items-center gap-2"
+        )}
+      >
+        {children}
+      </dd>
     </div>
   );
 }
@@ -194,34 +204,49 @@ function ActivityKpi({
         ? null
         : 0
       : Math.round((diff / prevTotal) * 100);
+  const successText =
+    successRate7d === null ? noCompletedLabel : successRateLabel(successRate7d);
   return (
-    <KpiItem icon={TrendingUp} label={label}>
-      <span className="text-sm font-semibold tabular-nums">{total}</span>
-      <span className="text-xs text-muted-foreground">{runsLabel}</span>
-      {showDelta && (
-        <DeltaBadge
-          direction={direction}
-          diff={diff}
-          pct={pct}
-          upLabel={deltaUpLabel}
-          downLabel={deltaDownLabel}
-          flatLabel={deltaFlatLabel}
-        />
-      )}
-      {total > 0 && (
-        <Sparkline
-          data={daily}
-          width={64}
-          height={20}
-          className="shrink-0 text-primary"
-          ariaLabel={sparklineLabel}
-        />
-      )}
-      <span className="ms-auto truncate text-xs text-muted-foreground tabular-nums">
-        {successRate7d === null
-          ? noCompletedLabel
-          : successRateLabel(successRate7d)}
-      </span>
+    <KpiItem icon={TrendingUp} label={label} stacked>
+      <div
+        data-slot="activity-line"
+        className="flex min-w-0 items-center gap-2"
+      >
+        <span className="text-sm font-semibold tabular-nums">{total}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {runsLabel}
+        </span>
+        {showDelta && (
+          <DeltaBadge
+            direction={direction}
+            diff={diff}
+            pct={pct}
+            upLabel={deltaUpLabel}
+            downLabel={deltaDownLabel}
+            flatLabel={deltaFlatLabel}
+          />
+        )}
+      </div>
+      <div
+        data-slot="activity-line"
+        className="flex min-w-0 items-center gap-2"
+      >
+        {total > 0 && (
+          <Sparkline
+            data={daily}
+            width={48}
+            height={16}
+            className="shrink-0 text-primary"
+            ariaLabel={sparklineLabel}
+          />
+        )}
+        <span
+          className="truncate text-xs text-muted-foreground tabular-nums"
+          title={successText}
+        >
+          {successText}
+        </span>
+      </div>
     </KpiItem>
   );
 }
@@ -256,7 +281,9 @@ function DeltaBadge({
   const ariaLabel =
     direction === "up" ? upLabel : direction === "down" ? downLabel : flatLabel;
   // When the prior window was empty we can't render a percentage. Fall back
-  // to the raw delta (e.g. "+3") so the number is still informative.
+  // to the raw delta (e.g. "+3") so the number is still informative. The
+  // text stays short ("0%" when flat); the sentence is the accessible name
+  // and the hover title.
   const text =
     pct === null
       ? `${diff > 0 ? "+" : ""}${diff}`
@@ -269,9 +296,10 @@ function DeltaBadge({
       )}
       role="img"
       aria-label={ariaLabel}
+      title={ariaLabel}
     >
       <Icon className="size-3" aria-hidden="true" />
-      {direction === "flat" ? flatLabel : text}
+      {text}
     </span>
   );
 }

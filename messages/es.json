@@ -281,7 +281,9 @@
       "deploysOf": "Despliegues de {component}",
       "copyCommit": "Copiar commit {sha}",
       "empty": "Aún no hay servicios ni destinos de despliegue",
-      "emptyDescription": "Añade una base de datos, un backend o un frontend en la configuración del entorno, o un destino de despliegue en la página Despliegues."
+      "emptyDescription": "Añade una base de datos, un backend o un frontend en la configuración del entorno, o un destino de despliegue en la página Despliegues.",
+      "loadFailed": "No se pudo cargar la información de despliegue.",
+      "retry": "Reintentar"
     }
   },
   "services": {

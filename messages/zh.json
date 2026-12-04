@@ -281,7 +281,9 @@
       "deploysOf": "{component} 的部署",
       "copyCommit": "复制提交 {sha}",
       "empty": "尚无服务或部署目标",
-      "emptyDescription": "可在环境设置中添加数据库、后端或前端，或在“部署”页面添加部署目标。"
+      "emptyDescription": "可在环境设置中添加数据库、后端或前端，或在“部署”页面添加部署目标。",
+      "loadFailed": "无法加载部署信息。",
+      "retry": "重试"
     }
   },
   "services": {

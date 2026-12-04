@@ -281,7 +281,9 @@
       "deploysOf": "Deploy {component}",
       "copyCommit": "Salin commit {sha}",
       "empty": "Belum ada layanan atau target deploy",
-      "emptyDescription": "Tambahkan database, backend, atau frontend di pengaturan environment, atau target deploy di halaman Deploy."
+      "emptyDescription": "Tambahkan database, backend, atau frontend di pengaturan environment, atau target deploy di halaman Deploy.",
+      "loadFailed": "Gagal memuat info deploy.",
+      "retry": "Coba lagi"
     }
   },
   "services": {

@@ -281,7 +281,9 @@
       "deploysOf": "Deploys of {component}",
       "copyCommit": "Copy commit {sha}",
       "empty": "No services or deploy targets yet",
-      "emptyDescription": "Add a database, backend or frontend in the environment settings, or a deploy target on the Deploys page."
+      "emptyDescription": "Add a database, backend or frontend in the environment settings, or a deploy target on the Deploys page.",
+      "loadFailed": "Couldn't load the deploy info.",
+      "retry": "Retry"
     }
   },
   "services": {

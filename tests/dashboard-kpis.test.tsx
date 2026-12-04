@@ -145,6 +145,33 @@ describe("DashboardKpis strip", () => {
     );
   });
 
+  it("activity uses two lines: count and short delta, then sparkline and success rate", async () => {
+    await mount();
+    const activity = items()[3] as HTMLElement;
+    const lines = [
+      ...activity.querySelectorAll<HTMLElement>('[data-slot="activity-line"]'),
+    ];
+    expect(lines).toHaveLength(2);
+    const [first, second] = lines as [HTMLElement, HTMLElement];
+    expect(first.textContent).toContain("12");
+    expect(first.textContent).toContain(k.runs);
+    // 12 vs 10 runs: a short "+20%", the full sentence for assistive tech.
+    const delta = first.querySelector(`[aria-label="${k.deltaUp}"]`);
+    expect(delta?.textContent).toBe("+20%");
+    expect(
+      second.querySelector(`[aria-label="${k.sparklineLabel}"]`)
+    ).not.toBeNull();
+    expect(second.textContent).toContain(k.successRate.replace("{pct}", "92"));
+  });
+
+  it("an unchanged week shows a short 0%, not the full sentence", async () => {
+    await mount({ ...baseKpis, prevTotalRuns7d: 12 });
+    const activity = items()[3] as HTMLElement;
+    const delta = activity.querySelector(`[aria-label="${k.deltaFlat}"]`);
+    expect(delta?.textContent).toBe("0%");
+    expect(activity.textContent).not.toContain(k.deltaFlat);
+  });
+
   it("activity without runs has no sparkline and says so", async () => {
     await mount({
       ...baseKpis,

@@ -125,11 +125,21 @@ export function ServicesCard({
   const { refetch: refetchProbe } = probe;
   const { refetch: refetchRunning } = running;
   const hasServices = services.length > 0;
-  const refreshStatus = React.useCallback(() => {
-    if (hasServices) void refetchProbe();
+  // "Checking…" (and disabled actions) only on the first load and on a
+  // refresh someone asked for; background refetches (window focus) update
+  // the rows quietly.
+  const [refreshing, setRefreshing] = React.useState(false);
+  const refreshStatus = React.useCallback(async () => {
+    if (!hasServices) return;
+    setRefreshing(true);
+    try {
+      await refetchProbe();
+    } finally {
+      setRefreshing(false);
+    }
   }, [hasServices, refetchProbe]);
   const refreshAll = React.useCallback(() => {
-    refreshStatus();
+    void refreshStatus();
     void refetchRunning();
   }, [refreshStatus, refetchRunning]);
 
@@ -138,20 +148,19 @@ export function ServicesCard({
     for (const r of probe.data ?? []) map[r.role] = r;
     return map;
   }, [probe.data]);
-  const statusLoading = probe.isFetching;
+  const statusLoading = refreshing || (probe.isFetching && !probe.data);
 
   const targets = running.data?.items ?? [];
   const { rows, unmatched } = React.useMemo(
     () => matchServicesToTargets(services, running.data?.items ?? []),
     [services, running.data]
   );
-  const deploysPending = running.isPending;
-  const serverNames = React.useMemo(
-    () => new Map(services.map((s) => [s.serverId, s.server.name])),
-    [services]
-  );
+  // Pending without an error: a failed fetch shows its own error, never
+  // skeletons or (with nothing else to list) the empty state.
+  const deploysPending = running.isPending && !running.isError;
+  const deploysFailed = running.isError;
 
-  if (!hasServices && !deploysPending && targets.length === 0) {
+  if (!hasServices && running.isSuccess && targets.length === 0) {
     return (
       <Card>
         <CardContent>
@@ -170,6 +179,7 @@ export function ServicesCard({
   }
 
   const busy = statusLoading || running.isFetching;
+  const hasRows = rows.length + unmatched.length > 0 || deploysPending;
 
   return (
     <Card>
@@ -206,66 +216,82 @@ export function ServicesCard({
           </Tooltip>
         </div>
       </CardHeader>
-      <CardContent>
-        <ul className="flex flex-col divide-y divide-border/40">
-          {rows.map(({ service, targets: supplied }) => (
-            <li key={service.role} data-slot="service-row" className="py-3">
-              <ServiceRow
-                service={service}
-                status={statuses[service.role] ?? null}
-                loading={statusLoading}
-                actions={
-                  <ServiceActions
-                    environmentId={environment.id}
-                    role={service.role}
-                    title={tDash(ROLE_META[service.role].titleKey)}
-                    serviceName={service.serviceName}
-                    serverName={service.server.name}
-                    status={statuses[service.role] ?? null}
-                    loading={statusLoading}
-                    logsHref={`${envPath}/services/${service.role}/logs`}
-                    pending={pending}
-                    onPendingChange={setPending}
-                    onRefresh={refreshStatus}
-                  />
-                }
-              />
-              {deploysPending ? (
-                <Skeleton
-                  data-slot="deploy-skeleton"
-                  className="mt-2 ms-12 h-6 w-72 max-w-[calc(100%-3rem)]"
-                />
-              ) : (
-                supplied.map((target) => (
-                  <DeployLine
-                    key={target.componentKey}
-                    target={target}
-                    envPath={envPath}
-                    className="mt-2 ms-12"
-                  />
-                ))
-              )}
-            </li>
-          ))}
-          {unmatched.map((target) => (
-            <li
-              key={target.componentKey}
-              data-slot="target-row"
-              className="py-3"
+      <CardContent className="flex flex-col gap-3">
+        {deploysFailed && (
+          <div
+            role="alert"
+            data-slot="deploys-error"
+            className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+          >
+            <CircleAlert className="size-4 shrink-0" />
+            <span className="flex-1 min-w-0">{t("loadFailed")}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchRunning()}
+              disabled={running.isFetching}
             >
-              <TargetRow
-                target={target}
-                serverName={serverNames.get(target.serverId) ?? null}
-                envPath={envPath}
-              />
-            </li>
-          ))}
-          {deploysPending && !hasServices && (
-            <li className="py-3">
-              <Skeleton data-slot="deploy-skeleton" className="h-9 w-full" />
-            </li>
-          )}
-        </ul>
+              {t("retry")}
+            </Button>
+          </div>
+        )}
+        {hasRows && (
+          <ul className="flex flex-col divide-y divide-border/40">
+            {rows.map(({ service, targets: supplied }) => (
+              <li key={service.role} data-slot="service-row" className="py-3">
+                <ServiceRow
+                  service={service}
+                  status={statuses[service.role] ?? null}
+                  loading={statusLoading}
+                  actions={
+                    <ServiceActions
+                      environmentId={environment.id}
+                      role={service.role}
+                      title={tDash(ROLE_META[service.role].titleKey)}
+                      serviceName={service.serviceName}
+                      serverName={service.server.name}
+                      status={statuses[service.role] ?? null}
+                      loading={statusLoading}
+                      logsHref={`${envPath}/services/${service.role}/logs`}
+                      pending={pending}
+                      onPendingChange={setPending}
+                      onRefresh={refreshStatus}
+                    />
+                  }
+                />
+                {deploysPending ? (
+                  <Skeleton
+                    data-slot="deploy-skeleton"
+                    className="mt-2 ms-12 h-6 w-72 max-w-[calc(100%-3rem)]"
+                  />
+                ) : (
+                  supplied.map((target) => (
+                    <DeployLine
+                      key={target.componentKey}
+                      target={target}
+                      envPath={envPath}
+                      className="mt-2 ms-12"
+                    />
+                  ))
+                )}
+              </li>
+            ))}
+            {unmatched.map((target) => (
+              <li
+                key={target.componentKey}
+                data-slot="target-row"
+                className="py-3"
+              >
+                <TargetRow target={target} envPath={envPath} />
+              </li>
+            ))}
+            {deploysPending && !hasServices && (
+              <li className="py-3">
+                <Skeleton data-slot="deploy-skeleton" className="h-9 w-full" />
+              </li>
+            )}
+          </ul>
+        )}
       </CardContent>
     </Card>
   );
@@ -334,11 +360,9 @@ function ServiceRow({
 /** A deploy target no service row claims: its own row, deploy info inline. */
 function TargetRow({
   target,
-  serverName,
   envPath,
 }: {
   target: EnvironmentRunningItem;
-  serverName: string | null;
   envPath: string;
 }) {
   return (
@@ -353,7 +377,7 @@ function TargetRow({
           </span>
           <span className="text-xs text-muted-foreground truncate">
             {target.repoFullName}
-            {serverName && <span> · {serverName}</span>}
+            <span> · {target.serverName}</span>
           </span>
         </div>
       </div>
@@ -394,9 +418,12 @@ function DeployLine({
       )}
     >
       {showKey && (
-        <code className="font-mono font-medium text-foreground">
-          {target.componentKey}
-        </code>
+        <span className="inline-flex min-w-0 items-baseline gap-1.5">
+          <code className="font-mono font-medium text-foreground">
+            {target.componentKey}
+          </code>
+          <span className="truncate">{target.repoFullName}</span>
+        </span>
       )}
       <TargetStatusBadge status={target.status} />
       {target.deployed && (

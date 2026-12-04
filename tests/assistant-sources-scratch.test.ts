@@ -252,6 +252,7 @@ describe.skipIf(!enabled)(
       );
       expect(targetsByKey["comp-a"]).toMatchObject({
         serverId: server.id,
+        serverName: server.name,
         kind: "compose",
         services: ["app"],
         autoDeploy: false,

@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import {
+  exchangeTempName,
+  isReservedFor,
+  isRestoreArtifact,
+  previousName,
+  type RestoreEngine,
+  safetyDumpFilename,
+  scratchName,
+} from "@/lib/db-restore/names";
+
+const AT = new Date(Date.UTC(2026, 11, 5, 7, 8, 9));
+const STAMP = "20261205070809";
+const bytes = (s: string) => Buffer.byteLength(s);
+// A 63-byte name: the PostgreSQL maximum, so every suffix has to shorten it.
+const LONG63 = `acme_${"x".repeat(58)}`;
+// Same first 50 bytes as LONG63, different tail: shortened names must differ.
+const LONG63_TWIN = `${LONG63.slice(0, 50)}${"y".repeat(13)}`;
+// 4-byte UTF-8 characters, so a byte cut could land inside one.
+const EMOJI = `acme_${"🦊".repeat(14)}`;
+
+const limitOf: Record<RestoreEngine, (s: string) => boolean> = {
+  postgres: (s) => bytes(s) <= 63,
+  mssql: (s) => s.length <= 128,
+  mysql: (s) => [...s].length <= 64,
+};
+
+describe("short names", () => {
+  it("appends the plain suffixes", () => {
+    expect(previousName("postgres", "acme")).toBe("acme__previous");
+    expect(scratchName("postgres", "acme", AT)).toBe(
+      `acme__restoring_${STAMP}`
+    );
+    expect(exchangeTempName("postgres", "acme")).toBe("acme__swapping");
+    expect(previousName("mssql", "acme")).toBe("acme__previous");
+    expect(scratchName("mssql", "acme", AT)).toBe(`acme__restoring_${STAMP}`);
+  });
+
+  it("names the safety dump D_previous_<stamp>.<ext>", () => {
+    expect(safetyDumpFilename("acme", AT, "sql.gz")).toBe(
+      `acme_previous_${STAMP}.sql.gz`
+    );
+    expect(safetyDumpFilename("acme", AT, ".sql")).toBe(
+      `acme_previous_${STAMP}.sql`
+    );
+  });
+});
+
+describe.each([
+  ["63-byte ASCII", LONG63],
+  ["emoji", EMOJI],
+])("long names (%s)", (_label, d) => {
+  for (const engine of ["postgres", "mssql", "mysql"] as const) {
+    it(`stay within the ${engine} limit, distinct and deterministic`, () => {
+      const names = [
+        previousName(engine, d),
+        scratchName(engine, d, AT),
+        exchangeTempName(engine, d),
+      ];
+      for (const n of names) expect(limitOf[engine](n)).toBe(true);
+      expect(new Set([d, ...names]).size).toBe(4);
+      expect(previousName(engine, d)).toBe(previousName(engine, d));
+      expect(scratchName(engine, d, AT)).toBe(scratchName(engine, d, AT));
+      // Never a broken UTF-8 sequence (U+FFFD after a round trip).
+      for (const n of names) {
+        expect(Buffer.from(n, "utf8").toString("utf8")).toBe(n);
+        expect(n).not.toContain("�");
+        expect(n.isWellFormed()).toBe(true);
+      }
+    });
+  }
+});
+
+describe("shortening", () => {
+  it("keeps the plain suffix and adds a hash of D when D is too long", () => {
+    const p = previousName("postgres", LONG63);
+    expect(p.endsWith("__previous")).toBe(true);
+    expect(bytes(p)).toBe(63);
+    expect(p).toMatch(/_[0-9a-f]{8}__previous$/);
+    expect(scratchName("postgres", LONG63, AT)).toMatch(
+      new RegExp(`_[0-9a-f]{8}__restoring_${STAMP}$`)
+    );
+  });
+
+  it("gives two long names with the same head different results", () => {
+    expect(previousName("postgres", LONG63)).not.toBe(
+      previousName("postgres", LONG63_TWIN)
+    );
+    expect(scratchName("postgres", LONG63, AT)).not.toBe(
+      scratchName("postgres", LONG63_TWIN, AT)
+    );
+  });
+
+  it("does not shorten a 63-byte name for SQL Server", () => {
+    expect(previousName("mssql", LONG63)).toBe(`${LONG63}__previous`);
+  });
+
+  it("counts SQL Server's limit in UTF-16 units", () => {
+    const d = "🦊".repeat(60); // 120 UTF-16 units
+    const p = previousName("mssql", d);
+    expect(p.length).toBeLessThanOrEqual(128);
+    expect(p.isWellFormed()).toBe(true);
+  });
+
+  it("keeps the safety dump filename within 255 bytes", () => {
+    const d = "a".repeat(255);
+    const f = safetyDumpFilename(d, AT, "sql.gz");
+    expect(bytes(f)).toBeLessThanOrEqual(255);
+    expect(f).toMatch(new RegExp(`_[0-9a-f]{8}_previous_${STAMP}\\.sql\\.gz$`));
+  });
+});
+
+describe("isReservedFor", () => {
+  it("matches D's previous, scratch and exchange names", () => {
+    expect(isReservedFor("acme", "acme__previous")).toBe(true);
+    expect(isReservedFor("acme", `acme__restoring_${STAMP}`)).toBe(true);
+    expect(isReservedFor("acme", "acme__swapping")).toBe(true);
+    expect(
+      isReservedFor(LONG63, scratchName("postgres", LONG63, new Date(0)))
+    ).toBe(true);
+    expect(isReservedFor(LONG63, previousName("postgres", LONG63))).toBe(true);
+    expect(isReservedFor(LONG63, previousName("mssql", LONG63))).toBe(true);
+  });
+
+  it("does not match other names", () => {
+    expect(isReservedFor("acme", "acme")).toBe(false);
+    expect(isReservedFor("acme", "acme_previous")).toBe(false);
+    expect(isReservedFor("acme", "acme__restoring_2026")).toBe(false);
+    expect(isReservedFor("acme", "other__previous")).toBe(false);
+    expect(isReservedFor("acme", `acme2__restoring_${STAMP}`)).toBe(false);
+  });
+});
+
+describe("isRestoreArtifact", () => {
+  it.each([
+    "acme__previous",
+    `acme__restoring_${STAMP}`,
+    "acme__swapping",
+    `acme_previous_${STAMP}.sql.gz`,
+    `acme_previous_${STAMP}.bak`,
+    `acme_previous_${STAMP}`,
+  ])("%s is an artifact", (name) => {
+    expect(isRestoreArtifact(name)).toBe(true);
+  });
+
+  it.each([
+    "acme",
+    "acme_previous",
+    "acme__restoring_",
+    "acme__restoring_2026120507080",
+    // An ordinary backup of a database named acme_previous.
+    "acme_previous_2026-12-05T07-08-09-000Z.sql.gz",
+  ])("%s is not an artifact", (name) => {
+    expect(isRestoreArtifact(name)).toBe(false);
+  });
+});

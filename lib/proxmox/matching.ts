@@ -15,6 +15,8 @@ export type GuestAddrs = {
   guestId: string;
   connectionId: string;
   missing: boolean;
+  /** Hidden from the discovered list: Menara will never manage it. */
+  hidden: boolean;
   linkedServerId: string | null;
   addresses: AddressCandidate[];
 };
@@ -44,8 +46,11 @@ export function computeLinks(
 ): LinkResult {
   const result: LinkResult = { autoLinks: [], suggestions: [], drift: [] };
   const byId = new Map(guests.map((g) => [g.guestId, g]));
+  // The one candidate rule for the sync and the readers: listed, unlinked
+  // and not hidden. A hidden guest a server is linked to still decides that
+  // server's drift and moves.
   const candidates = guests.filter(
-    (g) => !g.missing && g.linkedServerId === null
+    (g) => !g.missing && !g.hidden && g.linkedServerId === null
   );
 
   // Servers without comparable addresses (for example a DNS name that did not

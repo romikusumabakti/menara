@@ -118,19 +118,18 @@ describe("adopt host", () => {
 });
 
 describe("visible suggestions", () => {
-  it("drops linked, hidden and about-to-be-auto-linked guests and empty suggestions", () => {
+  it("drops guests the next sync will auto-link and suggestions left empty", () => {
     const out = visibleSuggestions(
       {
         autoLinks: [{ serverId: "s9", guestId: "g4" }],
         suggestions: [
-          { serverId: "s1", guestIds: ["g1", "g2"], kind: "ambiguous" },
+          { serverId: "s1", guestIds: ["g1", "g4"], kind: "ambiguous" },
           { serverId: "s2", guestIds: ["g3"], kind: "guessed" },
           { serverId: "s3", guestIds: ["g4"], kind: "moved" },
-          { serverId: "s4", guestIds: ["g5", "g1"], kind: "ambiguous" },
+          { serverId: "s4", guestIds: ["g5", "g4"], kind: "ambiguous" },
         ],
         drift: [],
       },
-      new Set(["g2", "g3"]),
       new Map([
         ["s1", false],
         ["s4", true],
@@ -139,20 +138,9 @@ describe("visible suggestions", () => {
     expect(out).toEqual([
       // One left of an ambiguous pair: still ambiguous for an unlinked server.
       { serverId: "s1", guestIds: ["g1"], kind: "ambiguous" },
-      { serverId: "s4", guestIds: ["g5", "g1"], kind: "ambiguous" },
+      { serverId: "s2", guestIds: ["g3"], kind: "guessed" },
+      // A linked server's one remaining candidate is a move.
+      { serverId: "s4", guestIds: ["g5"], kind: "moved" },
     ]);
-    expect(
-      visibleSuggestions(
-        {
-          autoLinks: [],
-          suggestions: [
-            { serverId: "s4", guestIds: ["g5", "g1"], kind: "ambiguous" },
-          ],
-          drift: [],
-        },
-        new Set(["g5"]),
-        new Map([["s4", true]])
-      )
-    ).toEqual([{ serverId: "s4", guestIds: ["g1"], kind: "moved" }]);
   });
 });

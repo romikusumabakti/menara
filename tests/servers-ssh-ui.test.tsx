@@ -118,6 +118,8 @@ function server(extra: Record<string, unknown> = {}) {
     disk: null,
     proxmoxGuestId: null,
     proxmox: null,
+    resolvedAddresses: null,
+    resolvedAt: null,
     createdAt: "2026-11-01T00:00:00.000Z",
     updatedAt: "2026-11-09T10:00:00.000Z",
     ...extra,

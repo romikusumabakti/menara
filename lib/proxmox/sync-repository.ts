@@ -36,6 +36,8 @@ export type LinkServer = {
   id: string;
   name: string;
   host: string;
+  /** The sync's last successful lookup of a DNS host; see storedAddresses. */
+  resolvedAddresses: string[] | null;
   proxmoxGuestId: string | null;
 };
 
@@ -175,7 +177,6 @@ export type LinkGuest = GuestAddrs & {
   name: string;
   type: "qemu" | "lxc";
   status: string;
-  hidden: boolean;
 };
 
 /** Every server and every guest, as the link rules compare them. */
@@ -188,6 +189,7 @@ export async function loadLinkInputs(): Promise<{
       id: servers.id,
       name: servers.name,
       host: servers.host,
+      resolvedAddresses: servers.resolvedAddresses,
       proxmoxGuestId: servers.proxmoxGuestId,
     })
     .from(servers);
@@ -230,6 +232,22 @@ export async function loadLinkInputs(): Promise<{
       addresses: g.addresses,
     })),
   };
+}
+
+/**
+ * Store a successful lookup on every server whose host is this name (any
+ * case or surrounding spaces). `updated_at` is left alone: it marks
+ * credential changes (lib/disk).
+ */
+export async function saveResolvedAddresses(
+  name: string,
+  addresses: string[],
+  now: Date
+): Promise<void> {
+  await db
+    .update(servers)
+    .set({ resolvedAddresses: addresses, resolvedAt: now })
+    .where(sql`lower(btrim(${servers.host})) = ${name}`);
 }
 
 /**

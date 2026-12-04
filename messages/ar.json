@@ -2581,6 +2581,7 @@
     "proxmoxGuestHidden": "أخفى {actor} الضيف {guest} ({vmid}) في Proxmox على {connection} · {node} من قائمة المكتشَفة",
     "proxmoxGuestUnhidden": "أعاد {actor} إظهار الضيف {guest} ({vmid}) في Proxmox على {connection} · {node} في قائمة المكتشَفة",
     "serverProxmoxLinked": "ربط {actor} {server} بالضيف {guest} ({vmid}) في Proxmox على {connection} · {node}",
+    "serverProxmoxRelinked": "أعاد {actor} ربط {server} من الضيف {fromGuest} ({fromVmid}) في Proxmox على {fromConnection} · {fromNode} إلى {guest} ({vmid}) على {connection} · {node}",
     "serverProxmoxUnlinked": "فكّ {actor} ربط {server} بالضيف {guest} ({vmid}) في Proxmox على {connection} · {node}",
     "serverHostKeyTrusted": "{actor} وثق بمفتاح المضيف الجديد لـ {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} نقل {server} إلى مفتاح SSH (من {from})",

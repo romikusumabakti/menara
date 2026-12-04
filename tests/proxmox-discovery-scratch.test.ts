@@ -27,6 +27,14 @@ vi.mock("@/lib/auth-session", () => {
   return { requireSession: current, getServerSession: current };
 });
 
+// Requests never resolve: only the sync does, with an injected resolver here.
+const dns = vi.hoisted(() => ({
+  resolve4: vi.fn(async (): Promise<string[]> => {
+    throw new Error("DNS must not be resolved outside the sync");
+  }),
+}));
+vi.mock("node:dns/promises", () => ({ ...dns, default: dns }));
+
 function psql(db: string, args: string[]) {
   return execFileSync(
     "podman",
@@ -49,10 +57,13 @@ function psql(db: string, args: string[]) {
 
 type Discovery = typeof import("@/server/services/proxmox-discovery");
 type Servers = typeof import("@/server/services/servers");
+type Sync = typeof import("@/lib/proxmox/sync");
 
 const dnsMap: Record<string, string[]> = {
   "app.example.test": ["10.20.0.41"],
 };
+const T1 = new Date("2026-12-04T09:00:00Z");
+const T2 = new Date("2026-12-04T09:01:00Z");
 const resolve = async (host: string) => {
   const ips = dnsMap[host];
   if (!ips) throw new Error(`ENOTFOUND ${host}`);
@@ -74,6 +85,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
   let previousKey: string | undefined;
   let svc: Discovery;
   let servers: Servers;
+  let sync: Sync;
   let connA = "";
   let connB = "";
 
@@ -186,6 +198,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
 
     svc = await import("@/server/services/proxmox-discovery");
     servers = await import("@/server/services/servers");
+    sync = await import("@/lib/proxmox/sync");
     asAdmin();
   }, 120_000);
 
@@ -428,7 +441,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
       { hidden: true }
     );
 
-    const suggestions = await svc.linkSuggestions(srv, { resolve });
+    const suggestions = await svc.linkSuggestions(srv);
     expect(suggestions).toEqual([
       expect.objectContaining({
         serverId: srv,
@@ -449,7 +462,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
 
     await svc.linkServer(srv, after);
     expect(await linkOf(srv)).toBe(after);
-    expect(await svc.linkSuggestions(srv, { resolve })).toEqual([]);
+    expect(await svc.linkSuggestions(srv)).toEqual([]);
     expect(await activity("server.proxmoxLinked")).toEqual([
       {
         actor_id: ADMIN,
@@ -460,6 +473,10 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
           connection: "Node B",
           node: "pve2",
           vmid: 250,
+          fromGuest: "moved-30",
+          fromConnection: "Node A",
+          fromNode: "pve1",
+          fromVmid: 150,
         },
       },
     ]);
@@ -477,17 +494,26 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
       { address: "10.20.0.32", source: "name" },
     ]);
     const srv = await server("Guess 32", "10.20.0.32");
-    const all = await svc.linkSuggestions(undefined, { resolve });
+    const all = await svc.linkSuggestions();
     expect(all.find((s) => s.serverId === srv)).toMatchObject({
       kind: "guessed",
       guests: [expect.objectContaining({ id: g })],
     });
     const other = await server("Taker 32", "10.20.0.132");
     await svc.linkServer(other, g);
+    // A first link names no previous guest.
+    const [first] = (await activity("server.proxmoxLinked")).filter(
+      (r) => r.entity_id === other
+    );
+    expect(first?.data).toEqual({
+      server: "Taker 32",
+      guest: "guess-32",
+      connection: "Node A",
+      node: "pve1",
+      vmid: 160,
+    });
     expect(
-      (await svc.linkSuggestions(undefined, { resolve })).find(
-        (s) => s.serverId === srv
-      )
+      (await svc.linkSuggestions()).find((s) => s.serverId === srv)
     ).toBeUndefined();
   });
 
@@ -496,7 +522,30 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
       { address: "10.20.0.40", source: "config" },
     ]);
     const srv = await server("Named 40", "app.example.test", g);
-    const view = await servers.getServerById(srv, { resolve });
+    // Never resolved yet: no comparable addresses, so no drift.
+    expect((await servers.getServerById(srv))?.proxmox?.drift).toBeNull();
+
+    // The sync stores the lookup of every DNS host, linked ones too.
+    await sync.refreshLinks(resolve, T1);
+    const stored = async () =>
+      (
+        await client`
+          select resolved_addresses, resolved_at from servers where id = ${srv}::uuid`
+      )[0];
+    expect(await stored()).toEqual({
+      resolved_addresses: ["10.20.0.41"],
+      resolved_at: T1,
+    });
+    // A failed lookup keeps the last value and its time: drift stays.
+    await sync.refreshLinks(async () => {
+      throw new Error("queryA ETIMEOUT");
+    }, T2);
+    expect(await stored()).toEqual({
+      resolved_addresses: ["10.20.0.41"],
+      resolved_at: T1,
+    });
+
+    const view = await servers.getServerById(srv);
     expect(view?.proxmox).toEqual({
       connectionName: "Node A",
       node: "pve1",
@@ -516,13 +565,13 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
       await rejection(svc.updateServerAddressFromGuest(srv))
     ).toMatchObject({ status: 409, code: "proxmoxAddressNotIp" });
 
-    // A name that does not resolve: no drift, and no error.
+    // A name that never resolved: no drift, and no error.
     const g2 = await guest(connA, "pve1", 171, "app-42", [
       { address: "10.20.0.42", source: "config" },
     ]);
     const unresolved = await server("Unresolved", "nowhere.example.test", g2);
     expect(
-      (await servers.getServerById(unresolved, { resolve }))?.proxmox?.drift
+      (await servers.getServerById(unresolved))?.proxmox?.drift
     ).toBeNull();
   });
 
@@ -531,9 +580,9 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
       { address: "10.20.0.51", source: "config" },
     ]);
     const srv = await server("Ip 50", "10.20.0.50", g);
-    expect(
-      (await servers.getServerById(srv, { resolve }))?.proxmox?.drift
-    ).toEqual({ configAddresses: ["10.20.0.51"] });
+    expect((await servers.getServerById(srv))?.proxmox?.drift).toEqual({
+      configAddresses: ["10.20.0.51"],
+    });
 
     const result = await svc.updateServerAddressFromGuest(srv);
     expect(result.success).toBe(true);
@@ -549,9 +598,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
     );
     expect(updated).toHaveLength(1);
     expect(updated[0]?.data).toMatchObject({ hostKeyCleared: "true" });
-    expect(
-      (await servers.getServerById(srv, { resolve }))?.proxmox?.drift
-    ).toBeNull();
+    expect((await servers.getServerById(srv))?.proxmox?.drift).toBeNull();
 
     const two = await guest(connA, "pve1", 181, "two-52", [
       { address: "10.20.0.52", source: "config" },
@@ -597,7 +644,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
     who.id = OBSERVER;
     who.role = "observer";
     try {
-      const list = await servers.getServers({ resolve });
+      const list = await servers.getServers();
       const seen = list.find((s) => s.id === srv);
       expect(seen?.proxmox).toMatchObject({
         connectionName: "Node B",
@@ -620,7 +667,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
             username: "ops",
             password: "secret",
           }),
-        () => svc.linkSuggestions(undefined, { resolve }),
+        () => svc.linkSuggestions(),
         () => svc.linkServer(srv, free),
         () => svc.unlinkServer(srv),
         () => svc.updateServerAddressFromGuest(srv),
@@ -629,5 +676,53 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
     } finally {
       asAdmin();
     }
+  });
+
+  it("gives one server the same suggestion the full list gives it", async () => {
+    const g = await guest(connA, "pve1", 400, "shared-90", [
+      { address: "10.20.0.90", source: "config" },
+    ]);
+    const a = await server("Shared A", "10.20.0.90");
+    const b = await server("Shared B", "10.20.0.90");
+    const all = await svc.linkSuggestions();
+    for (const id of [a, b]) {
+      const own = await svc.linkSuggestions(id);
+      expect(own).toEqual([
+        expect.objectContaining({
+          serverId: id,
+          kind: "ambiguous",
+          guests: [expect.objectContaining({ id: g })],
+        }),
+      ]);
+      expect(own).toEqual(all.filter((s) => s.serverId === id));
+    }
+  });
+
+  it("never auto-links a hidden guest, and the reader agrees with the sync", async () => {
+    const hidden = await guest(
+      connA,
+      "pve1",
+      410,
+      "hidden-95",
+      [{ address: "10.20.0.95", source: "config" }],
+      { hidden: true }
+    );
+    const visible = await guest(connA, "pve1", 411, "web-95", [
+      { address: "10.20.0.95", source: "name" },
+    ]);
+    const srv = await server("Hidden 95", "10.20.0.95");
+
+    await sync.refreshLinks(resolve, T2);
+
+    expect(await linkOf(srv)).toBeNull();
+    const own = await svc.linkSuggestions(srv);
+    expect(own).toEqual([
+      expect.objectContaining({
+        kind: "guessed",
+        guests: [expect.objectContaining({ id: visible })],
+      }),
+    ]);
+    expect(JSON.stringify(own)).not.toContain(hidden);
+    expect(dns.resolve4).not.toHaveBeenCalled();
   });
 });

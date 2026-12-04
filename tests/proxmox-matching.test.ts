@@ -13,6 +13,7 @@ const guest = (
   guestId,
   connectionId: "c1",
   missing: false,
+  hidden: false,
   linkedServerId: null,
   addresses,
   ...extra,
@@ -219,5 +220,21 @@ describe("computeLinks", () => {
       [guest("g1", [cfg("10.0.0.9")], { linkedServerId: "s1" })]
     );
     expect(r).toEqual({ autoLinks: [], suggestions: [], drift: [] });
+  });
+
+  it("never offers or auto-links a hidden guest, but keeps drift for a linked one", () => {
+    const r = computeLinks(
+      [server("s1", ["10.0.0.5"]), server("s2", ["10.0.0.7"], "g3")],
+      [
+        guest("g1", [cfg("10.0.0.5")], { hidden: true }),
+        guest("g2", [nm("10.0.0.5")]),
+        guest("g3", [cfg("10.0.0.8")], { hidden: true, linkedServerId: "s2" }),
+      ]
+    );
+    expect(r).toEqual({
+      autoLinks: [],
+      suggestions: [{ serverId: "s1", guestIds: ["g2"], kind: "guessed" }],
+      drift: [{ serverId: "s2", guestId: "g3", configAddresses: ["10.0.0.8"] }],
+    });
   });
 });

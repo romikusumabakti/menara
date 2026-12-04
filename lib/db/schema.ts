@@ -307,6 +307,12 @@ export const servers = pgTable("servers", {
   proxmoxGuestId: uuid("proxmox_guest_id")
     .unique()
     .references(() => proxmoxGuests.id, { onDelete: "set null" }),
+  // The IPv4 addresses a DNS-name host resolved to at the last successful
+  // lookup of the Proxmox sync (the link rules compare them; requests never
+  // resolve). Null for an IP host or a name never resolved; a failed lookup
+  // keeps the last value. Cleared when the host changes.
+  resolvedAddresses: text("resolved_addresses").array(),
+  resolvedAt: timestamp("resolved_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

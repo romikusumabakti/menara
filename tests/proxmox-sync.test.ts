@@ -26,6 +26,7 @@ import {
 
 type StoredGuest = GuestWrite & {
   id: string;
+  hidden?: boolean;
   connectionId: string;
   lastSeenAt: Date;
   missingSince: Date | null;
@@ -41,7 +42,13 @@ type StoredConnection = {
   lastErrorCode: string | null;
   lastErrorParams: Record<string, string | number> | null;
 };
-type StoredServer = { id: string; host: string; proxmoxGuestId: string | null };
+type StoredServer = {
+  id: string;
+  host: string;
+  proxmoxGuestId: string | null;
+  resolvedAddresses?: string[] | null;
+  resolvedAt?: Date | null;
+};
 
 const store = vi.hoisted(() => ({
   connections: [] as StoredConnection[],
@@ -124,7 +131,11 @@ vi.mock("@/lib/proxmox/sync-repository", () => ({
     if (c) Object.assign(c, { lastErrorCode: code, lastErrorParams: params });
   },
   loadLinkInputs: async () => ({
-    servers: store.servers.map((s) => ({ ...s, name: `Server ${s.id}` })),
+    servers: store.servers.map((s) => ({
+      ...s,
+      resolvedAddresses: s.resolvedAddresses ?? null,
+      name: `Server ${s.id}`,
+    })),
     guests: store.guests.map(
       (
         g
@@ -140,12 +151,22 @@ vi.mock("@/lib/proxmox/sync-repository", () => ({
         node: g.node,
         vmid: g.vmid,
         missing: g.missingSince !== null,
+        hidden: g.hidden ?? false,
         linkedServerId:
           store.servers.find((s) => s.proxmoxGuestId === g.id)?.id ?? null,
         addresses: g.addresses,
       })
     ),
   }),
+  saveResolvedAddresses: async (
+    name: string,
+    addresses: string[],
+    now: Date
+  ) => {
+    for (const s of store.servers)
+      if (s.host.trim().toLowerCase() === name)
+        Object.assign(s, { resolvedAddresses: addresses, resolvedAt: now });
+  },
   linkServerToGuest: async (serverId: string, guestId: string) => {
     const server = store.servers.find((s) => s.id === serverId);
     if (store.refuseLinks || !server || server.proxmoxGuestId) return false;
@@ -537,3 +558,88 @@ function rawGuestRow(
     missingSince: null,
   };
 }
+
+describe("stored DNS lookups", () => {
+  const OLD = new Date("2026-12-01T00:00:00Z");
+
+  it("stores every DNS host's lookup, linked or not, and keeps the last one on a failure", async () => {
+    serveInventory(nodeA, [rawGuest("pve1", 101, "app")], {
+      "pve1/101": { ipconfig0: "ip=10.20.0.15/24" },
+    });
+    store.servers = [
+      { id: "srv-ip", host: "10.20.0.99", proxmoxGuestId: null },
+      {
+        id: "srv-ok",
+        host: "App.example.test ",
+        proxmoxGuestId: "guest-x",
+        resolvedAddresses: ["10.20.0.9"],
+        resolvedAt: OLD,
+      },
+      {
+        id: "srv-fail",
+        host: "gone.example.test",
+        proxmoxGuestId: null,
+        resolvedAddresses: ["10.20.0.8"],
+        resolvedAt: OLD,
+      },
+    ];
+    const resolve = vi.fn(async (host: string) => {
+      if (host === "app.example.test") return ["10.20.0.15", "fd00::1"];
+      throw Object.assign(new Error("queryA ETIMEOUT"), { code: "ETIMEOUT" });
+    });
+
+    await syncAll({ now: T0, resolve });
+
+    expect(
+      store.servers.map((s) => [s.id, s.resolvedAddresses, s.resolvedAt])
+    ).toEqual([
+      ["srv-ip", undefined, undefined],
+      ["srv-ok", ["10.20.0.15"], T0],
+      ["srv-fail", ["10.20.0.8"], OLD],
+    ]);
+  });
+
+  it("links on the stored addresses when the lookup fails this run", async () => {
+    serveInventory(nodeA, [rawGuest("pve1", 101, "app")], {
+      "pve1/101": { ipconfig0: "ip=10.20.0.15/24" },
+    });
+    store.servers = [
+      {
+        id: "srv-1",
+        host: "app.example.test",
+        proxmoxGuestId: null,
+        resolvedAddresses: ["10.20.0.15"],
+        resolvedAt: OLD,
+      },
+    ];
+
+    await syncAll({
+      now: T0,
+      resolve: async () => {
+        throw new Error("queryA ESERVFAIL");
+      },
+    });
+
+    expect(store.servers[0]?.proxmoxGuestId).toBe(guestOf("conn-a", 101).id);
+  });
+
+  it("never auto-links a hidden guest", async () => {
+    // The mock node listens on 127.0.0.1, so a name guess lands in 127.0.0.x.
+    const inventory = () =>
+      serveInventory(
+        nodeA,
+        [rawGuest("pve1", 101, "desk"), rawGuest("pve1", 102, "web-15")],
+        { "pve1/101": { ipconfig0: "ip=127.0.0.15/8" } }
+      );
+    inventory();
+    await syncAll({ now: T0, resolve: noDns });
+    guestOf("conn-a", 101).hidden = true;
+    store.servers = [{ id: "srv-1", host: "127.0.0.15", proxmoxGuestId: null }];
+    inventory();
+
+    await syncAll({ now: at(1), resolve: noDns });
+
+    expect(store.servers[0]?.proxmoxGuestId).toBeNull();
+    expect(activity.record).not.toHaveBeenCalled();
+  });
+});

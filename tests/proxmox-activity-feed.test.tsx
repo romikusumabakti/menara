@@ -128,6 +128,22 @@ describe("activity page Proxmox guests and links", () => {
         { server: "Example 1", ...guest },
         "Admin One"
       ),
+      row(
+        "6",
+        "server.proxmoxLinked",
+        {
+          server: "Example 1",
+          guest: "app-16",
+          connection: "Node B",
+          node: "pve2",
+          vmid: 250,
+          fromGuest: "app-15",
+          fromConnection: "Node A",
+          fromNode: "pve1",
+          fromVmid: 101,
+        },
+        "Admin One"
+      ),
     ]);
     for (const sentence of [
       "Admin One adopted Proxmox guest app-15 (101 on Node A · pve1) as server Example 1",
@@ -135,6 +151,7 @@ describe("activity page Proxmox guests and links", () => {
       "Admin One brought Proxmox guest app-15 (101 on Node A · pve1) back to the discovered list",
       "Admin One linked Example 1 to Proxmox guest app-15 (101 on Node A · pve1)",
       "Admin One unlinked Example 1 from Proxmox guest app-15 (101 on Node A · pve1)",
+      "Admin One re-linked Example 1 from Proxmox guest app-15 (101 on Node A · pve1) to app-16 (250 on Node B · pve2)",
     ])
       expect(text).toContain(sentence);
     expect(text).not.toContain("did something");

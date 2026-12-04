@@ -20,7 +20,6 @@ import {
 } from "@/lib/db/schema";
 import { normalizeOrgRole } from "@/lib/permissions";
 import {
-  type ReadOptions,
   type ServerProxmox,
   serverProxmoxFor,
 } from "@/lib/proxmox/server-status";
@@ -126,10 +125,9 @@ export type ServerWithProxmox = ServerView & { proxmox: ServerProxmox | null };
  * (also a created or adopted server, from its route).
  */
 export async function withProxmox(
-  views: ServerView[],
-  options?: ReadOptions
+  views: ServerView[]
 ): Promise<ServerWithProxmox[]> {
-  const proxmox = await serverProxmoxFor(views, options);
+  const proxmox = await serverProxmoxFor(views);
   return views.map((view) => ({
     ...view,
     proxmox: proxmox.get(view.id) ?? null,
@@ -140,19 +138,16 @@ export async function withProxmox(
  * The Servers page (server:read): no password or host key blobs. Whoever sees
  * a server sees its Proxmox status.
  */
-export async function getServers(
-  options?: ReadOptions
-): Promise<ServerWithProxmox[]> {
+export async function getServers(): Promise<ServerWithProxmox[]> {
   const session = await requireSession();
   const rows = await serverRowsIn({
     orgRole: normalizeOrgRole(session.user.role),
   });
-  return withProxmox(rows.map(serverView), options);
+  return withProxmox(rows.map(serverView));
 }
 
 export async function getServerById(
-  id: string,
-  options?: ReadOptions
+  id: string
 ): Promise<ServerWithProxmox | undefined> {
   const session = await requireSession();
   const [row] = await serverRowsIn(
@@ -160,7 +155,7 @@ export async function getServerById(
     eq(servers.id, id)
   );
   if (!row) return undefined;
-  const [view] = await withProxmox([serverView(row)], options);
+  const [view] = await withProxmox([serverView(row)]);
   return view;
 }
 
@@ -332,7 +327,7 @@ export async function updateServer(
   try {
     const write = (
       tx: Pick<typeof db, "update">,
-      reset: Partial<typeof HOST_KEY_CLEARED> = {}
+      reset: Partial<NewServer> = {}
     ) =>
       tx
         .update(servers)
@@ -359,7 +354,18 @@ export async function updateServer(
               .for("update");
             const moved = current !== undefined && current.host !== newHost;
             hostKeyCleared = moved;
-            return write(tx, moved ? HOST_KEY_CLEARED : {});
+            // The old name's stored lookup does not describe the new host;
+            // the next Proxmox sync resolves it.
+            return write(
+              tx,
+              moved
+                ? {
+                    ...HOST_KEY_CLEARED,
+                    resolvedAddresses: null,
+                    resolvedAt: null,
+                  }
+                : {}
+            );
           });
     if (!updated) {
       return { success: false, message: t("serverNotFound") };

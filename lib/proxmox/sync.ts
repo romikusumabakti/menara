@@ -19,10 +19,12 @@ import {
 } from "@/lib/proxmox/client";
 import { computeLinks } from "@/lib/proxmox/matching";
 import {
-  comparableAddresses,
   defaultResolve,
+  isDnsName,
   normalizeHost,
   type Resolve,
+  resolveNames,
+  serverAddrs,
 } from "@/lib/proxmox/resolve";
 import {
   findSyncConnection,
@@ -33,6 +35,7 @@ import {
   listSyncConnections,
   loadLinkInputs,
   recordSyncFailure,
+  saveResolvedAddresses,
   saveSyncedGuests,
 } from "@/lib/proxmox/sync-repository";
 import { decryptSecret } from "@/lib/secrets";
@@ -45,7 +48,7 @@ const CONFIG_READ_CONCURRENCY = 4;
 
 export type SyncOptions = {
   now?: Date;
-  /** IPv4 addresses of a DNS name; a rejection counts as none. */
+  /** IPv4 addresses of a DNS name; a rejection keeps the stored value. */
   resolve?: Resolve;
 };
 
@@ -170,32 +173,37 @@ async function syncRow(
   }
 }
 
-// Auto-link every unlinked server whose address matches exactly one guest's
-// config address. Suggestions and drift are left to the readers. Only
-// unlinked servers can be auto-linked, so only their DNS names are resolved,
-// once per distinct name.
-async function applyAutoLinks(resolve: Resolve): Promise<void> {
+/**
+ * Resolve every DNS-named server host (each distinct name once) and store
+ * the answers; a failed lookup keeps the stored value and its time. Then
+ * auto-link every unlinked server whose comparable addresses match exactly
+ * one candidate guest's config address. Uses the same inputs and candidate
+ * rule (computeLinks) as the readers' suggestions and drift.
+ */
+export async function refreshLinks(resolve: Resolve, now: Date): Promise<void> {
   const inputs = await loadLinkInputs();
-  if (inputs.guests.length === 0) return;
-  const unlinked = inputs.servers.filter((s) => !s.proxmoxGuestId);
-  const comparable = await comparableAddresses(
-    unlinked.map((s) => s.host),
+  const resolved = await resolveNames(
+    inputs.servers.filter((s) => isDnsName(s.host)).map((s) => s.host),
     resolve
   );
-  const serverAddrs = unlinked.map((s) => ({
-    serverId: s.id,
-    linkedGuestId: null,
-    addresses: comparable.get(normalizeHost(s.host)) ?? [],
-  }));
-  const { autoLinks } = computeLinks(serverAddrs, inputs.guests);
-  const serverById = new Map(unlinked.map((s, i) => [s.id, { s, i }]));
+  for (const [name, addresses] of resolved)
+    if (addresses) await saveResolvedAddresses(name, addresses, now);
+  const current = inputs.servers.map((s) => {
+    const fresh = resolved.get(normalizeHost(s.host));
+    return fresh ? { ...s, resolvedAddresses: fresh } : s;
+  });
+
+  if (inputs.guests.length === 0) return;
+  const addrs = serverAddrs(current);
+  const { autoLinks } = computeLinks(addrs, inputs.guests);
+  const serverById = new Map(current.map((s, i) => [s.id, { s, i }]));
   const guestById = new Map(inputs.guests.map((g) => [g.guestId, g]));
   for (const link of autoLinks) {
     if (!(await linkServerToGuest(link.serverId, link.guestId))) continue;
     const server = serverById.get(link.serverId);
     const guest = guestById.get(link.guestId);
     if (!server || !guest) continue;
-    const own = new Set(serverAddrs[server.i]?.addresses ?? []);
+    const own = new Set(addrs[server.i]?.addresses ?? []);
     const address =
       guest.addresses.find((a) => a.source === "config" && own.has(a.address))
         ?.address ?? "";
@@ -217,8 +225,8 @@ async function applyAutoLinks(resolve: Resolve): Promise<void> {
   }
 }
 
-async function linkSafely(resolve: Resolve): Promise<void> {
-  await applyAutoLinks(resolve).catch((error: unknown) => {
+async function linkSafely(resolve: Resolve, now: Date): Promise<void> {
+  await refreshLinks(resolve, now).catch((error: unknown) => {
     console.error("Linking servers to Proxmox guests failed:", error);
   });
 }
@@ -230,8 +238,9 @@ export async function syncConnection(
 ): Promise<ConnectionSyncResult> {
   const row = await findSyncConnection(id);
   if (!row) throw new Error(`Proxmox connection ${id} not found`);
-  const result = await syncRow(row, options.now ?? new Date());
-  await linkSafely(options.resolve ?? defaultResolve);
+  const now = options.now ?? new Date();
+  const result = await syncRow(row, now);
+  await linkSafely(options.resolve ?? defaultResolve, now);
   return result;
 }
 
@@ -246,6 +255,7 @@ export async function syncAll(
   const results: Array<ConnectionSyncResult & { connectionId: string }> = [];
   for (const row of await listSyncConnections())
     results.push({ connectionId: row.id, ...(await syncRow(row, now)) });
-  if (results.length > 0) await linkSafely(options.resolve ?? defaultResolve);
+  if (results.length > 0)
+    await linkSafely(options.resolve ?? defaultResolve, now);
   return results;
 }

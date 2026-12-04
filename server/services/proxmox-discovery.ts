@@ -14,17 +14,8 @@ import {
 import { isUniqueViolation } from "@/lib/people/names";
 import type { AddressCandidate } from "@/lib/proxmox/addresses";
 import { computeLinks, type LinkSuggestion } from "@/lib/proxmox/matching";
-import {
-  comparableAddresses,
-  defaultResolve,
-  normalizeHost,
-} from "@/lib/proxmox/resolve";
-import {
-  adoptHost,
-  READ_RESOLVE_TIMEOUT_MS,
-  type ReadOptions,
-  visibleSuggestions,
-} from "@/lib/proxmox/server-status";
+import { serverAddrs } from "@/lib/proxmox/resolve";
+import { adoptHost, visibleSuggestions } from "@/lib/proxmox/server-status";
 import { loadLinkInputs } from "@/lib/proxmox/sync-repository";
 import type { GuestType } from "@/lib/proxmox/types";
 import type { ActionResponse } from "@/lib/types";
@@ -148,6 +139,13 @@ const guestData = (guest: FoundGuest) => ({
   connection: guest.connectionName,
   node: guest.node,
   vmid: guest.vmid,
+});
+
+const fromData = (guest: FoundGuest) => ({
+  fromGuest: guest.name,
+  fromConnection: guest.connectionName,
+  fromNode: guest.node,
+  fromVmid: guest.vmid,
 });
 
 export type DiscoveredGuest = {
@@ -351,48 +349,24 @@ export type ServerLinkSuggestion = {
  * One-click link suggestions over the current inventory (all servers, or
  * one): guessed and ambiguous matches for unlinked servers, and a re-link for
  * a server whose guest went missing. Hidden guests are never offered, nor a
- * guest a server is linked to or the next sync will auto-link.
+ * guest a server is linked to or the next sync will auto-link. DNS hosts
+ * compare the sync's stored lookup: nothing is resolved here.
  */
 export async function linkSuggestions(
-  serverId?: string,
-  options: ReadOptions = {}
+  serverId?: string
 ): Promise<ServerLinkSuggestion[]> {
   await manage();
   const inputs = await loadLinkInputs();
-  const wanted = serverId
-    ? inputs.servers.filter((s) => s.id === serverId)
-    : inputs.servers;
-  if (wanted.length === 0 || inputs.guests.length === 0) return [];
-  const comparable = await comparableAddresses(
-    wanted.map((s) => s.host),
-    options.resolve ?? defaultResolve,
-    READ_RESOLVE_TIMEOUT_MS
-  );
-  // An unlinked hidden guest is no candidate. A hidden guest a server is
-  // linked to stays: it still decides that server's drift and moves.
-  const guests = inputs.guests.filter(
-    (g) => !(g.hidden && g.linkedServerId === null)
-  );
-  const result = computeLinks(
-    wanted.map((s) => ({
-      serverId: s.id,
-      linkedGuestId: s.proxmoxGuestId,
-      addresses: comparable.get(normalizeHost(s.host)) ?? [],
-    })),
-    guests
-  );
-  const excluded = new Set(
-    inputs.guests
-      .filter((g) => g.hidden || g.linkedServerId !== null)
-      .map((g) => g.guestId)
-  );
+  if (inputs.guests.length === 0) return [];
+  // Always over every server, as the sync computes: whether a match is
+  // unique depends on the other servers too. One server only filters.
+  const result = computeLinks(serverAddrs(inputs.servers), inputs.guests);
   const visible = visibleSuggestions(
     result,
-    excluded,
-    new Map(wanted.map((s) => [s.id, s.proxmoxGuestId !== null]))
-  );
+    new Map(inputs.servers.map((s) => [s.id, s.proxmoxGuestId !== null]))
+  ).filter((s) => !serverId || s.serverId === serverId);
   const guestById = new Map(inputs.guests.map((g) => [g.guestId, g]));
-  const serverName = new Map(wanted.map((s) => [s.id, s.name]));
+  const serverName = new Map(inputs.servers.map((s) => [s.id, s.name]));
   return visible.map((s) => ({
     serverId: s.serverId,
     serverName: serverName.get(s.serverId) ?? "",
@@ -440,7 +414,11 @@ export async function linkServer(
   guestId: string
 ): Promise<{ serverId: string; guestId: string }> {
   const session = await manage();
-  let linked: { server: { name: string }; guest: FoundGuest } | null;
+  let linked: {
+    server: { name: string };
+    guest: FoundGuest;
+    previous: FoundGuest | null;
+  } | null;
   try {
     linked = await db.transaction(async (tx) => {
       const server = await lockServer(tx, serverId);
@@ -455,12 +433,15 @@ export async function linkServer(
         )
         .limit(1);
       if (other) refuse("proxmoxGuestAlreadyLinked");
+      const previous = server.proxmoxGuestId
+        ? await findGuest(tx, server.proxmoxGuestId)
+        : null;
       // `updated_at` is left alone: it marks credential changes (lib/disk).
       await tx
         .update(servers)
         .set({ proxmoxGuestId: guestId })
         .where(eq(servers.id, serverId));
-      return { server, guest };
+      return { server, guest, previous };
     });
   } catch (error) {
     if (isUniqueViolation(error)) refuse("proxmoxGuestAlreadyLinked");
@@ -472,7 +453,13 @@ export async function linkServer(
       action: "server.proxmoxLinked",
       entityType: "server",
       entityId: serverId,
-      data: { server: linked.server.name, ...guestData(linked.guest) },
+      // A re-link also names the guest it was linked to. Activity data is
+      // flat, so the previous guest's fields carry a `from` prefix.
+      data: {
+        server: linked.server.name,
+        ...guestData(linked.guest),
+        ...(linked.previous ? fromData(linked.previous) : {}),
+      },
     });
   return { serverId, guestId };
 }

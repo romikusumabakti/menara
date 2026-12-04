@@ -8,16 +8,8 @@ import { db } from "@/lib/db";
 import { proxmoxConnections, proxmoxGuests } from "@/lib/db/schema";
 import type { AddressCandidate } from "@/lib/proxmox/addresses";
 import { computeLinks, type LinkResult } from "@/lib/proxmox/matching";
-import {
-  comparableAddresses,
-  defaultResolve,
-  normalizeHost,
-  type Resolve,
-} from "@/lib/proxmox/resolve";
+import { serverAddrs } from "@/lib/proxmox/resolve";
 import type { GuestType } from "@/lib/proxmox/types";
-
-/** Server reads never wait longer than this on one DNS name. */
-export const READ_RESOLVE_TIMEOUT_MS = 1500;
 
 export type ServerProxmox = {
   connectionName: string;
@@ -36,8 +28,6 @@ export type ServerProxmox = {
   /** The guest's config addresses when none equals the server's. */
   drift: { configAddresses: string[] } | null;
 };
-
-export type ReadOptions = { resolve?: Resolve };
 
 /**
  * The guest in the Proxmox web UI. The `#v1:…` state token is the GUI's own
@@ -65,44 +55,42 @@ export function adoptHost(addresses: AddressCandidate[]): {
 }
 
 /**
- * The suggestions worth showing: without `excluded` guests (linked or hidden
- * by now) and without guests the next sync will auto-link anyway, dropping
- * suggestions left empty. A linked server's single remaining candidate is a
- * move.
+ * The suggestions worth showing: without guests the next sync will auto-link
+ * anyway (computeLinks already offers only listed, unlinked, visible
+ * guests), dropping suggestions left empty. A linked server's single
+ * remaining candidate is a move.
  */
 export function visibleSuggestions(
   result: LinkResult,
-  excluded: Set<string>,
   linkedServers: Map<string, boolean>
 ): LinkResult["suggestions"] {
   const autoLinked = new Set(result.autoLinks.map((l) => l.guestId));
   const out: LinkResult["suggestions"] = [];
   for (const s of result.suggestions) {
-    const guestIds = s.guestIds.filter(
-      (id) => !excluded.has(id) && !autoLinked.has(id)
-    );
+    const guestIds = s.guestIds.filter((id) => !autoLinked.has(id));
     if (guestIds.length === 0) continue;
     const kind =
-      guestIds.length === s.guestIds.length
-        ? s.kind
-        : linkedServers.get(s.serverId)
-          ? guestIds.length === 1
-            ? "moved"
-            : "ambiguous"
-          : s.kind;
+      guestIds.length < s.guestIds.length && linkedServers.get(s.serverId)
+        ? guestIds.length === 1
+          ? "moved"
+          : "ambiguous"
+        : s.kind;
     out.push({ serverId: s.serverId, guestIds, kind });
   }
   return out;
 }
 
 /**
- * The `proxmox` field of each server row, null for an unlinked server. DNS
- * hosts are resolved only for a linked guest with a config address (the only
- * case drift can show), each lookup bounded.
+ * The `proxmox` field of each server row, null for an unlinked server. Drift
+ * compares the sync's stored lookup of a DNS host: no request resolves.
  */
 export async function serverProxmoxFor(
-  rows: Array<{ id: string; host: string; proxmoxGuestId: string | null }>,
-  options: ReadOptions = {}
+  rows: Array<{
+    id: string;
+    host: string;
+    resolvedAddresses: string[] | null;
+    proxmoxGuestId: string | null;
+  }>
 ): Promise<Map<string, ServerProxmox | null>> {
   const out = new Map<string, ServerProxmox | null>();
   for (const r of rows) out.set(r.id, null);
@@ -149,21 +137,13 @@ export async function serverProxmoxFor(
       guest.missingSince === null &&
       guest.addresses.some((a) => a.source === "config")
   );
-  const comparable = await comparableAddresses(
-    driftable.map(({ row }) => row.host),
-    options.resolve ?? defaultResolve,
-    READ_RESOLVE_TIMEOUT_MS
-  );
   const { drift } = computeLinks(
-    driftable.map(({ row }) => ({
-      serverId: row.id,
-      linkedGuestId: row.proxmoxGuestId,
-      addresses: comparable.get(normalizeHost(row.host)) ?? [],
-    })),
+    serverAddrs(driftable.map(({ row }) => row)),
     driftable.map(({ guest }) => ({
       guestId: guest.id,
       connectionId: guest.connectionId,
       missing: false,
+      hidden: false,
       linkedServerId: null,
       addresses: guest.addresses,
     }))

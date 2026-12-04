@@ -2581,6 +2581,7 @@
     "proxmoxGuestHidden": "{actor} 从已发现列表中隐藏了 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）",
     "proxmoxGuestUnhidden": "{actor} 将 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）重新显示在已发现列表中",
     "serverProxmoxLinked": "{actor} 将 {server} 关联到 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）",
+    "serverProxmoxRelinked": "{actor} 将 {server} 从 {fromConnection} · {fromNode} 上的 Proxmox 客户机 {fromGuest}（{fromVmid}）重新关联到 {connection} · {node} 上的 {guest}（{vmid}）",
     "serverProxmoxUnlinked": "{actor} 取消了 {server} 与 {connection} · {node} 上的 Proxmox 客户机 {guest}（{vmid}）的关联",
     "serverHostKeyTrusted": "{actor} 信任了 {server} 的新主机密钥（{fingerprint}）",
     "serverKeyInstalled": "{actor} 将 {server} 切换为 SSH 密钥登录（来源 {from}）",

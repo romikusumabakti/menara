@@ -2581,6 +2581,7 @@
     "proxmoxGuestHidden": "{actor} menyembunyikan guest Proxmox {guest} ({vmid} di {connection} · {node}) dari daftar yang ditemukan",
     "proxmoxGuestUnhidden": "{actor} menampilkan kembali guest Proxmox {guest} ({vmid} di {connection} · {node}) di daftar yang ditemukan",
     "serverProxmoxLinked": "{actor} menautkan {server} ke guest Proxmox {guest} ({vmid} di {connection} · {node})",
+    "serverProxmoxRelinked": "{actor} menautkan ulang {server} dari guest Proxmox {fromGuest} ({fromVmid} di {fromConnection} · {fromNode}) ke {guest} ({vmid} di {connection} · {node})",
     "serverProxmoxUnlinked": "{actor} melepas tautan {server} dari guest Proxmox {guest} ({vmid} di {connection} · {node})",
     "serverHostKeyTrusted": "{actor} memercayai host key baru {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} memindahkan {server} ke SSH key (dari {from})",

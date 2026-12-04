@@ -2581,6 +2581,7 @@
     "proxmoxGuestHidden": "{actor} ocultó el invitado de Proxmox {guest} ({vmid} en {connection} · {node}) de la lista de descubiertos",
     "proxmoxGuestUnhidden": "{actor} volvió a mostrar el invitado de Proxmox {guest} ({vmid} en {connection} · {node}) en la lista de descubiertos",
     "serverProxmoxLinked": "{actor} vinculó {server} al invitado de Proxmox {guest} ({vmid} en {connection} · {node})",
+    "serverProxmoxRelinked": "{actor} volvió a vincular {server} del invitado de Proxmox {fromGuest} ({fromVmid} en {fromConnection} · {fromNode}) a {guest} ({vmid} en {connection} · {node})",
     "serverProxmoxUnlinked": "{actor} desvinculó {server} del invitado de Proxmox {guest} ({vmid} en {connection} · {node})",
     "serverHostKeyTrusted": "{actor} confió en la nueva clave de host de {server} ({fingerprint})",
     "serverKeyInstalled": "{actor} pasó {server} a la clave SSH (desde {from})",

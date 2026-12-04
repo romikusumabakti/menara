@@ -914,8 +914,18 @@ function message(
         vmid: String(d.vmid),
         address: String(d.address),
       });
+    // A re-link also names the guest it moved from (`from…` keys).
     case "server.proxmoxLinked":
-      return t("serverProxmoxLinked", { actor, ...proxmoxGuestParams(d) });
+      return d.fromGuest !== undefined
+        ? t("serverProxmoxRelinked", {
+            actor,
+            ...proxmoxGuestParams(d),
+            fromGuest: String(d.fromGuest),
+            fromVmid: String(d.fromVmid),
+            fromConnection: String(d.fromConnection),
+            fromNode: String(d.fromNode),
+          })
+        : t("serverProxmoxLinked", { actor, ...proxmoxGuestParams(d) });
     case "server.proxmoxUnlinked":
       return t("serverProxmoxUnlinked", { actor, ...proxmoxGuestParams(d) });
     case "proxmox.guest.adopted":

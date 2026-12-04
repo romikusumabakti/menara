@@ -1,56 +1,74 @@
 // A server's comparable addresses for the link rules: its host when that is
-// an IPv4 address, else the IPv4 addresses its DNS name resolves to from the
-// Menara host. A name that fails to resolve, or an IPv6 host, has none.
+// an IPv4 address, else the IPv4 addresses its DNS name resolved to at the
+// sync's last successful lookup (stored on the server). Only the sync
+// resolves; readers use the stored value, so no request waits on DNS.
 
 import { resolve4 } from "node:dns/promises";
 import { isIP } from "node:net";
+import type { ServerAddrs } from "@/lib/proxmox/matching";
 
-/** IPv4 addresses of a DNS name; a rejection counts as none. */
+/** IPv4 addresses of a DNS name; a rejection is a failed lookup. */
 export type Resolve = (host: string) => Promise<string[]>;
 
 export const defaultResolve: Resolve = (host) => resolve4(host);
 
 export const normalizeHost = (host: string) => host.trim().toLowerCase();
 
+/** A host the sync resolves: neither an IP literal nor blank. */
+export function isDnsName(host: string): boolean {
+  const h = normalizeHost(host);
+  return h !== "" && isIP(h) === 0;
+}
+
 /**
- * Comparable addresses by normalized host, each distinct DNS name resolved
- * once. `timeoutMs` bounds a lookup (a slow name then counts as none), for
- * readers that must not hang on DNS.
+ * Resolve each distinct name once. A failed lookup maps to null (the caller
+ * keeps what it had); a lookup's non-IPv4 answers are dropped.
  */
-export async function comparableAddresses(
-  hosts: string[],
-  resolve: Resolve,
-  timeoutMs?: number
-): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>();
-  const names = new Set<string>();
-  for (const raw of hosts) {
-    const host = normalizeHost(raw);
-    const kind = isIP(host);
-    if (kind === 4) out.set(host, [host]);
-    else if (kind === 6 || !host) out.set(host, []);
-    else names.add(host);
-  }
-  await Promise.all(
-    [...names].map(async (host) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const lookup = Promise.resolve()
-        .then(() => resolve(host))
-        .then((ips) => ips.filter((ip) => isIP(ip) === 4))
-        .catch(() => [] as string[]);
-      const bounded =
-        timeoutMs === undefined
-          ? lookup
-          : Promise.race([
-              lookup,
-              new Promise<string[]>((ok) => {
-                timer = setTimeout(() => ok([]), timeoutMs);
-              }),
-            ]);
-      const ips = await bounded;
-      if (timer) clearTimeout(timer);
-      out.set(host, ips);
-    })
+export async function resolveNames(
+  names: string[],
+  resolve: Resolve
+): Promise<Map<string, string[] | null>> {
+  const distinct = [...new Set(names.map(normalizeHost))];
+  return new Map(
+    await Promise.all(
+      distinct.map(
+        async (name) =>
+          [
+            name,
+            await Promise.resolve()
+              .then(() => resolve(name))
+              .then((ips) => ips.filter((ip) => isIP(ip) === 4))
+              .catch(() => null),
+          ] as const
+      )
+    )
   );
-  return out;
+}
+
+/** A server's comparable addresses from its host and stored lookup. */
+export function storedAddresses(server: {
+  host: string;
+  resolvedAddresses: string[] | null;
+}): string[] {
+  const host = normalizeHost(server.host);
+  const kind = isIP(host);
+  if (kind === 4) return [host];
+  if (kind === 6 || host === "") return [];
+  return server.resolvedAddresses ?? [];
+}
+
+/** The link rules' view of servers: the same for the sync and every reader. */
+export function serverAddrs(
+  servers: Array<{
+    id: string;
+    host: string;
+    resolvedAddresses: string[] | null;
+    proxmoxGuestId: string | null;
+  }>
+): ServerAddrs[] {
+  return servers.map((s) => ({
+    serverId: s.id,
+    linkedGuestId: s.proxmoxGuestId,
+    addresses: storedAddresses(s),
+  }));
 }

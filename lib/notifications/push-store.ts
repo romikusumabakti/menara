@@ -1,10 +1,11 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   type Notification,
   type NotificationPrefs,
   notifications,
   pushSubscriptions,
+  sessions,
   users,
 } from "@/lib/db/schema";
 
@@ -77,22 +78,29 @@ async function subscriptionsOf(
   subscriptionIds: string[] | undefined
 ): Promise<PushTarget["subscriptions"]> {
   if (subscriptionIds?.length === 0) return [];
-  return db
-    .select({
-      id: pushSubscriptions.id,
-      endpoint: pushSubscriptions.endpoint,
-      p256dh: pushSubscriptions.p256dh,
-      auth: pushSubscriptions.auth,
-    })
-    .from(pushSubscriptions)
-    .where(
-      and(
-        eq(pushSubscriptions.userId, userId),
-        subscriptionIds
-          ? inArray(pushSubscriptions.id, subscriptionIds)
-          : undefined
+  return (
+    db
+      .select({
+        id: pushSubscriptions.id,
+        endpoint: pushSubscriptions.endpoint,
+        p256dh: pushSubscriptions.p256dh,
+        auth: pushSubscriptions.auth,
+      })
+      .from(pushSubscriptions)
+      // Only browsers whose sign-in session is still alive: a signed-out or
+      // revoked session took its rows with it (cascade), and an expired one
+      // lingers until better-auth meets its cookie again.
+      .innerJoin(sessions, eq(sessions.id, pushSubscriptions.sessionId))
+      .where(
+        and(
+          eq(pushSubscriptions.userId, userId),
+          gt(sessions.expiresAt, new Date()),
+          subscriptionIds
+            ? inArray(pushSubscriptions.id, subscriptionIds)
+            : undefined
+        )
       )
-    );
+  );
 }
 
 export async function recordPushSuccess(subscriptionId: string): Promise<void> {

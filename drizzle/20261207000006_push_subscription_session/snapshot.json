@@ -1,0 +1,134 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "93e88784-da19-4234-be82-649d14e8ce6f",
+  "prevIds": [
+    "15dadcfd-15f9-4bef-8bd0-77a3ccdd6870"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "push_subscriptions",
+        "session_id"
+      ],
+      "writes": [
+        "s|col|public.push_subscriptions.session_id",
+        "n|col|public.push_subscriptions.session_id",
+        "e|col|public.push_subscriptions.session_id"
+      ],
+      "reads": [
+        "n|tbl|public.push_subscriptions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "push_subscriptions",
+        "push_subscriptions_session_idx"
+      ],
+      "writes": [
+        "s|idx|public.push_subscriptions_session_idx",
+        "n|idx|public.push_subscriptions_session_idx",
+        "e|idx|public.push_subscriptions_session_idx",
+        "n|rel|public.push_subscriptions_session_idx"
+      ],
+      "reads": [
+        "n|tbl|public.push_subscriptions",
+        "n|sch|public",
+        "n|col|public.push_subscriptions.session_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "push_subscriptions"
+      ],
+      "writes": [
+        "s|fk|public.push_subscriptions.push_subscriptions_session_id_sessions_id_fkey",
+        "n|fk|public.push_subscriptions.push_subscriptions_session_id_sessions_id_fkey",
+        "e|fk|public.push_subscriptions.push_subscriptions_session_id_sessions_id_fkey",
+        "n|con|public.push_subscriptions.push_subscriptions_session_id_sessions_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.push_subscriptions",
+        "n|sch|public",
+        "n|tbl|public.sessions",
+        "n|sch|public",
+        "n|col|public.push_subscriptions.session_id",
+        "n|col|public.sessions.id",
+        "e|uniqueness|public.sessions.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "push_subscriptions",
+        "name": "session_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "push_subscriptions",
+        "name": "push_subscriptions_session_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "session_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "push_subscriptions",
+        "name": "push_subscriptions_session_id_sessions_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "session_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "sessions",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    }
+  ]
+}

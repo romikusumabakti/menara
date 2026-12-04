@@ -48,6 +48,9 @@ export const sessionInfoRouter = publicRouter()
       session: {
         id: session.session.id,
         signInMethod: session.session.signInMethod ?? null,
+        // An admin acting as this user (better-auth admin plugin): the
+        // browser must not subscribe to the user's pushes.
+        impersonated: Boolean(session.session.impersonatedBy),
       },
     });
   });

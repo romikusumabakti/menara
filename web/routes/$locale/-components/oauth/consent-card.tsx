@@ -19,6 +19,7 @@ import type { Locale } from "@/i18n/locales";
 import { localizeHref } from "@/i18n/navigation";
 import { authClient } from "@/lib/auth-client";
 import { MCP_SCOPES, type McpScope } from "@/lib/mcp/scopes";
+import { signOut } from "@/web/sign-out";
 
 /** What GET /api/oauth/consent-info answers (server/routes/oauth-consent.ts). */
 export type ConsentInfo = {
@@ -90,7 +91,7 @@ export function ConsentCard({
 
   async function switchAccount() {
     setPending("switch");
-    await authClient.signOut();
+    await signOut();
     // A full load: nothing of this session may survive into the next one,
     // and the sign-in page resumes the request from the query it carries.
     window.location.assign(localizeHref(`/sign-in?${oauthQuery}`, locale));

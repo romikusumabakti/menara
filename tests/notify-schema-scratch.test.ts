@@ -103,14 +103,30 @@ describe.skipIf(!enabled)("notification schema on Postgres", () => {
     expect(row).toMatchObject({ locale: "id", notification_prefs: prefs });
   });
 
-  it("keeps push subscription endpoints unique and cascades with the user", async () => {
-    const insert = () => client`
-      insert into push_subscriptions (user_id, endpoint, p256dh, auth)
-      values (${userId}::uuid, 'https://push.example.com/abc', 'key', 'auth')
+  it("keeps push subscription endpoints unique and cascades with the session and the user", async () => {
+    const session = (id: string) => client`
+      insert into sessions (id, user_id, token, expires_at)
+      values (${id}::uuid, ${userId}::uuid, ${`token-${id}`},
+        now() + interval '1 day')`;
+    const S1 = "00000000-0000-7000-8000-0000000000c1";
+    const S2 = "00000000-0000-7000-8000-0000000000c2";
+    await session(S1);
+    await session(S2);
+    const insert = (sessionId: string, endpoint: string) => client`
+      insert into push_subscriptions (user_id, session_id, endpoint, p256dh, auth)
+      values (${userId}::uuid, ${sessionId}::uuid, ${endpoint}, 'key', 'auth')
       returning id, failure_count, created_at`;
-    const [first] = await insert();
+    const [first] = await insert(S1, "https://push.example.com/abc");
     expect(first?.failure_count).toBe(0);
-    await expect(insert()).rejects.toThrow(/unique|duplicate/i);
+    await expect(insert(S1, "https://push.example.com/abc")).rejects.toThrow(
+      /unique|duplicate/i
+    );
+    await insert(S2, "https://push.example.com/def");
+    // Signing out deletes the session row, and its subscriptions with it.
+    await client`delete from sessions where id = ${S1}::uuid`;
+    const [left] =
+      await client`select count(*)::int as n from push_subscriptions`;
+    expect(left?.n).toBe(1);
     await client`delete from users where id = ${userId}::uuid`;
     const [count] =
       await client`select count(*)::int as n from push_subscriptions`;

@@ -53,7 +53,6 @@ import { persistLocale } from "@/i18n/locale-preference";
 import { type Locale, locales } from "@/i18n/locales";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { ACCENTS } from "@/lib/accents";
-import { authClient } from "@/lib/auth-client";
 import { parseIssueKey } from "@/lib/issue-key";
 import { MOTIFS } from "@/lib/motifs";
 import {
@@ -79,6 +78,7 @@ import {
   assistantShortcutLabel,
   openAssistant,
 } from "@/web/components/assistant/assistant-shortcut";
+import { signOut } from "@/web/sign-out";
 
 // Chats shown before anything is typed; a search matches every chat.
 const IDLE_CHATS = 5;
@@ -236,7 +236,7 @@ export function CommandPalette({
 
   async function onSignOut() {
     close();
-    await authClient.signOut();
+    await signOut();
     // Forget the old session's data before the gate sees the next page.
     await resetSession();
     router.push("/sign-in");

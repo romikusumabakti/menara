@@ -43,9 +43,9 @@ import { persistLocale } from "@/i18n/locale-preference";
 import { type Locale, localeLabels, locales } from "@/i18n/locales";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { ACCENT_GROUPS, type AccentColor } from "@/lib/accents";
-import { authClient } from "@/lib/auth-client";
 import { getMotif, MOTIFS, type MotifPreference } from "@/lib/motifs";
 import { resetSession } from "@/web/api/session";
+import { signOut } from "@/web/sign-out";
 
 export type UserSummary = {
   id: string;
@@ -96,7 +96,7 @@ export function UserMenu({
   }
 
   async function onSignOut() {
-    await authClient.signOut();
+    await signOut();
     // Forget the old session's data before the gate sees the next page.
     await resetSession();
     router.push("/sign-in");

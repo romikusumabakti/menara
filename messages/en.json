@@ -1258,8 +1258,12 @@
           "pushSubscriptionGone": "This browser's subscription has expired. Enable push again.",
           "pushSubscriptionNotFound": "This browser isn't subscribed on your account. Enable push again.",
           "pushTestFailed": "The push service didn't accept the test notification. Try again later.",
-          "failed": "Couldn't change push notifications on this browser."
-        }
+          "failed": "Couldn't change push notifications on this browser.",
+          "pushEndpointTaken": "This browser's push subscription belongs to another account. Sign out of it there, then enable push again.",
+          "pushImpersonation": "Push can't be enabled while impersonating a user.",
+          "pushTestRateLimited": "Too many test notifications. Try again in a minute."
+        },
+        "impersonated": "You are signed in as this user by impersonation, so push can't be enabled on this device."
       }
     }
   },

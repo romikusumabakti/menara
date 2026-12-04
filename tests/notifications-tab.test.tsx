@@ -140,7 +140,7 @@ function installBrowser() {
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
-async function render() {
+async function render(impersonated = false) {
   installBrowser();
   container = document.createElement("div");
   document.body.append(container);
@@ -152,7 +152,7 @@ async function render() {
     root.render(
       <QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages}>
-          <NotificationsTab />
+          <NotificationsTab impersonated={impersonated} />
         </IntlProvider>
       </QueryClientProvider>
     );
@@ -227,6 +227,17 @@ describe("NotificationsTab this device", () => {
     browser.push = false;
     await render();
     expect(text()).toContain(messages.account.notifications.device.unsupported);
+    expect(
+      button(messages.account.notifications.device.enable)
+    ).toBeUndefined();
+  });
+
+  it("offers no Enable in an impersonation session, and says why", async () => {
+    api.prefs = DEFAULTS;
+    await render(true);
+    expect(text()).toContain(
+      messages.account.notifications.device.impersonated
+    );
     expect(
       button(messages.account.notifications.device.enable)
     ).toBeUndefined();

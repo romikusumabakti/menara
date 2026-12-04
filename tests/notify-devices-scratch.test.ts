@@ -25,7 +25,10 @@ const enabled = process.env.NOTIFY_DEVICES_SCRATCH_DB === "1";
 const CONTAINER = "menara-postgres";
 const DB_NAME = "notify_devices_scratch";
 
-const session = vi.hoisted(() => ({ user: { id: "", role: "engineer" } }));
+const session = vi.hoisted(() => ({
+  user: { id: "", role: "engineer" },
+  session: { id: "", impersonatedBy: null as string | null },
+}));
 const push = vi.hoisted(() => ({
   status: 201 as number,
   calls: [] as { endpoint: string; payload: string; opts: unknown }[],
@@ -36,7 +39,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/auth-session", () => {
   const current = async () => ({
     user: session.user,
-    session: { signInMethod: "passkey" },
+    session: { ...session.session, signInMethod: "passkey" },
   });
   return { requireSession: current, getServerSession: current };
 });
@@ -86,9 +89,40 @@ const u = (n: number) =>
   `00000000-0000-7000-8000-00000000d0${String(n).padStart(2, "0")}`;
 const ALICE = u(1);
 const BOB = u(2);
+const sid = (n: number) =>
+  `00000000-0000-7000-8000-00000000c0${String(n).padStart(2, "0")}`;
+// Each user's signed-in session; ALICE_OLD is another (older) one of Alice's.
+const SESSION_OF: Record<string, string> = { [ALICE]: sid(1), [BOB]: sid(2) };
+const ALICE_OLD = sid(3);
 
 const ENDPOINT_A = "https://fcm.googleapis.com/fcm/send/device-a";
 const ENDPOINT_B = "https://updates.push.services.mozilla.com/wpush/v2/dev-b";
+
+/** A Valkey stand-in for the rate limiter: INCR and EXPIRE in a MULTI. */
+function fakeValkey() {
+  const counts = new Map<string, number>();
+  return {
+    multi() {
+      const ops: (() => [null, number])[] = [];
+      const chain = {
+        incrby(key: string, by: number) {
+          ops.push(() => {
+            const next = (counts.get(key) ?? 0) + by;
+            counts.set(key, next);
+            return [null, next];
+          });
+          return chain;
+        },
+        expire(_key: string, _seconds: number) {
+          ops.push(() => [null, 1]);
+          return chain;
+        },
+        exec: async () => ops.map((op) => op()),
+      };
+      return chain;
+    },
+  };
+}
 
 function keys() {
   const ecdh = createECDH("prime256v1");
@@ -105,8 +139,9 @@ describe.skipIf(!enabled)("notification devices on Postgres", () => {
   let previousUrl: string | undefined;
   let app: Hono;
 
-  const as = (id: string) => {
+  const as = (id: string, sessionId = SESSION_OF[id] ?? "") => {
     session.user = { id, role: "engineer" };
+    session.session = { id: sessionId, impersonatedBy: null };
   };
   const call = (
     method: string,
@@ -193,6 +228,22 @@ describe.skipIf(!enabled)("notification devices on Postgres", () => {
 
   beforeEach(async () => {
     await d.delete(schema.pushSubscriptions);
+    await d.delete(schema.sessions);
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    for (const [id, userId] of [
+      [sid(1), ALICE],
+      [sid(2), BOB],
+      [ALICE_OLD, ALICE],
+    ] as const) {
+      await d.insert(schema.sessions).values({
+        id,
+        userId,
+        token: `token-${id}`,
+        expiresAt: tomorrow,
+      });
+    }
+    const { setRateLimitConnectionForTests } = await import("@/lib/rate-limit");
+    setRateLimitConnectionForTests(fakeValkey());
     await d.update(schema.users).set({ notificationPrefs: null, locale: null });
     push.calls = [];
     push.status = 201;
@@ -332,15 +383,129 @@ describe.skipIf(!enabled)("notification devices on Postgres", () => {
         lastFailureAt: null,
       });
 
+      expect(rows[0]?.sessionId).toBe(SESSION_OF[ALICE]);
+
+      // Another account signed in on the same browser profile presents the
+      // same subscription (same auth secret): the device moves to it.
       as(BOB);
-      const bobs = keys();
-      await call("POST", "/api/notifications/subscriptions", {
+      const moved = await call("POST", "/api/notifications/subscriptions", {
         endpoint: ENDPOINT_A,
-        keys: bobs,
+        keys: renewed,
       });
+      expect(moved.status).toBe(200);
       rows = await subs();
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ userId: BOB, p256dh: bobs.p256dh });
+      expect(rows[0]).toMatchObject({
+        userId: BOB,
+        sessionId: SESSION_OF[BOB],
+      });
+    });
+
+    it("refuse to take over another user's endpoint without its auth secret", async () => {
+      const alices = keys();
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: alices,
+      });
+      as(BOB);
+      const res = await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: keys(),
+      });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("pushEndpointTaken");
+      const rows = await subs();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        userId: ALICE,
+        sessionId: SESSION_OF[ALICE],
+        p256dh: alices.p256dh,
+        auth: alices.auth,
+      });
+    });
+
+    it("let the owner re-subscribe from another of their sessions, with new keys", async () => {
+      as(ALICE, ALICE_OLD);
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: keys(),
+      });
+      as(ALICE);
+      const fresh = keys();
+      const res = await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: fresh,
+      });
+      expect(res.status).toBe(200);
+      expect((await subs())[0]).toMatchObject({
+        userId: ALICE,
+        sessionId: SESSION_OF[ALICE],
+        auth: fresh.auth,
+      });
+    });
+
+    it("refuse to subscribe an impersonation session", async () => {
+      session.session.impersonatedBy = BOB;
+      const res = await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: keys(),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("pushImpersonation");
+      expect(await subs()).toEqual([]);
+    });
+
+    it("end with the session that registered them (sign-out, revoke)", async () => {
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: keys(),
+      });
+      as(BOB);
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_B,
+        keys: keys(),
+      });
+      // better-auth's sign-out and every revoke delete the sessions row
+      // (internalAdapter.deleteSession; no secondary storage here).
+      await d
+        .delete(schema.sessions)
+        .where(eq(schema.sessions.id, SESSION_OF[ALICE] ?? ""));
+      expect((await subs()).map((r) => r.endpoint)).toEqual([ENDPOINT_B]);
+    });
+
+    it("are not delivered once their session has expired", async () => {
+      const { loadPushTarget, loadUserPushTarget } = await import(
+        "@/lib/notifications/push-store"
+      );
+      as(ALICE, ALICE_OLD);
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_A,
+        keys: keys(),
+      });
+      as(ALICE);
+      await call("POST", "/api/notifications/subscriptions", {
+        endpoint: ENDPOINT_B,
+        keys: keys(),
+      });
+      // An expired session's row stays until better-auth meets its cookie
+      // again (it deletes it lazily on that request).
+      await d
+        .update(schema.sessions)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(schema.sessions.id, ALICE_OLD));
+      const [row] = await d
+        .insert(schema.notifications)
+        .values({ userId: ALICE, type: "issue_assigned", data: {} })
+        .returning();
+      const target = await loadPushTarget(row?.id ?? "");
+      expect(target?.subscriptions.map((x) => x.endpoint)).toEqual([
+        ENDPOINT_B,
+      ]);
+      const summary = await loadUserPushTarget(ALICE);
+      expect(summary?.subscriptions.map((x) => x.endpoint)).toEqual([
+        ENDPOINT_B,
+      ]);
+      await d.delete(schema.notifications);
     });
 
     it("delete only the caller's own endpoint", async () => {
@@ -412,6 +577,29 @@ describe.skipIf(!enabled)("notification devices on Postgres", () => {
       expect(payload.body).toBeTruthy();
       // It is a device check: no inbox row.
       expect(await d.select().from(schema.notifications)).toEqual([]);
+    });
+
+    it("is limited to 5 a minute per user", async () => {
+      for (let i = 0; i < 5; i++) {
+        const ok = await call("POST", "/api/notifications/test", {
+          endpoint: ENDPOINT_B,
+        });
+        expect(ok.status).toBe(200);
+      }
+      const limited = await call("POST", "/api/notifications/test", {
+        endpoint: ENDPOINT_B,
+      });
+      expect(limited.status).toBe(429);
+      const body = await limited.json();
+      expect(body.code).toBe("pushTestRateLimited");
+      expect(body.params.retryAfterSeconds).toBeGreaterThan(0);
+      expect(push.calls).toHaveLength(5);
+      // Another user has their own allowance.
+      as(ALICE);
+      const alice = await call("POST", "/api/notifications/test", {
+        endpoint: ENDPOINT_A,
+      });
+      expect(alice.status).toBe(200);
     });
 
     it("drops a subscription the push service no longer knows", async () => {

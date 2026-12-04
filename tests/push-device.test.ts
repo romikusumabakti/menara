@@ -22,6 +22,7 @@ vi.mock("@/web/api/notifications", () => ({
 }));
 
 const {
+  forgetDevicePush,
   devicePushSupport,
   readDevicePushState,
   enableDevicePush,
@@ -67,7 +68,23 @@ const fake = {
   standalone: false,
   userAgent: "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0",
   maxTouchPoints: 0,
+  storage: memoryStorage(),
 };
+
+/** localStorage stand-in. */
+function memoryStorage() {
+  const items = new Map<string, string>();
+  return {
+    items,
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      items.set(key, value);
+    },
+    removeItem: (key: string) => {
+      items.delete(key);
+    },
+  };
+}
 
 let seq = 0;
 const pushManager = {
@@ -122,6 +139,7 @@ function env(overrides: Record<string, unknown> = {}) {
     matchMedia: (query: string) => ({
       matches: query === "(display-mode: standalone)" && fake.standalone,
     }),
+    storage: fake.storage,
     ...overrides,
   } as never;
 }
@@ -138,6 +156,7 @@ beforeEach(() => {
   fake.standalone = false;
   fake.userAgent = "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0";
   fake.maxTouchPoints = 0;
+  fake.storage = memoryStorage();
 });
 
 describe("devicePushSupport", () => {
@@ -272,5 +291,68 @@ describe("syncDevicePush", () => {
     expect(fake.subscribeCalls).toHaveLength(1);
     expect(api.saved).toEqual([fake.subscription?.toJSON()]);
     expect(api.removed).toEqual([old.endpoint]);
+  });
+});
+
+describe("this browser's endpoint is remembered", () => {
+  it("from enable until disable", async () => {
+    await enableDevicePush(SERVER_KEY, env());
+    const endpoint = fake.subscription?.endpoint;
+    expect([...fake.storage.items.values()]).toEqual([endpoint]);
+    await disableDevicePush(env());
+    expect(fake.storage.items.size).toBe(0);
+  });
+});
+
+describe("syncDevicePush when permission was revoked", () => {
+  const getKey = vi.fn(async () => SERVER_KEY);
+
+  it("drops the browser subscription and the server row", async () => {
+    await enableDevicePush(SERVER_KEY, env());
+    const sub = fake.subscription;
+    fake.permission = "denied";
+    expect(await syncDevicePush(getKey, env())).toBe("forgotten");
+    expect(sub?.unsubscribed).toBe(true);
+    expect(api.removed).toEqual([sub?.endpoint]);
+    expect(fake.storage.items.size).toBe(0);
+    expect(getKey).not.toHaveBeenCalled();
+  });
+
+  it("forgets the remembered endpoint when the browser already dropped it", async () => {
+    await enableDevicePush(SERVER_KEY, env());
+    const endpoint = fake.subscription?.endpoint;
+    fake.subscription = null;
+    fake.permission = "denied";
+    expect(await syncDevicePush(getKey, env())).toBe("forgotten");
+    expect(api.removed).toEqual([endpoint]);
+  });
+
+  it("does nothing when nothing was ever enabled here", async () => {
+    fake.permission = "denied";
+    expect(await syncDevicePush(getKey, env())).toBe("none");
+    expect(api.removed).toEqual([]);
+  });
+});
+
+describe("forgetDevicePush (before sign-out)", () => {
+  it("unsubscribes the browser and deletes the server row", async () => {
+    await enableDevicePush(SERVER_KEY, env());
+    const sub = fake.subscription;
+    await forgetDevicePush(env());
+    expect(sub?.unsubscribed).toBe(true);
+    expect(api.removed).toEqual([sub?.endpoint]);
+    expect(fake.storage.items.size).toBe(0);
+  });
+
+  it("uses the remembered endpoint where push is unsupported now", async () => {
+    await enableDevicePush(SERVER_KEY, env());
+    const endpoint = fake.subscription?.endpoint;
+    await forgetDevicePush(env({ PushManager: undefined }));
+    expect(api.removed).toEqual([endpoint]);
+  });
+
+  it("is a no-op without a subscription", async () => {
+    await forgetDevicePush(env());
+    expect(api.removed).toEqual([]);
   });
 });

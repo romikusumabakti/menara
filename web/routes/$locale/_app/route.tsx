@@ -1,6 +1,6 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { AccentProvider } from "@/components/accent-provider";
 import { ActiveRunsIndicator } from "@/components/active-runs-indicator";
@@ -32,7 +32,6 @@ import {
 } from "@/web/api/issues";
 import {
   getUnreadNotificationCountQuery,
-  getVapidPublicKey,
   listNotificationsQuery,
 } from "@/web/api/notifications";
 import {
@@ -41,9 +40,9 @@ import {
 } from "@/web/api/project-catalog";
 import { useBootstrap, useMe } from "@/web/api/session";
 import { AssistantShortcut } from "@/web/components/assistant/assistant-shortcut";
+import { DevicePushSync } from "@/web/components/device-push-sync";
 import { LocaleNotFoundContent } from "@/web/components/locale-fallbacks";
 import { useStoredLocaleSync } from "@/web/locale-sync";
-import { syncDevicePush } from "@/web/push-device";
 import { loaderQuery } from "@/web/query-client";
 import { StrongSignInBanner } from "./-components/strong-sign-in-banner";
 
@@ -85,22 +84,6 @@ function AppShell({ children }: { children?: ReactNode }) {
   // then rather than a shell with no user.
   if (!me) return null;
   return <SignedInShell me={me}>{children ?? <Outlet />}</SignedInShell>;
-}
-
-/**
- * Re-sends this browser's push subscription once per load, so one the
- * browser renewed on its own (there is no pushsubscriptionchange handler in
- * the worker) or one made with an older VAPID key keeps receiving pushes.
- */
-function DevicePushSync() {
-  useEffect(() => {
-    syncDevicePush(async () => (await getVapidPublicKey()).publicKey).catch(
-      (error: unknown) => {
-        console.warn("Push subscription sync failed:", error);
-      }
-    );
-  }, []);
-  return null;
 }
 
 function SignedInShell({
@@ -148,7 +131,7 @@ function SignedInShell({
       >
         <ActiveRunsProvider>
           <NotificationsLive />
-          <DevicePushSync />
+          <DevicePushSync impersonated={me.session.impersonated} />
           <IssueKeyPrefixesProvider>
             <SidebarProvider>
               <a

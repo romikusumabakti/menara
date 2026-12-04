@@ -1258,8 +1258,12 @@
           "pushSubscriptionGone": "Langganan browser ini sudah kedaluwarsa. Aktifkan push lagi.",
           "pushSubscriptionNotFound": "Browser ini belum berlangganan di akun Anda. Aktifkan push lagi.",
           "pushTestFailed": "Layanan push tidak menerima notifikasi uji. Coba lagi nanti.",
-          "failed": "Gagal mengubah notifikasi push di browser ini."
-        }
+          "failed": "Gagal mengubah notifikasi push di browser ini.",
+          "pushEndpointTaken": "Langganan push browser ini milik akun lain. Keluar dari akun itu di browser ini, lalu aktifkan push lagi.",
+          "pushImpersonation": "Push tidak dapat diaktifkan saat melakukan impersonasi pengguna.",
+          "pushTestRateLimited": "Terlalu banyak notifikasi uji. Coba lagi dalam satu menit."
+        },
+        "impersonated": "Anda masuk sebagai pengguna ini melalui impersonasi, jadi push tidak dapat diaktifkan di perangkat ini."
       }
     }
   },

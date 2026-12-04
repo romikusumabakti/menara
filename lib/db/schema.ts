@@ -1843,6 +1843,12 @@ export const pushSubscriptions = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    // The sign-in session that registered this browser: signing out or
+    // revoking it deletes the row, so pushes never outlive the session, and
+    // delivery skips one whose session has expired.
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
     endpoint: text("endpoint").notNull().unique(),
     p256dh: text("p256dh").notNull(),
     auth: text("auth").notNull(),
@@ -1852,7 +1858,10 @@ export const pushSubscriptions = pgTable(
     lastFailureAt: timestamp("last_failure_at"),
     failureCount: integer("failure_count").notNull().default(0),
   },
-  (t) => [index("push_subscriptions_user_idx").on(t.userId)]
+  (t) => [
+    index("push_subscriptions_user_idx").on(t.userId),
+    index("push_subscriptions_session_idx").on(t.sessionId),
+  ]
 );
 
 // =========================

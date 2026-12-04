@@ -60,11 +60,12 @@ const GROUPS = [
   kinds: readonly NotificationType[];
 }[];
 
-export function NotificationsTab() {
+/** `impersonated`: an admin acting as the user, who may not enable push. */
+export function NotificationsTab({ impersonated }: { impersonated: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <PushPreferencesCard />
-      <ThisDeviceCard />
+      <ThisDeviceCard impersonated={impersonated} />
     </div>
   );
 }
@@ -145,12 +146,15 @@ function PushSwitch({
 
 const ERROR_CODES = new Set([
   "pushEndpointInvalid",
+  "pushEndpointTaken",
+  "pushImpersonation",
+  "pushTestRateLimited",
   "pushSubscriptionGone",
   "pushSubscriptionNotFound",
   "pushTestFailed",
 ]);
 
-function ThisDeviceCard() {
+function ThisDeviceCard({ impersonated }: { impersonated: boolean }) {
   const t = useTranslations("account.notifications.device");
   const [state, setState] = React.useState<DevicePushState | "loading">(
     "loading"
@@ -229,7 +233,9 @@ function ThisDeviceCard() {
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {state === "loading" ? (
+        {impersonated ? (
+          <p className="text-sm text-muted-foreground">{t("impersonated")}</p>
+        ) : state === "loading" ? (
           <Skeleton className="h-9 w-40" />
         ) : state === "unsupported" ? (
           <p className="text-sm text-muted-foreground">{t("unsupported")}</p>

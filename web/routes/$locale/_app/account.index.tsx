@@ -197,7 +197,7 @@ function AccountPage() {
         </TabsContent>
 
         <TabsContent value="notifications">
-          <NotificationsTab />
+          <NotificationsTab impersonated={me.session.impersonated} />
         </TabsContent>
 
         <TabsContent value="connected-apps" className="flex flex-col gap-6">

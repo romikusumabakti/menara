@@ -1258,8 +1258,12 @@
           "pushSubscriptionGone": "La suscripción de este navegador ha caducado. Vuelve a activar las notificaciones push.",
           "pushSubscriptionNotFound": "Este navegador no está suscrito en tu cuenta. Vuelve a activar las notificaciones push.",
           "pushTestFailed": "El servicio push no aceptó la notificación de prueba. Inténtalo más tarde.",
-          "failed": "No se pudieron cambiar las notificaciones push en este navegador."
-        }
+          "failed": "No se pudieron cambiar las notificaciones push en este navegador.",
+          "pushEndpointTaken": "La suscripción push de este navegador pertenece a otra cuenta. Cierra la sesión de esa cuenta en este navegador y vuelve a activar las notificaciones push.",
+          "pushImpersonation": "No se pueden activar las notificaciones push mientras suplantas a un usuario.",
+          "pushTestRateLimited": "Demasiadas notificaciones de prueba. Inténtalo de nuevo en un minuto."
+        },
+        "impersonated": "Has iniciado sesión como este usuario mediante suplantación, así que no se pueden activar las notificaciones push en este dispositivo."
       }
     }
   },

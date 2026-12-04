@@ -50,7 +50,10 @@ vi.mock("@/web/api/profile", () => ({
   }),
 }));
 vi.mock("@/web/api/session", () => ({
-  useMe: () => ({ user: { id: "u1", name: "Ayu Lestari" } }),
+  useMe: () => ({
+    user: { id: "u1", name: "Ayu Lestari" },
+    session: { impersonated: false },
+  }),
   useBootstrap: () => ({ appTimeZone: "UTC" }),
 }));
 vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));

@@ -5,7 +5,6 @@ import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Link, useRouter } from "@/i18n/navigation";
-import { authClient } from "@/lib/auth-client";
 import {
   canOrgAccess,
   type OrgPermissions,
@@ -14,6 +13,7 @@ import {
 import { isStrongSignIn } from "@/lib/sign-in-method";
 import { getAccountQuery } from "@/web/api/profile";
 import { resetSession, useMe } from "@/web/api/session";
+import { signOut } from "@/web/sign-out";
 
 // Representative strong-only org actions. A role that can do any of them
 // (admin, infra, engineer) loses something real on a weak session; for the
@@ -64,7 +64,7 @@ export function StrongSignInBanner() {
     setDismissed(true);
   };
   async function onSignOut() {
-    await authClient.signOut();
+    await signOut();
     await resetSession();
     router.push("/sign-in");
   }

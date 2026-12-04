@@ -1258,8 +1258,12 @@
           "pushSubscriptionGone": "此浏览器的订阅已过期，请重新开启推送。",
           "pushSubscriptionNotFound": "此浏览器未在你的账户中订阅，请重新开启推送。",
           "pushTestFailed": "推送服务未接受测试通知，请稍后重试。",
-          "failed": "无法更改此浏览器的推送通知。"
-        }
+          "failed": "无法更改此浏览器的推送通知。",
+          "pushEndpointTaken": "此浏览器的推送订阅属于另一个账户。请先在此浏览器中退出该账户，然后重新开启推送。",
+          "pushImpersonation": "模拟用户时无法开启推送。",
+          "pushTestRateLimited": "测试通知过多，请一分钟后再试。"
+        },
+        "impersonated": "你正在以模拟身份登录此用户，因此无法在此设备上开启推送。"
       }
     }
   },

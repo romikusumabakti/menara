@@ -519,7 +519,37 @@
       "copyTag": "Copiar la etiqueta {tag}"
     },
     "loadFailed": "No se pudieron actualizar los despliegues. Es posible que la lista esté desactualizada.",
-    "showMore": "{count, plural, other {Mostrar # más}}"
+    "showMore": "{count, plural, other {Mostrar # más}}",
+    "import": {
+      "sourceLabel": "Origen del servicio",
+      "sourceProjects": "Orígenes del proyecto",
+      "sourceImport": "Importar repositorio",
+      "connection": "Conexión de CI",
+      "connectionPlaceholder": "Elige una conexión de CI",
+      "search": "Buscar repositorios",
+      "searchPlaceholder": "Buscar por nombre",
+      "defaultBranch": "Rama predeterminada: {branch}",
+      "registered": "Registrado como {key}",
+      "notRegistered": "Aún sin registrar",
+      "empty": "Ningún repositorio coincide.",
+      "loadFailed": "No se pudieron cargar los repositorios.",
+      "retry": "Reintentar",
+      "importing": "Importando…",
+      "chooseService": "Este repositorio compila varios servicios. Elige el que importar.",
+      "registeredToast": "{key} registrado desde {repo}",
+      "errors": {
+        "componentKeyTaken": "Mientras tanto se registró un servicio con esta clave. Inténtalo de nuevo.",
+        "pipelineFileExists": "La rama ya tiene un archivo de pipeline que no se generó aquí. Un administrador registra este repositorio en Admin → Services.",
+        "repoLinked": "Este repositorio se registró mientras tanto. Inténtalo de nuevo.",
+        "registrationRace": "Otro registro de este repositorio se ejecutó a la vez. Inténtalo de nuevo en un momento.",
+        "componentChoiceRequired": "Este repositorio compila varios servicios: elige uno.",
+        "noRegistrationConnection": "No se pueden importar repositorios desde esta conexión de CI. Consulta a un administrador.",
+        "repoNotFound": "El servidor de CI no lista este repositorio. Comprueba que esté activado allí.",
+        "importSourceFailed": "El servicio {key} se registró, pero falló al añadirlo a los orígenes del proyecto. Importa el repositorio de nuevo para terminar.",
+        "repoNotBuildable": "Este repositorio no se puede compilar: necesita un Dockerfile y un archivo compose.",
+        "generic": "No se pudo importar el repositorio."
+      }
+    }
   },
   "provisioning": {
     "title": "Aprovisionamiento",

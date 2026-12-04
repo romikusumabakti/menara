@@ -519,7 +519,37 @@
       "copyTag": "Copy tag {tag}"
     },
     "loadFailed": "Couldn't refresh deploys. The list may be out of date.",
-    "showMore": "{count, plural, other {Show # more}}"
+    "showMore": "{count, plural, other {Show # more}}",
+    "import": {
+      "sourceLabel": "Service source",
+      "sourceProjects": "Project sources",
+      "sourceImport": "Import repository",
+      "connection": "CI connection",
+      "connectionPlaceholder": "Pick a CI connection",
+      "search": "Search repositories",
+      "searchPlaceholder": "Search by name",
+      "defaultBranch": "Default branch: {branch}",
+      "registered": "Registered as {key}",
+      "notRegistered": "Not registered yet",
+      "empty": "No repository matches.",
+      "loadFailed": "Couldn't load the repositories.",
+      "retry": "Retry",
+      "importing": "Importing…",
+      "chooseService": "This repository builds several services. Choose the one to import.",
+      "registeredToast": "Registered {key} from {repo}",
+      "errors": {
+        "componentKeyTaken": "A service with this key was registered meanwhile. Try again.",
+        "pipelineFileExists": "The branch already has a pipeline file that was not generated here. An admin registers this repository under Admin → Services.",
+        "repoLinked": "This repository was registered meanwhile. Try again.",
+        "registrationRace": "Another registration of this repository ran at the same time. Try again in a moment.",
+        "componentChoiceRequired": "This repository builds several services: choose one.",
+        "noRegistrationConnection": "Repositories cannot be imported from this CI connection. Ask an admin.",
+        "repoNotFound": "The CI server does not list this repository. Check that it is enabled there.",
+        "importSourceFailed": "The service {key} was registered, but adding it to the project's sources failed. Import the repository again to finish.",
+        "repoNotBuildable": "This repository cannot be built: it needs a Dockerfile and a compose file.",
+        "generic": "The repository could not be imported."
+      }
+    }
   },
   "provisioning": {
     "title": "Provisioning",

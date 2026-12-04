@@ -52,6 +52,10 @@ vi.mock("@/web/api/environments", () => ({
 vi.mock("@/web/api/deploys", () => ({
   updateDeployTarget: api.updateDeployTarget,
   createDeployTarget: api.createDeployTarget,
+  getImportOptionsQuery: () => ({
+    queryKey: ["import-options"],
+    queryFn: async () => ({ canImport: false, connections: [] }),
+  }),
 }));
 // The add-target dialog picks from the project's services (its Sources);
 // the catalog gives each one's build spec.

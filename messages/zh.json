@@ -519,7 +519,37 @@
       "copyTag": "复制标签 {tag}"
     },
     "loadFailed": "无法刷新部署，列表可能已过期。",
-    "showMore": "{count, plural, other {再显示 # 条}}"
+    "showMore": "{count, plural, other {再显示 # 条}}",
+    "import": {
+      "sourceLabel": "服务来源",
+      "sourceProjects": "项目来源",
+      "sourceImport": "导入仓库",
+      "connection": "CI 连接",
+      "connectionPlaceholder": "选择 CI 连接",
+      "search": "搜索仓库",
+      "searchPlaceholder": "按名称搜索",
+      "defaultBranch": "默认分支：{branch}",
+      "registered": "已注册为 {key}",
+      "notRegistered": "尚未注册",
+      "empty": "没有匹配的仓库。",
+      "loadFailed": "无法加载仓库。",
+      "retry": "重试",
+      "importing": "正在导入…",
+      "chooseService": "此仓库构建多个服务。请选择要导入的一个。",
+      "registeredToast": "已从 {repo} 注册 {key}",
+      "errors": {
+        "componentKeyTaken": "同时有人注册了使用此键的服务。请重试。",
+        "pipelineFileExists": "该分支已有并非在此生成的流水线文件。请由管理员在 Admin → Services 中注册此仓库。",
+        "repoLinked": "此仓库刚刚已被注册。请重试。",
+        "registrationRace": "同时有另一个针对此仓库的注册在运行。请稍后重试。",
+        "componentChoiceRequired": "此仓库构建多个服务：请选择一个。",
+        "noRegistrationConnection": "无法从此 CI 连接导入仓库。请联系管理员。",
+        "repoNotFound": "CI 服务器未列出此仓库。请确认它已在那里启用。",
+        "importSourceFailed": "服务 {key} 已注册，但添加到项目来源失败。请再次导入该仓库以完成。",
+        "repoNotBuildable": "无法构建此仓库：它需要 Dockerfile 和 compose 文件。",
+        "generic": "无法导入该仓库。"
+      }
+    }
   },
   "provisioning": {
     "title": "环境配置",

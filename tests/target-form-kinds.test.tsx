@@ -23,6 +23,10 @@ vi.mock("sonner", () => ({ toast: api.toast }));
 vi.mock("@/web/api/deploys", () => ({
   createDeployTarget: api.createDeployTarget,
   updateDeployTarget: vi.fn(),
+  getImportOptionsQuery: () => ({
+    queryKey: ["import-options"],
+    queryFn: async () => ({ canImport: false, connections: [] }),
+  }),
 }));
 vi.mock("@/web/api/service-catalog", () => ({
   listServicesQuery: () => ({

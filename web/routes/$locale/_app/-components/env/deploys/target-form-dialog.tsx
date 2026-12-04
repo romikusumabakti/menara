@@ -40,10 +40,18 @@ import {
 } from "@/lib/deploy/validation";
 import { hasReservedPrefix } from "@/lib/variables/validation";
 import { ApiError } from "@/web/api/client";
-import { createDeployTarget, type DeployTargetState } from "@/web/api/deploys";
+import {
+  createDeployTarget,
+  type DeployTargetState,
+  getImportOptionsQuery,
+} from "@/web/api/deploys";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import { listProjectSourcesQuery } from "@/web/api/project-sources";
 import { listServicesQuery } from "@/web/api/service-catalog";
+import {
+  type ImportedRepository,
+  ImportRepositoryStep,
+} from "./import-repository-step";
 
 /**
  * The servers an environment's services run on, once each. A deploy target
@@ -297,6 +305,7 @@ export function TargetFormDialog({
   targetedKeys?: string[];
 }) {
   const t = useTranslations("deploys.form");
+  const tImport = useTranslations("deploys.import");
   const tCommon = useTranslations("common");
   const noticePipelineFailures = usePipelineFailureNotice();
   const sources = useQuery({
@@ -331,6 +340,13 @@ export function TargetFormDialog({
         ? t("allComponentsTargeted")
         : null
     : null;
+  const importOptions = useQuery({
+    ...getImportOptionsQuery(environment.id),
+    enabled: open,
+  });
+  const canImport = importOptions.data?.canImport === true;
+  const [source, setSource] = React.useState<"project" | "import">("project");
+  const importing = canImport && source === "import";
   const cannotAdd = loading || failed || nothingToPick !== null;
 
   const invalid = t("invalid");
@@ -359,8 +375,27 @@ export function TargetFormDialog({
   const loaded = components !== undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on open only
   React.useEffect(() => {
-    if (open) form.reset(defaults());
+    if (open) {
+      setSource("project");
+      form.reset(defaults());
+    }
   }, [open, loaded]);
+
+  // The imported service joins the project's sources (refetched so it is
+  // selectable), then the usual form continues with its kind and branch.
+  async function continueWith(imported: ImportedRepository, repo: string) {
+    await Promise.all([sources.refetch(), catalog.refetch()]);
+    if (imported.registered) {
+      toast.success(
+        tImport("registeredToast", { key: imported.componentKey, repo })
+      );
+    }
+    noticePipelineFailures(imported.pipelineFileFailures ?? []);
+    form.setValue("componentKey", imported.componentKey);
+    form.setValue("kind", imported.kindHint);
+    form.setValue("sourceBranch", imported.defaultBranch);
+    setSource("project");
+  }
 
   async function onSubmit(values: Values) {
     try {
@@ -468,7 +503,37 @@ export function TargetFormDialog({
           <DialogTitle>{t("createTitle")}</DialogTitle>
           <DialogDescription>{t("createDescription")}</DialogDescription>
         </DialogHeader>
+        {canImport && (
+          <div
+            role="group"
+            aria-label={tImport("sourceLabel")}
+            className="flex gap-2"
+          >
+            {(["project", "import"] as const).map((option) => (
+              <Button
+                key={option}
+                type="button"
+                size="sm"
+                variant={source === option ? "default" : "outline"}
+                aria-pressed={source === option}
+                onClick={() => setSource(option)}
+              >
+                {tImport(
+                  option === "project" ? "sourceProjects" : "sourceImport"
+                )}
+              </Button>
+            ))}
+          </div>
+        )}
+        {importing && (
+          <ImportRepositoryStep
+            environmentId={environment.id}
+            connections={importOptions.data?.connections ?? []}
+            onImported={continueWith}
+          />
+        )}
         <form
+          hidden={importing}
           onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-col gap-4"
         >

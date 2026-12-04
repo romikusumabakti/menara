@@ -519,7 +519,37 @@
       "copyTag": "Salin tag {tag}"
     },
     "loadFailed": "Gagal menyegarkan deploy. Daftar mungkin sudah usang.",
-    "showMore": "{count, plural, other {Tampilkan # lagi}}"
+    "showMore": "{count, plural, other {Tampilkan # lagi}}",
+    "import": {
+      "sourceLabel": "Sumber layanan",
+      "sourceProjects": "Sumber proyek",
+      "sourceImport": "Impor repositori",
+      "connection": "Koneksi CI",
+      "connectionPlaceholder": "Pilih koneksi CI",
+      "search": "Cari repositori",
+      "searchPlaceholder": "Cari berdasarkan nama",
+      "defaultBranch": "Branch default: {branch}",
+      "registered": "Terdaftar sebagai {key}",
+      "notRegistered": "Belum terdaftar",
+      "empty": "Tidak ada repositori yang cocok.",
+      "loadFailed": "Repositori gagal dimuat.",
+      "retry": "Coba lagi",
+      "importing": "Mengimpor…",
+      "chooseService": "Repositori ini membangun beberapa layanan. Pilih satu untuk diimpor.",
+      "registeredToast": "{key} didaftarkan dari {repo}",
+      "errors": {
+        "componentKeyTaken": "Layanan dengan kunci ini baru saja didaftarkan. Coba lagi.",
+        "pipelineFileExists": "Branch sudah memiliki file pipeline yang tidak dibuat di sini. Admin mendaftarkan repositori ini di Admin → Services.",
+        "repoLinked": "Repositori ini baru saja didaftarkan. Coba lagi.",
+        "registrationRace": "Pendaftaran lain atas repositori ini berjalan bersamaan. Coba lagi sebentar lagi.",
+        "componentChoiceRequired": "Repositori ini membangun beberapa layanan: pilih satu.",
+        "noRegistrationConnection": "Repositori tidak dapat diimpor dari koneksi CI ini. Hubungi admin.",
+        "repoNotFound": "Server CI tidak mencantumkan repositori ini. Pastikan repositori sudah diaktifkan di sana.",
+        "importSourceFailed": "Layanan {key} sudah didaftarkan, tetapi gagal ditambahkan ke sumber proyek. Impor repositori lagi untuk menyelesaikan.",
+        "repoNotBuildable": "Repositori ini tidak dapat dibangun: perlu Dockerfile dan file compose.",
+        "generic": "Repositori tidak dapat diimpor."
+      }
+    }
   },
   "provisioning": {
     "title": "Provisioning",

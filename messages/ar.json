@@ -519,7 +519,37 @@
       "copyTag": "نسخ الوسم {tag}"
     },
     "loadFailed": "تعذّر تحديث عمليات النشر. قد تكون القائمة قديمة.",
-    "showMore": "{count, plural, zero {عرض 0 إضافي} one {عرض واحد إضافي} two {عرض اثنين إضافيين} few {عرض # إضافية} many {عرض # إضافياً} other {عرض # إضافي}}"
+    "showMore": "{count, plural, zero {عرض 0 إضافي} one {عرض واحد إضافي} two {عرض اثنين إضافيين} few {عرض # إضافية} many {عرض # إضافياً} other {عرض # إضافي}}",
+    "import": {
+      "sourceLabel": "مصدر الخدمة",
+      "sourceProjects": "مصادر المشروع",
+      "sourceImport": "استيراد مستودع",
+      "connection": "اتصال CI",
+      "connectionPlaceholder": "اختر اتصال CI",
+      "search": "البحث في المستودعات",
+      "searchPlaceholder": "ابحث بالاسم",
+      "defaultBranch": "الفرع الافتراضي: {branch}",
+      "registered": "مسجّل باسم {key}",
+      "notRegistered": "غير مسجّل بعد",
+      "empty": "لا يوجد مستودع مطابق.",
+      "loadFailed": "تعذّر تحميل المستودعات.",
+      "retry": "إعادة المحاولة",
+      "importing": "جارٍ الاستيراد…",
+      "chooseService": "يبني هذا المستودع عدة خدمات. اختر الخدمة التي تريد استيرادها.",
+      "registeredToast": "تم تسجيل {key} من {repo}",
+      "errors": {
+        "componentKeyTaken": "تم تسجيل خدمة بهذا المفتاح في هذه الأثناء. حاول مرة أخرى.",
+        "pipelineFileExists": "يحتوي الفرع على ملف pipeline لم يُنشأ هنا. يسجّل المسؤول هذا المستودع في Admin → Services.",
+        "repoLinked": "تم تسجيل هذا المستودع في هذه الأثناء. حاول مرة أخرى.",
+        "registrationRace": "جرى تسجيل آخر لهذا المستودع في الوقت نفسه. حاول مرة أخرى بعد قليل.",
+        "componentChoiceRequired": "يبني هذا المستودع عدة خدمات: اختر واحدة.",
+        "noRegistrationConnection": "لا يمكن استيراد المستودعات من اتصال CI هذا. اسأل المسؤول.",
+        "repoNotFound": "خادم CI لا يعرض هذا المستودع. تأكد من تفعيله هناك.",
+        "importSourceFailed": "تم تسجيل الخدمة {key}، لكن تعذّرت إضافتها إلى مصادر المشروع. استورد المستودع مرة أخرى للإكمال.",
+        "repoNotBuildable": "لا يمكن بناء هذا المستودع: يحتاج إلى Dockerfile وملف compose.",
+        "generic": "تعذّر استيراد المستودع."
+      }
+    }
   },
   "provisioning": {
     "title": "التهيئة",

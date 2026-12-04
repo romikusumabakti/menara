@@ -25,6 +25,11 @@ export const WRITE_TOOL_SCOPES = {
   create_issue: "issues:write",
   update_issue: "issues:write",
   add_issue_comment: "issues:write",
+  bulk_update_issues: "issues:write",
+  record_test_run: "issues:write",
+  create_document: "knowledge:write",
+  update_document: "knowledge:write",
+  move_document: "knowledge:write",
   deploy: "deploys:write",
   rollback: "deploys:write",
 } as const satisfies Record<string, McpScope>;
@@ -73,6 +78,11 @@ export const TOOL_REQUIREMENTS: Readonly<
   create_issue: { project: { issue: ["write"] } },
   update_issue: { project: { issue: ["write"] } },
   add_issue_comment: { project: { issue: ["write"] } },
+  bulk_update_issues: { project: { issue: ["write"] } },
+  record_test_run: { project: { issue: ["write"] } },
+  create_document: { org: { knowledge: ["write"] } },
+  update_document: { org: { knowledge: ["write"] } },
+  move_document: { org: { knowledge: ["write"] } },
   deploy: { project: { deploy: ["run"] } },
   rollback: { project: { deploy: ["rollback"] } },
 };

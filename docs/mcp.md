@@ -35,7 +35,8 @@ servers and service logs, code (list, read, search), commit history
 | --- | --- |
 | `read` | the read tools above (required on every grant) |
 | `database:read` | `list_tables`, `query_database`: only on environments where Assistant database access is on, through the same read-only role. Query results go to the AI model the client uses. |
-| `issues:write` | `create_issue`, `update_issue`, `add_issue_comment` |
+| `issues:write` | `create_issue`, `update_issue`, `add_issue_comment`, `bulk_update_issues`, `record_test_run` |
+| `knowledge:write` | `create_document`, `update_document` (exact text edits), `move_document` |
 | `deploys:write` | `deploy`, `rollback` |
 
 Clients may also ask for `offline_access` (refresh tokens). Every write runs

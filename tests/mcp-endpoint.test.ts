@@ -418,6 +418,11 @@ const WRITE_TOOLS = [
   "create_issue",
   "update_issue",
   "add_issue_comment",
+  "bulk_update_issues",
+  "record_test_run",
+  "create_document",
+  "update_document",
+  "move_document",
   "deploy",
   "rollback",
 ];

@@ -21,6 +21,13 @@ const MINUTE_MS = 60_000;
 
 let envSlug = "";
 let envId = "";
+let projectKeyId = "";
+let serverIdShared = "";
+// A second environment with two targets, for the service tabs.
+const ALPHA = `alpha-${RUN}`;
+const ZETA = `zeta-${RUN}`;
+let tabsEnvSlug = "";
+let tabsEnvId = "";
 let sql: ReturnType<typeof postgres> | undefined;
 
 test.beforeAll(async ({ request }) => {
@@ -70,6 +77,8 @@ test.beforeAll(async ({ request }) => {
   };
   envSlug = body.data.slug;
   envId = body.data.id;
+  projectKeyId = projectId;
+  serverIdShared = serverId;
 
   const db = postgres(process.env.DATABASE_URL ?? "", {
     max: 1,
@@ -140,6 +149,68 @@ test.beforeAll(async ({ request }) => {
   await deployment("v2", "success", 190, true, "ok");
   // Failed before the script started: the server never ran v3, so v2 stays live.
   await deployment("v3", "failed", 90, false, FAILED_LOG);
+
+  // Two targets in their own environment: alpha has a live deploy, zeta none.
+  const tabsEnv = await request.post("/api/environments/create-environment", {
+    data: {
+      data: {
+        projectId: projectKeyId,
+        name: "Production",
+        host: "192.0.2.30:8081",
+        url: "https://production.example.com",
+        dbServerId: serverIdShared,
+        dbServiceType: "docker",
+        dbServiceName: "db",
+        dbType: "postgres",
+        dbName: "app",
+        dbBackupPath: "/backups",
+        backendServerId: serverIdShared,
+        backendServiceType: "docker",
+        backendServiceName: "api",
+        frontendServerId: serverIdShared,
+        frontendServiceType: "docker",
+        frontendServiceName: "web",
+      },
+    },
+  });
+  expect(tabsEnv.ok()).toBe(true);
+  const tabsBody = (await tabsEnv.json()) as {
+    data: { id: string; slug: string };
+  };
+  tabsEnvSlug = tabsBody.data.slug;
+  tabsEnvId = tabsBody.data.id;
+  for (const key of [ALPHA, ZETA]) {
+    await db`
+      insert into app_components
+        (component_key, ci_connection_id, repo_full_name, bundle_image, notify_secret)
+      values
+        (${key}, ${conn?.id ?? ""}, ${`acme/${key}`}, ${`${key}-deploy`}, 'e2e-not-a-secret')`;
+  }
+  const tabTargets = new Map<string, string>();
+  for (const key of [ALPHA, ZETA]) {
+    const [row] = await db<{ id: string }[]>`
+      insert into deploy_targets
+        (environment_id, component_key, server_id, source_branch, kind, deploy_dir, services)
+      values
+        (${tabsEnvId}, ${key}, ${serverIdShared}, 'main', 'compose', ${`/srv/${key}`}, ${["web"]})
+      returning id`;
+    tabTargets.set(key, row?.id ?? "");
+  }
+  const [alphaBuild] = await db<{ id: string }[]>`
+    insert into builds (component_key, branch, tag, commit_sha, commit_message, received_at)
+    values (${ALPHA}, 'main', 'a1', ${"a".repeat(40)}, 'Alpha release', ${ago(60)})
+    returning id`;
+  const [alphaRun] = await db<{ id: string }[]>`
+    insert into runs (environment_id, description, status, kind, output, run_at, completed_at)
+    values (${tabsEnvId}, 'Deploy a1', 'success', 'deploy', 'ok', ${ago(50)}, ${ago(49)})
+    returning id`;
+  await db`
+    insert into deployments
+      (target_id, environment_id, run_id, tag, trigger, status, build_id,
+       created_at, started_at, script_started_at, finished_at)
+    values
+      (${tabTargets.get(ALPHA) ?? ""}, ${tabsEnvId}, ${alphaRun?.id ?? ""}, 'a1', 'manual', 'success',
+       ${alphaBuild?.id ?? null}, ${ago(50)}, ${ago(50)}, ${ago(50)}, ${ago(49)})`;
 });
 
 test.afterAll(async () => {
@@ -149,7 +220,10 @@ test.afterAll(async () => {
     // Deleting the environment cascades to its targets, deployments and
     // runs; the component (and its builds) and the connection go after it.
     if (envId) await sql`delete from environments where id = ${envId}`;
-    await sql`delete from app_components where component_key = ${COMPONENT}`;
+    if (tabsEnvId) {
+      await sql`delete from environments where id = ${tabsEnvId}`;
+    }
+    await sql`delete from app_components where component_key in (${COMPONENT}, ${ALPHA}, ${ZETA})`;
     await sql`delete from ci_connections where name = ${`E2E CI ${RUN}`}`;
   } finally {
     await sql.end();
@@ -157,6 +231,7 @@ test.afterAll(async () => {
 });
 
 const deploysUrl = (locale: string) => `/${locale}/${KEY}/${envSlug}/deploys`;
+const tabsUrl = (query = "") => `/en/${KEY}/${tabsEnvSlug}/deploys${query}`;
 const rowFor = (page: Page, tag: string) =>
   page
     .locator('[data-slot="timeline-row"]')
@@ -245,4 +320,38 @@ test("ar: the row menu opens and is RTL, mirrored against LTR", async ({
   expect(await isLeftOf(trigger, row)).toBe(true);
   await trigger.click();
   await expect(page.getByRole("menu")).toBeVisible();
+});
+
+test("two targets: a tab per service with its status, the first one open", async ({
+  page,
+}) => {
+  await page.goto(tabsUrl());
+  const tabs = page.getByRole("tab");
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(0)).toContainText(ALPHA);
+  await expect(tabs.nth(0)).toContainText("Live");
+  await expect(tabs.nth(1)).toContainText(ZETA);
+  await expect(tabs.nth(1)).toContainText("Not deployed");
+  await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+});
+
+test("?service= opens that service's tab and clicking a tab updates the URL", async ({
+  page,
+}) => {
+  await page.goto(tabsUrl(`?service=${ZETA}`));
+  await expect(
+    page.getByRole("tab", { name: new RegExp(ZETA) })
+  ).toHaveAttribute("aria-selected", "true");
+
+  await page.getByRole("tab", { name: new RegExp(ALPHA) }).click();
+  await expect(page).toHaveURL(new RegExp(`service=${ALPHA}`));
+  await expect(
+    page.getByRole("tab", { name: new RegExp(ALPHA) })
+  ).toHaveAttribute("aria-selected", "true");
+});
+
+test("one target: no tab list", async ({ page }) => {
+  await page.goto(deploysUrl("en"));
+  await expect(rowFor(page, "v2")).toBeVisible();
+  await expect(page.getByRole("tablist")).toHaveCount(0);
 });

@@ -1,0 +1,150 @@
+import { expect, test } from "@playwright/test";
+import postgres from "postgres";
+import { AUTH_FILE } from "./support";
+
+test.use({ storageState: AUTH_FILE });
+
+// The environment dashboard's Services card and KPI strip on a seeded
+// environment: a service row per bound service, with the deploy that supplies
+// it. The placeholder server never answers, so runtime status stays unknown;
+// the rows and deploy info do not depend on it.
+
+const RUN = Math.random().toString(36).slice(2, 6);
+const KEY = `DB${RUN.replace(/[0-9]/g, "X").toUpperCase()}`;
+const COMPONENT = `heron-${RUN}`;
+const TAG = "v7";
+const COMMIT = "d".repeat(40);
+
+let envSlug = "";
+let envId = "";
+let sql: ReturnType<typeof postgres> | undefined;
+
+test.beforeAll(async ({ request }) => {
+  const project = await request.post("/api/project-catalog/add-project", {
+    data: { data: { name: `E2E Dashboard ${RUN}`, key: KEY } },
+  });
+  expect(project.ok()).toBe(true);
+  const projectId = ((await project.json()) as { data: { id: string } }).data
+    .id;
+  const server = await request.post("/api/servers/create-server", {
+    data: {
+      data: {
+        name: `E2E dashboard server ${RUN}`,
+        host: "192.0.2.40",
+        username: "ops",
+        password: "secret",
+      },
+    },
+  });
+  expect(server.ok()).toBe(true);
+  const serverId = ((await server.json()) as { data: { id: string } }).data.id;
+  const env = await request.post("/api/environments/create-environment", {
+    data: {
+      data: {
+        projectId,
+        name: "Staging",
+        host: "192.0.2.40:8080",
+        url: "https://staging.example.com",
+        dbServerId: serverId,
+        dbServiceType: "docker",
+        dbServiceName: "db",
+        dbType: "postgres",
+        dbName: "app",
+        dbBackupPath: "/backups",
+        backendServerId: serverId,
+        backendServiceType: "docker",
+        backendServiceName: "api",
+        frontendServerId: serverId,
+        frontendServiceType: "docker",
+        frontendServiceName: "web",
+      },
+    },
+  });
+  expect(env.ok()).toBe(true);
+  const body = (await env.json()) as { data: { id: string; slug: string } };
+  envSlug = body.data.slug;
+  envId = body.data.id;
+
+  const db = postgres(process.env.DATABASE_URL ?? "", {
+    max: 1,
+    onnotice: () => {},
+  });
+  sql = db;
+  const [conn] = await db<{ id: string }[]>`
+    insert into ci_connections (name, provider, forge, base_url)
+    values (${`E2E CI ${RUN}`}, 'woodpecker', 'bitbucket', 'https://ci.example.com')
+    returning id`;
+  await db`
+    insert into app_components
+      (component_key, ci_connection_id, repo_full_name, bundle_image, notify_secret)
+    values
+      (${COMPONENT}, ${conn?.id ?? ""}, ${`acme/${COMPONENT}`}, ${`${COMPONENT}-deploy`}, 'e2e-not-a-secret')`;
+  // A compose target restarting "web": it matches the frontend service row.
+  const [target] = await db<{ id: string }[]>`
+    insert into deploy_targets
+      (environment_id, component_key, server_id, source_branch, kind, deploy_dir, services)
+    values
+      (${envId}, ${COMPONENT}, ${serverId}, 'main', 'compose', '/srv/heron', ${["web"]})
+    returning id`;
+  const [build] = await db<{ id: string }[]>`
+    insert into builds (component_key, branch, tag, commit_sha, commit_message, received_at)
+    values (${COMPONENT}, 'main', ${TAG}, ${COMMIT}, 'Release seven', now() - interval '60 minutes')
+    returning id`;
+  const [run] = await db<{ id: string }[]>`
+    insert into runs (environment_id, description, status, kind, output, run_at, completed_at)
+    values (${envId}, ${`Deploy ${TAG}`}, 'success', 'deploy', 'ok',
+            now() - interval '50 minutes', now() - interval '49 minutes')
+    returning id`;
+  await db`
+    insert into deployments
+      (target_id, environment_id, run_id, tag, trigger, status, build_id,
+       created_at, started_at, script_started_at, finished_at)
+    values
+      (${target?.id ?? ""}, ${envId}, ${run?.id ?? ""}, ${TAG}, 'manual', 'success', ${build?.id ?? null},
+       now() - interval '50 minutes', now() - interval '50 minutes',
+       now() - interval '50 minutes', now() - interval '49 minutes')`;
+});
+
+test.afterAll(async () => {
+  if (!sql) return;
+  try {
+    if (envId) await sql`delete from environments where id = ${envId}`;
+    await sql`delete from app_components where component_key = ${COMPONENT}`;
+    await sql`delete from ci_connections where name = ${`E2E CI ${RUN}`}`;
+  } finally {
+    await sql.end();
+  }
+});
+
+test("the Services card lists the services and the matched deploy", async ({
+  page,
+}) => {
+  await page.goto(`/en/${KEY}/${envSlug}`);
+  const rows = page.locator('[data-slot="service-row"]');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: "api" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "db" })).not.toHaveCount(0);
+
+  const web = rows.filter({ hasText: "web" });
+  const line = web.locator('[data-slot="deploy-line"]');
+  await expect(line).toContainText(COMPONENT);
+  await expect(line).toContainText(TAG);
+  await expect(line.locator('[data-slot="commit"]')).toHaveText(
+    COMMIT.slice(0, 7)
+  );
+  const link = line.getByRole("link", { name: `Deploys of ${COMPONENT}` });
+  await expect(link).toHaveAttribute(
+    "href",
+    new RegExp(`/deploys\\?service=${COMPONENT}$`)
+  );
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/deploys\\?service=${COMPONENT}`));
+});
+
+test("the KPI strip renders its items", async ({ page }) => {
+  await page.goto(`/en/${KEY}/${envSlug}`);
+  const items = page.locator('[data-slot="kpi-item"]');
+  await expect(items).toHaveCount(4);
+  await expect(items.first()).toBeVisible();
+  await expect(page.getByText("Last backup")).toBeVisible();
+});

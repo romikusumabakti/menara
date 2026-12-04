@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { parseResponse } from "hono/client";
-import { api, orFailure } from "@/web/api/client";
+import { api, NO_REFETCH, orFailure } from "@/web/api/client";
 
 // Proxmox discovery, adopt and server links. Every route needs org
 // server:manage; the server pages read a server's Proxmox status from the
@@ -114,4 +114,66 @@ export async function updateServerAddressFromGuest(serverId: string) {
       ),
     (message, error) => ({ success: false, message, code: error.code }) as const
   );
+}
+
+// Connections (admin page). Refusals are thrown as ApiError with a
+// `proxmox.errors` code; the page words them from the code.
+
+export async function listConnections() {
+  return parseResponse(routes.connections.$get());
+}
+
+export const listConnectionsQuery = () =>
+  queryOptions({
+    queryKey: ["proxmox", "listConnections"],
+    queryFn: listConnections,
+  });
+
+export type ConnectionRow = Awaited<ReturnType<typeof listConnections>>[number];
+
+/** The fingerprint of the certificate the node presents now. */
+export async function previewConnection(apiUrl: string) {
+  return parseResponse(
+    routes.connections.preview.$post({ json: { apiUrl } }, NO_REFETCH)
+  );
+}
+
+type CreateBody = Parameters<typeof routes.connections.$post>[0]["json"];
+
+export async function createConnection(input: CreateBody) {
+  return parseResponse(routes.connections.$post({ json: input }));
+}
+
+type UpdateBody = Parameters<
+  (typeof routes.connections)[":id"]["$patch"]
+>[0]["json"];
+
+export async function updateConnection(id: string, input: UpdateBody) {
+  return parseResponse(
+    routes.connections[":id"].$patch({ param: { id }, json: input })
+  );
+}
+
+export async function deleteConnection(id: string) {
+  return parseResponse(routes.connections[":id"].$delete({ param: { id } }));
+}
+
+export async function testConnection(id: string) {
+  return parseResponse(
+    routes.connections[":id"].test.$post({ param: { id } }, NO_REFETCH)
+  );
+}
+
+export async function trustCertificate(id: string, fingerprint: string) {
+  return parseResponse(
+    routes.connections[":id"]["trust-certificate"].$post({
+      param: { id },
+      json: { fingerprint },
+    })
+  );
+}
+
+/** `{ running: true }` when a sync was already running. */
+export async function syncNow() {
+  return parseResponse(routes.sync.$post());
 }

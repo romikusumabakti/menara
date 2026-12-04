@@ -44,6 +44,7 @@ const PREFIXES: Record<ActivityArea, readonly string[]> = {
     "tunnel.",
     "cloudflare_account.",
     "proxmox.guest.",
+    "proxmox.connection.",
   ],
   people: ["user.", "member.", "profile.", "auth."],
   projects: ["project.", "projectGroup."],

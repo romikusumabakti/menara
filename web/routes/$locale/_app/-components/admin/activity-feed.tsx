@@ -928,6 +928,30 @@ function message(
         : t("serverProxmoxLinked", { actor, ...proxmoxGuestParams(d) });
     case "server.proxmoxUnlinked":
       return t("serverProxmoxUnlinked", { actor, ...proxmoxGuestParams(d) });
+    case "proxmox.connection.created":
+      return t("proxmoxConnectionCreated", {
+        actor,
+        connection: String(d.connection),
+        apiUrl: String(d.apiUrl),
+      });
+    case "proxmox.connection.updated":
+      return t("proxmoxConnectionUpdated", {
+        actor,
+        connection: String(d.connection),
+        fields: String(d.fields),
+      });
+    case "proxmox.connection.deleted":
+      return t("proxmoxConnectionDeleted", {
+        actor,
+        connection: String(d.connection),
+      });
+    case "proxmox.connection.certificateTrusted":
+      return t("proxmoxConnectionCertificateTrusted", {
+        actor,
+        connection: String(d.connection),
+        previous: String(d.previous),
+        fingerprint: String(d.fingerprint),
+      });
     case "proxmox.guest.adopted":
       return t("proxmoxGuestAdopted", { actor, ...proxmoxGuestParams(d) });
     case "proxmox.guest.hidden":

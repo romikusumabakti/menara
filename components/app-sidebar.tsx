@@ -169,6 +169,12 @@ const integrationItems: AdminItem[] = [
     perm: { server: ["manage"] },
   },
   {
+    key: "proxmox",
+    url: "/admin/proxmox",
+    icon: Server,
+    perm: { server: ["manage"] },
+  },
+  {
     key: "assistant",
     url: "/admin/assistant",
     icon: Bot,

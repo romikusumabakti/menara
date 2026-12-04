@@ -432,6 +432,15 @@ export function CommandPalette({
                 {tNav("cloudflare")}
               </CommandItem>
             )}
+            {canOrg(orgRole, { server: ["manage"] }) && (
+              <CommandItem
+                value="proxmox virtual machines guests discovery"
+                onSelect={() => run(() => router.push("/admin/proxmox"))}
+              >
+                <Server />
+                {tNav("proxmox")}
+              </CommandItem>
+            )}
             {here.scope === "env" && canOpenVariables && (
               <CommandItem
                 value="variables env secrets"

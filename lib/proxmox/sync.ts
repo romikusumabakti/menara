@@ -20,13 +20,13 @@ import {
 import { computeLinks } from "@/lib/proxmox/matching";
 import {
   defaultResolve,
+  freshAddresses,
   isDnsName,
-  normalizeHost,
   type Resolve,
   resolveNames,
-  serverAddrs,
 } from "@/lib/proxmox/resolve";
 import {
+  clearResolvedAddresses,
   findSyncConnection,
   type GuestWrite,
   type KnownGuest,
@@ -48,7 +48,10 @@ const CONFIG_READ_CONCURRENCY = 4;
 
 export type SyncOptions = {
   now?: Date;
-  /** IPv4 addresses of a DNS name; a rejection keeps the stored value. */
+  /**
+   * IPv4 addresses of a DNS name. ENOTFOUND or ENODATA clears the stored
+   * value; any other rejection keeps it.
+   */
   resolve?: Resolve;
 };
 
@@ -175,29 +178,45 @@ async function syncRow(
 
 /**
  * Resolve every DNS-named server host (each distinct name once) and store
- * the answers; a failed lookup keeps the stored value and its time. Then
- * auto-link every unlinked server whose comparable addresses match exactly
- * one candidate guest's config address. Uses the same inputs and candidate
- * rule (computeLinks) as the readers' suggestions and drift.
+ * the answers: a name that is gone (ENOTFOUND, ENODATA) clears the stored
+ * value; a transient failure keeps it and its time for the readers. Then
+ * auto-link every unlinked server whose addresses match exactly one candidate
+ * guest's config address, with the same candidate rule (computeLinks) as the
+ * readers' suggestions and drift but stricter inputs: a DNS host counts only
+ * with this run's lookup, and only guests of `synced` (the connections whose
+ * sync succeeded in this run) may be linked. Stale data never links.
  */
-export async function refreshLinks(resolve: Resolve, now: Date): Promise<void> {
+export async function refreshLinks(
+  resolve: Resolve,
+  now: Date,
+  synced: ReadonlySet<string>
+): Promise<void> {
   const inputs = await loadLinkInputs();
-  const resolved = await resolveNames(
+  const lookups = await resolveNames(
     inputs.servers.filter((s) => isDnsName(s.host)).map((s) => s.host),
     resolve
   );
-  for (const [name, addresses] of resolved)
-    if (addresses) await saveResolvedAddresses(name, addresses, now);
-  const current = inputs.servers.map((s) => {
-    const fresh = resolved.get(normalizeHost(s.host));
-    return fresh ? { ...s, resolvedAddresses: fresh } : s;
-  });
+  for (const [name, lookup] of lookups) {
+    if (Array.isArray(lookup)) await saveResolvedAddresses(name, lookup, now);
+    else if (lookup === "gone") await clearResolvedAddresses(name);
+  }
 
-  if (inputs.guests.length === 0) return;
-  const addrs = serverAddrs(current);
-  const { autoLinks } = computeLinks(addrs, inputs.guests);
-  const serverById = new Map(current.map((s, i) => [s.id, { s, i }]));
+  if (synced.size === 0 || inputs.guests.length === 0) return;
+  const addrs = inputs.servers.map((s) => ({
+    serverId: s.id,
+    linkedGuestId: s.proxmoxGuestId,
+    addresses: freshAddresses(s, lookups),
+  }));
+  // Guests of a connection that was not synced this run still compete (a
+  // stale match keeps a server ambiguous) but are never linked to.
   const guestById = new Map(inputs.guests.map((g) => [g.guestId, g]));
+  const autoLinks = computeLinks(addrs, inputs.guests).autoLinks.filter(
+    (link) => {
+      const guest = guestById.get(link.guestId);
+      return guest !== undefined && synced.has(guest.connectionId);
+    }
+  );
+  const serverById = new Map(inputs.servers.map((s, i) => [s.id, { s, i }]));
   for (const link of autoLinks) {
     if (!(await linkServerToGuest(link.serverId, link.guestId))) continue;
     const server = serverById.get(link.serverId);
@@ -225,8 +244,12 @@ export async function refreshLinks(resolve: Resolve, now: Date): Promise<void> {
   }
 }
 
-async function linkSafely(resolve: Resolve, now: Date): Promise<void> {
-  await refreshLinks(resolve, now).catch((error: unknown) => {
+async function linkSafely(
+  resolve: Resolve,
+  now: Date,
+  synced: ReadonlySet<string>
+): Promise<void> {
+  await refreshLinks(resolve, now, synced).catch((error: unknown) => {
     console.error("Linking servers to Proxmox guests failed:", error);
   });
 }
@@ -240,7 +263,11 @@ export async function syncConnection(
   if (!row) throw new Error(`Proxmox connection ${id} not found`);
   const now = options.now ?? new Date();
   const result = await syncRow(row, now);
-  await linkSafely(options.resolve ?? defaultResolve, now);
+  await linkSafely(
+    options.resolve ?? defaultResolve,
+    now,
+    new Set(result.error ? [] : [row.id])
+  );
   return result;
 }
 
@@ -256,6 +283,10 @@ export async function syncAll(
   for (const row of await listSyncConnections())
     results.push({ connectionId: row.id, ...(await syncRow(row, now)) });
   if (results.length > 0)
-    await linkSafely(options.resolve ?? defaultResolve, now);
+    await linkSafely(
+      options.resolve ?? defaultResolve,
+      now,
+      new Set(results.filter((r) => !r.error).map((r) => r.connectionId))
+    );
   return results;
 }

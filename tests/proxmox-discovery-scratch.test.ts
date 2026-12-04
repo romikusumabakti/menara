@@ -526,7 +526,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
     expect((await servers.getServerById(srv))?.proxmox?.drift).toBeNull();
 
     // The sync stores the lookup of every DNS host, linked ones too.
-    await sync.refreshLinks(resolve, T1);
+    await sync.refreshLinks(resolve, T1, new Set([connA]));
     const stored = async () =>
       (
         await client`
@@ -537,9 +537,13 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
       resolved_at: T1,
     });
     // A failed lookup keeps the last value and its time: drift stays.
-    await sync.refreshLinks(async () => {
-      throw new Error("queryA ETIMEOUT");
-    }, T2);
+    await sync.refreshLinks(
+      async () => {
+        throw new Error("queryA ETIMEOUT");
+      },
+      T2,
+      new Set([connA])
+    );
     expect(await stored()).toEqual({
       resolved_addresses: ["10.20.0.41"],
       resolved_at: T1,
@@ -564,6 +568,22 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
     expect(
       await rejection(svc.updateServerAddressFromGuest(srv))
     ).toMatchObject({ status: 409, code: "proxmoxAddressNotIp" });
+
+    // A name that no longer exists clears the stored lookup: no drift.
+    await sync.refreshLinks(
+      async () => {
+        throw Object.assign(new Error("queryA ENOTFOUND"), {
+          code: "ENOTFOUND",
+        });
+      },
+      T2,
+      new Set([connA])
+    );
+    expect(await stored()).toEqual({
+      resolved_addresses: null,
+      resolved_at: null,
+    });
+    expect((await servers.getServerById(srv))?.proxmox?.drift).toBeNull();
 
     // A name that never resolved: no drift, and no error.
     const g2 = await guest(connA, "pve1", 171, "app-42", [
@@ -712,7 +732,7 @@ describe.skipIf(!enabled)("proxmox discovery on Postgres", () => {
     ]);
     const srv = await server("Hidden 95", "10.20.0.95");
 
-    await sync.refreshLinks(resolve, T2);
+    await sync.refreshLinks(resolve, T2, new Set([connA]));
 
     expect(await linkOf(srv)).toBeNull();
     const own = await svc.linkSuggestions(srv);

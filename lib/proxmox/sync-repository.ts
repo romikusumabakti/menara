@@ -251,6 +251,17 @@ export async function saveResolvedAddresses(
 }
 
 /**
+ * Forget the lookup of a name that no longer exists (ENOTFOUND, ENODATA) on
+ * every server whose host is this name. `updated_at` is left alone.
+ */
+export async function clearResolvedAddresses(name: string): Promise<void> {
+  await db
+    .update(servers)
+    .set({ resolvedAddresses: null, resolvedAt: null })
+    .where(sql`lower(btrim(${servers.host})) = ${name}`);
+}
+
+/**
  * Link a server to a guest unless either is linked by now (an adopt or a
  * manual link may have raced the sync). True when the link was made.
  * `updated_at` is left alone: it marks credential changes (lib/disk).

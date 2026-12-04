@@ -70,9 +70,12 @@ A server and a guest are linked once, and the link drives the Proxmox card on
 the server page.
 
 - **Auto-link** happens only when exactly one guest has a config address equal
-  to the server's address. A server whose host is a DNS name is compared by the
-  addresses that name resolved to at the last sync (DNS is resolved only
-  during sync).
+  to the server's address. A server whose host is a DNS name auto-links only
+  on the addresses that name resolved to in the same sync run (DNS is resolved
+  only during sync), and only guests of connections that synced successfully
+  in that run can be linked. When a name no longer exists, its stored addresses
+  are cleared; after a temporary DNS failure they are kept for suggestions and
+  drift, but they never auto-link.
 - A **guessed** match, an **ambiguous** match (several guests) or a guest that
   **moved** (same server, different guest) never links by itself. It becomes a
   suggestion on the server page, linked with one click.

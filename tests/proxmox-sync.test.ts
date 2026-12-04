@@ -167,6 +167,11 @@ vi.mock("@/lib/proxmox/sync-repository", () => ({
       if (s.host.trim().toLowerCase() === name)
         Object.assign(s, { resolvedAddresses: addresses, resolvedAt: now });
   },
+  clearResolvedAddresses: async (name: string) => {
+    for (const s of store.servers)
+      if (s.host.trim().toLowerCase() === name)
+        Object.assign(s, { resolvedAddresses: null, resolvedAt: null });
+  },
   linkServerToGuest: async (serverId: string, guestId: string) => {
     const server = store.servers.find((s) => s.id === serverId);
     if (store.refuseLinks || !server || server.proxmoxGuestId) return false;
@@ -179,6 +184,9 @@ vi.mock("@/lib/proxmox/sync-repository", () => ({
 process.env.SECRETS_KEY ??= Buffer.alloc(32, 7).toString("base64");
 const { encryptSecret } = await import("@/lib/secrets");
 const { syncAll, syncConnection } = await import("@/lib/proxmox/sync");
+const { computeLinks } = await import("@/lib/proxmox/matching");
+const { serverAddrs } = await import("@/lib/proxmox/resolve");
+const repository = await import("@/lib/proxmox/sync-repository");
 
 let nodeA: MockProxmox;
 let nodeB: MockProxmox;
@@ -599,7 +607,7 @@ describe("stored DNS lookups", () => {
     ]);
   });
 
-  it("links on the stored addresses when the lookup fails this run", async () => {
+  it("never auto-links on stored addresses when the lookup fails this run", async () => {
     serveInventory(nodeA, [rawGuest("pve1", 101, "app")], {
       "pve1/101": { ipconfig0: "ip=10.20.0.15/24" },
     });
@@ -616,11 +624,107 @@ describe("stored DNS lookups", () => {
     await syncAll({
       now: T0,
       resolve: async () => {
-        throw new Error("queryA ESERVFAIL");
+        throw Object.assign(new Error("queryA ESERVFAIL"), {
+          code: "ESERVFAIL",
+        });
       },
     });
 
-    expect(store.servers[0]?.proxmoxGuestId).toBe(guestOf("conn-a", 101).id);
+    expect(store.servers[0]?.proxmoxGuestId).toBeNull();
+    expect(activity.record).not.toHaveBeenCalled();
+  });
+
+  it.each(["ENOTFOUND", "ENODATA"])(
+    "clears the stored lookup when the name is gone (%s) and never links on it",
+    async (code) => {
+      serveInventory(nodeA, [rawGuest("pve1", 101, "app")], {
+        "pve1/101": { ipconfig0: "ip=10.20.0.15/24" },
+      });
+      store.servers = [
+        {
+          id: "srv-1",
+          host: "Gone.example.test",
+          proxmoxGuestId: null,
+          resolvedAddresses: ["10.20.0.15"],
+          resolvedAt: OLD,
+        },
+      ];
+
+      await syncAll({
+        now: T0,
+        resolve: async () => {
+          throw Object.assign(new Error(`queryA ${code}`), { code });
+        },
+      });
+
+      expect(store.servers[0]).toMatchObject({
+        proxmoxGuestId: null,
+        resolvedAddresses: null,
+        resolvedAt: null,
+      });
+      expect(activity.record).not.toHaveBeenCalled();
+    }
+  );
+
+  it("keeps the stored lookup on a transient error, so drift still shows", async () => {
+    serveInventory(nodeA, [rawGuest("pve1", 101, "app")], {
+      "pve1/101": { ipconfig0: "ip=10.20.0.15/24" },
+    });
+    await syncAll({ now: T0, resolve: noDns });
+    const linked = guestOf("conn-a", 101).id;
+    store.servers = [
+      {
+        id: "srv-1",
+        host: "app.example.test",
+        proxmoxGuestId: linked,
+        resolvedAddresses: ["10.20.0.99"],
+        resolvedAt: OLD,
+      },
+    ];
+
+    await syncAll({
+      now: at(1),
+      resolve: async () => {
+        throw Object.assign(new Error("queryA ETIMEOUT"), {
+          code: "ETIMEOUT",
+        });
+      },
+    });
+
+    expect(store.servers[0]).toMatchObject({
+      resolvedAddresses: ["10.20.0.99"],
+      resolvedAt: OLD,
+    });
+    const inputs = await repository.loadLinkInputs();
+    expect(
+      computeLinks(serverAddrs(inputs.servers), inputs.guests).drift
+    ).toEqual([
+      { serverId: "srv-1", guestId: linked, configAddresses: ["10.20.0.15"] },
+    ]);
+  });
+
+  it("never auto-links a guest of a connection that failed this run", async () => {
+    store.connections = [
+      connection("conn-a", nodeA.apiUrl, OTHER_FINGERPRINT),
+      connection("conn-b", nodeB.apiUrl),
+    ];
+    store.guests = [
+      {
+        ...rawGuestRow("conn-a", 101, "stale"),
+        addresses: [{ address: "10.20.0.15", source: "config" }],
+      },
+    ];
+    serveInventory(nodeB, [rawGuest("pve2", 201, "other")]);
+    store.servers = [{ id: "srv-1", host: "10.20.0.15", proxmoxGuestId: null }];
+
+    await syncAll({ now: T0, resolve: noDns });
+    expect(store.servers[0]?.proxmoxGuestId).toBeNull();
+
+    // A sync of only the other connection does not vouch for it either.
+    store.connections[0] = connection("conn-a", nodeA.apiUrl);
+    await syncConnection("conn-b", { now: at(1), resolve: noDns });
+    expect(store.servers[0]?.proxmoxGuestId).toBeNull();
+    expect(activity.record).not.toHaveBeenCalled();
   });
 
   it("never auto-links a hidden guest", async () => {

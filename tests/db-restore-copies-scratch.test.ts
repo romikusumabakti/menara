@@ -242,12 +242,14 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
       insert into servers (name, host, username)
       values ('acme-c', '10.0.0.7', 'deploy') returning id`;
     const sid = s?.id as string;
-    await setPreviousCopy(
-      { serverId: sid, dbLocation: "service:c" },
-      "c",
-      copy("c__previous", "c.sql")
-    );
-    await client`delete from users where id = ${userId}::uuid`;
+    const [leaver] = await client`
+      insert into users (id, name, email, email_verified)
+      values (uuidv7(), 'Leaver', 'leaver@example.com', true) returning id`;
+    await setPreviousCopy({ serverId: sid, dbLocation: "service:c" }, "c", {
+      ...copy("c__previous", "c.sql"),
+      restoredBy: leaver?.id as string,
+    });
+    await client`delete from users where id = ${leaver?.id}::uuid`;
     const [kept] = await client`
       select restored_by from database_previous_copies where server_id = ${sid}::uuid`;
     expect(kept?.restored_by).toBeNull();
@@ -255,5 +257,48 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
     const [gone] = await client`
       select count(*)::int as n from database_previous_copies where server_id = ${sid}::uuid`;
     expect(gone?.n).toBe(0);
+  });
+
+  it("serializes two first writes of the same key", async () => {
+    const { getPreviousCopy, setPreviousCopy } = await import(
+      "@/lib/db-restore/copies"
+    );
+    const loc = { serverId, dbLocation: "service:acme-race" };
+    const [a, b] = await Promise.all([
+      setPreviousCopy(loc, "race", copy("race__previous", "first.sql")),
+      setPreviousCopy(loc, "race", copy("race__previous", "second.sql")),
+    ]);
+    expect([a, b].filter((r) => r === null)).toHaveLength(1);
+    const replaced = a ?? b;
+    const winner = await getPreviousCopy(loc, "race");
+    expect(replaced?.sourceBackup).not.toBe(winner?.sourceBackup);
+    expect(["first.sql", "second.sql"]).toContain(replaced?.sourceBackup);
+  });
+
+  it("relocates copies of a renamed dedicated service, on the same server only", async () => {
+    const {
+      dbLocationOf,
+      getPreviousCopy,
+      relocatePreviousCopies,
+      setPreviousCopy,
+    } = await import("@/lib/db-restore/copies");
+    const base = { dbKind: "container" as const, databaseHostId: null };
+    const from = dbLocationOf({ ...base, serverId, serviceName: "acme-old" });
+    const to = dbLocationOf({ ...base, serverId, serviceName: "acme-new" });
+    expect(to).not.toEqual(from);
+    await setPreviousCopy(from, "one", copy("one__previous", "m.sql"));
+    await setPreviousCopy(from, "two", copy("two__previous", "n.sql"));
+    // A row already at the new location for "two" is not overwritten.
+    await setPreviousCopy(to, "two", copy("kept__previous", "k.sql"));
+    expect(
+      await relocatePreviousCopies(from, {
+        serverId: otherServerId,
+        dbLocation: to.dbLocation,
+      })
+    ).toBe(0);
+    expect(await relocatePreviousCopies(from, to)).toBe(1);
+    expect((await getPreviousCopy(to, "one"))?.sourceBackup).toBe("m.sql");
+    expect((await getPreviousCopy(to, "two"))?.sourceBackup).toBe("k.sql");
+    expect(await getPreviousCopy(from, "one")).toBeNull();
   });
 });

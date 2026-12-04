@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   type DatabasePreviousCopy,
@@ -83,6 +83,12 @@ export async function setPreviousCopy(
   input: PreviousCopyInput
 ): Promise<DatabasePreviousCopy | null> {
   return await db.transaction(async (tx) => {
+    // The row may not exist yet, so there is nothing for FOR UPDATE to lock:
+    // serialize writers of the same key, or two first restores both read
+    // "none" and one copy is orphaned.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`${loc.serverId}|${loc.dbLocation}|${database}`}, 0))`
+    );
     const [replaced] = await tx
       .select()
       .from(databasePreviousCopies)
@@ -121,4 +127,40 @@ export async function renamePreviousCopyDatabase(
     .update(databasePreviousCopies)
     .set({ database: to, copyName: newCopyName })
     .where(at(loc, from));
+}
+
+/** A database handle or the transaction of a caller that is already in one. */
+type Executor = Pick<typeof db, "update">;
+
+/**
+ * Move every copy of one location to another on the same server, for a
+ * dedicated service that was renamed (its location carries the service name).
+ * A copy whose database already has a row at the new location is left where
+ * it is rather than overwriting that row. Returns how many rows moved.
+ */
+export async function relocatePreviousCopies(
+  from: DbLocation,
+  to: DbLocation,
+  executor: Executor = db
+): Promise<number> {
+  if (from.serverId !== to.serverId || from.dbLocation === to.dbLocation) {
+    return 0;
+  }
+  const moved = await executor
+    .update(databasePreviousCopies)
+    .set({ dbLocation: to.dbLocation })
+    .where(
+      and(
+        eq(databasePreviousCopies.serverId, from.serverId),
+        eq(databasePreviousCopies.dbLocation, from.dbLocation),
+        sql`not exists (
+          select 1 from database_previous_copies t
+          where t.server_id = ${databasePreviousCopies.serverId}
+            and t.db_location = ${to.dbLocation}
+            and t.database = ${databasePreviousCopies.database}
+        )`
+      )
+    )
+    .returning({ id: databasePreviousCopies.id });
+  return moved.length;
 }

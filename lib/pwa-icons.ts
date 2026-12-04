@@ -192,6 +192,12 @@ export async function renderPwaIcon(
   const { size, shape } = PWA_ICONS[file];
   if (logo) {
     try {
+      // An SVG nested as an <image> that fails to parse is skipped silently
+      // (a blank tile), so parse it on its own first to catch that.
+      if (logo.type === "image/svg+xml") {
+        await ready();
+        new Resvg(new TextDecoder().decode(logo.bytes)).free();
+      }
       return await rasterize(logoSvg(shape, await logoDataUri(logo)), size);
     } catch (error) {
       console.error("Failed to draw the uploaded logo as an app icon:", error);

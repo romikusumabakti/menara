@@ -86,27 +86,36 @@ async function openTarget(url) {
     (client) => new URL(client.url).origin === url.origin
   );
   const client = ours.find((c) => c.focused) ?? ours[0];
-  if (!client) {
-    await self.clients.openWindow(url.href);
-    return;
-  }
-  // Focus first, while the click still counts as a user gesture.
-  await client.focus();
-  try {
-    // Only a window this worker controls can be navigated; resolves null
-    // when the new page is on another origin (not the case here).
-    if (typeof client.navigate === "function") {
-      await client.navigate(url.href);
-      return;
+  if (client) {
+    // Focus while the click still counts as a user gesture; a refusal (no
+    // activation left, the window closing) must not cost the navigation.
+    try {
+      await client.focus();
+    } catch {
+      // Route it anyway.
     }
-  } catch {
-    // Not controlled (opened before this worker activated): fall through.
+    // In-app routing first (web/pwa.ts): no reload, so unsaved state on the
+    // page survives.
+    try {
+      client.postMessage({
+        type: "menara:navigate",
+        href: url.pathname + url.search + url.hash,
+      });
+      return;
+    } catch {
+      // Can't be posted to: load the page instead.
+    }
+    try {
+      // Only a window this worker controls can be navigated.
+      if (typeof client.navigate === "function") {
+        await client.navigate(url.href);
+        return;
+      }
+    } catch {
+      // Not controlled (opened before this worker activated).
+    }
   }
-  // The page routes itself (web/pwa.ts), without a reload.
-  client.postMessage({
-    type: "menara:navigate",
-    href: url.pathname + url.search + url.hash,
-  });
+  await self.clients.openWindow(url.href);
 }
 
 self.addEventListener("notificationclick", (event) => {

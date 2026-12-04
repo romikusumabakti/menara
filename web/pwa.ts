@@ -10,9 +10,12 @@ type Target = Pick<Window, "navigator" | "document" | "addEventListener">;
 
 const NAVIGATE = "menara:navigate";
 
-/** A same-origin path: starts with one slash, never a protocol-relative URL. */
+/**
+ * A same-origin path: one leading slash, never `//host` or `/\host` (which
+ * browsers read as protocol-relative too).
+ */
 const isAppPath = (href: unknown): href is string =>
-  typeof href === "string" && /^\/(?!\/)/.test(href);
+  typeof href === "string" && /^\/(?![/\\])/.test(href);
 
 export function registerServiceWorker(
   navigate: (href: string) => void,

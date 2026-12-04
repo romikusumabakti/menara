@@ -177,6 +177,23 @@ describe("GET /brand/pwa/:file", () => {
     expect(await pngSize(res)).toMatchObject({ width: 180, height: 180 });
   });
 
+  it("falls back to the mark for an SVG resvg can't parse", async () => {
+    setBranding({ accent: "teal" });
+    const mark = await app.request("/brand/pwa/192.png");
+    state.logos.light = {
+      bytes: new TextEncoder().encode("<svg><not-closed"),
+      type: "image/svg+xml",
+    };
+    setBranding({
+      accent: "teal",
+      logo: { type: "image/svg+xml" },
+      version: "kx5",
+    });
+    const res = await app.request("/brand/pwa/192.png");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("etag")).toBe(mark.headers.get("etag"));
+  });
+
   it("falls back to the mark when the upload can't be drawn", async () => {
     state.logos.light = {
       bytes: new TextEncoder().encode("not an image"),

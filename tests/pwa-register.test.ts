@@ -60,6 +60,7 @@ describe("registerServiceWorker", () => {
     onMessage?.({ data: { type: "other", href: "/x" } });
     onMessage?.({ data: { type: "menara:navigate", href: "//evil.example" } });
     onMessage?.({ data: { type: "menara:navigate", href: 42 } });
+    onMessage?.({ data: { type: "menara:navigate", href: "/\\evil.example" } });
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith("/en/runs/42");
   });

@@ -67,17 +67,26 @@ export function brandShell(html: string, b: InstanceBranding): string {
   const icon = brandIcon(b);
   // Function replacers only: a replacement string would expand `$&`, `$'`
   // and the like in the admin-set name.
-  return html
-    .replace(
-      /<title>[^<]*<\/title>/,
-      () => `<title>${escapeHtml(b.name)}</title>`
-    )
-    .replace(/<html\b/, () => `<html data-accent="${escapeHtml(b.accent)}"`)
-    .replace(
-      /<link rel="icon"[^>]*?(\s*\/?>)/,
-      (_, end: string) =>
-        `<link rel="icon" href="${escapeHtml(icon.src)}" type="${icon.type}"${end}`
-    );
+  return (
+    html
+      .replace(
+        /<title>[^<]*<\/title>/,
+        () => `<title>${escapeHtml(b.name)}</title>`
+      )
+      .replace(/<html\b/, () => `<html data-accent="${escapeHtml(b.accent)}"`)
+      // Versioned by what it shows: iOS keeps the icon it fetched when the app
+      // was added to the Home Screen, so only a new URL brings a new one.
+      .replace(
+        /<link rel="apple-touch-icon" href="[^"]*"/,
+        () =>
+          `<link rel="apple-touch-icon" href="/brand/pwa/apple-touch-icon.png?v=${escapeHtml(`${b.version}-${b.accent}`)}"`
+      )
+      .replace(
+        /<link rel="icon"[^>]*?(\s*\/?>)/,
+        (_, end: string) =>
+          `<link rel="icon" href="${escapeHtml(icon.src)}" type="${icon.type}"${end}`
+      )
+  );
 }
 
 export function mountStatic(

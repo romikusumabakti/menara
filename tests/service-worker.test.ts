@@ -120,14 +120,19 @@ describe("public/sw.js", () => {
     );
   });
 
-  it("focuses an open window and navigates it to the item", async () => {
+  // In-app routing first: no reload, so unsaved state on the page survives.
+  it("focuses an open window and asks it to route to the item", async () => {
     const open = client(`${ORIGIN}/en/issues`);
     const { self, dispatch } = worker([open]);
-    const n = notification("/en/runs/42");
+    const n = notification("/en/runs/42?tab=log");
     await dispatch("notificationclick", { notification: n });
     expect(n.close).toHaveBeenCalled();
     expect(open.focus).toHaveBeenCalled();
-    expect(open.navigate).toHaveBeenCalledWith(`${ORIGIN}/en/runs/42`);
+    expect(open.postMessage).toHaveBeenCalledWith({
+      type: "menara:navigate",
+      href: "/en/runs/42?tab=log",
+    });
+    expect(open.navigate).not.toHaveBeenCalled();
     expect(self.clients.openWindow).not.toHaveBeenCalled();
   });
 
@@ -136,23 +141,57 @@ describe("public/sw.js", () => {
     const front = client(`${ORIGIN}/en/issues`, { focused: true });
     const { dispatch } = worker([back, front]);
     await dispatch("notificationclick", { notification: notification("/x") });
-    expect(front.navigate).toHaveBeenCalled();
-    expect(back.navigate).not.toHaveBeenCalled();
+    expect(front.postMessage).toHaveBeenCalled();
+    expect(back.postMessage).not.toHaveBeenCalled();
   });
 
-  it("asks the page to route when the window can't be navigated", async () => {
+  it("navigates the window when it can't be posted to", async () => {
     const open = client(`${ORIGIN}/en/issues`, {
+      postMessage: vi.fn(() => {
+        throw new Error("DataCloneError");
+      }),
+    });
+    const { self, dispatch } = worker([open]);
+    await dispatch("notificationclick", {
+      notification: notification("/en/runs/42"),
+    });
+    expect(open.navigate).toHaveBeenCalledWith(`${ORIGIN}/en/runs/42`);
+    expect(self.clients.openWindow).not.toHaveBeenCalled();
+  });
+
+  it("opens a window when the open one can be neither posted to nor navigated", async () => {
+    const open = client(`${ORIGIN}/en/issues`, {
+      postMessage: vi.fn(() => {
+        throw new Error("gone");
+      }),
       navigate: vi.fn(async () => {
         throw new TypeError("not controlled");
       }),
     });
+    const { self, dispatch } = worker([open]);
+    await dispatch("notificationclick", {
+      notification: notification("/en/runs/42"),
+    });
+    expect(self.clients.openWindow).toHaveBeenCalledWith(
+      `${ORIGIN}/en/runs/42`
+    );
+  });
+
+  // A click that does nothing is the bug: focus may reject (no user
+  // activation left, window closing), routing must still happen.
+  it("still routes when focusing the window fails", async () => {
+    const open = client(`${ORIGIN}/en/issues`, {
+      focus: vi.fn(async () => {
+        throw new Error("InvalidAccessError");
+      }),
+    });
     const { dispatch } = worker([open]);
     await dispatch("notificationclick", {
-      notification: notification("/en/runs/42?tab=log"),
+      notification: notification("/en/runs/42"),
     });
     expect(open.postMessage).toHaveBeenCalledWith({
       type: "menara:navigate",
-      href: "/en/runs/42?tab=log",
+      href: "/en/runs/42",
     });
   });
 
@@ -166,11 +205,26 @@ describe("public/sw.js", () => {
     );
   });
 
-  it("never leaves the origin, whatever the href says", async () => {
+  it.each([
+    "https://evil.example.net/phish",
+    "javascript:alert(1)",
+    "//evil.example",
+    "/\\evil.example",
+  ])("never leaves the origin for %s", async (href) => {
     const { self, dispatch } = worker();
-    await dispatch("notificationclick", {
-      notification: notification("https://evil.example.net/phish"),
-    });
+    await dispatch("notificationclick", { notification: notification(href) });
     expect(self.clients.openWindow).toHaveBeenCalledWith(`${ORIGIN}/`);
+  });
+
+  it("routes an open window to / for a foreign href", async () => {
+    const open = client(`${ORIGIN}/en/issues`);
+    const { dispatch } = worker([open]);
+    await dispatch("notificationclick", {
+      notification: notification("javascript:alert(1)"),
+    });
+    expect(open.postMessage).toHaveBeenCalledWith({
+      type: "menara:navigate",
+      href: "/",
+    });
   });
 });

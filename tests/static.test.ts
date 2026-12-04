@@ -222,9 +222,12 @@ describe("index.html", () => {
     );
   });
 
-  it("keeps both links through brandShell", () => {
+  // The apple-touch-icon is versioned like the favicon: iOS keeps the icon it
+  // fetched at "Add to Home Screen", so a new URL is what gets a new one.
+  it("keeps the manifest link and versions the apple-touch-icon", () => {
     const branded = brandShell(html, {
       ...DEFAULT_BRANDING,
+      accent: "teal",
       logo: { type: "image/png" },
       version: "kx1",
     });
@@ -232,7 +235,7 @@ describe("index.html", () => {
       '<link rel="manifest" href="/manifest.webmanifest" />'
     );
     expect(branded).toContain(
-      '<link rel="apple-touch-icon" href="/brand/pwa/apple-touch-icon.png" />'
+      '<link rel="apple-touch-icon" href="/brand/pwa/apple-touch-icon.png?v=kx1-teal" />'
     );
     expect(branded).toContain(
       '<link rel="icon" href="/brand/icon.png?v=kx1" type="image/png" />'

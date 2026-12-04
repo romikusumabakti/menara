@@ -67,6 +67,21 @@ vi.mock("@/lib/environments", () => ({
   loadEnvironmentWithServers: async (id: string) => environments[id],
 }));
 
+// The swap restore's bookkeeping, running-restore lookup and run actor.
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  getPreviousCopy: async () => null,
+  setPreviousCopy: async () => null,
+}));
+vi.mock("@/lib/queue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/queue")>()),
+  activeJobData: async () => [],
+}));
+vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),
+  getRunActor: async () => null,
+}));
+
 const { processJob } = await import("@/lib/jobs/processor");
 const runId = "01a157b8-794f-7f5c-8a72-59f1cdc6808a";
 const job = (name: string, data: Record<string, unknown>) =>

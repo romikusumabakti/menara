@@ -43,6 +43,16 @@ export function useRunErrorText(): (run: RunErrorFields) => string {
           needed: needed === null ? "" : formatBytes(needed),
         });
       }
+      if (run.errorCode === "restoreSwapFailed") {
+        return t("restoreSwapFailed", {
+          state: asString(run.errorParams?.state),
+        });
+      }
+      if (run.errorCode === "restoreNameReserved") {
+        return t("restoreNameReserved", {
+          name: asString(run.errorParams?.name),
+        });
+      }
       return run.errorMessage ?? "";
     },
     [t]

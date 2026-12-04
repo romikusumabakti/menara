@@ -43,6 +43,21 @@ vi.mock("@/lib/run-progress", () => ({
   failRun: async () => {},
 }));
 
+// The swap restore's bookkeeping, running-restore lookup and run actor.
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  getPreviousCopy: async () => null,
+  setPreviousCopy: async () => null,
+}));
+vi.mock("@/lib/queue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/queue")>()),
+  activeJobData: async () => [],
+}));
+vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),
+  getRunActor: async () => null,
+}));
+
 const { processJob } = await import("@/lib/jobs/processor");
 
 const runId = "01a157b8-794f-7f5c-8a72-59f1cdc6808a";
@@ -61,7 +76,7 @@ describe("worker data commands are not bound by the page-render timeout", () => 
     calls.length = 0;
   });
 
-  it("restore: recreate and load both get the long bound", async () => {
+  it("restore: every step that moves or drops data gets the long bound", async () => {
     await processJob(
       job("db/restore.requested", {
         environmentId: environment.id,
@@ -69,12 +84,21 @@ describe("worker data commands are not bound by the page-render timeout", () => 
         runId,
       })
     );
-    // The free-space preflight's probes (file size, data dir, df) are short
-    // reads with their own bound; only the data steps count here.
+    // The free-space preflight's probes (file size, data dir, df) and the
+    // swap's reads of the database list are short reads with their own
+    // bound; only the data steps count here: create the scratch, load it,
+    // rename it into place.
     const data = calls.filter(
-      (c) => !/__menara_df_|stat -c %s|SHOW data_directory/.test(c.command)
+      (c) =>
+        !/__menara_df_|stat -c %s|SHOW data_directory|FROM pg_database"?'?$/.test(
+          c.command
+        ) && !c.command.includes("encode(convert_to(datname")
     );
-    expect(data).toHaveLength(2);
+    expect(data.map((c) => c.command)).toEqual([
+      expect.stringContaining("CREATE DATABASE"),
+      expect.stringContaining("gunzip -c"),
+      expect.stringContaining("RENAME TO"),
+    ]);
     for (const call of data) {
       expect(call.timeoutMs).toBeGreaterThanOrEqual(MIN_DATA_TIMEOUT_MS);
     }

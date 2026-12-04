@@ -6,6 +6,11 @@ export type DiskFullParams = {
   path?: string;
   freeBytes?: number;
   neededBytes?: number;
+  /**
+   * Size of the database's previous copy (a restore keeps one), when the
+   * check that failed is on the disk it lives on: deleting it makes room.
+   */
+  previousCopyBytes?: number;
 };
 
 const PATTERNS: RegExp[] = [

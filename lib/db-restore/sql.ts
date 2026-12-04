@@ -265,7 +265,7 @@ export function pgDropDatabaseIfExistsSql(name: string): string {
  * the new name cannot fail the step once the rename is done; a database it
  * leaves in SINGLE_USER is fixed by the recovery script.
  */
-function mssqlRenameStep(from: string, to: string): string {
+export function mssqlRenameStep(from: string, to: string): string {
   const f = sqlBracketId(from);
   const t = sqlBracketId(to);
   return (

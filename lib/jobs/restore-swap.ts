@@ -1,0 +1,686 @@
+import {
+  type DbLocation,
+  getPreviousCopy,
+  setPreviousCopy,
+} from "@/lib/db-restore/copies";
+import {
+  restoreNameReserved,
+  restoreSwapFailed,
+} from "@/lib/db-restore/errors";
+import {
+  parseRestoreArtifact,
+  previousName,
+  retiringName,
+  scratchName,
+} from "@/lib/db-restore/names";
+import {
+  type MssqlDatabaseState,
+  mssqlDropScratchQuery,
+  mssqlRenameStateQuery,
+  mssqlRenameStep,
+  mssqlSwapRecovery,
+  mssqlSwapSteps,
+  parseMssqlRenameState,
+  pgCopyDatabaseSettingsSql,
+  pgCreateScratchSql,
+  pgDropDatabaseIfExistsSql,
+  pgFinalizeDatabaseSql,
+  pgSwapSql,
+} from "@/lib/db-restore/sql";
+import {
+  buildMssqlMoveClauses,
+  MSSQL_FILE_LIST_FLAGS,
+  mssqlFileListQuery,
+  mssqlRestoreQuery,
+  parseMssqlFileList,
+  pgCreateDatabaseQuery,
+  pgPsqlPipeline,
+  pgQuoteLiteral,
+  pgRenameDatabaseQuery,
+  pgRestorePipeline,
+  sqlQuoteString,
+} from "@/lib/jobs/commands";
+import { RemoteCommandError } from "@/lib/remote-command-error";
+import { shq } from "@/lib/sh";
+
+// The swap mechanism of a database restore (dedicated PostgreSQL, SQL
+// Server). The backup is loaded into a scratch database next to the live
+// database D; only a complete load is swapped in (D → D__previous, scratch →
+// D), and the previous copy recorded before (if any) is retired in the same
+// swap (D__previous → D__retiring) and dropped once the new copy is
+// recorded. A failure before the swap drops the scratch and leaves D alone.
+//
+// It only ever drops names this run created (its scratch), leftover scratch
+// databases of D while no other restore of the location runs, and the
+// previous copy the bookkeeping recorded (lib/db-restore/copies) — never a
+// database found by its name alone.
+
+export type SwapEngine = "postgres" | "mssql";
+
+/**
+ * A command on the database host: an inner shell for PostgreSQL (run as the
+ * postgres OS user), a query for sqlcmd (as the configured admin login).
+ */
+export type SwapCommand =
+  | { kind: "pg"; inner: string }
+  | { kind: "sqlcmd"; query: string; flags?: string[] };
+
+export type SwapContext = {
+  runId: string;
+  /** Where the database lives, the bookkeeping key. */
+  loc: DbLocation;
+  /** The user who asked for the restore, for the bookkeeping. */
+  restoredBy: string | null;
+  /** Runs a command; `long` for steps whose duration grows with the data. */
+  exec: (cmd: SwapCommand, opts?: { long?: boolean }) => Promise<string>;
+  log: (line: string) => Promise<void>;
+  /** Logs `label`, runs `fn`, logs the failure and rethrows. */
+  step: <T>(label: string, fn: () => Promise<T>) => Promise<T>;
+  /** Whether another restore of this location is running right now. */
+  otherRestoreActive: () => Promise<boolean>;
+  now?: () => Date;
+  retryDelayMs?: number;
+};
+
+export type SwapRestore = {
+  engine: SwapEngine;
+  /** The database being restored. */
+  d: string;
+  /** The backup file's name (bookkeeping, `.gz` detection). */
+  filename: string;
+  /** The backup file's path as the database service sees it. */
+  source: string;
+};
+
+/** Attempts of the PostgreSQL swap when a session reconnects (55006). */
+const PG_SWAP_ATTEMPTS = 3;
+
+const message = (err: unknown) =>
+  err instanceof Error ? err.message : String(err);
+
+// --- reading the server -------------------------------------------------------
+
+type Present = Map<string, { name: string; state: string }>;
+
+function pgShell(sql: string): string {
+  return `psql -X -At -v ON_ERROR_STOP=on -U postgres -d postgres -c ${shq(sql)}`;
+}
+
+/** Every database on the server, keyed by the name as the engine compares it. */
+async function listDatabases(
+  ctx: SwapContext,
+  engine: SwapEngine
+): Promise<Present> {
+  const present: Present = new Map();
+  if (engine === "postgres") {
+    // Hex, so no database name can break the line-per-row output.
+    const out = await ctx.exec({
+      kind: "pg",
+      inner: pgShell(
+        "SELECT encode(convert_to(datname, 'UTF8'), 'hex') FROM pg_database"
+      ),
+    });
+    for (const line of out.split("\n")) {
+      const hex = line.trim();
+      if (!/^(?:[0-9a-f]{2})+$/.test(hex)) continue;
+      const name = Buffer.from(hex, "hex").toString("utf8");
+      present.set(name, { name, state: "ONLINE" });
+    }
+    return present;
+  }
+  const out = await ctx.exec({
+    kind: "sqlcmd",
+    query:
+      "SET NOCOUNT ON;\nSELECT name, database_id, state_desc, user_access_desc FROM sys.databases;",
+    flags: MSSQL_FILE_LIST_FLAGS,
+  });
+  for (const row of parseMssqlRenameState(out)) {
+    present.set(row.name.toLowerCase(), { name: row.name, state: row.state });
+  }
+  return present;
+}
+
+/** Size of `name` in bytes as the server reports it, or null. */
+async function databaseSize(
+  ctx: SwapContext,
+  engine: SwapEngine,
+  name: string
+): Promise<number | null> {
+  try {
+    const out =
+      engine === "postgres"
+        ? await ctx.exec({
+            kind: "pg",
+            inner: pgShell(`SELECT pg_database_size(${pgQuoteLiteral(name)})`),
+          })
+        : await ctx.exec({
+            kind: "sqlcmd",
+            // Allocated size of every file (data and log), in 8 KB pages.
+            query:
+              "SET NOCOUNT ON;\nSELECT CAST(SUM(CAST(size AS BIGINT)) * 8192 AS VARCHAR(32)) " +
+              `FROM sys.master_files WHERE database_id = DB_ID(N'${sqlQuoteString(name)}');`,
+            flags: ["-h", "-1", "-W"],
+          });
+    const line = out
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => /^\d+$/.test(l))
+      .at(-1);
+    const n = line === undefined ? Number.NaN : Number(line);
+    return Number.isSafeInteger(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+// --- changing the server ------------------------------------------------------
+
+function dropCommand(engine: SwapEngine, name: string): SwapCommand {
+  return engine === "postgres"
+    ? { kind: "pg", inner: pgPsqlPipeline(pgDropDatabaseIfExistsSql(name)) }
+    : { kind: "sqlcmd", query: mssqlDropScratchQuery(name) };
+}
+
+function renameCommand(
+  engine: SwapEngine,
+  from: string,
+  to: string
+): SwapCommand {
+  return engine === "postgres"
+    ? { kind: "pg", inner: pgPsqlPipeline(pgRenameDatabaseQuery(from, to)) }
+    : { kind: "sqlcmd", query: mssqlRenameStep(from, to) };
+}
+
+/** Drop a database this run created; a failure is logged, never thrown. */
+async function dropOwn(
+  ctx: SwapContext,
+  engine: SwapEngine,
+  name: string
+): Promise<void> {
+  await ctx.log(`Removing ${name}`);
+  try {
+    await ctx.exec(dropCommand(engine, name), { long: true });
+  } catch (err) {
+    await ctx.log(`⚠ ${name} could not be removed: ${message(err)}`);
+  }
+}
+
+// --- the restore --------------------------------------------------------------
+
+/**
+ * Restore `source` into D by loading it next to D and swapping it in. Returns
+ * the previous copy's name (null when D did not exist, so nothing was kept)
+ * and the older copy this restore replaced (null when there was none).
+ */
+export async function restoreBySwap(
+  ctx: SwapContext,
+  r: SwapRestore
+): Promise<{ previous: string | null; replacedCopy: string | null }> {
+  const { engine, d } = r;
+  const norm =
+    engine === "postgres" ? (s: string) => s : (s: string) => s.toLowerCase();
+  const scratch = scratchName(engine, d, ctx.now?.() ?? new Date());
+  const previous = previousName(engine, d);
+  const retiring = retiringName(engine, d);
+
+  const present = await listDatabases(ctx, engine);
+  const has = (name: string) => present.has(norm(name));
+  const dExists = has(d);
+  const copy = await getPreviousCopy(ctx.loc, d);
+  // The bookkeeping says D__previous is the copy Menara keeps for D.
+  const recorded =
+    copy?.mechanism === "swap" && norm(copy.copyName) === norm(previous);
+
+  await cleanUpLeftovers(ctx, engine, d, { present, norm, dExists, recorded });
+
+  if (has(scratch)) throw restoreNameReserved(scratch);
+  let useRetiring = false;
+  if (dExists && has(previous)) {
+    if (!recorded) throw restoreNameReserved(previous);
+    if (has(retiring)) throw restoreNameReserved(retiring);
+    useRetiring = true;
+  }
+
+  await ctx.step(`Restoring into ${scratch}`, () =>
+    loadScratch(ctx, r, scratch, dExists)
+  );
+
+  await ctx.step(`Swapping ${scratch} into ${d}`, () =>
+    engine === "postgres"
+      ? pgSwap(
+          ctx,
+          d,
+          scratch,
+          previous,
+          dExists,
+          useRetiring ? retiring : null
+        )
+      : mssqlSwap(
+          ctx,
+          d,
+          scratch,
+          previous,
+          dExists,
+          useRetiring ? retiring : null
+        )
+  );
+
+  // D did not exist: there is no previous version to keep.
+  if (!dExists) return { previous: null, replacedCopy: null };
+
+  const sizeBytes = await databaseSize(ctx, engine, previous);
+  let bookkept = false;
+  try {
+    await setPreviousCopy(ctx.loc, d, {
+      mechanism: "swap",
+      copyName: previous,
+      sizeBytes,
+      sourceBackup: r.filename,
+      runId: ctx.runId,
+      restoredBy: ctx.restoredBy,
+    });
+    bookkept = true;
+  } catch (err) {
+    await ctx.log(
+      `⚠ The previous copy ${previous} could not be recorded: ${message(err)}`
+    );
+  }
+
+  if (!useRetiring) return { previous, replacedCopy: null };
+  if (!bookkept) {
+    // The bookkeeping still describes the older copy; the next restore
+    // drops the leftover once it can tell them apart.
+    await ctx.log(`⚠ The older previous copy ${retiring} was left in place`);
+    return { previous, replacedCopy: retiring };
+  }
+  await ctx.step("Removing older previous copy", async () => {
+    try {
+      await ctx.exec(dropCommand(engine, retiring), { long: true });
+    } catch (err) {
+      // The restore itself succeeded and the bookkeeping already points to
+      // the new copy; the old one only costs disk until removed.
+      await ctx.log(
+        `⚠ The older previous copy ${retiring} could not be removed: ${message(err)}`
+      );
+    }
+  });
+  return { previous, replacedCopy: retiring };
+}
+
+/**
+ * Before a new attempt: drop scratch databases of D a crashed run left, and
+ * resolve a D__retiring a crashed swap left (renamed back when there is no
+ * D__previous, dropped when the bookkeeping records D__previous, else left
+ * and logged). Only while D exists — without D a leftover may be the only
+ * copy of its data — and no other restore of this location runs.
+ */
+async function cleanUpLeftovers(
+  ctx: SwapContext,
+  engine: SwapEngine,
+  d: string,
+  s: {
+    present: Present;
+    norm: (n: string) => string;
+    dExists: boolean;
+    recorded: boolean;
+  }
+): Promise<void> {
+  const { present, norm } = s;
+  const has = (name: string) => present.has(norm(name));
+  const previous = previousName(engine, d);
+  const retiring = retiringName(engine, d);
+  // The part before the stamp depends on D only (shortened names included).
+  const base = parseRestoreArtifact(scratchName(engine, d, new Date(0)))?.base;
+  const scratches = [...present.values()]
+    .map((e) => e.name)
+    .filter((name) => {
+      const artifact = parseRestoreArtifact(name);
+      return (
+        artifact?.kind === "restoring" &&
+        base !== undefined &&
+        norm(artifact.base) === norm(base)
+      );
+    });
+  const leftovers = [...scratches, ...(has(retiring) ? [retiring] : [])];
+  if (leftovers.length === 0) return;
+
+  if (!s.dExists) {
+    await ctx.log(
+      `⚠ ${d} does not exist; left in place: ${leftovers.join(", ")}`
+    );
+    return;
+  }
+  if (await ctx.otherRestoreActive()) {
+    await ctx.log(
+      `⚠ Another restore on this database server is running; left in place: ${leftovers.join(", ")}`
+    );
+    return;
+  }
+
+  for (const name of scratches) {
+    await ctx.step(`Removing leftover ${name}`, () =>
+      ctx.exec(dropCommand(engine, name), { long: true })
+    );
+    present.delete(norm(name));
+  }
+
+  if (!has(retiring)) return;
+  if (!has(previous)) {
+    await ctx.step(`Renaming leftover ${retiring} back to ${previous}`, () =>
+      ctx.exec(renameCommand(engine, retiring, previous), { long: true })
+    );
+    present.delete(norm(retiring));
+    present.set(norm(previous), { name: previous, state: "ONLINE" });
+  } else if (s.recorded) {
+    await ctx.step(`Removing leftover ${retiring}`, () =>
+      ctx.exec(dropCommand(engine, retiring), { long: true })
+    );
+    present.delete(norm(retiring));
+  } else {
+    await ctx.log(`⚠ ${retiring} is not a copy Menara recorded; left in place`);
+  }
+}
+
+/**
+ * Create the scratch (like D when D exists) and load the backup into it,
+ * then give it D's database-level settings. Any failure after the scratch
+ * exists drops it and rethrows.
+ */
+async function loadScratch(
+  ctx: SwapContext,
+  r: SwapRestore,
+  scratch: string,
+  dExists: boolean
+): Promise<void> {
+  const { engine, d, source } = r;
+  let created = false;
+  try {
+    if (engine === "postgres") {
+      const pg = (sql: string): SwapCommand => ({
+        kind: "pg",
+        inner: pgPsqlPipeline(sql),
+      });
+      await ctx.exec(
+        pg(
+          dExists
+            ? pgCreateScratchSql(d, scratch)
+            : pgCreateDatabaseQuery(scratch)
+        ),
+        { long: true }
+      );
+      created = true;
+      await ctx.exec(
+        {
+          kind: "pg",
+          inner: pgRestorePipeline(scratch, source, r.filename.endsWith(".gz")),
+        },
+        { long: true }
+      );
+      if (dExists) {
+        await ctx.exec(pg(pgCopyDatabaseSettingsSql(d, scratch)), {
+          long: true,
+        });
+        await ctx.exec(pg(pgFinalizeDatabaseSql(d, scratch)), { long: true });
+      }
+      return;
+    }
+    const files = parseMssqlFileList(
+      await ctx.exec({
+        kind: "sqlcmd",
+        query: mssqlFileListQuery(source),
+        flags: MSSQL_FILE_LIST_FLAGS,
+      })
+    );
+    if (files.length === 0) {
+      throw new Error(`Could not read file list from backup: ${source}`);
+    }
+    // A failed RESTORE can leave the scratch behind (RESTORING).
+    created = true;
+    await ctx.exec(
+      {
+        kind: "sqlcmd",
+        // Physical files named after the scratch never collide with D's.
+        query: mssqlRestoreQuery(
+          scratch,
+          source,
+          buildMssqlMoveClauses(files, scratch)
+        ),
+      },
+      { long: true }
+    );
+  } catch (err) {
+    if (created) await dropOwn(ctx, engine, scratch);
+    throw err;
+  }
+}
+
+/** Which of the swap's names exist, as booleans in a fixed order. */
+type NameState = {
+  d: boolean;
+  scratch: boolean;
+  previous: boolean;
+  retiring: boolean;
+};
+
+function swapOutcome(
+  s: NameState,
+  dExists: boolean,
+  retiring: string | null
+): "before" | "after" | null {
+  if (!dExists) {
+    if (!s.d && s.scratch) return "before";
+    if (s.d && !s.scratch) return "after";
+    return null;
+  }
+  if (retiring === null) {
+    if (s.d && s.scratch && !s.previous) return "before";
+    if (s.d && !s.scratch && s.previous) return "after";
+    return null;
+  }
+  if (s.d && s.scratch && s.previous && !s.retiring) return "before";
+  if (s.d && !s.scratch && s.previous && s.retiring) return "after";
+  return null;
+}
+
+/**
+ * The PostgreSQL swap: one transaction (pgSwapSql), retried when a session
+ * reconnected between the terminate and the renames (55006). Any other
+ * failure — including a lost connection, after which COMMIT may or may not
+ * have happened — is decided by reading pg_database back.
+ */
+async function pgSwap(
+  ctx: SwapContext,
+  d: string,
+  scratch: string,
+  previous: string,
+  dExists: boolean,
+  retiring: string | null
+): Promise<void> {
+  const renames = !dExists
+    ? `BEGIN;\n${pgRenameDatabaseQuery(scratch, d)}\nCOMMIT;`
+    : retiring === null
+      ? pgSwapSql(d, scratch, previous)
+      : pgSwapSql(d, scratch, previous, retiring);
+  // Verbose errors carry the SQLSTATE in psql's stderr.
+  const inner = pgPsqlPipeline(`\\set VERBOSITY verbose\n${renames}`);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await ctx.exec({ kind: "pg", inner }, { long: true });
+      return;
+    } catch (err) {
+      const inUse =
+        err instanceof RemoteCommandError &&
+        /\b55006\b|is being accessed by other users/.test(
+          `${err.stderr}\n${err.stdout}`
+        );
+      if (inUse && attempt < PG_SWAP_ATTEMPTS) {
+        await ctx.log(
+          `${d} is in use again; ending its sessions and retrying (attempt ${attempt + 1} of ${PG_SWAP_ATTEMPTS})`
+        );
+        await new Promise((r) => setTimeout(r, ctx.retryDelayMs ?? 1000));
+        continue;
+      }
+      let outcome: "before" | "after" | null = null;
+      try {
+        const present = await listDatabases(ctx, "postgres");
+        outcome = swapOutcome(
+          {
+            d: present.has(d),
+            scratch: present.has(scratch),
+            previous: present.has(previous),
+            retiring: retiring !== null && present.has(retiring),
+          },
+          dExists,
+          retiring
+        );
+      } catch {
+        outcome = null;
+      }
+      if (outcome === "after") {
+        await ctx.log(`The swap completed (read back from the server)`);
+        return;
+      }
+      if (outcome === "before") {
+        await ctx.log(`✗ The swap failed; ${d} is unchanged`);
+        await dropOwn(ctx, "postgres", scratch);
+        throw restoreSwapFailed("unchanged", d, err);
+      }
+      await ctx.log(
+        `✗ The swap failed and its outcome is unknown; check the databases ${[d, scratch, previous, ...(retiring ? [retiring] : [])].join(", ")} on the server`
+      );
+      throw restoreSwapFailed("unknown", d, err);
+    }
+  }
+}
+
+/**
+ * The SQL Server swap: MODIFY NAME cannot run in a transaction, so it is a
+ * series of rename steps. After them — failed or not — the names that
+ * actually exist decide (mssqlSwapRecovery): done, nothing done, or half way,
+ * in which case the original names are put back.
+ */
+async function mssqlSwap(
+  ctx: SwapContext,
+  d: string,
+  scratch: string,
+  previous: string,
+  dExists: boolean,
+  retiring: string | null
+): Promise<void> {
+  const steps = dExists
+    ? retiring === null
+      ? mssqlSwapSteps(d, scratch, previous)
+      : mssqlSwapSteps(d, scratch, previous, retiring)
+    : [mssqlRenameStep(scratch, d)];
+  let failure: unknown = null;
+  for (const query of steps) {
+    try {
+      await ctx.exec({ kind: "sqlcmd", query }, { long: true });
+    } catch (err) {
+      failure = err;
+      break;
+    }
+  }
+
+  const names = [d, scratch, previous, ...(retiring ? [retiring] : [])];
+  const readStates = async (): Promise<MssqlDatabaseState[] | null> => {
+    try {
+      return parseMssqlRenameState(
+        await ctx.exec({
+          kind: "sqlcmd",
+          query: mssqlRenameStateQuery(names),
+          flags: MSSQL_FILE_LIST_FLAGS,
+        })
+      );
+    } catch {
+      return null;
+    }
+  };
+  const unknown = async (cause: unknown) => {
+    await ctx.log(
+      `✗ The swap failed and its outcome is unknown; check the databases ${names.join(", ")} on the server`
+    );
+    return restoreSwapFailed("unknown", d, cause);
+  };
+  /** Best effort: MULTI_USER fixes on an otherwise settled state. */
+  const tidy = async (script: string) => {
+    if (!script) return;
+    try {
+      await ctx.exec({ kind: "sqlcmd", query: script }, { long: true });
+    } catch (err) {
+      await ctx.log(`⚠ Could not reset user access: ${message(err)}`);
+    }
+  };
+
+  const states = await readStates();
+  if (!dExists) {
+    if (states === null) {
+      if (failure === null) return;
+      throw await unknown(failure);
+    }
+    const lookup = (n: string) =>
+      states.some((s) => s.name.toLowerCase() === n.toLowerCase());
+    const outcome = swapOutcome(
+      {
+        d: lookup(d),
+        scratch: lookup(scratch),
+        previous: false,
+        retiring: false,
+      },
+      false,
+      null
+    );
+    if (outcome === "after") return;
+    if (outcome === "before") {
+      await ctx.log(`✗ The rename failed; ${d} was not created`);
+      await dropOwn(ctx, "mssql", scratch);
+      throw restoreSwapFailed("unchanged", d, failure);
+    }
+    throw await unknown(failure);
+  }
+
+  if (states === null) {
+    // Every step exited 0: the renames happened.
+    if (failure === null) return;
+    throw await unknown(failure);
+  }
+  const recovery = mssqlSwapRecovery(
+    d,
+    scratch,
+    previous,
+    states,
+    retiring ?? undefined
+  );
+  if (recovery === null) throw await unknown(failure ?? "unexpected names");
+  if (recovery.state === "after") {
+    await tidy(recovery.script);
+    return;
+  }
+  if (recovery.state === "before") {
+    await tidy(recovery.script);
+    await ctx.log(`✗ The swap failed; ${d} is unchanged`);
+    await dropOwn(ctx, "mssql", scratch);
+    throw restoreSwapFailed("unchanged", d, failure);
+  }
+  // Half way: put the original names back, then check that they are.
+  await ctx.log(
+    `✗ The swap stopped half way; renaming the databases back (${names.join(", ")})`
+  );
+  try {
+    await ctx.exec({ kind: "sqlcmd", query: recovery.script }, { long: true });
+  } catch (err) {
+    await ctx.log(`✗ Renaming back failed: ${message(err)}`);
+    throw await unknown(failure);
+  }
+  const again = await readStates();
+  const settled =
+    again &&
+    mssqlSwapRecovery(d, scratch, previous, again, retiring ?? undefined);
+  if (settled?.state !== "before") throw await unknown(failure);
+  await tidy(settled.script);
+  await ctx.log(
+    `The databases were renamed back: ${d} is the original database again`
+  );
+  await dropOwn(ctx, "mssql", scratch);
+  throw restoreSwapFailed("restored", d, failure);
+}

@@ -4699,7 +4699,9 @@
     "proxyNote": "如果此实例位于访问代理之后，请放行以下路径：/api/mcp、/.well-known/oauth-protected-resource*、/.well-known/oauth-authorization-server*、/api/auth/.well-known/oauth-authorization-server、/api/auth/oauth2/token、/api/auth/oauth2/revoke、/api/auth/jwks。/api/auth/oauth2/authorize 和授权同意页面（/oauth/consent 及其本地化路径 /*/oauth/consent）仍应留在代理之后。"
   },
   "runErrors": {
-    "diskFull": "{variant, select, needed {{server}（{host}）上的磁盘已满：{path} 仅剩 {free}；此操作大约需要 {needed}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} free {{server}（{host}）上的磁盘已满：{path} 仅剩 {free}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} path {{server}（{host}）上的磁盘已满：{path}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} other {{server}（{host}）上的磁盘已满。请在服务器上释放空间（联系基础设施团队）或删除旧备份。}}"
+    "diskFull": "{variant, select, needed {{server}（{host}）上的磁盘已满：{path} 仅剩 {free}；此操作大约需要 {needed}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} free {{server}（{host}）上的磁盘已满：{path} 仅剩 {free}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} path {{server}（{host}）上的磁盘已满：{path}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} other {{server}（{host}）上的磁盘已满。请在服务器上释放空间（联系基础设施团队）或删除旧备份。}}",
+    "restoreSwapFailed": "{state, select, restored {替换为已还原的数据库失败。重命名已撤销，原数据库已恢复使用，没有数据丢失。请重新执行还原。} unchanged {替换为已还原的数据库失败，且尚未重命名任何数据库，原数据库保持不变。请重新执行还原。} other {替换为已还原的数据库失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。}}",
+    "restoreNameReserved": "已存在名为 {name} 的数据库，且它不是 Menara 记录的先前副本，因此还原未开始。请先重命名或删除它。"
   },
   "disk": {
     "column": "磁盘",

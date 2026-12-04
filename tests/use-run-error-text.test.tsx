@@ -68,6 +68,38 @@ describe("useRunErrorText", () => {
     );
   });
 
+  it("says what a failed restore swap left behind", async () => {
+    const swap = (state: string) => ({
+      errorMessage: "Swapping the restored database in failed",
+      errorCode: "restoreSwapFailed",
+      errorParams: { state },
+    });
+    expect(await textFor(swap("restored"))).toContain(
+      "the original database is live again"
+    );
+    expect(await textFor(swap("unchanged"))).toContain(
+      "the original database is unchanged"
+    );
+    expect(await textFor(swap("unknown"))).toContain(
+      "Check the server's databases"
+    );
+    expect(await textFor(swap("restored"), "id")).toContain(
+      "database asli aktif kembali"
+    );
+  });
+
+  it("names the database blocking a restore", async () => {
+    expect(
+      await textFor({
+        errorMessage: "x",
+        errorCode: "restoreNameReserved",
+        errorParams: { name: "acme__previous" },
+      })
+    ).toBe(
+      "A database named acme__previous already exists and is not a previous copy Menara recorded, so the restore did not start. Rename or remove it first."
+    );
+  });
+
   it("falls back to the stored message for an unknown or missing code", async () => {
     expect(
       await textFor({

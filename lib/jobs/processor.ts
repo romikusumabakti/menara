@@ -9,12 +9,17 @@ import {
 import { upsertBackupRecord } from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { dbLocationMatches } from "@/lib/db-location";
+import {
+  type DbLocation,
+  dbLocationOf,
+  getPreviousCopy,
+} from "@/lib/db-restore/copies";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
 import { getRunActor } from "@/lib/deploy/repository";
+import { DiskFullError } from "@/lib/disk/errors";
 import {
   backupFileBytes,
   backupNeededBytes,
-  databaseBytes,
   dataDirectory,
   dbShellContext,
   estimateDumpBytes,
@@ -28,36 +33,28 @@ import { loadEnvironmentWithServers } from "@/lib/environments";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
 import { pushComment, pushIssue } from "@/lib/jira/push";
 import { pullProject, syncIssueById } from "@/lib/jira/sync";
-import type { MssqlBackupFile } from "@/lib/jobs/commands";
 import {
   buildExtractCommand,
-  buildMssqlMoveClauses,
   buildPlaceCommand,
   buildRemovePlacedCommand,
   dbOsUser,
   dockerMountsCommand,
   isOnMount,
-  MSSQL_FILE_LIST_FLAGS,
   mssqlBackupQuery,
   mssqlCreateDatabaseQuery,
   mssqlDropDatabaseQuery,
-  mssqlFileListQuery,
   mssqlRenameDatabaseQuery,
-  mssqlRestoreQuery,
   mysqlBackupPipeline,
   mysqlCreateDatabaseQuery,
   mysqlDropDatabaseQuery,
   mysqlRecreateDatabaseQuery,
   mysqlRenameDatabasePipeline,
   mysqlRestorePipeline,
-  parseMssqlFileList,
   pgBackupPipeline,
   pgCreateDatabaseQuery,
   pgDropDatabaseQuery,
   pgPsqlPipeline,
-  pgRecreateDatabasePipeline,
   pgRenameDatabaseQuery,
-  pgRestorePipeline,
   pgSharedBackupPipeline,
   pgSharedRestorePipeline,
   sharedDbRole,
@@ -68,10 +65,12 @@ import { migrateLegacyPayload } from "@/lib/jobs/legacy-payload";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { runProvisioning } from "@/lib/jobs/provision";
 import { handlePrepareRelease } from "@/lib/jobs/release";
+import { restoreBySwap, type SwapContext } from "@/lib/jobs/restore-swap";
 import { runTeardown } from "@/lib/jobs/teardown";
 import { privileged } from "@/lib/privileged";
 import { syncAll as syncProxmox } from "@/lib/proxmox/sync";
 import {
+  activeJobData,
   DISK_CHECK_LOCK_KEY,
   DISK_CHECK_LOCK_TTL_MS,
   type JobMap,
@@ -833,12 +832,17 @@ async function handleRestoreDatabaseBackup(
     }
     const source = `${backupPath}/${filename}`;
 
-    if (db.dbType === "mssql") {
-      // RESTORE DATABASE ... WITH REPLACE overwrites in place, so there is no
-      // separate recreate step.
-      await tracked(runId, `Restoring ${dbName} from ${filename}`, async () => {
-        await runMssqlRestore(environment, dbName, source, credentials);
-      });
+    if (
+      db.dbType === "mssql" ||
+      (db.dbType === "postgres" && db.dbKind !== "shared")
+    ) {
+      // Load next to the live database and swap it in (lib/jobs/restore-swap):
+      // a failed load never touches it, and it is kept as the previous copy.
+      const actor = await getRunActor(runId).catch(() => null);
+      await restoreBySwap(
+        swapContext(db, credentials, runId, actor?.userId ?? null),
+        { engine: db.dbType, d: dbName, filename, source }
+      );
     } else if (db.dbType === "postgres" && db.dbKind === "shared") {
       // A shared database is never dropped or recreated, and the dump is
       // replayed as the binding's role (see pgSharedRestorePipeline).
@@ -852,19 +856,19 @@ async function handleRestoreDatabaseBackup(
         );
       });
     } else {
-      // Postgres and MySQL both load a SQL script into an empty database, so
-      // both drop and recreate the target first.
-      const recreate =
-        db.dbType === "mysql"
-          ? runMysqlRecreateDatabase
-          : runPostgresRecreateDatabase;
-      const restore =
-        db.dbType === "mysql" ? runMysqlRestore : runPostgresRestore;
+      // MySQL loads a SQL script into an empty database, so it drops and
+      // recreates the target first.
       await tracked(runId, `Dropping and recreating ${dbName}`, async () => {
-        await recreate(environment, dbName, credentials);
+        await runMysqlRecreateDatabase(environment, dbName, credentials);
       });
       await tracked(runId, `Restoring from ${filename}`, async () => {
-        await restore(environment, dbName, filename, source, credentials);
+        await runMysqlRestore(
+          environment,
+          dbName,
+          filename,
+          source,
+          credentials
+        );
       });
     }
 
@@ -910,11 +914,100 @@ async function handleRestoreDatabaseBackup(
   }
 }
 
+// The engine's reads of the server during a swap restore (database lists,
+// sizes) are quick; the steps that move or drop data get the long bound.
+const SWAP_READ_TIMEOUT_MS = 60_000;
+
+// How restoreBySwap reaches this database service: PostgreSQL as the postgres
+// OS user, SQL Server through sqlcmd with the configured admin login.
+function swapContext(
+  db: DbService,
+  credentials: SshTarget,
+  runId: string,
+  restoredBy: string | null
+): SwapContext {
+  const loc = dbLocationOf(db);
+  return {
+    runId,
+    loc,
+    restoredBy,
+    log: runLog(runId),
+    step: (label, fn) => tracked(runId, label, fn),
+    otherRestoreActive: () => otherRestoreActiveAt(loc, runId),
+    exec: async (cmd, opts) => {
+      const timeout = opts?.long
+        ? DATA_COMMAND_TIMEOUT_MS
+        : SWAP_READ_TIMEOUT_MS;
+      if (cmd.kind === "pg") {
+        const command = buildDbShellCommand(
+          db.serviceType,
+          db.serviceName,
+          cmd.inner,
+          { runAsUser: "postgres", server: credentials }
+        );
+        return await executeRemoteCommand(credentials, command, timeout);
+      }
+      const auth = dbAuth(db, "restores (sqlcmd needs it)");
+      const command = buildSqlcmdCommand(
+        cmd.query,
+        auth.user,
+        auth.password,
+        db.serviceType,
+        db.serviceName,
+        cmd.flags ?? []
+      );
+      return await executeRemoteCommand(credentials, command, timeout);
+    },
+  };
+}
+
+// Whether another restore job is running against the same database location
+// (its scratch databases are then not leftovers). Unknown counts as yes, so a
+// failed lookup only skips the cleanup.
+async function otherRestoreActiveAt(
+  loc: DbLocation,
+  runId: string
+): Promise<boolean> {
+  try {
+    for (const other of await activeJobData("db/restore.requested")) {
+      if (other.runId === runId) continue;
+      const env = await loadEnvironmentWithServers(other.environmentId);
+      if (!env) continue;
+      const at = dbLocationOf(dbConfig(env));
+      if (at.serverId === loc.serverId && at.dbLocation === loc.dbLocation) {
+        return true;
+      }
+    }
+    return false;
+  } catch (err) {
+    console.error("Checking for running restores failed:", err);
+    return true;
+  }
+}
+
+// The size of the swap copy the bookkeeping recorded for this database, for
+// a diskFull refusal ("delete the previous copy to make room"); null when
+// there is none or it cannot be read.
+async function previousCopyBytes(
+  db: DbService,
+  dbName: string
+): Promise<number | null> {
+  try {
+    const copy = await getPreviousCopy(dbLocationOf(db), dbName);
+    return copy?.mechanism === "swap" && typeof copy.sizeBytes === "number"
+      ? copy.sizeBytes
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 // The data directory needs max(2 GiB, 3 × a .gz file or 1.2 × a .sql/.bak
-// file minus the current size of the database it replaces, when that size can
-// be read); a cross-environment transfer also needs file + 1 GiB in the target
-// backup folder. The file is measured where it is now (the source server for
-// a transfer).
+// file): the live database and its previous copy stay until the swap, so
+// nothing is subtracted. A cross-environment transfer also needs file + 1 GiB
+// in the target backup folder. The file is measured where it is now (the
+// source server for a transfer). A refusal on the data directory names the
+// previous copy's size when there is one.
 async function checkRestoreSpace(
   runId: string,
   credentials: SshTarget,
@@ -953,12 +1046,9 @@ async function checkRestoreSpace(
   const checks: FreeSpaceCheck[] = [];
   const dataDir = await dataDirectory(credentials, db);
   if (dataDir) {
-    // The database being replaced frees its space in the same data dir.
-    const replacedBytes =
-      fileBytes === null ? null : await databaseBytes(credentials, db, dbName);
     checks.push({
       path: dataDir,
-      neededBytes: restoreNeededBytes(filename, fileBytes, replacedBytes),
+      neededBytes: restoreNeededBytes(filename, fileBytes),
       inside,
     });
   } else {
@@ -973,27 +1063,26 @@ async function checkRestoreSpace(
       inside,
     });
   }
-  await ensureFreeSpace(
-    credentials,
-    checks,
-    log,
-    recordMeasuredDisk(credentials)
-  );
-}
-
-async function runPostgresRecreateDatabase(
-  data: EnvironmentWithServers,
-  database: string,
-  credentials: SshTarget
-): Promise<void> {
-  const dbSvc = dbConfig(data);
-  // `runAsUser: "postgres"` is a no-op for docker/kubernetes.
-  const inner = pgRecreateDatabasePipeline(database);
-  const cmd = buildDbShellCommand(dbSvc.serviceType, dbSvc.serviceName, inner, {
-    runAsUser: "postgres",
-    server: credentials,
-  });
-  await executeRemoteCommand(credentials, cmd, DATA_COMMAND_TIMEOUT_MS);
+  try {
+    await ensureFreeSpace(
+      credentials,
+      checks,
+      log,
+      recordMeasuredDisk(credentials)
+    );
+  } catch (err) {
+    if (
+      err instanceof DiskFullError &&
+      dataDir &&
+      err.params.path === dataDir
+    ) {
+      const bytes = await previousCopyBytes(db, dbName);
+      if (bytes !== null) {
+        throw new DiskFullError({ ...err.params, previousCopyBytes: bytes });
+      }
+    }
+    throw err;
+  }
 }
 
 async function runPostgresSharedRestore(
@@ -1011,22 +1100,6 @@ async function runPostgresSharedRestore(
     filename.endsWith(".gz")
   );
   const cmd = buildDbShellCommand(dbSvc.serviceType, dbSvc.serviceName, inner);
-  await executeRemoteCommand(credentials, cmd, DATA_COMMAND_TIMEOUT_MS);
-}
-
-async function runPostgresRestore(
-  data: EnvironmentWithServers,
-  database: string,
-  filename: string,
-  source: string,
-  credentials: SshTarget
-): Promise<void> {
-  const dbSvc = dbConfig(data);
-  const inner = pgRestorePipeline(database, source, filename.endsWith(".gz"));
-  const cmd = buildDbShellCommand(dbSvc.serviceType, dbSvc.serviceName, inner, {
-    runAsUser: "postgres",
-    server: credentials,
-  });
   await executeRemoteCommand(credentials, cmd, DATA_COMMAND_TIMEOUT_MS);
 }
 
@@ -1108,60 +1181,6 @@ async function handleControlService(
     await failRunFrom(runId, err, credentials);
     throw err;
   }
-}
-
-// Read the logical file layout of a backup so we can build WITH MOVE clauses.
-// The statement, the sqlcmd flags that force parseable output, and the parser
-// all live in lib/jobs/commands; this is only the round-trip.
-async function getMssqlBackupFileList(
-  data: EnvironmentWithServers,
-  source: string,
-  credentials: SshTarget
-): Promise<MssqlBackupFile[]> {
-  const dbSvc = dbConfig(data);
-  const auth = dbAuth(dbSvc, "restores (sqlcmd needs it)");
-  const cmd = buildSqlcmdCommand(
-    mssqlFileListQuery(source),
-    auth.user,
-    auth.password,
-    dbSvc.serviceType,
-    dbSvc.serviceName,
-    MSSQL_FILE_LIST_FLAGS
-  );
-  const files = parseMssqlFileList(
-    await executeRemoteCommand(credentials, cmd)
-  );
-  if (files.length === 0) {
-    throw new Error(`Could not read file list from backup: ${source}`);
-  }
-  return files;
-}
-
-async function runMssqlRestore(
-  data: EnvironmentWithServers,
-  database: string,
-  source: string,
-  credentials: SshTarget
-): Promise<void> {
-  const dbSvc = dbConfig(data);
-  const auth = dbAuth(dbSvc, "restores (sqlcmd needs it)");
-  // Relocate the backup's logical files onto the target DB's own paths so a
-  // cross-database restore (backup of DB A into DB B) doesn't collide with the
-  // source DB's in-use files.
-  const files = await getMssqlBackupFileList(data, source, credentials);
-  const query = mssqlRestoreQuery(
-    database,
-    source,
-    buildMssqlMoveClauses(files, database)
-  );
-  const cmd = buildSqlcmdCommand(
-    query,
-    auth.user,
-    auth.password,
-    dbSvc.serviceType,
-    dbSvc.serviceName
-  );
-  await executeRemoteCommand(credentials, cmd, DATA_COMMAND_TIMEOUT_MS);
 }
 
 async function handleCreateDatabase(

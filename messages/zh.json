@@ -197,7 +197,9 @@
     "run_failed_title": "{kind, select, deploy {部署失败} backup {备份失败} restore {恢复失败} mock_time {模拟时间失败} test {测试运行失败} provision {环境准备失败} teardown {拆除失败} release {发布失败} other {任务失败}} · {environment}",
     "more": "×{count}",
     "issue_mention": "提到了你：{key}-{number} · {title}",
-    "jira_push_failed": "未发送到 Jira：{key}-{number}（{fields}）· {reason, select, conflict {Jira 中已先有更改，你的编辑已被丢弃} no_transition {Jira 工作流没有直接转到该状态的步骤} ambiguous_transition {有多个 Jira 状态符合，请在 Jira 中选择} other {Jira 中没有匹配的值}}"
+    "jira_push_failed": "未发送到 Jira：{key}-{number}（{fields}）· {reason, select, conflict {Jira 中已先有更改，你的编辑已被丢弃} no_transition {Jira 工作流没有直接转到该状态的步骤} ambiguous_transition {有多个 Jira 状态符合，请在 Jira 中选择} other {Jira 中没有匹配的值}}",
+    "push_summary_issue_assigned": "{count, plural, other {# 个问题已分配给你}}",
+    "push_summary_issue_status_changed": "{count, plural, other {# 个问题的状态已变更}}"
   },
   "projectsEmpty": {
     "title": "暂无项目",

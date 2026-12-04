@@ -1,10 +1,21 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
-import { environments, type NewRun, projects, runs } from "@/lib/db/schema";
+import {
+  environments,
+  type NewRun,
+  projects,
+  type runKindEnum,
+  runs,
+  users,
+} from "@/lib/db/schema";
 import type { CodedRunError } from "@/lib/disk/types";
 import { qualifiedEnvName } from "@/lib/nav-path";
-import { notifyRunFailed } from "@/lib/notifications";
+import {
+  notifyRunFailed,
+  notifyRunSucceeded,
+  recipientsExcept,
+} from "@/lib/notifications";
 
 export type CreateRunInput = Omit<
   NewRun,
@@ -69,7 +80,14 @@ export async function appendRunOutput(
  * `started`, so a job redelivered after the run was closed (provision runs)
  * can't flip a failed run to success or vice versa.
  */
-export type FinishRunOptions = { onlyIfStarted?: boolean };
+export type FinishRunOptions = {
+  onlyIfStarted?: boolean;
+  /**
+   * completeRun only: false for a run that ends without doing its work (a
+   * superseded deploy), so nobody is told it succeeded.
+   */
+  notify?: boolean;
+};
 
 function finishWhere(runId: string, opts: FinishRunOptions): SQL | undefined {
   return opts.onlyIfStarted
@@ -91,9 +109,12 @@ export async function completeRun(
     .where(finishWhere(runId, opts));
   if (!opts.onlyIfStarted) {
     await update;
-    return true;
+  } else if ((await update.returning({ id: runs.id })).length === 0) {
+    // The run was already closed: nothing changed, so don't notify again.
+    return false;
   }
-  return (await update.returning({ id: runs.id })).length > 0;
+  if (opts.notify !== false) await notifyRunOutcome(runId, "succeeded");
+  return true;
 }
 
 export async function failRun(
@@ -120,8 +141,37 @@ export async function failRun(
     return false;
   }
 
-  // Best-effort: notify the initiator that their job failed. Never let a
-  // notification error mask the original failure.
+  await notifyRunOutcome(runId, "failed");
+  return true;
+}
+
+type RunKind = (typeof runKindEnum.enumValues)[number];
+
+/**
+ * The run kinds whose outcome is news to a person: ops work. `test` runs are
+ * QA results (recorded by the dozen) and legacy rows have no kind.
+ */
+const NOTIFIED_RUN_KINDS: ReadonlySet<RunKind> = new Set<RunKind>([
+  "deploy",
+  "backup",
+  "restore",
+  "mock_time",
+  "release",
+  "provision",
+  "teardown",
+]);
+
+/**
+ * Tells who cares that a run finished: the user who started it; for a deploy
+ * nobody started (an auto-deploy), the environment's owner and the user whose
+ * email is the deploy's `triggeredBy`. Each recipient is re-checked against
+ * the project (createNotification). Best-effort: a notification error never
+ * masks the run's own outcome.
+ */
+async function notifyRunOutcome(
+  runId: string,
+  outcome: "succeeded" | "failed"
+): Promise<void> {
   try {
     const [run] = await db
       .select({
@@ -129,39 +179,64 @@ export async function failRun(
         environmentId: runs.environmentId,
         description: runs.description,
         kind: runs.kind,
+        triggeredBy: runs.triggeredBy,
       })
       .from(runs)
       .where(eq(runs.id, runId))
       .limit(1);
-    if (run?.userId) {
-      // The notification links to the environment's readable URL, so pull the
-      // owning project's key alongside the env slug in one join.
-      const [env] = await db
-        .select({
-          name: environments.name,
-          projectId: projects.id,
-          projectName: projects.name,
-          slug: environments.slug,
-          projectKey: projects.key,
-        })
-        .from(environments)
-        .innerJoin(projects, eq(projects.id, environments.projectId))
-        .where(eq(environments.id, run.environmentId))
-        .limit(1);
-      if (env) {
-        await notifyRunFailed({
-          userId: run.userId,
-          projectId: env.projectId,
-          projectKey: env.projectKey,
-          envSlug: env.slug,
-          environmentName: qualifiedEnvName(env.name, env.projectName),
-          description: run.description,
-          kind: run.kind,
-        });
-      }
+    if (!run?.kind || !NOTIFIED_RUN_KINDS.has(run.kind)) return;
+    if (!run.userId && run.kind !== "deploy") return;
+    // The notification links to the environment's readable URL, so pull the
+    // owning project's key alongside the env slug in one join.
+    const [env] = await db
+      .select({
+        name: environments.name,
+        ownerId: environments.ownerId,
+        projectId: projects.id,
+        projectName: projects.name,
+        slug: environments.slug,
+        projectKey: projects.key,
+      })
+      .from(environments)
+      .innerJoin(projects, eq(projects.id, environments.projectId))
+      .where(eq(environments.id, run.environmentId))
+      .limit(1);
+    if (!env) return;
+    const recipients = run.userId
+      ? [run.userId]
+      : recipientsExcept(
+          [env.ownerId, await userIdByEmail(run.triggeredBy)],
+          null
+        );
+    const notify = outcome === "failed" ? notifyRunFailed : notifyRunSucceeded;
+    for (const userId of recipients) {
+      await notify({
+        userId,
+        projectId: env.projectId,
+        projectKey: env.projectKey,
+        envSlug: env.slug,
+        environmentName: qualifiedEnvName(env.name, env.projectName),
+        description: run.description,
+        kind: run.kind,
+      });
     }
   } catch (error) {
-    console.error("Failed to emit run-failed notification:", error);
+    console.error(`Failed to emit run-${outcome} notification:`, error);
   }
-  return true;
+}
+
+/**
+ * The Menara user whose email is an auto-deploy's `triggeredBy` (a commit
+ * author's email; a forge login matches nobody), compared case-insensitively.
+ */
+async function userIdByEmail(
+  triggeredBy: string | null
+): Promise<string | null> {
+  if (!triggeredBy?.includes("@")) return null;
+  const [user] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(sql`lower(${users.email}) = lower(${triggeredBy})`)
+    .limit(1);
+  return user?.id ?? null;
 }

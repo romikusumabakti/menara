@@ -34,3 +34,16 @@ export async function renderPush(
   }
   return { title: has(n.type) ? t(n.type, data) : t("title"), body: "" };
 }
+
+/**
+ * The push that stands for several rows of one bulk issue action, in
+ * `locale`: "3 issues assigned to you", "12 issues changed status".
+ */
+export async function renderSummaryPush(
+  type: "issue_assigned" | "issue_status_changed",
+  count: number,
+  locale: string | null | undefined
+): Promise<{ title: string; body: string }> {
+  const { t } = await getTranslatorFor(pushLocale(locale), "notifications");
+  return { title: t(`push_summary_${type}`, { count }), body: "" };
+}

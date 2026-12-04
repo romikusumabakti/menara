@@ -40,6 +40,21 @@ vi.mock("@/lib/notifications/push-store", () => ({
         : state.target.subscriptions,
     };
   },
+  loadUserPushTarget: async (userId: string, subscriptionIds?: string[]) => {
+    state.loadedWith.push({ userId, subscriptionIds });
+    if (!state.target || state.target.notification.userId !== userId)
+      return null;
+    const { locale, prefs } = state.target;
+    return {
+      locale,
+      prefs,
+      subscriptions: subscriptionIds
+        ? state.target.subscriptions.filter((s) =>
+            subscriptionIds.includes(s.id)
+          )
+        : state.target.subscriptions,
+    };
+  },
   recordPushSuccess: async (id: string) => {
     state.success.push(id);
   },
@@ -64,6 +79,10 @@ vi.mock("@/lib/notifications/render", () => ({
     title: `Title ${String(n.data.title ?? "")}`,
     body: String(n.data.body ?? ""),
   }),
+  renderSummaryPush: async (type: string, count: number, locale: string) => ({
+    title: `${count} × ${type} (${locale})`,
+    body: "",
+  }),
   pushLocale: (l: string | null) => l ?? "en",
 }));
 
@@ -85,9 +104,11 @@ vi.mock("@/lib/push/send", async () => {
 const { PushEndpointInvalidError, PushPayloadTooLargeError } = await import(
   "@/lib/push/send"
 );
-const { handleNotificationPush, NOTIFICATION_PUSH_ATTEMPTS } = await import(
-  "@/lib/notifications/push-job"
-);
+const {
+  handleNotificationPush,
+  handleSummaryPush,
+  NOTIFICATION_PUSH_ATTEMPTS,
+} = await import("@/lib/notifications/push-job");
 
 const sub = (n: number): Sub => ({
   id: `s${n}`,
@@ -282,5 +303,60 @@ describe("handleNotificationPush", () => {
   it("does nothing for a row that no longer exists", async () => {
     await handleNotificationPush({ notificationId: "gone" }, job());
     expect(state.calls).toEqual([]);
+  });
+});
+
+describe("handleSummaryPush", () => {
+  const summary = {
+    userId: "u1",
+    type: "issue_status_changed" as const,
+    count: 7,
+    href: "/issues?status=resolved",
+  };
+
+  it("sends one localized summary to every subscription", async () => {
+    if (state.target)
+      state.target.prefs = { issue_status_changed: { push: true } };
+    await handleSummaryPush(summary, job());
+    expect(state.calls).toHaveLength(3);
+    expect(JSON.parse(state.calls[0]?.payload ?? "")).toEqual({
+      title: "7 × issue_status_changed (en)",
+      body: "",
+      href: "/issues?status=resolved",
+      tag: "issue_status_changed:/issues?status=resolved",
+    });
+    expect(state.calls[0]?.opts).toMatchObject({
+      ttl: 86_400,
+      urgency: "normal",
+    });
+    expect(state.success).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("respects the recipient's push choice for the kind (status changes default off)", async () => {
+    expect(await handleSummaryPush(summary, job())).toEqual({
+      sent: 0,
+      skipped: "disabled",
+    });
+    if (state.target) state.target.prefs = { issue_assigned: { push: false } };
+    await handleSummaryPush({ ...summary, type: "issue_assigned" }, job());
+    expect(state.calls).toEqual([]);
+  });
+
+  it("retries only the subscriptions that got a 429 or 5xx", async () => {
+    if (state.target) state.target.prefs = null;
+    state.statuses.set(sub(2).endpoint, 503);
+    const j = job();
+    const assigned = { ...summary, type: "issue_assigned" as const };
+    await expect(handleSummaryPush(assigned, j)).rejects.toThrow();
+    expect(j.updateData).toHaveBeenCalledWith({
+      ...assigned,
+      subscriptionIds: ["s2"],
+    });
+  });
+
+  it("skips a user who is gone", async () => {
+    expect(
+      await handleSummaryPush({ ...summary, userId: "nobody" }, job())
+    ).toEqual({ sent: 0, skipped: "missing" });
   });
 });

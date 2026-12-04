@@ -127,6 +127,13 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
     notificationId: uuidSchema,
     subscriptionIds: z.array(uuidSchema).max(100).optional(),
   }),
+  "notifications/push.summary": z.object({
+    userId: uuidSchema,
+    type: z.enum(["issue_assigned", "issue_status_changed"]),
+    count: z.number().int().min(2).max(100_000),
+    href: z.string().startsWith("/").max(2_000),
+    subscriptionIds: z.array(uuidSchema).max(100).optional(),
+  }),
   "instance/backup.run": z.object({ trigger: z.enum(["schedule", "manual"]) }),
   "instance/update.check": z.object({}).strict(),
   "server-key-move-all": z.object({ keyJobId: uuidSchema }),

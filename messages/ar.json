@@ -197,7 +197,9 @@
     "run_failed_title": "{kind, select, deploy {فشل النشر} backup {فشل النسخ الاحتياطي} restore {فشلت الاستعادة} mock_time {فشل الوقت المحاكى} test {فشل الاختبار} provision {فشل التجهيز} teardown {فشلت الإزالة} release {فشل الإصدار} other {فشلت المهمة}} · {environment}",
     "more": "×{count}",
     "issue_mention": "أشار إليك: {key}-{number} · {title}",
-    "jira_push_failed": "لم يُرسَل إلى Jira: {key}-{number} ({fields}) · {reason, select, conflict {تغيّر في Jira أولاً، وتم تجاهل تعديلك} no_transition {لا يحتوي سير عمل Jira على خطوة مباشرة إلى هذه الحالة} ambiguous_transition {تطابق عدة حالات في Jira، اخترها في Jira} other {لا توجد قيمة مطابقة في Jira}}"
+    "jira_push_failed": "لم يُرسَل إلى Jira: {key}-{number} ({fields}) · {reason, select, conflict {تغيّر في Jira أولاً، وتم تجاهل تعديلك} no_transition {لا يحتوي سير عمل Jira على خطوة مباشرة إلى هذه الحالة} ambiguous_transition {تطابق عدة حالات في Jira، اخترها في Jira} other {لا توجد قيمة مطابقة في Jira}}",
+    "push_summary_issue_assigned": "{count, plural, zero {لا مشكلات مسندة إليك} one {مشكلة واحدة مسندة إليك} two {مشكلتان مسندتان إليك} few {# مشكلات مسندة إليك} many {# مشكلة مسندة إليك} other {# مشكلة مسندة إليك}}",
+    "push_summary_issue_status_changed": "{count, plural, zero {لم تتغير حالة أي مشكلة} one {تغيّرت حالة مشكلة واحدة} two {تغيّرت حالة مشكلتين} few {تغيّرت حالة # مشكلات} many {تغيّرت حالة # مشكلة} other {تغيّرت حالة # مشكلة}}"
   },
   "projectsEmpty": {
     "title": "لا توجد مشاريع بعد",

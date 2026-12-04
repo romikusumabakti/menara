@@ -13,6 +13,11 @@ export type ServerDisk = {
   status: "ok" | "warning" | "critical" | "unknown";
   mounts: ServerDiskMount[];
   error?: string;
+  /**
+   * The last known (never `unknown`) status admins/infra were told about,
+   * kept by updateServerDisk; absent until the first known status.
+   */
+  notifiedStatus?: "ok" | "warning" | "critical";
 };
 
 /** A run failure with a stable code; wording lives in the i18n catalog. */

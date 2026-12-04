@@ -12,7 +12,9 @@ vi.mock("@/lib/instance-branding", async (importOriginal) => ({
   }),
 }));
 
-const { pushLocale, renderPush } = await import("@/lib/notifications/render");
+const { pushLocale, renderPush, renderSummaryPush } = await import(
+  "@/lib/notifications/render"
+);
 
 const assigned = {
   type: "issue_assigned" as const,
@@ -68,6 +70,23 @@ describe("renderPush", () => {
     );
     expect(out.title).toBeTruthy();
     expect(out.title).not.toContain("server_disk_recovered");
+  });
+});
+
+describe("renderSummaryPush", () => {
+  it("counts the issues of a bulk action in the recipient's locale", async () => {
+    expect(await renderSummaryPush("issue_assigned", 3, "en")).toEqual({
+      title: "3 issues assigned to you",
+      body: "",
+    });
+    expect(
+      (await renderSummaryPush("issue_status_changed", 12, "en")).title
+    ).toBe("12 issues changed status");
+    for (const locale of ["id", "es", "ar", "zh"]) {
+      const out = await renderSummaryPush("issue_assigned", 3, locale);
+      expect(out.title).toContain("3");
+      expect(out.title).not.toBe("3 issues assigned to you");
+    }
   });
 });
 

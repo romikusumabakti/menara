@@ -48,6 +48,7 @@ const {
   notifyIssueMention,
   notifyJiraPushFailed,
   notifyRunFailed,
+  pushOncePerRecipient,
 } = await import("@/lib/notifications");
 
 beforeEach(() => {
@@ -146,6 +147,17 @@ describe("createNotification", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("stores and publishes but leaves the push to the caller with push: false", async () => {
+    const row = await createNotification({
+      ...base,
+      audience: { projectId: PROJECT },
+      push: false,
+    });
+    expect(row).toMatchObject({ id: "n1" });
+    expect(publishNotification).toHaveBeenCalledTimes(1);
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("never throws when the insert fails", async () => {
@@ -294,5 +306,47 @@ describe("notifyRunFailed", () => {
     await notifyRunFailed({ ...base, kind: null });
     expect(inserted).toHaveLength(1);
     expect((inserted[0] as { data: object }).data).not.toHaveProperty("kind");
+  });
+});
+
+describe("pushOncePerRecipient", () => {
+  const row = (id: string, userId: string) =>
+    ({ id, userId }) as unknown as NonNullable<
+      Awaited<ReturnType<typeof createNotification>>
+    >;
+
+  it("pushes a lone row itself and one summary for a recipient with several", async () => {
+    await pushOncePerRecipient(
+      [row("a1", "u1"), row("b1", "u2"), row("b2", "u2"), row("b3", "u2")],
+      { type: "issue_status_changed", href: "/issues?status=resolved" }
+    );
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    expect(enqueue).toHaveBeenCalledWith(
+      "notifications/push",
+      { notificationId: "a1" },
+      expect.objectContaining({ jobId: "a1" })
+    );
+    expect(enqueue).toHaveBeenCalledWith(
+      "notifications/push.summary",
+      {
+        userId: "u2",
+        type: "issue_status_changed",
+        count: 3,
+        href: "/issues?status=resolved",
+      },
+      expect.objectContaining({ jobId: "summary-b1" })
+    );
+  });
+
+  it("enqueues nothing without rows and never throws", async () => {
+    await pushOncePerRecipient([], { type: "issue_assigned", href: "/issues" });
+    expect(enqueue).not.toHaveBeenCalled();
+    enqueue.mockRejectedValue(new Error("valkey down"));
+    await expect(
+      pushOncePerRecipient([row("a1", "u1"), row("a2", "u1")], {
+        type: "issue_assigned",
+        href: "/issues?mine=1",
+      })
+    ).resolves.toBeUndefined();
   });
 });

@@ -4,11 +4,12 @@ import { pushEnabled } from "@/lib/notifications/prefs";
 import {
   deletePushSubscription,
   loadPushTarget,
+  loadUserPushTarget,
   type PushTarget,
   recordPushFailure,
   recordPushSuccess,
 } from "@/lib/notifications/push-store";
-import { renderPush } from "@/lib/notifications/render";
+import { renderPush, renderSummaryPush } from "@/lib/notifications/render";
 import {
   PushEndpointInvalidError,
   PushPayloadTooLargeError,
@@ -34,11 +35,11 @@ const HIGH_URGENCY: ReadonlySet<NotificationType> = new Set([
 /** Title and body length once a message proved too large to send. */
 const SHORT_TEXT = 120;
 
-/** What the handler needs of a BullMQ job. */
-export type PushJob = {
+/** What the handlers need of a BullMQ job. */
+export type PushJob<D = JobMap["notifications/push"]> = {
   attemptsMade: number;
   opts: { attempts?: number };
-  updateData(data: JobMap["notifications/push"]): Promise<void>;
+  updateData(data: D): Promise<void>;
 };
 
 type Outcome = "sent" | "gone" | "failed" | "retry";
@@ -64,14 +65,64 @@ export async function handleNotificationPush(
     return { sent: 0, skipped: "disabled" };
   }
   if (target.subscriptions.length === 0) return { sent: 0 };
+  return sendToSubscriptions({
+    subscriptions: target.subscriptions,
+    type: notification.type,
+    text: await renderPush(notification, target.locale),
+    href: notification.href ?? "/",
+    job,
+    label: `notification ${data.notificationId}`,
+    retryWith: (subscriptionIds) => ({
+      notificationId: data.notificationId,
+      subscriptionIds,
+    }),
+  });
+}
 
-  const text = await renderPush(notification, target.locale);
-  const href = notification.href ?? "/";
-  const tag = `${notification.type}:${href}`;
+/**
+ * The `notifications/push.summary` job: one push standing for the several
+ * rows a bulk issue action wrote for this user ("N issues assigned to you").
+ * Same delivery, retry and preference rules as a row's push.
+ */
+export async function handleSummaryPush(
+  data: JobMap["notifications/push.summary"],
+  job: PushJob<JobMap["notifications/push.summary"]>
+): Promise<{ sent: number; skipped?: "missing" | "disabled" }> {
+  const { subscriptionIds, ...summary } = data;
+  const target = await loadUserPushTarget(summary.userId, subscriptionIds);
+  if (!target) return { sent: 0, skipped: "missing" };
+  if (!pushEnabled(target.prefs, summary.type)) {
+    return { sent: 0, skipped: "disabled" };
+  }
+  if (target.subscriptions.length === 0) return { sent: 0 };
+  return sendToSubscriptions({
+    subscriptions: target.subscriptions,
+    type: summary.type,
+    text: await renderSummaryPush(summary.type, summary.count, target.locale),
+    href: summary.href,
+    job,
+    label: `summary for user ${summary.userId}`,
+    retryWith: (ids) => ({ ...summary, subscriptionIds: ids }),
+  });
+}
+
+async function sendToSubscriptions<D>(input: {
+  subscriptions: PushTarget["subscriptions"];
+  type: NotificationType;
+  text: { title: string; body: string };
+  href: string;
+  job: PushJob<D>;
+  /** Names the push in the retry error. */
+  label: string;
+  /** The job data a retry carries: the subscriptions still to reach. */
+  retryWith: (subscriptionIds: string[]) => D;
+}): Promise<{ sent: number }> {
+  const { text, href, job } = input;
+  const tag = `${input.type}:${href}`;
   const opts: SendWebPushOptions = {
     vapid: await getVapidKeys(),
     ttl: PUSH_TTL_SECONDS,
-    urgency: HIGH_URGENCY.has(notification.type) ? "high" : "normal",
+    urgency: HIGH_URGENCY.has(input.type) ? "high" : "normal",
     topic: topicFor(tag),
   };
   const payload = (title: string, body: string) =>
@@ -79,7 +130,7 @@ export async function handleNotificationPush(
 
   // One device at a time: a user has a handful, and each send is bounded.
   const outcomes: { id: string; outcome: Outcome }[] = [];
-  for (const sub of target.subscriptions) {
+  for (const sub of input.subscriptions) {
     const outcome = await deliver(
       sub,
       opts,
@@ -96,12 +147,9 @@ export async function handleNotificationPush(
   const lastAttempt =
     job.attemptsMade + 1 >= (job.opts.attempts ?? NOTIFICATION_PUSH_ATTEMPTS);
   if (retry.length > 0 && !lastAttempt) {
-    await job.updateData({
-      notificationId: data.notificationId,
-      subscriptionIds: retry,
-    });
+    await job.updateData(input.retryWith(retry));
     throw new Error(
-      `Push for notification ${data.notificationId} will be retried for ${retry.length} subscription(s)`
+      `Push ${input.label} will be retried for ${retry.length} subscription(s)`
     );
   }
   return { sent: outcomes.filter((o) => o.outcome === "sent").length };

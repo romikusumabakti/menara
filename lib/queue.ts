@@ -137,6 +137,17 @@ export type JobMap = {
     notificationId: string;
     subscriptionIds?: string[];
   };
+  // One push standing for several rows of one bulk issue action ("N issues
+  // assigned to you"), sent instead of their own pushes
+  // (lib/notifications#pushOncePerRecipient). A retry carries the
+  // subscriptions still to reach.
+  "notifications/push.summary": {
+    userId: string;
+    type: "issue_assigned" | "issue_status_changed";
+    count: number;
+    href: string;
+    subscriptionIds?: string[];
+  };
   // --- Instance self-backup ---
   // One backup of Menara itself (lib/instance-backup/archive). The
   // destination and retention are read from instance_settings in the worker.

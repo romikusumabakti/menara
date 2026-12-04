@@ -180,7 +180,10 @@ describe("handleDeploy", () => {
     expect(processor.handleCreateDatabaseBackup).not.toHaveBeenCalled();
     expect(repo.finishDeployment).not.toHaveBeenCalled();
     expect(outputLines()).toContain("Superseded by a newer build");
-    expect(progress.completeRun).toHaveBeenCalledWith(RUN_ID);
+    // Nothing was deployed: nobody hears "deploy succeeded".
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN_ID, {
+      notify: false,
+    });
   });
 
   it("busy environment re-enqueues with delayMs 15000 and no SSH", async () => {

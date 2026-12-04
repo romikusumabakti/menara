@@ -139,7 +139,8 @@ export async function handleDeploy(
       return { status: claim };
     case "superseded":
       await appendRunOutput(runId, "Superseded by a newer build");
-      await completeRun(runId);
+      // Nothing was deployed: closed without a "deploy succeeded".
+      await completeRun(runId, { notify: false });
       return { status: "superseded" };
     case "busy":
       // A deploy whose worker died would hold the environment forever; clear

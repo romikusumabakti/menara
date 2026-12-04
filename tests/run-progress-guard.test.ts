@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // completeRun / failRun with { onlyIfStarted: true } (provision runs): the
 // update is conditional on status = 'started', and a guarded call that
-// changed nothing reports false and sends no failure notification. Unguarded
+// changed nothing reports false and sends no notification. Unguarded
 // calls (every other run kind) keep the plain update by id.
 
 const fake = vi.hoisted(() => ({
@@ -36,7 +36,11 @@ vi.mock("@/lib/db", () => ({
     },
   },
 }));
-vi.mock("@/lib/notifications", () => ({ notifyRunFailed: vi.fn() }));
+vi.mock("@/lib/notifications", () => ({
+  notifyRunFailed: vi.fn(),
+  notifyRunSucceeded: vi.fn(),
+  recipientsExcept: vi.fn(() => []),
+}));
 
 const { completeRun, failRun } = await import("@/lib/run-progress");
 const dialect = new PgDialect();
@@ -78,7 +82,12 @@ describe("guarded run completion", () => {
     expect(rendered(0).sql).toBe('"runs"."id" = $1');
     expect(rendered(1).sql).toBe('"runs"."id" = $1');
     expect(fake.usedReturning).toBe(false);
-    // failRun still looks up the run to notify its initiator.
-    expect(fake.selects).toBe(1);
+    // Both look up the run to notify who cares about it.
+    expect(fake.selects).toBe(2);
+  });
+
+  it("a guarded completeRun on a closed run does not notify", async () => {
+    await completeRun("r1", { onlyIfStarted: true });
+    expect(fake.selects).toBe(0);
   });
 });

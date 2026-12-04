@@ -47,9 +47,15 @@ vi.mock("@/lib/queue", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/queue")>()),
   enqueue: vi.fn(async () => {}),
 }));
-vi.mock("@/lib/notifications", () => ({
-  notifyIssueAssigned: vi.fn(async () => {}),
+vi.mock("@/lib/notifications", async (importOriginal) => ({
+  recipientsExcept: (
+    await importOriginal<typeof import("@/lib/notifications")>()
+  ).recipientsExcept,
+  notifyIssueAssigned: vi.fn(async () => null),
   notifyIssueMention: vi.fn(async () => {}),
+  notifyIssueCommented: vi.fn(async () => {}),
+  notifyIssueStatusChanged: vi.fn(async () => []),
+  pushOncePerRecipient: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/issue-number", () => ({
   insertIssueWithNextNumber: vi.fn(
@@ -86,6 +92,7 @@ vi.mock("@/lib/db", async () => {
   };
   const db = {
     select: () => ({ from: selectFrom }),
+    selectDistinct: () => ({ from: selectFrom }),
     insert: () => ({
       values: () => ({ returning: async () => [{ id: "comment-1" }] }),
     }),

@@ -44,27 +44,55 @@ export async function loadPushTarget(
     .where(eq(notifications.id, notificationId))
     .limit(1);
   if (!row) return null;
-  const subscriptions =
-    subscriptionIds?.length === 0
-      ? []
-      : await db
-          .select({
-            id: pushSubscriptions.id,
-            endpoint: pushSubscriptions.endpoint,
-            p256dh: pushSubscriptions.p256dh,
-            auth: pushSubscriptions.auth,
-          })
-          .from(pushSubscriptions)
-          .where(
-            and(
-              eq(pushSubscriptions.userId, row.userId),
-              subscriptionIds
-                ? inArray(pushSubscriptions.id, subscriptionIds)
-                : undefined
-            )
-          );
   const { locale, prefs, ...notification } = row;
+  const subscriptions = await subscriptionsOf(row.userId, subscriptionIds);
   return { notification, locale, prefs, subscriptions };
+}
+
+export type UserPushTarget = Omit<PushTarget, "notification">;
+
+/**
+ * A user's locale, preferences and subscriptions (only `subscriptionIds`
+ * when given, for a retry), for a push that is not one row (a bulk
+ * summary). Null when the user is gone.
+ */
+export async function loadUserPushTarget(
+  userId: string,
+  subscriptionIds?: string[]
+): Promise<UserPushTarget | null> {
+  const [user] = await db
+    .select({ locale: users.locale, prefs: users.notificationPrefs })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) return null;
+  return {
+    ...user,
+    subscriptions: await subscriptionsOf(userId, subscriptionIds),
+  };
+}
+
+async function subscriptionsOf(
+  userId: string,
+  subscriptionIds: string[] | undefined
+): Promise<PushTarget["subscriptions"]> {
+  if (subscriptionIds?.length === 0) return [];
+  return db
+    .select({
+      id: pushSubscriptions.id,
+      endpoint: pushSubscriptions.endpoint,
+      p256dh: pushSubscriptions.p256dh,
+      auth: pushSubscriptions.auth,
+    })
+    .from(pushSubscriptions)
+    .where(
+      and(
+        eq(pushSubscriptions.userId, userId),
+        subscriptionIds
+          ? inArray(pushSubscriptions.id, subscriptionIds)
+          : undefined
+      )
+    );
 }
 
 export async function recordPushSuccess(subscriptionId: string): Promise<void> {

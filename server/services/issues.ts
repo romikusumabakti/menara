@@ -13,6 +13,7 @@ import {
   isNull,
   lt,
   max,
+  ne,
   or,
   type SQL,
   sql,
@@ -66,6 +67,7 @@ import {
   jiraProjectLinks,
   type LabelLite,
   labels,
+  type Notification,
   projectMembers,
   projects,
   users as userTable,
@@ -90,7 +92,14 @@ import {
   keysetPosition,
 } from "@/lib/keyset";
 import { resolveMentions } from "@/lib/mentions";
-import { notifyIssueAssigned, notifyIssueMention } from "@/lib/notifications";
+import {
+  notifyIssueAssigned,
+  notifyIssueCommented,
+  notifyIssueMention,
+  notifyIssueStatusChanged,
+  pushOncePerRecipient,
+  recipientsExcept,
+} from "@/lib/notifications";
 import { enqueue, type JobMap } from "@/lib/queue";
 import type { ActionResponse, IssueCard, UserRef } from "@/lib/types";
 import {
@@ -178,6 +187,17 @@ async function projectKeyOf(projectId: string): Promise<string> {
     .where(eq(projects.id, projectId))
     .limit(1);
   return row?.key ?? "";
+}
+
+/** projectKeyOf for each distinct project of a bulk action. */
+async function projectKeysOf(
+  projectIds: readonly string[]
+): Promise<Map<string, string>> {
+  const keys = new Map<string, string>();
+  for (const projectId of new Set(projectIds)) {
+    keys.set(projectId, await projectKeyOf(projectId));
+  }
+  return keys;
 }
 
 // An issue plus the display names needed by the list, credential-free.
@@ -565,7 +585,14 @@ export async function addCommentFor(
     // the issue's key and title.
     const issue = await db.query.issues.findFirst({
       where: { id: issueId },
-      columns: { number: true, title: true, projectId: true, jiraKey: true },
+      columns: {
+        number: true,
+        title: true,
+        projectId: true,
+        jiraKey: true,
+        createdById: true,
+        assigneeId: true,
+      },
       with: { project: { columns: { key: true } } },
     });
     if (issue?.project) {
@@ -577,18 +604,42 @@ export async function addCommentFor(
             eq(projectMembers.projectId, issue.projectId)
           )
         );
+      const ref = {
+        projectId: issue.projectId,
+        projectKey: issue.project.key,
+        number: issue.number,
+        jiraKey: issue.jiraKey,
+        title: issue.title,
+      };
+      const mentioned = new Set<string>();
       for (const u of resolveMentions(trimmed, users)) {
+        mentioned.add(u.id);
         if (u.id === actorId) continue;
-        await notifyIssueMention({
-          userId: u.id,
-          actorId,
-          projectId: issue.projectId,
-          projectKey: issue.project.key,
-          number: issue.number,
-          jiraKey: issue.jiraKey,
-          title: issue.title,
-        });
+        await notifyIssueMention({ ...ref, userId: u.id, actorId });
       }
+      // Everyone else following the issue: its reporter, assignee and earlier
+      // commenters, minus the author and whoever the mention already told.
+      const earlier = await db
+        .selectDistinct({ authorId: issueComments.authorId })
+        .from(issueComments)
+        .where(
+          and(
+            eq(issueComments.issueId, issueId),
+            ne(issueComments.id, created.id),
+            isNotNull(issueComments.authorId)
+          )
+        );
+      await notifyIssueCommented({
+        ...ref,
+        userIds: recipientsExcept(
+          [
+            issue.createdById,
+            issue.assigneeId,
+            ...earlier.map((c) => c.authorId),
+          ],
+          actorId
+        ).filter((id) => !mentioned.has(id)),
+      });
       await recordActivity({
         actorId,
         action: "issue.commented",
@@ -1402,6 +1453,22 @@ export async function updateIssueFor(
         title: updated.title,
       });
     }
+    // A status edit made here (Jira-pulled changes never pass through this
+    // function) tells the reporter and assignee.
+    if (changes.status && before?.status !== updated.status) {
+      await notifyIssueStatusChanged({
+        projectId: updated.projectId,
+        projectKey: await projectKeyOf(updated.projectId),
+        number: updated.number,
+        jiraKey: updated.jiraKey,
+        title: updated.title,
+        status: updated.status,
+        userIds: recipientsExcept(
+          [updated.createdById, updated.assigneeId],
+          actorId
+        ),
+      });
+    }
     if (updated.jiraIssueId) {
       // `status` is pushed only when the resolved Jira status moved.
       const fields: PushableField[] = [
@@ -1490,10 +1557,52 @@ export async function bulkSetStatus(
   );
   try {
     const touched = await bestEffort(() => issueRefsOf(ids), []);
+    // The issues whose status really moves, and who follows each.
+    const moving = await bestEffort(
+      () =>
+        db
+          .select({
+            projectId: issues.projectId,
+            number: issues.number,
+            jiraKey: issues.jiraKey,
+            title: issues.title,
+            createdById: issues.createdById,
+            assigneeId: issues.assigneeId,
+          })
+          .from(issues)
+          .where(
+            and(
+              inArray(issues.id, ids),
+              sql`${issues.status} is distinct from ${parsed.data}`
+            )
+          ),
+      []
+    );
     await db
       .update(issues)
       .set({ status: parsed.data, updatedAt: new Date() })
       .where(inArray(issues.id, ids));
+    // One row per issue per recipient, but one push per recipient.
+    const keys = await projectKeysOf(moving.map((i) => i.projectId));
+    const rows: Notification[] = [];
+    for (const issue of moving) {
+      rows.push(
+        ...(await notifyIssueStatusChanged({
+          ...issue,
+          projectKey: keys.get(issue.projectId) ?? "",
+          status: parsed.data,
+          userIds: recipientsExcept(
+            [issue.createdById, issue.assigneeId],
+            session.user.id
+          ),
+          push: false,
+        }))
+      );
+    }
+    await pushOncePerRecipient(rows, {
+      type: "issue_status_changed",
+      href: `/issues?status=${parsed.data}`,
+    });
     if (touched.length > 0) {
       await recordActivity({
         actorId: session.user.id,
@@ -1555,12 +1664,11 @@ export async function bulkSetAssignee(
         jiraKey: issues.jiraKey,
         jiraIssueId: issues.jiraIssueId,
       });
-    const keys = new Map<string, string>();
-    for (const projectId of new Set(updated.map((i) => i.projectId))) {
-      keys.set(projectId, await projectKeyOf(projectId));
-    }
+    const keys = await projectKeysOf(updated.map((i) => i.projectId));
+    // One row per issue, but one push for the assignee.
+    const rows: Notification[] = [];
     for (const issue of updated) {
-      await notifyIssueAssigned({
+      const row = await notifyIssueAssigned({
         assigneeId,
         actorId: session.user.id,
         projectId: issue.projectId,
@@ -1568,7 +1676,9 @@ export async function bulkSetAssignee(
         number: issue.number,
         jiraKey: issue.jiraKey,
         title: issue.title,
+        push: false,
       });
+      if (row) rows.push(row);
       if (issue.jiraIssueId) {
         await enqueueJiraPush("jira/push.issue", {
           issueId: issue.id,
@@ -1577,6 +1687,10 @@ export async function bulkSetAssignee(
         });
       }
     }
+    await pushOncePerRecipient(rows, {
+      type: "issue_assigned",
+      href: "/issues?mine=1",
+    });
     if (updated.length > 0) {
       await recordActivity({
         actorId: session.user.id,

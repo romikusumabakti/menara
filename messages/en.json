@@ -197,7 +197,9 @@
     "run_failed_title": "{kind, select, deploy {Deploy failed} backup {Backup failed} restore {Restore failed} mock_time {Mock time failed} test {Test run failed} provision {Provisioning failed} teardown {Teardown failed} release {Release failed} other {Task failed}} · {environment}",
     "more": "×{count}",
     "issue_mention": "Mentioned you: {key}-{number} · {title}",
-    "jira_push_failed": "Not sent to Jira: {key}-{number} ({fields}) · {reason, select, conflict {changed in Jira first, your edit was discarded} no_transition {the Jira workflow has no direct step to that status} ambiguous_transition {several Jira statuses fit, choose it in Jira} other {no matching value in Jira}}"
+    "jira_push_failed": "Not sent to Jira: {key}-{number} ({fields}) · {reason, select, conflict {changed in Jira first, your edit was discarded} no_transition {the Jira workflow has no direct step to that status} ambiguous_transition {several Jira statuses fit, choose it in Jira} other {no matching value in Jira}}",
+    "push_summary_issue_assigned": "{count, plural, one {# issue assigned to you} other {# issues assigned to you}}",
+    "push_summary_issue_status_changed": "{count, plural, one {# issue changed status} other {# issues changed status}}"
   },
   "projectsEmpty": {
     "title": "No projects yet",

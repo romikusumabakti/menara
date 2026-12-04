@@ -39,7 +39,7 @@ export type SendWebPushOptions = {
 /** RFC 8030 §7.2: push services must accept a message of 4096 octets. */
 export const MAX_PUSH_MESSAGE_BYTES = 4096;
 
-const REQUEST_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 /** The encrypted message would exceed 4096 octets; nothing was sent. */
 export class PushPayloadTooLargeError extends Error {
@@ -54,11 +54,11 @@ export class PushPayloadTooLargeError extends Error {
   }
 }
 
-/** The subscription endpoint is not an https: URL; nothing was sent. */
+/** The endpoint is not a known push service over https; nothing was sent. */
 export class PushEndpointInvalidError extends Error {
   readonly code = "push_endpoint_invalid";
   constructor() {
-    super("Push subscription endpoint must be an https: URL");
+    super("Push subscription endpoint is not a known push service");
     this.name = "PushEndpointInvalidError";
   }
 }
@@ -69,29 +69,57 @@ export function generateVapidKeys(): VapidKeys {
   return { publicKey, privateKey };
 }
 
-function assertHttpsEndpoint(endpoint: string): void {
+// The push services browsers hand out subscriptions for. An endpoint comes
+// from a browser, so anything else (an internal address, another site) is
+// refused here, at the only place Menara sends to it.
+const PUSH_HOSTS = new Set(["fcm.googleapis.com"]);
+const PUSH_HOST_SUFFIXES = [
+  ".push.services.mozilla.com", // updates.push.services.mozilla.com
+  ".push.apple.com", // web.push.apple.com
+  ".notify.windows.com",
+  ".wns.windows.com",
+];
+
+/**
+ * Whether `endpoint` is an https URL on a known push service (FCM, Mozilla,
+ * Apple, Windows) on the default port, with no credentials. Checked before
+ * every send; also meant for subscribe time.
+ */
+export function isAllowedPushEndpoint(endpoint: string): boolean {
   let url: URL;
   try {
     url = new URL(endpoint);
   } catch {
-    throw new PushEndpointInvalidError();
+    return false;
   }
-  if (url.protocol !== "https:") throw new PushEndpointInvalidError();
+  if (url.protocol !== "https:" || url.port !== "") return false;
+  if (url.username !== "" || url.password !== "") return false;
+  const host = url.hostname.toLowerCase();
+  return (
+    PUSH_HOSTS.has(host) ||
+    PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
+  );
 }
 
 /**
  * Sends one encrypted push message to one subscription. Resolves with the
- * push service's HTTP status, 4xx and 5xx included (the caller decides: 404
- * and 410 mean the subscription is gone, 429 and 5xx are worth a retry).
- * Throws only for what never reached the push service: an invalid endpoint
- * or key, a payload over 4096 octets once encrypted, or a network failure.
+ * push service's HTTP status whatever it is: every non-2xx status comes back
+ * as is, 3xx included (redirects are not followed), and callers must treat
+ * any non-2xx as a failed delivery (404 and 410 mean the subscription is
+ * gone; 429 and 5xx are worth a retry). Throws only for what never got an
+ * answer: an endpoint outside the known push services
+ * (PushEndpointInvalidError), an invalid key, a payload over 4096 octets once
+ * encrypted (PushPayloadTooLargeError), a network failure, or no answer
+ * within 10 s.
  */
 export async function sendWebPush(
   sub: PushSubscriptionKeys,
   payload: string,
   opts: SendWebPushOptions
 ): Promise<{ status: number }> {
-  assertHttpsEndpoint(sub.endpoint);
+  if (!isAllowedPushEndpoint(sub.endpoint)) {
+    throw new PushEndpointInvalidError();
+  }
 
   const details = generateRequestDetails(
     { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   generateVapidKeys,
+  isAllowedPushEndpoint,
   PushEndpointInvalidError,
   PushPayloadTooLargeError,
   sendWebPush,
@@ -121,7 +122,7 @@ async function decryptAes128gcm(
 }
 
 async function makeSubscription(
-  endpoint = "https://push.example.com/send/abc"
+  endpoint = "https://fcm.googleapis.com/fcm/send/abc"
 ) {
   const pair = (await subtle.generateKey(
     { name: "ECDH", namedCurve: "P-256" },
@@ -248,7 +249,7 @@ describe("sendWebPush", () => {
   it("signs a VAPID JWT for the endpoint's origin, at most 24 h ahead", async () => {
     const { calls } = mockFetch(201);
     const s = await makeSubscription(
-      "https://push.example.com:8443/wpush/v2/token?x=1"
+      "https://updates.push.services.mozilla.com/wpush/v2/token?x=1"
     );
     const vapid = { ...generateVapidKeys(), subject: SUBJECT };
     const before = Math.floor(Date.now() / 1000);
@@ -269,7 +270,7 @@ describe("sendWebPush", () => {
       alg: "ES256",
     });
     const claims = JSON.parse(Buffer.from(p, "base64url").toString());
-    expect(claims.aud).toBe("https://push.example.com:8443");
+    expect(claims.aud).toBe("https://updates.push.services.mozilla.com");
     expect(claims.sub).toBe(SUBJECT);
     expect(claims.exp).toBeGreaterThan(before);
     expect(claims.exp).toBeLessThanOrEqual(before + 24 * 60 * 60);
@@ -377,6 +378,66 @@ describe("sendWebPush", () => {
     expect(error).toBeInstanceOf(PushEndpointInvalidError);
     expect(error).toMatchObject({ code: "push_endpoint_invalid" });
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "https://fcm.googleapis.com/fcm/send/abc",
+    "https://updates.push.services.mozilla.com/wpush/v2/abc",
+    "https://updates-autopush.stage.push.services.mozilla.com/wpush/v2/abc",
+    "https://web.push.apple.com/QGx1",
+    "https://db5p.notify.windows.com/w/?token=abc",
+    "https://wns2-db5p.wns.windows.com/w/?token=abc",
+    "https://fcm.googleapis.com:443/fcm/send/abc",
+  ])("sends to the push service at %s", async (endpoint) => {
+    expect(isAllowedPushEndpoint(endpoint)).toBe(true);
+    const { calls } = mockFetch(201);
+    const s = await makeSubscription(endpoint);
+    await sendWebPush(s.sub, "hi", {
+      vapid: { ...generateVapidKeys(), subject: SUBJECT },
+      ttl: 60,
+      urgency: "normal",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    "https://10.0.0.5:8443/x",
+    "https://127.0.0.1/x",
+    "https://[::1]/x",
+    "https://evil.example.com/x",
+    "https://fcm.googleapis.com.evil.com/x",
+    "https://fcm.googleapis.com:8443/x",
+    "https://evil-fcm.googleapis.com/x",
+    "https://push.apple.com/x",
+    "https://push.apple.com.evil.com/x",
+    "https://notify.windows.com.evil.com/x",
+    "https://evilpush.services.mozilla.com/x",
+    "https://user:pass@fcm.googleapis.com/x",
+    "http://fcm.googleapis.com/x",
+    "not a url",
+  ])("rejects %s without any request", async (endpoint) => {
+    expect(isAllowedPushEndpoint(endpoint)).toBe(false);
+    const { spy } = mockFetch(201);
+    const s = await makeSubscription(endpoint);
+    const error = await sendWebPush(s.sub, "hi", {
+      vapid: { ...generateVapidKeys(), subject: SUBJECT },
+      ttl: 60,
+      urgency: "normal",
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PushEndpointInvalidError);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a push service that does not answer within 10 s", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    mockFetch(201);
+    const s = await makeSubscription();
+    await sendWebPush(s.sub, "hi", {
+      vapid: { ...generateVapidKeys(), subject: SUBJECT },
+      ttl: 60,
+      urgency: "normal",
+    });
+    expect(timeout).toHaveBeenCalledWith(10_000);
   });
 
   it("never logs or echoes the keys, also when the subscription is bad", async () => {

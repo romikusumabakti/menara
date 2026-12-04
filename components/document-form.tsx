@@ -1,14 +1,15 @@
-import { Loader2, MoreHorizontal, Trash2 } from "lucide-react";
+import { Folder, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
 } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
-import type { LinkableDoc } from "@/components/knowledge-editor";
+import type { EditorHandle, LinkableDoc } from "@/components/knowledge-editor";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { SearchSelect } from "@/components/search-select";
 import {
@@ -28,8 +29,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -59,6 +58,18 @@ import {
 type DocType = KnowledgeDocument["docType"];
 
 const DOC_TYPES: readonly DocType[] = ["doc", "runbook", "spec", "requirement"];
+
+// The editor body takes the read view's Markdown typography (components/markdown.tsx).
+const CANVAS_BODY = [
+  "text-base",
+  "[&_h1]:text-xl [&_h1]:mt-6 [&_h1]:mb-3",
+  "[&_h2]:text-lg [&_h2]:mt-5 [&_h2]:mb-2",
+  "[&_p]:my-3",
+  "[&_blockquote]:my-3",
+].join(" ");
+
+/** A title is one line: pasted line breaks become spaces. */
+const flattenLines = (value: string) => value.replace(/\s*[\r\n]+\s*/g, " ");
 
 type Mode =
   | { type: "create"; defaultCollectionId?: string }
@@ -98,6 +109,17 @@ export function DocumentForm({
   );
   const [docType, setDocType] = useState<DocType>(doc?.docType ?? "doc");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<EditorHandle>(null);
+
+  // Browsers without `field-sizing: content` get the height from the content.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever the title text changes
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el || CSS.supports?.("field-sizing", "content")) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [title]);
 
   // Snapshot of the form as first rendered; edits are diffed against it to drive
   // the unsaved-changes guard below.
@@ -274,62 +296,91 @@ export function DocumentForm({
         className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8"
       >
         <div className="mx-auto flex w-full max-w-[46rem] flex-col gap-4 pt-6 pb-6">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <div className="flex-1 flex flex-col gap-1.5">
-              <Label htmlFor="doc-title">{t("titleLabel")}</Label>
-              <Input
-                id="doc-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={t("titlePlaceholder")}
-                className="text-base font-medium"
-              />
-            </div>
+          {/* Same size, weight and position as the read view's PageHeader h1. */}
+          <textarea
+            ref={titleRef}
+            id="doc-title"
+            aria-label={t("titleLabel")}
+            rows={1}
+            value={title}
+            onChange={(e) => setTitle(flattenLines(e.target.value))}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              editorRef.current?.focus();
+            }}
+            placeholder={t("titlePlaceholder")}
+            className="block min-h-8 w-full resize-none break-words border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight outline-none field-sizing-content placeholder:text-muted-foreground/60"
+          />
+
+          <div
+            data-slot="doc-properties"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+          >
             {mode.type === "edit" && (
-              <div className="flex shrink-0 flex-col gap-1.5">
-                <Label htmlFor="doc-collection">{t("collection")}</Label>
-                <SearchSelect
-                  id="doc-collection"
-                  className="w-48"
-                  value={collectionId || null}
-                  onChange={(v) => setCollectionId(v ?? "")}
-                  options={collections.map((c) => ({
-                    value: c.id,
-                    label: c.name,
-                  }))}
-                  placeholder={t("collection")}
-                />
-              </div>
+              <SearchSelect
+                value={collectionId || null}
+                onChange={(v) => setCollectionId(v ?? "")}
+                options={collections.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                }))}
+                placeholder={t("collection")}
+                trigger={{
+                  render: (
+                    <Button
+                      type="button"
+                      id="doc-collection"
+                      aria-label={t("collection")}
+                      variant="outline"
+                      size="xs"
+                      className="max-w-60 font-normal"
+                    />
+                  ),
+                  content: (
+                    <>
+                      <Folder className="size-3" aria-hidden />
+                      <span className="truncate">
+                        {collections.find((c) => c.id === collectionId)?.name ??
+                          t("collection")}
+                      </span>
+                    </>
+                  ),
+                }}
+              />
             )}
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <Label htmlFor="doc-type">{t("docTypeLabel")}</Label>
-              <Select
-                value={docType}
-                onValueChange={(v) => setDocType(v ?? "doc")}
+            <Select
+              value={docType}
+              onValueChange={(v) => setDocType(v ?? "doc")}
+            >
+              <SelectTrigger
+                id="doc-type"
+                aria-label={t("docTypeLabel")}
+                size="sm"
+                className="h-6 gap-1 px-2 text-xs"
               >
-                <SelectTrigger id="doc-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DOC_TYPES.map((dt) => (
-                    <SelectItem key={dt} value={dt}>
-                      {t(`docType.${dt}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DOC_TYPES.map((dt) => (
+                  <SelectItem key={dt} value={dt}>
+                    {t(`docType.${dt}`)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label>{t("content")}</Label>
-            <MarkdownEditor
-              value={content}
-              onChange={setContent}
-              placeholder={t("contentPlaceholder")}
-              linkableDocs={linkableDocs}
-            />
-          </div>
+          {/* Boxless, and typeset like the read view's Markdown. */}
+          <MarkdownEditor
+            ref={editorRef}
+            borderless
+            value={content}
+            onChange={setContent}
+            placeholder={t("contentPlaceholder")}
+            linkableDocs={linkableDocs}
+            contentClassName={CANVAS_BODY}
+          />
         </div>
       </div>
     </div>

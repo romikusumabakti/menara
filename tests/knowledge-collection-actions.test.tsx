@@ -296,10 +296,10 @@ describe("new document page", () => {
     expect(document.body.textContent).toContain("Handbook");
     await render(view(COL_B));
     expect(document.body.textContent).toContain("Runbooks");
-    const title = document.querySelector("#doc-title") as HTMLInputElement;
+    const title = document.querySelector("#doc-title") as HTMLTextAreaElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
+        HTMLTextAreaElement.prototype,
         "value"
       )?.set?.call(title, "Hello");
       title.dispatchEvent(new Event("input", { bubbles: true }));

@@ -39,6 +39,7 @@ import {
   type ServerRow as Server,
 } from "@/web/api/servers";
 import { accessState } from "./access-state";
+import { ProxmoxStatusBadge } from "./proxmox-status";
 
 // What the caller may do beyond listing (server:read), from the page. The
 // terminal and files answers depend on the server: an infra-only one takes the
@@ -59,6 +60,7 @@ export function ServersClient({
   const t = useTranslations("servers");
   const tCommon = useTranslations("common");
   const tDisk = useTranslations("disk");
+  const tProxmox = useTranslations("serversProxmox");
   const dialog = useDialog();
   const [isPending, startTransition] = useTransition();
 
@@ -202,6 +204,15 @@ export function ServersClient({
         cell: ({ row }) => <DiskUsage disk={row.original.disk} />,
       },
       {
+        id: "proxmox",
+        meta: { label: tProxmox("listColumn") },
+        header: tProxmox("listColumn"),
+        cell: ({ row }) =>
+          row.original.proxmox ? (
+            <ProxmoxStatusBadge status={row.original.proxmox.status} />
+          ) : null,
+      },
+      {
         id: "actions",
         enableHiding: false,
         meta: {
@@ -223,7 +234,7 @@ export function ServersClient({
         ),
       },
     ],
-    [t, tDisk, tCommon, isPending, onDelete, can]
+    [t, tDisk, tProxmox, tCommon, isPending, onDelete, can]
   );
 
   const renderCard = React.useCallback(
@@ -242,6 +253,9 @@ export function ServersClient({
           </span>
           <AccessBadge server={server} />
           <DiskUsage disk={server.disk} />
+          {server.proxmox ? (
+            <ProxmoxStatusBadge status={server.proxmox.status} />
+          ) : null}
         </div>
         <ServerActions
           server={server}

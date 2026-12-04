@@ -306,6 +306,34 @@ describe("handleNotificationPush", () => {
   });
 });
 
+describe("a retry list the payload schema accepts", () => {
+  const uuid = (n: number) =>
+    `0197f3a0-1b2c-7def-8000-${n.toString(16).padStart(12, "0")}`;
+
+  it("stays within the schema's bound for a user with very many devices", async () => {
+    const { parseJobPayload } = await import("@/lib/jobs/payloads");
+    if (!state.target) throw new Error("no target");
+    state.target.notification.id = uuid(0);
+    state.target.subscriptions = Array.from({ length: 1_005 }, (_, i) => ({
+      ...sub(i + 1),
+      id: uuid(i + 1),
+    }));
+    for (const s of state.target.subscriptions) {
+      state.statuses.set(s.endpoint, 503);
+    }
+    const j = job();
+    await expect(
+      handleNotificationPush({ notificationId: uuid(0) }, j)
+    ).rejects.toThrow();
+    const retry = j.updateData.mock.calls[0]?.[0];
+    // The next attempt parses its own data: it must never be refused.
+    expect(() => parseJobPayload("notifications/push", retry)).not.toThrow();
+    expect(
+      (retry as { subscriptionIds: string[] }).subscriptionIds.length
+    ).toBeGreaterThan(100);
+  });
+});
+
 describe("handleSummaryPush", () => {
   const summary = {
     userId: "u1",

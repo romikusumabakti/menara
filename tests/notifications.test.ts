@@ -53,7 +53,10 @@ const {
   notifyIssueAssigned,
   notifyIssueMention,
   notifyJiraPushFailed,
+  notifyIssueCommented,
+  notifyIssueStatusChanged,
   notifyRunFailed,
+  notifyServerDisk,
   pushOncePerRecipient,
 } = await import("@/lib/notifications");
 const { canSeeProject } = await import("@/lib/access-scope");
@@ -163,6 +166,66 @@ describe("createNotification", () => {
       await createNotification({ ...base, audience: { projectId: PROJECT } })
     ).toBeNull();
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("fan-out to several recipients", () => {
+  const issue = {
+    projectId: PROJECT,
+    projectKey: "ACME",
+    number: 7,
+    title: "Report empty",
+  };
+
+  // A Valkey outage costs one bounded wait for the whole fan-out, not one
+  // per recipient: three recipients settle within a single 3 s wait.
+  it.each([
+    [
+      "notifyIssueCommented",
+      () => notifyIssueCommented({ ...issue, userIds: ["a", "b", "c"] }),
+    ],
+    [
+      "notifyIssueStatusChanged",
+      () =>
+        notifyIssueStatusChanged({
+          ...issue,
+          userIds: ["a", "b", "c"],
+          status: "Done",
+        }),
+    ],
+    [
+      "notifyServerDisk",
+      () =>
+        notifyServerDisk({
+          kind: "low",
+          serverId: "s1",
+          serverName: "web-1",
+          status: "critical",
+          userIds: ["a", "b", "c"],
+        }),
+    ],
+  ])("%s handles recipients side by side", async (_name, notify) => {
+    state.visible = new Set([`a:${PROJECT}`, `b:${PROJECT}`, `c:${PROJECT}`]);
+    state.orgRoles = new Map([
+      ["a", "admin"],
+      ["b", "infra"],
+      ["c", "admin"],
+    ]);
+    vi.useFakeTimers();
+    try {
+      publishNotification.mockImplementation(() => new Promise(() => {}));
+      enqueue.mockImplementation(() => new Promise(() => {}));
+      let settled = false;
+      const pending = notify().then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(settled).toBe(true);
+      await pending;
+      expect(state.insertCalls).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

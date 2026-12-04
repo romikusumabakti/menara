@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { NotificationType } from "@/lib/db/schema";
+import { PUSH_RETRY_SUBSCRIPTIONS_MAX } from "@/lib/jobs/payloads";
 import { pushEnabled } from "@/lib/notifications/prefs";
 import {
   deletePushSubscription,
@@ -143,7 +144,12 @@ async function sendToSubscriptions<D>(input: {
     outcomes.push({ id: sub.id, outcome });
   }
 
-  const retry = outcomes.filter((o) => o.outcome === "retry").map((o) => o.id);
+  // Bounded like the payload schema, so the retry's own data is never
+  // refused: devices past the bound get this one attempt only.
+  const retry = outcomes
+    .filter((o) => o.outcome === "retry")
+    .map((o) => o.id)
+    .slice(0, PUSH_RETRY_SUBSCRIPTIONS_MAX);
   const lastAttempt =
     job.attemptsMade + 1 >= (job.opts.attempts ?? NOTIFICATION_PUSH_ATTEMPTS);
   if (retry.length > 0 && !lastAttempt) {

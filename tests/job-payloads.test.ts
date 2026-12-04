@@ -246,6 +246,26 @@ describe("parseJobPayload", () => {
     ).toEqual({ issueId: ENV_ID, fields: [] });
   });
 
+  it("accepts a retry list of up to 1000 subscriptions", () => {
+    const ids = (n: number) =>
+      Array.from(
+        { length: n },
+        (_, i) => `0197f3a0-1b2c-7def-8000-${i.toString(16).padStart(12, "0")}`
+      );
+    expect(
+      parseJobPayload("notifications/push", {
+        notificationId: ENV_ID,
+        subscriptionIds: ids(1000),
+      }).subscriptionIds
+    ).toHaveLength(1000);
+    expect(() =>
+      parseJobPayload("notifications/push", {
+        notificationId: ENV_ID,
+        subscriptionIds: ids(1001),
+      })
+    ).toThrow();
+  });
+
   it("accepts a bulk summary push and refuses a malformed one", () => {
     const summary = {
       userId: ENV_ID,

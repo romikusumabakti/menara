@@ -304,6 +304,15 @@ describe("handlePrepareRelease", () => {
     expect(store.delete).toHaveBeenCalledWith([KEY]);
   });
 
+  it("closes the run without a success notification when the release changed while it was prepared", async () => {
+    repo.markReleaseReady.mockResolvedValue(false);
+    repo.getRelease.mockResolvedValue(null);
+    await handlePrepareRelease(payload);
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN_ID, {
+      notify: false,
+    });
+  });
+
   it("keeps the stored file when another delivery of the job already marked it ready", async () => {
     repo.markReleaseReady.mockResolvedValue(false);
     repo.getRelease.mockResolvedValue({ ...subject, status: "ready" });

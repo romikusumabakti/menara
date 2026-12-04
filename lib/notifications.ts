@@ -296,28 +296,39 @@ export function recipientsExcept(
   ];
 }
 
-/** Tell people following an issue that someone else commented on it. */
+/**
+ * Tell people following an issue that someone else commented on it. The
+ * recipients are handled side by side, so a Valkey outage holds the caller
+ * for one DELIVERY_WAIT_MS, not one per recipient.
+ */
 export async function notifyIssueCommented(
   input: IssueRef & { userIds: string[] }
 ): Promise<void> {
-  for (const userId of input.userIds) {
-    await createIssueNotification(
-      issueNotification("issue_commented", input, userId)
-    );
-  }
+  await Promise.all(
+    input.userIds.map((userId) =>
+      createIssueNotification(
+        issueNotification("issue_commented", input, userId)
+      )
+    )
+  );
 }
 
-/** Tell people following an issue that someone else moved its status. */
+/**
+ * Tell people following an issue that someone else moved its status.
+ * Recipients side by side, like notifyIssueCommented.
+ */
 export async function notifyIssueStatusChanged(
   input: IssueRef & { userIds: string[]; status: string }
 ): Promise<void> {
-  for (const userId of input.userIds) {
-    await createIssueNotification(
-      issueNotification("issue_status_changed", input, userId, {
-        status: input.status,
-      })
-    );
-  }
+  await Promise.all(
+    input.userIds.map((userId) =>
+      createIssueNotification(
+        issueNotification("issue_status_changed", input, userId, {
+          status: input.status,
+        })
+      )
+    )
+  );
 }
 
 /** Notify a user mentioned in an issue comment. No-op for self-mention. */
@@ -425,20 +436,25 @@ export type DiskNotice = {
   userIds: string[];
 };
 
-/** Tell admins/infra that a server's disk got worse or recovered. */
+/**
+ * Tell admins/infra that a server's disk got worse or recovered. Recipients
+ * side by side, like notifyIssueCommented.
+ */
 export async function notifyServerDisk(notice: DiskNotice): Promise<void> {
   const type: NotificationType =
     notice.kind === "low" ? "server_disk_low" : "server_disk_recovered";
-  for (const userId of notice.userIds) {
-    await createNotification({
-      userId,
-      type,
-      data:
-        notice.kind === "low"
-          ? { server: notice.serverName, status: notice.status }
-          : { server: notice.serverName },
-      href: `/servers/${notice.serverId}`,
-      audience: { orgRoles: DISK_ALERT_ROLES },
-    });
-  }
+  await Promise.all(
+    notice.userIds.map((userId) =>
+      createNotification({
+        userId,
+        type,
+        data:
+          notice.kind === "low"
+            ? { server: notice.serverName, status: notice.status }
+            : { server: notice.serverName },
+        href: `/servers/${notice.serverId}`,
+        audience: { orgRoles: DISK_ALERT_ROLES },
+      })
+    )
+  );
 }

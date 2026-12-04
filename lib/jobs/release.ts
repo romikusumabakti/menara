@@ -182,7 +182,10 @@ export async function handlePrepareRelease(
       await bestEffort("append to the run", () =>
         appendRunOutput(runId, "The release changed while it was prepared")
       );
-      await bestEffort("complete the run", () => completeRun(runId));
+      // Nothing was prepared for the user: no "succeeded" notification.
+      await bestEffort("complete the run", () =>
+        completeRun(runId, { notify: false })
+      );
       return { status: "already-finished" };
     }
     uploaded = undefined;

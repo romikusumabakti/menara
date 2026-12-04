@@ -35,6 +35,12 @@ import {
 // value is always client-supplied and already validated at enqueue time.
 const configuredDatabaseNameSchema = z.string().min(1).max(255);
 
+/**
+ * The most subscriptions a push retry carries. The push job never asks for
+ * more (lib/notifications/push-job), so a retry is never refused here.
+ */
+export const PUSH_RETRY_SUBSCRIPTIONS_MAX = 1000;
+
 const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "db/backup.requested": z.object({
     environmentId: uuidSchema,
@@ -125,14 +131,20 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "assistant/temporary.prune": z.object({}).strict(),
   "notifications/push": z.object({
     notificationId: uuidSchema,
-    subscriptionIds: z.array(uuidSchema).max(100).optional(),
+    subscriptionIds: z
+      .array(uuidSchema)
+      .max(PUSH_RETRY_SUBSCRIPTIONS_MAX)
+      .optional(),
   }),
   "notifications/push.summary": z.object({
     userId: uuidSchema,
     type: z.enum(["issue_assigned", "issue_status_changed"]),
     count: z.number().int().min(2).max(100_000),
     href: z.string().startsWith("/").max(2_000),
-    subscriptionIds: z.array(uuidSchema).max(100).optional(),
+    subscriptionIds: z
+      .array(uuidSchema)
+      .max(PUSH_RETRY_SUBSCRIPTIONS_MAX)
+      .optional(),
   }),
   "instance/backup.run": z.object({ trigger: z.enum(["schedule", "manual"]) }),
   "instance/update.check": z.object({}).strict(),

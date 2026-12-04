@@ -13,6 +13,11 @@ import {
   updateDeployTarget,
   updateTargetSchema,
 } from "@/server/services/deploys";
+import {
+  getImportOptions,
+  importRepository,
+  importRepositorySchema,
+} from "@/server/services/deploys-import";
 import { json, param, query } from "@/server/validation";
 
 /**
@@ -58,4 +63,17 @@ export const deploysRouter = sessionRouter()
   )
   .post("/rollback", json(z.object({ targetId: uuidSchema })), async (c) =>
     c.json(await rollbackTarget(c.req.valid("json").targetId))
-  );
+  )
+  // Import repository (the target dialog): whether the caller may, and from
+  // which CI connections; then the import itself (registration if needed and
+  // the project source). The target is created through POST /targets.
+  .get(
+    "/import-options",
+    query(z.object({ environmentId: uuidSchema })),
+    async (c) =>
+      c.json(await getImportOptions(c.req.valid("query").environmentId))
+  )
+  .post("/import-repository", json(importRepositorySchema), async (c) => {
+    const { environmentId, ...input } = c.req.valid("json");
+    return c.json(await importRepository(environmentId, input));
+  });

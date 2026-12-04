@@ -245,6 +245,23 @@ function repoKey(repoFullName: string): string {
 }
 
 /**
+ * The key a new service registered from a repository gets: the one a
+ * Menara-generated pipeline file left behind names, when free (so the
+ * registration may recommit that file; another key is refused), else the
+ * repository name's (`owner/canary-b` → `canary-b`), de-duplicated against
+ * `taken` with -2, -3, ...
+ */
+export function newServiceKey(
+  repoFullName: string,
+  pipeline: RepoDetection["pipeline"],
+  taken: ReadonlySet<string>
+): string {
+  return pipeline.kind === "menara" && !taken.has(pipeline.componentKey)
+    ? pipeline.componentKey
+    : uniqueKey(repoKey(repoFullName), taken);
+}
+
+/**
  * The default shared database name, or the first variant no name on the host
  * overlaps under the shared-database rule (`x` vs `x_...`): `cnry_canary_2`
  * next to `cnry_canary` becomes `cnry_canary2`, then `cnry_canary22`, ...
@@ -387,12 +404,11 @@ export function resolveNewEnvironment(
       return;
     }
     const pipeline = repo.detection.pipeline;
-    // A Menara-generated file left behind names its component; keeping that
-    // key lets the registration recommit the file (another key is refused).
-    const componentKey =
-      pipeline.kind === "menara" && !takenComponents.has(pipeline.componentKey)
-        ? pipeline.componentKey
-        : uniqueKey(repoKey(pickedRepo.repoFullName), takenComponents);
+    const componentKey = newServiceKey(
+      pickedRepo.repoFullName,
+      pipeline,
+      takenComponents
+    );
     takenComponents.add(componentKey);
     // Detection decides the pipeline unless an admin chose it: a custom
     // pipeline file is used, else one is generated.

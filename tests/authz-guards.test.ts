@@ -408,6 +408,15 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     rollbackTargetFor:
       /requireProjectPermissionIn\([\s\S]*deploy: \["rollback"\]/,
   },
+  // Import repository: deploy:configure on the environment's project and
+  // canRegisterApp (registration's own role gate), both before any read.
+  "server/services/deploys-import.ts": {
+    importRepository: /requireImporter\(environmentId\)/,
+    requireImporter:
+      /requireProjectPermission\(\s*\{ environmentId \},\s*\{ deploy: \["configure"\] \}[\s\S]*canRegisterApp\(session\.user\.role\)/,
+    getImportOptions:
+      /requireProjectPermission\(\s*\{ environmentId \},\s*\{ deploy: \["view"\] \}[\s\S]*canProject\(role, \{ deploy: \["configure"\] \}\)[\s\S]*canRegisterApp\(session\.user\.role\)/,
+  },
   "server/services/backups.ts": {
     getBackupList:
       /requireAnyProjectPermission\([^)]*database: \["backup"\][^)]*database: \["restore"\]/s,

@@ -1,0 +1,291 @@
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { recordActivity } from "@/lib/activity";
+import { getComponent, linkedCiRepos } from "@/lib/apps";
+import { requireProjectPermission } from "@/lib/authz";
+import type { BuildSpec } from "@/lib/ci/build-spec";
+import { db } from "@/lib/db";
+import { projects } from "@/lib/db/schema";
+import { componentKeySchema } from "@/lib/deploy/validation";
+import { canProject, canRegisterApp } from "@/lib/permissions";
+import { insertProjectService } from "@/lib/project-sources";
+import { listServices } from "@/lib/service-catalog";
+import { suggestedBuildSpec } from "@/lib/setup/detect";
+import { newServiceKey } from "@/lib/setup/new-environment";
+import { uuidSchema } from "@/lib/validation";
+import { CodedHTTPException, forbidden } from "@/server/errors";
+import {
+  listRegistrableRepos,
+  listRegistrationConnections,
+  type PipelineFileFailure,
+  type RegistrableRepo,
+} from "@/server/services/apps";
+import {
+  detectSetupRepo,
+  registerNewServices,
+  repoDefaultBranch,
+} from "@/server/services/new-environment";
+
+/**
+ * Import repository (the deploy target dialog): an engineer picks a CI
+ * repository and gets a service to target without an admin. A registered
+ * repository gives its service (the caller picks one when it builds several);
+ * another is registered with the New environment page's defaults
+ * (registerNewServices: key from the repository name, detection's pipeline,
+ * the server-derived build spec, the repository's default branch). Either
+ * way the service becomes one of the project's sources. The target itself is
+ * created by the dialog's usual endpoint.
+ *
+ * Who: deploy:configure on the environment's project plus canRegisterApp
+ * (registration's role gate). Only server-derived build specs are committed,
+ * as on the New environment page, so integration:manage is not needed; a
+ * repository with its own pipeline file is refused (pipelineFileExists): an
+ * admin registers it under Admin → Services.
+ *
+ * A registration is never rolled back: when adding the source fails after
+ * it, the refusal says so (importSourceFailed) and a retry finds the
+ * repository registered and only adds the source.
+ */
+
+export const importRepositorySchema = z
+  .object({
+    environmentId: uuidSchema,
+    ciConnectionId: uuidSchema,
+    forgeRemoteId: z.string().trim().min(1).max(255),
+    // Which service of a repository building several.
+    componentKey: componentKeySchema.optional(),
+  })
+  .strict();
+
+export type ImportRepositoryInput = Omit<
+  z.infer<typeof importRepositorySchema>,
+  "environmentId"
+>;
+
+export type ImportedRepository = {
+  componentKey: string;
+  buildSpec: BuildSpec | null;
+  /** The repository's default branch (else `main`): the target's branch. */
+  defaultBranch: string;
+  /** The target kind the build spec deploys as. */
+  kindHint: "compose" | "jar" | "static";
+  /** True when this import registered the service. */
+  registered: boolean;
+  /** Branches the generated pipeline file was not committed to (a warning). */
+  pipelineFileFailures: PipelineFileFailure[];
+};
+
+export type ImportOptions = {
+  canImport: boolean;
+  /** The CI connections the caller may import from (empty without canImport). */
+  connections: { id: string; name: string }[];
+};
+
+/** deploy:configure on the environment's project, and canRegisterApp. */
+async function requireImporter(
+  environmentId: string
+): Promise<{ userId: string; projectId: string }> {
+  const { session, projectId } = await requireProjectPermission(
+    { environmentId },
+    { deploy: ["configure"] }
+  );
+  if (!canRegisterApp(session.user.role)) forbidden();
+  return { userId: session.user.id, projectId };
+}
+
+/**
+ * The registration connections whose repository files Menara can read
+ * (detection needs them, as the New environment page's repo search).
+ */
+async function importConnections(): Promise<ImportOptions["connections"]> {
+  return (await listRegistrationConnections())
+    .filter((c) => c.forge === "bitbucket" && c.hasForgeToken)
+    .map(({ id, name }) => ({ id, name }));
+}
+
+/** What the target dialog needs to offer Import repository. */
+export async function getImportOptions(
+  environmentId: string
+): Promise<ImportOptions> {
+  const { session, role } = await requireProjectPermission(
+    { environmentId },
+    { deploy: ["view"] }
+  );
+  const canImport =
+    canProject(role, { deploy: ["configure"] }) &&
+    canRegisterApp(session.user.role);
+  if (!canImport) return { canImport: false, connections: [] };
+  return { canImport: true, connections: await importConnections() };
+}
+
+function kindHint(buildSpec: BuildSpec | null): ImportedRepository["kindHint"] {
+  return buildSpec?.artifact?.kind ?? "compose";
+}
+
+/** Every service the repository already builds, by key. */
+async function servicesOfRepo(
+  ciConnectionId: string,
+  repo: RegistrableRepo
+): Promise<string[]> {
+  const linked = await linkedCiRepos(ciConnectionId);
+  const keys = linked
+    .filter(
+      (l) =>
+        (repo.ciRepoId !== "" && l.ciRepoId === repo.ciRepoId) ||
+        l.repoFullName === repo.fullName
+    )
+    .map((l) => l.componentKey);
+  return [...new Set(keys)].sort();
+}
+
+/** The service picked among the repository's, or 400 componentChoiceRequired. */
+function chooseService(keys: string[], choice: string | undefined): string {
+  const only = keys.length === 1 ? keys[0] : undefined;
+  const chosen = choice === undefined ? only : keys.find((k) => k === choice);
+  if (chosen) return chosen;
+  throw new CodedHTTPException(
+    400,
+    "componentChoiceRequired",
+    `The repository builds several services: choose one of ${keys.join(", ")}`,
+    { componentKeys: keys.join(",") }
+  );
+}
+
+/**
+ * Registers a repository no service builds yet with the New environment
+ * defaults, the environment's branch being its default branch.
+ */
+async function registerRepo(
+  ciConnectionId: string,
+  repo: RegistrableRepo,
+  branch: string
+): Promise<{
+  componentKey: string;
+  buildSpec: BuildSpec;
+  pipelineFileFailures: PipelineFileFailure[];
+}> {
+  const detection = await detectSetupRepo(
+    ciConnectionId,
+    repo.fullName,
+    branch
+  );
+  if (detection.pipeline.kind === "custom") {
+    throw new CodedHTTPException(
+      409,
+      "pipelineFileExists",
+      `${repo.fullName} has its own pipeline file: an admin registers it in Admin → Services`
+    );
+  }
+  const taken = new Set((await listServices()).map((s) => s.key));
+  const componentKey = newServiceKey(repo.fullName, detection.pipeline, taken);
+  const buildSpec = suggestedBuildSpec(detection, componentKey, branch);
+  if (!buildSpec) {
+    throw new CodedHTTPException(
+      400,
+      "repoNotBuildable",
+      `Menara cannot build ${repo.fullName}: it needs a compose file and a Dockerfile`
+    );
+  }
+  const pipelineFileFailures = await registerNewServices(
+    [
+      {
+        repoFullName: repo.fullName,
+        ciConnectionId,
+        componentKey,
+        pipelineMode: "generated",
+        buildSpec,
+      },
+    ],
+    { [componentKey]: [branch] }
+  );
+  return { componentKey, buildSpec, pipelineFileFailures };
+}
+
+/**
+ * Adds the service to the project's sources directly (insertProjectService,
+ * as a target insert does), not through addProjectSource: an importer holds
+ * deploy:configure, not necessarily environment:create. A row really added is
+ * logged as the explicit action it is.
+ */
+async function ensureSource(
+  userId: string,
+  projectId: string,
+  componentKey: string
+): Promise<void> {
+  let added: boolean;
+  try {
+    added = await insertProjectService(projectId, componentKey);
+  } catch (error) {
+    console.error(`Adding ${componentKey} to the project's sources:`, error);
+    throw new CodedHTTPException(
+      500,
+      "importSourceFailed",
+      `Service ${componentKey} is registered, but adding it to the project's sources failed: import the repository again`,
+      { componentKey }
+    );
+  }
+  if (!added) return;
+  const [project] = await db
+    .select({ name: projects.name })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  await recordActivity({
+    actorId: userId,
+    action: "project.sourceAdded",
+    entityType: "project",
+    entityId: projectId,
+    data: { project: project?.name ?? "?", service: componentKey },
+  });
+}
+
+/** POST /api/deploys/import-repository. */
+export async function importRepository(
+  environmentId: string,
+  input: ImportRepositoryInput
+): Promise<ImportedRepository> {
+  const { userId, projectId } = await requireImporter(environmentId);
+  const { ciConnectionId, forgeRemoteId } = input;
+  if (!(await importConnections()).some((c) => c.id === ciConnectionId)) {
+    throw new CodedHTTPException(
+      400,
+      "noRegistrationConnection",
+      "Repositories cannot be imported from this CI connection"
+    );
+  }
+  const repo = (await listRegistrableRepos(ciConnectionId)).find(
+    (r) => r.forgeRemoteId === forgeRemoteId
+  );
+  if (!repo) {
+    throw new CodedHTTPException(
+      404,
+      "repoNotFound",
+      "The CI server does not list this repository"
+    );
+  }
+  const defaultBranch = repoDefaultBranch(repo);
+
+  const existing = await servicesOfRepo(ciConnectionId, repo);
+  if (existing.length > 0) {
+    const componentKey = chooseService(existing, input.componentKey);
+    await ensureSource(userId, projectId, componentKey);
+    const buildSpec = (await getComponent(componentKey))?.buildSpec ?? null;
+    return {
+      componentKey,
+      buildSpec,
+      defaultBranch,
+      kindHint: kindHint(buildSpec),
+      registered: false,
+      pipelineFileFailures: [],
+    };
+  }
+
+  const registered = await registerRepo(ciConnectionId, repo, defaultBranch);
+  await ensureSource(userId, projectId, registered.componentKey);
+  return {
+    ...registered,
+    defaultBranch,
+    kindHint: kindHint(registered.buildSpec),
+    registered: true,
+  };
+}

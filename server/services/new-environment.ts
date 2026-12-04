@@ -37,6 +37,7 @@ import {
   type NewEnvironmentContext,
   type NewEnvironmentInput,
   type NewEnvironmentPlan,
+  type NewEnvironmentRegistration,
   newEnvironmentInputSchema,
   resolveNewEnvironment,
 } from "@/lib/setup/new-environment";
@@ -274,8 +275,11 @@ const DETECTION_CODES: Record<number, [string, string]> = {
   502: ["ciUnavailable", "Reading the repository failed"],
 };
 
-/** detectComponentRepo, with a stable code on each of its refusals. */
-async function detect(
+/**
+ * detectComponentRepo, with a stable code on each of its refusals (also the
+ * import of a repository, server/services/deploys-import).
+ */
+export async function detectSetupRepo(
   ciConnectionId: string,
   repoFullName: string,
   branch: string
@@ -303,7 +307,11 @@ async function detect(
  */
 async function detectQuietly(service: Service, branch: string) {
   try {
-    return await detect(service.ciConnectionId, service.repoFullName, branch);
+    return await detectSetupRepo(
+      service.ciConnectionId,
+      service.repoFullName,
+      branch
+    );
   } catch (error) {
     if (!(error instanceof HTTPException)) throw error;
     return null;
@@ -382,7 +390,11 @@ async function loadContext(
       return {
         repoFullName: r.repoFullName,
         ciConnectionId: r.ciConnectionId,
-        detection: await detect(r.ciConnectionId, r.repoFullName, r.branch),
+        detection: await detectSetupRepo(
+          r.ciConnectionId,
+          r.repoFullName,
+          r.branch
+        ),
         component: component ? { componentKey: component.key } : null,
       };
     })
@@ -533,13 +545,13 @@ function issueRefusal(
       );
 }
 
-/** The registration rows of the plan's new repos. */
+/** The registration rows of new repos. */
 async function registrationComponents(
-  plan: NewEnvironmentPlan
+  registrations: readonly NewEnvironmentRegistration[]
 ): Promise<RegisterComponentInput[]> {
   const reposByConnection = new Map<string, CiRepo[]>();
   const components: RegisterComponentInput[] = [];
-  for (const r of plan.registrations) {
+  for (const r of registrations) {
     let repos = reposByConnection.get(r.ciConnectionId);
     if (!repos) {
       const provider = await getProviderForConnection(r.ciConnectionId);
@@ -573,20 +585,29 @@ function environmentBranches(plan: NewEnvironmentPlan): EnvironmentBranches {
 }
 
 /**
- * Registers the plan's new repos as services (no app); returns the branches
- * the generated pipeline file was not committed to. A generated service's
- * build spec is the resolver's: detection's suggestion, or an admin's
- * advanced.pipelines choice (authorize gates it), never other input.
+ * Registers new repos as services (no app); returns the branches the
+ * generated pipeline file was not committed to. A generated service's build
+ * spec must be server-derived: detection's suggestion, or an admin's
+ * advanced.pipelines choice (authorize gates it), never other input. Shared
+ * with the import of a repository (server/services/deploys-import).
  */
-async function registerRepos(
-  plan: NewEnvironmentPlan
+export async function registerNewServices(
+  registrations: readonly NewEnvironmentRegistration[],
+  branches: EnvironmentBranches
 ): Promise<PipelineFileFailure[]> {
-  if (plan.registrations.length === 0) return [];
+  if (registrations.length === 0) return [];
   const parsed = registerServicesSchema.safeParse({
-    services: await registrationComponents(plan),
+    services: await registrationComponents(registrations),
   });
   if (!parsed.success) badRequest("Invalid registration", "invalidInput");
-  return registerSetupServices(parsed.data.services, environmentBranches(plan));
+  return registerSetupServices(parsed.data.services, branches);
+}
+
+/** Registers the plan's new repos as services (registerNewServices). */
+function registerRepos(
+  plan: NewEnvironmentPlan
+): Promise<PipelineFileFailure[]> {
+  return registerNewServices(plan.registrations, environmentBranches(plan));
 }
 
 /**
@@ -722,6 +743,13 @@ export async function createNewEnvironment(
   return { ...created, buildFailures, pipelineFileFailures };
 }
 
+/** The repository's main branch on the forge, else `main`. */
+export function repoDefaultBranch(repo: Pick<CiRepo, "defaultBranch">): string {
+  return branchSchema.safeParse(repo.defaultBranch).success
+    ? (repo.defaultBranch as string)
+    : "main";
+}
+
 export type SetupRepo = {
   ciConnectionId: string;
   repoFullName: string;
@@ -755,9 +783,7 @@ export async function searchSetupRepos(q: string): Promise<SetupRepo[]> {
         ciConnectionId: connection.id,
         repoFullName: repo.fullName,
         componentKey: component?.key ?? null,
-        defaultBranch: branchSchema.safeParse(repo.defaultBranch).success
-          ? (repo.defaultBranch as string)
-          : "main",
+        defaultBranch: repoDefaultBranch(repo),
       });
     }
   }

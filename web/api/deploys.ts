@@ -62,3 +62,21 @@ export async function rollbackTarget(targetId: Body<"rollback">["targetId"]) {
 export type DeployTargetState = Awaited<
   ReturnType<typeof listDeployTargets>
 >[number];
+
+export async function getImportOptions(environmentId: string) {
+  return parseResponse(
+    routes["import-options"].$get({ query: { environmentId } })
+  );
+}
+
+export const getImportOptionsQuery = (
+  ...args: Parameters<typeof getImportOptions>
+) =>
+  queryOptions({
+    queryKey: ["deploys", "getImportOptions", args],
+    queryFn: () => getImportOptions(...args),
+  });
+
+export async function importRepository(input: Body<"import-repository">) {
+  return parseResponse(routes["import-repository"].$post({ json: input }));
+}

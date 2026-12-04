@@ -196,9 +196,11 @@ export function DocumentForm({
   const isEdit = mode.type === "edit";
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      // `code` covers layouts where the S key types a non-Latin letter.
-      if ((e.key.toLowerCase() !== "s" && e.code !== "KeyS") || e.isComposing)
-        return;
+      // A Latin `key` decides (so Dvorak's Ctrl+O stays Ctrl+O); `code`
+      // covers layouts where the S key types a non-Latin letter.
+      const latin = /^[a-z]$/i.test(e.key);
+      const isS = latin ? e.key.toLowerCase() === "s" : e.code === "KeyS";
+      if (!isS || e.isComposing) return;
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       if (!isSaveShortcutTarget(e.target)) return;
       e.preventDefault();

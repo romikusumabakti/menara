@@ -345,6 +345,18 @@ describe("Ctrl/Cmd+S", () => {
     expect(api.updateDocument).toHaveBeenCalledTimes(1);
   });
 
+  it("ignores Ctrl+O typed on the S key of a Latin layout like Dvorak", async () => {
+    await render(edit);
+    await typeTitle("Changed");
+    const ev = await press(title(), {
+      ctrlKey: true,
+      key: "o",
+      code: "KeyS",
+    });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(api.updateDocument).not.toHaveBeenCalled();
+  });
+
   it("swallows the browser dialog but writes nothing when an edit is clean", async () => {
     await render(edit);
     const ev = await press(title());

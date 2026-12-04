@@ -109,6 +109,8 @@ export function DocumentForm({
   );
   const [docType, setDocType] = useState<DocType>(doc?.docType ?? "doc");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const collectionName =
+    collections.find((c) => c.id === collectionId)?.name ?? t("collection");
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const editorRef = useRef<EditorHandle>(null);
 
@@ -307,7 +309,7 @@ export function DocumentForm({
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
               e.preventDefault();
-              editorRef.current?.focus();
+              editorRef.current?.focus(content ? "start" : "end");
             }}
             placeholder={t("titlePlaceholder")}
             className="block min-h-8 w-full resize-none break-words border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight outline-none field-sizing-content placeholder:text-muted-foreground/60"
@@ -331,7 +333,7 @@ export function DocumentForm({
                     <Button
                       type="button"
                       id="doc-collection"
-                      aria-label={t("collection")}
+                      aria-label={`${t("collection")}: ${collectionName}`}
                       variant="outline"
                       size="xs"
                       className="max-w-60 font-normal"
@@ -340,10 +342,7 @@ export function DocumentForm({
                   content: (
                     <>
                       <Folder className="size-3" aria-hidden />
-                      <span className="truncate">
-                        {collections.find((c) => c.id === collectionId)?.name ??
-                          t("collection")}
-                      </span>
+                      <span className="truncate">{collectionName}</span>
                     </>
                   ),
                 }}
@@ -355,7 +354,7 @@ export function DocumentForm({
             >
               <SelectTrigger
                 id="doc-type"
-                aria-label={t("docTypeLabel")}
+                aria-label={`${t("docTypeLabel")}: ${t(`docType.${docType}`)}`}
                 size="sm"
                 className="h-6 gap-1 px-2 text-xs"
               >

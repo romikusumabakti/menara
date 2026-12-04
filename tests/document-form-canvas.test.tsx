@@ -47,7 +47,7 @@ const collections = [
 const existing = {
   id: "d1",
   title: "Intro",
-  content: "",
+  content: "Body text",
   collectionId: COL,
   publishedAt: null,
   docType: "doc",
@@ -115,6 +115,26 @@ describe("canvas title", () => {
     });
     expect(ev.defaultPrevented).toBe(true);
     expect(editor.focus).toHaveBeenCalledTimes(1);
+    expect(editor.focus).toHaveBeenCalledWith("start");
+  });
+
+  it("puts the caret at the end when the body is empty", async () => {
+    const empty = {
+      ...(existing as object),
+      content: "",
+    } as never;
+    await render(
+      <DocumentForm
+        mode={{ type: "edit", canDelete: false, document: empty }}
+        collections={collections}
+      />
+    );
+    await act(async () => {
+      title().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+    expect(editor.focus).toHaveBeenCalledWith("end");
   });
 
   it("does not hijack Enter during IME composition", async () => {
@@ -153,6 +173,20 @@ describe("properties row", () => {
     expect(row?.querySelector("#doc-type")).not.toBeNull();
     expect(row?.textContent).toContain("Handbook");
     expect(document.querySelector("label[for=doc-title]")).toBeNull();
+  });
+
+  it("names each chip with its label and current value", async () => {
+    await render(edit);
+    expect(
+      document.querySelector("#doc-collection")?.getAttribute("aria-label")
+    ).toBe("Collection: Handbook");
+    const type = document
+      .querySelector("#doc-type")
+      ?.getAttribute("aria-label");
+    expect(type).toMatch(/^Type: \S/);
+    expect(type).toBe(
+      `${type?.split(":")[0]}: ${messages.knowledge.docType.doc}`
+    );
   });
 
   it("omits Collection in create mode", async () => {

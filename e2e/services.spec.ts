@@ -187,11 +187,15 @@ test("register services, add them to a project, target one, then create an envir
   });
   for (const service of [API, WORKER]) {
     await expect(
-      page
-        .locator('[data-slot="card-title"]')
-        .getByText(service, { exact: true })
+      page.getByRole("tab", { name: new RegExp(service) })
     ).toBeVisible();
   }
+  await page.getByRole("tab", { name: new RegExp(WORKER) }).click();
+  await expect(
+    page
+      .locator('[data-slot="card-title"]')
+      .getByText(WORKER, { exact: true })
+  ).toBeVisible();
 });
 
 test("old repository and app URLs land on Services", async ({ page }) => {

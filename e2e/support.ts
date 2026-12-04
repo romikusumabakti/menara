@@ -123,7 +123,17 @@ export async function seedPublicOAuthClient(baseURL: string, name: string) {
       values
         (${randomUUID()}, ${clientId}, ${name}, ${[OAUTH_CALLBACK]}, 'none',
          'native', ${["authorization_code", "refresh_token"]}, ${["code"]},
-         ${["offline_access", "read", "database:read", "issues:write", "deploys:write"]},
+         ${[
+           "offline_access",
+           "read",
+           "database:read",
+           "issues:write",
+           "knowledge:write",
+           "deploys:write",
+           "databases:write",
+           "services:write",
+           "clock:write",
+         ]},
          true, false, false, now(), now())`;
     await sql`
       insert into oauth_client_resources (id, client_id, resource_id, created_at)

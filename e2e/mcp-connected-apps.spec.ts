@@ -86,7 +86,7 @@ test("approve, list and revoke a connected app", async ({ page, baseURL }) => {
   // The setup card is built from this instance's URL.
   await expect(
     page.getByText(
-      new RegExp(`mcp add --transport http \\S+ ${origin}/api/mcp`)
+      new RegExp(`mcp add --scope user --transport http \\S+ ${origin}/api/mcp`)
     )
   ).toBeVisible();
 

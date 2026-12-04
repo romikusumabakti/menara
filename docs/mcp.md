@@ -33,22 +33,68 @@ servers and service logs, code (list, read, search), commit history
 
 | Scope | Tools |
 | --- | --- |
-| `read` | the read tools above (required on every grant) |
+| `read` | the read tools above, and `get_run` (the status and steps of a run another tool queued); required on every grant |
 | `database:read` | `list_tables`, `query_database`: only on environments where Assistant database access is on, through the same read-only role. Query results go to the AI model the client uses. |
 | `issues:write` | `create_issue`, `update_issue`, `add_issue_comment`, `bulk_update_issues`, `record_test_run` |
-| `knowledge:write` | `create_document`, `update_document` (exact text edits), `move_document` |
-| `deploys:write` | `deploy`, `rollback` |
+| `knowledge:write` | `create_document`, `update_document`, `move_document` |
+| `deploys:write` | `deploy`, `rollback`, `lock_deploys`, `unlock_deploys` |
+| `databases:write` | `create_backup`, `set_backup_note`, `create_database` |
+| `services:write` | `control_service` (restart, start or stop a service; start and stop need an engineer) |
+| `clock:write` | `set_mock_time` (travel, freeze, advance or reset the mock clock; durations are ISO-8601, such as `PT90M` or `P3D`; an environment on the legacy clock refuses freeze) |
 
 Clients may also ask for `offline_access` (refresh tokens). Every write runs
 the same permission check as the matching UI action, respects deploy locks,
 and is recorded in the activity log as the person, "via <client>".
 
+Tools are listed by the person's role, whatever scopes the grant holds, so an
+agent learns what its person can do. The scope is checked when a tool is
+called (see Scopes and step-up below).
+
 ### The environment rule
 
-Agents may `deploy` and `rollback` only on environments whose kind is `dev`,
-`qa` or `sandbox`. Any other kind (`release`, `prod`, `demo`, or no kind set)
-is refused with the code `mcpEnvironmentReadOnly`; use the UI for those.
-Reads work wherever the person's role allows.
+Every tool that acts on an environment (`deploy`, `rollback`, `lock_deploys`,
+`unlock_deploys`, `create_backup`, `set_backup_note`, `create_database`,
+`control_service` and `set_mock_time`) runs only on environments whose kind is
+`dev`, `qa` or `sandbox`.
+Any other kind (`release`, `prod`, `demo`, or no kind set) is refused with the
+code `mcpEnvironmentReadOnly`, before anything is queued or written; use the
+UI for those. Reads work wherever the person's role allows.
+
+### Knowledge edits
+
+`update_document` changes a document by exact text replacement: each edit
+gives an `oldText` that must occur exactly once and the `newText` for it, and
+nothing is written unless every edit applies. The call carries the `version`
+that `read_knowledge` returned; if the document has a newer version by the
+time of the write (someone saved meanwhile), the call is refused with
+`versionConflict` and the current version, and the agent reads again and
+retries. Edits apply to the stored text, never to the redacted or cut view the
+agent reads, so a document longer than `read_knowledge` shows (64 KB) refuses
+text edits with `documentTooLongForEdits`; its title and publish state can
+still change, and the text is edited in the web UI. `create_document` and
+`move_document` name a collection by id, exact name or slug of its name; two
+collections that match are refused with `ambiguousCollection` and their ids,
+and the retry uses the id.
+
+### Scopes and step-up
+
+A grant holds the scopes the person ticked. When a client calls a tool whose
+scope the grant lacks, Menara answers HTTP 403 with a `WWW-Authenticate`
+challenge (`error="insufficient_scope"`) that asks for the token's current
+scopes plus the missing ones; nothing is run. What happens next depends on the
+client:
+
+- **Claude Code and Claude connectors (claude.ai, Claude Desktop)** follow the
+  challenge: they send the person back to the consent page with the wider
+  scope list, and the call is retried once the person approves.
+- **Other clients** may only show the error. Disconnect and connect again,
+  approve the extra scope on the consent page, and call the tool again.
+- **Cursor** reportedly lacks step-up support (see its forum), so use the
+  reconnect route there. **Zed** is unverified: try the reconnect route if the
+  call fails with a scope error.
+
+Untick scopes you do not need; an agent that holds only `read` still sees
+every tool its role allows and can ask for more when it needs it.
 
 ### Limits
 

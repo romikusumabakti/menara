@@ -182,12 +182,42 @@ describe("computeLinks", () => {
     ]);
   });
 
-  it("never links two servers to the same guest", () => {
+  it("does not auto-link when two servers config-match the same guest", () => {
     const r = computeLinks(
       [server("s1", ["10.0.0.5"]), server("s2", ["10.0.0.5"])],
       [guest("g1", [cfg("10.0.0.5")])]
     );
-    expect(r.autoLinks).toEqual([{ serverId: "s1", guestId: "g1" }]);
-    expect(r.suggestions).toEqual([]);
+    expect(r.autoLinks).toEqual([]);
+    expect(r.suggestions).toEqual([
+      { serverId: "s1", guestIds: ["g1"], kind: "ambiguous" },
+      { serverId: "s2", guestIds: ["g1"], kind: "ambiguous" },
+    ]);
+  });
+
+  it("gives the same result when server and guest order are reversed", () => {
+    const servers = [
+      server("s1", ["10.0.0.5"]),
+      server("s2", ["10.0.0.5"]),
+      server("s3", ["10.0.0.7"]),
+      server("s4", ["10.0.0.8"], "g9"),
+    ];
+    const guests = [
+      guest("g1", [cfg("10.0.0.5")]),
+      guest("g2", [nm("10.0.0.5")]),
+      guest("g3", [cfg("10.0.0.7")]),
+      guest("g4", [nm("10.0.0.8")]),
+      guest("g9", [], { missing: true, linkedServerId: "s4" }),
+    ];
+    expect(computeLinks([...servers].reverse(), [...guests].reverse())).toEqual(
+      computeLinks(servers, guests)
+    );
+  });
+
+  it("ignores servers with no comparable addresses", () => {
+    const r = computeLinks(
+      [server("s1", [], "g1"), server("s2", [])],
+      [guest("g1", [cfg("10.0.0.9")], { linkedServerId: "s1" })]
+    );
+    expect(r).toEqual({ autoLinks: [], suggestions: [], drift: [] });
   });
 });

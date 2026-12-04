@@ -35,18 +35,34 @@ export type LinkResult = {
   }>;
 };
 
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Order-independent: outputs and guest id lists are sorted by id. */
 export function computeLinks(
   servers: ServerAddrs[],
   guests: GuestAddrs[]
 ): LinkResult {
   const result: LinkResult = { autoLinks: [], suggestions: [], drift: [] };
   const byId = new Map(guests.map((g) => [g.guestId, g]));
-  const claimed = new Set<string>();
   const candidates = guests.filter(
     (g) => !g.missing && g.linkedServerId === null
   );
 
-  for (const server of servers) {
+  // Servers without comparable addresses (for example a DNS name that did not
+  // resolve this run) produce nothing: no match and no drift.
+  const usable = servers.filter((s) => s.addresses.length > 0);
+
+  type Pending = {
+    serverId: string;
+    linked: boolean;
+    matches: string[];
+    configMatches: string[];
+  };
+  const pending: Pending[] = [];
+  // How many unlinked servers config-match each guest.
+  const configClaims = new Map<string, number>();
+
+  for (const server of usable) {
     const own = new Set(server.addresses);
     const linked = server.linkedGuestId
       ? byId.get(server.linkedGuestId)
@@ -68,38 +84,51 @@ export function computeLinks(
       }
     }
 
-    const pool = candidates.filter((g) => !claimed.has(g.guestId));
-    const matches = pool.filter((g) =>
+    const matches = candidates.filter((g) =>
       g.addresses.some((a) => own.has(a.address))
     );
     if (matches.length === 0) continue;
-    const ids = matches.map((g) => g.guestId);
+    const configMatches = matches.filter((g) =>
+      g.addresses.some((a) => a.source === "config" && own.has(a.address))
+    );
+    if (!server.linkedGuestId)
+      for (const g of configMatches)
+        configClaims.set(g.guestId, (configClaims.get(g.guestId) ?? 0) + 1);
+    pending.push({
+      serverId: server.serverId,
+      linked: server.linkedGuestId !== null,
+      matches: matches.map((g) => g.guestId).sort(byText),
+      configMatches: configMatches.map((g) => g.guestId),
+    });
+  }
 
-    if (server.linkedGuestId) {
+  for (const p of pending) {
+    if (p.linked) {
       result.suggestions.push({
-        serverId: server.serverId,
-        guestIds: ids,
-        kind: matches.length === 1 ? "moved" : "ambiguous",
+        serverId: p.serverId,
+        guestIds: p.matches,
+        kind: p.matches.length === 1 ? "moved" : "ambiguous",
       });
       continue;
     }
-
-    const byConfig = matches.filter((g) =>
-      g.addresses.some((a) => a.source === "config" && own.has(a.address))
-    );
-    if (byConfig.length === 1 && byConfig[0]) {
-      result.autoLinks.push({
-        serverId: server.serverId,
-        guestId: byConfig[0].guestId,
-      });
-      claimed.add(byConfig[0].guestId);
-    } else {
-      result.suggestions.push({
-        serverId: server.serverId,
-        guestIds: ids,
-        kind: matches.length === 1 ? "guessed" : "ambiguous",
-      });
+    const only = p.configMatches.length === 1 ? p.configMatches[0] : undefined;
+    if (only && configClaims.get(only) === 1) {
+      result.autoLinks.push({ serverId: p.serverId, guestId: only });
+      continue;
     }
+    const kind =
+      p.configMatches.length === 0 && p.matches.length === 1
+        ? "guessed"
+        : "ambiguous";
+    result.suggestions.push({
+      serverId: p.serverId,
+      guestIds: p.matches,
+      kind,
+    });
   }
+
+  result.autoLinks.sort((a, b) => byText(a.serverId, b.serverId));
+  result.suggestions.sort((a, b) => byText(a.serverId, b.serverId));
+  result.drift.sort((a, b) => byText(a.serverId, b.serverId));
   return result;
 }

@@ -1,0 +1,259 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import postgres from "postgres";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+// The previous-copy bookkeeping against a real Postgres: the local
+// menara-postgres container, a scratch database migrated with `menara migrate`
+// and dropped afterwards.
+//
+//   SAFE_RESTORE_SCRATCH_DB=1 env -u SECRETS_KEY bun --bun vitest run tests/db-restore-copies-scratch.test.ts
+const enabled = process.env.SAFE_RESTORE_SCRATCH_DB === "1";
+const CONTAINER = "menara-postgres";
+const DB_NAME = "db_restore_copies_scratch";
+
+function psql(db: string, args: string[]) {
+  return execFileSync(
+    "podman",
+    [
+      "exec",
+      CONTAINER,
+      "psql",
+      "-U",
+      "postgres",
+      "-d",
+      db,
+      "-q",
+      "-v",
+      "ON_ERROR_STOP=1",
+      ...args,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+  );
+}
+
+describe.skipIf(!enabled)("previous copies on Postgres", () => {
+  let client: ReturnType<typeof postgres>;
+  let previousUrl: string | undefined;
+  let serverId = "";
+  let otherServerId = "";
+  let hostId = "";
+  let userId = "";
+  let runId = "";
+
+  beforeAll(async () => {
+    const password = encodeURIComponent(
+      execFileSync("podman", [
+        "exec",
+        CONTAINER,
+        "printenv",
+        "POSTGRES_PASSWORD",
+      ])
+        .toString()
+        .trim()
+    );
+    const url = `postgres://postgres:${password}@127.0.0.1:5432/${DB_NAME}`;
+    psql("postgres", [
+      "-c",
+      `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`,
+      "-c",
+      `CREATE DATABASE ${DB_NAME}`,
+    ]);
+    const result = spawnSync("bun", ["scripts/cli.ts", "migrate"], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        DATABASE_URL: url,
+      },
+    });
+    if (result.status !== 0)
+      throw new Error(`migrate failed: ${result.stderr}`);
+    previousUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = url;
+    client = postgres(url, { max: 1, onnotice: () => {} });
+    const [a] = await client`
+      insert into servers (name, host, username)
+      values ('acme-a', '10.0.0.5', 'deploy') returning id`;
+    serverId = a?.id as string;
+    const [b] = await client`
+      insert into servers (name, host, username)
+      values ('acme-b', '10.0.0.6', 'deploy') returning id`;
+    otherServerId = b?.id as string;
+    const [host] = await client`
+      insert into database_hosts (server_id, container_name, backup_path, label)
+      values (${serverId}::uuid, 'acme-pg', '/backups', 'ACME shared')
+      returning id`;
+    hostId = host?.id as string;
+    const [user] = await client`
+      insert into users (id, name, email, email_verified)
+      values (uuidv7(), 'QA One', 'qa@example.com', true) returning id`;
+    userId = user?.id as string;
+    const [project] = await client`
+      insert into projects (name, key) values ('ACME', 'ACME') returning id`;
+    const [env] = await client`
+      insert into environments (project_id, name, slug)
+      values (${project?.id}::uuid, 'ACME env', 'acme-env') returning id`;
+    const [run] = await client`
+      insert into runs (environment_id, description, status, output, run_at)
+      values (${env?.id}::uuid, 'restore', 'started', '', now())
+      returning id`;
+    runId = run?.id as string;
+  }, 120_000);
+
+  afterAll(async () => {
+    await client?.end();
+    process.env.DATABASE_URL = previousUrl;
+    psql("postgres", ["-c", `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`]);
+  });
+
+  const copy = (copyName: string, sourceBackup: string) => ({
+    mechanism: "swap" as const,
+    copyName,
+    sizeBytes: 1024,
+    sourceBackup,
+    runId,
+    restoredBy: userId,
+  });
+
+  it("upserts, returning the row it replaced", async () => {
+    const { getPreviousCopy, setPreviousCopy } = await import(
+      "@/lib/db-restore/copies"
+    );
+    const loc = { serverId, dbLocation: "service:acme-pg" };
+    expect(await getPreviousCopy(loc, "acme")).toBeNull();
+    expect(
+      await setPreviousCopy(loc, "acme", copy("acme__previous", "a.sql"))
+    ).toBeNull();
+    const replaced = await setPreviousCopy(loc, "acme", {
+      ...copy("acme_previous_20261205010101.sql.gz", "b.sql"),
+      mechanism: "dump",
+      sizeBytes: null,
+    });
+    expect(replaced).toMatchObject({
+      mechanism: "swap",
+      copyName: "acme__previous",
+      sourceBackup: "a.sql",
+      sizeBytes: 1024,
+      runId,
+      restoredBy: userId,
+    });
+    expect(await getPreviousCopy(loc, "acme")).toMatchObject({
+      mechanism: "dump",
+      copyName: "acme_previous_20261205010101.sql.gz",
+      sizeBytes: null,
+      sourceBackup: "b.sql",
+    });
+    const [count] = await client`
+      select count(*)::int as n from database_previous_copies
+      where db_location = 'service:acme-pg' and database = 'acme'`;
+    expect(count?.n).toBe(1);
+  });
+
+  it("is unique per server, location and database", async () => {
+    const { getPreviousCopy, setPreviousCopy } = await import(
+      "@/lib/db-restore/copies"
+    );
+    const loc = { serverId, dbLocation: "service:acme-unique" };
+    await setPreviousCopy(loc, "one", copy("one__previous", "x.sql"));
+    await setPreviousCopy(loc, "two", copy("two__previous", "y.sql"));
+    await setPreviousCopy(
+      { serverId: otherServerId, dbLocation: loc.dbLocation },
+      "one",
+      copy("other__previous", "z.sql")
+    );
+    await setPreviousCopy(
+      { serverId, dbLocation: "service:acme-elsewhere" },
+      "one",
+      copy("elsewhere__previous", "w.sql")
+    );
+    expect((await getPreviousCopy(loc, "one"))?.copyName).toBe("one__previous");
+    expect((await getPreviousCopy(loc, "two"))?.copyName).toBe("two__previous");
+    await expect(
+      client`
+        insert into database_previous_copies
+          (server_id, db_location, database, mechanism, copy_name, source_backup)
+        values (${serverId}::uuid, 'service:acme-unique', 'one', 'swap', 'dup', 'q.sql')`
+    ).rejects.toThrow(/duplicate key/);
+  });
+
+  it("rejects a mechanism other than swap or dump", async () => {
+    await expect(
+      client`
+        insert into database_previous_copies
+          (server_id, db_location, database, mechanism, copy_name, source_backup)
+        values (${serverId}::uuid, 'service:x', 'x', 'rename', 'c', 's.sql')`
+    ).rejects.toThrow();
+  });
+
+  it("two environments on the same shared database see the same row", async () => {
+    const { dbLocationOf, getPreviousCopy, setPreviousCopy } = await import(
+      "@/lib/db-restore/copies"
+    );
+    const envA = dbLocationOf({
+      serverId,
+      serviceName: "acme-app-a",
+      dbKind: "shared",
+      databaseHostId: hostId,
+    });
+    const envB = dbLocationOf({
+      serverId,
+      serviceName: "acme-app-b",
+      dbKind: "shared",
+      databaseHostId: hostId,
+    });
+    expect(envA).toEqual(envB);
+    await setPreviousCopy(
+      envA,
+      "shared_db",
+      copy("shared_db__previous", "s.sql")
+    );
+    expect((await getPreviousCopy(envB, "shared_db"))?.sourceBackup).toBe(
+      "s.sql"
+    );
+  });
+
+  it("renames a row to the new database name", async () => {
+    const {
+      deletePreviousCopy,
+      getPreviousCopy,
+      renamePreviousCopyDatabase,
+      setPreviousCopy,
+    } = await import("@/lib/db-restore/copies");
+    const loc = { serverId, dbLocation: "service:acme-rename" };
+    await setPreviousCopy(loc, "old_name", copy("old_name__previous", "r.sql"));
+    await renamePreviousCopyDatabase(
+      loc,
+      "old_name",
+      "new_name",
+      "new_name__previous"
+    );
+    expect(await getPreviousCopy(loc, "old_name")).toBeNull();
+    expect(await getPreviousCopy(loc, "new_name")).toMatchObject({
+      copyName: "new_name__previous",
+      sourceBackup: "r.sql",
+    });
+    await deletePreviousCopy(loc, "new_name");
+    expect(await getPreviousCopy(loc, "new_name")).toBeNull();
+  });
+
+  it("cascades with the server and keeps the row when the run or user goes", async () => {
+    const { setPreviousCopy } = await import("@/lib/db-restore/copies");
+    const [s] = await client`
+      insert into servers (name, host, username)
+      values ('acme-c', '10.0.0.7', 'deploy') returning id`;
+    const sid = s?.id as string;
+    await setPreviousCopy(
+      { serverId: sid, dbLocation: "service:c" },
+      "c",
+      copy("c__previous", "c.sql")
+    );
+    await client`delete from users where id = ${userId}::uuid`;
+    const [kept] = await client`
+      select restored_by from database_previous_copies where server_id = ${sid}::uuid`;
+    expect(kept?.restored_by).toBeNull();
+    await client`delete from servers where id = ${sid}::uuid`;
+    const [gone] = await client`
+      select count(*)::int as n from database_previous_copies where server_id = ${sid}::uuid`;
+    expect(gone?.n).toBe(0);
+  });
+});

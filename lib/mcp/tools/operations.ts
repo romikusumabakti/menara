@@ -2,7 +2,13 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
 import { runUrl } from "@/lib/assistant/tools/links";
-import { serviceActionSchema, serviceRoleSchema } from "@/lib/validation";
+import {
+  backupFilenameSchema,
+  backupNoteSchema,
+  databaseNameSchema,
+  serviceActionSchema,
+  serviceRoleSchema,
+} from "@/lib/validation";
 import {
   createDatabaseBackupFor,
   setBackupNoteFor,
@@ -67,29 +73,22 @@ const lockInput = z.object({
 const unlockInput = z.object(target);
 const backupInput = z.object({
   ...target,
-  database: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
+  database: databaseNameSchema
     .optional()
     .describe("Database to back up; default the environment's own"),
   compress: z.boolean().optional().describe("Gzip the dump; default true"),
-  note: z.string().max(500).optional().describe("A note kept with the backup"),
+  note: backupNoteSchema.optional().describe("A note kept with the backup"),
 });
 const backupNoteInput = z.object({
   ...target,
-  backup: z
-    .string()
-    .trim()
-    .min(1)
-    .max(300)
-    .describe("Backup file name, as the Databases page lists it"),
-  note: z.string().max(500).describe("The note; an empty string clears it"),
+  backup: backupFilenameSchema.describe(
+    "Backup file name, as the Databases page lists it"
+  ),
+  note: backupNoteSchema.describe("The note; an empty string clears it"),
 });
 const createDatabaseInput = z.object({
   ...target,
-  database: z.string().trim().min(1).max(100).describe("New database name"),
+  database: databaseNameSchema.describe("New database name"),
 });
 const controlServiceInput = z.object({
   ...target,
@@ -154,6 +153,7 @@ export function registerOperationTools(
         annotations: {
           readOnlyHint: false,
           openWorldHint: false,
+          destructiveHint: false,
           idempotentHint: true,
         },
       },
@@ -194,6 +194,7 @@ export function registerOperationTools(
         annotations: {
           readOnlyHint: false,
           openWorldHint: false,
+          destructiveHint: false,
           idempotentHint: true,
         },
       },
@@ -216,7 +217,11 @@ export function registerOperationTools(
         ),
         inputSchema: backupInput,
         scopeChallenge: scopeChallengeFor(caller, "create_backup"),
-        annotations: { readOnlyHint: false, openWorldHint: false },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
       },
       run("create_backup", async (input: z.infer<typeof backupInput>) => {
         const env = await writable(input);
@@ -249,6 +254,7 @@ export function registerOperationTools(
         annotations: {
           readOnlyHint: false,
           openWorldHint: false,
+          destructiveHint: false,
           idempotentHint: true,
         },
       },
@@ -271,7 +277,11 @@ export function registerOperationTools(
         ),
         inputSchema: createDatabaseInput,
         scopeChallenge: scopeChallengeFor(caller, "create_database"),
-        annotations: { readOnlyHint: false, openWorldHint: false },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
       },
       run(
         "create_database",
@@ -334,7 +344,11 @@ export function registerOperationTools(
         ),
         inputSchema: mockTimeInput,
         scopeChallenge: scopeChallengeFor(caller, "set_mock_time"),
-        annotations: { readOnlyHint: false, openWorldHint: false },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
       },
       run("set_mock_time", async (input: z.infer<typeof mockTimeInput>) => {
         const env = await writable(input);

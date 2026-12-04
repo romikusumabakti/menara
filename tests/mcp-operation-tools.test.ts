@@ -632,6 +632,24 @@ describe("MCP operations tools", () => {
     expect(jobs.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects an invalid database, backup name or note as input errors, calling no core", async () => {
+    const bad: [string, Record<string, unknown>][] = [
+      ["create_database", { ...BASE, database: "bad name; drop" }],
+      ["create_backup", { ...BASE, database: "../x" }],
+      ["create_backup", { ...BASE, note: "x".repeat(2001) }],
+      ["set_backup_note", { ...BASE, backup: "../../etc/passwd", note: "n" }],
+      ["set_backup_note", { ...BASE, backup: "notes.txt", note: "n" }],
+      ["set_backup_note", { ...BASE, backup: "a.sql", note: "x".repeat(2001) }],
+    ];
+    for (const [name, args] of bad) {
+      const result = await call(name, args);
+      expect(result.isError, name).toBe(true);
+      expect(textOf(result)).not.toMatch(/failed unexpectedly/);
+    }
+    for (const core of Object.values(cores))
+      expect(core).not.toHaveBeenCalled();
+  });
+
   it("lists the tools with their scope sentence and the binding annotations", async () => {
     const client = await connect();
     try {
@@ -656,7 +674,7 @@ describe("MCP operations tools", () => {
           readOnlyHint: false,
           openWorldHint: false,
         });
-        expect(tool?.annotations?.destructiveHint === true).toBe(
+        expect(tool?.annotations?.destructiveHint).toBe(
           name === "control_service"
         );
         expect(tool?.annotations?.idempotentHint === true).toBe(

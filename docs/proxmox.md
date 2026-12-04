@@ -21,8 +21,10 @@ The last command prints the token secret once. The token id is
 the API URL (`https://HOST:8006`, any node of a cluster), then the token id and
 the secret. The secret is stored encrypted and never shown again.
 
-The **Test** action on a connection checks that the token has every privilege
-Menara needs and lists what it can see.
+Menara needs two privileges, `VM.Audit` (guests and their configuration) and
+`Sys.Audit` (nodes). Both are included in `PVEAuditor`. The **Test** action on
+a connection checks them on `/`, reports any that are missing, and lists the
+nodes and the number of guests the token can see.
 
 ## Check the certificate fingerprint
 
@@ -95,6 +97,28 @@ instructions) in the default user's `authorized_keys`. Then choose **Key
 already installed**: nothing secret is sent and nothing is stored. The other
 choice types the account password once; Menara installs the key with it and
 never keeps the password.
+
+## Errors
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `proxmoxCertificateChanged` | The node presents a different certificate than the one that was confirmed. Compare the fingerprints and trust the new certificate if the change is expected. | Compare the fingerprints with the node (see above), then choose **Trust new certificate**. |
+| `proxmoxUnauthorized` | Proxmox rejected the API token. Check the token id and secret. | Check the token id and secret; edit the connection with a new secret if needed. |
+| `proxmoxForbidden` | The API token lacks a privilege for this request. Give it the PVEAuditor role on /. | Run the `pveum acl modify` command above, then use **Test**. |
+| `proxmoxUnreachable` | The Proxmox node could not be reached. Check the URL and the network. | Check the URL, the port (8006) and the network path from Menara. |
+| `proxmoxBadResponse` | The Proxmox node answered with something unexpected. | Check that the URL is a Proxmox VE API and the version is supported. |
+| `proxmoxInvalidUrl` | Enter the API URL as https://HOST:8006. | Use an `https://` URL. |
+| `proxmoxInvalidToken` | Enter the API token as user@realm!name and its secret. | Use `menara@pve!menara` and the printed secret. |
+| `proxmoxInvalidFingerprint` | Enter the certificate's SHA-256 fingerprint (64 hex digits). | Paste the full SHA-256 fingerprint. |
+| `proxmoxConnectionNameTaken` | Another Proxmox connection already has this name. | Pick another name. |
+| `proxmoxSyncFailed` | The last sync failed. Check the server log. | Read the Menara server log, fix the cause (often one of the errors above), then **Sync now**. |
+| `proxmoxGuestNotFound` | Proxmox guest not found. | Refresh the list; the guest may have been removed. |
+| `proxmoxServerNotFound` | Server not found. | Refresh the page; the server may have been deleted. |
+| `proxmoxGuestAlreadyLinked` | Another server is already linked to this Proxmox guest. | Unlink the other server first. |
+| `proxmoxGuestMissing` | Proxmox no longer reports this guest. | The guest was deleted or moved; link the server to another guest or unlink it. |
+| `proxmoxNotLinked` | This server is not linked to a Proxmox guest. | Link it to a guest first. |
+| `proxmoxAddressNotIp` | The server's host is a DNS name, which is never replaced with an IP address. Update the DNS record instead. | Fix the DNS record. |
+| `proxmoxNoConfigAddress` | The guest's config needs exactly one static address to update from. | Set one static address in the guest's config, or change the host by hand. |
 
 ## Possible future source
 

@@ -51,7 +51,10 @@ test("discover, adopt and see the Proxmox card; search survives reload and tabs"
   await page.getByRole("button", { name: "Add connection" }).click();
   await page.locator("#proxmox-api-url").fill(mock.apiUrl);
   await page.getByRole("button", { name: "Fetch fingerprint" }).click();
-  await page.getByRole("checkbox").click();
+  await page
+    .getByRole("dialog")
+    .getByRole("checkbox", { name: /I checked that this fingerprint/ })
+    .click();
   await page.locator("#proxmox-name").fill(connectionName);
   await page.locator("#proxmox-token-id").fill("menara@pve!menara");
   await page.locator("#proxmox-token-secret").fill(TOKEN_SECRET);
@@ -77,6 +80,12 @@ test("discover, adopt and see the Proxmox card; search survives reload and tabs"
   // Adopt the config one without a password.
   await configRow.getByRole("button", { name: "Adopt" }).click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(
+    CONFIG_NAME
+  );
+  await expect(dialog.getByLabel("Host", { exact: true })).toHaveValue(
+    "127.0.0.50"
+  );
   await dialog.getByLabel("SSH username").fill("ops");
   await dialog.getByText("Key already installed").click();
   await dialog.locator("#server-form-ssh-from").fill("10.0.0.2");

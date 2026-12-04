@@ -15,13 +15,29 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Link } from "@/i18n/navigation";
+import { targetStatus } from "@/lib/deploy/target-status";
 import type { DeployTargetState } from "@/web/api/deploys";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import { ProvisioningPanel } from "../provisioning-panel";
 import { DeployLockControl, useDeployLock } from "./deploy-lock";
 import { type ActiveRun, isActive, TargetCard } from "./target-card";
 import { environmentServers } from "./target-form-dialog";
+import { TargetStatusBadge } from "./target-status-badge";
+
+// The list crosses the wire as JSON, so timestamps arrive as ISO strings.
+function statusOf(target: DeployTargetState) {
+  return targetStatus({
+    ...target,
+    recentDeployments: target.recentDeployments.map((d) => ({
+      status: d.status,
+      tag: d.tag,
+      createdAt: new Date(d.createdAt),
+      finishedAt: d.finishedAt ? new Date(d.finishedAt) : null,
+    })),
+  });
+}
 
 /**
  * Deploy history, deploys and rollbacks. Deploy targets are edited in
@@ -37,6 +53,8 @@ export function DeploysClient({
   refreshFailed = false,
   onRetry,
   retrying = false,
+  service,
+  onServiceChange,
 }: {
   environment: EnvironmentWithServers;
   targets: DeployTargetState[];
@@ -49,6 +67,11 @@ export function DeploysClient({
   onRetry?: () => void;
   // The retried refetch is in flight.
   retrying?: boolean;
+  // The service tab named in the URL; an unknown one opens the first tab.
+  service?: string;
+  // Called with the clicked tab's component key. Without it the client keeps
+  // the selection itself.
+  onServiceChange?: (service: string) => void;
 }) {
   const t = useTranslations("deploys");
   const tCommon = useTranslations("common");
@@ -63,6 +86,16 @@ export function DeploysClient({
   const environmentBusy = targets.some((target) =>
     target.recentDeployments.some(isActive)
   );
+  const [localService, setLocalService] = React.useState<string>();
+  const sortedTargets = React.useMemo(
+    () =>
+      [...targets].sort((a, b) => a.componentKey.localeCompare(b.componentKey)),
+    [targets]
+  );
+  const requested = service ?? localService;
+  const activeTarget =
+    sortedTargets.find((target) => target.componentKey === requested) ??
+    sortedTargets[0];
   const serverNames = React.useMemo(
     () => new Map(environmentServers(environment).map((s) => [s.id, s.name])),
     [environment]
@@ -170,19 +203,37 @@ export function DeploysClient({
           </EmptyContent>
         </Empty>
       ) : (
-        <div className="flex flex-col gap-4">
-          {targets.map((target) => (
-            <TargetCard
-              key={target.id}
-              target={target}
-              serverName={serverNames.get(target.serverId) ?? ""}
-              lockedReason={lockedReason}
-              environmentBusy={environmentBusy}
-              environmentId={environment.id}
-              onRun={setRun}
-            />
+        <Tabs
+          value={activeTarget?.componentKey}
+          onValueChange={(next) =>
+            onServiceChange
+              ? onServiceChange(String(next))
+              : setLocalService(String(next))
+          }
+        >
+          {sortedTargets.length > 1 && (
+            <TabsList variant="line">
+              {sortedTargets.map((target) => (
+                <TabsTrigger key={target.id} value={target.componentKey}>
+                  {target.componentKey}
+                  <TargetStatusBadge status={statusOf(target)} />
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          )}
+          {sortedTargets.map((target) => (
+            <TabsContent key={target.id} value={target.componentKey}>
+              <TargetCard
+                target={target}
+                serverName={serverNames.get(target.serverId) ?? ""}
+                lockedReason={lockedReason}
+                environmentBusy={environmentBusy}
+                environmentId={environment.id}
+                onRun={setRun}
+              />
+            </TabsContent>
           ))}
-        </div>
+        </Tabs>
       )}
 
       <LiveRunDialog

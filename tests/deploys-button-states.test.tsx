@@ -188,6 +188,11 @@ describe("Deploy buttons while a deploy is active", () => {
     const other = labelled(await rowMenu("a", "old"), d.deployThis);
     expect(other?.getAttribute("aria-disabled")).not.toBe("true");
     expect(other?.textContent).toBe(`${d.deployThis}${d.startsAfterRunning}`);
+    // One service shows at a time: open the other one's tab.
+    const tabB = [
+      ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((el) => el.textContent?.startsWith("app-b"));
+    await act(async () => tabB?.click());
     const elsewhere = labelled(await rowMenu("b", "new"), d.deployThis);
     expect(elsewhere?.getAttribute("aria-disabled")).not.toBe("true");
     expect(elsewhere?.textContent).toContain(d.startsAfterRunning);

@@ -308,16 +308,25 @@ describe("Deploy timeline", () => {
       }),
     ]);
     const seen = new Set<string>();
-    for (const r of rows()) {
-      const status = r.dataset.status ?? "";
-      seen.add(status);
-      const cell = r.querySelector('[data-slot="row-status"]');
-      // "—" stands in for the icon of a never-deployed row (next test).
-      if (status !== "never") {
-        expect(cell?.querySelector("svg"), status).not.toBeNull();
+    const checkRows = () => {
+      for (const r of rows()) {
+        const status = r.dataset.status ?? "";
+        seen.add(status);
+        const cell = r.querySelector('[data-slot="row-status"]');
+        // "—" stands in for the icon of a never-deployed row (next test).
+        if (status !== "never") {
+          expect(cell?.querySelector("svg"), status).not.toBeNull();
+        }
+        expect(cell?.textContent?.trim(), status).toBeTruthy();
       }
-      expect(cell?.textContent?.trim(), status).toBeTruthy();
-    }
+    };
+    checkRows();
+    // One service shows at a time: open the second one's tab.
+    const tabB = [
+      ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((el) => el.textContent?.startsWith("app-b"));
+    await act(async () => tabB?.click());
+    checkRows();
     expect([...seen].sort()).toEqual(
       [
         "live",

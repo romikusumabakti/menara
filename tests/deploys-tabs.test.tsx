@@ -1,0 +1,204 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { IntlProvider } from "use-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DialogProvider } from "@/components/dialog-provider";
+import { ProjectRoleProvider } from "@/components/project-role";
+import messages from "../messages/en.json";
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/i18n/navigation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+vi.mock("@/components/live-run-dialog", () => ({
+  LiveRunDialog: () => null,
+}));
+vi.mock(
+  "../web/routes/$locale/_app/-components/env/deploys/deploy-lock",
+  () => ({
+    DeployLockControl: () => null,
+    useDeployLock: () => ({ data: { lock: null } }),
+  })
+);
+vi.mock(
+  "../web/routes/$locale/_app/-components/env/provisioning-panel",
+  () => ({ ProvisioningPanel: () => null })
+);
+
+import { DeploysClient } from "../web/routes/$locale/_app/-components/env/deploys/deploys-client";
+import { deploysSearch } from "../web/routes/$locale/_app/-components/env/deploys/deploys-search";
+
+const d = messages.deploys;
+const environment = { id: "e1", ownerId: null, services: [] } as never;
+// Timestamps cross the wire as ISO strings.
+const at = (time: string) => `2026-11-12T${time}.000Z`;
+
+function deployment(tag: string, status: string, time: string) {
+  return {
+    id: `d-${tag}-${status}`,
+    tag,
+    status,
+    trigger: "manual",
+    runId: `run-${tag}`,
+    userName: "Ada Example",
+    triggeredBy: null,
+    autoUser: null,
+    build: null,
+    createdAt: at(time),
+    startedAt: at(time),
+    finishedAt: at(time),
+  };
+}
+
+function target(componentKey: string, extra: Record<string, unknown> = {}) {
+  return {
+    id: componentKey,
+    componentKey,
+    repoFullName: `acme/${componentKey}-repo`,
+    sourceBranch: "main",
+    serverId: "s1",
+    deployDir: `/srv/${componentKey}`,
+    services: ["web"],
+    kind: "compose",
+    autoDeploy: false,
+    deployNextBuild: false,
+    currentTag: null,
+    currentStatus: null,
+    previousTag: null,
+    recentBuilds: [],
+    recentDeployments: [],
+    ...extra,
+  };
+}
+
+const live = (key: string) =>
+  target(key, {
+    currentTag: "v1",
+    currentStatus: "success",
+    recentDeployments: [deployment("v1", "success", "09:00:00")],
+  });
+const failed = (key: string) =>
+  target(key, {
+    currentTag: "v1",
+    currentStatus: "failed",
+    recentDeployments: [deployment("v1", "failed", "09:00:00")],
+  });
+const deploying = (key: string) =>
+  target(key, {
+    recentDeployments: [deployment("v1", "running", "09:00:00")],
+  });
+
+let root: Root;
+let container: HTMLDivElement;
+
+async function mount(
+  targets: Record<string, unknown>[],
+  props: { service?: string; onServiceChange?: (s: string) => void } = {}
+) {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <DialogProvider>
+            {/* biome-ignore lint/a11y/useValidAriaRole: project role, not an ARIA role */}
+            <ProjectRoleProvider role="engineer">
+              <DeploysClient
+                environment={environment}
+                targets={targets as never}
+                settingsHref="/s"
+                addTargetHref="/a"
+                {...props}
+              />
+            </ProjectRoleProvider>
+          </DialogProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    )
+  );
+}
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+const tabs = () => [...container.querySelectorAll('[role="tab"]')];
+const selected = () =>
+  tabs().find((t) => t.getAttribute("aria-selected") === "true");
+const cards = () => container.querySelectorAll('[data-slot="card"]');
+
+describe("deploys tabs", () => {
+  it("renders one tab per target, ordered by component key, with its status", async () => {
+    await mount([live("web"), failed("api"), deploying("worker")]);
+    expect(tabs().map((t) => t.textContent)).toEqual([
+      `api${d.row.failed}`,
+      `web${d.row.live}`,
+      `worker${d.row.deployingNoTime}`,
+    ]);
+  });
+
+  it("shows a Not deployed badge for a never-deployed target", async () => {
+    await mount([target("web"), live("api")]);
+    expect(tabs()[1]?.textContent).toBe(`web${d.row.never}`);
+  });
+
+  it("selects the tab named by the service", async () => {
+    await mount([live("api"), live("web")], { service: "web" });
+    expect(selected()?.textContent).toContain("web");
+    expect(container.textContent).toContain("acme/web-repo");
+    expect(container.textContent).not.toContain("acme/api-repo");
+  });
+
+  it("falls back to the first tab for an unknown or missing service", async () => {
+    await mount([live("web"), live("api")], { service: "nope" });
+    expect(selected()?.textContent).toContain("api");
+    await act(async () => root.unmount());
+    container.remove();
+    await mount([live("web"), live("api")]);
+    expect(selected()?.textContent).toContain("api");
+  });
+
+  it("renders no tab list for a single target", async () => {
+    await mount([live("web")]);
+    expect(container.querySelector('[role="tablist"]')).toBeNull();
+    expect(container.textContent).toContain("acme/web-repo");
+  });
+
+  it("reports the clicked service", async () => {
+    const onServiceChange = vi.fn();
+    await mount([live("api"), live("web")], { onServiceChange });
+    await act(async () => {
+      (tabs()[1] as HTMLElement).click();
+    });
+    expect(onServiceChange).toHaveBeenCalledWith("web");
+    expect(cards().length).toBeGreaterThan(0);
+  });
+
+  it("switches tabs on its own without a handler", async () => {
+    await mount([live("api"), live("web")]);
+    await act(async () => {
+      (tabs()[1] as HTMLElement).click();
+    });
+    expect(selected()?.textContent).toContain("web");
+  });
+});
+
+describe("deploysSearch", () => {
+  it("keeps a string service and drops anything else", () => {
+    expect(deploysSearch({ service: "web" })).toEqual({ service: "web" });
+    expect(deploysSearch({ service: 3 })).toEqual({});
+    expect(deploysSearch({ service: "" })).toEqual({});
+    expect(deploysSearch({})).toEqual({});
+  });
+});

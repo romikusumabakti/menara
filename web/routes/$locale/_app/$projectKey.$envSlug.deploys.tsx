@@ -9,11 +9,13 @@ import { getEnvironmentByIdQuery } from "@/web/api/environments";
 import { loaderQuery } from "@/web/query-client";
 import { DeploysClient } from "./-components/env/deploys/deploys-client";
 import { DeploysPending } from "./-components/env/deploys/deploys-pending";
+import { deploysSearch } from "./-components/env/deploys/deploys-search";
 import { deploysPollInterval } from "./-components/env/deploys/timeline-model";
 
 export const Route = createFileRoute(
   "/$locale/_app/$projectKey/$envSlug/deploys"
 )({
+  validateSearch: deploysSearch,
   loader: async ({ context: { queryClient, environmentId } }) => {
     await Promise.all([
       loaderQuery(queryClient, getEnvironmentByIdQuery(environmentId)),
@@ -27,6 +29,8 @@ export const Route = createFileRoute(
 
 function DeploysPage() {
   const { projectKey, envSlug } = Route.useParams();
+  const { service } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { environmentId } = Route.useRouteContext();
   const tCommon = useTranslations("common");
   const environment = useSuspenseQuery(
@@ -52,6 +56,10 @@ function DeploysPage() {
       environment={environment}
       targets={targets}
       configComponentKeys={configComponentKeys}
+      service={service}
+      onServiceChange={(next) =>
+        navigate({ search: { service: next }, replace: true })
+      }
       refreshFailed={targetsQuery.isRefetchError}
       onRetry={() => targetsQuery.refetch()}
       retrying={targetsQuery.isFetching}

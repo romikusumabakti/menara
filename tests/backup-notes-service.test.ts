@@ -16,6 +16,23 @@ vi.mock("@/lib/authz", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/authz")>()),
   ...authz,
 }));
+const scopeGuard = vi.hoisted(() => ({ requireProjectPermissionIn: vi.fn() }));
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: USER_ID,
+    orgRole: "engineer",
+    projectRoles: {},
+    seesAllProjects: true,
+  }),
+  ...scopeGuard,
+}));
+vi.mock("@/lib/auth-session", () => ({
+  requireSession: async () => ({
+    user: { id: USER_ID, role: "engineer" },
+    session: { signInMethod: "passkey" },
+  }),
+}));
 vi.mock("@/server/i18n", () => ({
   getServerTranslator: async () => (key: string) => key,
 }));
@@ -79,6 +96,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   authz.requireProjectPermission.mockResolvedValue({ session });
   authz.requireAnyProjectPermission.mockResolvedValue({ session });
+  scopeGuard.requireProjectPermissionIn.mockResolvedValue({
+    role: "engineer",
+    projectId: "p",
+  });
   jobs.guardedRun.mockResolvedValue("run-1");
   ssh.executeRemoteCommand.mockResolvedValue(
     `${FILE}\t1024\t1764550000\n${OTHER}\t2048\t1764636400`
@@ -121,7 +142,8 @@ describe("getBackupList join", () => {
 describe("setBackupNote", () => {
   it("requires database:backup and stores the note for the caller", async () => {
     await setBackupNote(ENV_ID, FILE, "keep until sign-off");
-    expect(authz.requireProjectPermission).toHaveBeenCalledWith(
+    expect(scopeGuard.requireProjectPermissionIn).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID }),
       { environmentId: ENV_ID },
       { database: ["backup"] }
     );
@@ -134,7 +156,9 @@ describe("setBackupNote", () => {
   });
 
   it("stores nothing when the permission check refuses", async () => {
-    authz.requireProjectPermission.mockRejectedValue(new Error("Forbidden"));
+    scopeGuard.requireProjectPermissionIn.mockRejectedValue(
+      new Error("Forbidden")
+    );
     await expect(setBackupNote(ENV_ID, FILE, "x")).rejects.toThrow("Forbidden");
     expect(metadata.setBackupNote).not.toHaveBeenCalled();
   });

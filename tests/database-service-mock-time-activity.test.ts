@@ -26,6 +26,26 @@ const session = {
   user: { id: USER_ID, role: "admin" },
   session: { signInMethod: "passkey" },
 };
+// The created/changed cores take the caller's access scope; the project
+// guard passes (a maintainer) and the confinement rule is what is under test.
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: USER_ID,
+    orgRole: "admin",
+    projectRoles: {},
+    seesAllProjects: true,
+  }),
+  requireProjectPermissionIn: async () => ({
+    role: "engineer",
+    projectId: "p",
+  }),
+  requireAnyProjectPermissionIn: async () => ({
+    role: "engineer",
+    projectId: "p",
+  }),
+}));
+vi.mock("@/lib/auth-session", () => ({ requireSession: async () => session }));
 vi.mock("@/lib/authz", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/authz")>()),
   requireProjectPermission: async () => ({ session }),

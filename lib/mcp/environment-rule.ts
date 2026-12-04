@@ -3,10 +3,11 @@ import { db } from "@/lib/db";
 import { type environmentKindEnum, environments } from "@/lib/db/schema";
 import { CodedHTTPException } from "@/server/errors";
 
-// Where an agent may change what runs: deploy and rollback over MCP are
-// allowed only on environments whose kind says they are disposable. Release
-// environments behave like client UAT and are as read-only for agents as
-// prod and demo; an unclassified environment is read-only too (fail closed).
+// Where an agent may change things: deploy, rollback, backups, database and
+// service changes over MCP are allowed only on environments whose kind says
+// they are disposable. Release environments behave like client UAT and are as
+// read-only for agents as prod and demo; an unclassified environment is
+// read-only too (fail closed).
 
 export type EnvironmentKind = (typeof environmentKindEnum.enumValues)[number];
 
@@ -39,7 +40,7 @@ export async function assertAgentWritableEnvironment(
   throw new CodedHTTPException(
     409,
     "mcpEnvironmentReadOnly",
-    "Agents may deploy and roll back only on dev, qa and sandbox environments. Use the web UI for this one.",
+    "Agents may change only dev, qa and sandbox environments. Use the web UI for this one.",
     { kind: kind ?? "unset" }
   );
 }

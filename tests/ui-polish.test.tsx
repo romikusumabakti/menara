@@ -114,9 +114,9 @@ describe("cards that clip their own full-bleed edges", () => {
     );
   });
 
-  it("a long running tag wraps inside the Running card", () => {
-    expect(src(`${APP}/-components/env/running-card.tsx`)).toContain(
-      '<span className="min-w-0 break-all">{item.tag}</span>'
+  it("a long running tag wraps inside the Services card", () => {
+    expect(src(`${APP}/-components/env/services-card.tsx`)).toContain(
+      '<span className="min-w-0 break-all">{target.tag}</span>'
     );
   });
 });

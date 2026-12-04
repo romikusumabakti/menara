@@ -234,8 +234,6 @@
   "dashboard": {
     "title": "Dasbor",
     "subtitle": "Backup, restore, waktu tiruan, dan layanan untuk {name}.",
-    "running": "Versi berjalan",
-    "notDeployed": "Belum di-deploy",
     "unknownCommit": "Commit tidak diketahui",
     "openApp": "Buka aplikasi",
     "moreActions": "Aksi lainnya",
@@ -245,9 +243,6 @@
     "dbType": "Tipe DB",
     "dbName": "Nama DB",
     "server": "Server",
-    "stack": {
-      "title": "Stack"
-    },
     "serviceTypes": {
       "docker": "Docker",
       "systemd": "systemd",
@@ -279,6 +274,14 @@
       "deltaDown": "Turun dibanding 7 hari sebelumnya",
       "deltaFlat": "Tidak berubah dibanding 7 hari sebelumnya",
       "sparklineLabel": "Jumlah operasi harian dalam 7 hari terakhir"
+    },
+    "services": {
+      "title": "Layanan",
+      "deploys": "Deploy",
+      "deploysOf": "Deploy {component}",
+      "copyCommit": "Salin commit {sha}",
+      "empty": "Belum ada layanan atau target deploy",
+      "emptyDescription": "Tambahkan database, backend, atau frontend di pengaturan environment, atau target deploy di halaman Deploy."
     }
   },
   "services": {

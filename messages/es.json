@@ -234,8 +234,6 @@
   "dashboard": {
     "title": "Panel",
     "subtitle": "Copias de seguridad, restauraciones, hora simulada y servicios de {name}.",
-    "running": "En ejecución",
-    "notDeployed": "Sin desplegar",
     "unknownCommit": "Commit desconocido",
     "openApp": "Abrir aplicación",
     "moreActions": "Más acciones",
@@ -245,9 +243,6 @@
     "dbType": "Tipo de BD",
     "dbName": "Nombre de la BD",
     "server": "Servidor",
-    "stack": {
-      "title": "Stack"
-    },
     "serviceTypes": {
       "docker": "Docker",
       "systemd": "systemd",
@@ -279,6 +274,14 @@
       "deltaDown": "A la baja frente a los 7 días anteriores",
       "deltaFlat": "Sin cambios frente a los 7 días anteriores",
       "sparklineLabel": "Número de ejecuciones diarias de los últimos 7 días"
+    },
+    "services": {
+      "title": "Servicios",
+      "deploys": "Despliegues",
+      "deploysOf": "Despliegues de {component}",
+      "copyCommit": "Copiar commit {sha}",
+      "empty": "Aún no hay servicios ni destinos de despliegue",
+      "emptyDescription": "Añade una base de datos, un backend o un frontend en la configuración del entorno, o un destino de despliegue en la página Despliegues."
     }
   },
   "services": {

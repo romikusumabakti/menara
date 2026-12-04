@@ -234,8 +234,6 @@
   "dashboard": {
     "title": "Dashboard",
     "subtitle": "Backups, restores, mock time and services for {name}.",
-    "running": "Running",
-    "notDeployed": "Not deployed",
     "unknownCommit": "Unknown commit",
     "openApp": "Open app",
     "moreActions": "More actions",
@@ -245,9 +243,6 @@
     "dbType": "DB Type",
     "dbName": "DB Name",
     "server": "Server",
-    "stack": {
-      "title": "Stack"
-    },
     "serviceTypes": {
       "docker": "Docker",
       "systemd": "systemd",
@@ -279,6 +274,14 @@
       "deltaDown": "Down vs. previous 7 days",
       "deltaFlat": "No change vs. previous 7 days",
       "sparklineLabel": "Daily run count for the past 7 days"
+    },
+    "services": {
+      "title": "Services",
+      "deploys": "Deploys",
+      "deploysOf": "Deploys of {component}",
+      "copyCommit": "Copy commit {sha}",
+      "empty": "No services or deploy targets yet",
+      "emptyDescription": "Add a database, backend or frontend in the environment settings, or a deploy target on the Deploys page."
     }
   },
   "services": {

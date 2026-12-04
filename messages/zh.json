@@ -234,8 +234,6 @@
   "dashboard": {
     "title": "仪表板",
     "subtitle": "{name} 的备份、恢复、模拟时间和服务。",
-    "running": "运行中",
-    "notDeployed": "未部署",
     "unknownCommit": "未知提交",
     "openApp": "打开应用",
     "moreActions": "更多操作",
@@ -245,9 +243,6 @@
     "dbType": "数据库类型",
     "dbName": "数据库名称",
     "server": "服务器",
-    "stack": {
-      "title": "技术栈"
-    },
     "serviceTypes": {
       "docker": "Docker",
       "systemd": "systemd",
@@ -279,6 +274,14 @@
       "deltaDown": "比前7天下降",
       "deltaFlat": "与前7天相比无变化",
       "sparklineLabel": "过去7天每日运行次数"
+    },
+    "services": {
+      "title": "服务",
+      "deploys": "部署",
+      "deploysOf": "{component} 的部署",
+      "copyCommit": "复制提交 {sha}",
+      "empty": "尚无服务或部署目标",
+      "emptyDescription": "可在环境设置中添加数据库、后端或前端，或在“部署”页面添加部署目标。"
     }
   },
   "services": {

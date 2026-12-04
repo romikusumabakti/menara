@@ -234,8 +234,6 @@
   "dashboard": {
     "title": "لوحة التحكم",
     "subtitle": "نسخ احتياطي واستعادة وتوقيت وهمي وخدمات لـ {name}.",
-    "running": "قيد التشغيل",
-    "notDeployed": "غير منشور",
     "unknownCommit": "commit غير معروف",
     "openApp": "فتح التطبيق",
     "moreActions": "إجراءات أخرى",
@@ -245,9 +243,6 @@
     "dbType": "نوع قاعدة البيانات",
     "dbName": "اسم قاعدة البيانات",
     "server": "الخادم",
-    "stack": {
-      "title": "المكدس"
-    },
     "serviceTypes": {
       "docker": "Docker",
       "systemd": "systemd",
@@ -279,6 +274,14 @@
       "deltaDown": "أقل مقارنة بالـ 7 أيام الماضية",
       "deltaFlat": "لا تغيير مقارنة بالـ 7 أيام الماضية",
       "sparklineLabel": "عدد التشغيلات اليومية خلال الـ 7 أيام الماضية"
+    },
+    "services": {
+      "title": "الخدمات",
+      "deploys": "عمليات النشر",
+      "deploysOf": "عمليات نشر {component}",
+      "copyCommit": "نسخ الـ commit {sha}",
+      "empty": "لا توجد خدمات أو أهداف نشر بعد",
+      "emptyDescription": "أضف قاعدة بيانات أو واجهة خلفية أو واجهة أمامية من إعدادات البيئة، أو هدف نشر من صفحة عمليات النشر."
     }
   },
   "services": {

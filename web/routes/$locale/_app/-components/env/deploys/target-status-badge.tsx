@@ -1,0 +1,61 @@
+import { CheckCircle2, CircleAlert, CircleDashed, Loader2 } from "lucide-react";
+import { useTranslations } from "use-intl";
+import { Badge } from "@/components/ui/badge";
+import { TooltipHint } from "@/components/ui/tooltip";
+import type { TargetStatus } from "@/lib/deploy/target-status";
+
+/**
+ * A deploy target's status (lib/deploy/target-status): Live, Failed,
+ * Deploying or Not deployed. A failure while an older version still runs
+ * names that version in a tooltip.
+ */
+export function TargetStatusBadge({ status }: { status: TargetStatus }) {
+  const t = useTranslations("deploys");
+  switch (status.kind) {
+    case "live":
+      return (
+        <Badge className="border-transparent bg-success/15 text-success">
+          <CheckCircle2 data-icon="inline-start" />
+          {t("row.live")}
+        </Badge>
+      );
+    case "deploying":
+      return (
+        <Badge variant="secondary">
+          <Loader2 data-icon="inline-start" className="animate-spin" />
+          {t("row.deployingNoTime")}
+        </Badge>
+      );
+    case "failed": {
+      const label = t("row.failed");
+      if (!status.liveTag) {
+        return (
+          <Badge variant="destructive">
+            <CircleAlert data-icon="inline-start" />
+            {label}
+          </Badge>
+        );
+      }
+      const note = t("liveNote", { tag: status.liveTag });
+      return (
+        <TooltipHint label={note}>
+          <Badge
+            variant="destructive"
+            tabIndex={0}
+            aria-label={`${label}, ${note}`}
+          >
+            <CircleAlert data-icon="inline-start" />
+            {label}
+          </Badge>
+        </TooltipHint>
+      );
+    }
+    default:
+      return (
+        <Badge variant="outline" className="text-muted-foreground">
+          <CircleDashed data-icon="inline-start" />
+          {t("row.never")}
+        </Badge>
+      );
+  }
+}

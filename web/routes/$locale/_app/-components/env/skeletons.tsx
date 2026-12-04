@@ -5,17 +5,15 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DashboardKpisSkeleton } from "./dashboard-kpis";
 import { DatabasesTabsSkeleton } from "./databases/databases-tabs-skeleton";
-import { EnvironmentStackSkeleton } from "./environment-stack";
 import { RecentActivitySkeleton } from "./recent-activity";
-import { RunningCardSkeleton } from "./running-card";
+import { ServicesCardSkeleton } from "./services-card";
 
 export function DashboardPending() {
   return (
     <>
       <PageHeaderSkeleton withAction />
       <DashboardKpisSkeleton />
-      <RunningCardSkeleton />
-      <EnvironmentStackSkeleton />
+      <ServicesCardSkeleton />
       <RecentActivitySkeleton />
     </>
   );

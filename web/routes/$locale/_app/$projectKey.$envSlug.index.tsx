@@ -21,21 +21,18 @@ import {
   DashboardKpisSkeleton,
 } from "./-components/env/dashboard-kpis";
 import { DeployLockBadge } from "./-components/env/deploys/deploy-lock";
-import { EnvironmentStack } from "./-components/env/environment-stack";
 import {
   RecentActivity,
   RecentActivitySkeleton,
 } from "./-components/env/recent-activity";
-import {
-  RunningCard,
-  RunningCardSkeleton,
-} from "./-components/env/running-card";
+import { ServicesCard } from "./-components/env/services-card";
 import { DashboardPending } from "./-components/env/skeletons";
 
 export const Route = createFileRoute("/$locale/_app/$projectKey/$envSlug/")({
   loader: async ({ context: { queryClient, environmentId } }) => {
-    // The KPIs and recent activity streamed behind Suspense: start them, but
-    // let the page paint on the environment alone.
+    // The KPIs and recent activity stream behind Suspense and the Services
+    // card fills its deploy info in: start them, but let the page paint on
+    // the environment alone.
     void queryClient.prefetchQuery(getEnvironmentKpisQuery(environmentId));
     void queryClient.prefetchQuery(getEnvironmentRunsQuery(environmentId));
     void queryClient.prefetchQuery(getEnvironmentRunningQuery(environmentId));
@@ -78,10 +75,7 @@ function DashboardPage() {
       <Suspense fallback={<DashboardKpisSkeleton />}>
         <DashboardKpis environmentId={environmentId} />
       </Suspense>
-      <Suspense fallback={<RunningCardSkeleton />}>
-        <RunningCard environmentId={environmentId} />
-      </Suspense>
-      <EnvironmentStack environment={environment} envPath={envPath} />
+      <ServicesCard environment={environment} envPath={envPath} />
       <Suspense fallback={<RecentActivitySkeleton />}>
         <RecentActivity environmentId={environmentId} envPath={envPath} />
       </Suspense>

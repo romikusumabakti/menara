@@ -11,8 +11,7 @@ import {
   Minus,
   TrendingUp,
 } from "lucide-react";
-import { useFormatter, useTranslations } from "use-intl";
-import { RelativeTime } from "@/components/relative-time";
+import { useFormatter, useNow, useTranslations } from "use-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -23,31 +22,36 @@ import { DATE_TIME } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import { getEnvironmentKpisQuery, type KpiEntry } from "@/web/api/runs";
 
+/**
+ * The environment's KPIs as one compact strip: last backup, last restore and
+ * last mock time (relative time and a status dot; the exact time and a
+ * failure's coded error in a tooltip), then the 7-day activity.
+ */
 export function DashboardKpis({ environmentId }: { environmentId: string }) {
   const kpis = useSuspenseQuery(getEnvironmentKpisQuery(environmentId)).data;
   const t = useTranslations("dashboard.kpis");
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <KpiCard
+    <KpiStrip>
+      <RunKpi
         icon={Database}
         label={t("lastBackup")}
         entry={kpis.lastBackup}
         emptyText={t("never")}
       />
-      <KpiCard
+      <RunKpi
         icon={DatabaseBackup}
         label={t("lastRestore")}
         entry={kpis.lastRestore}
         emptyText={t("never")}
       />
-      <KpiCard
+      <RunKpi
         icon={Clock}
         label={t("lastMock")}
         entry={kpis.lastMock}
         emptyText={t("never")}
       />
-      <ActivityKpiCard
+      <ActivityKpi
         label={t("activity7d")}
         total={kpis.totalRuns7d}
         prevTotal={kpis.prevTotalRuns7d}
@@ -61,12 +65,47 @@ export function DashboardKpis({ environmentId }: { environmentId: string }) {
         deltaFlatLabel={t("deltaFlat")}
         sparklineLabel={t("sparklineLabel")}
       />
+    </KpiStrip>
+  );
+}
+
+// One card, four items in a row (two by two on narrow screens), each item a
+// fixed height so the skeleton and the data line up.
+const ITEM =
+  "flex h-16 min-w-0 flex-col justify-center gap-1 px-4 border-border/60 even:border-s nth-[n+3]:border-t lg:nth-[n+3]:border-t-0 lg:not-first:border-s";
+
+function KpiStrip({ children }: { children: React.ReactNode }) {
+  return (
+    <Card className="py-0">
+      <CardContent className="p-0">
+        <dl className="grid grid-cols-2 lg:grid-cols-4">{children}</dl>
+      </CardContent>
+    </Card>
+  );
+}
+
+function KpiItem({
+  icon: Icon,
+  label,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div data-slot="kpi-item" className={ITEM}>
+      <dt className="text-xs text-muted-foreground inline-flex items-center gap-1.5 truncate">
+        <Icon className="size-3 shrink-0" />
+        {label}
+      </dt>
+      <dd className="flex min-w-0 items-center gap-2">{children}</dd>
     </div>
   );
 }
 
-function KpiCard({
-  icon: Icon,
+function RunKpi({
+  icon,
   label,
   entry,
   emptyText,
@@ -77,49 +116,45 @@ function KpiCard({
   emptyText: string;
 }) {
   const format = useFormatter();
+  const now = useNow({ updateInterval: 60_000 });
   const runErrorText = useRunErrorText();
-  const errorText = entry?.status === "failed" ? runErrorText(entry) : "";
-  const lastRun = entry && (
-    <div className="flex items-center gap-2 min-w-0">
-      <StatusDot status={entry.status} />
-      <span className="text-sm font-medium truncate">
-        <RelativeTime date={entry.runAt} />
-      </span>
-    </div>
-  );
-  return (
-    <Card className="py-0">
-      <CardContent className="flex flex-col gap-2 p-4">
-        <span className="text-xs uppercase tracking-wide text-muted-foreground inline-flex items-center gap-1.5">
-          <Icon className="size-3" />
-          {label}
+  if (!entry) {
+    return (
+      <KpiItem icon={icon} label={label}>
+        <span className="text-sm text-muted-foreground italic">
+          {emptyText}
         </span>
-        {entry ? (
-          <>
-            {errorText && lastRun ? (
-              <TooltipHint label={errorText}>
-                <button type="button" className="min-w-0 text-left">
-                  {lastRun}
-                </button>
-              </TooltipHint>
-            ) : (
-              lastRun
-            )}
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {format.dateTime(new Date(entry.runAt), DATE_TIME)}
-            </span>
-          </>
-        ) : (
-          <span className="text-sm text-muted-foreground italic">
-            {emptyText}
+      </KpiItem>
+    );
+  }
+  const runAt = new Date(entry.runAt);
+  const exact = format.dateTime(runAt, DATE_TIME);
+  const errorText = entry.status === "failed" ? runErrorText(entry) : "";
+  return (
+    <KpiItem icon={icon} label={label}>
+      <TooltipHint
+        label={
+          <span className="flex flex-col gap-0.5">
+            <span className="tabular-nums">{exact}</span>
+            {errorText && <span>{errorText}</span>}
           </span>
-        )}
-      </CardContent>
-    </Card>
+        }
+      >
+        <button
+          type="button"
+          className="inline-flex min-w-0 items-center gap-2 rounded-sm text-start text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <StatusDot status={entry.status} />
+          <time dateTime={runAt.toISOString()} className="truncate">
+            {format.relativeTime(runAt, now)}
+          </time>
+        </button>
+      </TooltipHint>
+    </KpiItem>
   );
 }
 
-function ActivityKpiCard({
+function ActivityKpi({
   label,
   total,
   prevTotal,
@@ -160,53 +195,34 @@ function ActivityKpiCard({
         : 0
       : Math.round((diff / prevTotal) * 100);
   return (
-    <Card className="py-0">
-      <CardContent className="flex flex-col gap-2 p-4">
-        <span className="text-xs uppercase tracking-wide text-muted-foreground inline-flex items-center gap-1.5">
-          <TrendingUp className="size-3" />
-          {label}
-        </span>
-        <div className="flex items-end justify-between gap-3 min-w-0">
-          <div className="flex flex-col gap-0.5 min-w-0">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <span className="text-2xl font-semibold tabular-nums">
-                {total}
-              </span>
-              <span className="text-xs text-muted-foreground truncate">
-                {runsLabel}
-              </span>
-            </div>
-            {showDelta && (
-              <DeltaBadge
-                direction={direction}
-                diff={diff}
-                pct={pct}
-                upLabel={deltaUpLabel}
-                downLabel={deltaDownLabel}
-                flatLabel={deltaFlatLabel}
-              />
-            )}
-          </div>
-          {total > 0 ? (
-            <Sparkline
-              data={daily}
-              className="text-primary shrink-0"
-              ariaLabel={sparklineLabel}
-            />
-          ) : (
-            <div
-              className="h-7 w-24 shrink-0 border-b border-dashed border-muted-foreground/30"
-              aria-hidden="true"
-            />
-          )}
-        </div>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {successRate7d === null
-            ? noCompletedLabel
-            : successRateLabel(successRate7d)}
-        </span>
-      </CardContent>
-    </Card>
+    <KpiItem icon={TrendingUp} label={label}>
+      <span className="text-sm font-semibold tabular-nums">{total}</span>
+      <span className="text-xs text-muted-foreground">{runsLabel}</span>
+      {showDelta && (
+        <DeltaBadge
+          direction={direction}
+          diff={diff}
+          pct={pct}
+          upLabel={deltaUpLabel}
+          downLabel={deltaDownLabel}
+          flatLabel={deltaFlatLabel}
+        />
+      )}
+      {total > 0 && (
+        <Sparkline
+          data={daily}
+          width={64}
+          height={20}
+          className="shrink-0 text-primary"
+          ariaLabel={sparklineLabel}
+        />
+      )}
+      <span className="ms-auto truncate text-xs text-muted-foreground tabular-nums">
+        {successRate7d === null
+          ? noCompletedLabel
+          : successRateLabel(successRate7d)}
+      </span>
+    </KpiItem>
   );
 }
 
@@ -272,16 +288,13 @@ function StatusDot({ status }: { status: Run["status"] }) {
 
 export function DashboardKpisSkeleton() {
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <KpiStrip>
       {Array.from({ length: 4 }, (_, i) => (
-        <Card key={i} className="py-0">
-          <CardContent className="flex flex-col gap-2 p-4">
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-5 w-32" />
-            <Skeleton className="h-3 w-28" />
-          </CardContent>
-        </Card>
+        <div key={i} data-slot="kpi-item" className={cn(ITEM, "gap-1.5")}>
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="h-4 w-28" />
+        </div>
       ))}
-    </div>
+    </KpiStrip>
   );
 }

@@ -44,6 +44,15 @@ vi.mock("@/web/api/knowledge", () => ({
   updateCollection: api.updateCollection,
   deleteCollection: api.deleteCollection,
 }));
+// The form's unsaved-changes guard needs a router and a dialog provider; the
+// guard itself is covered in unsaved-changes-guard.test.tsx.
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useBlocker: () => undefined,
+}));
+vi.mock("@/components/dialog-provider", () => ({
+  useDialog: () => ({ confirm: vi.fn() }),
+}));
 vi.mock("@/components/markdown-editor", () => ({
   MarkdownEditor: () => <div data-testid="editor" />,
 }));

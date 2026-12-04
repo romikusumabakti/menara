@@ -12,3 +12,17 @@ export function isPageShortcutTarget(target: EventTarget | null): boolean {
     'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
   );
 }
+
+/**
+ * Whether Ctrl/Cmd+S may save the page from a keydown on `target`. Unlike the
+ * single-key shortcuts above it is a chord, so it works while the user types in
+ * an input or the editor. It still stays out of a modal dialog, an open menu or
+ * listbox, and an editor whose slash/mention list is open (focus stays in the
+ * text there; the list is announced through `aria-autocomplete="list"`).
+ */
+export function isSaveShortcutTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return true;
+  return !target.closest(
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-autocomplete="list"]'
+  );
+}

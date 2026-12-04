@@ -43,11 +43,13 @@ import {
   TooltipHint,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { useRouter } from "@/i18n/navigation";
 import type {
   KnowledgeCollectionView,
   KnowledgeDocument,
 } from "@/lib/db/schema";
+import { isSaveShortcutTarget } from "@/lib/page-shortcut";
 import type { Serialized } from "@/web/api/client";
 import {
   createDocument,
@@ -140,18 +142,8 @@ export function DocumentForm({
     published !== initial.published ||
     docType !== initial.docType;
 
-  // Warn before a full-page unload (refresh, tab close, external nav) drops
-  // unsaved edits. Browsers ignore any custom message, so none is set. Client
-  // router navigations don't trigger this and intentionally aren't blocked.
-  useEffect(() => {
-    if (!dirty) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [dirty]);
+  // One router blocker covers in-app navigation, back/forward and tab close.
+  const { release } = useUnsavedChangesGuard(dirty);
 
   const canSubmit = title.trim().length > 0 && collectionId && !isPending;
 
@@ -171,6 +163,7 @@ export function DocumentForm({
           return;
         }
         toast.success(t("created"));
+        release();
         router.push(`/knowledge/${res.data.slug}`);
       } else {
         const res = await updateDocument(mode.document.id, {
@@ -187,10 +180,28 @@ export function DocumentForm({
           return;
         }
         toast.success(t("saved"));
+        release();
         router.push(`/knowledge/${res.data.slug}`);
       }
     });
   }
+
+  // Ctrl/Cmd+S saves like the button. Always swallow the browser's own
+  // "save page" dialog when the page owns the key, even if a save is running.
+  // Latest handler through a ref so the listener is bound once.
+  const saveRef = useRef(onSubmit);
+  saveRef.current = onSubmit;
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key.toLowerCase() !== "s" || e.isComposing) return;
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (!isSaveShortcutTarget(e.target)) return;
+      e.preventDefault();
+      saveRef.current();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   function onDelete() {
     if (mode.type !== "edit") return;
@@ -228,6 +239,20 @@ export function DocumentForm({
             />
             <TooltipContent>{t("publishedHint")}</TooltipContent>
           </Tooltip>
+
+          {dirty && (
+            <span
+              role="status"
+              data-slot="unsaved-indicator"
+              className="flex items-center gap-1.5 pe-1 text-xs text-muted-foreground"
+            >
+              <span
+                aria-hidden
+                className="size-1.5 rounded-full bg-amber-500"
+              />
+              {t("unsavedChanges")}
+            </span>
+          )}
 
           <Button
             variant="ghost"

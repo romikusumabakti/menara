@@ -18,14 +18,32 @@ const editor = vi.hoisted(() => ({
   props: null as null | Record<string, unknown>,
 }));
 
-vi.mock("@/i18n/navigation", () => ({
-  useRouter: () => ({ back: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+const nav = vi.hoisted(() => ({
+  router: { back: vi.fn(), push: vi.fn(), replace: vi.fn() },
+  blocker: null as null | {
+    shouldBlockFn: () => Promise<boolean>;
+    enableBeforeUnload: () => boolean;
+  },
+  confirm: vi.fn(async (_options: unknown) => false),
 }));
-vi.mock("@/web/api/knowledge", () => ({
+const api = vi.hoisted(() => ({
   createDocument: vi.fn(),
   updateDocument: vi.fn(),
   deleteDocument: vi.fn(),
 }));
+
+// Stable identities: a mock that returned a fresh object per render would
+// re-run effects forever.
+vi.mock("@/i18n/navigation", () => ({ useRouter: () => nav.router }));
+vi.mock("@tanstack/react-router", () => ({
+  useBlocker: (opts: typeof nav.blocker) => {
+    nav.blocker = opts;
+  },
+}));
+vi.mock("@/components/dialog-provider", () => ({
+  useDialog: () => ({ confirm: nav.confirm }),
+}));
+vi.mock("@/web/api/knowledge", () => api);
 vi.mock("@/components/markdown-editor", () => ({
   MarkdownEditor: (props: {
     ref?: React.Ref<{ focus: () => boolean; flush: () => string }>;
@@ -84,6 +102,12 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   editor.focus.mockClear();
+  nav.blocker = null;
+  nav.confirm.mockReset();
+  nav.confirm.mockResolvedValue(false);
+  nav.router.push.mockClear();
+  api.updateDocument.mockReset();
+  api.createDocument.mockReset();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -214,5 +238,171 @@ describe("boxless editor", () => {
     await render(edit);
     expect(editor.props?.borderless).toBe(true);
     expect(String(editor.props?.contentClassName)).toContain("text-base");
+  });
+});
+
+function typeTitle(value: string) {
+  return act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(title(), value);
+    title().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function press(
+  target: EventTarget,
+  init: KeyboardEventInit = { ctrlKey: true }
+) {
+  const ev = new KeyboardEvent("keydown", {
+    key: "s",
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  await act(async () => {
+    target.dispatchEvent(ev);
+  });
+  return ev;
+}
+
+const indicator = () =>
+  document.querySelector('[data-slot="unsaved-indicator"]');
+const saved = { success: true, data: { slug: "intro" } };
+
+describe("unsaved-changes indicator", () => {
+  it("shows only while the form differs from what was loaded", async () => {
+    await render(edit);
+    expect(indicator()).toBeNull();
+    await typeTitle("Intro 2");
+    expect(indicator()?.textContent).toBe("Unsaved changes");
+    await typeTitle("Intro");
+    expect(indicator()).toBeNull();
+  });
+
+  it("counts a new document with only a title as dirty", async () => {
+    await render(create);
+    expect(indicator()).toBeNull();
+    await typeTitle("Draft");
+    expect(indicator()).not.toBeNull();
+    expect(nav.blocker?.enableBeforeUnload()).toBe(true);
+  });
+});
+
+describe("Ctrl/Cmd+S", () => {
+  it("saves from the title, swallowing the browser's save dialog", async () => {
+    api.updateDocument.mockResolvedValue(saved);
+    await render(edit);
+    const ev = await press(title());
+    expect(ev.defaultPrevented).toBe(true);
+    expect(api.updateDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts Cmd+S and ignores other chords", async () => {
+    api.updateDocument.mockResolvedValue(saved);
+    await render(edit);
+    await press(title(), { metaKey: true });
+    expect(api.updateDocument).toHaveBeenCalledTimes(1);
+    const plain = await press(title(), {});
+    const shifted = await press(title(), { ctrlKey: true, shiftKey: true });
+    expect(plain.defaultPrevented).toBe(false);
+    expect(shifted.defaultPrevented).toBe(false);
+    expect(api.updateDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start a second save while one is in flight", async () => {
+    api.updateDocument.mockReturnValue(new Promise(() => {}));
+    await render(edit);
+    await press(title());
+    const again = await press(title());
+    expect(again.defaultPrevented).toBe(true);
+    expect(api.updateDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save an untitled document", async () => {
+    await render(create);
+    const ev = await press(title());
+    expect(ev.defaultPrevented).toBe(true);
+    expect(api.createDocument).not.toHaveBeenCalled();
+  });
+
+  it("leaves the key alone inside dialogs, menus and an open slash list", async () => {
+    await render(edit);
+    for (const attrs of [
+      'role="dialog"',
+      'role="alertdialog"',
+      'role="menu"',
+      'role="listbox"',
+      'aria-autocomplete="list"',
+    ]) {
+      const host = document.createElement("div");
+      host.innerHTML = `<div ${attrs}><button type="button">x</button></div>`;
+      document.body.appendChild(host);
+      const ev = await press(host.querySelector("button") as Element);
+      host.remove();
+      expect(ev.defaultPrevented).toBe(false);
+    }
+    expect(api.updateDocument).not.toHaveBeenCalled();
+  });
+});
+
+describe("leaving with unsaved edits", () => {
+  it("lets a clean form navigate without asking", async () => {
+    await render(edit);
+    expect(await nav.blocker?.shouldBlockFn()).toBe(false);
+    expect(nav.confirm).not.toHaveBeenCalled();
+    expect(nav.blocker?.enableBeforeUnload()).toBe(false);
+  });
+
+  it("asks once and blocks on Keep editing, passes on Discard", async () => {
+    await render(edit);
+    await typeTitle("Changed");
+    nav.confirm.mockResolvedValueOnce(false);
+    expect(await nav.blocker?.shouldBlockFn()).toBe(true);
+    nav.confirm.mockResolvedValueOnce(true);
+    expect(await nav.blocker?.shouldBlockFn()).toBe(false);
+    expect(nav.confirm).toHaveBeenCalledTimes(2);
+    expect(nav.confirm.mock.calls[0]?.[0]).toMatchObject({
+      title: "Discard changes?",
+      confirmText: "Discard",
+      cancelText: "Keep editing",
+    });
+  });
+
+  it("leaves beforeunload to the router blocker", async () => {
+    await render(edit);
+    await typeTitle("Changed");
+    const ev = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(nav.blocker?.enableBeforeUnload()).toBe(true);
+  });
+
+  it("does not ask after a successful save navigates on", async () => {
+    api.updateDocument.mockImplementation(async () => {
+      // The redirect runs the blocker; it must already be released by then.
+      nav.router.push.mockImplementationOnce(() => {
+        nav.confirm.mockClear();
+      });
+      return saved;
+    });
+    await render(edit);
+    await typeTitle("Changed");
+    await press(title());
+    expect(nav.router.push).toHaveBeenCalledWith("/knowledge/intro");
+    expect(await nav.blocker?.shouldBlockFn()).toBe(false);
+    expect(nav.confirm).not.toHaveBeenCalled();
+    expect(nav.blocker?.enableBeforeUnload()).toBe(false);
+  });
+
+  it("keeps asking when the save fails", async () => {
+    api.updateDocument.mockResolvedValue({ success: false, message: "boom" });
+    await render(edit);
+    await typeTitle("Changed");
+    await press(title());
+    expect(nav.router.push).not.toHaveBeenCalled();
+    expect(await nav.blocker?.shouldBlockFn()).toBe(true);
+    expect(nav.confirm).toHaveBeenCalledTimes(1);
   });
 });

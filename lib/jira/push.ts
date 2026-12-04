@@ -105,6 +105,7 @@ export async function pushIssue(
     });
     await notifyJiraPushFailed({
       userId: actorId,
+      projectId: issue.projectId,
       projectKey,
       number: issue.number,
       jiraKey: issue.jiraKey,

@@ -582,6 +582,7 @@ export async function addCommentFor(
         await notifyIssueMention({
           userId: u.id,
           actorId,
+          projectId: issue.projectId,
           projectKey: issue.project.key,
           number: issue.number,
           jiraKey: issue.jiraKey,
@@ -1179,6 +1180,7 @@ export async function createIssueFor(
       await notifyIssueAssigned({
         assigneeId: input.assigneeId,
         actorId,
+        projectId: input.projectId,
         projectKey,
         number: created.number,
         jiraKey: created.jiraKey,
@@ -1393,6 +1395,7 @@ export async function updateIssueFor(
       await notifyIssueAssigned({
         assigneeId: parsed.data.assigneeId,
         actorId,
+        projectId: updated.projectId,
         projectKey: await projectKeyOf(updated.projectId),
         number: updated.number,
         jiraKey: updated.jiraKey,
@@ -1560,6 +1563,7 @@ export async function bulkSetAssignee(
       await notifyIssueAssigned({
         assigneeId,
         actorId: session.user.id,
+        projectId: issue.projectId,
         projectKey: keys.get(issue.projectId) ?? "",
         number: issue.number,
         jiraKey: issue.jiraKey,

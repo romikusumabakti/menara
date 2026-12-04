@@ -3,7 +3,7 @@ import { applyBranding } from "@/i18n/branding";
 import type { Locale } from "@/i18n/locales";
 import { ALLOWED_EMAIL_DOMAIN } from "@/lib/branding";
 import { getBranding, type InstanceBranding } from "@/lib/instance-branding";
-import { effectiveTimeZone } from "@/lib/timezone";
+import { APP_TIMEZONE, effectiveTimeZone } from "@/lib/timezone";
 import { getLocale, getServerSession } from "@/server/context";
 
 // Server-side translations for text the server writes itself — emails,
@@ -81,4 +81,28 @@ export async function getServerTranslator(
     timeZone: effectiveTimeZone(session?.user),
   });
   return (key, values) => t(key, values);
+}
+
+/**
+ * A translator for a given locale with no request around it, e.g. a push
+ * rendered in the worker in its recipient's language. Dates format in the
+ * app time zone. `has` tells whether the catalogue holds a key.
+ */
+export async function getTranslatorFor(
+  locale: Locale,
+  namespace?: string
+): Promise<{
+  t: (key: string, values?: TranslationValues) => string;
+  has: (key: string) => boolean;
+}> {
+  const messages = await getBranding().then((branding) =>
+    loadMessages(locale, branding)
+  );
+  const t = createTranslator({
+    locale,
+    messages,
+    namespace,
+    timeZone: APP_TIMEZONE,
+  });
+  return { t: (key, values) => t(key, values), has: (key) => t.has(key) };
 }

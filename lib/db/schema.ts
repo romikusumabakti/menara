@@ -1906,7 +1906,8 @@ export const users = pgTable(
     // UI language (one of the app locales) used to render pushes; null = the
     // instance default.
     locale: text("locale"),
-    // Per-kind push opt-outs; null = every kind on (defaults apply).
+    // Per-kind push choices; a kind with no entry (or null for all) keeps its
+    // default (lib/notifications/prefs PUSH_DEFAULTS: some kinds start off).
     notificationPrefs: jsonb("notification_prefs").$type<NotificationPrefs>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),

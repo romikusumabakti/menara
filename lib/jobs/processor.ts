@@ -69,6 +69,7 @@ import { parseJobPayload } from "@/lib/jobs/payloads";
 import { runProvisioning } from "@/lib/jobs/provision";
 import { handlePrepareRelease } from "@/lib/jobs/release";
 import { runTeardown } from "@/lib/jobs/teardown";
+import { handleNotificationPush } from "@/lib/notifications/push-job";
 import { privileged } from "@/lib/privileged";
 import {
   DISK_CHECK_LOCK_KEY,
@@ -1508,6 +1509,10 @@ export async function processJob(job: Job): Promise<unknown> {
     case "assistant/temporary.prune":
       parseJobPayload(name, raw);
       return pruneTemporaryConversations();
+    // Throws only to have BullMQ retry the subscriptions that got a 429, a
+    // 5xx or no answer; every other outcome is recorded per subscription.
+    case "notifications/push":
+      return handleNotificationPush(parseJobPayload(name, raw), job);
     case "instance/backup.run":
       return handleInstanceBackup(parseJobPayload(name, raw).trigger);
     case "instance/update.check":

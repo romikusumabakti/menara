@@ -76,6 +76,8 @@ const {
   accessScopeForUser,
   accessScopeFromSession,
   can,
+  canSeeProject,
+  holdsOrgRole,
   projectRoleIn,
   requireOrgPermissionIn,
   requireProjectPermissionIn,
@@ -273,5 +275,28 @@ describe("org decisions on a scope", () => {
     expect(() => requireOrgPermissionIn(qa, { server: ["terminal"] })).toThrow(
       expect.objectContaining({ status: 403, code: undefined })
     );
+  });
+});
+
+describe("notification recipients (canSeeProject, holdsOrgRole)", () => {
+  it("canSeeProject follows the same visibility as the lists", async () => {
+    expect(await canSeeProject("admin", P2)).toBe(true);
+    expect(await canSeeProject("observer", P2)).toBe(true);
+    expect(await canSeeProject("engineer", P1)).toBe(true);
+    // Not a member of P2, and qa is a member of nothing.
+    expect(await canSeeProject("engineer", P2)).toBe(false);
+    expect(await canSeeProject("qa", P1)).toBe(false);
+  });
+
+  it("an unknown or banned user sees nothing and holds no role", async () => {
+    expect(await canSeeProject("nobody", P1)).toBe(false);
+    expect(await canSeeProject("banned", P1)).toBe(false);
+    expect(await holdsOrgRole("banned", ["admin"])).toBe(false);
+    expect(await holdsOrgRole("nobody", ["admin"])).toBe(false);
+  });
+
+  it("holdsOrgRole reads the job role", async () => {
+    expect(await holdsOrgRole("admin", ["admin", "infra"])).toBe(true);
+    expect(await holdsOrgRole("engineer", ["admin", "infra"])).toBe(false);
   });
 });

@@ -129,6 +129,14 @@ export type JobMap = {
   // Hourly: delete temporary assistant chats idle for 24 h
   // (repeatable; see scheduleAssistantTemporaryPrune).
   "assistant/temporary.prune": Record<string, never>;
+  // --- Notifications ---
+  // Push one inbox row to its recipient's browsers (lib/notifications/push-job).
+  // The job id is the row id, so a row is pushed once. A retry carries the
+  // subscriptions still to reach.
+  "notifications/push": {
+    notificationId: string;
+    subscriptionIds?: string[];
+  };
   // --- Instance self-backup ---
   // One backup of Menara itself (lib/instance-backup/archive). The
   // destination and retention are read from instance_settings in the worker.
@@ -260,6 +268,12 @@ export async function pendingJobData<N extends JobName>(
 export async function jobExists(jobId: string): Promise<boolean> {
   return (await getQueue().getJob(jobId)) != null;
 }
+
+// The `notifications/push` job: the first send plus retries for the
+// subscriptions that got a 429, a 5xx or no answer, the first after 30 s and
+// doubling (30 s … 4 min), well inside the message's 24 h TTL.
+export const NOTIFICATION_PUSH_ATTEMPTS = 5;
+export const NOTIFICATION_PUSH_BACKOFF_MS = 30_000;
 
 // How often the reconcile sweep runs per linked project. Frequent enough that a
 // missed webhook is corrected within a coffee break, sparse enough that a dozen

@@ -123,6 +123,10 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "disk.check": z.object({}).strict(),
   "assistant/uploads.prune": z.object({}).strict(),
   "assistant/temporary.prune": z.object({}).strict(),
+  "notifications/push": z.object({
+    notificationId: uuidSchema,
+    subscriptionIds: z.array(uuidSchema).max(100).optional(),
+  }),
   "instance/backup.run": z.object({ trigger: z.enum(["schedule", "manual"]) }),
   "instance/update.check": z.object({}).strict(),
   "server-key-move-all": z.object({ keyJobId: uuidSchema }),

@@ -139,6 +139,7 @@ export async function failRun(
       const [env] = await db
         .select({
           name: environments.name,
+          projectId: projects.id,
           projectName: projects.name,
           slug: environments.slug,
           projectKey: projects.key,
@@ -150,6 +151,7 @@ export async function failRun(
       if (env) {
         await notifyRunFailed({
           userId: run.userId,
+          projectId: env.projectId,
           projectKey: env.projectKey,
           envSlug: env.slug,
           environmentName: qualifiedEnvName(env.name, env.projectName),

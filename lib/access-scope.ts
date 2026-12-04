@@ -184,6 +184,38 @@ export async function accessScopeForUser(userId: string): Promise<AccessScope> {
   );
 }
 
+/**
+ * Whether a user can see a project right now, by the rules of the lists
+ * (project membership, or a job role that sees every project). An unknown or
+ * banned user sees none. For background code that acts on someone's behalf,
+ * e.g. a notification re-checking its recipient.
+ */
+export async function canSeeProject(
+  userId: string,
+  projectId: string
+): Promise<boolean> {
+  const scope = await scopeOrNull(userId);
+  return scope !== null && roleOn(scope, projectId) !== null;
+}
+
+/** Whether a user (not unknown, not banned) holds one of the job roles. */
+export async function holdsOrgRole(
+  userId: string,
+  roles: readonly OrgRole[]
+): Promise<boolean> {
+  const scope = await scopeOrNull(userId);
+  return scope !== null && roles.includes(scope.orgRole);
+}
+
+async function scopeOrNull(userId: string): Promise<AccessScope | null> {
+  try {
+    return await accessScopeForUser(userId);
+  } catch (error) {
+    if (error instanceof AccessScopeError) return null;
+    throw error;
+  }
+}
+
 /** The scope's role on a project; null = the project is invisible. */
 export function roleOn(
   scope: AccessScope,

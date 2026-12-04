@@ -245,4 +245,33 @@ describe("parseJobPayload", () => {
       parseJobPayload("jira/push.issue", { issueId: ENV_ID, fields: [] })
     ).toEqual({ issueId: ENV_ID, fields: [] });
   });
+
+  it("accepts a bulk summary push and refuses a malformed one", () => {
+    const summary = {
+      userId: ENV_ID,
+      type: "issue_status_changed",
+      count: 3,
+      href: "/issues?status=resolved",
+    };
+    expect(parseJobPayload("notifications/push.summary", summary)).toEqual(
+      summary
+    );
+    expect(
+      parseJobPayload("notifications/push.summary", {
+        ...summary,
+        subscriptionIds: [RUN_ID],
+      }).subscriptionIds
+    ).toEqual([RUN_ID]);
+    for (const bad of [
+      { ...summary, type: "run_failed" },
+      { ...summary, count: 1 },
+      { ...summary, href: "https://example.com/issues" },
+      { ...summary, href: `/${"x".repeat(2000)}` },
+      { ...summary, userId: "not-a-uuid" },
+    ]) {
+      expect(() => parseJobPayload("notifications/push.summary", bad)).toThrow(
+        /notifications\/push\.summary/
+      );
+    }
+  });
 });

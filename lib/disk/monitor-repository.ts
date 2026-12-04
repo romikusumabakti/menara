@@ -101,7 +101,9 @@ export async function updateServerDisk(
       ? { ...rest, notifiedStatus: transition.notifiedStatus }
       : rest;
     await tx.update(servers).set({ disk }).where(eq(servers.id, serverId));
-    if (!transition.notify) return { disk, notice: null };
+    if (!transition.notify || !transition.notifiedStatus) {
+      return { disk, notice: null };
+    }
     const recipients = await tx
       .select({ id: users.id })
       .from(users)
@@ -110,7 +112,7 @@ export async function updateServerDisk(
       kind: transition.notify,
       serverId,
       serverName: row.name,
-      status: next.status,
+      status: transition.notifiedStatus,
       userIds: recipients.map((r) => r.id),
     };
     return { disk, notice };

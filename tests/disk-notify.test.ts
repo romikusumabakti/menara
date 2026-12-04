@@ -35,14 +35,15 @@ describe("diskTransition", () => {
   });
 
   it("stays quiet while the status holds or eases without reaching ok", () => {
-    expect(run(["critical", "critical", "warning", "warning"]).out).toEqual([
-      "low:critical",
-    ]);
+    expect(
+      run(["critical", "critical", "warning", "warning"], "ok").out
+    ).toEqual(["low:critical"]);
   });
 
-  it("treats a server never notified about as ok", () => {
-    expect(run(["ok"]).out).toEqual([]);
-    expect(run(["warning"]).out).toEqual(["low:warning"]);
+  it("takes a server's first known status as the silent baseline (rollout)", () => {
+    expect(run(["ok"])).toEqual({ out: [], notified: "ok" });
+    expect(run(["warning"])).toEqual({ out: [], notified: "warning" });
+    expect(run(["unknown", "critical", "ok"]).out).toEqual(["recovered:ok"]);
   });
 
   it("never lets unknown trigger or reset the stored status", () => {

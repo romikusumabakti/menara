@@ -37,18 +37,15 @@ const DELIVERY_WAIT_MS = 3_000;
 /**
  * Writes one inbox row for `userId` if they still may receive it, announces
  * it on the bus and enqueues its push. The row, or null when the recipient
- * was dropped or the insert failed.
- *
- * `push: false` leaves the push to the caller: a bulk action writes one row
- * per issue but pushes each recipient once (pushOncePerRecipient).
+ * was dropped or the insert failed. A bulk action uses
+ * createBulkNotifications instead.
  */
 export async function createNotification(
   input: Pick<NewNotification, "userId" | "type" | "data" | "href"> & {
     audience: NotificationAudience;
-    push?: boolean;
   }
 ): Promise<Notification | null> {
-  const { audience, push = true, ...values } = input;
+  const { audience, ...values } = input;
   let row: Notification | undefined;
   try {
     const allowed =
@@ -65,61 +62,9 @@ export async function createNotification(
   const { id, userId } = row;
   await Promise.all([
     bestEffort("publish", () => publishNotification({ userId, id })),
-    push && bestEffort("enqueue push", () => enqueueRowPush(id)),
+    bestEffort("enqueue push", () => enqueueRowPush(id)),
   ]);
   return row;
-}
-
-function enqueueRowPush(id: string): Promise<void> {
-  return enqueue(
-    "notifications/push",
-    { notificationId: id },
-    {
-      jobId: id,
-      attempts: NOTIFICATION_PUSH_ATTEMPTS,
-      backoffMs: NOTIFICATION_PUSH_BACKOFF_MS,
-    }
-  );
-}
-
-/** The kinds a bulk issue action writes, and so the kinds a summary names. */
-export type SummaryKind = "issue_assigned" | "issue_status_changed";
-
-/**
- * The push side of a bulk action whose rows were written with
- * `push: false`: at most one push per recipient. A recipient with one row
- * gets that row's push; one with several gets a single summary ("N issues
- * …", linking to `href`) — the one push that stands for several rows. The
- * summary job applies the recipient's push choice for `type`. Never throws.
- */
-export async function pushOncePerRecipient(
-  rows: readonly Notification[],
-  summary: { type: SummaryKind; href: string }
-): Promise<void> {
-  const byUser = new Map<string, Notification[]>();
-  for (const row of rows) {
-    byUser.set(row.userId, [...(byUser.get(row.userId) ?? []), row]);
-  }
-  for (const [userId, own] of byUser) {
-    const [first] = own;
-    if (!first) continue;
-    if (own.length === 1) {
-      await bestEffort("enqueue push", () => enqueueRowPush(first.id));
-      continue;
-    }
-    await bestEffort("enqueue summary push", () =>
-      enqueue(
-        "notifications/push.summary",
-        { userId, type: summary.type, count: own.length, href: summary.href },
-        {
-          // One summary per recipient per action, even if enqueued twice.
-          jobId: `summary-${first.id}`,
-          attempts: NOTIFICATION_PUSH_ATTEMPTS,
-          backoffMs: NOTIFICATION_PUSH_BACKOFF_MS,
-        }
-      )
-    );
-  }
 }
 
 // Valkey commands wait for a reconnect instead of failing
@@ -146,6 +91,127 @@ async function bestEffort(
   } finally {
     clearTimeout(timer);
   }
+}
+
+function enqueueRowPush(id: string): Promise<void> {
+  return enqueue(
+    "notifications/push",
+    { notificationId: id },
+    {
+      jobId: id,
+      attempts: NOTIFICATION_PUSH_ATTEMPTS,
+      backoffMs: NOTIFICATION_PUSH_BACKOFF_MS,
+    }
+  );
+}
+
+/** The kinds a bulk issue action writes, and so the kinds a summary names. */
+export type SummaryKind = "issue_assigned" | "issue_status_changed";
+
+/** Rows inserted per statement by a bulk action. */
+const BULK_INSERT_BATCH = 500;
+
+/** One row of a bulk action: an issue-scoped kind, re-checked on its project. */
+export type BulkNotificationInput = Pick<
+  NewNotification,
+  "userId" | "type" | "data" | "href"
+> & { projectId: string };
+
+/**
+ * The rows of one bulk issue action (one per issue per recipient), at a cost
+ * bounded for thousands of issues: access is checked once per recipient and
+ * project, rows are inserted in batches, the bus hears once per recipient
+ * (the bell refetches on any message) and each recipient gets at most one
+ * push (pushOncePerRecipient). Publishes and pushes run side by side, so a
+ * Valkey outage holds the request for one DELIVERY_WAIT_MS, not one per row.
+ * The rows written; never throws.
+ */
+export async function createBulkNotifications(
+  inputs: readonly BulkNotificationInput[],
+  summary: { type: SummaryKind; href: string }
+): Promise<Notification[]> {
+  const rows: Notification[] = [];
+  try {
+    const access = new Map<string, Promise<boolean>>();
+    const allowed = (userId: string, projectId: string) => {
+      const key = `${userId}:${projectId}`;
+      let decision = access.get(key);
+      if (!decision) {
+        decision = canSeeProject(userId, projectId);
+        access.set(key, decision);
+      }
+      return decision;
+    };
+    const values: Pick<NewNotification, "userId" | "type" | "data" | "href">[] =
+      [];
+    for (const { projectId, ...value } of inputs) {
+      if (await allowed(value.userId, projectId)) values.push(value);
+    }
+    for (let i = 0; i < values.length; i += BULK_INSERT_BATCH) {
+      rows.push(
+        ...(await db
+          .insert(notifications)
+          .values(values.slice(i, i + BULK_INSERT_BATCH))
+          .returning())
+      );
+    }
+  } catch (error) {
+    // Rows of earlier batches stay and are delivered below.
+    console.error("Failed to create bulk notifications:", error);
+  }
+  const lastByUser = new Map(rows.map((row) => [row.userId, row.id]));
+  await Promise.all([
+    ...[...lastByUser].map(([userId, id]) =>
+      bestEffort("publish", () => publishNotification({ userId, id }))
+    ),
+    pushOncePerRecipient(rows, summary),
+  ]);
+  return rows;
+}
+
+/**
+ * The push side of a bulk action: at most one push per recipient. A
+ * recipient with one row gets that row's push; one with several gets a
+ * single summary ("N issues …", linking to `href`) — the one push that
+ * stands for several rows. The summary job applies the recipient's push
+ * choice for `type`. Enqueued side by side; never throws.
+ */
+export async function pushOncePerRecipient(
+  rows: readonly Notification[],
+  summary: { type: SummaryKind; href: string }
+): Promise<void> {
+  const byUser = new Map<string, Notification[]>();
+  for (const row of rows) {
+    const own = byUser.get(row.userId);
+    if (own) own.push(row);
+    else byUser.set(row.userId, [row]);
+  }
+  await Promise.all(
+    [...byUser].map(([userId, own]) => {
+      const [first] = own;
+      if (!first) return Promise.resolve();
+      if (own.length === 1) {
+        return bestEffort("enqueue push", () => enqueueRowPush(first.id));
+      }
+      return bestEffort("enqueue summary push", () =>
+        enqueue(
+          "notifications/push.summary",
+          {
+            userId,
+            type: summary.type,
+            count: own.length,
+            href: summary.href,
+          },
+          {
+            // One summary per recipient per action, even if enqueued twice.
+            jobId: `summary-${first.id}`,
+            attempts: NOTIFICATION_PUSH_ATTEMPTS,
+            backoffMs: NOTIFICATION_PUSH_BACKOFF_MS,
+          }
+        )
+      );
+    })
+  );
 }
 
 /**
@@ -175,25 +241,45 @@ type IssueRef = {
 };
 
 /**
- * Notify the assignee of an issue. No-op (null) for self-assignment or no
- * assignee. `push: false` for a bulk action (see pushOncePerRecipient).
+ * The row an issue kind writes for `userId`: the shown key, number and
+ * title (plus `extra`), linking to the issue.
  */
+export function issueNotification(
+  type: Extract<
+    NotificationType,
+    "issue_assigned" | "issue_commented" | "issue_status_changed"
+  >,
+  issue: IssueRef,
+  userId: string,
+  extra: Record<string, string | number> = {}
+): BulkNotificationInput {
+  return {
+    userId,
+    type,
+    data: { ...shownKeyParts(issue), title: issue.title, ...extra },
+    href: `/${issue.projectKey}/issues/${issue.number}`,
+    projectId: issue.projectId,
+  };
+}
+
+/** Notify the assignee of an issue. No-op for self-assignment or no assignee. */
 export async function notifyIssueAssigned(
   input: IssueRef & {
     assigneeId: string | null | undefined;
     actorId: string;
-    push?: boolean;
   }
-): Promise<Notification | null> {
-  if (!input.assigneeId || input.assigneeId === input.actorId) return null;
-  return createNotification({
-    userId: input.assigneeId,
-    type: "issue_assigned",
-    data: { ...shownKeyParts(input), title: input.title },
-    href: `/${input.projectKey}/issues/${input.number}`,
-    audience: { projectId: input.projectId },
-    push: input.push,
-  });
+): Promise<void> {
+  if (!input.assigneeId || input.assigneeId === input.actorId) return;
+  await createIssueNotification(
+    issueNotification("issue_assigned", input, input.assigneeId)
+  );
+}
+
+async function createIssueNotification({
+  projectId,
+  ...row
+}: BulkNotificationInput): Promise<void> {
+  await createNotification({ ...row, audience: { projectId } });
 }
 
 /**
@@ -215,40 +301,23 @@ export async function notifyIssueCommented(
   input: IssueRef & { userIds: string[] }
 ): Promise<void> {
   for (const userId of input.userIds) {
-    await createNotification({
-      userId,
-      type: "issue_commented",
-      data: { ...shownKeyParts(input), title: input.title },
-      href: `/${input.projectKey}/issues/${input.number}`,
-      audience: { projectId: input.projectId },
-    });
+    await createIssueNotification(
+      issueNotification("issue_commented", input, userId)
+    );
   }
 }
 
-/**
- * Tell people following an issue that someone else moved its status. The
- * rows written; `push: false` for a bulk action (see pushOncePerRecipient).
- */
+/** Tell people following an issue that someone else moved its status. */
 export async function notifyIssueStatusChanged(
-  input: IssueRef & { userIds: string[]; status: string; push?: boolean }
-): Promise<Notification[]> {
-  const rows: Notification[] = [];
+  input: IssueRef & { userIds: string[]; status: string }
+): Promise<void> {
   for (const userId of input.userIds) {
-    const row = await createNotification({
-      userId,
-      type: "issue_status_changed",
-      data: {
-        ...shownKeyParts(input),
-        title: input.title,
+    await createIssueNotification(
+      issueNotification("issue_status_changed", input, userId, {
         status: input.status,
-      },
-      href: `/${input.projectKey}/issues/${input.number}`,
-      audience: { projectId: input.projectId },
-      push: input.push,
-    });
-    if (row) rows.push(row);
+      })
+    );
   }
-  return rows;
 }
 
 /** Notify a user mentioned in an issue comment. No-op for self-mention. */
@@ -352,7 +421,7 @@ export type DiskNotice = {
   kind: "low" | "recovered";
   serverId: string;
   serverName: string;
-  status: string;
+  status: "ok" | "warning" | "critical";
   userIds: string[];
 };
 

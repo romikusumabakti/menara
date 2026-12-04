@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const PROJECT = "0197f3a0-1b2c-7def-8000-0000000000a1";
+const PROJECT_2 = "0197f3a0-1b2c-7def-8000-0000000000a2";
 
 const inserted: unknown[] = [];
 const state = vi.hoisted(() => ({
   insertFails: false,
+  insertCalls: 0,
   visible: new Set<string>(),
   orgRoles: new Map<string, string>(),
 }));
@@ -12,11 +14,14 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({
   db: {
     insert: () => ({
-      values: (row: Record<string, unknown>) => ({
+      values: (value: Record<string, unknown> | Record<string, unknown>[]) => ({
         returning: async () => {
+          state.insertCalls++;
           if (state.insertFails) throw new Error("insert failed");
-          inserted.push(row);
-          return [{ ...row, id: `n${inserted.length}` }];
+          return (Array.isArray(value) ? value : [value]).map((row) => {
+            inserted.push(row);
+            return { ...row, id: `n${inserted.length}` };
+          });
         },
       }),
     }),
@@ -43,6 +48,7 @@ vi.mock("@/lib/queue", () => ({
 }));
 
 const {
+  createBulkNotifications,
   createNotification,
   notifyIssueAssigned,
   notifyIssueMention,
@@ -50,10 +56,12 @@ const {
   notifyRunFailed,
   pushOncePerRecipient,
 } = await import("@/lib/notifications");
+const { canSeeProject } = await import("@/lib/access-scope");
 
 beforeEach(() => {
   inserted.length = 0;
   state.insertFails = false;
+  state.insertCalls = 0;
   state.visible = new Set([`user-1:${PROJECT}`, `u1:${PROJECT}`]);
   state.orgRoles = new Map([["admin-1", "admin"]]);
   publishNotification.mockReset();
@@ -147,17 +155,6 @@ describe("createNotification", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("stores and publishes but leaves the push to the caller with push: false", async () => {
-    const row = await createNotification({
-      ...base,
-      audience: { projectId: PROJECT },
-      push: false,
-    });
-    expect(row).toMatchObject({ id: "n1" });
-    expect(publishNotification).toHaveBeenCalledTimes(1);
-    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("never throws when the insert fails", async () => {
@@ -348,5 +345,81 @@ describe("pushOncePerRecipient", () => {
         href: "/issues?mine=1",
       })
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("createBulkNotifications", () => {
+  // 300 issues over two projects, each followed by two people.
+  const inputs = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      ["u1", "u2"].map((userId) => ({
+        userId,
+        type: "issue_status_changed" as const,
+        data: { key: "ACME", number: i + 1, title: "Report empty" },
+        href: `/ACME/issues/${i + 1}`,
+        projectId: i % 2 === 0 ? PROJECT : PROJECT_2,
+      }))
+    ).flat();
+  const summary = {
+    type: "issue_status_changed" as const,
+    href: "/issues?status=resolved",
+  };
+
+  beforeEach(() => {
+    state.visible = new Set([
+      `u1:${PROJECT}`,
+      `u1:${PROJECT_2}`,
+      `u2:${PROJECT}`,
+      `u2:${PROJECT_2}`,
+    ]);
+    vi.mocked(canSeeProject).mockClear();
+  });
+
+  it("checks access once per recipient and project, inserts in batches, publishes and pushes once per recipient", async () => {
+    const rows = await createBulkNotifications(inputs(300), summary);
+    expect(rows).toHaveLength(600);
+    expect(vi.mocked(canSeeProject).mock.calls.length).toBeLessThanOrEqual(4);
+    expect(state.insertCalls).toBeLessThanOrEqual(2);
+    expect(publishNotification).toHaveBeenCalledTimes(2);
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    expect(enqueue).toHaveBeenCalledWith(
+      "notifications/push.summary",
+      { userId: "u1", ...summary, count: 300 },
+      expect.anything()
+    );
+  });
+
+  it("drops the rows of a project the recipient can no longer see", async () => {
+    state.visible.delete(`u2:${PROJECT_2}`);
+    const rows = await createBulkNotifications(inputs(4), summary);
+    expect(rows.filter((r) => r.userId === "u2")).toHaveLength(2);
+    expect(rows.filter((r) => r.userId === "u1")).toHaveLength(4);
+  });
+
+  it("does not hold the request when Valkey never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      publishNotification.mockImplementation(() => new Promise(() => {}));
+      enqueue.mockImplementation(() => new Promise(() => {}));
+      let done = false;
+      const pending = createBulkNotifications(inputs(300), summary).then(
+        (rows) => {
+          done = true;
+          return rows;
+        }
+      );
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(done).toBe(true);
+      expect(await pending).toHaveLength(600);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes nothing for no inputs and never throws when the insert fails", async () => {
+    expect(await createBulkNotifications([], summary)).toEqual([]);
+    state.insertFails = true;
+    expect(await createBulkNotifications(inputs(2), summary)).toEqual([]);
+    expect(enqueue).not.toHaveBeenCalled();
   });
 });

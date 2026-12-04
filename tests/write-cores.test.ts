@@ -47,16 +47,18 @@ vi.mock("@/lib/queue", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/queue")>()),
   enqueue: vi.fn(async () => {}),
 }));
-vi.mock("@/lib/notifications", async (importOriginal) => ({
-  recipientsExcept: (
-    await importOriginal<typeof import("@/lib/notifications")>()
-  ).recipientsExcept,
-  notifyIssueAssigned: vi.fn(async () => null),
-  notifyIssueMention: vi.fn(async () => {}),
-  notifyIssueCommented: vi.fn(async () => {}),
-  notifyIssueStatusChanged: vi.fn(async () => []),
-  pushOncePerRecipient: vi.fn(async () => {}),
-}));
+vi.mock("@/lib/notifications", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/notifications")>();
+  return {
+    recipientsExcept: actual.recipientsExcept,
+    issueNotification: actual.issueNotification,
+    notifyIssueAssigned: vi.fn(async () => {}),
+    notifyIssueMention: vi.fn(async () => {}),
+    notifyIssueCommented: vi.fn(async () => {}),
+    notifyIssueStatusChanged: vi.fn(async () => {}),
+    createBulkNotifications: vi.fn(async () => []),
+  };
+});
 vi.mock("@/lib/issue-number", () => ({
   insertIssueWithNextNumber: vi.fn(
     async (_tx: unknown, projectId: string, values: { title: string }) => ({

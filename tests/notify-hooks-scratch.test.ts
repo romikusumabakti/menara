@@ -47,6 +47,28 @@ vi.mock("@/lib/queue", async (importOriginal) => ({
     queue.jobs.push({ name, data });
   },
 }));
+// Fails the full-row selects (`db.select()` with no field list) while set.
+const faults = vi.hoisted(() => ({ failFullRowSelect: false }));
+vi.mock("@/lib/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db")>();
+  const db = new Proxy(actual.db, {
+    get(target, prop) {
+      if (prop === "select" && faults.failFullRowSelect) {
+        return (fields?: never) =>
+          fields === undefined
+            ? {
+                from: () => {
+                  throw new Error("read failed");
+                },
+              }
+            : target.select(fields);
+      }
+      const value = Reflect.get(target, prop);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { ...actual, db };
+});
 vi.mock("@/lib/notifications/bus", () => ({
   publishNotification: async () => {},
 }));
@@ -286,6 +308,41 @@ describe.skipIf(!enabled)("notification hooks on Postgres", () => {
         title: "Report empty",
         status: "resolved",
       });
+    });
+
+    it("does not also tell a newly assigned user about the status change", async () => {
+      const { updateIssueFor } = await import("@/server/services/issues");
+      const issue = await seedIssue({ assigneeId: null });
+      await updateIssueFor(await scope(ADMIN), issue.id, {
+        status: "in_progress",
+        assigneeId: COMMENTER,
+      });
+      expect(await recipients("issue_assigned")).toEqual([COMMENTER]);
+      expect(await recipients("issue_status_changed")).toEqual([REPORTER]);
+    });
+
+    it("stays quiet when the issue could not be read before the edit", async () => {
+      const { updateIssueFor } = await import("@/server/services/issues");
+      const issue = await seedIssue();
+      // Only the before-read selects every column (no field list).
+      faults.failFullRowSelect = true;
+      try {
+        const res = await updateIssueFor(await scope(ADMIN), issue.id, {
+          status: "resolved",
+        });
+        expect(res.success).toBe(true);
+      } finally {
+        faults.failFullRowSelect = false;
+      }
+      expect(
+        (
+          await d
+            .select()
+            .from(schema.issues)
+            .where(eq(schema.issues.id, issue.id))
+        )[0]?.status
+      ).toBe("resolved");
+      expect(await rows("issue_status_changed")).toEqual([]);
     });
 
     it("stays quiet for edits that keep the status", async () => {
@@ -557,13 +614,29 @@ describe.skipIf(!enabled)("notification hooks on Postgres", () => {
       expect((await stored())?.notifiedStatus).toBe("ok");
     });
 
+    it("takes a server's first known status as a silent baseline (rollout)", async () => {
+      const { updateServerDisk } = await import(
+        "@/lib/disk/monitor-repository"
+      );
+      // Stored before notifications existed: no notifiedStatus yet.
+      await d
+        .update(schema.servers)
+        .set({ disk: disk("warning") })
+        .where(eq(schema.servers.id, serverId));
+      await updateServerDisk(serverId, () => disk("warning"));
+      expect(await rows("server_disk_low")).toEqual([]);
+      expect((await stored())?.notifiedStatus).toBe("warning");
+      await updateServerDisk(serverId, () => disk("critical"));
+      expect(await recipients("server_disk_low")).toEqual([ADMIN, INFRA]);
+    });
+
     it("concurrent writers see one transition", async () => {
       const { updateServerDisk } = await import(
         "@/lib/disk/monitor-repository"
       );
       await d
         .update(schema.servers)
-        .set({ disk: disk("ok") })
+        .set({ disk: { ...disk("ok"), notifiedStatus: "ok" } })
         .where(eq(schema.servers.id, serverId));
       await Promise.all([
         updateServerDisk(serverId, () => disk("critical")),
@@ -584,7 +657,7 @@ describe.skipIf(!enabled)("notification hooks on Postgres", () => {
       try {
         await d
           .update(schema.servers)
-          .set({ disk: disk("ok") })
+          .set({ disk: { ...disk("ok"), notifiedStatus: "ok" } })
           .where(eq(schema.servers.id, serverId));
         await updateServerDisk(serverId, () => disk("warning"));
         expect(await recipients("server_disk_low")).toEqual([ADMIN]);

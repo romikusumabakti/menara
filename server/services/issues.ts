@@ -67,7 +67,6 @@ import {
   jiraProjectLinks,
   type LabelLite,
   labels,
-  type Notification,
   projectMembers,
   projects,
   users as userTable,
@@ -93,11 +92,12 @@ import {
 } from "@/lib/keyset";
 import { resolveMentions } from "@/lib/mentions";
 import {
+  createBulkNotifications,
+  issueNotification,
   notifyIssueAssigned,
   notifyIssueCommented,
   notifyIssueMention,
   notifyIssueStatusChanged,
-  pushOncePerRecipient,
   recipientsExcept,
 } from "@/lib/notifications";
 import { enqueue, type JobMap } from "@/lib/queue";
@@ -1454,8 +1454,9 @@ export async function updateIssueFor(
       });
     }
     // A status edit made here (Jira-pulled changes never pass through this
-    // function) tells the reporter and assignee.
-    if (changes.status && before?.status !== updated.status) {
+    // function) tells the reporter and assignee. Unknown previous status:
+    // no notification. Someone just assigned already hears issue_assigned.
+    if (changes.status && before && before.status !== updated.status) {
       await notifyIssueStatusChanged({
         projectId: updated.projectId,
         projectKey: await projectKeyOf(updated.projectId),
@@ -1466,7 +1467,7 @@ export async function updateIssueFor(
         userIds: recipientsExcept(
           [updated.createdById, updated.assigneeId],
           actorId
-        ),
+        ).filter((userId) => userId !== parsed.data.assigneeId),
       });
     }
     if (updated.jiraIssueId) {
@@ -1584,25 +1585,22 @@ export async function bulkSetStatus(
       .where(inArray(issues.id, ids));
     // One row per issue per recipient, but one push per recipient.
     const keys = await projectKeysOf(moving.map((i) => i.projectId));
-    const rows: Notification[] = [];
-    for (const issue of moving) {
-      rows.push(
-        ...(await notifyIssueStatusChanged({
-          ...issue,
-          projectKey: keys.get(issue.projectId) ?? "",
-          status: parsed.data,
-          userIds: recipientsExcept(
-            [issue.createdById, issue.assigneeId],
-            session.user.id
-          ),
-          push: false,
-        }))
-      );
-    }
-    await pushOncePerRecipient(rows, {
-      type: "issue_status_changed",
-      href: `/issues?status=${parsed.data}`,
-    });
+    await createBulkNotifications(
+      moving.flatMap((issue) =>
+        recipientsExcept(
+          [issue.createdById, issue.assigneeId],
+          session.user.id
+        ).map((userId) =>
+          issueNotification(
+            "issue_status_changed",
+            { ...issue, projectKey: keys.get(issue.projectId) ?? "" },
+            userId,
+            { status: parsed.data }
+          )
+        )
+      ),
+      { type: "issue_status_changed", href: `/issues?status=${parsed.data}` }
+    );
     if (touched.length > 0) {
       await recordActivity({
         actorId: session.user.id,
@@ -1666,19 +1664,20 @@ export async function bulkSetAssignee(
       });
     const keys = await projectKeysOf(updated.map((i) => i.projectId));
     // One row per issue, but one push for the assignee.
-    const rows: Notification[] = [];
+    const assignee = recipientsExcept([assigneeId], session.user.id);
+    await createBulkNotifications(
+      updated.flatMap((issue) =>
+        assignee.map((userId) =>
+          issueNotification(
+            "issue_assigned",
+            { ...issue, projectKey: keys.get(issue.projectId) ?? "" },
+            userId
+          )
+        )
+      ),
+      { type: "issue_assigned", href: "/issues?mine=1" }
+    );
     for (const issue of updated) {
-      const row = await notifyIssueAssigned({
-        assigneeId,
-        actorId: session.user.id,
-        projectId: issue.projectId,
-        projectKey: keys.get(issue.projectId) ?? "",
-        number: issue.number,
-        jiraKey: issue.jiraKey,
-        title: issue.title,
-        push: false,
-      });
-      if (row) rows.push(row);
       if (issue.jiraIssueId) {
         await enqueueJiraPush("jira/push.issue", {
           issueId: issue.id,
@@ -1687,10 +1686,6 @@ export async function bulkSetAssignee(
         });
       }
     }
-    await pushOncePerRecipient(rows, {
-      type: "issue_assigned",
-      href: "/issues?mine=1",
-    });
     if (updated.length > 0) {
       await recordActivity({
         actorId: session.user.id,

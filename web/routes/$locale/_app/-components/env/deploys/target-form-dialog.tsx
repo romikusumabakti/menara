@@ -344,7 +344,11 @@ export function TargetFormDialog({
     ...getImportOptionsQuery(environment.id),
     enabled: open,
   });
-  const canImport = importOptions.data?.canImport === true;
+  const importConnections = importOptions.data?.connections ?? [];
+  const canImport =
+    importOptions.data?.canImport === true && importConnections.length > 0;
+  const importBlocked =
+    importOptions.data?.canImport === true && importConnections.length === 0;
   const [source, setSource] = React.useState<"project" | "import">("project");
   const importing = canImport && source === "import";
   const cannotAdd = loading || failed || nothingToPick !== null;
@@ -525,10 +529,16 @@ export function TargetFormDialog({
             ))}
           </div>
         )}
+        {importBlocked && (
+          <p className="text-sm text-muted-foreground">
+            {tImport("noConnections")}
+          </p>
+        )}
         {importing && (
           <ImportRepositoryStep
             environmentId={environment.id}
-            connections={importOptions.data?.connections ?? []}
+            connections={importConnections}
+            targetedKeys={targetedKeys}
             onImported={continueWith}
           />
         )}

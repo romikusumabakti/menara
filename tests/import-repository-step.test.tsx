@@ -4,7 +4,14 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import messages from "../messages/en.json";
+import { applyBranding } from "@/i18n/branding";
+import rawMessages from "../messages/en.json";
+
+const messages = applyBranding(rawMessages, {
+  appName: "Menara",
+  companyName: null,
+  allowedEmailDomain: "example.com",
+});
 
 const ENV = "0197f3a0-1b2c-7def-8000-0123456789e1";
 const PROJECT = "0197f3a0-1b2c-7def-8000-0123456789a1";
@@ -89,7 +96,7 @@ async function settle() {
   }
 }
 
-async function render() {
+async function render(targetedKeys: string[] = []) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -102,6 +109,7 @@ async function render() {
             onOpenChange={() => {}}
             environment={{ id: ENV, projectId: PROJECT }}
             servers={[{ id: SERVER, name: ".10.129" }]}
+            targetedKeys={targetedKeys}
           />
         </IntlProvider>
       </QueryClientProvider>
@@ -306,4 +314,75 @@ describe("import repository step", () => {
     });
     expect(api.toast.success).not.toHaveBeenCalled();
   });
+
+  it("hides Import and says why when no connection can import", async () => {
+    api.options = { canImport: true, connections: [] };
+    await render();
+    expect(button(i.sourceImport)).toBeUndefined();
+    expect(document.body.textContent).toContain(i.noConnections);
+  });
+
+  it("marks a repository already deployed here and does not import it", async () => {
+    await render(["portal-web"]);
+    await click(button(i.sourceImport));
+    const row = button(/acme\/portal-web/);
+    expect(row?.textContent).toContain(i.alreadyDeployed);
+    expect(row?.hasAttribute("disabled")).toBe(true);
+    await click(row);
+    expect(api.importRepository).not.toHaveBeenCalled();
+    expect(button(/acme\/billing-api/)?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("disables an already deployed service in the choice and refuses it", async () => {
+    api.importRepository.mockRejectedValueOnce(
+      new api.FakeApiError(400, "x", "componentChoiceRequired", {
+        componentKeys: "billing-api,billing-worker",
+      })
+    );
+    await render(["billing-worker"]);
+    await click(button(i.sourceImport));
+    await click(button(/acme\/billing-api/));
+    expect(button("billing-worker")?.hasAttribute("disabled")).toBe(true);
+    expect(button("billing-api")?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("refuses an import that resolves to a service already deployed here", async () => {
+    api.importRepository.mockResolvedValueOnce({
+      componentKey: "billing-api",
+      buildSpec: null,
+      defaultBranch: "develop",
+      kindHint: "compose",
+      registered: false,
+      pipelineFileFailures: [],
+    });
+    await render(["billing-api"]);
+    await click(button(i.sourceImport));
+    await click(button(/acme\/billing-api/));
+    expect(q('[role="alert"]')?.textContent).toBe(i.alreadyDeployed);
+    expect(field("sourceBranch")?.closest("form")?.hasAttribute("hidden")).toBe(
+      true
+    );
+  });
+
+  it("does not print undefined when a refusal carries no params", async () => {
+    api.importRepository.mockRejectedValue(
+      new api.FakeApiError(500, "x", "importSourceFailed")
+    );
+    await openImport();
+    await click(button(/acme\/billing-api/));
+    expect(q('[role="alert"]')?.textContent).not.toContain("undefined");
+  });
+
+  it.each(["repoUnreadable", "ciUnavailable"] as const)(
+    "renders the translated message of %s",
+    async (code) => {
+      api.importRepository.mockRejectedValue(
+        new api.FakeApiError(409, "x", code)
+      );
+      await openImport();
+      await click(button(/acme\/billing-api/));
+      expect(q('[role="alert"]')?.textContent).toBe(i.errors[code]);
+      expect(i.errors[code]).not.toBe(i.errors.generic);
+    }
+  );
 });

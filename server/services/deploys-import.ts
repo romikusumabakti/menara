@@ -22,6 +22,7 @@ import {
 } from "@/server/services/apps";
 import {
   detectSetupRepo,
+  type RegistrationAudit,
   registerNewServices,
   repoDefaultBranch,
 } from "@/server/services/new-environment";
@@ -159,7 +160,8 @@ function chooseService(keys: string[], choice: string | undefined): string {
 async function registerRepo(
   ciConnectionId: string,
   repo: RegistrableRepo,
-  branch: string
+  branch: string,
+  audit: RegistrationAudit
 ): Promise<{
   componentKey: string;
   buildSpec: BuildSpec;
@@ -197,7 +199,8 @@ async function registerRepo(
         buildSpec,
       },
     ],
-    { [componentKey]: [branch] }
+    { [componentKey]: [branch] },
+    audit
   );
   return { componentKey, buildSpec, pipelineFileFailures };
 }
@@ -287,20 +290,12 @@ export async function importRepository(
     };
   }
 
-  const registered = await registerRepo(ciConnectionId, repo, defaultBranch);
-  // Recorded before the source step, which may still fail (importSourceFailed).
-  await recordActivity({
+  // Logged by registerNewServices, before the source step, which may still
+  // fail (importSourceFailed).
+  const registered = await registerRepo(ciConnectionId, repo, defaultBranch, {
     actorId: importer.userId,
-    action: "serviceCatalog.registered",
-    entityType: "service",
-    entityId: registered.componentKey,
-    data: {
-      componentKey: registered.componentKey,
-      repo: repo.fullName,
-      connection: connection.name,
-      pipelineMode: "generated",
-      project: await projectName(importer.projectId),
-    },
+    project: await projectName(importer.projectId),
+    connectionNames: new Map([[connection.id, connection.name]]),
   });
   await ensureSource(importer, registered.componentKey);
   return {

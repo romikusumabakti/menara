@@ -547,8 +547,12 @@
         "repoNotFound": "The CI server does not list this repository. Check that it is enabled there.",
         "importSourceFailed": "The service {key} was registered, but adding it to the project's sources failed. Import the repository again to finish.",
         "repoNotBuildable": "This repository cannot be built: it needs a Dockerfile and a compose file.",
-        "generic": "The repository could not be imported."
-      }
+        "generic": "The repository could not be imported.",
+        "repoUnreadable": "{{APP_NAME}} cannot read this repository's files: the CI connection has no forge token.",
+        "ciUnavailable": "The CI server or Bitbucket did not answer. Try again in a moment."
+      },
+      "noConnections": "No CI connection can import repositories yet. Ask an admin to set one up under Admin → CI.",
+      "alreadyDeployed": "Already deployed here"
     }
   },
   "provisioning": {

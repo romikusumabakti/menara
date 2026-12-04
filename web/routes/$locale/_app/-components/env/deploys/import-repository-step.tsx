@@ -25,6 +25,8 @@ const ERROR_CODES = [
   "repoNotFound",
   "importSourceFailed",
   "repoNotBuildable",
+  "repoUnreadable",
+  "ciUnavailable",
 ] as const;
 type ErrorCode = (typeof ERROR_CODES)[number];
 const isErrorCode = (code: string | undefined): code is ErrorCode =>
@@ -38,10 +40,13 @@ const isErrorCode = (code: string | undefined): code is ErrorCode =>
 export function ImportRepositoryStep({
   environmentId,
   connections,
+  targetedKeys,
   onImported,
 }: {
   environmentId: string;
   connections: { id: string; name: string }[];
+  // The services that already have a target in this environment.
+  targetedKeys: readonly string[];
   onImported: (imported: ImportedRepository, repo: string) => Promise<void>;
 }) {
   const t = useTranslations("deploys.import");
@@ -56,6 +61,7 @@ export function ImportRepositoryStep({
   const only = connections.length === 1 ? (connections[0]?.id ?? null) : null;
   const connection = picked ?? only;
   const repos = useQuery(registrableReposQuery(connection));
+  const taken = new Set(targetedKeys);
   const needle = search.trim().toLowerCase();
   const shown = (repos.data ?? []).filter((r) =>
     r.fullName.toLowerCase().includes(needle)
@@ -73,6 +79,11 @@ export function ImportRepositoryStep({
         ...(componentKey && { componentKey }),
       });
       setChoice(null);
+      // A service the environment already deploys has no free slot in the form.
+      if (taken.has(imported.componentKey)) {
+        setError(t("alreadyDeployed"));
+        return;
+      }
       await onImported(imported, repo.fullName);
     } catch (e) {
       if (e instanceof ApiError && e.code === "componentChoiceRequired") {
@@ -85,8 +96,9 @@ export function ImportRepositoryStep({
         }
       }
       if (e instanceof ApiError && isErrorCode(e.code)) {
+        const key = e.params?.componentKey;
         setError(
-          t(`errors.${e.code}`, { key: String(e.params?.componentKey) })
+          t(`errors.${e.code}`, key === undefined ? {} : { key: String(key) })
         );
       } else {
         setError(t("errors.generic"));
@@ -142,7 +154,7 @@ export function ImportRepositoryStep({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={busy}
+                disabled={busy || taken.has(key)}
                 onClick={() => run(choice.repo, key)}
               >
                 {key}
@@ -173,7 +185,11 @@ export function ImportRepositoryStep({
             <li key={repo.forgeRemoteId}>
               <button
                 type="button"
-                disabled={busy}
+                disabled={
+                  busy ||
+                  (repo.linkedComponentKey !== null &&
+                    taken.has(repo.linkedComponentKey))
+                }
                 onClick={() => run(repo)}
                 className="flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-50"
               >
@@ -189,7 +205,9 @@ export function ImportRepositoryStep({
                   variant={repo.linkedComponentKey ? "secondary" : "outline"}
                 >
                   {repo.linkedComponentKey
-                    ? t("registered", { key: repo.linkedComponentKey })
+                    ? taken.has(repo.linkedComponentKey)
+                      ? t("alreadyDeployed")
+                      : t("registered", { key: repo.linkedComponentKey })
                     : t("notRegistered")}
                 </Badge>
               </button>

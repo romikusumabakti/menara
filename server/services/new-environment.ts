@@ -593,21 +593,54 @@ function environmentBranches(plan: NewEnvironmentPlan): EnvironmentBranches {
  */
 export async function registerNewServices(
   registrations: readonly NewEnvironmentRegistration[],
-  branches: EnvironmentBranches
+  branches: EnvironmentBranches,
+  audit: RegistrationAudit
 ): Promise<PipelineFileFailure[]> {
   if (registrations.length === 0) return [];
   const parsed = registerServicesSchema.safeParse({
     services: await registrationComponents(registrations),
   });
   if (!parsed.success) badRequest("Invalid registration", "invalidInput");
-  return registerSetupServices(parsed.data.services, branches);
+  const failures = await registerSetupServices(parsed.data.services, branches);
+  // The one place both paths register through logs it, once per service.
+  for (const r of registrations) {
+    await recordActivity({
+      actorId: audit.actorId,
+      action: "serviceCatalog.registered",
+      entityType: "service",
+      entityId: r.componentKey,
+      data: {
+        componentKey: r.componentKey,
+        repo: r.repoFullName,
+        connection: audit.connectionNames.get(r.ciConnectionId) ?? "",
+        pipelineMode: r.pipelineMode,
+        project: audit.project,
+      },
+    });
+  }
+  return failures;
 }
 
+/** Who registers, for the activity log (registerNewServices). */
+export type RegistrationAudit = {
+  actorId: string;
+  project: string;
+  connectionNames: ReadonlyMap<string, string>;
+};
+
 /** Registers the plan's new repos as services (registerNewServices). */
-function registerRepos(
-  plan: NewEnvironmentPlan
+async function registerRepos(
+  plan: NewEnvironmentPlan,
+  ctx: NewEnvironmentContext,
+  caller: Caller
 ): Promise<PipelineFileFailure[]> {
-  return registerNewServices(plan.registrations, environmentBranches(plan));
+  const connections =
+    plan.registrations.length > 0 ? await listConnectionOptions() : [];
+  return registerNewServices(plan.registrations, environmentBranches(plan), {
+    actorId: caller.userId,
+    project: ctx.project.name,
+    connectionNames: new Map(connections.map((c) => [c.id, c.name])),
+  });
 }
 
 /**
@@ -715,7 +748,7 @@ export async function createNewEnvironment(
   const [setupIssue] = (await previewPlan(plan)).issues;
   if (setupIssue) throw issueRefusal(setupIssue, input);
 
-  const pipelineFileFailures = await registerRepos(plan);
+  const pipelineFileFailures = await registerRepos(plan, ctx, caller);
   const registered = new Set(plan.registrations.map((r) => r.componentKey));
   for (const target of plan.setup.targets) {
     if (registered.has(target.componentKey)) continue;

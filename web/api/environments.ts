@@ -153,10 +153,17 @@ export async function getEnvironmentRunning(environmentId: string) {
   );
 }
 
+const RUNNING_POLL_MS = 5000;
+
 export const getEnvironmentRunningQuery = (environmentId: string) =>
   queryOptions({
     queryKey: ["environments", "getEnvironmentRunning", environmentId],
     queryFn: () => getEnvironmentRunning(environmentId),
+    // Follows a deploy to its end (the interval of the deploys tab).
+    refetchInterval: (query) =>
+      query.state.data?.items.some((i) => i.status.kind === "deploying")
+        ? RUNNING_POLL_MS
+        : false,
   });
 
 export type EnvironmentRunningItem = Awaited<

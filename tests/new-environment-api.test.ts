@@ -410,6 +410,28 @@ describe("POST /api/setup/new-environment", () => {
     expect(apps.triggerComponentBuild).toHaveBeenCalledWith("canary-a", "main");
   });
 
+  it("records one serviceCatalog.registered row per registered repo", async () => {
+    const res = await post("/api/setup/new-environment", freshInput);
+    expect(res.status).toBe(201);
+    expect(
+      state.activity.filter((a) => a.action === "serviceCatalog.registered")
+    ).toEqual([
+      {
+        actorId: "user-1",
+        action: "serviceCatalog.registered",
+        entityType: "service",
+        entityId: "canary-a",
+        data: {
+          componentKey: "canary-a",
+          repo: "acme/canary-a",
+          connection: "Woodpecker",
+          pipelineMode: "generated",
+          project: "Canary",
+        },
+      },
+    ]);
+  });
+
   it("first server choice becomes the project default", async () => {
     const res = await post("/api/setup/new-environment", freshInput);
     expect(res.status).toBe(201);
@@ -425,7 +447,9 @@ describe("POST /api/setup/new-environment", () => {
     );
     expect(params).toEqual([PROJECT_ID]);
     // The same row and data editProject writes for a default server change.
-    expect(state.activity).toEqual([
+    expect(
+      state.activity.filter((a) => a.action !== "serviceCatalog.registered")
+    ).toEqual([
       {
         actorId: "user-1",
         action: "project.defaultServerChanged",
@@ -471,7 +495,9 @@ describe("POST /api/setup/new-environment", () => {
     });
     expect(res.status).toBe(201);
     expect(state.updates).toEqual([]);
-    expect(state.activity).toEqual([]);
+    expect(
+      state.activity.filter((a) => a.action !== "serviceCatalog.registered")
+    ).toEqual([]);
   });
 
   it("keeps an existing project default", async () => {

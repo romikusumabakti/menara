@@ -547,8 +547,12 @@
         "repoNotFound": "Server CI tidak mencantumkan repositori ini. Pastikan repositori sudah diaktifkan di sana.",
         "importSourceFailed": "Layanan {key} sudah didaftarkan, tetapi gagal ditambahkan ke sumber proyek. Impor repositori lagi untuk menyelesaikan.",
         "repoNotBuildable": "Repositori ini tidak dapat dibangun: perlu Dockerfile dan file compose.",
-        "generic": "Repositori tidak dapat diimpor."
-      }
+        "generic": "Repositori tidak dapat diimpor.",
+        "repoUnreadable": "{{APP_NAME}} tidak dapat membaca file repositori ini: koneksi CI tidak memiliki token forge.",
+        "ciUnavailable": "Server CI atau Bitbucket tidak menjawab. Coba lagi sebentar lagi."
+      },
+      "noConnections": "Belum ada koneksi CI yang dapat mengimpor repositori. Minta admin menyiapkannya di Admin → CI.",
+      "alreadyDeployed": "Sudah di-deploy di sini"
     }
   },
   "provisioning": {

@@ -9,7 +9,7 @@ const PROJECT_ID = "0197f3a0-1b2c-7def-8000-0123456789f1";
 const USER_ID = "0197f3a0-1b2c-7def-8000-0123456789a9";
 const RUN_ID = "0197f3a0-1b2c-7def-8000-0123456789c1";
 const FILE = "acme_2026-12-01T01-00-00-000Z.sql.gz";
-const VIA = { client: "Claude Code", clientId: "client-1" };
+const VIA = { client: "Test Agent", clientId: "client-1" };
 
 const recorded = vi.hoisted(() => ({ calls: [] as Record<string, unknown>[] }));
 vi.mock("@/lib/activity", () => ({
@@ -128,7 +128,7 @@ describe("createDatabaseBackupFor", () => {
     expect(recorded.calls[0]).toMatchObject({
       actorId: USER_ID,
       action: "database.backupRequested",
-      data: { viaClient: "Claude Code", viaClientId: "client-1" },
+      data: { viaClient: "Test Agent", viaClientId: "client-1" },
     });
   });
 
@@ -181,7 +181,7 @@ describe("createDatabaseFor", () => {
     ).resolves.toEqual({ runId: RUN_ID });
     expect(recorded.calls[0]).toMatchObject({
       action: "database.created",
-      data: { database: "acme_copy", viaClient: "Claude Code" },
+      data: { database: "acme_copy", viaClient: "Test Agent" },
     });
   });
 
@@ -204,7 +204,7 @@ describe("controlServiceFor", () => {
     ).resolves.toEqual({ runId: RUN_ID });
     expect(recorded.calls[0]).toMatchObject({
       action: "service.restarted",
-      data: { viaClient: "Claude Code", viaClientId: "client-1" },
+      data: { viaClient: "Test Agent", viaClientId: "client-1" },
     });
   });
 

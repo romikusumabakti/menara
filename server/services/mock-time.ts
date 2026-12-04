@@ -1,5 +1,10 @@
-import { recordActivity } from "@/lib/activity";
-import { requireProjectPermission } from "@/lib/authz";
+import { HTTPException } from "hono/http-exception";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { type EnvironmentWithServers, runs } from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
@@ -17,6 +22,7 @@ import {
   isoDurationSchema,
   uuidSchema,
 } from "@/lib/validation";
+import { CodedHTTPException } from "@/server/errors";
 
 // Run descriptions are read in the audit log, so instants go in as
 // `yyyy-MM-dd HH:mm <zone>` in the app zone rather than raw ISO strings.
@@ -47,6 +53,7 @@ const API_TIMEOUT_MS = 30_000;
 // API URL/key come from the loaded (trusted) DB record, never the client — so
 // the server-side `fetch` below can't be redirected to an attacker URL (SSRF).
 async function requireEnvironment(
+  scope: AccessScope,
   environmentId: string,
   // Mutating clock actions pass { clock: ["control"] }; the read path defaults
   // to project:read.
@@ -58,10 +65,10 @@ async function requireEnvironment(
   if (!uuidSchema.safeParse(environmentId).success) {
     return { ok: false, error: "Invalid environment id" };
   }
-  const { session } = await requireProjectPermission({ environmentId }, perms);
+  await requireProjectPermissionIn(scope, { environmentId }, perms);
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) return { ok: false, error: "Environment not found" };
-  return { ok: true, environment, userId: session.user.id };
+  return { ok: true, environment, userId: scope.userId };
 }
 
 // Parses RFC 7807 problem+json bodies returned by the clock API. Falls back to
@@ -153,14 +160,20 @@ async function recordClockActivity(
   userId: string,
   action: "travelled" | "frozen" | "advanced" | "reset",
   data: Record<string, string>,
-  runId?: string
+  runId?: string,
+  via?: WriteVia
 ) {
   await recordActivity({
     actorId: userId,
     action: `mockTime.${action}`,
     entityType: "environment",
     entityId: environment.id,
-    data: { environment: environment.name, ...data, ...(runId && { runId }) },
+    data: {
+      environment: environment.name,
+      ...data,
+      ...(runId && { runId }),
+      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+    },
   });
 }
 
@@ -235,10 +248,11 @@ async function callMutating(
   return { success: true, data };
 }
 
-export async function getClockState(
+async function getClockStateIn(
+  scope: AccessScope,
   environmentId: string
 ): Promise<ApiResult<ClockState>> {
-  const ctx = await requireEnvironment(environmentId);
+  const ctx = await requireEnvironment(scope, environmentId);
   if (!ctx.ok) return { success: false, error: ctx.error };
   let response: Response;
   try {
@@ -266,11 +280,15 @@ export async function getClockState(
   }
 }
 
-export async function travelClock(
+async function travelClockIn(
+  scope: AccessScope,
   environmentId: string,
-  target: string
+  target: string,
+  via?: WriteVia
 ): Promise<ApiResult<ClockState>> {
-  const ctx = await requireEnvironment(environmentId, { clock: ["control"] });
+  const ctx = await requireEnvironment(scope, environmentId, {
+    clock: ["control"],
+  });
   if (!ctx.ok) return { success: false, error: ctx.error };
   if (!isoDateTimeSchema.safeParse(target).success) {
     return { success: false, error: "Invalid target timestamp" };
@@ -283,17 +301,26 @@ export async function travelClock(
     true
   );
   if (!result.success) return result;
-  await recordClockActivity(ctx.environment, ctx.userId, "travelled", {
-    target,
-  });
+  await recordClockActivity(
+    ctx.environment,
+    ctx.userId,
+    "travelled",
+    { target },
+    undefined,
+    via
+  );
   return { success: true, data: result.data as ClockState };
 }
 
-export async function freezeClock(
+async function freezeClockIn(
+  scope: AccessScope,
   environmentId: string,
-  at: string | null
+  at: string | null,
+  via?: WriteVia
 ): Promise<ApiResult<ClockState>> {
-  const ctx = await requireEnvironment(environmentId, { clock: ["control"] });
+  const ctx = await requireEnvironment(scope, environmentId, {
+    clock: ["control"],
+  });
   if (!ctx.ok) return { success: false, error: ctx.error };
   if (at !== null && !isoDateTimeSchema.safeParse(at).success) {
     return { success: false, error: "Invalid freeze timestamp" };
@@ -310,17 +337,26 @@ export async function freezeClock(
     true
   );
   if (!result.success) return result;
-  await recordClockActivity(ctx.environment, ctx.userId, "frozen", {
-    at: at ?? "now",
-  });
+  await recordClockActivity(
+    ctx.environment,
+    ctx.userId,
+    "frozen",
+    { at: at ?? "now" },
+    undefined,
+    via
+  );
   return { success: true, data: result.data as ClockState };
 }
 
-export async function advanceClock(
+async function advanceClockIn(
+  scope: AccessScope,
   environmentId: string,
-  duration: string
+  duration: string,
+  via?: WriteVia
 ): Promise<ApiResult<ClockState>> {
-  const ctx = await requireEnvironment(environmentId, { clock: ["control"] });
+  const ctx = await requireEnvironment(scope, environmentId, {
+    clock: ["control"],
+  });
   if (!ctx.ok) return { success: false, error: ctx.error };
   if (!isoDurationSchema.safeParse(duration).success) {
     return { success: false, error: "Invalid duration" };
@@ -333,16 +369,25 @@ export async function advanceClock(
     true
   );
   if (!result.success) return result;
-  await recordClockActivity(ctx.environment, ctx.userId, "advanced", {
-    duration,
-  });
+  await recordClockActivity(
+    ctx.environment,
+    ctx.userId,
+    "advanced",
+    { duration },
+    undefined,
+    via
+  );
   return { success: true, data: result.data as ClockState };
 }
 
-export async function resetClock(
-  environmentId: string
+async function resetClockIn(
+  scope: AccessScope,
+  environmentId: string,
+  via?: WriteVia
 ): Promise<ApiResult<null>> {
-  const ctx = await requireEnvironment(environmentId, { clock: ["control"] });
+  const ctx = await requireEnvironment(scope, environmentId, {
+    clock: ["control"],
+  });
   if (!ctx.ok) return { success: false, error: ctx.error };
   // DELETE /clock returns 204 No Content — don't try to parse a body.
   const result = await callMutating(
@@ -353,15 +398,26 @@ export async function resetClock(
     false
   );
   if (!result.success) return result;
-  await recordClockActivity(ctx.environment, ctx.userId, "reset", {});
+  await recordClockActivity(
+    ctx.environment,
+    ctx.userId,
+    "reset",
+    {},
+    undefined,
+    via
+  );
   return { success: true, data: null };
 }
 
-export async function mockProjectTimeLegacy(
+async function mockProjectTimeLegacyIn(
+  scope: AccessScope,
   environmentId: string,
-  mockedAt: string
+  mockedAt: string,
+  via?: WriteVia
 ): Promise<LegacyResult> {
-  const ctx = await requireEnvironment(environmentId, { clock: ["control"] });
+  const ctx = await requireEnvironment(scope, environmentId, {
+    clock: ["control"],
+  });
   if (!ctx.ok) return { success: false, mode: "legacy", error: ctx.error };
   if (!isoDateTimeSchema.safeParse(mockedAt).success) {
     return { success: false, mode: "legacy", error: "Invalid timestamp" };
@@ -383,7 +439,8 @@ export async function mockProjectTimeLegacy(
       ctx.userId,
       "travelled",
       { target: mockedAt, legacy: "true" },
-      runId
+      runId,
+      via
     );
     return { success: true, mode: "legacy", runId };
   } catch (error) {
@@ -421,10 +478,11 @@ function parseIsoDurationMs(duration: string): number | null {
 // above that.
 const LEGACY_MOCK_DRIFT_THRESHOLD_MS = 5 * 60 * 1000;
 
-export async function getClockStateLegacy(
+async function getClockStateLegacyIn(
+  scope: AccessScope,
   environmentId: string
 ): Promise<ApiResult<ClockState>> {
-  const ctx = await requireEnvironment(environmentId);
+  const ctx = await requireEnvironment(scope, environmentId);
   if (!ctx.ok) return { success: false, error: ctx.error };
   try {
     const stdout = await executeRemoteCommand(
@@ -453,11 +511,15 @@ export async function getClockStateLegacy(
   }
 }
 
-export async function advanceClockLegacy(
+async function advanceClockLegacyIn(
+  scope: AccessScope,
   environmentId: string,
-  duration: string
+  duration: string,
+  via?: WriteVia
 ): Promise<LegacyResult> {
-  const ctx = await requireEnvironment(environmentId, { clock: ["control"] });
+  const ctx = await requireEnvironment(scope, environmentId, {
+    clock: ["control"],
+  });
   if (!ctx.ok) return { success: false, mode: "legacy", error: ctx.error };
   const offsetMs = parseIsoDurationMs(duration);
   if (offsetMs === null) {
@@ -499,7 +561,8 @@ export async function advanceClockLegacy(
       ctx.userId,
       "advanced",
       { duration, target: targetIso, legacy: "true" },
-      runId
+      runId,
+      via
     );
     return { success: true, mode: "legacy", runId };
   } catch (err) {
@@ -507,10 +570,14 @@ export async function advanceClockLegacy(
   }
 }
 
-export async function resetClockLegacy(
-  environmentId: string
+async function resetClockLegacyIn(
+  scope: AccessScope,
+  environmentId: string,
+  via?: WriteVia
 ): Promise<LegacyResult> {
-  const ctx = await requireEnvironment(environmentId, { clock: ["control"] });
+  const ctx = await requireEnvironment(scope, environmentId, {
+    clock: ["control"],
+  });
   if (!ctx.ok) return { success: false, mode: "legacy", error: ctx.error };
   try {
     const runId = await createRun({
@@ -528,10 +595,163 @@ export async function resetClockLegacy(
       ctx.userId,
       "reset",
       { legacy: "true" },
-      runId
+      runId,
+      via
     );
     return { success: true, mode: "legacy", runId };
   } catch (err) {
     return { success: false, mode: "legacy", error: describeFetchError(err) };
   }
+}
+
+// The session actions behind the mock-time UI: each reads the caller's scope
+// and runs the shared core, so a request and an MCP tool decide alike.
+
+export async function getClockState(
+  environmentId: string
+): Promise<ApiResult<ClockState>> {
+  return getClockStateIn(await accessScopeFromSession(), environmentId);
+}
+
+export async function travelClock(
+  environmentId: string,
+  target: string
+): Promise<ApiResult<ClockState>> {
+  return travelClockIn(await accessScopeFromSession(), environmentId, target);
+}
+
+export async function freezeClock(
+  environmentId: string,
+  at: string | null
+): Promise<ApiResult<ClockState>> {
+  return freezeClockIn(await accessScopeFromSession(), environmentId, at);
+}
+
+export async function advanceClock(
+  environmentId: string,
+  duration: string
+): Promise<ApiResult<ClockState>> {
+  return advanceClockIn(
+    await accessScopeFromSession(),
+    environmentId,
+    duration
+  );
+}
+
+export async function resetClock(
+  environmentId: string
+): Promise<ApiResult<null>> {
+  return resetClockIn(await accessScopeFromSession(), environmentId);
+}
+
+export async function mockProjectTimeLegacy(
+  environmentId: string,
+  mockedAt: string
+): Promise<LegacyResult> {
+  return mockProjectTimeLegacyIn(
+    await accessScopeFromSession(),
+    environmentId,
+    mockedAt
+  );
+}
+
+export async function getClockStateLegacy(
+  environmentId: string
+): Promise<ApiResult<ClockState>> {
+  return getClockStateLegacyIn(await accessScopeFromSession(), environmentId);
+}
+
+export async function advanceClockLegacy(
+  environmentId: string,
+  duration: string
+): Promise<LegacyResult> {
+  return advanceClockLegacyIn(
+    await accessScopeFromSession(),
+    environmentId,
+    duration
+  );
+}
+
+export async function resetClockLegacy(
+  environmentId: string
+): Promise<LegacyResult> {
+  return resetClockLegacyIn(await accessScopeFromSession(), environmentId);
+}
+
+export type MockTimeChange =
+  | { action: "travel"; to: string }
+  | { action: "freeze" }
+  | { action: "advance"; by: string }
+  | { action: "reset" };
+
+export type MockTimeOutcome =
+  | { mode: "native"; clock: ClockState }
+  | { mode: "legacy"; runId: string };
+
+/**
+ * Changes an environment's mock time for a scope (an MCP token's). Native or
+ * legacy is chosen as the mock-time page does: an environment with a clock
+ * API URL is native, one without is legacy (the backend server's own clock,
+ * changed by a queued run). `by` is an ISO-8601 duration, the form both
+ * paths take. Legacy has no freeze (409 `mockTimeFreezeUnsupported`).
+ */
+export async function setMockTimeFor(
+  scope: AccessScope,
+  environmentId: string,
+  change: MockTimeChange,
+  via?: WriteVia
+): Promise<MockTimeOutcome> {
+  const ctx = await requireEnvironment(scope, environmentId, {
+    clock: ["control"],
+  });
+  if (!ctx.ok) {
+    throw new HTTPException(ctx.error === "Environment not found" ? 404 : 400, {
+      message: ctx.error,
+    });
+  }
+  const legacy = clockUrl(ctx.environment) === null;
+
+  if (legacy) {
+    if (change.action === "freeze") {
+      throw new CodedHTTPException(
+        409,
+        "mockTimeFreezeUnsupported",
+        "This environment has no clock API, so its clock cannot be frozen. Travel, advance or reset it instead."
+      );
+    }
+    const result =
+      change.action === "travel"
+        ? await mockProjectTimeLegacyIn(scope, environmentId, change.to, via)
+        : change.action === "advance"
+          ? await advanceClockLegacyIn(scope, environmentId, change.by, via)
+          : await resetClockLegacyIn(scope, environmentId, via);
+    if (!result.success) throw mockTimeFailure(result.error);
+    return { mode: "legacy", runId: result.runId };
+  }
+
+  if (change.action === "reset") {
+    const result = await resetClockIn(scope, environmentId, via);
+    if (!result.success) throw mockTimeFailure(result.error);
+    // Reset hands the clock back to real time; the API answers 204.
+    return {
+      mode: "native",
+      clock: { now: new Date().toISOString(), mocked: false, frozen: false },
+    };
+  }
+  const result =
+    change.action === "travel"
+      ? await travelClockIn(scope, environmentId, change.to, via)
+      : change.action === "advance"
+        ? await advanceClockIn(scope, environmentId, change.by, via)
+        : await freezeClockIn(scope, environmentId, null, via);
+  if (!result.success) throw mockTimeFailure(result.error);
+  return { mode: "native", clock: result.data };
+}
+
+// The services answer a refused input as "Invalid …"; anything else is the
+// clock API or the server failing, which is a bad gateway.
+function mockTimeFailure(error: string): HTTPException {
+  return new HTTPException(error.startsWith("Invalid") ? 400 : 502, {
+    message: error,
+  });
 }

@@ -1,4 +1,4 @@
-import { recordActivity } from "@/lib/activity";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import {
   getEnvironmentForLock,
   listExpiredDeployLocks,
@@ -33,6 +33,7 @@ const ACTIONS: Record<ReleaseCause, string> = {
  *   since then.
  * - `now`: with cause `expired`, release only a lock expired by then.
  * - `reason`: the force-unlock reason, for the activity entry.
+ * - `via`: the MCP client behind the release, for the activity entry.
  *
  * The runs of the queued deployments belong to the actor for an unlock or a
  * force-unlock, and to nobody for an expiry.
@@ -41,7 +42,12 @@ export async function releaseLock(
   environmentId: string,
   cause: ReleaseCause,
   actorId: string | null,
-  options: { reason?: string; expectedCreatedAt?: Date; now?: Date } = {}
+  options: {
+    reason?: string;
+    expectedCreatedAt?: Date;
+    now?: Date;
+    via?: WriteVia;
+  } = {}
 ): Promise<{ released: boolean; queued: string[] }> {
   const released = await releaseDeployLock(
     environmentId,
@@ -57,7 +63,8 @@ export async function releaseLock(
     cause,
     actorId,
     released,
-    options.reason
+    options.reason,
+    options.via
   );
   return { released: true, queued };
 }
@@ -73,7 +80,8 @@ export async function announceRelease(
   cause: ReleaseCause,
   actorId: string | null,
   released: ReleasedLock,
-  reason?: string
+  reason?: string,
+  via?: WriteVia
 ): Promise<string[]> {
   for (const job of released.queued) {
     try {
@@ -100,6 +108,7 @@ export async function announceRelease(
         ? { reason: reason ?? "", lockReason: released.lock.reason }
         : { reason: released.lock.reason }),
       count: released.queued.length,
+      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
     },
   });
   return released.queued.map((job) => job.deploymentId);

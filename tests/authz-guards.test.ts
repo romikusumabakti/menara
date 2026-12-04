@@ -392,7 +392,9 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   },
   "server/services/test-runs.ts": {
     listIssueTestRuns: /project: \["read"\]/,
-    recordTestRun: /issue: \["write"\]/,
+    recordTestRun:
+      /return recordTestRunFor\(\s*await accessScopeFromSession\(\)/,
+    recordTestRunFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
   },
   "server/services/services.ts": {
     controlService:

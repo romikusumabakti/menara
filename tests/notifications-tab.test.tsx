@@ -152,7 +152,7 @@ async function render(impersonated = false) {
     root.render(
       <QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages}>
-          <NotificationsTab impersonated={impersonated} />
+          <NotificationsTab userId="u1" impersonated={impersonated} />
         </IntlProvider>
       </QueryClientProvider>
     );

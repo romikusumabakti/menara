@@ -28,10 +28,10 @@ async function render(impersonated: boolean) {
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () => {
-    root.render(<DevicePushSync impersonated={impersonated} />);
+    root.render(<DevicePushSync userId="u1" impersonated={impersonated} />);
   });
   await act(async () => {
-    root.render(<DevicePushSync impersonated={impersonated} />);
+    root.render(<DevicePushSync userId="u1" impersonated={impersonated} />);
   });
   act(() => root.unmount());
 }

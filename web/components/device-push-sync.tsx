@@ -9,14 +9,21 @@ import { syncDevicePush } from "@/web/push-device";
  * and the server row follows the current sign-in session. Skipped in an
  * impersonation session: an admin's browser never subscribes as the user.
  */
-export function DevicePushSync({ impersonated }: { impersonated: boolean }) {
+export function DevicePushSync({
+  userId,
+  impersonated,
+}: {
+  userId: string;
+  impersonated: boolean;
+}) {
   useEffect(() => {
     if (impersonated) return;
-    syncDevicePush(async () => (await getVapidPublicKey()).publicKey).catch(
-      (error: unknown) => {
-        console.warn("Push subscription sync failed:", error);
-      }
-    );
-  }, [impersonated]);
+    syncDevicePush(
+      userId,
+      async () => (await getVapidPublicKey()).publicKey
+    ).catch((error: unknown) => {
+      console.warn("Push subscription sync failed:", error);
+    });
+  }, [userId, impersonated]);
   return null;
 }

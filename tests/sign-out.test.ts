@@ -9,8 +9,8 @@ const order = vi.hoisted(() => ({
   forget: "ok" as "ok" | "fail" | "hang",
 }));
 vi.mock("@/web/push-device", () => ({
-  forgetDevicePush: () => {
-    order.steps.push("forget");
+  forgetDevicePush: (userId: string) => {
+    order.steps.push(userId === "u1" ? "forget" : "forget-wrong-user");
     if (order.forget === "fail") return Promise.reject(new Error("offline"));
     if (order.forget === "hang") return new Promise(() => {});
     return Promise.resolve();
@@ -31,7 +31,10 @@ const { ME_QUERY_KEY, queryClient } = await import("@/web/query-client");
 beforeEach(() => {
   order.steps = [];
   order.forget = "ok";
-  queryClient.removeQueries({ queryKey: ME_QUERY_KEY });
+  queryClient.setQueryData(ME_QUERY_KEY, {
+    user: { id: "u1" },
+    session: { id: "s1" },
+  });
 });
 
 describe("signOut", () => {

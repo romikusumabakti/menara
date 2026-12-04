@@ -7,12 +7,13 @@ import { ME_QUERY_KEY, queryClient } from "@/web/query-client";
 // server's row with it).
 const FORGET_TIMEOUT_MS = 3000;
 
-/** Whether the signed-in session (from the cached `me`) is an impersonation. */
-function impersonating(): boolean {
-  const me = queryClient.getQueryData<{ session?: { impersonated?: boolean } }>(
-    ME_QUERY_KEY
-  );
-  return me?.session?.impersonated === true;
+type CachedMe = {
+  user?: { id?: string };
+  session?: { impersonated?: boolean };
+};
+
+function cachedMe(): CachedMe | undefined {
+  return queryClient.getQueryData<CachedMe>(ME_QUERY_KEY) ?? undefined;
 }
 
 /**
@@ -23,9 +24,13 @@ function impersonating(): boolean {
  * is then the admin's own, not the user's.
  */
 export async function signOut(): Promise<void> {
-  if (!impersonating()) {
+  // Not in an impersonation session, and not without knowing whose
+  // subscription it is.
+  const me = cachedMe();
+  const userId = me?.user?.id;
+  if (userId && me?.session?.impersonated !== true) {
     await Promise.race([
-      forgetDevicePush().catch(() => undefined),
+      forgetDevicePush(userId).catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, FORGET_TIMEOUT_MS)),
     ]);
   }

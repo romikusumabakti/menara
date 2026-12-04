@@ -132,7 +132,10 @@ function SignedInShell({
       >
         <ActiveRunsProvider>
           <NotificationsLive />
-          <DevicePushSync impersonated={me.session.impersonated} />
+          <DevicePushSync
+            userId={user.id}
+            impersonated={me.session.impersonated}
+          />
           <IssueKeyPrefixesProvider>
             <SidebarProvider>
               <a

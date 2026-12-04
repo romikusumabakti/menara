@@ -37,6 +37,7 @@ import {
   disableDevicePush,
   enableDevicePush,
   readDevicePushState,
+  unsubscribeIfOwner,
 } from "@/web/push-device";
 
 // Account → Notifications: per kind, whether it also arrives as a push (the
@@ -61,11 +62,17 @@ const GROUPS = [
 }[];
 
 /** `impersonated`: an admin acting as the user, who may not enable push. */
-export function NotificationsTab({ impersonated }: { impersonated: boolean }) {
+export function NotificationsTab({
+  userId,
+  impersonated,
+}: {
+  userId: string;
+  impersonated: boolean;
+}) {
   return (
     <div className="flex flex-col gap-6">
       <PushPreferencesCard />
-      <ThisDeviceCard impersonated={impersonated} />
+      <ThisDeviceCard userId={userId} impersonated={impersonated} />
     </div>
   );
 }
@@ -154,7 +161,13 @@ const ERROR_CODES = new Set([
   "pushTestFailed",
 ]);
 
-function ThisDeviceCard({ impersonated }: { impersonated: boolean }) {
+function ThisDeviceCard({
+  userId,
+  impersonated,
+}: {
+  userId: string;
+  impersonated: boolean;
+}) {
   const t = useTranslations("account.notifications.device");
   const [state, setState] = React.useState<DevicePushState | "loading">(
     "loading"
@@ -163,7 +176,7 @@ function ThisDeviceCard({ impersonated }: { impersonated: boolean }) {
 
   React.useEffect(() => {
     let live = true;
-    readDevicePushState()
+    readDevicePushState(userId)
       .then((next) => {
         if (live) setState(next);
       })
@@ -173,7 +186,7 @@ function ThisDeviceCard({ impersonated }: { impersonated: boolean }) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [userId]);
 
   const failed = (error: unknown) => {
     const code = error instanceof ApiError ? error.code : undefined;
@@ -192,7 +205,7 @@ function ThisDeviceCard({ impersonated }: { impersonated: boolean }) {
       if (next) setState(next);
     } catch (error) {
       failed(error);
-      setState(await readDevicePushState().catch(() => "off" as const));
+      setState(await readDevicePushState(userId).catch(() => "off" as const));
     } finally {
       setBusy(null);
     }
@@ -201,9 +214,9 @@ function ThisDeviceCard({ impersonated }: { impersonated: boolean }) {
   const enable = () =>
     run("toggle", async () => {
       const { publicKey } = await getVapidPublicKey();
-      return enableDevicePush(publicKey);
+      return enableDevicePush(publicKey, userId);
     });
-  const disable = () => run("toggle", () => disableDevicePush());
+  const disable = () => run("toggle", () => disableDevicePush(userId));
   const sendTest = () =>
     run("test", async () => {
       const subscription = await currentDeviceSubscription();
@@ -218,7 +231,7 @@ function ThisDeviceCard({ impersonated }: { impersonated: boolean }) {
           (error.code === "pushSubscriptionGone" ||
             error.code === "pushSubscriptionNotFound")
         ) {
-          await subscription.unsubscribe().catch(() => false);
+          await unsubscribeIfOwner(userId, subscription).catch(() => undefined);
         }
         throw error;
       }

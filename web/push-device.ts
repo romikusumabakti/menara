@@ -75,27 +75,63 @@ function browserEnv(): PushEnv {
   };
 }
 
-// The endpoint this browser last stored on the server. A browser may drop
-// its subscription on its own (permission revoked, site data cleared) and
-// then no longer tells the endpoint; this copy lets the app still delete the
-// server's row.
+// The endpoint this browser last stored on the server, and the account that
+// stored it. A browser may drop its subscription on its own (permission
+// revoked, site data cleared) and then no longer tells the endpoint; this
+// copy lets the app still delete the server's row. The owner keeps a second
+// account on the same browser profile from registering, or switching off,
+// a device it never enabled.
 const ENDPOINT_KEY = "menara:push-endpoint";
 
-function remembered(env: PushEnv): string | null {
+type Remembered = { endpoint: string; userId: string | null };
+
+function remembered(env: PushEnv): Remembered | null {
   try {
-    return env.storage?.getItem(ENDPOINT_KEY) ?? null;
+    const raw = env.storage?.getItem(ENDPOINT_KEY);
+    if (!raw) return null;
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (
+        value &&
+        typeof value === "object" &&
+        typeof (value as Remembered).endpoint === "string"
+      ) {
+        const { endpoint, userId } = value as Remembered;
+        return { endpoint, userId: typeof userId === "string" ? userId : null };
+      }
+    } catch {
+      // The old format: the bare endpoint, no owner.
+    }
+    return { endpoint: raw, userId: null };
   } catch {
     return null;
   }
 }
 
-function remember(env: PushEnv, endpoint: string | null): void {
+function remember(
+  env: PushEnv,
+  entry: { endpoint: string; userId: string } | null
+): void {
   try {
-    if (endpoint) env.storage?.setItem(ENDPOINT_KEY, endpoint);
+    if (entry) env.storage?.setItem(ENDPOINT_KEY, JSON.stringify(entry));
     else env.storage?.removeItem(ENDPOINT_KEY);
   } catch {
     // Storage disabled: the server row then ends with the session.
   }
+}
+
+/**
+ * Whether this browser's subscription is `userId`'s to touch: the account
+ * that enabled it. Without usable storage nothing says otherwise, so it is.
+ */
+function ownedBy(env: PushEnv, userId: string): boolean {
+  if (!env.storage) return true;
+  try {
+    env.storage.getItem(ENDPOINT_KEY);
+  } catch {
+    return true;
+  }
+  return remembered(env)?.userId === userId;
 }
 
 /**
@@ -107,11 +143,12 @@ type SaveMode = "enable" | "refresh";
 
 async function save(
   env: PushEnv,
+  userId: string,
   subscription: BrowserSubscription,
   mode: SaveMode
 ): Promise<void> {
   await saveDeviceSubscription(subscription.toJSON() as never, mode);
-  remember(env, subscription.endpoint);
+  remember(env, { endpoint: subscription.endpoint, userId });
 }
 
 /** The server kept the endpoint with the account that owns it. */
@@ -176,12 +213,15 @@ export async function currentDeviceSubscription(
   return (await registration?.pushManager.getSubscription()) ?? null;
 }
 
+/** `on` only for the account that enabled this browser's subscription. */
 export async function readDevicePushState(
+  userId: string,
   env: PushEnv = browserEnv()
 ): Promise<DevicePushState> {
   const support = devicePushSupport(env);
   if (support !== "supported") return support;
   if (env.Notification?.permission === "denied") return "denied";
+  if (!ownedBy(env, userId)) return "off";
   return (await currentDeviceSubscription(env)) ? "on" : "off";
 }
 
@@ -201,6 +241,7 @@ function sameKey(a: ArrayBuffer, b: Uint8Array): boolean {
 
 async function subscribeAndSave(
   env: PushEnv,
+  userId: string,
   registration: Registration,
   applicationServerKey: Uint8Array<ArrayBuffer>,
   mode: SaveMode
@@ -210,7 +251,7 @@ async function subscribeAndSave(
     applicationServerKey,
   });
   try {
-    await save(env, subscription, mode);
+    await save(env, userId, subscription, mode);
   } catch (error) {
     // A subscription the server refused would never get a push: drop it so
     // the page shows push as off.
@@ -226,6 +267,7 @@ async function subscribeAndSave(
  */
 export async function enableDevicePush(
   publicKey: string,
+  userId: string,
   env: PushEnv = browserEnv()
 ): Promise<DevicePushState> {
   const support = devicePushSupport(env);
@@ -240,20 +282,41 @@ export async function enableDevicePush(
   const registration =
     (await existingRegistration(env)) ??
     (await container.register("/sw.js", { scope: "/" }));
-  await subscribeAndSave(env, registration, keyBytes(publicKey), "enable");
+  await subscribeAndSave(
+    env,
+    userId,
+    registration,
+    keyBytes(publicKey),
+    "enable"
+  );
   return "on";
+}
+
+/**
+ * Unsubscribes `subscription` in the browser, but only when `userId` enabled
+ * it: another account's subscription on this browser stays.
+ */
+export async function unsubscribeIfOwner(
+  userId: string,
+  subscription: BrowserSubscription,
+  env: PushEnv = browserEnv()
+): Promise<void> {
+  if (ownedBy(env, userId)) await subscription.unsubscribe();
 }
 
 /**
  * Drops this browser's subscription, in the browser and on the server (the
  * endpoint the browser holds, else the one remembered here). Used by
- * Disable, by sign-out, and on load once permission was revoked.
+ * Disable, by sign-out, and on load once permission was revoked. A
+ * subscription another account enabled is left alone.
  */
 export async function forgetDevicePush(
+  userId: string,
   env: PushEnv = browserEnv()
 ): Promise<void> {
+  if (!ownedBy(env, userId)) return;
   const subscription = await currentDeviceSubscription(env).catch(() => null);
-  const endpoint = subscription?.endpoint ?? remembered(env);
+  const endpoint = subscription?.endpoint ?? remembered(env)?.endpoint;
   if (subscription) await subscription.unsubscribe();
   if (endpoint) await removeDeviceSubscription(endpoint);
   remember(env, null);
@@ -261,15 +324,16 @@ export async function forgetDevicePush(
 
 /** Turns push off in this browser and forgets the subscription on the server. */
 export async function disableDevicePush(
+  userId: string,
   env: PushEnv = browserEnv()
 ): Promise<DevicePushState> {
-  await forgetDevicePush(env);
-  return readDevicePushState(env);
+  await forgetDevicePush(userId, env);
+  return readDevicePushState(userId, env);
 }
 
 /**
- * On app load: when push is allowed and this browser holds a subscription,
- * send it to the server again (it may have been renewed by the browser, and
+ * On app load: when push is allowed and this browser holds a subscription
+ * that `userId` enabled, send it to the server again (it may have been renewed by the browser, and
  * the upsert ties it to the current sign-in session). Only a refresh: an
  * endpoint another account owns stays with it (the server answers 409
  * pushEndpointTaken, ignored here, and the browser keeps its subscription);
@@ -279,16 +343,20 @@ export async function disableDevicePush(
  * subscription is forgotten on both sides.
  */
 export async function syncDevicePush(
+  userId: string,
   getPublicKey: () => Promise<string>,
   env: PushEnv = browserEnv()
 ): Promise<"none" | "resent" | "renewed" | "forgotten"> {
+  // A subscription another account enabled is not this account's to
+  // register, renew or drop.
+  if (!ownedBy(env, userId)) return "none";
   const permission = env.Notification?.permission;
   if (permission === "denied") {
     const known =
-      remembered(env) ??
+      remembered(env)?.endpoint ??
       (await currentDeviceSubscription(env).catch(() => null))?.endpoint;
     if (!known) return "none";
-    await forgetDevicePush(env);
+    await forgetDevicePush(userId, env);
     return "forgotten";
   }
   if (permission !== "granted") return "none";
@@ -303,7 +371,7 @@ export async function syncDevicePush(
   // First, and also before a renewal: the refresh tells whether the
   // subscription is the caller's to touch at all.
   try {
-    await save(env, subscription, "refresh");
+    await save(env, userId, subscription, "refresh");
   } catch (error) {
     if (isTaken(error)) return "none";
     throw error;
@@ -313,7 +381,7 @@ export async function syncDevicePush(
     const { endpoint } = subscription;
     await subscription.unsubscribe();
     await removeDeviceSubscription(endpoint).catch(() => undefined);
-    await subscribeAndSave(env, registration, key, "refresh");
+    await subscribeAndSave(env, userId, registration, key, "refresh");
     return "renewed";
   }
   return "resent";

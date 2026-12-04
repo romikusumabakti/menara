@@ -1118,7 +1118,17 @@ describe("API routers reach a guard", () => {
     "server/routes/deploy-hooks.ts": ["POST /builds"],
     // The instance logo and favicon, shown by the signed-out sign-in, 404
     // and error pages; sandbox CSP + nosniff on every answer.
-    "server/routes/brand.ts": ["GET /logo", "GET /icon.svg", "GET /icon.png"],
+    // /pwa/:file: the installed app's PNG icons, drawn from the same mark
+    // or logo.
+    "server/routes/brand.ts": [
+      "GET /logo",
+      "GET /icon.svg",
+      "GET /icon.png",
+      "GET /pwa/:file",
+    ],
+    // The web app manifest: the instance name, accent and icon URLs, all of
+    // which the signed-out pages already show.
+    "server/routes/pwa.ts": ["GET /manifest.webmanifest"],
     // The OAuth discovery documents MCP agents read before they hold a
     // token; built by better-auth, 404 while the MCP switch is off.
     "server/routes/well-known.ts": [

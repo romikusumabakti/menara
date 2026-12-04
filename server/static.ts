@@ -26,9 +26,11 @@ type StaticOptions = {
   publicDir?: string;
 };
 
-// Never pages: the API, the favicon route, the built assets and the
-// /.well-known discovery documents.
-const NOT_PAGES = /^\/(api|brand|assets|\.well-known)(?=\/|$)/;
+// Never pages: the API, the favicon route, the built assets, the
+// /.well-known discovery documents, the web app manifest and the service
+// worker.
+const NOT_PAGES =
+  /^\/(api|brand|assets|\.well-known|manifest\.webmanifest|sw\.js)(?=\/|$)/;
 
 // Content-hashed by Vite, so a URL's bytes never change.
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -115,6 +117,16 @@ export function mountStatic(
     if (c.res.ok) c.header("Cache-Control", IMMUTABLE);
   });
   app.get("/assets/*", files(clientDir), (c) => c.notFound());
+  // The push service worker (public/sw.js): browsers check it for updates on
+  // their own schedule, so every check revalidates, and it may control the
+  // whole origin.
+  app.use("/sw.js", async (c, next) => {
+    await next();
+    if (c.res.ok) {
+      c.header("Cache-Control", "no-cache");
+      c.header("Service-Worker-Allowed", "/");
+    }
+  });
   // The shell itself, whichever way it is asked for: branded, and revalidated
   // on every load, so a deploy's new asset hashes are picked up at once.
   app.get("/index.html", (c) => serveShell(c));

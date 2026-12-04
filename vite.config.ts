@@ -53,6 +53,8 @@ export default defineConfig({
     proxy: {
       "/api": api,
       "/brand": api,
+      // public/sw.js is served by Vite itself (the public dir).
+      "/manifest.webmanifest": api,
       "/ws/terminal": { target: "ws://localhost:3001", ws: true },
     },
   },

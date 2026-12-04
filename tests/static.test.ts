@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -40,6 +46,7 @@ beforeAll(() => {
   writeFileSync(join(clientDir, "index.html"), INDEX_HTML);
   writeFileSync(join(clientDir, "assets/index-abc.js"), "console.log(1)");
   writeFileSync(join(publicDir, "motifs/kawung.svg"), "<svg/>");
+  writeFileSync(join(publicDir, "sw.js"), "self.addEventListener;");
 });
 
 afterAll(() => {
@@ -165,6 +172,28 @@ describe("production static serving", () => {
     expect(await res.text()).toBe(BRANDED_HTML);
   });
 
+  // The push service worker: revalidated on every update check, allowed the
+  // whole origin as its scope, and never the SPA when it is missing.
+  it("serves /sw.js revalidated, with the root scope allowed", async () => {
+    const res = await app().request("/sw.js");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("javascript");
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+    expect(res.headers.get("service-worker-allowed")).toBe("/");
+    expect(await res.text()).toBe("self.addEventListener;");
+  });
+
+  it("answers a missing /sw.js with 404, not the SPA", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const bare = createBaseApp();
+    mountStatic(bare, { clientDir, publicDir: join(dir, "nowhere") });
+    vi.unstubAllEnvs();
+    const res = await bare.request("/sw.js");
+    expect(res.status).toBe(404);
+    const manifest = await bare.request("/manifest.webmanifest");
+    expect(manifest.status).toBe(404);
+  });
+
   it("serves files from public/", async () => {
     const res = await app().request("/motifs/kawung.svg");
     expect(res.status).toBe(200);
@@ -178,6 +207,36 @@ describe("static serving outside production", () => {
     mountStatic(app, { clientDir, publicDir });
     const res = await app.request("/en/servers");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("index.html", () => {
+  const html = readFileSync("index.html", "utf8");
+
+  it("links the web app manifest and the apple-touch-icon", () => {
+    expect(html).toContain(
+      '<link rel="manifest" href="/manifest.webmanifest" />'
+    );
+    expect(html).toContain(
+      '<link rel="apple-touch-icon" href="/brand/pwa/apple-touch-icon.png" />'
+    );
+  });
+
+  it("keeps both links through brandShell", () => {
+    const branded = brandShell(html, {
+      ...DEFAULT_BRANDING,
+      logo: { type: "image/png" },
+      version: "kx1",
+    });
+    expect(branded).toContain(
+      '<link rel="manifest" href="/manifest.webmanifest" />'
+    );
+    expect(branded).toContain(
+      '<link rel="apple-touch-icon" href="/brand/pwa/apple-touch-icon.png" />'
+    );
+    expect(branded).toContain(
+      '<link rel="icon" href="/brand/icon.png?v=kx1" type="image/png" />'
+    );
   });
 });
 

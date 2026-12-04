@@ -7,6 +7,7 @@ import {
   getBrandLogoBytes,
   type InstanceBranding,
 } from "@/lib/instance-branding";
+import { isPwaIconFile, pwaIcon } from "@/lib/pwa-icons";
 import type { AppEnv } from "@/server/context";
 import { publicRouter } from "@/server/router";
 
@@ -216,6 +217,20 @@ export const brandRouter = publicRouter()
     return c.body(iconPng.bytes as Uint8Array<ArrayBuffer>, 200, {
       "Content-Type": "image/png",
       ETag: etag,
+    });
+  })
+  // The installed app's icons (manifest, apple-touch-icon, notification
+  // badge): PNGs of the mark or logo at the sizes home screens ask for.
+  .get("/pwa/:file", async (c) => {
+    const file = c.req.param("file");
+    if (!isPwaIconFile(file)) return c.json({ error: "Not Found" }, 404);
+    const icon = await pwaIcon(await getBranding(), file);
+    if (matches(c.req.header("If-None-Match"), icon.etag)) {
+      return c.body(null, 304, { ETag: icon.etag });
+    }
+    return c.body(icon.bytes as Uint8Array<ArrayBuffer>, 200, {
+      "Content-Type": "image/png",
+      ETag: icon.etag,
     });
   });
 

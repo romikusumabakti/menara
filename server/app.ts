@@ -53,6 +53,7 @@ import { projectGroupsRouter } from "@/server/routes/project-groups";
 import { projectMembersRouter } from "@/server/routes/project-members";
 import { projectSourcesRouter } from "@/server/routes/project-sources";
 import { provisioningRouter } from "@/server/routes/provisioning";
+import { pwaRouter } from "@/server/routes/pwa";
 import {
   environmentReleasesRouter,
   projectReleasesRouter,
@@ -187,6 +188,9 @@ export const app = createBaseApp()
   .route("/api/instance/mcp", instanceMcpRouter)
   .route("/api/instance", instanceRouter)
   // The favicon keeps its pre-API path; the SPA's <link rel="icon"> uses it.
-  .route("/brand", brandRouter);
+  .route("/brand", brandRouter)
+  // The web app manifest, at the site root where index.html links it. Its
+  // router has no middleware, so mounting at "/" adds nothing to other paths.
+  .route("/", pwaRouter);
 
 export type AppType = typeof app;

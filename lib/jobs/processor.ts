@@ -33,7 +33,10 @@ import {
   type LocationLock,
   withDatabaseLocationLock,
 } from "@/lib/db-restore/lock";
-import { safetyDumpFilename } from "@/lib/db-restore/names";
+import {
+  parseRestoreArtifact,
+  safetyDumpFilename,
+} from "@/lib/db-restore/names";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
 import { getRunActor } from "@/lib/deploy/repository";
 import { DiskFullError } from "@/lib/disk/errors";
@@ -975,6 +978,7 @@ async function handleRestoreDatabaseBackup(
             engine: db.dbType,
             d: dbName,
             filename,
+            sourceFolder: backupPath,
           });
         }
       );
@@ -1710,19 +1714,39 @@ async function handleDropDatabase(
     // database, never dropped here. The location lock keeps a restore, undo
     // or delete of the same database out meanwhile.
     const loc = dbLocationOf(db);
-    await requireNotPreviousCopy(loc, db.dbType, database);
-    await withDatabaseLocationLock(loc, db.dbType, database, (lock) =>
-      tracked(runId, `Dropping database ${database}`, async () => {
-        lock.assertHeld();
-        if (db.dbType === "mssql") {
-          await runMssqlDropDatabase(environment, database, credentials);
-        } else if (db.dbType === "mysql") {
-          await runMysqlDropDatabase(environment, database, credentials);
-        } else {
-          await runPostgresDropDatabase(environment, database, credentials);
-        }
-      })
+    const drop = () =>
+      withDatabaseLocationLock(loc, db.dbType, database, (lock) =>
+        tracked(runId, `Dropping database ${database}`, async () => {
+          lock.assertHeld();
+          if (db.dbType === "mssql") {
+            await runMssqlDropDatabase(environment, database, credentials);
+          } else if (db.dbType === "mysql") {
+            await runMysqlDropDatabase(environment, database, credentials);
+          } else {
+            await runPostgresDropDatabase(environment, database, credentials);
+          }
+        })
+      );
+    // A name shaped like a restore's copy of base B is checked under B's
+    // lock (Ruling 23): a restore of B that is about to record it as B's
+    // previous copy holds that lock, so the check cannot race it.
+    const artifact = parseRestoreArtifact(
+      db.dbType === "postgres" ? database : database.toLowerCase()
     );
+    if (artifact && artifact.kind !== "safetyDump") {
+      await withDatabaseLocationLock(
+        loc,
+        db.dbType,
+        artifact.base,
+        async () => {
+          await requireNotPreviousCopy(loc, db.dbType, database);
+          await drop();
+        }
+      );
+    } else {
+      await requireNotPreviousCopy(loc, db.dbType, database);
+      await drop();
+    }
 
     await appendRunOutput(runId, `✓ Database dropped: ${database}`);
     await completeRun(runId);

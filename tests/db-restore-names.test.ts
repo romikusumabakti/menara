@@ -239,7 +239,7 @@ describe("parseRestoreArtifact", () => {
 describe("which restore artifacts are kept out of database lists", () => {
   const at = new Date("2026-12-05T10:00:00Z");
 
-  it("hides recorded copies and leftovers whose base exists, never by suffix alone", () => {
+  it("hides recorded copies and scratch/swapping leftovers whose base exists, never by suffix alone", () => {
     const long = "a".repeat(60);
     const names = [
       "acme",
@@ -260,14 +260,12 @@ describe("which restore artifacts are kept out of database lists", () => {
     const hidden = hiddenRestoreArtifacts("postgres", names, [
       "billing__previous",
     ]);
+    // Unrecorded previous and retiring databases stay visible (Ruling 22).
     expect([...hidden].sort()).toEqual(
       [
-        previousName("postgres", "acme"),
         scratchName("postgres", "acme", at),
         exchangeTempName("postgres", "acme"),
-        retiringName("postgres", "acme"),
         "billing__previous",
-        previousName("postgres", long),
         scratchName("postgres", long, at),
       ].sort()
     );
@@ -275,10 +273,17 @@ describe("which restore artifacts are kept out of database lists", () => {
 
   it("compares names case-insensitively on SQL Server and MySQL only", () => {
     expect([
-      ...hiddenRestoreArtifacts("mssql", ["ACME", "acme__PREVIOUS"], []),
+      ...hiddenRestoreArtifacts("mssql", ["ACME", "acme__SWAPPING"], []),
+    ]).toEqual(["acme__SWAPPING"]);
+    expect([
+      ...hiddenRestoreArtifacts(
+        "mssql",
+        ["ACME", "acme__PREVIOUS"],
+        ["Acme__previous"]
+      ),
     ]).toEqual(["acme__PREVIOUS"]);
     expect([
-      ...hiddenRestoreArtifacts("postgres", ["ACME", "acme__previous"], []),
+      ...hiddenRestoreArtifacts("postgres", ["ACME", "acme__swapping"], []),
     ]).toEqual([]);
   });
 

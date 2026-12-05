@@ -20,19 +20,27 @@ import {
   type DbLocation,
   dbLocationOf,
   deletePreviousCopyById,
-  deletePreviousCopy as deletePreviousCopyRecord,
   getPreviousCopy,
   previousCopySource,
   setPreviousCopy,
   strandedPreviousCopy,
 } from "@/lib/db-restore/copies";
 import { withDatabaseLocationLock } from "@/lib/db-restore/lock";
-import { previousName } from "@/lib/db-restore/names";
+import {
+  exchangeTempName,
+  previousName,
+  retiringName,
+} from "@/lib/db-restore/names";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { CodedRunFailure } from "@/lib/jobs/coded-run-failure";
 import { dbBackupExtensionPattern, dbOsUser } from "@/lib/jobs/commands";
 import { enqueue } from "@/lib/queue";
-import { buildDbShellCommand, dbConfig } from "@/lib/services";
+import {
+  buildDbShellCommand,
+  buildSqlcmdCommand,
+  dbAdminUser,
+  dbConfig,
+} from "@/lib/services";
 import { shq } from "@/lib/sh";
 import { executeRemoteCommand } from "@/lib/ssh";
 import { sshTarget } from "@/lib/ssh-connect";
@@ -80,8 +88,18 @@ export type PreviousCopyView = {
    * only be forgotten (Delete), not undone.
    */
   serverMismatch: boolean;
-  /** False when the server could not be asked whether the copy is there. */
+  /**
+   * False when the server could not be asked whether the copy is there, or
+   * another restore, undo or delete of the database holds its lock.
+   */
   verified: boolean;
+  /**
+   * needsReview: a swap stopped half way left D__retiring or D__swapping of
+   * the database (`artifacts`); the record is kept and nothing is offered
+   * until someone looks at the server.
+   */
+  state: "ok" | "needsReview";
+  artifacts: string[];
 };
 
 type DbService = ReturnType<
@@ -203,7 +221,8 @@ async function restoredByOf(
 
 async function viewOf(
   row: DatabasePreviousCopy,
-  extra: Pick<PreviousCopyView, "liveExists" | "serverMismatch" | "verified">
+  extra: Pick<PreviousCopyView, "liveExists" | "serverMismatch" | "verified"> &
+    Partial<Pick<PreviousCopyView, "state" | "artifacts">>
 ): Promise<PreviousCopyView> {
   return {
     database: row.database,
@@ -214,19 +233,115 @@ async function viewOf(
     sourceBackup: row.sourceBackup,
     restoredBy: await restoredByOf(row),
     adoptable: false,
+    state: "ok",
+    artifacts: [],
     ...extra,
   };
 }
 
 // --- read ----------------------------------------------------------------------
 
+type Listed = {
+  name: string;
+  sizeBytes: number | null;
+  createdAt: string | null;
+};
+
+/**
+ * Every database on the server as the worker sees it (templates included,
+ * Ruling 23: a previous copy keeps D's IS_TEMPLATE flag), by
+ * engine-normalised name, with its size and — on SQL Server — when it was
+ * created. PostgreSQL keeps no creation time.
+ */
+async function probeCopyListing(t: Target): Promise<Map<string, Listed>> {
+  const { dbSvc } = t;
+  const norm = normFor(dbSvc.dbType);
+  const rows: Listed[] = [];
+  if (dbSvc.dbType === "mysql") {
+    for (const e of await probeServerDatabases(t.environment)) {
+      rows.push({
+        name: e.name,
+        sizeBytes: e.sizeBytes ?? null,
+        createdAt: null,
+      });
+    }
+  } else if (dbSvc.dbType === "mssql") {
+    if (!dbSvc.dbPassword) throw new Error("dbPassword is required");
+    const out = await executeRemoteCommand(
+      sshTarget(dbSvc.server),
+      buildSqlcmdCommand(
+        "SET NOCOUNT ON; SELECT name + '|' + COALESCE(CAST(CAST((SELECT SUM(mf.size) FROM sys.master_files mf WHERE mf.database_id = d.database_id) AS BIGINT) * 8192 AS VARCHAR(32)), '') + '|' + CONVERT(VARCHAR(33), d.create_date, 126) FROM sys.databases d;",
+        dbAdminUser(dbSvc.dbType, dbSvc.dbUser),
+        dbSvc.dbPassword,
+        dbSvc.serviceType,
+        dbSvc.serviceName,
+        ["-h", "-1", "-W"]
+      )
+    );
+    for (const line of out.split("\n").map((l) => l.trim())) {
+      const parts = line.split("|");
+      if (parts.length < 3) continue;
+      const created = parts.pop() ?? "";
+      const size = parts.pop() ?? "";
+      const name = parts.join("|");
+      if (!name) continue;
+      // create_date is the server's local time without a zone.
+      rows.push({
+        name,
+        sizeBytes: /^\d+$/.test(size) ? Number(size) : null,
+        createdAt: /^\d{4}-\d{2}-\d{2}T/.test(created) ? created : null,
+      });
+    }
+  } else {
+    // Hex, so no database name can break the line-per-row output.
+    const query =
+      "SELECT encode(convert_to(datname, 'UTF8'), 'hex') || '|' || pg_database_size(oid) FROM pg_database";
+    const out = await executeRemoteCommand(
+      sshTarget(dbSvc.server),
+      buildDbShellCommand(
+        dbSvc.serviceType,
+        dbSvc.serviceName,
+        `psql -X -U postgres -tAc ${shq(query)}`,
+        { runAsUser: "postgres", server: dbSvc.server }
+      )
+    );
+    for (const line of out.split("\n")) {
+      const m = /^((?:[0-9a-f]{2})+)\|(\d*)$/.exec(line.trim());
+      if (!m?.[1]) continue;
+      rows.push({
+        name: Buffer.from(m[1], "hex").toString("utf8"),
+        sizeBytes: m[2] ? Number(m[2]) : null,
+        createdAt: null,
+      });
+    }
+  }
+  return new Map(rows.map((r) => [norm(r.name), r]));
+}
+
+/** D__retiring / D__swapping of `database` on the server (a swap that stopped half way). */
+function halfSwapArtifacts(
+  engine: "postgres" | "mssql",
+  database: string,
+  listed: Map<string, Listed>
+): string[] {
+  const norm = normFor(engine);
+  return [retiringName(engine, database), exchangeTempName(engine, database)]
+    .map((n) => listed.get(norm(n))?.name)
+    .filter((n): n is string => n !== undefined);
+}
+
 /**
  * The previous copy of `database` as the Databases page shows it, checked
- * against the server: a recorded copy that is gone (dropped or removed
- * outside Menara) loses its record and null comes back; an unrecorded
- * D__previous is offered for adopting, never adopted here; a copy recorded
- * on the server the database moved away from is offered for forgetting.
- * When the server cannot be asked, the record is shown unverified.
+ * against the server. The check only runs when the database's location
+ * lock is free (a running restore, undo or delete is changing exactly
+ * this): then a recorded copy that is gone (dropped or removed outside
+ * Menara) loses its record — by the record's id — and null comes back,
+ * unless a half-finished swap left D__retiring / D__swapping, when the
+ * record is kept and the view says needsReview. Busy or unreachable: the
+ * record is shown as it is, unverified. An unrecorded D__previous is
+ * offered for adopting (with its size and, on SQL Server, its age), never
+ * adopted here; a copy recorded on the server the database moved away from
+ * is offered for forgetting.
  */
 export async function getPreviousCopyFor(
   environmentId: string,
@@ -242,68 +357,110 @@ export async function getPreviousCopyFor(
   const engine = swapEngine(t.dbSvc);
   const norm = normFor(t.dbSvc.dbType);
 
-  // The server's databases by engine-normalised name, with their size;
-  // null when the server cannot be asked.
-  let names: Map<string, number | null> | null | undefined;
-  const listed = async (): Promise<Map<string, number | null> | null> => {
-    if (names !== undefined) return names;
+  const listing = async (): Promise<Map<string, Listed> | null> => {
     try {
-      names = new Map(
-        (await probeServerDatabases(t.environment)).map((e) => [
-          norm(e.name),
-          e.sizeBytes ?? null,
-        ])
-      );
+      return await probeCopyListing(t);
     } catch (error) {
       console.error(
         `Failed to list the databases of environment ${environmentId}:`,
         error
       );
-      names = null;
+      return null;
     }
-    return names;
   };
 
   if (!row) {
-    const stranded = await strandedPreviousCopy(t.loc, database);
+    const stranded = await strandedPreviousCopy(
+      t.loc,
+      database,
+      t.environment.projectId
+    );
     if (stranded) {
       return await viewOf(stranded, {
-        liveExists: (await listed())?.has(norm(database)) ?? true,
+        liveExists: (await listing())?.has(norm(database)) ?? true,
         serverMismatch: true,
         verified: false,
       });
     }
     if (!engine) return null;
-    const present = await listed();
-    const copyName = previousName(engine, database);
-    if (!present?.has(norm(copyName))) return null;
+    const listed = await listing();
+    const copy = listed?.get(norm(previousName(engine, database)));
+    if (!listed || !copy) return null;
     return {
       database,
       mechanism: "swap",
-      copyName,
-      createdAt: null,
-      sizeBytes: present.get(norm(copyName)) ?? null,
+      copyName: copy.name,
+      createdAt: copy.createdAt,
+      sizeBytes: copy.sizeBytes,
       sourceBackup: null,
       restoredBy: null,
-      liveExists: present.has(norm(database)),
+      liveExists: listed.has(norm(database)),
       adoptable: true,
       serverMismatch: false,
       verified: true,
+      state: "ok",
+      artifacts: [],
     };
   }
 
-  const present = await listed();
-  const liveExists = present?.has(norm(database)) ?? true;
+  const unverified = async () =>
+    await viewOf(row, {
+      liveExists: true,
+      serverMismatch: false,
+      verified: false,
+    });
+  try {
+    return await withDatabaseLocationLock(
+      t.loc,
+      t.dbSvc.dbType,
+      database,
+      async () => await reconcile(t, listing)
+    );
+  } catch (error) {
+    // Someone is changing this very copy: show the record as it is.
+    if (
+      error instanceof CodedRunFailure &&
+      error.code === "restoreLocationBusy"
+    ) {
+      return await unverified();
+    }
+    throw error;
+  }
+}
+
+/** The check of a recorded copy against the server, under the location lock. */
+async function reconcile(
+  t: Target,
+  listing: () => Promise<Map<string, Listed> | null>
+): Promise<PreviousCopyView | null> {
+  const { database } = t;
+  const norm = normFor(t.dbSvc.dbType);
+  // The record may have changed before the lock was ours.
+  const row = await getPreviousCopy(t.loc, database);
+  if (!row) return null;
+  const listed = await listing();
+  const liveExists = listed?.has(norm(database)) ?? true;
+  if (!listed) {
+    return await viewOf(row, {
+      liveExists,
+      serverMismatch: false,
+      verified: false,
+    });
+  }
   if (row.mechanism === "swap") {
-    if (!present) {
+    const engine = swapEngine(t.dbSvc);
+    const artifacts = engine ? halfSwapArtifacts(engine, database, listed) : [];
+    if (artifacts.length > 0) {
       return await viewOf(row, {
         liveExists,
         serverMismatch: false,
-        verified: false,
+        verified: true,
+        state: "needsReview",
+        artifacts,
       });
     }
-    if (!present.has(norm(row.copyName))) {
-      await deletePreviousCopyRecord(t.loc, database);
+    if (!listed.has(norm(row.copyName))) {
+      await deletePreviousCopyById(row.id);
       return null;
     }
     return await viewOf(row, {
@@ -325,19 +482,16 @@ export async function getPreviousCopyFor(
   try {
     exists = await fileExists(t, folder, source.filename);
   } catch (error) {
-    console.error(
-      `Failed to check the previous copy of ${database} (environment ${environmentId}):`,
-      error
-    );
+    console.error(`Failed to check the previous copy of ${database}:`, error);
   }
   if (exists === false) {
-    await deletePreviousCopyRecord(t.loc, database);
+    await deletePreviousCopyById(row.id);
     return null;
   }
   return await viewOf(row, {
     liveExists,
     serverMismatch: false,
-    verified: exists === true && present !== null,
+    verified: exists === true,
   });
 }
 
@@ -439,7 +593,9 @@ export async function deletePreviousCopy(
   ]);
   const t = await target(environmentId, database, orgGrantRole(session));
   const row = await getPreviousCopy(t.loc, database);
-  const stranded = row ? null : await strandedPreviousCopy(t.loc, database);
+  const stranded = row
+    ? null
+    : await strandedPreviousCopy(t.loc, database, t.environment.projectId);
   const copy = row ?? stranded;
   if (!copy) return await refuse(404, "previousCopyNotFound", { database });
   // Dropping a database is engineers' work; removing a file is a backup
@@ -519,11 +675,11 @@ async function deleteSafetyDump(
         if (!source || !folder) {
           // Where the file is was never recorded: only the record goes, and
           // the file shows in the backup list again.
-          await deletePreviousCopyRecord(t.loc, t.database);
+          await deletePreviousCopyById(copy.id);
           return true;
         }
         if (!(await fileExists(t, folder, source.filename))) {
-          await deletePreviousCopyRecord(t.loc, t.database);
+          await deletePreviousCopyById(copy.id);
           return true;
         }
         lock.assertHeld();
@@ -545,7 +701,7 @@ async function deleteSafetyDump(
           dbBackupExtensionPattern(t.dbSvc.dbType)
         ).some((f) => f.name === source.filename);
         if (left) return await refuse(409, "backupDeleteFailed", {});
-        await deletePreviousCopyRecord(t.loc, t.database);
+        await deletePreviousCopyById(copy.id);
         return false;
       }
     )
@@ -555,10 +711,11 @@ async function deleteSafetyDump(
 // --- adopt ---------------------------------------------------------------------
 
 /**
- * Record the D__previous Menara found on the server but has no record of
- * (permission database:restore), so a restore it blocks
- * (restoreNameReserved, restoreNeedsReview) can go ahead, and the copy can
- * be undone or deleted. Only for the engines that keep a database copy.
+ * Record the D__previous Menara found on the server but has no record of,
+ * so a restore it blocks (restoreNameReserved, restoreNeedsReview) can go
+ * ahead, and the copy can be undone or deleted. Permission database:drop:
+ * a recorded copy is dropped by the next restore of D (Ruling 22). Only for
+ * the engines that keep a database copy.
  */
 export async function adoptPreviousCopy(
   environmentId: string,
@@ -566,7 +723,7 @@ export async function adoptPreviousCopy(
 ): Promise<{ copyName: string }> {
   const { session } = await requireProjectPermission(
     { environmentId },
-    { database: ["restore"] }
+    { database: ["drop"] }
   );
   const t = await target(environmentId, database, orgGrantRole(session));
   const engine = swapEngine(t.dbSvc);
@@ -580,18 +737,13 @@ export async function adoptPreviousCopy(
       if (await getPreviousCopy(t.loc, database)) {
         await refuse(409, "previousCopyExists", { database });
       }
-      const sizes = new Map<string, number | null>();
-      for (const e of await probeServerDatabases(t.environment)) {
-        sizes.set(norm(e.name), e.sizeBytes ?? null);
-      }
-      if (!sizes.has(norm(copyName))) {
-        await refuse(404, "previousCopyNotFound", { database });
-      }
+      const listed = (await probeCopyListing(t)).get(norm(copyName));
+      if (!listed) await refuse(404, "previousCopyNotFound", { database });
       await setPreviousCopy(t.loc, database, {
         mechanism: "swap",
         copyName,
         copyFolder: null,
-        sizeBytes: sizes.get(norm(copyName)) ?? null,
+        sizeBytes: listed?.sizeBytes ?? null,
         sourceBackup: "adopted",
         runId: null,
         restoredBy: session.user.id,

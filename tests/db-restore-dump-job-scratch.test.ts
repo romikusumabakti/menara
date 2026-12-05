@@ -229,15 +229,17 @@ describe.skipIf(!enabled)("restoreWithSafetyDump on a shared binding", () => {
       d: D,
       filename: first,
     });
-    expect(result).toEqual({ safetyFile: second, replacedCopy: first });
+    // The file it restored is never removed (Ruling 22): it stays,
+    // unrecorded, as an ordinary backup.
+    expect(result).toEqual({ safetyFile: second, replacedCopy: null });
     expect(marker()).toBe("live");
     expect(files()).toContain(second);
-    expect(files()).not.toContain(first);
+    expect(files()).toContain(first);
     expect(copies.rows.get(D)?.copyName).toBe(second);
-    expect(output).toContain("Removing older previous copy");
+    expect(output).not.toContain("Removing older previous copy");
   });
 
-  it("keeps D and records the new dump when the restore fails; the old dump goes", async () => {
+  it("keeps D and records the new dump when the restore fails; the old dump stays too", async () => {
     clock = new Date("2026-12-05T12:00:00Z");
     const second = `${D}_previous_20261205110000.sql.gz`;
     const third = `${D}_previous_20261205120000.sql.gz`;
@@ -253,7 +255,7 @@ describe.skipIf(!enabled)("restoreWithSafetyDump on a shared binding", () => {
     expect(marker()).toBe("live");
     expect(copies.rows.get(D)?.copyName).toBe(third);
     expect(files()).toContain(third);
-    expect(files()).not.toContain(second);
+    expect(files()).toContain(second);
     expect(output.join("\n")).toContain(
       `The previous version was saved as ${third} and can be restored with Undo`
     );

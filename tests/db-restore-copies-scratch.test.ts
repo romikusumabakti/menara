@@ -306,6 +306,7 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
   });
   it("lists the swap copies of a location, and finds a copy stranded by a server move", async () => {
     const {
+      databasesWithPreviousCopy,
       recordedSwapCopies,
       setPreviousCopy,
       strandedPreviousCopy,
@@ -322,16 +323,42 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
     expect(await recordedSwapCopies(here)).toEqual([
       { database: "kept", copyName: "kept__previous" },
     ]);
+    expect((await databasesWithPreviousCopy(here)).sort()).toEqual([
+      "dumped",
+      "kept",
+    ]);
+
+    // The project of the run every copy() names.
+    const [scope] = await client`
+      select e.project_id from runs r join environments e on e.id = r.environment_id
+      where r.id = ${runId}::uuid`;
+    const projectId = scope?.project_id as string;
+    const [otherProject] = await client`
+      insert into projects (name, key) values ('ACME Other', 'ACMO') returning id`;
 
     // A copy recorded on the old server, which no db service uses any more.
     await setPreviousCopy(old, "moved", copy("moved__previous", "c.sql"));
-    const stranded = await strandedPreviousCopy(here, "moved");
+    const stranded = await strandedPreviousCopy(here, "moved", projectId);
     expect(stranded?.serverId).toBe(otherServerId);
+    // Only within the project whose run made it (Ruling 23).
+    expect(
+      await strandedPreviousCopy(here, "moved", otherProject?.id as string)
+    ).toBeNull();
     // Not for a shared binding, nor for a database without one.
     expect(
-      await strandedPreviousCopy({ serverId, dbLocation: "binding:x" }, "moved")
+      await strandedPreviousCopy(
+        { serverId, dbLocation: "binding:x" },
+        "moved",
+        projectId
+      )
     ).toBeNull();
-    expect(await strandedPreviousCopy(here, "other")).toBeNull();
+    expect(await strandedPreviousCopy(here, "other", projectId)).toBeNull();
+    // A copy without a run (adopted, or its run pruned) is never matched.
+    await setPreviousCopy(old, "norun", {
+      ...copy("norun__previous", "d.sql"),
+      runId: null,
+    });
+    expect(await strandedPreviousCopy(here, "norun", projectId)).toBeNull();
 
     // While an environment's database still lives on the old server, the
     // copy is that environment's, not stranded.
@@ -343,10 +370,19 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
     await client`insert into environment_services
       (environment_id, role, server_id, service_type, service_name, db_type, db_name, db_backup_path)
       values (${env?.id}::uuid, 'db', ${otherServerId}::uuid, 'docker', 'acme-moved', 'postgres', 'moved', '/backups')`;
-    expect(await strandedPreviousCopy(here, "moved")).toBeNull();
+    expect(await strandedPreviousCopy(here, "moved", projectId)).toBeNull();
     await client`delete from environments where id = ${env?.id}::uuid`;
 
+    // Delete by id removes that row only; a newer row of another key (or
+    // the same key, rewritten under a new id) stays.
     await deletePreviousCopyById(stranded?.id as string);
-    expect(await strandedPreviousCopy(here, "moved")).toBeNull();
+    expect(await strandedPreviousCopy(here, "moved", projectId)).toBeNull();
+    const { getPreviousCopy } = await import("@/lib/db-restore/copies");
+    await client`delete from database_previous_copies where server_id = ${serverId}::uuid and db_location = 'service:acme-moved' and database = 'kept'`;
+    await setPreviousCopy(here, "kept", copy("kept__previous", "newer.sql"));
+    await deletePreviousCopyById(stranded?.id as string);
+    expect((await getPreviousCopy(here, "kept"))?.sourceBackup).toBe(
+      "newer.sql"
+    );
   });
 });

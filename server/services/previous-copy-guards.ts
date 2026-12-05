@@ -1,6 +1,7 @@
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import {
   type DbLocation,
+  databasesWithPreviousCopy,
   dbLocationOf,
   getPreviousCopy,
   recordedSwapCopies,
@@ -153,4 +154,30 @@ export async function withoutRestoreArtifacts<T extends { name: string }>(
     recorded
   );
   return entries.filter((e) => e.name === dbSvc.dbName || !hidden.has(e.name));
+}
+
+/**
+ * `entries` each marked with whether the bookkeeping records a previous
+ * copy for it (no server call), so a page only asks for the copy of the
+ * database it shows. When the bookkeeping cannot be read, none is marked.
+ */
+export async function withPreviousCopyFlags<T extends { name: string }>(
+  environment: EnvironmentWithServers,
+  entries: T[]
+): Promise<(T & { hasPreviousCopy: boolean })[]> {
+  const n = norm(dbConfig(environment).dbType);
+  let withCopy = new Set<string>();
+  try {
+    const loc = locationOf(environment);
+    if (loc) withCopy = new Set((await databasesWithPreviousCopy(loc)).map(n));
+  } catch (error) {
+    console.error(
+      `Failed to read the previous copies of environment ${environment.id}:`,
+      error
+    );
+  }
+  return entries.map((e) => ({
+    ...e,
+    hasPreviousCopy: withCopy.has(n(e.name)),
+  }));
 }

@@ -30,6 +30,7 @@ import {
   requireNotPreviousCopy,
   requireUnreservedName,
   withoutRestoreArtifacts,
+  withPreviousCopyFlags,
 } from "@/server/services/previous-copy-guards";
 import { createRunOrRefuse } from "@/server/services/teardown-runs";
 
@@ -40,16 +41,21 @@ export interface DatabaseEntry {
   // measure it (e.g. the injected default db, or a size column that failed to
   // parse). The UI simply omits the badge when absent.
   sizeBytes?: number;
+  // Whether a restore kept a previous copy of it (from the bookkeeping, no
+  // server call): the page fetches that copy only for these.
+  hasPreviousCopy: boolean;
 }
 
 type DatabaseListResult =
   | { success: true; data: DatabaseEntry[] }
   | { success: false; error: string };
 
+type ListedDatabase = Omit<DatabaseEntry, "hasPreviousCopy">;
+
 // The actual SSH probe, with no session/request state. Throws on any failure.
 async function probeDatabaseList(
   environment: EnvironmentWithServers
-): Promise<DatabaseEntry[]> {
+): Promise<ListedDatabase[]> {
   const dbSvc = dbConfig(environment);
   return withDefaultDatabase(
     await probeServerDatabases(environment),
@@ -164,7 +170,7 @@ function parseDatabaseList(
 function withDefaultDatabase(
   entries: { name: string; sizeBytes?: number }[],
   defaultDbName: string
-): DatabaseEntry[] {
+): ListedDatabase[] {
   // Always surface the configured database, even if the enumeration somehow
   // missed it (permissions, race), and mark it as the default.
   if (!entries.some((e) => e.name === defaultDbName)) {
@@ -197,12 +203,15 @@ export async function getDatabaseList(
     // A shared host lists every environment's databases; show only the ones
     // the caller may act on. A restore's previous copies and leftovers are
     // shown with their database, not as databases of their own.
-    const data = filterAllowedDatabaseNames(
+    const data = await withPreviousCopyFlags(
       environment,
-      orgGrantRole(session),
-      await withoutRestoreArtifacts(
+      filterAllowedDatabaseNames(
         environment,
-        await probeDatabaseList(environment)
+        orgGrantRole(session),
+        await withoutRestoreArtifacts(
+          environment,
+          await probeDatabaseList(environment)
+        )
       )
     );
     return { success: true, data };

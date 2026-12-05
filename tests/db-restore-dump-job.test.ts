@@ -311,7 +311,7 @@ describe("restoreWithSafetyDump", () => {
     expect(f.events).not.toContain("restore");
   });
 
-  it("keeps and records the dump when the in-place restore fails, and says Undo restores it", async () => {
+  it("keeps and records the dump when the in-place restore fails, keeps the older copy too, and says Undo restores it", async () => {
     copies.rows.set(copies.key(LOC, D), oldRow());
     const boom = new RemoteCommandError(1, "", "ERROR 1064 (42000)");
     const f = fake({
@@ -320,12 +320,12 @@ describe("restoreWithSafetyDump", () => {
       },
     });
     await expect(restore(f)).rejects.toBe(boom);
-    expect(f.events).toEqual([
-      "exists?",
-      `dump:${FILE}`,
-      "restore",
-      `remove:${OLD}`,
-    ]);
+    // D may be half restored: nothing older is removed (Ruling 22).
+    expect(f.events).toEqual(["exists?", `dump:${FILE}`, "restore"]);
+    expect(f.files.has(OLD)).toBe(true);
+    expect(f.logs.join("\n")).toContain(
+      `The older previous version ${OLD} in ${FOLDER} was kept`
+    );
     expect(copies.rows.get(copies.key(LOC, D))).toMatchObject({
       mechanism: "dump",
       copyName: FILE,
@@ -738,7 +738,10 @@ describe("the restore job, MySQL", () => {
     const row = copies.rows.get(copies.key(MY_LOC, D));
     expect(row?.mechanism).toBe("dump");
     expect(row?.copyName).toMatch(/^acme_previous_\d{14}\.sql\.gz$/);
-    expect(commands.some((c) => c.includes(`'${OLD}'`))).toBe(true);
+    // The older copy stays when the restore failed (Ruling 22).
+    expect(
+      commands.some((c) => /rm -f -- "\$d"/.test(c) && c.includes(OLD))
+    ).toBe(false);
     expect(progress.output.join("\n")).toContain(
       `The previous version was saved as ${row?.copyName} and can be restored with Undo`
     );
@@ -897,16 +900,43 @@ describe("the restore job, Undo of a safety dump (sourceFolder)", () => {
     );
     expect(dump).toBeGreaterThanOrEqual(0);
     expect(load).toBeGreaterThan(dump);
-    // The new safety dump went to the environment's folder, and the file
-    // that was restored is no longer the previous copy (removed from its
-    // own folder).
+    // The new safety dump went to the environment's folder and is the
+    // previous copy now; the file that was restored is never removed
+    // (Ruling 22): it stays as an ordinary backup.
     expect(commands[dump]).toContain("/backups/acme_previous_");
     const row = copies.rows.get(copies.key(MY_LOC, D));
     expect(row?.copyFolder).toBe("/backups");
     expect(row?.copyName).not.toBe(OLD);
-    const rm = commands.filter((c) => /rm -f -- "\$d"/.test(c));
-    expect(rm.at(-1)).toContain(SOURCE_FOLDER);
-    expect(rm.at(-1)).toContain(OLD);
+    expect(
+      commands.some((c) => /rm -f -- "\$d"/.test(c) && c.includes(OLD))
+    ).toBe(false);
+    expect(progress.output.join("\n")).toContain(
+      `${OLD} in ${SOURCE_FOLDER} is the file this restore read; it was kept`
+    );
+  });
+
+  it("keeps the file it was restoring from when the Undo's restore fails, recording the new dump", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow(OLD, "dump", SOURCE_FOLDER));
+    const commands = server(
+      (c) =>
+        c.includes(`${SOURCE_FOLDER}/${OLD}`) && /gunzip -c/.test(c)
+          ? new RemoteCommandError(1, "", "ERROR 1064 (42000) at line 3")
+          : null,
+      [`${SOURCE_FOLDER}/${OLD}`]
+    );
+    await expect(undo()).rejects.toThrow(/1064/);
+    // S0 is still there: no command removed it.
+    expect(
+      commands.some((c) => /rm -f -- "\$d"/.test(c) && c.includes(OLD))
+    ).toBe(false);
+    // S1, the state before the Undo, is the recorded previous copy.
+    const row = copies.rows.get(copies.key(MY_LOC, D));
+    expect(row?.copyName).toMatch(/^acme_previous_\d{14}\.sql\.gz$/);
+    expect(row?.copyName).not.toBe(OLD);
+    expect(row?.copyFolder).toBe("/backups");
+    expect(progress.output.join("\n")).toContain(
+      `The older previous version ${OLD} in ${SOURCE_FOLDER} was kept`
+    );
   });
 
   it("refuses a folder or file the record does not name (previousCopyNotFound), touching nothing", async () => {

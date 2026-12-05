@@ -193,10 +193,11 @@ export function isRestoreArtifactName(
 /**
  * The names among `names` (one server's databases) that are a restore's
  * own databases and so are not offered anywhere people pick a database:
- * the previous copies the bookkeeping records (`recorded`), and any
- * previous, scratch, swapping or retiring database whose base database is
- * on the server too. Never by the suffix alone: `sales__previous` with no
- * record and no `sales` stays a database of its own.
+ * the previous copies the bookkeeping records (`recorded`), and scratch or
+ * swapping leftovers whose base database is on the server too (they never
+ * held data anyone needs). An unrecorded previous or retiring database stays
+ * visible (Ruling 22): it may be someone's data, and it is adopted from the
+ * previous-copy view. Never by the suffix alone.
  */
 export function hiddenRestoreArtifacts(
   engine: RestoreEngine,
@@ -209,8 +210,13 @@ export function hiddenRestoreArtifacts(
   const hidden = new Set<string>();
   for (const name of names) {
     if (!isRestoreArtifactName(engine, name)) continue;
+    if (recordedSet.has(norm(name))) {
+      hidden.add(name);
+      continue;
+    }
+    const kind = parseRestoreArtifact(norm(name))?.kind;
+    if (kind !== "restoring" && kind !== "swapping") continue;
     if (
-      recordedSet.has(norm(name)) ||
       names.some(
         (base) => norm(base) !== norm(name) && isReservedFor(engine, base, name)
       )

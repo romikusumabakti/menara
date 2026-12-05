@@ -10,8 +10,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DATABASES = [
-  { name: "dplk", isDefault: true },
-  { name: "dppk", isDefault: false },
+  { name: "dplk", isDefault: true, hasPreviousCopy: false },
+  { name: "dppk", isDefault: false, hasPreviousCopy: false },
 ];
 
 let container: HTMLDivElement;

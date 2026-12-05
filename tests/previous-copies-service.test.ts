@@ -30,6 +30,12 @@ const state = vi.hoisted(() => ({
   files: new Set<string>(),
   commands: [] as string[],
   sshDown: false,
+  /** Template databases: the database list leaves them out, the server has them. */
+  templates: new Set<string>(),
+  /** The location lock is held by another run. */
+  lockBusy: false,
+  /** SQL Server create_date of each database. */
+  created: "2026-12-04T10:00:00.123",
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -165,8 +171,14 @@ vi.mock("@/lib/db-restore/copies", async (importOriginal) => {
         )
         .map((r) => ({ database: r.database, copyName: r.copyName })),
     recordedDumpCopies: async () => [],
+    databasesWithPreviousCopy: async (loc: Loc) =>
+      [...copies.rows.values()]
+        .filter(
+          (r) => r.serverId === loc.serverId && r.dbLocation === loc.dbLocation
+        )
+        .map((r) => r.database),
     // No other environment uses the old server in these tests.
-    strandedPreviousCopy: async (loc: Loc, d: string) =>
+    strandedPreviousCopy: async (loc: Loc, d: string, _projectId: string) =>
       [...copies.rows.values()].find(
         (r) =>
           r.serverId !== loc.serverId &&
@@ -175,14 +187,20 @@ vi.mock("@/lib/db-restore/copies", async (importOriginal) => {
       ) ?? null,
   };
 });
-vi.mock("@/lib/db-restore/lock", () => ({
-  withDatabaseLocationLock: async (
-    _loc: unknown,
-    _engine: unknown,
-    _d: unknown,
-    fn: (lock: { held: () => boolean; assertHeld: () => void }) => unknown
-  ) => await fn({ held: () => true, assertHeld: () => {} }),
-}));
+vi.mock("@/lib/db-restore/lock", async () => {
+  const { restoreLocationBusy } = await import("@/lib/db-restore/errors");
+  return {
+    withDatabaseLocationLock: async (
+      _loc: unknown,
+      _engine: unknown,
+      d: string,
+      fn: (lock: { held: () => boolean; assertHeld: () => void }) => unknown
+    ) => {
+      if (state.lockBusy) throw restoreLocationBusy(d);
+      return await fn({ held: () => true, assertHeld: () => {} });
+    },
+  };
+});
 vi.mock("@/lib/db", () => ({
   db: {
     select: () => ({
@@ -212,12 +230,26 @@ vi.mock("@/lib/ssh", () => ({
   executeRemoteCommand: async (_target: unknown, cmd: string) => {
     state.commands.push(cmd);
     if (state.sshDown) throw new Error("ssh down");
+    // The previous-copy view's listing: every database, templates too.
+    if (cmd.includes("create_date")) {
+      return state.databases
+        .map((n) => `${n}|2048|${state.created}`)
+        .join("\n");
+    }
+    if (cmd.includes("pg_database_size(oid)")) {
+      return state.databases
+        .map((n) => `${Buffer.from(n).toString("hex")}|2048`)
+        .join("\n");
+    }
     if (
       /pg_database_size\(datname\)|sys\.master_files mf|information_schema\.SCHEMATA s/.test(
         cmd
       )
     ) {
-      return state.databases.map((n) => `${n}|2048`).join("\n");
+      return state.databases
+        .filter((n) => !state.templates.has(n))
+        .map((n) => `${n}|2048`)
+        .join("\n");
     }
     // The commands run quoted inside the container's shell: match the
     // folder and the file name as substrings.
@@ -239,6 +271,7 @@ vi.mock("@/lib/ssh", () => ({
 }));
 
 const svc = await import("@/server/services/previous-copies");
+const copiesModule = await import("@/lib/db-restore/copies");
 const databases = await import("@/server/services/databases");
 const backups = await import("@/server/services/backups");
 
@@ -287,6 +320,8 @@ beforeEach(() => {
   state.files = new Set();
   state.commands = [];
   state.sshDown = false;
+  state.templates = new Set();
+  state.lockBusy = false;
   copies.rows.clear();
   jobs.enqueue.mockReset();
   jobs.activity.mockReset();
@@ -307,6 +342,8 @@ describe("the previous copy's view", () => {
       adoptable: false,
       serverMismatch: false,
       verified: true,
+      state: "ok",
+      artifacts: [],
     });
   });
 
@@ -346,6 +383,63 @@ describe("the previous copy's view", () => {
     record({ mechanism: "dump", copyName: SAFETY, copyFolder: "/backups" });
     await expect(svc.getPreviousCopyFor(ENV, "acme")).resolves.toBeNull();
     expect(copies.rows.size).toBe(0);
+  });
+
+  it("changes nothing while another run holds the database's lock", async () => {
+    record();
+    state.databases = ["acme"];
+    state.lockBusy = true;
+    await expect(svc.getPreviousCopyFor(ENV, "acme")).resolves.toMatchObject({
+      copyName: PREVIOUS,
+      verified: false,
+    });
+    expect(copies.rows.size).toBe(1);
+    expect(state.commands).toEqual([]);
+  });
+
+  it("keeps the record and says needsReview while a half-finished swap left D__retiring", async () => {
+    record();
+    state.databases = ["acme", "acme__retiring"];
+    await expect(svc.getPreviousCopyFor(ENV, "acme")).resolves.toMatchObject({
+      state: "needsReview",
+      artifacts: ["acme__retiring"],
+    });
+    expect(copies.rows.size).toBe(1);
+  });
+
+  it("removes a stale record by its id only", async () => {
+    record({ id: "row-1" });
+    state.databases = ["acme"];
+    const byKey = vi.spyOn(copiesModule, "deletePreviousCopy");
+    const byId = vi.spyOn(copiesModule, "deletePreviousCopyById");
+    await svc.getPreviousCopyFor(ENV, "acme");
+    expect(byId).toHaveBeenCalledWith("row-1");
+    expect(byKey).not.toHaveBeenCalled();
+  });
+
+  it("keeps a copy that is a template database (the list leaves templates out)", async () => {
+    record();
+    state.templates.add(PREVIOUS);
+    await expect(svc.getPreviousCopyFor(ENV, "acme")).resolves.toMatchObject({
+      copyName: PREVIOUS,
+      verified: true,
+    });
+    expect(copies.rows.size).toBe(1);
+  });
+
+  it("gives an adoptable SQL Server copy its size and age; PostgreSQL's age is unknown", async () => {
+    state.kind = "mssql";
+    await expect(svc.getPreviousCopyFor(ENV, "acme")).resolves.toMatchObject({
+      adoptable: true,
+      sizeBytes: 2048,
+      createdAt: "2026-12-04T10:00:00.123",
+    });
+    state.kind = "postgres";
+    await expect(svc.getPreviousCopyFor(ENV, "acme")).resolves.toMatchObject({
+      adoptable: true,
+      sizeBytes: 2048,
+      createdAt: null,
+    });
   });
 
   it("shows the record unverified when the server cannot be asked", async () => {
@@ -506,11 +600,12 @@ describe("adopt", () => {
     });
   });
 
-  it("is open to QA (adopting needs database:restore)", async () => {
+  it("is refused for QA: adopting arms a later drop (database:drop)", async () => {
     state.projectRole = "qa";
-    await expect(svc.adoptPreviousCopy(ENV, "acme")).resolves.toEqual({
-      copyName: PREVIOUS,
+    await expect(svc.adoptPreviousCopy(ENV, "acme")).rejects.toMatchObject({
+      status: 403,
     });
+    expect(copies.rows.size).toBe(0);
   });
 });
 
@@ -571,9 +666,29 @@ describe("a restore's own databases stay out of the ordinary flows", () => {
     ]);
   });
 
-  it("hides an unrecorded D__previous whose base exists (offered for adopting instead)", async () => {
+  it("keeps an unrecorded D__previous and D__retiring visible (Ruling 22)", async () => {
+    state.databases = ["acme", PREVIOUS, "acme__retiring"];
     const result = await databases.getDatabaseList(ENV);
-    expect(result.success && result.data.map((e) => e.name)).toEqual(["acme"]);
+    expect(result.success && result.data.map((e) => e.name)).toEqual([
+      "acme",
+      PREVIOUS,
+      "acme__retiring",
+    ]);
+  });
+
+  it("marks the databases that have a previous copy, from the bookkeeping alone", async () => {
+    record();
+    state.databases = ["acme", PREVIOUS, "sales"];
+    const result = await databases.getDatabaseList(ENV);
+    expect(
+      result.success &&
+        result.data.map((e) => [e.name, e.hasPreviousCopy] as const)
+    ).toEqual([
+      ["acme", true],
+      ["sales", false],
+    ]);
+    // One server call: the list itself.
+    expect(state.commands).toHaveLength(1);
   });
 
   it("refuses to create or rename to a restore's name (restoreNameReserved)", async () => {

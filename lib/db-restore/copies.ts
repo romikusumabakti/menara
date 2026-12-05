@@ -4,6 +4,8 @@ import {
   type DatabasePreviousCopy,
   databasePreviousCopies,
   environmentServices,
+  environments,
+  runs,
 } from "@/lib/db/schema";
 import { restoreLocationUnknown } from "@/lib/db-restore/errors";
 
@@ -119,16 +121,36 @@ export async function recordedSwapCopies(
     );
 }
 
+/** The databases at a location that have a previous copy recorded. */
+export async function databasesWithPreviousCopy(
+  loc: DbLocation
+): Promise<string[]> {
+  const rows = await db
+    .select({ database: databasePreviousCopies.database })
+    .from(databasePreviousCopies)
+    .where(
+      and(
+        eq(databasePreviousCopies.serverId, loc.serverId),
+        eq(databasePreviousCopies.dbLocation, loc.dbLocation)
+      )
+    );
+  return rows.map((r) => r.database);
+}
+
 /**
  * A copy of `database` recorded for the same dedicated service name on
  * ANOTHER server that no db service uses any more: left behind when the
  * environment's database moved servers (relocatePreviousCopies only follows
- * a rename on the same server). Null when there is none, or when another
- * environment's database still lives there (then the copy is theirs).
+ * a rename on the same server). Only a copy made by a run of `projectId`'s
+ * environments counts (another project's copy is not this one's to see or
+ * forget); a copy whose run is gone, or that was adopted, is never matched.
+ * Null when there is none, or when a db service still lives there (then the
+ * copy is that environment's).
  */
 export async function strandedPreviousCopy(
   loc: DbLocation,
-  database: string
+  database: string,
+  projectId: string
 ): Promise<DatabasePreviousCopy | null> {
   if (!loc.dbLocation.startsWith("service:")) return null;
   const serviceName = loc.dbLocation.slice("service:".length);
@@ -146,6 +168,12 @@ export async function strandedPreviousCopy(
             and s.server_id = ${databasePreviousCopies.serverId}
             and s.service_name = ${serviceName}
             and s.db_kind is distinct from 'shared'
+        )`,
+        sql`exists (
+          select 1 from ${runs} r
+          join ${environments} e on e.id = r.environment_id
+          where r.id = ${databasePreviousCopies.runId}
+            and e.project_id = ${projectId}
         )`
       )
     )

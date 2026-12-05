@@ -16,7 +16,9 @@ const copies = vi.hoisted(() => {
   const rows = new Map<string, DatabasePreviousCopy>();
   const key = (loc: { serverId: string; dbLocation: string }, d: string) =>
     `${loc.serverId}|${loc.dbLocation}|${d}`;
-  return { rows, key };
+  /** Which locks were held at each bookkeeping check. */
+  const checks: string[][] = [];
+  return { rows, key, checks };
 });
 vi.mock("@/lib/db-restore/copies", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db-restore/copies")>();
@@ -50,16 +52,21 @@ vi.mock("@/lib/db-restore/copies", async (importOriginal) => {
       copies.rows.delete(copies.key(loc, from));
       copies.rows.set(copies.key(loc, to), { ...row, database: to, copyName });
     },
-    recordedSwapCopies: async (loc: Loc) =>
-      [...copies.rows.values()]
-        .filter(
-          (r) =>
-            r.serverId === loc.serverId &&
-            r.dbLocation === loc.dbLocation &&
-            r.mechanism === "swap"
-        )
-        .map((r) => ({ database: r.database, copyName: r.copyName })),
+    recordedSwapCopies: async (loc: Loc) => {
+      copies.checks.push([...lock.held]);
+      return recordedAt(loc);
+    },
   };
+  function recordedAt(loc: Loc) {
+    return [...copies.rows.values()]
+      .filter(
+        (r) =>
+          r.serverId === loc.serverId &&
+          r.dbLocation === loc.dbLocation &&
+          r.mechanism === "swap"
+      )
+      .map((r) => ({ database: r.database, copyName: r.copyName }));
+  }
 });
 
 const ssh = vi.hoisted(() => ({
@@ -228,6 +235,7 @@ beforeEach(() => {
   progress.completeRun.mockClear();
   progress.failRun.mockClear();
   lock.calls.length = 0;
+  copies.checks.length = 0;
 });
 
 describe("the undo job", () => {
@@ -381,6 +389,24 @@ describe("the drop job", () => {
     expect(lock.calls).toEqual([[LOC, "postgres", D]]);
     expect([...server.dbs.keys()]).toEqual([PREV]);
     expect(copies.rows.get(copies.key(LOC, D))?.copyName).toBe(PREV);
+  });
+
+  it("checks a copy-shaped name under its base's lock, then drops it under its own (Ruling 23)", async () => {
+    // An unrecorded sales__previous, e.g. one a person chose to remove.
+    const server = pgServer([D, PREV]);
+    await processJob(
+      job("db/database.drop.requested", {
+        environmentId: PG_ENV,
+        database: PREV,
+        runId: RUN,
+      })
+    );
+    expect(lock.calls).toEqual([
+      [LOC, "postgres", D],
+      [LOC, "postgres", PREV],
+    ]);
+    expect(copies.checks).toEqual([[D]]);
+    expect([...server.dbs.keys()]).toEqual([D]);
   });
 
   it("refuses to drop a recorded previous copy (databaseIsPreviousCopy)", async () => {

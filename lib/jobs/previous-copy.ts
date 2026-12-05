@@ -173,7 +173,7 @@ async function mssqlRenames(
   };
   const unknown = async (cause: unknown) => {
     await ctx.log(
-      `✗ The ${r.what} failed and its outcome is unknown; check the databases ${r.names.join(", ")} on the server`
+      `✗ The ${r.what} failed and its outcome is unknown; check the databases ${r.names.join(", ")} on the server before retrying anything`
     );
     return r.failed("unknown", cause);
   };

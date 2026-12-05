@@ -24,7 +24,7 @@ export function restoreSwapFailed(
   const what = {
     unchanged: `${database} is unchanged`,
     restored: `the renames were undone and ${database} is the original database again`,
-    unknown: `the state of ${database} and its copies is unknown; check the server's databases`,
+    unknown: `the state of ${database} and its copies is unknown; do not restore again before checking the server's databases`,
   }[state];
   return new CodedRunFailure(
     "restoreSwapFailed",

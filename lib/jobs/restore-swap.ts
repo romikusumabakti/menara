@@ -120,6 +120,19 @@ const PG_SWAP_BACKOFF_MS = 1000;
 /** How long a rename may wait for a lock before the attempt fails. */
 const PG_SWAP_LOCK_TIMEOUT = "30s";
 
+/**
+ * After the connection dropped mid-script, how long to wait before reading
+ * the server back: past PG_SWAP_LOCK_TIMEOUT plus a margin, so a rename still
+ * waiting for a lock has committed or given up by then. A session still
+ * running the script after it counts as "unknown", never "unchanged".
+ */
+export const PG_SWAP_DROPPED_WAIT_MS = 45_000;
+
+/** The application_name a run's rename scripts carry, to find their session. */
+export function pgSwapSessionName(runId: string): string {
+  return `menara_swap_${runId}`;
+}
+
 const message = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
 
@@ -619,9 +632,9 @@ function swapOutcome(
  * client has as little time as possible to get back in; a rename waits at
  * most PG_SWAP_LOCK_TIMEOUT for a lock. When a session still got in (55006)
  * it is retried with a growing pause, at most PG_SWAP_ATTEMPTS times, then
- * fails with restoreSwapBusy. Any other failure — including a lost
- * connection, after which COMMIT may or may not have happened — is decided
- * by reading pg_database back. D's connection settings are never changed:
+ * fails with restoreSwapBusy. Any other failure is decided by reading
+ * pg_database back (pgRenamesWithRetries: after a lost connection, only once
+ * the script's session is gone). D's connection settings are never changed:
  * a crash at any point must not leave D refusing its application.
  */
 async function pgSwap(
@@ -667,14 +680,16 @@ async function pgSwap(
  * and a rename waits at most PG_SWAP_LOCK_TIMEOUT for a lock. When a session
  * still got in (55006) it is retried with a growing pause, at most
  * PG_SWAP_ATTEMPTS times, then fails with restoreSwapBusy. Any other failure
- * — including a lost connection, after which COMMIT may or may not have
- * happened — is decided by `outcome`, which reads the server back:
- * "after" counts as done, "before" runs `onUnchanged` and fails with
- * `failed("unchanged")`, anything else fails with `failed("unknown")`. The
- * lock is checked before every attempt.
+ * is decided by `outcome`, which reads the server back: "after" counts as
+ * done, "before" runs `onUnchanged` and fails with `failed("unchanged")`,
+ * anything else fails with `failed("unknown")`. After a lost connection the
+ * script may still be running on the server (COMMIT may or may not come):
+ * the read-back waits PG_SWAP_DROPPED_WAIT_MS, and "before" counts only
+ * once no session runs the script (by its application_name), else it is
+ * "unknown". The lock is checked before every attempt.
  */
 export async function pgRenamesWithRetries(
-  ctx: Pick<SwapContext, "exec" | "log" | "sleep" | "assertLockHeld">,
+  ctx: Pick<SwapContext, "runId" | "exec" | "log" | "sleep" | "assertLockHeld">,
   r: {
     d: string;
     script: string;
@@ -689,10 +704,12 @@ export async function pgRenamesWithRetries(
 ): Promise<void> {
   const { d, what } = r;
   // Verbose errors carry the SQLSTATE in psql's stderr.
+  const session = pgSwapSessionName(ctx.runId);
   const inner = pgPsqlPipeline(
     [
       "\\set VERBOSITY verbose",
       `SET lock_timeout = ${pgQuoteLiteral(PG_SWAP_LOCK_TIMEOUT)};`,
+      `SET application_name = ${pgQuoteLiteral(session)};`,
       r.script,
     ].join("\n")
   );
@@ -718,12 +735,27 @@ export async function pgRenamesWithRetries(
         await sleep(pause);
         continue;
       }
+      // A failure with an exit status ended the psql session, so its
+      // transaction is over. A lost connection (no exit status) may have
+      // left it running on the server: wait past the lock timeout, and only
+      // trust the names once no session runs the script any more.
+      const dropped = !(err instanceof RemoteCommandError) || err.code === null;
+      let settled = true;
+      if (dropped) {
+        await ctx.log(
+          `The connection was lost during the ${what}; reading the server back in ${PG_SWAP_DROPPED_WAIT_MS / 1000} s`
+        );
+        await sleep(PG_SWAP_DROPPED_WAIT_MS);
+        settled = (await pgSessionsRunning(ctx, session)) === 0;
+      }
       let outcome: "before" | "after" | null = null;
       try {
         outcome = await r.outcome();
       } catch {
         outcome = null;
       }
+      // The script may still commit: the names before it are no proof.
+      if (outcome === "before" && !settled) outcome = null;
       if (outcome === "after") {
         await ctx.log(`The ${what} completed (read back from the server)`);
         return;
@@ -740,10 +772,33 @@ export async function pgRenamesWithRetries(
         throw r.failed("unchanged", err);
       }
       await ctx.log(
-        `✗ The ${what} failed and its outcome is unknown; check the databases ${r.names.join(", ")} on the server`
+        `✗ The ${what} failed and its outcome is unknown; check the databases ${r.names.join(", ")} on the server before retrying anything`
       );
       throw r.failed("unknown", err);
     }
+  }
+}
+
+/** Sessions whose application_name is `name`, or null when unreadable. */
+async function pgSessionsRunning(
+  ctx: Pick<SwapContext, "exec">,
+  name: string
+): Promise<number | null> {
+  try {
+    const out = await ctx.exec({
+      kind: "pg",
+      inner: pgShell(
+        `SELECT count(*) FROM pg_stat_activity WHERE application_name = ${pgQuoteLiteral(name)}`
+      ),
+    });
+    const line = out
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => /^\d+$/.test(l))
+      .at(-1);
+    return line === undefined ? null : Number(line);
+  } catch {
+    return null;
   }
 }
 
@@ -795,7 +850,7 @@ async function mssqlSwap(
   };
   const unknown = async (cause: unknown) => {
     await ctx.log(
-      `✗ The swap failed and its outcome is unknown; check the databases ${names.join(", ")} on the server`
+      `✗ The swap failed and its outcome is unknown; check the databases ${names.join(", ")} on the server before retrying anything`
     );
     return restoreSwapFailed("unknown", d, cause);
   };

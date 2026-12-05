@@ -609,11 +609,18 @@ const SH_ENV = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe2";
 const MY_ENV_B = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe3";
 // A shared binding whose database host is gone.
 const SH_ORPHAN = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe4";
+// A backup path that is not absolute.
+const MY_RELATIVE = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe5";
 const environments: Record<string, EnvironmentWithServers> = {
   [MY_ENV]: {
     id: MY_ENV,
     name: "mysql",
     services: [service("mysql")],
+  } as unknown as EnvironmentWithServers,
+  [MY_RELATIVE]: {
+    id: MY_RELATIVE,
+    name: "mysql-relative",
+    services: [service("mysql", { dbBackupPath: "backups" })],
   } as unknown as EnvironmentWithServers,
   [MY_ENV_B]: {
     id: MY_ENV_B,
@@ -785,6 +792,26 @@ describe("the restore job, MySQL", () => {
       `The previous version was saved as ${row?.copyName} and can be restored with Undo`
     );
     expect(progress.failRun).toHaveBeenCalled();
+  });
+
+  it("fails a backup path that is not absolute with the coded unsafeBackupFolder, before any dump", async () => {
+    const commands = server();
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: MY_RELATIVE,
+          filename: BACKUP,
+          runId: RUN,
+        })
+      )
+    ).rejects.toMatchObject({ code: "unsafeBackupFolder" });
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN,
+      expect.objectContaining({ code: "unsafeBackupFolder" }),
+      expect.anything()
+    );
+    expect(commands.some(isDump)).toBe(false);
+    expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
   });
 
   it("restores a missing D without a dump", async () => {

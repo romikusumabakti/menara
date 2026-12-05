@@ -65,6 +65,9 @@ export function useRunErrorText(): (run: RunErrorFields) => string {
             : "",
         });
       }
+      if (run.errorCode === "unsafeBackupFolder") {
+        return t("unsafeBackupFolder");
+      }
       if (run.errorCode === "restoreSwapBusy") {
         const attempts = run.errorParams?.attempts;
         return t("restoreSwapBusy", {

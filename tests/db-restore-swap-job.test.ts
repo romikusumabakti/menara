@@ -183,6 +183,7 @@ const renamesIn = (sql: string, re: RegExp) =>
   [...sql.matchAll(re)].map((m) => [m[1] ?? "", m[2] ?? ""] as const);
 
 function classifyPg(inner: string): string {
+  if (inner.includes("count(*) FROM pg_stat_activity")) return "activity";
   if (inner.includes("encode(convert_to(datname")) return "list";
   if (inner.includes("pg_database_size")) return "size";
   if (inner.startsWith("set -o pipefail; roles=")) return "load";
@@ -259,6 +260,7 @@ function applyPg(server: FakeServer, label: string, cmd: SwapCommand): string {
   const inner = cmd.kind === "pg" ? cmd.inner : "";
   if (label === "list") return server.names().map(hex).join("\n");
   if (label === "size") return "123456\n";
+  if (label === "activity") return `${activeSessions}\n`;
   if (label === "create") {
     server.dbs.set(PG_SCRATCH, { state: "ONLINE" });
   } else if (label.startsWith("drop:")) {
@@ -312,6 +314,8 @@ function applyMs(server: FakeServer, label: string, cmd: SwapCommand): string {
 let output: string[] = [];
 let sleeps: number[] = [];
 let lockLost = false;
+/** Sessions still running this run's swap script, as pg_stat_activity counts them. */
+let activeSessions = "0";
 
 function context(server: FakeServer): SwapContext {
   return {
@@ -370,6 +374,7 @@ const inUse = () =>
 beforeEach(() => {
   sleeps = [];
   lockLost = false;
+  activeSessions = "0";
   copies.rows.clear();
   copies.getPreviousCopy.mockClear();
   copies.setPreviousCopy.mockClear();
@@ -626,6 +631,64 @@ describe("restoreBySwap, PostgreSQL", () => {
     await restoreBySwap(context(server), pgRestore);
     expect(server.labels.filter((l) => l === "swap")).toHaveLength(1);
     expect(copies.setPreviousCopy).toHaveBeenCalledTimes(1);
+    // A lost connection: the read-back waits past the lock timeout first.
+    expect(sleeps).toEqual([45_000]);
+  });
+
+  it("after a lost connection, waits past the lock timeout and reports unknown while the swap's session still runs", async () => {
+    const server = fakeServer("postgres", [D, PG_PREVIOUS]);
+    recordCopy(PG_PREVIOUS);
+    // The connection dropped; on the server the transaction is still
+    // waiting, so the names still read as before.
+    server.fail.swap = [new Error("SSH connection lost")];
+    activeSessions = "1";
+    await expect(
+      restoreBySwap(context(server), pgRestore)
+    ).rejects.toMatchObject({
+      code: "restoreSwapFailed",
+      params: { state: "unknown" },
+    });
+    expect(sleeps).toEqual([45_000]);
+    const swapSql = server.commands.find(
+      (c, i) => server.labels[i] === "swap" && c.kind === "pg"
+    );
+    expect(swapSql?.kind === "pg" && swapSql.inner).toContain(
+      `application_name = '\\''menara_swap_${RUN}'\\''`
+    );
+    // Never "unchanged": the scratch may be about to become D.
+    expect(server.labels).not.toContain(`drop:${PG_SCRATCH}`);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+    expect(output.join("\n")).not.toContain("is unchanged");
+  });
+
+  it("after a lost connection, reports unchanged only once the swap's session is gone", async () => {
+    const server = fakeServer("postgres", [D]);
+    server.fail.swap = [new Error("SSH connection lost")];
+    await expect(
+      restoreBySwap(context(server), pgRestore)
+    ).rejects.toMatchObject({ params: { state: "unchanged" } });
+    expect(sleeps).toEqual([45_000]);
+    expect(server.labels.at(-1)).toBe(`drop:${PG_SCRATCH}`);
+  });
+
+  it("after a lost connection, reports unknown when the sessions cannot be read", async () => {
+    const server = fakeServer("postgres", [D]);
+    server.fail.swap = [new Error("SSH connection lost")];
+    server.fail.activity = [new Error("SSH connection lost")];
+    await expect(
+      restoreBySwap(context(server), pgRestore)
+    ).rejects.toMatchObject({ params: { state: "unknown" } });
+    expect(server.labels).not.toContain(`drop:${PG_SCRATCH}`);
+  });
+
+  it("reads back at once after a failure with an exit status (the session ended)", async () => {
+    const server = fakeServer("postgres", [D]);
+    server.fail.swap = [new RemoteCommandError(3, "", "ERROR: boom")];
+    await expect(
+      restoreBySwap(context(server), pgRestore)
+    ).rejects.toMatchObject({ params: { state: "unchanged" } });
+    expect(sleeps).toEqual([]);
+    expect(server.labels).not.toContain("activity");
   });
 
   it("fails with state unknown and drops nothing when the outcome cannot be read", async () => {

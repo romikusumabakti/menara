@@ -100,6 +100,30 @@ describe("useRunErrorText", () => {
     );
   });
 
+  it("words a stopped or redelivered database run, and an unsafe backup folder", async () => {
+    expect(
+      await textFor({
+        errorMessage: "x",
+        errorCode: "restoreNeedsReview",
+        errorParams: { database: "", artifacts: [], reason: "interrupted" },
+      })
+    ).toContain("Menara's worker stopped while this run was in progress");
+    expect(
+      await textFor({
+        errorMessage: "x",
+        errorCode: "restoreNeedsReview",
+        errorParams: { database: "acme", artifacts: [], reason: "rerun" },
+      })
+    ).toContain("it was not repeated");
+    expect(
+      await textFor({
+        errorMessage: "x",
+        errorCode: "unsafeBackupFolder",
+        errorParams: {},
+      })
+    ).toContain("backup folder is not a safe place");
+  });
+
   it("renders the other restore refusals", async () => {
     expect(
       await textFor({

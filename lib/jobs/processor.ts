@@ -59,6 +59,7 @@ import { loadEnvironmentWithServers } from "@/lib/environments";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
 import { pushComment, pushIssue } from "@/lib/jira/push";
 import { pullProject, syncIssueById } from "@/lib/jira/sync";
+import { CodedRunFailure } from "@/lib/jobs/coded-run-failure";
 import {
   buildExtractCommand,
   buildPlaceCommand,
@@ -1105,8 +1106,10 @@ function dumpContext(
   // and remove files from.
   const folder = deletableBackupFolder(db.dbBackupPath);
   if (!folder) {
-    throw new Error(
-      `The backup folder ${db.dbBackupPath} is not an absolute path; set an absolute backup path to restore with a safety dump`
+    throw new CodedRunFailure(
+      "unsafeBackupFolder",
+      {},
+      `The backup folder ${db.dbBackupPath} is not a safe folder (absolute, not the root, without ..); set one to restore with a safety dump`
     );
   }
   const inFolder = (inner: string) =>

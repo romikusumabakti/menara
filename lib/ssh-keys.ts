@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import { BlockList, isIP } from "node:net";
 import { and, eq, ne, notExists } from "drizzle-orm";
 import { utils } from "ssh2";
-import { db, lockConnection, pgClient } from "@/lib/db";
+import { db, pgClient } from "@/lib/db";
 import { servers, sshKeys } from "@/lib/db/schema";
 import { type Legacy, legacy } from "@/lib/legacy";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { createSessionLocks } from "@/lib/session-lock";
 import { parseableKeyPair } from "@/lib/ssh-keypair";
 
 // The instance's own ed25519 key and the helpers that edit a server's
@@ -384,104 +385,22 @@ export const SERVER_KEY_LOCK_CLASS = 1936943211;
  */
 export const KEY_JOB_LOCK = { classId: 1936943210, objId: 0 };
 
-type LockConnection = ReturnType<typeof lockConnection>;
-
 // Lock sessions open at once, across every key operation of this process: a
 // small fixed number of connections next to the app's pool. A lock that finds
-// none free waits this long, then is refused like a held lock.
-const LOCK_SESSIONS = 4;
-const LOCK_SESSION_WAIT_MS = 5_000;
-// How long a release waits for its unlock before it ends the session anyway.
-const LOCK_RELEASE_TIMEOUT_MS = 5_000;
+// none free waits 5 s, then is refused like a held lock; a release waits 5 s
+// for its unlock before it ends the session anyway.
+const keyLocks = createSessionLocks({
+  sessions: 4,
+  sessionWaitMs: 5_000,
+  releaseTimeoutMs: 5_000,
+});
 
-const lockSessions = { open: 0, waiting: [] as (() => void)[] };
-
-function takeLockSession(): Promise<boolean> {
-  if (lockSessions.open < LOCK_SESSIONS) {
-    lockSessions.open += 1;
-    return Promise.resolve(true);
-  }
-  return new Promise((resolve) => {
-    const grant = () => {
-      clearTimeout(timer);
-      lockSessions.open += 1;
-      resolve(true);
-    };
-    const timer = setTimeout(() => {
-      lockSessions.waiting.splice(lockSessions.waiting.indexOf(grant), 1);
-      resolve(false);
-    }, LOCK_SESSION_WAIT_MS);
-    lockSessions.waiting.push(grant);
-  });
-}
-
-function freeLockSession() {
-  lockSessions.open -= 1;
-  lockSessions.waiting.shift()?.();
-}
-
-function within<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    work,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
-/**
- * A session-level advisory lock on a connection of its own held for the run,
- * so a crashed process releases it with its connection. Resolves to its
- * release, or to null when another session holds it or no lock session frees
- * up in time. A connection whose lock or unlock query failed is never asked
- * anything again (the reply may be what was lost, and postgres.js can hang on
- * a dead one): it is ended, which drops every lock its session held. One
- * already closed is ended without a query: its locks went with the session.
- */
+/** A key lock: its release, or null when another operation holds it. */
 async function sessionLock(
-  take: (conn: LockConnection) => Promise<{ locked: boolean }[]>,
-  drop: (conn: LockConnection) => Promise<unknown>
+  ...args: Parameters<typeof keyLocks.sessionLock>
 ): Promise<(() => Promise<void>) | null> {
-  if (!(await takeLockSession())) return null;
-  let closed = false;
-  let conn: LockConnection;
-  try {
-    conn = lockConnection(() => {
-      closed = true;
-    });
-  } catch (error) {
-    freeLockSession();
-    throw error;
-  }
-  let ended: Promise<void> | undefined;
-  const end = () => {
-    ended ??= conn
-      .end({ timeout: 0 })
-      .catch(() => {})
-      .finally(freeLockSession);
-    return ended;
-  };
-  try {
-    const [row] = await take(conn);
-    if (!row?.locked) {
-      await end();
-      return null;
-    }
-  } catch (error) {
-    await end();
-    throw error;
-  }
-  return async () => {
-    if (ended) return ended;
-    try {
-      if (!closed) {
-        await within(drop(conn), LOCK_RELEASE_TIMEOUT_MS, "lock release");
-      }
-    } finally {
-      await end();
-    }
-  };
+  const lock = await keyLocks.sessionLock(...args);
+  return lock ? lock.release : null;
 }
 
 /**

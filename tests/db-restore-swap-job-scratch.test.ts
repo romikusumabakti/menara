@@ -130,7 +130,7 @@ const context: SwapContext = {
   loc: { serverId: "s1", dbLocation: "service:menara-postgres" },
   restoredBy: null,
   now: () => clock,
-  retryDelayMs: 200,
+  assertLockHeld: () => {},
   log: async (line) => {
     output.push(line);
   },
@@ -309,7 +309,7 @@ describe.skipIf(!enabled)("restoreBySwap on a real Postgres", () => {
       `swap with reconnecting clients: ${attempts} attempt(s); ` +
         output.filter((l) => l.includes("in use again")).join(" | ")
     );
-    expect(attempts).toBeLessThanOrEqual(3);
+    expect(attempts).toBeLessThanOrEqual(5);
     expect(value("select v from marker", D)).toBe("second");
     expect(value("select v from marker", PREVIOUS)).toBe("first");
     // Both accept connections again.

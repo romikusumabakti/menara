@@ -82,3 +82,30 @@ export function restoreDumpUnsupported(statement: string): CodedRunFailure {
     `The dump contains ${statement}, which a database restore does not run; use a dump of a single database without it`
   );
 }
+
+/**
+ * Sessions kept reconnecting to D through every swap attempt; D was not
+ * changed.
+ */
+export function restoreSwapBusy(
+  database: string,
+  attempts: number
+): CodedRunFailure {
+  return new CodedRunFailure(
+    "restoreSwapBusy",
+    { database, attempts },
+    `${database} stayed busy through ${attempts} attempts to swap the restored database in; ${database} is unchanged. Stop the application or try again`
+  );
+}
+
+/**
+ * The session holding the location lock was lost mid-run, so the run stops
+ * before its next destructive step.
+ */
+export function restoreLocationLockLost(database: string): CodedRunFailure {
+  return new CodedRunFailure(
+    "restoreLocationLockLost",
+    { database },
+    `The lock on ${database} was lost (Menara's database connection dropped); the restore stopped before changing anything else. Try again`
+  );
+}

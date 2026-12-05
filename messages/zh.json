@@ -4704,7 +4704,9 @@
     "restoreNameReserved": "已存在名为 {name} 的数据库，且它不是 Menara 记录的先前副本，因此还原未开始。请先重命名或删除它。",
     "restoreNeedsReview": "{database} 不存在，但 {artifacts} 仍然存在。为避免它们被新的 {database} 掩盖，还原未开始。请先恢复先前版本或将其删除。",
     "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。",
-    "restoreDumpUnsupported": "转储包含 {statement}，数据库还原不会执行该语句。请使用不含该语句的单个数据库转储。"
+    "restoreDumpUnsupported": "转储包含 {statement}，数据库还原不会执行该语句。请使用不含该语句的单个数据库转储。",
+    "restoreSwapBusy": "{database} 一直处于繁忙状态：在 {attempts} 次替换已还原数据库的尝试中，会话不断重新连接，因此 {database} 保持不变。请停止应用程序或重试。",
+    "restoreLocationLockLost": "由于 Menara 的数据库连接中断，{database} 上的锁已丢失。还原已在更改其他内容之前停止。请重试。"
   },
   "disk": {
     "column": "磁盘",

@@ -4704,7 +4704,9 @@
     "restoreNameReserved": "A database named {name} already exists and is not a previous copy Menara recorded, so the restore did not start. Rename or remove it first.",
     "restoreNeedsReview": "{database} does not exist, but {artifacts} still do. The restore did not start, so they are not buried under a new {database}. Restore the previous version or remove them first.",
     "restoreLocationBusy": "Another restore, undo or delete of {database} is running. Try again when it has finished.",
-    "restoreDumpUnsupported": "The dump contains {statement}, which a database restore does not run. Use a dump of a single database without it."
+    "restoreDumpUnsupported": "The dump contains {statement}, which a database restore does not run. Use a dump of a single database without it.",
+    "restoreSwapBusy": "{database} stayed busy: sessions kept reconnecting through {attempts} attempts to swap the restored database in, so {database} is unchanged. Stop the application or try again.",
+    "restoreLocationLockLost": "The lock on {database} was lost because Menara's database connection dropped. The restore stopped before changing anything else. Try again."
   },
   "disk": {
     "column": "Disk",

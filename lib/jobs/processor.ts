@@ -10,7 +10,10 @@ import { upsertBackupRecord } from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { dbLocationMatches } from "@/lib/db-location";
 import { dbLocationOf, getPreviousCopy } from "@/lib/db-restore/copies";
-import { withDatabaseLocationLock } from "@/lib/db-restore/lock";
+import {
+  type LocationLock,
+  withDatabaseLocationLock,
+} from "@/lib/db-restore/lock";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
 import { getRunActor } from "@/lib/deploy/repository";
 import { DiskFullError } from "@/lib/disk/errors";
@@ -838,9 +841,9 @@ async function handleRestoreDatabaseBackup(
       // database out for the whole run, leftover cleanup included.
       const actor = await getRunActor(runId).catch(() => null);
       const engine = db.dbType;
-      await withDatabaseLocationLock(dbLocationOf(db), engine, dbName, () =>
+      await withDatabaseLocationLock(dbLocationOf(db), engine, dbName, (lock) =>
         restoreBySwap(
-          swapContext(db, credentials, runId, actor?.userId ?? null),
+          swapContext(db, credentials, runId, actor?.userId ?? null, lock),
           { engine, d: dbName, filename, source }
         )
       );
@@ -925,13 +928,15 @@ function swapContext(
   db: DbService,
   credentials: SshTarget,
   runId: string,
-  restoredBy: string | null
+  restoredBy: string | null,
+  lock: LocationLock
 ): SwapContext {
   const loc = dbLocationOf(db);
   return {
     runId,
     loc,
     restoredBy,
+    assertLockHeld: lock.assertHeld,
     log: runLog(runId),
     step: (label, fn) => tracked(runId, label, fn),
     exec: async (cmd, opts) => {

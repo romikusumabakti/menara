@@ -134,6 +134,28 @@ describe("useRunErrorText", () => {
     ).toContain("Dump berisi CREATE DATABASE");
   });
 
+  it("renders a busy swap and a lost lock", async () => {
+    expect(
+      await textFor({
+        errorMessage: "x",
+        errorCode: "restoreSwapBusy",
+        errorParams: { database: "acme", attempts: 5 },
+      })
+    ).toBe(
+      "acme stayed busy: sessions kept reconnecting through 5 attempts to swap the restored database in, so acme is unchanged. Stop the application or try again."
+    );
+    expect(
+      await textFor(
+        {
+          errorMessage: "x",
+          errorCode: "restoreLocationLockLost",
+          errorParams: { database: "acme" },
+        },
+        "id"
+      )
+    ).toContain("Kunci pada acme hilang");
+  });
+
   it("falls back to the stored message for an unknown or missing code", async () => {
     expect(
       await textFor({

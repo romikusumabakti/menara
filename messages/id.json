@@ -4704,7 +4704,9 @@
     "restoreNameReserved": "Database bernama {name} sudah ada dan bukan salinan sebelumnya yang dicatat Menara, jadi restore tidak dimulai. Ganti nama atau hapus database itu terlebih dahulu.",
     "restoreNeedsReview": "{database} tidak ada, tetapi {artifacts} masih ada. Restore tidak dimulai agar semuanya tidak tertimbun di bawah {database} yang baru. Pulihkan versi sebelumnya atau hapus terlebih dahulu.",
     "restoreLocationBusy": "Restore, pembatalan, atau penghapusan lain untuk {database} sedang berjalan. Coba lagi setelah selesai.",
-    "restoreDumpUnsupported": "Dump berisi {statement}, yang tidak dijalankan oleh restore database. Gunakan dump satu database tanpa perintah itu."
+    "restoreDumpUnsupported": "Dump berisi {statement}, yang tidak dijalankan oleh restore database. Gunakan dump satu database tanpa perintah itu.",
+    "restoreSwapBusy": "{database} tetap sibuk: sesi terus tersambung kembali selama {attempts} percobaan menukar database hasil restore, jadi {database} tidak berubah. Hentikan aplikasi atau coba lagi.",
+    "restoreLocationLockLost": "Kunci pada {database} hilang karena koneksi database Menara terputus. Restore berhenti sebelum mengubah hal lain. Coba lagi."
   },
   "disk": {
     "column": "Disk",

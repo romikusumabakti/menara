@@ -57,6 +57,18 @@ export function useRunErrorText(): (run: RunErrorFields) => string {
             : "",
         });
       }
+      if (run.errorCode === "restoreSwapBusy") {
+        const attempts = run.errorParams?.attempts;
+        return t("restoreSwapBusy", {
+          database: asString(run.errorParams?.database),
+          attempts: typeof attempts === "number" ? attempts : 0,
+        });
+      }
+      if (run.errorCode === "restoreLocationLockLost") {
+        return t("restoreLocationLockLost", {
+          database: asString(run.errorParams?.database),
+        });
+      }
       if (run.errorCode === "restoreLocationBusy") {
         return t("restoreLocationBusy", {
           database: asString(run.errorParams?.database),

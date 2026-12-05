@@ -78,8 +78,8 @@ vi.mock("@/lib/db-restore/lock", () => ({
     _loc: unknown,
     _engine: unknown,
     _database: unknown,
-    fn: () => Promise<unknown>
-  ) => await fn(),
+    fn: (lock: unknown) => Promise<unknown>
+  ) => await fn({ held: () => true, assertHeld: () => {} }),
 }));
 vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),

@@ -7,6 +7,7 @@ import {
   restoreDumpUnsupported,
   restoreNameReserved,
   restoreNeedsReview,
+  restoreSwapBusy,
   restoreSwapFailed,
 } from "@/lib/db-restore/errors";
 import {
@@ -37,7 +38,6 @@ import {
   parseMssqlFileList,
   pgCreateDatabaseQuery,
   pgPsqlPipeline,
-  pgQuoteId,
   pgQuoteLiteral,
   pgRenameDatabaseQuery,
   pgRestorePipeline,
@@ -82,7 +82,13 @@ export type SwapContext = {
   /** Logs `label`, runs `fn`, logs the failure and rethrows. */
   step: <T>(label: string, fn: () => Promise<T>) => Promise<T>;
   now?: () => Date;
-  retryDelayMs?: number;
+  /** Pauses between swap attempts (tests pass a recorder). */
+  sleep?: (ms: number) => Promise<void>;
+  /**
+   * Throws restoreLocationLockLost when the location lock's session is gone;
+   * called right before every destructive step.
+   */
+  assertLockHeld: () => void;
 };
 
 export type SwapRestore = {
@@ -95,8 +101,12 @@ export type SwapRestore = {
   source: string;
 };
 
-/** Attempts of the PostgreSQL swap when a session reconnects (55006). */
-const PG_SWAP_ATTEMPTS = 3;
+/**
+ * Attempts of the PostgreSQL swap when a session reconnects (55006), with a
+ * pause of 1 s, 2 s, 4 s, 8 s between them.
+ */
+const PG_SWAP_ATTEMPTS = 5;
+const PG_SWAP_BACKOFF_MS = 1000;
 
 /** How long a rename may wait for a lock before the attempt fails. */
 const PG_SWAP_LOCK_TIMEOUT = "30s";
@@ -106,10 +116,7 @@ const message = (err: unknown) =>
 
 // --- reading the server -------------------------------------------------------
 
-type Present = Map<
-  string,
-  { name: string; state: string; allowConnections: boolean }
->;
+type Present = Map<string, { name: string; state: string }>;
 
 function pgShell(sql: string): string {
   return `psql -X -At -v ON_ERROR_STOP=on -U postgres -d postgres -c ${shq(sql)}`;
@@ -126,18 +133,14 @@ async function listDatabases(
     const out = await ctx.exec({
       kind: "pg",
       inner: pgShell(
-        "SELECT encode(convert_to(datname, 'UTF8'), 'hex') || ' ' || datallowconn FROM pg_database"
+        "SELECT encode(convert_to(datname, 'UTF8'), 'hex') FROM pg_database"
       ),
     });
     for (const line of out.split("\n")) {
-      const m = /^((?:[0-9a-f]{2})+) (true|false)$/.exec(line.trim());
-      if (!m?.[1]) continue;
-      const name = Buffer.from(m[1], "hex").toString("utf8");
-      present.set(name, {
-        name,
-        state: "ONLINE",
-        allowConnections: m[2] === "true",
-      });
+      const hex = line.trim();
+      if (!/^(?:[0-9a-f]{2})+$/.test(hex)) continue;
+      const name = Buffer.from(hex, "hex").toString("utf8");
+      present.set(name, { name, state: "ONLINE" });
     }
     return present;
   }
@@ -148,11 +151,7 @@ async function listDatabases(
     flags: MSSQL_FILE_LIST_FLAGS,
   });
   for (const row of parseMssqlRenameState(out)) {
-    present.set(row.name.toLowerCase(), {
-      name: row.name,
-      state: row.state,
-      allowConnections: true,
-    });
+    present.set(row.name.toLowerCase(), { name: row.name, state: row.state });
   }
   return present;
 }
@@ -287,8 +286,7 @@ export async function restoreBySwap(
           scratch,
           previous,
           dExists,
-          useRetiring ? retiring : null,
-          present.get(d)?.allowConnections ?? true
+          useRetiring ? retiring : null
         )
       : mssqlSwap(
           ctx,
@@ -324,16 +322,25 @@ export async function restoreBySwap(
     }
   }
   if (!bookkept) {
-    // The restore itself succeeded. Without the record Menara cannot tell
-    // its copy from a stranger's, so the next restore stops at it.
+    // The restore itself succeeded.
+    if (useRetiring) {
+      // The record still describes the older copy, under the same name.
+      await ctx.log(
+        `⚠ ${d} was restored, but the record of its previous copy could not be updated: it keeps the details (time, backup, size) of the older run while ${previous} now holds the database as it was before this restore. The older copy ${retiring} was left in place; the next restore of ${d} removes it.`
+      );
+      return { previous, replacedCopy: retiring };
+    }
+    // Without a record Menara cannot tell its copy from a stranger's, so
+    // the next restore stops at it.
     await ctx.log(
-      `⚠ ${d} was restored, but its previous copy ${previous} is not recorded. The next restore of ${d} will be refused until the previous copy is resolved${useRetiring ? ` (the older copy ${retiring} was also left in place)` : ""}.`
+      `⚠ ${d} was restored, but its previous copy ${previous} is not recorded. The next restore of ${d} will be refused until the previous copy is resolved.`
     );
-    return { previous, replacedCopy: useRetiring ? retiring : null };
+    return { previous, replacedCopy: null };
   }
 
   if (!useRetiring) return { previous, replacedCopy: null };
   await ctx.step("Removing older previous copy", async () => {
+    ctx.assertLockHeld();
     try {
       await ctx.exec(dropCommand(engine, retiring), { long: true });
     } catch (err) {
@@ -392,6 +399,7 @@ async function cleanUpLeftovers(
   const retiring = retiringName(engine, d);
 
   for (const name of scratches) {
+    ctx.assertLockHeld();
     await ctx.step(`Removing leftover ${name}`, () =>
       ctx.exec(dropCommand(engine, name), { long: true })
     );
@@ -403,6 +411,7 @@ async function cleanUpLeftovers(
     await ctx.log(`⚠ ${retiring} is not a copy Menara recorded; left in place`);
     return;
   }
+  ctx.assertLockHeld();
   if (!has(previous)) {
     await ctx.step(`Renaming leftover ${retiring} back to ${previous}`, () =>
       ctx.exec(renameCommand(engine, retiring, previous), { long: true })
@@ -412,7 +421,6 @@ async function cleanUpLeftovers(
     present.set(norm(previous), {
       name: previous,
       state: entry?.state ?? "ONLINE",
-      allowConnections: entry?.allowConnections ?? true,
     });
   } else {
     await ctx.step(`Removing leftover ${retiring}`, () =>
@@ -532,15 +540,15 @@ function swapOutcome(
 }
 
 /**
- * The PostgreSQL swap: one transaction (pgSwapSql). D stops accepting
- * connections first (ALLOW_CONNECTIONS false), so pools reconnecting after
- * the terminate cannot hold the rename off; a rename waits at most
- * PG_SWAP_LOCK_TIMEOUT for a lock. Retried when a session still got in
- * (55006), at most PG_SWAP_ATTEMPTS times. Any other failure — including a
- * lost connection, after which COMMIT may or may not have happened — is
- * decided by reading pg_database back. Whatever happens, D and its previous
- * copy accept connections again afterwards when D did before (the new D got
- * D's setting from pgFinalizeDatabaseSql).
+ * The PostgreSQL swap: one psql session that ends the sessions on the names
+ * and runs the renames in one transaction right after (pgSwapSql), so a
+ * client has as little time as possible to get back in; a rename waits at
+ * most PG_SWAP_LOCK_TIMEOUT for a lock. When a session still got in (55006)
+ * it is retried with a growing pause, at most PG_SWAP_ATTEMPTS times, then
+ * fails with restoreSwapBusy. Any other failure — including a lost
+ * connection, after which COMMIT may or may not have happened — is decided
+ * by reading pg_database back. D's connection settings are never changed:
+ * a crash at any point must not leave D refusing its application.
  */
 async function pgSwap(
   ctx: SwapContext,
@@ -548,49 +556,7 @@ async function pgSwap(
   scratch: string,
   previous: string,
   dExists: boolean,
-  retiring: string | null,
-  allowedConnections: boolean
-): Promise<void> {
-  const block = dExists && allowedConnections;
-  try {
-    await pgSwapAttempts(ctx, d, scratch, previous, dExists, retiring, block);
-  } finally {
-    if (block) await pgAllowConnections(ctx, [d, previous]);
-  }
-}
-
-/** Best effort: let `names` (those that exist) accept connections again. */
-async function pgAllowConnections(
-  ctx: SwapContext,
-  names: string[]
-): Promise<void> {
-  const list = names.map(pgQuoteLiteral).join(", ");
-  try {
-    await ctx.exec(
-      {
-        kind: "pg",
-        inner: pgPsqlPipeline(
-          "SELECT format('ALTER DATABASE %I ALLOW_CONNECTIONS true', datname) FROM pg_database\n" +
-            `WHERE datname IN (${list}) AND NOT datallowconn \\gexec`
-        ),
-      },
-      { long: true }
-    );
-  } catch (err) {
-    await ctx.log(
-      `⚠ Could not let ${names.join(", ")} accept connections again: ${message(err)}`
-    );
-  }
-}
-
-async function pgSwapAttempts(
-  ctx: SwapContext,
-  d: string,
-  scratch: string,
-  previous: string,
-  dExists: boolean,
-  retiring: string | null,
-  block: boolean
+  retiring: string | null
 ): Promise<void> {
   const renames = !dExists
     ? `BEGIN;\n${pgRenameDatabaseQuery(scratch, d)}\nCOMMIT;`
@@ -602,13 +568,13 @@ async function pgSwapAttempts(
     [
       "\\set VERBOSITY verbose",
       `SET lock_timeout = ${pgQuoteLiteral(PG_SWAP_LOCK_TIMEOUT)};`,
-      ...(block
-        ? [`ALTER DATABASE ${pgQuoteId(d)} ALLOW_CONNECTIONS false;`]
-        : []),
       renames,
     ].join("\n")
   );
+  const sleep =
+    ctx.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let attempt = 1; ; attempt++) {
+    ctx.assertLockHeld();
     try {
       await ctx.exec({ kind: "pg", inner }, { long: true });
       return;
@@ -619,10 +585,11 @@ async function pgSwapAttempts(
           `${err.stderr}\n${err.stdout}`
         );
       if (inUse && attempt < PG_SWAP_ATTEMPTS) {
+        const pause = PG_SWAP_BACKOFF_MS * 2 ** (attempt - 1);
         await ctx.log(
-          `${d} is in use again; ending its sessions and retrying (attempt ${attempt + 1} of ${PG_SWAP_ATTEMPTS})`
+          `${d} is in use again; retrying in ${pause / 1000} s (attempt ${attempt + 1} of ${PG_SWAP_ATTEMPTS})`
         );
-        await new Promise((r) => setTimeout(r, ctx.retryDelayMs ?? 1000));
+        await sleep(pause);
         continue;
       }
       let outcome: "before" | "after" | null = null;
@@ -646,8 +613,14 @@ async function pgSwapAttempts(
         return;
       }
       if (outcome === "before") {
-        await ctx.log(`✗ The swap failed; ${d} is unchanged`);
         await dropOwn(ctx, "postgres", scratch);
+        if (inUse) {
+          await ctx.log(
+            `✗ ${d} stayed busy through ${attempt} attempts; ${d} is unchanged`
+          );
+          throw restoreSwapBusy(d, attempt);
+        }
+        await ctx.log(`✗ The swap failed; ${d} is unchanged`);
         throw restoreSwapFailed("unchanged", d, err);
       }
       await ctx.log(
@@ -677,6 +650,9 @@ async function mssqlSwap(
       ? mssqlSwapSteps(d, scratch, previous)
       : mssqlSwapSteps(d, scratch, previous, retiring)
     : [mssqlRenameStep(scratch, d)];
+  // Checked once: the steps must never stop half way for it (compensation
+  // below runs whatever happens).
+  ctx.assertLockHeld();
   let failure: unknown = null;
   for (const query of steps) {
     try {

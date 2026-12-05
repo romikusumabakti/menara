@@ -4704,7 +4704,9 @@
     "restoreNameReserved": "Ya existe una base de datos llamada {name} que no es una copia anterior registrada por Menara, así que la restauración no empezó. Cámbiele el nombre o elimínela primero.",
     "restoreNeedsReview": "{database} no existe, pero {artifacts} siguen existiendo. La restauración no empezó para no ocultarlos bajo un nuevo {database}. Restaure la versión anterior o elimínelos primero.",
     "restoreLocationBusy": "Hay otra restauración, deshacer o eliminación de {database} en curso. Vuelva a intentarlo cuando termine.",
-    "restoreDumpUnsupported": "El volcado contiene {statement}, que una restauración de base de datos no ejecuta. Use un volcado de una sola base de datos sin esa instrucción."
+    "restoreDumpUnsupported": "El volcado contiene {statement}, que una restauración de base de datos no ejecuta. Use un volcado de una sola base de datos sin esa instrucción.",
+    "restoreSwapBusy": "{database} siguió ocupada: las sesiones volvieron a conectarse durante {attempts} intentos de intercambiar la base de datos restaurada, así que {database} no cambió. Detenga la aplicación o vuelva a intentarlo.",
+    "restoreLocationLockLost": "Se perdió el bloqueo de {database} porque se cortó la conexión de Menara con su base de datos. La restauración se detuvo antes de cambiar nada más. Vuelva a intentarlo."
   },
   "disk": {
     "column": "Disco",

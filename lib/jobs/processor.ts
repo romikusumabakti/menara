@@ -936,7 +936,7 @@ async function handleRestoreDatabaseBackup(
               lock,
               restoreInPlace,
             }),
-            { d: dbName, filename }
+            { engine: db.dbType, d: dbName, filename }
           )
       );
     }
@@ -1045,15 +1045,32 @@ function dumpContext(
     restoreInPlace: () => Promise<void>;
   }
 ): DumpContext {
+  // The dump is recorded with its folder, so it must be one Menara can name
+  // and remove files from.
+  const folder = deletableBackupFolder(db.dbBackupPath);
+  if (!folder) {
+    throw new Error(
+      `The backup folder ${db.dbBackupPath} is not an absolute path; set an absolute backup path to restore with a safety dump`
+    );
+  }
   const inFolder = (inner: string) =>
     buildDbShellCommand(db.serviceType, db.serviceName, inner, {
       runAsUser: dbOsUser(db.dbType),
       server: credentials,
     });
+  /** Only folders that pass deletableBackupFolder, as a recorded one must. */
+  const safeFolder = (path: string): string => {
+    const safe = deletableBackupFolder(path);
+    if (!safe) {
+      throw new Error(`${path} is not a folder Menara removes files from`);
+    }
+    return safe;
+  };
   return {
     runId,
     loc: dbLocationOf(db),
     restoredBy: run.restoredBy,
+    folder,
     assertLockHeld: run.lock.assertHeld,
     log: runLog(runId),
     step: (label, fn) => tracked(runId, label, fn),
@@ -1088,32 +1105,31 @@ function dumpContext(
     dump: async (file) => {
       await executeRemoteCommand(
         credentials,
-        inFolder(`mkdir -p ${shq(db.dbBackupPath)}`)
+        inFolder(`mkdir -p ${shq(folder)}`)
       );
       await executeRemoteCommand(
         credentials,
-        dumpCommand(
-          db,
-          dbName,
-          `${db.dbBackupPath}/${file}`,
-          true,
-          credentials
-        ),
+        dumpCommand(db, dbName, `${folder}/${file}`, true, credentials),
         DATA_COMMAND_TIMEOUT_MS
       );
     },
-    fileBytes: (file) =>
-      backupFileBytes(credentials, db, `${db.dbBackupPath}/${file}`),
-    removeFiles: async (files) => {
-      const folder = deletableBackupFolder(db.dbBackupPath);
-      if (!folder) {
-        throw new Error(
-          `The backup folder ${db.dbBackupPath} is not an absolute path Menara removes files from`
-        );
-      }
+    fileBytes: (file) => backupFileBytes(credentials, db, `${folder}/${file}`),
+    fileExists: async (dir, file) => {
       const out = await executeRemoteCommand(
         credentials,
-        inFolder(deleteBackupsCommand(folder, files)),
+        inFolder(
+          `if [ -e ${shq(`${safeFolder(dir)}/${file}`)} ]; then echo present; else echo absent; fi`
+        ),
+        SWAP_READ_TIMEOUT_MS
+      );
+      if (/\bpresent\b/.test(out)) return true;
+      if (/\babsent\b/.test(out)) return false;
+      throw new Error(`Could not check whether ${file} exists`);
+    },
+    removeFiles: async (dir, files) => {
+      const out = await executeRemoteCommand(
+        credentials,
+        inFolder(deleteBackupsCommand(safeFolder(dir), files)),
         SWAP_READ_TIMEOUT_MS
       );
       const left = new Set(
@@ -1123,7 +1139,7 @@ function dumpContext(
       );
       const still = files.filter((f) => left.has(f));
       if (still.length > 0) {
-        throw new Error(`${still.join(", ")} is still in the backup folder`);
+        throw new Error(`${still.join(", ")} is still in ${dir}`);
       }
     },
   };

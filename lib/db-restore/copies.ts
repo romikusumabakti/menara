@@ -4,6 +4,7 @@ import {
   type DatabasePreviousCopy,
   databasePreviousCopies,
 } from "@/lib/db/schema";
+import { restoreLocationUnknown } from "@/lib/db-restore/errors";
 
 /**
  * Where a database physically lives, independent of the environment that
@@ -28,9 +29,7 @@ export type DbLocationSource = {
  */
 export function dbLocationOf(service: DbLocationSource): DbLocation {
   if (service.dbKind === "shared") {
-    if (!service.databaseHostId) {
-      throw new Error("Shared database service has no database host");
-    }
+    if (!service.databaseHostId) throw restoreLocationUnknown();
     return {
       serverId: service.serverId,
       dbLocation: `binding:${service.databaseHostId}`,
@@ -46,6 +45,7 @@ export type PreviousCopyInput = Pick<
   DatabasePreviousCopy,
   | "mechanism"
   | "copyName"
+  | "copyFolder"
   | "sizeBytes"
   | "sourceBackup"
   | "runId"
@@ -74,11 +74,17 @@ export async function getPreviousCopy(
 
 /**
  * The safety-dump files the bookkeeping records at a location (mechanism
- * `dump`): files in a backup folder that are previous copies, not backups.
+ * `dump`), with the folder each was written to: files in a backup folder
+ * that are previous copies, not backups.
  */
-export async function recordedDumpCopies(loc: DbLocation): Promise<string[]> {
-  const rows = await db
-    .select({ copyName: databasePreviousCopies.copyName })
+export async function recordedDumpCopies(
+  loc: DbLocation
+): Promise<{ copyName: string; copyFolder: string | null }[]> {
+  return await db
+    .select({
+      copyName: databasePreviousCopies.copyName,
+      copyFolder: databasePreviousCopies.copyFolder,
+    })
     .from(databasePreviousCopies)
     .where(
       and(
@@ -87,7 +93,17 @@ export async function recordedDumpCopies(loc: DbLocation): Promise<string[]> {
         eq(databasePreviousCopies.mechanism, "dump")
       )
     );
-  return rows.map((r) => r.copyName);
+}
+
+/**
+ * Where a safety-dump copy is, for restoring it (Undo): the recorded folder
+ * and file name. Null for a swap copy, or a dump row without a folder.
+ */
+export function previousCopySource(
+  row: Pick<DatabasePreviousCopy, "mechanism" | "copyName" | "copyFolder">
+): { folder: string; filename: string } | null {
+  if (row.mechanism !== "dump" || !row.copyFolder) return null;
+  return { folder: row.copyFolder, filename: row.copyName };
 }
 
 /**

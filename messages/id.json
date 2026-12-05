@@ -1814,6 +1814,7 @@
     "tooManyBackups": "Hapus paling banyak {max} backup sekaligus.",
     "backupInUse": "Backup {files} sedang dipakai oleh restore atau backup yang berjalan; hapus setelah selesai.",
     "previousCopyUseDelete": "{file} adalah versi sebelumnya dari sebuah database yang disimpan oleh restore; hapus sebagai versi sebelumnya dari database tersebut.",
+    "restoreLocationUnknown": "Database bersama ini tidak punya host database, jadi Menara tidak bisa mengetahui di mana versi sebelumnya disimpan. Tidak ada yang diubah. Perbaiki dulu pengaturan database environment ini.",
     "backupDeleteFailed": "Backup tidak dapat dihapus di server. Coba lagi, atau periksa koneksi ke server.",
     "unsafeBackupFolder": "Folder backup environment ini tidak aman untuk penghapusan: harus path absolut, bukan root, dan tanpa “..”. Perbaiki path backup di pengaturan environment.",
     "databaseHostVersion": "Container itu menjalankan Postgres lebih lama dari 15; daftarkan hanya Postgres 15 atau lebih baru.",
@@ -4707,7 +4708,9 @@
     "restoreLocationBusy": "Restore, pembatalan, atau penghapusan lain untuk {database} sedang berjalan. Coba lagi setelah selesai.",
     "restoreDumpUnsupported": "Dump berisi {statement}, yang tidak dijalankan oleh restore database. Gunakan dump satu database tanpa perintah itu.",
     "restoreSwapBusy": "{database} tetap sibuk: sesi terus tersambung kembali selama {attempts} percobaan menukar database hasil restore, jadi {database} tidak berubah. Hentikan aplikasi atau coba lagi.",
-    "restoreLocationLockLost": "Kunci pada {database} hilang karena koneksi database Menara terputus. Restore berhenti sebelum mengubah hal lain. Coba lagi."
+    "restoreLocationLockLost": "Kunci pada {database} hilang karena koneksi database Menara terputus. Restore berhenti sebelum mengubah hal lain. Coba lagi.",
+    "restoreSafetyNameTaken": "Nama file salinan pengaman {file} sudah dipakai di folder backup (atau merupakan file yang sedang di-restore), jadi restore tidak dimulai dan tidak ada yang berubah. Coba lagi beberapa detik lagi.",
+    "restoreLocationUnknown": "Database bersama ini tidak punya host database, jadi Menara tidak bisa mengetahui di mana versi sebelumnya disimpan. Tidak ada yang diubah. Perbaiki dulu pengaturan database environment ini."
   },
   "disk": {
     "column": "Disk",

@@ -3856,6 +3856,10 @@ export const databasePreviousCopies = pgTable(
     mechanism: text("mechanism", { enum: ["swap", "dump"] }).notNull(),
     // The previous database's name (swap) or the safety dump's file name (dump).
     copyName: text("copy_name").notNull(),
+    // The absolute backup folder the safety dump was written to (dump); null
+    // for a swap copy. Environments sharing a database can have different
+    // backup folders, and a folder can be changed after the dump.
+    copyFolder: text("copy_folder"),
     sizeBytes: bigint("size_bytes", { mode: "number" }),
     // The backup file that was restored over the live database.
     sourceBackup: text("source_backup").notNull(),

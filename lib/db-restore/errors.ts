@@ -109,3 +109,28 @@ export function restoreLocationLockLost(database: string): CodedRunFailure {
     `The lock on ${database} was lost (Menara's database connection dropped); the restore stopped before changing anything else. Try again`
   );
 }
+
+/**
+ * The safety dump's file name is already taken in the backup folder (a
+ * restore in the same second, or an undo whose source is that very file):
+ * dumping would overwrite it, so the restore does not start.
+ */
+export function restoreSafetyNameTaken(file: string): CodedRunFailure {
+  return new CodedRunFailure(
+    "restoreSafetyNameTaken",
+    { file },
+    `${file} already exists in the backup folder or is the file being restored; the restore did not start. Try again in a few seconds`
+  );
+}
+
+/**
+ * A shared database binding whose database host is gone: where its copies
+ * live cannot be told, so nothing that keeps or removes one runs.
+ */
+export function restoreLocationUnknown(): CodedRunFailure {
+  return new CodedRunFailure(
+    "restoreLocationUnknown",
+    {},
+    "The shared database has no database host, so where its previous copy lives is unknown; fix the environment's database settings first"
+  );
+}

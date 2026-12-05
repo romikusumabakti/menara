@@ -119,6 +119,7 @@ const context = (over: Partial<DumpContext> = {}): DumpContext => ({
   runId: "01a157b8-794f-7f5c-8a72-59f1cdc6808a",
   loc: { serverId: "s1", dbLocation: "binding:h1" },
   restoredBy: null,
+  folder: DIR,
   now: () => clock,
   assertLockHeld: () => {},
   log: async (line) => {
@@ -140,10 +141,14 @@ const context = (over: Partial<DumpContext> = {}): DumpContext => ({
     const n = Number(run(`stat -c %s -- ${DIR}/${file}`).trim());
     return Number.isSafeInteger(n) ? n : null;
   },
-  removeFiles: async (names) => {
+  fileExists: async (folder, file) =>
+    run(
+      `if [ -e '${folder}/${file}' ]; then echo present; else echo absent; fi`
+    ).includes("present"),
+  removeFiles: async (folder, names) => {
     const left = new Set(
       parseBackupListing(
-        run(deleteBackupsCommand(DIR, names)),
+        run(deleteBackupsCommand(folder, names)),
         dbBackupExtensionPattern("postgres")
       ).map((f) => f.name)
     );
@@ -197,6 +202,7 @@ describe.skipIf(!enabled)("restoreWithSafetyDump on a shared binding", () => {
     clock = new Date("2026-12-05T10:00:00Z");
     source = `${D}_2026-12-01T00-00-00-000Z.sql.gz`;
     const result = await restoreWithSafetyDump(context(), {
+      engine: "postgres",
       d: D,
       filename: source,
     });
@@ -219,6 +225,7 @@ describe.skipIf(!enabled)("restoreWithSafetyDump on a shared binding", () => {
     const second = `${D}_previous_20261205110000.sql.gz`;
     source = first;
     const result = await restoreWithSafetyDump(context(), {
+      engine: "postgres",
       d: D,
       filename: first,
     });
@@ -236,7 +243,11 @@ describe.skipIf(!enabled)("restoreWithSafetyDump on a shared binding", () => {
     const third = `${D}_previous_20261205120000.sql.gz`;
     source = `${D}_2026-12-02T00-00-00-000Z.sql.gz`;
     await expect(
-      restoreWithSafetyDump(context(), { d: D, filename: source })
+      restoreWithSafetyDump(context(), {
+        engine: "postgres",
+        d: D,
+        filename: source,
+      })
     ).rejects.toBeInstanceOf(RemoteCommandError);
     // The shared restore is one transaction: D is unchanged.
     expect(marker()).toBe("live");
@@ -257,7 +268,11 @@ describe.skipIf(!enabled)("restoreWithSafetyDump on a shared binding", () => {
     value("CREATE TABLE IF NOT EXISTS secret (v text)", D);
     try {
       await expect(
-        restoreWithSafetyDump(context(), { d: D, filename: source })
+        restoreWithSafetyDump(context(), {
+          engine: "postgres",
+          d: D,
+          filename: source,
+        })
       ).rejects.toBeInstanceOf(RemoteCommandError);
     } finally {
       value("DROP TABLE secret", D);
@@ -266,5 +281,23 @@ describe.skipIf(!enabled)("restoreWithSafetyDump on a shared binding", () => {
     expect(copies.rows.get(D)).toBe(before);
     expect(files()).toEqual(listed);
     expect(run(`ls -1 ${DIR}`)).not.toContain(".partial");
+  });
+
+  it("refuses a safety name already taken, leaving that file as it was", async () => {
+    clock = new Date("2026-12-05T14:00:00Z");
+    const taken = `${D}_previous_20261205140000.sql.gz`;
+    run(`printf 'keep me' > ${DIR}/${taken}`);
+    const before = copies.rows.get(D);
+    source = `${D}_2026-12-01T00-00-00-000Z.sql.gz`;
+    await expect(
+      restoreWithSafetyDump(context(), {
+        engine: "postgres",
+        d: D,
+        filename: source,
+      })
+    ).rejects.toMatchObject({ code: "restoreSafetyNameTaken" });
+    expect(run(`cat ${DIR}/${taken}`)).toBe("keep me");
+    expect(marker()).toBe("live");
+    expect(copies.rows.get(D)).toBe(before);
   });
 });

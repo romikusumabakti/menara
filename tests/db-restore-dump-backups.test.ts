@@ -25,6 +25,10 @@ vi.mock("@/server/i18n", () => ({
 vi.mock("@/lib/db", () => ({ db: {} }));
 const activity = vi.hoisted(() => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/activity", () => activity);
+const env = vi.hoisted(() => ({
+  dbKind: null as string | null,
+  dbBackupPath: "/backups",
+}));
 vi.mock("@/lib/environments", () => ({
   loadEnvironmentWithServers: async () => ({
     id: ENV_ID,
@@ -43,8 +47,9 @@ vi.mock("@/lib/environments", () => ({
         serviceName: "acme-db",
         dbType: "mysql",
         dbName: "acme",
-        dbBackupPath: "/backups",
-        dbKind: null,
+        dbBackupPath: env.dbBackupPath,
+        dbKind: env.dbKind,
+        dbRole: env.dbKind === "shared" ? "acme" : null,
         databaseHostId: null,
       },
     ],
@@ -88,7 +93,11 @@ beforeEach(() => {
   authz.requireProjectPermission.mockResolvedValue({ session });
   authz.requireAnyProjectPermission.mockResolvedValue({ session });
   jobs.pendingJobData.mockResolvedValue([]);
-  copies.recordedDumpCopies.mockResolvedValue([SAFETY]);
+  env.dbKind = null;
+  env.dbBackupPath = "/backups";
+  copies.recordedDumpCopies.mockResolvedValue([
+    { copyName: SAFETY, copyFolder: "/backups" },
+  ]);
   ssh.executeRemoteCommand.mockImplementation(
     async (_t: unknown, cmd: string) =>
       listing(
@@ -110,6 +119,22 @@ describe("getBackupList and safety dumps", () => {
       serverId: "s1",
       dbLocation: "service:acme-db",
     });
+  });
+
+  it("hides a recorded file only in the folder it was written to", async () => {
+    copies.recordedDumpCopies.mockResolvedValue([
+      { copyName: SAFETY, copyFolder: "/a" },
+    ]);
+    const result = await getBackupList(ENV_ID);
+    if (!result.success) throw new Error(result.error);
+    expect(result.data.map((b) => b.name)).toContain(SAFETY);
+  });
+
+  it("matches the folder without its trailing slash", async () => {
+    env.dbBackupPath = "/backups/";
+    const result = await getBackupList(ENV_ID);
+    if (!result.success) throw new Error(result.error);
+    expect(result.data.map((b) => b.name)).not.toContain(SAFETY);
   });
 
   it("shows every file when the bookkeeping cannot be read", async () => {
@@ -140,6 +165,28 @@ describe("deleteBackups and safety dumps", () => {
     await expect(deleteBackups(ENV_ID, [LOOKALIKE])).resolves.toEqual({
       deleted: [LOOKALIKE],
       failed: [],
+    });
+  });
+
+  it("deletes a file recorded for another folder", async () => {
+    copies.recordedDumpCopies.mockResolvedValue([
+      { copyName: SAFETY, copyFolder: "/a" },
+    ]);
+    await expect(deleteBackups(ENV_ID, [SAFETY])).resolves.toEqual({
+      deleted: [],
+      failed: [SAFETY],
+    });
+    const rm = ssh.executeRemoteCommand.mock.calls.filter(([, c]) =>
+      String(c).includes("rm -f --")
+    );
+    expect(rm).toHaveLength(1);
+  });
+
+  it("refuses with restoreLocationUnknown for a shared binding without a host", async () => {
+    env.dbKind = "shared";
+    await expect(deleteBackups(ENV_ID, [SAFETY])).rejects.toMatchObject({
+      status: 409,
+      code: "restoreLocationUnknown",
     });
   });
 

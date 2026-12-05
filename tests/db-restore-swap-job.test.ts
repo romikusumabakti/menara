@@ -153,6 +153,7 @@ function recordCopy(copyName: string, sizeBytes: number | null = 1000) {
     database: D,
     mechanism: "swap",
     copyName,
+    copyFolder: null,
     sizeBytes,
     sourceBackup: "acme_2026-11-01.sql.gz",
     runId: null,
@@ -416,6 +417,7 @@ describe("restoreBySwap, PostgreSQL", () => {
     expect(copies.setPreviousCopy).toHaveBeenCalledWith(LOC, D, {
       mechanism: "swap",
       copyName: PG_PREVIOUS,
+      copyFolder: null,
       sizeBytes: 123456,
       sourceBackup: "acme_2026-12-01.sql.gz",
       runId: RUN,

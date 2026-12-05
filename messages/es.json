@@ -1814,6 +1814,7 @@
     "tooManyBackups": "Elimina como máximo {max} copias de seguridad a la vez.",
     "backupInUse": "{count, plural, one {La copia {files} está en uso por una restauración o copia en curso; elimínala} other {Las copias {files} están en uso por una restauración o copia en curso; elimínalas}} cuando termine.",
     "previousCopyUseDelete": "{file} es la versión anterior de una base de datos, guardada por una restauración; elimínala como versión anterior de esa base de datos.",
+    "restoreLocationUnknown": "Esta base de datos compartida no tiene host de base de datos, así que Menara no puede saber dónde se guarda su versión anterior. No se cambió nada. Corrige primero la configuración de base de datos del entorno.",
     "backupDeleteFailed": "No se pudieron eliminar las copias en el servidor. Inténtalo de nuevo o revisa la conexión con el servidor.",
     "unsafeBackupFolder": "La carpeta de copias de este entorno no es un lugar seguro para eliminar: debe ser una ruta absoluta, no la raíz y sin “..”. Corrige la ruta de copias en la configuración del entorno.",
     "databaseHostVersion": "Ese contenedor ejecuta un Postgres anterior a la 15; registra solo Postgres 15 o posterior.",
@@ -4707,7 +4708,9 @@
     "restoreLocationBusy": "Hay otra restauración, deshacer o eliminación de {database} en curso. Vuelva a intentarlo cuando termine.",
     "restoreDumpUnsupported": "El volcado contiene {statement}, que una restauración de base de datos no ejecuta. Use un volcado de una sola base de datos sin esa instrucción.",
     "restoreSwapBusy": "{database} siguió ocupada: las sesiones volvieron a conectarse durante {attempts} intentos de intercambiar la base de datos restaurada, así que {database} no cambió. Detenga la aplicación o vuelva a intentarlo.",
-    "restoreLocationLockLost": "Se perdió el bloqueo de {database} porque se cortó la conexión de Menara con su base de datos. La restauración se detuvo antes de cambiar nada más. Vuelva a intentarlo."
+    "restoreLocationLockLost": "Se perdió el bloqueo de {database} porque se cortó la conexión de Menara con su base de datos. La restauración se detuvo antes de cambiar nada más. Vuelva a intentarlo.",
+    "restoreSafetyNameTaken": "El nombre de archivo de la copia de seguridad previa {file} ya está ocupado en la carpeta de copias (o es el archivo que se restaura), así que la restauración no empezó y no cambió nada. Inténtalo de nuevo en unos segundos.",
+    "restoreLocationUnknown": "Esta base de datos compartida no tiene host de base de datos, así que Menara no puede saber dónde se guarda su versión anterior. No se cambió nada. Corrige primero la configuración de base de datos del entorno."
   },
   "disk": {
     "column": "Disco",

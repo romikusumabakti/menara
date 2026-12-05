@@ -14,7 +14,8 @@ vi.mock("@/lib/ssh", () => ({
   executeRemoteCommand: async (creds: { run?: string }, command: string) => {
     calls.push(command);
     runs.push(creds.run);
-    return "";
+    // The safety dump's name is free.
+    return command.includes("echo present") ? "absent\n" : "";
   },
   downloadRemoteFile: async (creds: { run?: string }) => {
     runs.push(creds.run);

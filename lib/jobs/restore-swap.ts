@@ -304,6 +304,7 @@ export async function restoreBySwap(
   const input = {
     mechanism: "swap" as const,
     copyName: previous,
+    copyFolder: null,
     sizeBytes,
     sourceBackup: r.filename,
     runId: ctx.runId,

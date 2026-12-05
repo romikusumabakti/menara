@@ -109,6 +109,7 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
   const copy = (copyName: string, sourceBackup: string) => ({
     mechanism: "swap" as const,
     copyName,
+    copyFolder: null as string | null,
     sizeBytes: 1024,
     sourceBackup,
     runId,
@@ -127,6 +128,7 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
     const replaced = await setPreviousCopy(loc, "acme", {
       ...copy("acme_previous_20261205010101.sql.gz", "b.sql"),
       mechanism: "dump",
+      copyFolder: "/backups",
       sizeBytes: null,
     });
     expect(replaced).toMatchObject({
@@ -140,6 +142,7 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
     expect(await getPreviousCopy(loc, "acme")).toMatchObject({
       mechanism: "dump",
       copyName: "acme_previous_20261205010101.sql.gz",
+      copyFolder: "/backups",
       sizeBytes: null,
       sourceBackup: "b.sql",
     });

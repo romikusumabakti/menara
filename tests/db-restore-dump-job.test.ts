@@ -4,6 +4,7 @@ import type {
   DatabasePreviousCopy,
   EnvironmentWithServers,
 } from "@/lib/db/schema";
+import { previousCopySource } from "@/lib/db-restore/copies";
 import { restoreLocationLockLost } from "@/lib/db-restore/errors";
 import { safetyDumpFilename } from "@/lib/db-restore/names";
 import { RemoteCommandError } from "@/lib/remote-command-error";
@@ -109,9 +110,12 @@ const FILE = safetyDumpFilename(D, NOW, "sql.gz");
 const OLD = "acme_previous_20261201080000.sql.gz";
 const BACKUP = "acme_2026-12-01T01-00-00-000Z.sql.gz";
 
+const FOLDER = "/backups";
+
 function oldRow(
   copyName = OLD,
-  mechanism: "dump" | "swap" = "dump"
+  mechanism: "dump" | "swap" = "dump",
+  copyFolder: string | null = mechanism === "dump" ? FOLDER : null
 ): DatabasePreviousCopy {
   return {
     id: "old",
@@ -119,6 +123,7 @@ function oldRow(
     database: D,
     mechanism,
     copyName,
+    copyFolder,
     sizeBytes: 10,
     sourceBackup: "x.sql.gz",
     runId: null,
@@ -131,7 +136,10 @@ type Fake = {
   events: string[];
   labels: string[];
   logs: string[];
+  /** Files in FOLDER, by name. */
   files: Set<string>;
+  /** Files in other folders, by path. */
+  elsewhere: Set<string>;
   ctx: DumpContext;
 };
 
@@ -145,16 +153,19 @@ function fake(
     dump: (file: string) => Promise<void>;
     restore: () => Promise<void>;
     remove: (files: string[]) => Promise<void>;
+    elsewhere: string[];
   }> = {}
 ): Fake {
   const events: string[] = [];
   const labels: string[] = [];
   const logs: string[] = [];
   const files = new Set<string>([BACKUP, OLD]);
+  const elsewhere = new Set<string>(over.elsewhere ?? []);
   const ctx: DumpContext = {
     runId: RUN,
     loc: LOC,
     restoredBy: USER,
+    folder: FOLDER,
     now: () => NOW,
     log: async (line) => {
       logs.push(line);
@@ -180,17 +191,24 @@ function fake(
       if (over.restore) await over.restore();
     },
     fileBytes: async (file) => (files.has(file) ? 4096 : null),
-    removeFiles: async (names) => {
-      events.push(`remove:${names.join(",")}`);
+    fileExists: async (folder, file) =>
+      folder === FOLDER ? files.has(file) : elsewhere.has(`${folder}/${file}`),
+    removeFiles: async (folder, names) => {
+      events.push(
+        `remove:${folder === FOLDER ? "" : `${folder}:`}${names.join(",")}`
+      );
       if (over.remove) return await over.remove(names);
-      for (const n of names) files.delete(n);
+      for (const n of names) {
+        if (folder === FOLDER) files.delete(n);
+        else elsewhere.delete(`${folder}/${n}`);
+      }
     },
   };
-  return { events, labels, logs, files, ctx };
+  return { events, labels, logs, files, elsewhere, ctx };
 }
 
-const restore = (f: Fake) =>
-  restoreWithSafetyDump(f.ctx, { d: D, filename: BACKUP });
+const restore = (f: Fake, filename = BACKUP) =>
+  restoreWithSafetyDump(f.ctx, { engine: "mysql", d: D, filename });
 
 beforeEach(() => {
   copies.rows.clear();
@@ -225,6 +243,7 @@ describe("restoreWithSafetyDump", () => {
     expect(copies.setPreviousCopy).toHaveBeenCalledWith(LOC, D, {
       mechanism: "dump",
       copyName: FILE,
+      copyFolder: FOLDER,
       sizeBytes: 4096,
       sourceBackup: BACKUP,
       runId: RUN,
@@ -265,7 +284,7 @@ describe("restoreWithSafetyDump", () => {
     expect(f.events).toEqual([
       "exists?",
       `dump:${FILE}`,
-      `remove:${FILE},${FILE}.partial`,
+      `remove:${FILE}.partial`,
     ]);
     expect(copies.setPreviousCopy).not.toHaveBeenCalled();
     expect(copies.rows.get(copies.key(LOC, D))?.copyName).toBe(OLD);
@@ -380,7 +399,10 @@ describe("restoreWithSafetyDump", () => {
     expect(copies.setPreviousCopy).toHaveBeenCalledTimes(2);
     expect(f.events.some((e) => e.startsWith("remove:"))).toBe(false);
     expect(f.files.has(FILE)).toBe(true);
-    expect(f.logs.join("\n")).toContain(`${FILE} is not recorded`);
+    const said = f.logs.join("\n");
+    expect(said).toContain(`${FILE} in ${FOLDER} is not recorded`);
+    expect(said).toContain(`restore ${FILE} from the backup list by hand`);
+    expect(said).not.toMatch(/Undo/);
   });
 
   it("succeeds when the older copy cannot be removed, and says so", async () => {
@@ -417,6 +439,105 @@ describe("restoreWithSafetyDump", () => {
     await expect(restore(f)).rejects.toThrow(/Access denied/);
     expect(f.events).toEqual([]);
   });
+
+  it("never deletes a file of the same name when the dump fails: only its .partial", async () => {
+    const f = fake({
+      dump: async () => {
+        throw new Error("dump failed");
+      },
+    });
+    await expect(restore(f)).rejects.toThrow(/dump failed/);
+    const removed = f.events.filter((e) => e.startsWith("remove:"));
+    expect(removed).toEqual([`remove:${FILE}.partial`]);
+  });
+
+  it("refuses with restoreSafetyNameTaken when the safety file already exists", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow(FILE));
+    const f = fake();
+    f.files.add(FILE);
+    await expect(restore(f)).rejects.toMatchObject({
+      code: "restoreSafetyNameTaken",
+      params: { file: FILE },
+    });
+    expect(f.events).toEqual(["exists?"]);
+    expect(f.files.has(FILE)).toBe(true);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+  });
+
+  it("refuses with restoreSafetyNameTaken when the safety file is the restore source (same-second undo)", async () => {
+    const f = fake();
+    await expect(restore(f, FILE)).rejects.toMatchObject({
+      code: "restoreSafetyNameTaken",
+    });
+    expect(f.events).toEqual(["exists?"]);
+  });
+
+  it("removes the older copy from the folder recorded for it, not the current one", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow(OLD, "dump", "/a"));
+    const f = fake({ elsewhere: [`/a/${OLD}`] });
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: FILE,
+      replacedCopy: OLD,
+    });
+    expect(f.events.at(-1)).toBe(`remove:/a:${OLD}`);
+    expect(f.elsewhere.has(`/a/${OLD}`)).toBe(false);
+    // The same name in the current folder is someone else's file.
+    expect(f.files.has(OLD)).toBe(true);
+    expect(copies.rows.get(copies.key(LOC, D))).toMatchObject({
+      copyName: FILE,
+      copyFolder: FOLDER,
+    });
+  });
+
+  it("says not found, never removed, when the older copy is already gone", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow(OLD, "dump", "/a"));
+    const f = fake();
+    await restore(f);
+    expect(f.events.some((e) => e.startsWith("remove:"))).toBe(false);
+    expect(f.labels).not.toContain("Removing older previous copy");
+    expect(f.logs.join("\n")).toContain(`${OLD} was not found in /a`);
+  });
+
+  it("leaves a recorded copy of another database in place", async () => {
+    copies.rows.set(
+      copies.key(LOC, D),
+      oldRow("other_previous_20261201080000.sql.gz")
+    );
+    const f = fake();
+    f.files.add("other_previous_20261201080000.sql.gz");
+    await expect(restore(f)).resolves.toMatchObject({ replacedCopy: null });
+    expect(f.events.some((e) => e.startsWith("remove:"))).toBe(false);
+  });
+
+  it("compares the copy's database as MySQL does, ignoring case", async () => {
+    copies.rows.set(
+      copies.key(LOC, D),
+      oldRow("ACME_previous_20261201080000.sql.gz")
+    );
+    const f = fake();
+    f.files.add("ACME_previous_20261201080000.sql.gz");
+    await expect(restore(f)).resolves.toMatchObject({
+      replacedCopy: "ACME_previous_20261201080000.sql.gz",
+    });
+  });
+
+  it("leaves a dump row without a folder in place", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow(OLD, "dump", null));
+    const f = fake();
+    await expect(restore(f)).resolves.toMatchObject({ replacedCopy: null });
+    expect(f.files.has(OLD)).toBe(true);
+  });
+});
+
+describe("previousCopySource", () => {
+  it("gives the recorded folder and file of a dump copy, nothing for a swap copy", () => {
+    expect(previousCopySource(oldRow(OLD, "dump", "/a"))).toEqual({
+      folder: "/a",
+      filename: OLD,
+    });
+    expect(previousCopySource(oldRow("acme__previous", "swap"))).toBeNull();
+    expect(previousCopySource(oldRow(OLD, "dump", null))).toBeNull();
+  });
 });
 
 // --- through the job ---------------------------------------------------------
@@ -439,11 +560,32 @@ const service = (dbType: string, extra = {}) => ({
 });
 const MY_ENV = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe1";
 const SH_ENV = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe2";
+// Same MySQL service as MY_ENV, its own backup folder.
+const MY_ENV_B = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe3";
+// A shared binding whose database host is gone.
+const SH_ORPHAN = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe4";
 const environments: Record<string, EnvironmentWithServers> = {
   [MY_ENV]: {
     id: MY_ENV,
     name: "mysql",
     services: [service("mysql")],
+  } as unknown as EnvironmentWithServers,
+  [MY_ENV_B]: {
+    id: MY_ENV_B,
+    name: "mysql-b",
+    services: [service("mysql", { dbBackupPath: "/b" })],
+  } as unknown as EnvironmentWithServers,
+  [SH_ORPHAN]: {
+    id: SH_ORPHAN,
+    name: "orphan",
+    services: [
+      service("postgres", {
+        dbKind: "shared",
+        dbRole: "acme_role",
+        databaseHostId: null,
+        serviceName: "shared-pg",
+      }),
+    ],
   } as unknown as EnvironmentWithServers,
   [SH_ENV]: {
     id: SH_ENV,
@@ -466,14 +608,25 @@ const { processJob } = await import("@/lib/jobs/processor");
 const job = (name: string, data: Record<string, unknown>) =>
   ({ name, data }) as unknown as Job;
 
-/** A server over SSH; `fail` decides which command throws. */
-function server(fail: (command: string) => Error | null = () => null) {
+/**
+ * A server over SSH; `fail` decides which command throws, `present` lists the
+ * paths an existence check finds (by default the recorded old copy).
+ */
+function server(
+  fail: (command: string) => Error | null = () => null,
+  present: string[] = [`/backups/${OLD}`]
+) {
   const commands: string[] = [];
   ssh.executeRemoteCommand.mockImplementation(
     async (_c: unknown, command: string) => {
       commands.push(command);
       const err = fail(command);
       if (err) throw err;
+      if (command.includes("echo present")) {
+        return present.some((p) => command.includes(p))
+          ? "present\n"
+          : "absent\n";
+      }
       if (command.includes("information_schema.SCHEMATA")) return "1\n";
       if (command.includes("stat -c %s")) return "4096\n";
       return "";
@@ -600,6 +753,75 @@ describe("the restore job, MySQL", () => {
     expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(true);
     expect(copies.setPreviousCopy).not.toHaveBeenCalled();
     expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+  });
+});
+
+describe("the restore job, recorded folders", () => {
+  beforeEach(() => {
+    ssh.executeRemoteCommand.mockReset();
+    progress.failRun.mockClear();
+    progress.completeRun.mockClear();
+    progress.output.length = 0;
+  });
+
+  const rmOf = (commands: string[]) =>
+    commands.filter((c) => /rm -f -- "\$d"/.test(c));
+
+  it("removes the older copy from the folder another environment of the same service wrote it to", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow(OLD, "dump", "/a"));
+    const commands = server(() => null, [`/a/${OLD}`]);
+    await processJob(
+      job("db/restore.requested", {
+        environmentId: MY_ENV_B,
+        filename: BACKUP,
+        runId: RUN,
+      })
+    );
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    const rm = rmOf(commands);
+    expect(rm).toHaveLength(1);
+    expect(rm[0]).toContain("/a");
+    expect(rm[0]).toContain(OLD);
+    expect(rm[0]).not.toContain("/b");
+    expect(copies.rows.get(copies.key(MY_LOC, D))).toMatchObject({
+      copyFolder: "/b",
+    });
+  });
+
+  it("removes the older copy from its old folder after the backup path changed", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow(OLD, "dump", "/srv/old"));
+    const commands = server(() => null, [`/srv/old/${OLD}`]);
+    await processJob(
+      job("db/restore.requested", {
+        environmentId: MY_ENV,
+        filename: BACKUP,
+        runId: RUN,
+      })
+    );
+    const rm = rmOf(commands);
+    expect(rm).toHaveLength(1);
+    expect(rm[0]).toContain("/srv/old");
+    expect(rm[0]).not.toContain("/backups");
+  });
+
+  it("fails a shared binding without a database host with restoreLocationUnknown", async () => {
+    const commands = server();
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: SH_ORPHAN,
+          filename: BACKUP,
+          runId: RUN,
+        })
+      )
+    ).rejects.toMatchObject({ code: "restoreLocationUnknown" });
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN,
+      expect.objectContaining({ code: "restoreLocationUnknown" }),
+      {}
+    );
+    expect(commands.some(isDump)).toBe(false);
+    expect(commands.some((c) => c.includes("DROP OWNED"))).toBe(false);
   });
 });
 

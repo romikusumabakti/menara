@@ -1,7 +1,10 @@
+import { deletableBackupFolder } from "@/lib/backup-listing";
 import type { DbLocation } from "@/lib/db-restore/copies";
 import { setPreviousCopy } from "@/lib/db-restore/copies";
+import { restoreSafetyNameTaken } from "@/lib/db-restore/errors";
 import {
   parseRestoreArtifact,
+  type RestoreEngine,
   safetyDumpFilename,
 } from "@/lib/db-restore/names";
 
@@ -10,13 +13,15 @@ import {
 // create one). Before the existing in-place restore, D is dumped into the
 // environment's backup folder as `D_previous_<stamp>.sql.gz` with the backup
 // pipeline; a failed dump stops the run before D is touched. The dump is then
-// recorded as D's previous copy — also when the in-place restore fails, as
-// it is the only copy of D as it was — and the safety file it replaces is
-// removed.
+// recorded as D's previous copy, with its folder — also when the in-place
+// restore fails, as it is the only copy of D as it was — and the safety file
+// it replaces is removed from the folder recorded for it.
 //
-// It only ever removes its own dump (before it is recorded) and the file the
-// replaced bookkeeping row names — never a file found by its name alone. The
-// caller holds the location lock (withDatabaseLocationLock) around it.
+// It only ever removes its own files (the dump's `.partial`, or the dump
+// itself before it is recorded) and the file the replaced bookkeeping row
+// names — never a file found by its name alone, and never a file that was
+// there before this run (the dump refuses a name already taken). The caller
+// holds the location lock (withDatabaseLocationLock) around it.
 
 /** The extension of a safety dump: compressed, as backups are by default. */
 const SAFETY_EXT = "sql.gz";
@@ -27,6 +32,11 @@ export type DumpContext = {
   loc: DbLocation;
   /** The user who asked for the restore, for the bookkeeping. */
   restoredBy: string | null;
+  /**
+   * The environment's backup folder, absolute and without trailing slashes
+   * (deletableBackupFolder), where the dump is written and recorded.
+   */
+  folder: string;
   log: (line: string) => Promise<void>;
   /** Logs `label`, runs `fn`, logs the failure and rethrows. */
   step: <T>(label: string, fn: () => Promise<T>) => Promise<T>;
@@ -39,22 +49,25 @@ export type DumpContext = {
   /** Whether D exists (a shared binding's database always does). */
   databaseExists: () => Promise<boolean>;
   /**
-   * Dumps D into the backup folder as `file` with the backup pipeline, which
-   * writes `<file>.partial` and moves it into place when complete.
+   * Dumps D into `folder` as `file` with the backup pipeline, which writes
+   * `<file>.partial` and moves it into place only when complete.
    */
   dump: (file: string) => Promise<void>;
   /** The existing in-place restore, with its own steps. */
   restoreInPlace: () => Promise<void>;
-  /** Size of a file in the backup folder in bytes, or null. */
+  /** Size of a file in `folder` in bytes, or null. */
   fileBytes: (file: string) => Promise<number | null>;
-  /** Removes exactly these files from the backup folder; throws on failure. */
-  removeFiles: (files: string[]) => Promise<void>;
+  /** Whether `file` exists in `folder` (an absolute folder); throws when unknown. */
+  fileExists: (folder: string, file: string) => Promise<boolean>;
+  /** Removes exactly these files from `folder`; throws on failure. */
+  removeFiles: (folder: string, files: string[]) => Promise<void>;
 };
 
 export type DumpRestore = {
+  engine: RestoreEngine;
   /** The database being restored. */
   d: string;
-  /** The backup file restored from (bookkeeping). */
+  /** The backup file restored from (bookkeeping, same-name check). */
   filename: string;
 };
 
@@ -82,7 +95,7 @@ function lockStillHeld(ctx: DumpContext): boolean {
 /** Removes this run's own files; a failure is logged, never thrown. */
 async function removeOwn(ctx: DumpContext, files: string[]): Promise<void> {
   try {
-    await ctx.removeFiles(files);
+    await ctx.removeFiles(ctx.folder, files);
   } catch (err) {
     await ctx.log(`⚠ ${files[0]} could not be removed: ${message(err)}`);
   }
@@ -110,13 +123,19 @@ export async function restoreWithSafetyDump(
     return { safetyFile: null, replacedCopy: null };
   }
 
+  // Dumping onto a taken name would overwrite that file: the previous copy
+  // of a restore in the same second, or the very file an undo restores.
+  if (file === r.filename || (await ctx.fileExists(ctx.folder, file))) {
+    throw restoreSafetyNameTaken(file);
+  }
+
   await ctx.step(`Saving the current database as ${file}`, async () => {
     try {
       await ctx.dump(file);
     } catch (err) {
-      // The pipeline removes its partial file itself; this also covers a
-      // run cut off before that. The name carries this run's stamp.
-      await removeOwn(ctx, [file, `${file}.partial`]);
+      // A failed dump never moved anything into place: only its partial
+      // file can be this run's (the pipeline usually removes it itself).
+      await removeOwn(ctx, [`${file}.partial`]);
       throw err;
     }
   });
@@ -142,6 +161,7 @@ export async function restoreWithSafetyDump(
   const input = {
     mechanism: "dump" as const,
     copyName: file,
+    copyFolder: ctx.folder,
     sizeBytes,
     sourceBackup: r.filename,
     runId: ctx.runId,
@@ -163,13 +183,13 @@ export async function restoreWithSafetyDump(
     // The older copy stays recorded and in place; the new file stays in the
     // backup folder as an ordinary backup.
     await ctx.log(
-      `⚠ ${file} is not recorded as the previous version of ${d}; it stays in the backup list, where it can be restored like a backup. Undo still restores the older previous version.`
+      `⚠ ${file} in ${ctx.folder} is not recorded as the previous version of ${d}. It holds ${d} as it was before this restore and stays in the backup list: to go back to that version, restore ${file} from the backup list by hand.`
     );
     if (restoreError) throw restoreError;
     return { safetyFile: file, replacedCopy: null };
   }
 
-  const old = await removeReplaced(ctx, d, file, replaced);
+  const old = await removeReplaced(ctx, r, file, replaced);
   if (restoreError) {
     await ctx.log(
       `The previous version was saved as ${file} and can be restored with Undo`
@@ -180,25 +200,39 @@ export async function restoreWithSafetyDump(
 }
 
 /**
- * Remove the safety file the bookkeeping row `replaced` named, once the new
- * one is recorded. Returns its name, or null when there is none to remove.
+ * Remove the safety file the bookkeeping row `replaced` named, from the
+ * folder recorded for it, once the new one is recorded. Returns its name, or
+ * null when there is none this run may remove.
  */
 async function removeReplaced(
   ctx: DumpContext,
-  d: string,
+  r: DumpRestore,
   file: string,
   replaced: Awaited<ReturnType<typeof setPreviousCopy>>
 ): Promise<string | null> {
   if (!replaced) return null;
+  const { d } = r;
   const old = replaced.copyName;
-  // The same name: a restore in the same second wrote over it.
-  if (old === file) return null;
+  const folder =
+    replaced.copyFolder === null
+      ? null
+      : deletableBackupFolder(replaced.copyFolder);
+  // Its base must be D's, compared as the engine compares names.
+  const norm =
+    r.engine === "postgres" ? (s: string) => s : (s: string) => s.toLowerCase();
+  const base = parseRestoreArtifact(old);
+  const ownBase = parseRestoreArtifact(file)?.base;
+  // The same name in the same folder is the new file itself.
+  if (old === file && folder === ctx.folder) return null;
   if (
     replaced.mechanism !== "dump" ||
-    parseRestoreArtifact(old)?.kind !== "safetyDump"
+    base?.kind !== "safetyDump" ||
+    ownBase === undefined ||
+    norm(base.base) !== norm(ownBase) ||
+    folder === null
   ) {
     await ctx.log(
-      `⚠ The previous copy recorded for ${d} was ${old}, which is not a safety dump; left in place`
+      `⚠ The previous copy recorded for ${d} was ${old}${replaced.copyFolder ? ` in ${replaced.copyFolder}` : ""}, which is not a safety dump of ${d} in a known folder; left in place`
     );
     return null;
   }
@@ -206,18 +240,33 @@ async function removeReplaced(
     // The run has succeeded; without the lock another run may be at work.
     // The file is no longer recorded, so it shows in the backup list.
     await ctx.log(
-      `⚠ The lock was lost; the older previous copy ${old} was left in place and now shows in the backup list`
+      `⚠ The lock was lost; the older previous copy ${old} was left in place in ${folder} and now shows in the backup list`
+    );
+    return old;
+  }
+  let present: boolean;
+  try {
+    present = await ctx.fileExists(folder, old);
+  } catch (err) {
+    await ctx.log(
+      `⚠ Could not check whether the older previous copy ${old} is still in ${folder}; left in place: ${message(err)}`
+    );
+    return old;
+  }
+  if (!present) {
+    await ctx.log(
+      `The older previous copy ${old} was not found in ${folder}; nothing to remove`
     );
     return old;
   }
   await ctx.step("Removing older previous copy", async () => {
     try {
-      await ctx.removeFiles([old]);
+      await ctx.removeFiles(folder, [old]);
     } catch (err) {
       // The restore itself is done and the record points to the new file;
       // the old one only costs disk until removed.
       await ctx.log(
-        `⚠ The older previous copy ${old} could not be removed: ${message(err)}`
+        `⚠ The older previous copy ${old} could not be removed from ${folder}: ${message(err)}`
       );
     }
   });

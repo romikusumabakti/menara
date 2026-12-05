@@ -1847,7 +1847,13 @@
     "mcpRateLimited": "Terlalu banyak permintaan dari agent ini. Coba lagi dalam {retryAfterSeconds} detik.",
     "buildNotFound": "Build ini sudah tidak tersedia untuk branch target.",
     "noPreviousDeploy": "Tidak ada deploy sukses sebelumnya untuk di-rollback.",
-    "mcpGrantNotFound": "Aplikasi ini tidak memiliki akses untuk dicabut."
+    "mcpGrantNotFound": "Aplikasi ini tidak memiliki akses untuk dicabut.",
+    "previousCopyNotFound": "{database} tidak punya versi sebelumnya untuk dibatalkan atau dihapus. Muat ulang halaman.",
+    "previousCopyExists": "{database} sudah punya versi sebelumnya yang disimpan oleh restore. Hapus dulu versi sebelumnya itu, atau pilih nama lain.",
+    "databaseIsPreviousCopy": "{database} adalah versi sebelumnya dari {of} yang disimpan oleh restore. Batalkan atau hapus dari {of}.",
+    "restoreNameReserved": "{name} adalah nama yang dipakai restore untuk salinannya sendiri. Pilih nama lain.",
+    "previousCopyNotAdoptable": "{database} menyimpan versi sebelumnya sebagai dump pengaman di folder backup, jadi tidak ada database yang bisa dicatat.",
+    "restoreLocationBusy": "Restore, pembatalan, atau penghapusan lain untuk {database} sedang berjalan. Coba lagi setelah selesai."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -2811,7 +2817,9 @@
     "proxmoxConnectionCreated": "{actor} menambahkan koneksi Proxmox {connection} ({apiUrl})",
     "proxmoxConnectionUpdated": "{actor} mengubah koneksi Proxmox {connection} ({fields})",
     "proxmoxConnectionDeleted": "{actor} menghapus koneksi Proxmox {connection}",
-    "proxmoxConnectionCertificateTrusted": "{actor} memercayai sertifikat baru untuk koneksi Proxmox {connection} (sebelumnya {previous}, sekarang {fingerprint})"
+    "proxmoxConnectionCertificateTrusted": "{actor} memercayai sertifikat baru untuk koneksi Proxmox {connection} (sebelumnya {previous}, sekarang {fingerprint})",
+    "databaseRestoreUndone": "{actor} meminta pembatalan restore {database} di {environment}",
+    "databasePreviousCopyDeleted": "{actor} menghapus versi sebelumnya dari {database} di {environment}{forgotten, select, true { (hanya catatannya: salinannya tetap di server asal database dipindahkan)} other {}}"
   },
   "jira": {
     "title": "Jira",
@@ -4710,7 +4718,13 @@
     "restoreSwapBusy": "{database} tetap sibuk: sesi terus tersambung kembali selama {attempts} percobaan menukar database hasil restore, jadi {database} tidak berubah. Hentikan aplikasi atau coba lagi.",
     "restoreLocationLockLost": "Kunci pada {database} hilang karena koneksi database Menara terputus. Restore berhenti sebelum mengubah hal lain. Coba lagi.",
     "restoreSafetyNameTaken": "Nama file salinan pengaman {file} sudah dipakai di folder backup (atau merupakan file yang sedang di-restore), jadi restore tidak dimulai dan tidak ada yang berubah. Coba lagi beberapa detik lagi.",
-    "restoreLocationUnknown": "Database bersama ini tidak punya host database, jadi Menara tidak bisa mengetahui di mana versi sebelumnya disimpan. Tidak ada yang diubah. Perbaiki dulu pengaturan database environment ini."
+    "restoreLocationUnknown": "Database bersama ini tidak punya host database, jadi Menara tidak bisa mengetahui di mana versi sebelumnya disimpan. Tidak ada yang diubah. Perbaiki dulu pengaturan database environment ini.",
+    "previousCopyNotFound": "{database} tidak punya versi sebelumnya yang tercatat, jadi tidak ada yang diubah.",
+    "previousCopyStale": "Versi sebelumnya dari {database} ({copy}) sudah tidak ada di server. Catatannya dihapus dan tidak ada hal lain yang diubah.",
+    "restoreUndoFailed": "{state, select, restored {Pembatalan restore gagal di tengah jalan. Penggantian nama sudah dikembalikan, jadi database dan versi sebelumnya tetap seperti semula. Coba lagi.} unchanged {Pembatalan restore gagal sebelum ada nama yang diganti, jadi database dan versi sebelumnya tidak berubah. Coba lagi.} other {Pembatalan restore gagal dan Menara tidak dapat memastikan database mana yang kini memakai nama mana. Periksa database di server sebelum melakukan hal lain.}}",
+    "previousCopyExists": "{database} sudah punya versi sebelumnya yang disimpan oleh restore. Hapus dulu versi sebelumnya itu, atau pilih nama lain.",
+    "databaseIsPreviousCopy": "{database} adalah versi sebelumnya dari {of} yang disimpan oleh restore. Batalkan atau hapus dari {of}.",
+    "databaseRenameFailed": "{state, select, restored {Penggantian nama {from} menjadi {to} gagal di tengah jalan. Penggantian nama sudah dikembalikan, jadi {from} dan versi sebelumnya tetap memakai nama lamanya.} unchanged {Penggantian nama {from} menjadi {to} gagal sebelum ada nama yang diganti, jadi {from} dan versi sebelumnya tidak berubah.} other {Penggantian nama {from} menjadi {to} gagal dan Menara tidak dapat memastikan database mana yang kini memakai nama mana. Periksa database di server sebelum melakukan hal lain.}}"
   },
   "disk": {
     "column": "Disk",

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   exchangeTempName,
+  hiddenRestoreArtifacts,
   isReservedFor,
+  isRestoreArtifactName,
   parseRestoreArtifact,
   previousName,
   type RestoreEngine,
@@ -231,5 +233,65 @@ describe("parseRestoreArtifact", () => {
     "acme_previous_2026-12-05T07-08-09-000Z.sql.gz",
   ])("%s is not an artifact", (name) => {
     expect(parseRestoreArtifact(name)).toBeNull();
+  });
+});
+
+describe("which restore artifacts are kept out of database lists", () => {
+  const at = new Date("2026-12-05T10:00:00Z");
+
+  it("hides recorded copies and leftovers whose base exists, never by suffix alone", () => {
+    const long = "a".repeat(60);
+    const names = [
+      "acme",
+      previousName("postgres", "acme"),
+      scratchName("postgres", "acme", at),
+      exchangeTempName("postgres", "acme"),
+      retiringName("postgres", "acme"),
+      // No base, no record: someone's own databases.
+      "sales__previous",
+      "crm__restoring_20261205100000",
+      // Recorded, though its base was dropped.
+      "billing__previous",
+      // Shortened names follow their base too.
+      long,
+      previousName("postgres", long),
+      scratchName("postgres", long, at),
+    ];
+    const hidden = hiddenRestoreArtifacts("postgres", names, [
+      "billing__previous",
+    ]);
+    expect([...hidden].sort()).toEqual(
+      [
+        previousName("postgres", "acme"),
+        scratchName("postgres", "acme", at),
+        exchangeTempName("postgres", "acme"),
+        retiringName("postgres", "acme"),
+        "billing__previous",
+        previousName("postgres", long),
+        scratchName("postgres", long, at),
+      ].sort()
+    );
+  });
+
+  it("compares names case-insensitively on SQL Server and MySQL only", () => {
+    expect([
+      ...hiddenRestoreArtifacts("mssql", ["ACME", "acme__PREVIOUS"], []),
+    ]).toEqual(["acme__PREVIOUS"]);
+    expect([
+      ...hiddenRestoreArtifacts("postgres", ["ACME", "acme__previous"], []),
+    ]).toEqual([]);
+  });
+
+  it("names shaped like a restore's database are reserved; safety files are not database names", () => {
+    expect(isRestoreArtifactName("postgres", "x__previous")).toBe(true);
+    expect(
+      isRestoreArtifactName("postgres", "x__restoring_20261205100000")
+    ).toBe(true);
+    expect(isRestoreArtifactName("mysql", "X__SWAPPING")).toBe(true);
+    expect(isRestoreArtifactName("postgres", "x__PREVIOUS")).toBe(false);
+    expect(
+      isRestoreArtifactName("postgres", "x_previous_20261205100000.sql.gz")
+    ).toBe(false);
+    expect(isRestoreArtifactName("postgres", "previous")).toBe(false);
   });
 });

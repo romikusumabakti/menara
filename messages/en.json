@@ -1847,7 +1847,13 @@
     "mcpRateLimited": "Too many requests from this agent. Try again in {retryAfterSeconds} seconds.",
     "buildNotFound": "This build is no longer available for the target's branch.",
     "noPreviousDeploy": "There is no previous successful deploy to roll back to.",
-    "mcpGrantNotFound": "This app has no access to revoke."
+    "mcpGrantNotFound": "This app has no access to revoke.",
+    "previousCopyNotFound": "{database} has no previous version to undo or delete. Reload the page.",
+    "previousCopyExists": "{database} already has a previous version kept by a restore. Delete that previous version first, or choose another name.",
+    "databaseIsPreviousCopy": "{database} is the previous version of {of}, kept by a restore. Undo or delete it from {of} instead.",
+    "restoreNameReserved": "{name} is a name restores use for their own copies. Choose another name.",
+    "previousCopyNotAdoptable": "{database} keeps its previous version as a safety dump in the backup folder, so there is no database to record.",
+    "restoreLocationBusy": "Another restore, undo or delete of {database} is running. Try again when it has finished."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -2811,7 +2817,9 @@
     "proxmoxConnectionCreated": "{actor} added the Proxmox connection {connection} ({apiUrl})",
     "proxmoxConnectionUpdated": "{actor} changed the Proxmox connection {connection} ({fields})",
     "proxmoxConnectionDeleted": "{actor} deleted the Proxmox connection {connection}",
-    "proxmoxConnectionCertificateTrusted": "{actor} trusted a new certificate for the Proxmox connection {connection} (was {previous}, now {fingerprint})"
+    "proxmoxConnectionCertificateTrusted": "{actor} trusted a new certificate for the Proxmox connection {connection} (was {previous}, now {fingerprint})",
+    "databaseRestoreUndone": "{actor} requested undoing the restore of {database} on {environment}",
+    "databasePreviousCopyDeleted": "{actor} deleted the previous version of {database} on {environment}{forgotten, select, true { (only its record: the copy stays on the server the database moved from)} other {}}"
   },
   "jira": {
     "title": "Jira",
@@ -4710,7 +4718,13 @@
     "restoreSwapBusy": "{database} stayed busy: sessions kept reconnecting through {attempts} attempts to swap the restored database in, so {database} is unchanged. Stop the application or try again.",
     "restoreLocationLockLost": "The lock on {database} was lost because Menara's database connection dropped. The restore stopped before changing anything else. Try again.",
     "restoreSafetyNameTaken": "The safety copy's file name {file} is already taken in the backup folder (or is the file being restored), so the restore did not start and nothing changed. Try again in a few seconds.",
-    "restoreLocationUnknown": "This shared database has no database host, so Menara cannot tell where its previous version is kept. Nothing was changed. Fix the environment's database settings first."
+    "restoreLocationUnknown": "This shared database has no database host, so Menara cannot tell where its previous version is kept. Nothing was changed. Fix the environment's database settings first.",
+    "previousCopyNotFound": "{database} has no previous version recorded, so nothing was changed.",
+    "previousCopyStale": "The previous version of {database} ({copy}) is no longer on the server. Its record was removed and nothing else changed.",
+    "restoreUndoFailed": "{state, select, restored {Undoing the restore failed half way. The renames were undone, so the database and its previous version are as they were. Try again.} unchanged {Undoing the restore failed before anything was renamed, so the database and its previous version are unchanged. Try again.} other {Undoing the restore failed and Menara could not tell which database now has which name. Check the server's databases before doing anything else.}}",
+    "previousCopyExists": "{database} already has a previous version kept by a restore. Delete that previous version first, or choose another name.",
+    "databaseIsPreviousCopy": "{database} is the previous version of {of}, kept by a restore. Undo or delete it from {of} instead.",
+    "databaseRenameFailed": "{state, select, restored {Renaming {from} to {to} failed half way. The renames were undone, so {from} and its previous version keep their names.} unchanged {Renaming {from} to {to} failed before anything was renamed, so {from} and its previous version are unchanged.} other {Renaming {from} to {to} failed and Menara could not tell which database now has which name. Check the server's databases before doing anything else.}}"
   },
   "disk": {
     "column": "Disk",

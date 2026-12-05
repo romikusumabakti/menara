@@ -1121,6 +1121,19 @@ function message(
         hasSource: d.sourceEnvironment ? "true" : "false",
         source: String(d.sourceEnvironment ?? ""),
       });
+    case "database.restoreUndone":
+      return t("databaseRestoreUndone", {
+        actor,
+        environment: String(d.environment),
+        database: String(d.database),
+      });
+    case "database.previousCopyDeleted":
+      return t("databasePreviousCopyDeleted", {
+        actor,
+        environment: String(d.environment),
+        database: String(d.database),
+        forgotten: d.forgotten === "true" ? "true" : "false",
+      });
     case "database.created":
       return t("databaseCreated", {
         actor,

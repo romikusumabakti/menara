@@ -9,6 +9,7 @@ import {
   restoreNeedsReview,
   restoreSwapBusy,
   restoreSwapFailed,
+  type SwapFailureState,
 } from "@/lib/db-restore/errors";
 import {
   parseRestoreArtifact,
@@ -30,6 +31,7 @@ import {
   pgFinalizeDatabaseSql,
   pgSwapSql,
 } from "@/lib/db-restore/sql";
+import type { CodedRunFailure } from "@/lib/jobs/coded-run-failure";
 import {
   buildMssqlMoveClauses,
   MSSQL_FILE_LIST_FLAGS,
@@ -105,7 +107,7 @@ export type SwapRestore = {
  * Attempts of the PostgreSQL swap when a session reconnects (55006), with a
  * pause of 1 s, 2 s, 4 s, 8 s between them.
  */
-const PG_SWAP_ATTEMPTS = 5;
+export const PG_SWAP_ATTEMPTS = 5;
 const PG_SWAP_BACKOFF_MS = 1000;
 
 /** How long a rename may wait for a lock before the attempt fails. */
@@ -116,15 +118,15 @@ const message = (err: unknown) =>
 
 // --- reading the server -------------------------------------------------------
 
-type Present = Map<string, { name: string; state: string }>;
+export type Present = Map<string, { name: string; state: string }>;
 
-function pgShell(sql: string): string {
+export function pgShell(sql: string): string {
   return `psql -X -At -v ON_ERROR_STOP=on -U postgres -d postgres -c ${shq(sql)}`;
 }
 
 /** Every database on the server, keyed by the name as the engine compares it. */
-async function listDatabases(
-  ctx: SwapContext,
+export async function listDatabases(
+  ctx: Pick<SwapContext, "exec">,
   engine: SwapEngine
 ): Promise<Present> {
   const present: Present = new Map();
@@ -157,8 +159,8 @@ async function listDatabases(
 }
 
 /** Size of `name` in bytes as the server reports it, or null. */
-async function databaseSize(
-  ctx: SwapContext,
+export async function databaseSize(
+  ctx: Pick<SwapContext, "exec">,
   engine: SwapEngine,
   name: string
 ): Promise<number | null> {
@@ -191,7 +193,7 @@ async function databaseSize(
 
 // --- changing the server ------------------------------------------------------
 
-function dropCommand(engine: SwapEngine, name: string): SwapCommand {
+export function dropCommand(engine: SwapEngine, name: string): SwapCommand {
   return engine === "postgres"
     ? { kind: "pg", inner: pgPsqlPipeline(pgDropDatabaseIfExistsSql(name)) }
     : { kind: "sqlcmd", query: mssqlDropScratchQuery(name) };
@@ -362,7 +364,7 @@ export async function restoreBySwap(
   return { previous, replacedCopy: retiring };
 }
 
-function isLockLost(err: unknown): boolean {
+export function isLockLost(err: unknown): boolean {
   return (
     typeof err === "object" &&
     err !== null &&
@@ -370,7 +372,9 @@ function isLockLost(err: unknown): boolean {
   );
 }
 
-function lockStillHeld(ctx: SwapContext): boolean {
+export function lockStillHeld(
+  ctx: Pick<SwapContext, "assertLockHeld">
+): boolean {
   try {
     ctx.assertLockHeld();
     return true;
@@ -589,16 +593,68 @@ async function pgSwap(
     : retiring === null
       ? pgSwapSql(d, scratch, previous)
       : pgSwapSql(d, scratch, previous, retiring);
+  await pgRenamesWithRetries(ctx, {
+    d,
+    script: renames,
+    what: "swap",
+    names: [d, scratch, previous, ...(retiring ? [retiring] : [])],
+    outcome: async () => {
+      const present = await listDatabases(ctx, "postgres");
+      return swapOutcome(
+        {
+          d: present.has(d),
+          scratch: present.has(scratch),
+          previous: present.has(previous),
+          retiring: retiring !== null && present.has(retiring),
+        },
+        dExists,
+        retiring
+      );
+    },
+    onUnchanged: () => dropOwn(ctx, "postgres", scratch),
+    failed: (state, cause) => restoreSwapFailed(state, d, cause),
+  });
+}
+
+/**
+ * Run a PostgreSQL rename script (it ends the sessions on the names, then
+ * renames them in one transaction) the way every swap-like step does: one
+ * psql session, so a client has as little time as possible to get back in,
+ * and a rename waits at most PG_SWAP_LOCK_TIMEOUT for a lock. When a session
+ * still got in (55006) it is retried with a growing pause, at most
+ * PG_SWAP_ATTEMPTS times, then fails with restoreSwapBusy. Any other failure
+ * — including a lost connection, after which COMMIT may or may not have
+ * happened — is decided by `outcome`, which reads the server back:
+ * "after" counts as done, "before" runs `onUnchanged` and fails with
+ * `failed("unchanged")`, anything else fails with `failed("unknown")`. The
+ * lock is checked before every attempt.
+ */
+export async function pgRenamesWithRetries(
+  ctx: Pick<SwapContext, "exec" | "log" | "sleep" | "assertLockHeld">,
+  r: {
+    d: string;
+    script: string;
+    /** "swap", "undo", "rename": the word the run log uses. */
+    what: string;
+    /** Every name involved, for the "check the server" line. */
+    names: string[];
+    outcome: () => Promise<"before" | "after" | null>;
+    onUnchanged?: () => Promise<void>;
+    failed: (state: SwapFailureState, cause: unknown) => CodedRunFailure;
+  }
+): Promise<void> {
+  const { d, what } = r;
   // Verbose errors carry the SQLSTATE in psql's stderr.
   const inner = pgPsqlPipeline(
     [
       "\\set VERBOSITY verbose",
       `SET lock_timeout = ${pgQuoteLiteral(PG_SWAP_LOCK_TIMEOUT)};`,
-      renames,
+      r.script,
     ].join("\n")
   );
   const sleep =
-    ctx.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    ctx.sleep ??
+    ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
   for (let attempt = 1; ; attempt++) {
     ctx.assertLockHeld();
     try {
@@ -620,39 +676,29 @@ async function pgSwap(
       }
       let outcome: "before" | "after" | null = null;
       try {
-        const present = await listDatabases(ctx, "postgres");
-        outcome = swapOutcome(
-          {
-            d: present.has(d),
-            scratch: present.has(scratch),
-            previous: present.has(previous),
-            retiring: retiring !== null && present.has(retiring),
-          },
-          dExists,
-          retiring
-        );
+        outcome = await r.outcome();
       } catch {
         outcome = null;
       }
       if (outcome === "after") {
-        await ctx.log(`The swap completed (read back from the server)`);
+        await ctx.log(`The ${what} completed (read back from the server)`);
         return;
       }
       if (outcome === "before") {
-        await dropOwn(ctx, "postgres", scratch);
+        await r.onUnchanged?.();
         if (inUse) {
           await ctx.log(
             `✗ ${d} stayed busy through ${attempt} attempts; ${d} is unchanged`
           );
           throw restoreSwapBusy(d, attempt);
         }
-        await ctx.log(`✗ The swap failed; ${d} is unchanged`);
-        throw restoreSwapFailed("unchanged", d, err);
+        await ctx.log(`✗ The ${what} failed; ${d} is unchanged`);
+        throw r.failed("unchanged", err);
       }
       await ctx.log(
-        `✗ The swap failed and its outcome is unknown; check the databases ${[d, scratch, previous, ...(retiring ? [retiring] : [])].join(", ")} on the server`
+        `✗ The ${what} failed and its outcome is unknown; check the databases ${r.names.join(", ")} on the server`
       );
-      throw restoreSwapFailed("unknown", d, err);
+      throw r.failed("unknown", err);
     }
   }
 }

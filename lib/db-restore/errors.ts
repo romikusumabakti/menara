@@ -134,3 +134,111 @@ export function restoreLocationUnknown(): CodedRunFailure {
     "The shared database has no database host, so where its previous copy lives is unknown; fix the environment's database settings first"
   );
 }
+
+/** No previous copy is recorded for the database (or not one of this kind). */
+export function previousCopyNotFound(database: string): CodedRunFailure {
+  return new CodedRunFailure(
+    "previousCopyNotFound",
+    { database },
+    `${database} has no previous version recorded`
+  );
+}
+
+/**
+ * The recorded previous copy is no longer on the server (dropped or removed
+ * outside Menara): its record was removed, nothing else changed.
+ */
+export function previousCopyStale(
+  database: string,
+  copy: string
+): CodedRunFailure {
+  return new CodedRunFailure(
+    "previousCopyStale",
+    { database, copy },
+    `The previous version of ${database} (${copy}) is no longer on the server; its record was removed and nothing else changed`
+  );
+}
+
+/**
+ * What a failed undo left behind, as restoreSwapFailed words a failed swap:
+ * unchanged, renamed back, or unknown.
+ */
+export function restoreUndoFailed(
+  state: SwapFailureState,
+  database: string,
+  cause: unknown
+): CodedRunFailure {
+  const detail =
+    cause instanceof Error
+      ? cause.message
+      : cause == null
+        ? "the server reports other names than expected"
+        : String(cause);
+  const what = {
+    unchanged: `${database} and its previous version are unchanged`,
+    restored: `the renames were undone and ${database} and its previous version are as they were`,
+    unknown: `the state of ${database} and its previous version is unknown; check the server's databases`,
+  }[state];
+  return new CodedRunFailure(
+    "restoreUndoFailed",
+    { state },
+    `Undoing the restore of ${database} failed: ${what} (${detail})`
+  );
+}
+
+/**
+ * A rename onto a database name that already has a previous copy recorded
+ * (a dropped database kept as a rescue): the renamed database would inherit
+ * someone else's previous version.
+ */
+export function previousCopyExists(database: string): CodedRunFailure {
+  return new CodedRunFailure(
+    "previousCopyExists",
+    { database },
+    `${database} already has a previous version recorded; delete it or choose another name`
+  );
+}
+
+/**
+ * The database is the previous version Menara keeps for another database:
+ * it is undone or deleted from there, never dropped, renamed or used as a
+ * target directly.
+ */
+export function databaseIsPreviousCopy(
+  database: string,
+  of: string
+): CodedRunFailure {
+  return new CodedRunFailure(
+    "databaseIsPreviousCopy",
+    { database, of },
+    `${database} is the previous version of ${of}, kept by a restore; undo or delete it from ${of}`
+  );
+}
+
+/**
+ * Renaming a database together with its previous copy failed; the state says
+ * whether both kept their names, were renamed back, or are unknown.
+ */
+export function databaseRenameFailed(
+  state: SwapFailureState,
+  from: string,
+  to: string,
+  cause: unknown
+): CodedRunFailure {
+  const detail =
+    cause instanceof Error
+      ? cause.message
+      : cause == null
+        ? "the server reports other names than expected"
+        : String(cause);
+  const what = {
+    unchanged: `${from} and its previous version are unchanged`,
+    restored: `the renames were undone; ${from} and its previous version keep their names`,
+    unknown: `the names of ${from}, ${to} and their previous versions are unknown; check the server's databases`,
+  }[state];
+  return new CodedRunFailure(
+    "databaseRenameFailed",
+    { state, from, to },
+    `Renaming ${from} to ${to} failed: ${what} (${detail})`
+  );
+}

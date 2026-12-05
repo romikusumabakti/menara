@@ -1,8 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   type DatabasePreviousCopy,
   databasePreviousCopies,
+  environmentServices,
 } from "@/lib/db/schema";
 import { restoreLocationUnknown } from "@/lib/db-restore/errors";
 
@@ -93,6 +94,71 @@ export async function recordedDumpCopies(
         eq(databasePreviousCopies.mechanism, "dump")
       )
     );
+}
+
+/**
+ * The previous-copy databases the bookkeeping records at a location
+ * (mechanism `swap`), with the database each belongs to: databases on the
+ * server that are previous copies, not databases of their own.
+ */
+export async function recordedSwapCopies(
+  loc: DbLocation
+): Promise<{ database: string; copyName: string }[]> {
+  return await db
+    .select({
+      database: databasePreviousCopies.database,
+      copyName: databasePreviousCopies.copyName,
+    })
+    .from(databasePreviousCopies)
+    .where(
+      and(
+        eq(databasePreviousCopies.serverId, loc.serverId),
+        eq(databasePreviousCopies.dbLocation, loc.dbLocation),
+        eq(databasePreviousCopies.mechanism, "swap")
+      )
+    );
+}
+
+/**
+ * A copy of `database` recorded for the same dedicated service name on
+ * ANOTHER server that no db service uses any more: left behind when the
+ * environment's database moved servers (relocatePreviousCopies only follows
+ * a rename on the same server). Null when there is none, or when another
+ * environment's database still lives there (then the copy is theirs).
+ */
+export async function strandedPreviousCopy(
+  loc: DbLocation,
+  database: string
+): Promise<DatabasePreviousCopy | null> {
+  if (!loc.dbLocation.startsWith("service:")) return null;
+  const serviceName = loc.dbLocation.slice("service:".length);
+  const [row] = await db
+    .select()
+    .from(databasePreviousCopies)
+    .where(
+      and(
+        ne(databasePreviousCopies.serverId, loc.serverId),
+        eq(databasePreviousCopies.dbLocation, loc.dbLocation),
+        eq(databasePreviousCopies.database, database),
+        sql`not exists (
+          select 1 from ${environmentServices} s
+          where s.role = 'db'
+            and s.server_id = ${databasePreviousCopies.serverId}
+            and s.service_name = ${serviceName}
+            and s.db_kind is distinct from 'shared'
+        )`
+      )
+    )
+    .orderBy(databasePreviousCopies.createdAt)
+    .limit(1);
+  return row ?? null;
+}
+
+/** Remove one record by its id (a stranded copy, which has no location of its own here). */
+export async function deletePreviousCopyById(id: string): Promise<void> {
+  await db
+    .delete(databasePreviousCopies)
+    .where(eq(databasePreviousCopies.id, id));
 }
 
 /**

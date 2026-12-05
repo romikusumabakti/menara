@@ -47,6 +47,12 @@ vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
   getPreviousCopy: copies.getPreviousCopy,
   setPreviousCopy: copies.setPreviousCopy,
+  deletePreviousCopy: async (
+    loc: { serverId: string; dbLocation: string },
+    d: string
+  ) => {
+    copies.rows.delete(copies.key(loc, d));
+  },
 }));
 
 const ssh = vi.hoisted(() => ({
@@ -855,5 +861,78 @@ describe("the restore job, shared PostgreSQL binding", () => {
     expect(copies.rows.get(copies.key(SH_LOC, D))).toMatchObject({
       mechanism: "dump",
     });
+  });
+});
+
+// --- Undo of a safety dump: a restore of the recorded file -------------------
+
+describe("the restore job, Undo of a safety dump (sourceFolder)", () => {
+  beforeEach(() => {
+    ssh.executeRemoteCommand.mockReset();
+    progress.failRun.mockClear();
+    progress.completeRun.mockClear();
+    progress.output.length = 0;
+    copies.rows.clear();
+  });
+
+  const SOURCE_FOLDER = "/srv/old-backups";
+  const undo = (sourceFolder = SOURCE_FOLDER, filename = OLD) =>
+    processJob(
+      job("db/restore.requested", {
+        environmentId: MY_ENV,
+        filename,
+        sourceFolder,
+        runId: RUN,
+      })
+    );
+
+  it("restores the recorded file from its recorded folder, saving the current state first", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow(OLD, "dump", SOURCE_FOLDER));
+    const commands = server(() => null, [`${SOURCE_FOLDER}/${OLD}`]);
+    await undo();
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    const dump = commands.findIndex(isDump);
+    const load = commands.findIndex(
+      (c) => c.includes(`${SOURCE_FOLDER}/${OLD}`) && /gunzip|zcat/.test(c)
+    );
+    expect(dump).toBeGreaterThanOrEqual(0);
+    expect(load).toBeGreaterThan(dump);
+    // The new safety dump went to the environment's folder, and the file
+    // that was restored is no longer the previous copy (removed from its
+    // own folder).
+    expect(commands[dump]).toContain("/backups/acme_previous_");
+    const row = copies.rows.get(copies.key(MY_LOC, D));
+    expect(row?.copyFolder).toBe("/backups");
+    expect(row?.copyName).not.toBe(OLD);
+    const rm = commands.filter((c) => /rm -f -- "\$d"/.test(c));
+    expect(rm.at(-1)).toContain(SOURCE_FOLDER);
+    expect(rm.at(-1)).toContain(OLD);
+  });
+
+  it("refuses a folder or file the record does not name (previousCopyNotFound), touching nothing", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow(OLD, "dump", SOURCE_FOLDER));
+    const commands = server(() => null, [`/elsewhere/${OLD}`]);
+    await expect(undo("/elsewhere")).rejects.toMatchObject({
+      code: "previousCopyNotFound",
+    });
+    expect(commands.some(isDump)).toBe(false);
+    expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
+  });
+
+  it("removes the record of a file that is gone (previousCopyStale), touching nothing", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow(OLD, "dump", SOURCE_FOLDER));
+    const commands = server(() => null, []);
+    await expect(undo()).rejects.toMatchObject({ code: "previousCopyStale" });
+    expect(copies.rows.size).toBe(0);
+    expect(commands.some(isDump)).toBe(false);
+    expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
+  });
+
+  it("refuses a folder that is not absolute before any command", async () => {
+    const commands = server();
+    await expect(undo("relative/folder")).rejects.toThrow(
+      /not a folder Menara restores from/
+    );
+    expect(commands).toEqual([]);
   });
 });

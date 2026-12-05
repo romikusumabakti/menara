@@ -106,6 +106,19 @@ describe("activity page database, service and mock-time events", () => {
         from: "acme_a",
         to: "acme_b",
       }),
+      row("6a", "database.restoreUndone", {
+        environment: "ACME Staging",
+        database: "acme",
+        mechanism: "swap",
+        copy: "acme__previous",
+      }),
+      row("6b", "database.previousCopyDeleted", {
+        environment: "ACME Staging",
+        database: "acme",
+        mechanism: "dump",
+        copy: "acme_previous_20261204100000.sql.gz",
+        forgotten: "true",
+      }),
       row("7", "service.started", {
         environment: "ACME Staging",
         serviceName: "acme-api",
@@ -136,6 +149,12 @@ describe("activity page database, service and mock-time events", () => {
     expect(text).toContain("requested creating database acme_copy");
     expect(text).toContain("requested dropping database acme_copy");
     expect(text).toContain("renaming database acme_a to acme_b");
+    expect(text).toContain(
+      "requested undoing the restore of acme on ACME Staging"
+    );
+    expect(text).toContain(
+      "deleted the previous version of acme on ACME Staging (only its record"
+    );
     expect(text).toContain("started acme-api on ACME Staging");
     expect(text).toContain("stopped acme-api on ACME Staging");
     expect(text).toContain("restarted acme-api on ACME Staging");

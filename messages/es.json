@@ -1847,7 +1847,13 @@
     "mcpRateLimited": "Demasiadas solicitudes de este agente. Inténtalo de nuevo en {retryAfterSeconds} segundos.",
     "buildNotFound": "Esta build ya no está disponible para la rama del destino.",
     "noPreviousDeploy": "No hay un despliegue correcto anterior al que revertir.",
-    "mcpGrantNotFound": "Esta app no tiene acceso que revocar."
+    "mcpGrantNotFound": "Esta app no tiene acceso que revocar.",
+    "previousCopyNotFound": "{database} no tiene una versión anterior que deshacer o eliminar. Recargue la página.",
+    "previousCopyExists": "{database} ya tiene una versión anterior guardada por una restauración. Elimine primero esa versión anterior o elija otro nombre.",
+    "databaseIsPreviousCopy": "{database} es la versión anterior de {of}, guardada por una restauración. Deshágala o elimínela desde {of}.",
+    "restoreNameReserved": "{name} es un nombre que las restauraciones usan para sus propias copias. Elija otro nombre.",
+    "previousCopyNotAdoptable": "{database} guarda su versión anterior como volcado de seguridad en la carpeta de copias, así que no hay ninguna base de datos que registrar.",
+    "restoreLocationBusy": "Hay otra restauración, deshacer o eliminación de {database} en curso. Vuelva a intentarlo cuando termine."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -2811,7 +2817,9 @@
     "proxmoxConnectionCreated": "{actor} añadió la conexión de Proxmox {connection} ({apiUrl})",
     "proxmoxConnectionUpdated": "{actor} modificó la conexión de Proxmox {connection} ({fields})",
     "proxmoxConnectionDeleted": "{actor} eliminó la conexión de Proxmox {connection}",
-    "proxmoxConnectionCertificateTrusted": "{actor} confió en un nuevo certificado de la conexión de Proxmox {connection} (antes {previous}, ahora {fingerprint})"
+    "proxmoxConnectionCertificateTrusted": "{actor} confió en un nuevo certificado de la conexión de Proxmox {connection} (antes {previous}, ahora {fingerprint})",
+    "databaseRestoreUndone": "{actor} solicitó deshacer la restauración de {database} en {environment}",
+    "databasePreviousCopyDeleted": "{actor} eliminó la versión anterior de {database} en {environment}{forgotten, select, true { (solo su registro: la copia sigue en el servidor del que se movió la base de datos)} other {}}"
   },
   "jira": {
     "title": "Jira",
@@ -4710,7 +4718,13 @@
     "restoreSwapBusy": "{database} siguió ocupada: las sesiones volvieron a conectarse durante {attempts} intentos de intercambiar la base de datos restaurada, así que {database} no cambió. Detenga la aplicación o vuelva a intentarlo.",
     "restoreLocationLockLost": "Se perdió el bloqueo de {database} porque se cortó la conexión de Menara con su base de datos. La restauración se detuvo antes de cambiar nada más. Vuelva a intentarlo.",
     "restoreSafetyNameTaken": "El nombre de archivo de la copia de seguridad previa {file} ya está ocupado en la carpeta de copias (o es el archivo que se restaura), así que la restauración no empezó y no cambió nada. Inténtalo de nuevo en unos segundos.",
-    "restoreLocationUnknown": "Esta base de datos compartida no tiene host de base de datos, así que Menara no puede saber dónde se guarda su versión anterior. No se cambió nada. Corrige primero la configuración de base de datos del entorno."
+    "restoreLocationUnknown": "Esta base de datos compartida no tiene host de base de datos, así que Menara no puede saber dónde se guarda su versión anterior. No se cambió nada. Corrige primero la configuración de base de datos del entorno.",
+    "previousCopyNotFound": "{database} no tiene ninguna versión anterior registrada, así que no se cambió nada.",
+    "previousCopyStale": "La versión anterior de {database} ({copy}) ya no está en el servidor. Se eliminó su registro y no se cambió nada más.",
+    "restoreUndoFailed": "{state, select, restored {No se pudo deshacer la restauración a mitad del proceso. Se deshicieron los cambios de nombre, así que la base de datos y su versión anterior quedan como estaban. Vuelva a intentarlo.} unchanged {No se pudo deshacer la restauración antes de cambiar ningún nombre, así que la base de datos y su versión anterior no cambiaron. Vuelva a intentarlo.} other {No se pudo deshacer la restauración y Menara no puede determinar qué nombre tiene ahora cada base de datos. Revise las bases de datos del servidor antes de hacer nada más.}}",
+    "previousCopyExists": "{database} ya tiene una versión anterior guardada por una restauración. Elimine primero esa versión anterior o elija otro nombre.",
+    "databaseIsPreviousCopy": "{database} es la versión anterior de {of}, guardada por una restauración. Deshágala o elimínela desde {of}.",
+    "databaseRenameFailed": "{state, select, restored {No se pudo renombrar {from} a {to} a mitad del proceso. Se deshicieron los cambios de nombre, así que {from} y su versión anterior conservan sus nombres.} unchanged {No se pudo renombrar {from} a {to} antes de cambiar ningún nombre, así que {from} y su versión anterior no cambiaron.} other {No se pudo renombrar {from} a {to} y Menara no puede determinar qué nombre tiene ahora cada base de datos. Revise las bases de datos del servidor antes de hacer nada más.}}"
   },
   "disk": {
     "column": "Disco",

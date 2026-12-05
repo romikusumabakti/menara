@@ -304,4 +304,49 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
     expect((await getPreviousCopy(to, "two"))?.sourceBackup).toBe("k.sql");
     expect(await getPreviousCopy(from, "one")).toBeNull();
   });
+  it("lists the swap copies of a location, and finds a copy stranded by a server move", async () => {
+    const {
+      recordedSwapCopies,
+      setPreviousCopy,
+      strandedPreviousCopy,
+      deletePreviousCopyById,
+    } = await import("@/lib/db-restore/copies");
+    const here = { serverId, dbLocation: "service:acme-moved" };
+    const old = { serverId: otherServerId, dbLocation: "service:acme-moved" };
+    await setPreviousCopy(here, "kept", copy("kept__previous", "a.sql"));
+    await setPreviousCopy(here, "dumped", {
+      ...copy("dumped_previous_20261205100000.sql.gz", "b.sql"),
+      mechanism: "dump",
+      copyFolder: "/backups",
+    });
+    expect(await recordedSwapCopies(here)).toEqual([
+      { database: "kept", copyName: "kept__previous" },
+    ]);
+
+    // A copy recorded on the old server, which no db service uses any more.
+    await setPreviousCopy(old, "moved", copy("moved__previous", "c.sql"));
+    const stranded = await strandedPreviousCopy(here, "moved");
+    expect(stranded?.serverId).toBe(otherServerId);
+    // Not for a shared binding, nor for a database without one.
+    expect(
+      await strandedPreviousCopy({ serverId, dbLocation: "binding:x" }, "moved")
+    ).toBeNull();
+    expect(await strandedPreviousCopy(here, "other")).toBeNull();
+
+    // While an environment's database still lives on the old server, the
+    // copy is that environment's, not stranded.
+    const [project] = await client`
+      insert into projects (name, key) values ('ACME Moved', 'ACMV') returning id`;
+    const [env] = await client`
+      insert into environments (project_id, name, slug)
+      values (${project?.id}::uuid, 'ACME old', 'acme-old') returning id`;
+    await client`insert into environment_services
+      (environment_id, role, server_id, service_type, service_name, db_type, db_name, db_backup_path)
+      values (${env?.id}::uuid, 'db', ${otherServerId}::uuid, 'docker', 'acme-moved', 'postgres', 'moved', '/backups')`;
+    expect(await strandedPreviousCopy(here, "moved")).toBeNull();
+    await client`delete from environments where id = ${env?.id}::uuid`;
+
+    await deletePreviousCopyById(stranded?.id as string);
+    expect(await strandedPreviousCopy(here, "moved")).toBeNull();
+  });
 });

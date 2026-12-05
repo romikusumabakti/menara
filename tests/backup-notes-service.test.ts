@@ -37,6 +37,13 @@ vi.mock("@/server/i18n", () => ({
   getServerTranslator: async () => (key: string) => key,
 }));
 vi.mock("@/lib/db", () => ({ db: {} }));
+// No previous copy is recorded anywhere (lib/db-restore/copies).
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  recordedSwapCopies: async () => [],
+  recordedDumpCopies: async () => [],
+  getPreviousCopy: async () => null,
+}));
 vi.mock("@/lib/activity", () => ({ recordActivity: vi.fn() }));
 
 vi.mock("@/lib/environments", () => ({

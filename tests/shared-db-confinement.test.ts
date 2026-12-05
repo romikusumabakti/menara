@@ -134,6 +134,13 @@ const ssh = vi.hoisted(() => ({
   streamRemoteCommand: vi.fn(),
 }));
 vi.mock("@/lib/ssh", () => ssh);
+// No previous copy is recorded anywhere (lib/db-restore/copies).
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  recordedSwapCopies: async () => [],
+  recordedDumpCopies: async () => [],
+  getPreviousCopy: async () => null,
+}));
 
 const { createDatabase, dropDatabase, getDatabaseList, renameDatabase } =
   await import("@/server/services/databases");

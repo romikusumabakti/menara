@@ -1847,7 +1847,13 @@
     "mcpRateLimited": "此智能体的请求过多。请在 {retryAfterSeconds} 秒后重试。",
     "buildNotFound": "该构建已不再适用于目标的分支。",
     "noPreviousDeploy": "没有可回滚的上一次成功部署。",
-    "mcpGrantNotFound": "此应用没有可撤销的访问权限。"
+    "mcpGrantNotFound": "此应用没有可撤销的访问权限。",
+    "previousCopyNotFound": "{database} 没有可撤销或删除的先前版本。请重新加载页面。",
+    "previousCopyExists": "{database} 已有一个由还原保留的先前版本。请先删除该先前版本，或选择其他名称。",
+    "databaseIsPreviousCopy": "{database} 是还原时为 {of} 保留的先前版本。请改为在 {of} 处撤销或删除它。",
+    "restoreNameReserved": "{name} 是还原用于其自身副本的名称。请选择其他名称。",
+    "previousCopyNotAdoptable": "{database} 的先前版本以安全转储的形式保存在备份文件夹中，因此没有可登记的数据库。",
+    "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -2811,7 +2817,9 @@
     "proxmoxConnectionCreated": "{actor} 添加了 Proxmox 连接 {connection}（{apiUrl}）",
     "proxmoxConnectionUpdated": "{actor} 修改了 Proxmox 连接 {connection}（{fields}）",
     "proxmoxConnectionDeleted": "{actor} 删除了 Proxmox 连接 {connection}",
-    "proxmoxConnectionCertificateTrusted": "{actor} 信任了 Proxmox 连接 {connection} 的新证书（原为 {previous}，现为 {fingerprint}）"
+    "proxmoxConnectionCertificateTrusted": "{actor} 信任了 Proxmox 连接 {connection} 的新证书（原为 {previous}，现为 {fingerprint}）",
+    "databaseRestoreUndone": "{actor} 请求撤销 {environment} 上 {database} 的还原",
+    "databasePreviousCopyDeleted": "{actor} 删除了 {environment} 上 {database} 的先前版本{forgotten, select, true {（仅删除记录：副本仍在数据库迁出的服务器上）} other {}}"
   },
   "jira": {
     "title": "Jira",
@@ -4710,7 +4718,13 @@
     "restoreSwapBusy": "{database} 一直处于繁忙状态：在 {attempts} 次替换已还原数据库的尝试中，会话不断重新连接，因此 {database} 保持不变。请停止应用程序或重试。",
     "restoreLocationLockLost": "由于 Menara 的数据库连接中断，{database} 上的锁已丢失。还原已在更改其他内容之前停止。请重试。",
     "restoreSafetyNameTaken": "安全副本的文件名 {file} 在备份文件夹中已被占用（或正是要恢复的文件），因此恢复未开始，未做任何更改。请几秒后重试。",
-    "restoreLocationUnknown": "此共享数据库没有数据库主机，Menara 无法确定其先前版本保存在何处。未做任何更改。请先修正该环境的数据库设置。"
+    "restoreLocationUnknown": "此共享数据库没有数据库主机，Menara 无法确定其先前版本保存在何处。未做任何更改。请先修正该环境的数据库设置。",
+    "previousCopyNotFound": "{database} 没有登记先前版本，因此未做任何更改。",
+    "previousCopyStale": "{database} 的先前版本（{copy}）已不在服务器上。其记录已删除，其他均未更改。",
+    "restoreUndoFailed": "{state, select, restored {撤销还原在中途失败。重命名已撤回，数据库及其先前版本保持原样。请重试。} unchanged {撤销还原失败，且尚未重命名任何数据库，数据库及其先前版本保持不变。请重试。} other {撤销还原失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。}}",
+    "previousCopyExists": "{database} 已有一个由还原保留的先前版本。请先删除该先前版本，或选择其他名称。",
+    "databaseIsPreviousCopy": "{database} 是还原时为 {of} 保留的先前版本。请改为在 {of} 处撤销或删除它。",
+    "databaseRenameFailed": "{state, select, restored {将 {from} 重命名为 {to} 在中途失败。重命名已撤回，{from} 及其先前版本保留原名称。} unchanged {将 {from} 重命名为 {to} 失败，且尚未重命名任何数据库，{from} 及其先前版本保持不变。} other {将 {from} 重命名为 {to} 失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。}}"
   },
   "disk": {
     "column": "磁盘",

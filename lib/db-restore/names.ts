@@ -173,3 +173,50 @@ export function parseRestoreArtifact(
   }
   return null;
 }
+
+/**
+ * Whether `name` has the shape of a database a restore creates (previous,
+ * scratch, swapping, retiring), as the engine compares names. A new
+ * database (create, rename target) by such a name is refused: it could
+ * later be taken for a restore's own copy.
+ */
+export function isRestoreArtifactName(
+  engine: RestoreEngine,
+  name: string
+): boolean {
+  const artifact = parseRestoreArtifact(
+    engine === "postgres" ? name : name.toLowerCase()
+  );
+  return artifact !== null && artifact.kind !== "safetyDump";
+}
+
+/**
+ * The names among `names` (one server's databases) that are a restore's
+ * own databases and so are not offered anywhere people pick a database:
+ * the previous copies the bookkeeping records (`recorded`), and any
+ * previous, scratch, swapping or retiring database whose base database is
+ * on the server too. Never by the suffix alone: `sales__previous` with no
+ * record and no `sales` stays a database of its own.
+ */
+export function hiddenRestoreArtifacts(
+  engine: RestoreEngine,
+  names: string[],
+  recorded: string[]
+): Set<string> {
+  const norm =
+    engine === "postgres" ? (s: string) => s : (s: string) => s.toLowerCase();
+  const recordedSet = new Set(recorded.map(norm));
+  const hidden = new Set<string>();
+  for (const name of names) {
+    if (!isRestoreArtifactName(engine, name)) continue;
+    if (
+      recordedSet.has(norm(name)) ||
+      names.some(
+        (base) => norm(base) !== norm(name) && isReservedFor(engine, base, name)
+      )
+    ) {
+      hidden.add(name);
+    }
+  }
+  return hidden;
+}

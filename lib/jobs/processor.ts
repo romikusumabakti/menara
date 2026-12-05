@@ -14,11 +14,26 @@ import {
 import { upsertBackupRecord } from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { dbLocationMatches } from "@/lib/db-location";
-import { dbLocationOf, getPreviousCopy } from "@/lib/db-restore/copies";
+import {
+  type DbLocation,
+  dbLocationOf,
+  deletePreviousCopy,
+  getPreviousCopy,
+  previousCopySource,
+  recordedSwapCopies,
+  renamePreviousCopyDatabase,
+} from "@/lib/db-restore/copies";
+import {
+  databaseIsPreviousCopy,
+  previousCopyExists,
+  previousCopyNotFound,
+  previousCopyStale,
+} from "@/lib/db-restore/errors";
 import {
   type LocationLock,
   withDatabaseLocationLock,
 } from "@/lib/db-restore/lock";
+import { safetyDumpFilename } from "@/lib/db-restore/names";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
 import { getRunActor } from "@/lib/deploy/repository";
 import { DiskFullError } from "@/lib/disk/errors";
@@ -70,6 +85,11 @@ import { handleDeploy } from "@/lib/jobs/deploy";
 import { diskFullFrom, failRunFrom } from "@/lib/jobs/fail-run";
 import { migrateLegacyPayload } from "@/lib/jobs/legacy-payload";
 import { parseJobPayload } from "@/lib/jobs/payloads";
+import {
+  deleteSwapCopy,
+  renameWithSwapCopy,
+  undoBySwap,
+} from "@/lib/jobs/previous-copy";
 import { runProvisioning } from "@/lib/jobs/provision";
 import { handlePrepareRelease } from "@/lib/jobs/release";
 import {
@@ -781,6 +801,7 @@ async function handleRestoreDatabaseBackup(
     restartBackend,
     database,
     sourceEnvironmentId,
+    sourceFolder,
   } = data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error(`Environment ${environmentId} not found`);
@@ -803,7 +824,19 @@ async function handleRestoreDatabaseBackup(
 
     // Set when the file must be copied over from another DB location.
     let transferFrom: EnvironmentWithServers | null = null;
-    if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) {
+    if (sourceFolder !== undefined) {
+      // The Undo of a safety dump: the file is in the folder recorded for
+      // it, on this database's own server (checked against the record
+      // under the location lock below).
+      if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) {
+        throw new Error("A recorded source folder takes no source environment");
+      }
+      const folder = deletableBackupFolder(sourceFolder);
+      if (!folder || !restoresWithSafetyDump(db)) {
+        throw new Error(`${sourceFolder} is not a folder Menara restores from`);
+      }
+      backupPath = folder;
+    } else if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) {
       const sourceEnvironment =
         await loadEnvironmentWithServers(sourceEnvironmentId);
       if (!sourceEnvironment) {
@@ -929,15 +962,21 @@ async function handleRestoreDatabaseBackup(
         dbLocationOf(db),
         db.dbType,
         dbName,
-        (lock) =>
-          restoreWithSafetyDump(
-            dumpContext(db, dbName, credentials, runId, {
-              restoredBy: actor?.userId ?? null,
-              lock,
-              restoreInPlace,
-            }),
-            { engine: db.dbType, d: dbName, filename }
-          )
+        async (lock) => {
+          const ctx = dumpContext(db, dbName, credentials, runId, {
+            restoredBy: actor?.userId ?? null,
+            lock,
+            restoreInPlace,
+          });
+          if (sourceFolder !== undefined) {
+            await requireRecordedSafetyDump(ctx, dbName, filename, backupPath);
+          }
+          return await restoreWithSafetyDump(ctx, {
+            engine: db.dbType,
+            d: dbName,
+            filename,
+          });
+        }
       );
     }
 
@@ -1143,6 +1182,30 @@ function dumpContext(
       }
     },
   };
+}
+
+// An Undo of a safety dump restores exactly the file the bookkeeping records
+// for this database, from the folder recorded for it; a file that is gone
+// loses its record and the run stops before anything changes.
+async function requireRecordedSafetyDump(
+  ctx: DumpContext,
+  dbName: string,
+  filename: string,
+  folder: string
+): Promise<void> {
+  const copy = await getPreviousCopy(ctx.loc, dbName);
+  const source = copy ? previousCopySource(copy) : null;
+  if (
+    !source ||
+    source.filename !== filename ||
+    deletableBackupFolder(source.folder) !== folder
+  ) {
+    throw previousCopyNotFound(dbName);
+  }
+  if (!(await ctx.fileExists(folder, filename))) {
+    await deletePreviousCopy(ctx.loc, dbName).catch(() => {});
+    throw previousCopyStale(dbName, filename);
+  }
 }
 
 // The size of the swap copy the bookkeeping recorded for this database, for
@@ -1370,6 +1433,180 @@ async function handleControlService(
   }
 }
 
+// Refuses `name` when it is the previous copy the bookkeeping records for a
+// database at this location: it is undone or deleted from that database.
+async function requireNotPreviousCopy(
+  loc: DbLocation,
+  engine: DatabaseType,
+  name: string
+): Promise<void> {
+  const norm =
+    engine === "postgres" ? (s: string) => s : (s: string) => s.toLowerCase();
+  const copy = (await recordedSwapCopies(loc)).find(
+    (c) => norm(c.copyName) === norm(name)
+  );
+  if (copy) throw databaseIsPreviousCopy(name, copy.database);
+}
+
+// Held while both are: a rename changes two names.
+function bothLocks(a: LocationLock, b: LocationLock): LocationLock {
+  return {
+    held: () => a.held() && b.held(),
+    assertHeld: () => {
+      a.assertHeld();
+      b.assertHeld();
+    },
+  };
+}
+
+// The safety dump recorded for `from` follows a rename to `to`: the file is
+// renamed in its recorded folder to `to`'s safety name (same stamp), so the
+// next restore of `to` recognises and replaces it, and the record follows.
+// A file that is gone only loses its record. Never fails the rename itself,
+// which has already happened.
+async function carryDumpCopy(
+  db: DbService,
+  credentials: SshTarget,
+  runId: string,
+  loc: DbLocation,
+  from: string,
+  to: string
+): Promise<void> {
+  const log = runLog(runId);
+  try {
+    const copy = await getPreviousCopy(loc, from);
+    if (!copy) return;
+    const source = previousCopySource(copy);
+    const folder = source ? deletableBackupFolder(source.folder) : null;
+    const stamp = /_previous_(\d{14})\.(sql\.gz|sql|bak)$/.exec(copy.copyName);
+    if (!source || !folder || !stamp?.[1] || !stamp[2]) {
+      await renamePreviousCopyDatabase(loc, from, to, copy.copyName);
+      await log(`The previous version ${copy.copyName} now belongs to ${to}`);
+      return;
+    }
+    const s = stamp[1];
+    const at = new Date(
+      `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(8, 10)}:${s.slice(10, 12)}:${s.slice(12, 14)}Z`
+    );
+    const renamed = safetyDumpFilename(to, at, stamp[2]);
+    const inner =
+      `if [ ! -e ${shq(`${folder}/${source.filename}`)} ]; then echo missing; ` +
+      `elif [ -e ${shq(`${folder}/${renamed}`)} ]; then echo taken; ` +
+      `elif mv -n -- ${shq(`${folder}/${source.filename}`)} ${shq(`${folder}/${renamed}`)} && [ -e ${shq(`${folder}/${renamed}`)} ]; then echo moved; fi`;
+    const out = await executeRemoteCommand(
+      credentials,
+      buildDbShellCommand(db.serviceType, db.serviceName, inner, {
+        runAsUser: dbOsUser(db.dbType),
+        server: credentials,
+      }),
+      SWAP_READ_TIMEOUT_MS
+    );
+    if (/\bmissing\b/.test(out)) {
+      await deletePreviousCopy(loc, from);
+      await log(
+        `The previous version ${source.filename} was no longer in ${folder}; its record was removed`
+      );
+      return;
+    }
+    if (!/\bmoved\b/.test(out)) {
+      // Taken or not moved: keep the file's name, the record still follows.
+      await renamePreviousCopyDatabase(loc, from, to, source.filename);
+      await log(
+        `⚠ ${source.filename} could not be renamed to ${renamed}; it stays the previous version of ${to} under its old name`
+      );
+      return;
+    }
+    await renamePreviousCopyDatabase(loc, from, to, renamed);
+    await log(`Previous version renamed to ${renamed}`);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await log(
+      `⚠ The previous version of ${from} could not be carried over to ${to}: ${message}`
+    );
+  }
+}
+
+// Undo a swap restore: D ↔ D__previous, or D__previous → D when D is gone
+// (lib/jobs/previous-copy). Safety dumps are undone by an ordinary restore
+// of the recorded file (db/restore.requested with sourceFolder).
+async function handleUndoRestore(
+  data: JobMap["db/previous-copy.undo.requested"]
+): Promise<{ success: true; mode: "exchange" | "restoreAs" }> {
+  const { environmentId, database, runId } = data;
+  const environment = await loadEnvironmentWithServers(environmentId);
+  if (!environment) throw new Error(`Environment ${environmentId} not found`);
+  const db = dbConfig(environment);
+  const credentials = { ...sshTarget(db.server), run: runId };
+  try {
+    const engine = swapEngineOf(db);
+    const actor = await getRunActor(runId).catch(() => null);
+    const { mode } = await withDatabaseLocationLock(
+      dbLocationOf(db),
+      engine,
+      database,
+      (lock) =>
+        undoBySwap(
+          swapContext(db, credentials, runId, actor?.userId ?? null, lock),
+          { engine, d: database }
+        )
+    );
+    await appendRunOutput(
+      runId,
+      mode === "exchange"
+        ? `✓ Restore of ${database} undone; the replaced version is now the previous version`
+        : `✓ ${database} restored from its previous version`
+    );
+    await completeRun(runId);
+    return { success: true, mode };
+  } catch (err) {
+    await failRunFrom(runId, err, credentials);
+    throw err;
+  }
+}
+
+// Delete the previous copy a swap restore kept (lib/jobs/previous-copy).
+async function handleDeletePreviousCopy(
+  data: JobMap["db/previous-copy.delete.requested"]
+): Promise<{ success: true; dropped: string[] }> {
+  const { environmentId, database, runId } = data;
+  const environment = await loadEnvironmentWithServers(environmentId);
+  if (!environment) throw new Error(`Environment ${environmentId} not found`);
+  const db = dbConfig(environment);
+  const credentials = { ...sshTarget(db.server), run: runId };
+  try {
+    const engine = swapEngineOf(db);
+    const { dropped } = await withDatabaseLocationLock(
+      dbLocationOf(db),
+      engine,
+      database,
+      (lock) =>
+        deleteSwapCopy(swapContext(db, credentials, runId, null, lock), {
+          engine,
+          d: database,
+        })
+    );
+    await appendRunOutput(
+      runId,
+      `✓ Previous version of ${database} deleted${dropped.length ? ` (${dropped.join(", ")})` : ""}`
+    );
+    await completeRun(runId);
+    return { success: true, dropped };
+  } catch (err) {
+    await failRunFrom(runId, err, credentials);
+    throw err;
+  }
+}
+
+// The engines whose previous copy is a database (dedicated PostgreSQL, SQL
+// Server); the others keep a safety dump.
+function swapEngineOf(db: DbService): "postgres" | "mssql" {
+  if (db.dbType === "mssql") return "mssql";
+  if (db.dbType === "postgres" && db.dbKind !== "shared") return "postgres";
+  throw new Error(
+    "This database keeps its previous version as a safety dump, not a database"
+  );
+}
+
 async function handleCreateDatabase(
   data: JobMap["db/database.create.requested"]
 ): Promise<{ success: true; database: string }> {
@@ -1468,15 +1705,24 @@ async function handleDropDatabase(
       throw new Error("Refusing to drop the environment's configured database");
     }
 
-    await tracked(runId, `Dropping database ${database}`, async () => {
-      if (db.dbType === "mssql") {
-        await runMssqlDropDatabase(environment, database, credentials);
-      } else if (db.dbType === "mysql") {
-        await runMysqlDropDatabase(environment, database, credentials);
-      } else {
-        await runPostgresDropDatabase(environment, database, credentials);
-      }
-    });
+    // Dropping D keeps its previous copy (a rescue: the Databases page
+    // offers it back as D). A previous copy itself is deleted from its
+    // database, never dropped here. The location lock keeps a restore, undo
+    // or delete of the same database out meanwhile.
+    const loc = dbLocationOf(db);
+    await requireNotPreviousCopy(loc, db.dbType, database);
+    await withDatabaseLocationLock(loc, db.dbType, database, (lock) =>
+      tracked(runId, `Dropping database ${database}`, async () => {
+        lock.assertHeld();
+        if (db.dbType === "mssql") {
+          await runMssqlDropDatabase(environment, database, credentials);
+        } else if (db.dbType === "mysql") {
+          await runMysqlDropDatabase(environment, database, credentials);
+        } else {
+          await runPostgresDropDatabase(environment, database, credentials);
+        }
+      })
+    );
 
     await appendRunOutput(runId, `✓ Database dropped: ${database}`);
     await completeRun(runId);
@@ -1566,15 +1812,43 @@ async function handleRenameDatabase(
       db.dbType === "mysql"
         ? `Renaming database ${from} → ${to} (copy + drop — MySQL has no RENAME DATABASE)`
         : `Renaming database ${from} → ${to}`;
-    await tracked(runId, label, async () => {
-      if (db.dbType === "mssql") {
-        await runMssqlRenameDatabase(environment, from, to, credentials);
-      } else if (db.dbType === "mysql") {
-        await runMysqlRenameDatabase(environment, from, to, credentials);
-      } else {
-        await runPostgresRenameDatabase(environment, from, to, credentials);
-      }
-    });
+    const renameLive = () =>
+      tracked(runId, label, async () => {
+        if (db.dbType === "mssql") {
+          await runMssqlRenameDatabase(environment, from, to, credentials);
+        } else if (db.dbType === "mysql") {
+          await runMysqlRenameDatabase(environment, from, to, credentials);
+        } else {
+          await runPostgresRenameDatabase(environment, from, to, credentials);
+        }
+      });
+    // The previous copy of `from` follows it (lib/jobs/previous-copy), under
+    // the location locks of both names.
+    const loc = dbLocationOf(db);
+    await requireNotPreviousCopy(loc, db.dbType, from);
+    const engine = db.dbType;
+    await withDatabaseLocationLock(loc, engine, from, (fromLock) =>
+      withDatabaseLocationLock(loc, engine, to, async (toLock) => {
+        const lock = bothLocks(fromLock, toLock);
+        if (engine === "mysql" || db.dbKind === "shared") {
+          if (await getPreviousCopy(loc, to)) throw previousCopyExists(to);
+          lock.assertHeld();
+          await renameLive();
+          await carryDumpCopy(db, credentials, runId, loc, from, to);
+          return;
+        }
+        const { carried } = await renameWithSwapCopy(
+          swapContext(db, credentials, runId, null, lock),
+          { engine, from, to, renameLive }
+        );
+        if (carried) {
+          await appendRunOutput(
+            runId,
+            `Previous version renamed to ${carried}`
+          );
+        }
+      })
+    );
 
     await appendRunOutput(runId, `✓ Database renamed: ${from} → ${to}`);
     await completeRun(runId);
@@ -1682,6 +1956,10 @@ export async function processJob(job: Job): Promise<unknown> {
       return handleCreateDatabaseBackup(parseJobPayload(name, raw));
     case "db/restore.requested":
       return handleRestoreDatabaseBackup(parseJobPayload(name, raw));
+    case "db/previous-copy.undo.requested":
+      return handleUndoRestore(parseJobPayload(name, raw));
+    case "db/previous-copy.delete.requested":
+      return handleDeletePreviousCopy(parseJobPayload(name, raw));
     case "db/database.create.requested":
       return handleCreateDatabase(parseJobPayload(name, raw));
     case "db/database.drop.requested":

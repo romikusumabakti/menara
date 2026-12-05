@@ -58,6 +58,20 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
     // databaseNameSchema before enqueueing — so the strict rule applies here.
     database: databaseNameSchema.optional(),
     sourceEnvironmentId: uuidSchema.optional(),
+    // Set only by the Undo of a safety dump; the worker re-checks it against
+    // the previous-copy record and deletableBackupFolder.
+    sourceFolder: z.string().min(1).max(4096).optional(),
+  }),
+  // The database may be the environment's configured one (see above).
+  "db/previous-copy.undo.requested": z.object({
+    environmentId: uuidSchema,
+    database: configuredDatabaseNameSchema,
+    runId: uuidSchema,
+  }),
+  "db/previous-copy.delete.requested": z.object({
+    environmentId: uuidSchema,
+    database: configuredDatabaseNameSchema,
+    runId: uuidSchema,
   }),
   "db/database.create.requested": z.object({
     environmentId: uuidSchema,

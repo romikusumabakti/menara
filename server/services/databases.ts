@@ -25,6 +25,12 @@ import {
   filterAllowedDatabaseNames,
   requireUnconfined,
 } from "@/server/services/database-hosts";
+import {
+  requireNoPreviousCopyFor,
+  requireNotPreviousCopy,
+  requireUnreservedName,
+  withoutRestoreArtifacts,
+} from "@/server/services/previous-copy-guards";
 import { createRunOrRefuse } from "@/server/services/teardown-runs";
 
 export interface DatabaseEntry {
@@ -45,10 +51,23 @@ async function probeDatabaseList(
   environment: EnvironmentWithServers
 ): Promise<DatabaseEntry[]> {
   const dbSvc = dbConfig(environment);
-  const cmd = buildDatabaseListCommand(environment);
+  return withDefaultDatabase(
+    await probeServerDatabases(environment),
+    dbSvc.dbName
+  );
+}
 
+/**
+ * Every database the server reports, a restore's own ones included, and
+ * nothing added: the configured database is missing when it is.
+ */
+export async function probeServerDatabases(
+  environment: EnvironmentWithServers
+): Promise<{ name: string; sizeBytes?: number }[]> {
+  const dbSvc = dbConfig(environment);
+  const cmd = buildDatabaseListCommand(environment);
   const output = await executeRemoteCommand(sshTarget(dbSvc.server), cmd);
-  return parseDatabaseList(output, dbSvc.dbName);
+  return parseDatabaseList(output);
 }
 
 // Per-engine listing command. Each emits one `name|sizeBytes` line per database
@@ -118,13 +137,12 @@ function buildDatabaseListCommand(environment: EnvironmentWithServers): string {
 }
 
 function parseDatabaseList(
-  output: string,
-  defaultDbName: string
-): DatabaseEntry[] {
+  output: string
+): { name: string; sizeBytes?: number }[] {
   // Each line is `name|sizeBytes`. Split on the first `|` only — validated
   // database names never contain one, and a line with no `|` (older query, or
   // a size that failed to compute) still yields a usable name.
-  const entries = output
+  return output
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
@@ -141,6 +159,12 @@ function parseDatabaseList(
             : undefined,
       };
     });
+}
+
+function withDefaultDatabase(
+  entries: { name: string; sizeBytes?: number }[],
+  defaultDbName: string
+): DatabaseEntry[] {
   // Always surface the configured database, even if the enumeration somehow
   // missed it (permissions, race), and mark it as the default.
   if (!entries.some((e) => e.name === defaultDbName)) {
@@ -171,11 +195,15 @@ export async function getDatabaseList(
     const environment = await loadEnvironmentWithServers(environmentId);
     if (!environment) throw new Error("Environment not found");
     // A shared host lists every environment's databases; show only the ones
-    // the caller may act on.
+    // the caller may act on. A restore's previous copies and leftovers are
+    // shown with their database, not as databases of their own.
     const data = filterAllowedDatabaseNames(
       environment,
       orgGrantRole(session),
-      await probeDatabaseList(environment)
+      await withoutRestoreArtifacts(
+        environment,
+        await probeDatabaseList(environment)
+      )
     );
     return { success: true, data };
   } catch (error) {
@@ -250,6 +278,7 @@ async function requestDatabaseCreate(
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error("Environment not found");
   await requireUnconfined(environment, grantRole);
+  await requireUnreservedName(environment, database);
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
@@ -301,6 +330,9 @@ export async function dropDatabase(
   if (database === dbConfig(environment).dbName) {
     throw new Error("Cannot drop the environment's configured database");
   }
+  // Dropping a database keeps its previous copy (a rescue); the copy itself
+  // is deleted as the previous version of its database.
+  await requireNotPreviousCopy(environment, [database]);
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
@@ -355,6 +387,11 @@ export async function renameDatabase(
   if (from === dbConfig(environment).dbName) {
     throw new Error("Cannot rename the environment's configured database");
   }
+  // The previous copy of `from` follows the rename (the worker); `to` may
+  // not look like a restore's database or already have a copy of its own.
+  await requireNotPreviousCopy(environment, [from]);
+  await requireUnreservedName(environment, to);
+  await requireNoPreviousCopyFor(environment, to);
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,

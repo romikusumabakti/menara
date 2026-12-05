@@ -53,6 +53,7 @@ import {
   requireAllowedDatabaseNames,
   requireUnconfined,
 } from "@/server/services/database-hosts";
+import { requireNotPreviousCopy } from "@/server/services/previous-copy-guards";
 import { createRunOrRefuse } from "@/server/services/teardown-runs";
 
 type BackupListResult =
@@ -269,6 +270,8 @@ async function requestDatabaseBackup(
     options.database
   );
   await requireAllowedDatabaseNames(environment, grantRole, [database]);
+  // A previous copy is not backed up: it is the backup of its database.
+  await requireNotPreviousCopy(environment, [database]);
 
   const note = backupNoteSchema.safeParse(options.note ?? "");
   if (!note.success) throw new Error("Note is too long");
@@ -653,6 +656,8 @@ export async function restoreDatabaseBackup(
   await requireAllowedDatabaseNames(environment, orgGrantRole(session), [
     database,
   ]);
+  // A previous copy is undone from its database, never restored into.
+  await requireNotPreviousCopy(environment, [database]);
 
   // Resolve an optional cross-environment source. A source equal to (or omitting)
   // the target reads the backup from the target's own dir as before. Any other

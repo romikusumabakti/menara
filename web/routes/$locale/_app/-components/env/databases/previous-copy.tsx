@@ -116,24 +116,27 @@ export function PreviousCopySection({
           ? "byFile"
           : "other";
 
-  function onUndo() {
+  // The confirm is awaited outside the transition: a dialog opened by a state
+  // update inside an async transition is held back until the transition ends,
+  // which it never does while it waits for the answer.
+  async function onUndo() {
+    const ok = await dialog.confirm(
+      restoreAs
+        ? {
+            title: t("restoreAsConfirmTitle", { database }),
+            description: t("restoreAsConfirmDescription", { database }),
+            confirmText: t("restorePreviousAs", { database }),
+            cancelText: tCommon("cancel"),
+          }
+        : {
+            title: t("undoConfirmTitle", { database }),
+            description: t("undoConfirmDescription", { database, time: age }),
+            confirmText: t("undoRestore"),
+            cancelText: tCommon("cancel"),
+          }
+    );
+    if (!ok) return;
     startTransition(async () => {
-      const ok = await dialog.confirm(
-        restoreAs
-          ? {
-              title: t("restoreAsConfirmTitle", { database }),
-              description: t("restoreAsConfirmDescription", { database }),
-              confirmText: t("restorePreviousAs", { database }),
-              cancelText: tCommon("cancel"),
-            }
-          : {
-              title: t("undoConfirmTitle", { database }),
-              description: t("undoConfirmDescription", { database, time: age }),
-              confirmText: t("undoRestore"),
-              cancelText: tCommon("cancel"),
-            }
-      );
-      if (!ok) return;
       try {
         const { runId } = await undoRestore(environmentId, database);
         runs.start({
@@ -149,18 +152,18 @@ export function PreviousCopySection({
     });
   }
 
-  function onDelete() {
+  async function onDelete() {
+    const ok = await dialog.confirm({
+      title: t("deleteConfirmTitle", { database }),
+      description: view?.serverMismatch
+        ? t("deleteForgetDescription", { database })
+        : t("deleteConfirmDescription"),
+      confirmText: t("deletePrevious"),
+      cancelText: tCommon("cancel"),
+      destructive: true,
+    });
+    if (!ok) return;
     startTransition(async () => {
-      const ok = await dialog.confirm({
-        title: t("deleteConfirmTitle", { database }),
-        description: view?.serverMismatch
-          ? t("deleteForgetDescription", { database })
-          : t("deleteConfirmDescription"),
-        confirmText: t("deletePrevious"),
-        cancelText: tCommon("cancel"),
-        destructive: true,
-      });
-      if (!ok) return;
       try {
         const result = await deletePreviousCopy(environmentId, database);
         if (result?.runId) {
@@ -179,20 +182,20 @@ export function PreviousCopySection({
     });
   }
 
-  function onAdopt() {
+  async function onAdopt() {
+    const ok = await dialog.confirm({
+      title: t("adoptConfirmTitle", { copy: view?.copyName ?? "" }),
+      description: t("adoptConfirmDescription", {
+        copy: view?.copyName ?? "",
+        database,
+        size,
+        age,
+      }),
+      confirmText: t("adoptButton"),
+      cancelText: tCommon("cancel"),
+    });
+    if (!ok) return;
     startTransition(async () => {
-      const ok = await dialog.confirm({
-        title: t("adoptConfirmTitle", { copy: view?.copyName ?? "" }),
-        description: t("adoptConfirmDescription", {
-          copy: view?.copyName ?? "",
-          database,
-          size,
-          age,
-        }),
-        confirmText: t("adoptButton"),
-        cancelText: tCommon("cancel"),
-      });
-      if (!ok) return;
       try {
         await adoptPreviousCopy(environmentId, database);
         toast.success(t("adopted"));

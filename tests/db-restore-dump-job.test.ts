@@ -263,13 +263,31 @@ describe("restoreWithSafetyDump", () => {
     expect([...f.files].sort()).toEqual([BACKUP, FILE].sort());
   });
 
-  it("records the bookkeeping only after the in-place restore", async () => {
+  it("records the safety dump before the in-place load, so a crash mid-load leaves it recorded", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    const crash = new Error("worker killed mid-load");
+    let atLoad: DatabasePreviousCopy | undefined;
+    let oldAtLoad = false;
     const f = fake({
       restore: async () => {
-        expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+        atLoad = copies.rows.get(copies.key(LOC, D));
+        oldAtLoad = f.files.has(OLD);
+        // The worker dies here: nothing after this line of the run happens.
+        throw crash;
       },
     });
-    await restore(f);
+    await expect(restore(f)).rejects.toBe(crash);
+    // S0 was the recorded previous copy before a single row was loaded.
+    expect(atLoad).toMatchObject({
+      mechanism: "dump",
+      copyName: FILE,
+      copyFolder: FOLDER,
+      runId: RUN,
+    });
+    // The older file is only removed after a restore that succeeded.
+    expect(oldAtLoad).toBe(true);
+    expect(f.files.has(OLD)).toBe(true);
+    expect(f.files.has(FILE)).toBe(true);
     expect(copies.setPreviousCopy).toHaveBeenCalledTimes(1);
   });
 

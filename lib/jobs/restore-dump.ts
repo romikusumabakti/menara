@@ -16,9 +16,10 @@ import {
 // create one). Before the existing in-place restore, D is dumped into the
 // environment's backup folder as `D_previous_<stamp>.sql.gz` with the backup
 // pipeline; a failed dump stops the run before D is touched. The dump is then
-// recorded as D's previous copy, with its folder — also when the in-place
-// restore fails, as it is the only copy of D as it was — and the safety file
-// it replaces is removed from the folder recorded for it.
+// recorded as D's previous copy, with its folder, before the in-place restore
+// starts — a restore that fails or never finishes leaves it recorded, as it
+// is the only copy of D as it was — and the safety file it replaces is
+// removed from the folder recorded for it only after the restore succeeded.
 //
 // It only ever removes its own files (the dump's `.partial`, or the dump
 // itself before it is recorded) and the file the replaced bookkeeping row
@@ -159,15 +160,9 @@ export async function restoreWithSafetyDump(
     throw err;
   }
 
-  let restoreError: unknown = null;
-  try {
-    await ctx.restoreInPlace();
-  } catch (err) {
-    // A failed in-place restore may have dropped D already: the dump is the
-    // only copy of D as it was, so it is recorded all the same.
-    restoreError = err;
-  }
-
+  // Recorded before a single row is loaded: if the worker dies mid-load,
+  // the dump is already the previous copy (Undo), and the older one is
+  // still on disk — it is removed only after a restore that succeeded.
   const sizeBytes = await ctx.fileBytes(file).catch(() => null);
   const input = {
     mechanism: "dump" as const,
@@ -196,6 +191,18 @@ export async function restoreWithSafetyDump(
     await ctx.log(
       `⚠ ${file} in ${ctx.folder} is not recorded as the previous version of ${d}. It holds ${d} as it was before this restore and stays in the backup list: to go back to that version, restore ${file} from the backup list by hand.`
     );
+  }
+
+  let restoreError: unknown = null;
+  try {
+    await ctx.restoreInPlace();
+  } catch (err) {
+    // A failed in-place restore may have dropped D already: the dump is the
+    // only copy of D as it was, and it is recorded already.
+    restoreError = err;
+  }
+
+  if (!bookkept) {
     if (restoreError) throw restoreError;
     return { safetyFile: file, replacedCopy: null };
   }

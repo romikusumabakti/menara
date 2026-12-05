@@ -4701,7 +4701,10 @@
   "runErrors": {
     "diskFull": "{variant, select, needed {{server}（{host}）上的磁盘已满：{path} 仅剩 {free}；此操作大约需要 {needed}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} free {{server}（{host}）上的磁盘已满：{path} 仅剩 {free}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} path {{server}（{host}）上的磁盘已满：{path}。请在服务器上释放空间（联系基础设施团队）或删除旧备份。} other {{server}（{host}）上的磁盘已满。请在服务器上释放空间（联系基础设施团队）或删除旧备份。}}",
     "restoreSwapFailed": "{state, select, restored {替换为已还原的数据库失败。重命名已撤销，原数据库已恢复使用，没有数据丢失。请重新执行还原。} unchanged {替换为已还原的数据库失败，且尚未重命名任何数据库，原数据库保持不变。请重新执行还原。} other {替换为已还原的数据库失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。}}",
-    "restoreNameReserved": "已存在名为 {name} 的数据库，且它不是 Menara 记录的先前副本，因此还原未开始。请先重命名或删除它。"
+    "restoreNameReserved": "已存在名为 {name} 的数据库，且它不是 Menara 记录的先前副本，因此还原未开始。请先重命名或删除它。",
+    "restoreNeedsReview": "{database} 不存在，但 {artifacts} 仍然存在。为避免它们被新的 {database} 掩盖，还原未开始。请先恢复先前版本或将其删除。",
+    "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。",
+    "restoreDumpUnsupported": "转储包含 {statement}，数据库还原不会执行该语句。请使用不含该语句的单个数据库转储。"
   },
   "disk": {
     "column": "磁盘",

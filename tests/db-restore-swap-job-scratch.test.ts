@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   afterAll,
   beforeAll,
@@ -138,7 +138,6 @@ const context: SwapContext = {
     output.push(label);
     return await fn();
   },
-  otherRestoreActive: async () => false,
   exec: async (cmd) => {
     if (cmd.kind !== "pg") throw new Error("PostgreSQL only");
     commands.push(cmd.inner);
@@ -255,5 +254,69 @@ describe.skipIf(!enabled)("restoreBySwap on a real Postgres", () => {
     expect(ours()).toEqual([D, PREVIOUS].sort());
     expect(value("select v from marker", D)).toBe("first");
     expect(value("select v from marker", PREVIOUS)).toBe("second");
+  });
+
+  it("wins the swap while clients keep reconnecting to D", async () => {
+    // Three clients connect to D over and over (as app pools do after their
+    // sessions are ended) until told to stop.
+    const stop = `${DUMP_DIR}/stop-clients`;
+    sh(`rm -f ${stop}`);
+    const loop =
+      `while [ ! -e ${stop} ]; do ` +
+      `psql -X -q -U postgres -d ${D} -c 'select pg_sleep(0.2)' >/dev/null 2>&1; done`;
+    const clients = [1, 2, 3].map(() =>
+      spawn("podman", ["exec", CONTAINER, "bash", "-c", loop], {
+        stdio: "ignore",
+      })
+    );
+    const exited = clients.map(
+      (c) => new Promise<void>((resolve) => c.on("exit", () => resolve()))
+    );
+    try {
+      // Wait until the clients are really connected to D.
+      for (let i = 0; i < 50; i++) {
+        if (
+          Number(
+            value(
+              `select count(*) from pg_stat_activity where datname = ${pgQuoteLiteral(D)}`
+            )
+          ) > 0
+        ) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(
+        Number(
+          value(
+            `select count(*) from pg_stat_activity where datname = ${pgQuoteLiteral(D)}`
+          )
+        )
+      ).toBeGreaterThan(0);
+      clock = new Date("2026-12-05T14:00:00Z");
+      await restoreBySwap(context, {
+        engine: "postgres",
+        d: D,
+        filename: "second.sql",
+        source: `${DUMP_DIR}/second.sql`,
+      });
+    } finally {
+      sh(`mkdir -p ${DUMP_DIR} && touch ${stop}`);
+      await Promise.all(exited);
+    }
+    const attempts = commands.filter((c) => c.includes("BEGIN;")).length;
+    console.log(
+      `swap with reconnecting clients: ${attempts} attempt(s); ` +
+        output.filter((l) => l.includes("in use again")).join(" | ")
+    );
+    expect(attempts).toBeLessThanOrEqual(3);
+    expect(value("select v from marker", D)).toBe("second");
+    expect(value("select v from marker", PREVIOUS)).toBe("first");
+    // Both accept connections again.
+    expect(
+      value(
+        `select string_agg(datallowconn::text, ',' order by datname) from pg_database where datname in (${pgQuoteLiteral(D)}, ${pgQuoteLiteral(PREVIOUS)})`
+      )
+    ).toBe("true,true");
   });
 });

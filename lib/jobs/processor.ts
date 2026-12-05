@@ -9,11 +9,8 @@ import {
 import { upsertBackupRecord } from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { dbLocationMatches } from "@/lib/db-location";
-import {
-  type DbLocation,
-  dbLocationOf,
-  getPreviousCopy,
-} from "@/lib/db-restore/copies";
+import { dbLocationOf, getPreviousCopy } from "@/lib/db-restore/copies";
+import { withDatabaseLocationLock } from "@/lib/db-restore/lock";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
 import { getRunActor } from "@/lib/deploy/repository";
 import { DiskFullError } from "@/lib/disk/errors";
@@ -70,7 +67,6 @@ import { runTeardown } from "@/lib/jobs/teardown";
 import { privileged } from "@/lib/privileged";
 import { syncAll as syncProxmox } from "@/lib/proxmox/sync";
 import {
-  activeJobData,
   DISK_CHECK_LOCK_KEY,
   DISK_CHECK_LOCK_TTL_MS,
   type JobMap,
@@ -838,10 +834,15 @@ async function handleRestoreDatabaseBackup(
     ) {
       // Load next to the live database and swap it in (lib/jobs/restore-swap):
       // a failed load never touches it, and it is kept as the previous copy.
+      // The location lock keeps any other restore, undo or delete of this
+      // database out for the whole run, leftover cleanup included.
       const actor = await getRunActor(runId).catch(() => null);
-      await restoreBySwap(
-        swapContext(db, credentials, runId, actor?.userId ?? null),
-        { engine: db.dbType, d: dbName, filename, source }
+      const engine = db.dbType;
+      await withDatabaseLocationLock(dbLocationOf(db), engine, dbName, () =>
+        restoreBySwap(
+          swapContext(db, credentials, runId, actor?.userId ?? null),
+          { engine, d: dbName, filename, source }
+        )
       );
     } else if (db.dbType === "postgres" && db.dbKind === "shared") {
       // A shared database is never dropped or recreated, and the dump is
@@ -933,7 +934,6 @@ function swapContext(
     restoredBy,
     log: runLog(runId),
     step: (label, fn) => tracked(runId, label, fn),
-    otherRestoreActive: () => otherRestoreActiveAt(loc, runId),
     exec: async (cmd, opts) => {
       const timeout = opts?.long
         ? DATA_COMMAND_TIMEOUT_MS
@@ -959,30 +959,6 @@ function swapContext(
       return await executeRemoteCommand(credentials, command, timeout);
     },
   };
-}
-
-// Whether another restore job is running against the same database location
-// (its scratch databases are then not leftovers). Unknown counts as yes, so a
-// failed lookup only skips the cleanup.
-async function otherRestoreActiveAt(
-  loc: DbLocation,
-  runId: string
-): Promise<boolean> {
-  try {
-    for (const other of await activeJobData("db/restore.requested")) {
-      if (other.runId === runId) continue;
-      const env = await loadEnvironmentWithServers(other.environmentId);
-      if (!env) continue;
-      const at = dbLocationOf(dbConfig(env));
-      if (at.serverId === loc.serverId && at.dbLocation === loc.dbLocation) {
-        return true;
-      }
-    }
-    return false;
-  } catch (err) {
-    console.error("Checking for running restores failed:", err);
-    return true;
-  }
 }
 
 // The size of the swap copy the bookkeeping recorded for this database, for

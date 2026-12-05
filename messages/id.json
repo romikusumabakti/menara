@@ -4701,7 +4701,10 @@
   "runErrors": {
     "diskFull": "{variant, select, needed {Disk di {server} ({host}) penuh: {free} tersisa di {path}; pekerjaan ini membutuhkan sekitar {needed}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} free {Disk di {server} ({host}) penuh: {free} tersisa di {path}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} path {Disk di {server} ({host}) penuh: {path}. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.} other {Disk di {server} ({host}) penuh. Kosongkan ruang di server (hubungi infra) atau hapus backup lama.}}",
     "restoreSwapFailed": "{state, select, restored {Gagal menukar database hasil restore. Penggantian nama sudah dibatalkan, jadi database asli aktif kembali dan tidak ada data yang hilang. Coba restore lagi.} unchanged {Gagal menukar database hasil restore sebelum ada nama yang diganti, jadi database asli tidak berubah. Coba restore lagi.} other {Gagal menukar database hasil restore dan Menara tidak dapat memastikan database mana yang kini memakai nama mana. Periksa database di server sebelum melakukan hal lain.}}",
-    "restoreNameReserved": "Database bernama {name} sudah ada dan bukan salinan sebelumnya yang dicatat Menara, jadi restore tidak dimulai. Ganti nama atau hapus database itu terlebih dahulu."
+    "restoreNameReserved": "Database bernama {name} sudah ada dan bukan salinan sebelumnya yang dicatat Menara, jadi restore tidak dimulai. Ganti nama atau hapus database itu terlebih dahulu.",
+    "restoreNeedsReview": "{database} tidak ada, tetapi {artifacts} masih ada. Restore tidak dimulai agar semuanya tidak tertimbun di bawah {database} yang baru. Pulihkan versi sebelumnya atau hapus terlebih dahulu.",
+    "restoreLocationBusy": "Restore, pembatalan, atau penghapusan lain untuk {database} sedang berjalan. Coba lagi setelah selesai.",
+    "restoreDumpUnsupported": "Dump berisi {statement}, yang tidak dijalankan oleh restore database. Gunakan dump satu database tanpa perintah itu."
   },
   "disk": {
     "column": "Disk",

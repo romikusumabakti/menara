@@ -48,6 +48,25 @@ export function useRunErrorText(): (run: RunErrorFields) => string {
           state: asString(run.errorParams?.state),
         });
       }
+      if (run.errorCode === "restoreNeedsReview") {
+        const artifacts = run.errorParams?.artifacts;
+        return t("restoreNeedsReview", {
+          database: asString(run.errorParams?.database),
+          artifacts: Array.isArray(artifacts)
+            ? artifacts.map(asString).join(", ")
+            : "",
+        });
+      }
+      if (run.errorCode === "restoreLocationBusy") {
+        return t("restoreLocationBusy", {
+          database: asString(run.errorParams?.database),
+        });
+      }
+      if (run.errorCode === "restoreDumpUnsupported") {
+        return t("restoreDumpUnsupported", {
+          statement: asString(run.errorParams?.statement),
+        });
+      }
       if (run.errorCode === "restoreNameReserved") {
         return t("restoreNameReserved", {
           name: asString(run.errorParams?.name),

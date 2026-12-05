@@ -74,7 +74,42 @@ const progress = vi.hoisted(() => ({
   failRun: vi.fn(async () => true),
 }));
 vi.mock("@/lib/run-progress", () => progress);
+// lockConnection's advisory locks, shared by every fake session.
+const locks = vi.hoisted(() => {
+  const held = new Set<string>();
+  return {
+    held,
+    lockConnection: () => {
+      const mine = new Set<string>();
+      const conn = async (
+        strings: TemplateStringsArray,
+        ...values: unknown[]
+      ) => {
+        const text = strings.join("?");
+        const key = String(values[0]);
+        if (text.includes("pg_try_advisory_lock")) {
+          if (held.has(key)) return [{ locked: false }];
+          held.add(key);
+          mine.add(key);
+          return [{ locked: true }];
+        }
+        if (text.includes("pg_advisory_unlock")) {
+          held.delete(key);
+          mine.delete(key);
+          return [{ pg_advisory_unlock: true }];
+        }
+        throw new Error(`unexpected lock query: ${text}`);
+      };
+      // Ending the session drops whatever it still held.
+      conn.end = async () => {
+        for (const key of mine) held.delete(key);
+      };
+      return conn;
+    },
+  };
+});
 vi.mock("@/lib/db", () => ({
+  lockConnection: locks.lockConnection,
   db: {
     select: () => ({
       from: () => ({
@@ -82,13 +117,6 @@ vi.mock("@/lib/db", () => ({
       }),
     }),
   },
-}));
-const queue = vi.hoisted(() => ({
-  activeJobData: vi.fn(async () => [] as unknown[]),
-}));
-vi.mock("@/lib/queue", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/queue")>()),
-  ...queue,
 }));
 vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),
@@ -113,8 +141,9 @@ const MS_SCRATCH = scratchName("mssql", D, NOW);
 const MS_PREVIOUS = previousName("mssql", D);
 const MS_RETIRING = retiringName("mssql", D);
 
-function hex(s: string): string {
-  return Buffer.from(s, "utf8").toString("hex");
+/** A pg_database row as the list query prints it. */
+function hex(s: string, allow = true): string {
+  return `${Buffer.from(s, "utf8").toString("hex")} ${allow}`;
 }
 
 function recordCopy(copyName: string, sizeBytes: number | null = 1000) {
@@ -139,7 +168,7 @@ type Fail = Error | ((server: FakeServer) => Error | undefined);
  * queue of failures for the next calls of that label (undefined = succeed).
  */
 type FakeServer = {
-  dbs: Map<string, { state: string }>;
+  dbs: Map<string, { state: string; allow?: boolean }>;
   labels: string[];
   commands: SwapCommand[];
   fail: Record<string, (Fail | undefined)[]>;
@@ -152,6 +181,7 @@ const renamesIn = (sql: string, re: RegExp) =>
 
 function classifyPg(inner: string): string {
   if (inner.includes("encode(convert_to(datname")) return "list";
+  if (inner.includes("ALLOW_CONNECTIONS true")) return "allowconn";
   if (inner.includes("pg_database_size")) return "size";
   if (inner.startsWith("set -o pipefail; roles=")) return "load";
   if (inner.includes("pg_db_role_setting")) return "copy";
@@ -225,13 +255,29 @@ function fakeServer(
 
 function applyPg(server: FakeServer, label: string, cmd: SwapCommand): string {
   const inner = cmd.kind === "pg" ? cmd.inner : "";
-  if (label === "list") return server.names().map(hex).join("\n");
+  if (label === "list") {
+    return server
+      .names()
+      .map((n) => hex(n, server.dbs.get(n)?.allow !== false))
+      .join("\n");
+  }
   if (label === "size") return "123456\n";
+  if (label === "allowconn") {
+    for (const n of [D, PG_PREVIOUS]) {
+      const e = server.dbs.get(n);
+      if (e) e.allow = true;
+    }
+    return "";
+  }
   if (label === "create") {
     server.dbs.set(PG_SCRATCH, { state: "ONLINE" });
   } else if (label.startsWith("drop:")) {
     server.dbs.delete(label.slice(5));
   } else if (label === "swap" || label === "rename") {
+    if (inner.includes(`ALTER DATABASE "${D}" ALLOW_CONNECTIONS false`)) {
+      const e = server.dbs.get(D);
+      if (e) e.allow = false;
+    }
     for (const [from, to] of renamesIn(
       inner,
       /ALTER DATABASE "([^"]+)" RENAME TO "([^"]+)"/g
@@ -278,7 +324,6 @@ function applyMs(server: FakeServer, label: string, cmd: SwapCommand): string {
 }
 
 let output: string[] = [];
-let otherActive = false;
 
 function context(server: FakeServer): SwapContext {
   return {
@@ -300,7 +345,6 @@ function context(server: FakeServer): SwapContext {
       }
     },
     exec: server.exec,
-    otherRestoreActive: async () => otherActive,
   };
 }
 
@@ -331,7 +375,6 @@ beforeEach(() => {
   copies.getPreviousCopy.mockClear();
   copies.setPreviousCopy.mockClear();
   output = [];
-  otherActive = false;
 });
 
 describe("restoreBySwap, PostgreSQL", () => {
@@ -346,6 +389,7 @@ describe("restoreBySwap, PostgreSQL", () => {
       "copy",
       "finalize",
       "swap",
+      "allowconn",
       "size",
     ]);
     // The real builders, in autocommit psql (never psql -1).
@@ -357,6 +401,18 @@ describe("restoreBySwap, PostgreSQL", () => {
     expect(pg[4]).toBe(pgPsqlPipeline(pgFinalizeDatabaseSql(D, PG_SCRATCH)));
     expect(pg[2]).toContain(`-d '${PG_SCRATCH}'`);
     expect(pg[5]).toContain("VERBOSITY verbose");
+    // D refuses new sessions before they are ended, and no rename waits on a
+    // lock for long.
+    const swapSql = pg[5] ?? "";
+    expect(swapSql).toContain("SET lock_timeout = '\\''30s'\\'';");
+    const block = swapSql.indexOf(
+      `ALTER DATABASE "${D}" ALLOW_CONNECTIONS false;`
+    );
+    expect(block).toBeGreaterThan(0);
+    expect(block).toBeLessThan(swapSql.indexOf("pg_terminate_backend"));
+    // Both D (the new one) and the previous copy accept connections again.
+    expect(server.dbs.get(D)?.allow).not.toBe(false);
+    expect(server.dbs.get(PG_PREVIOUS)?.allow).toBe(true);
     for (const inner of pg) expect(inner).not.toMatch(/psql[^|]* -1\b/);
 
     expect(server.names()).toEqual([D, PG_PREVIOUS, "other"].sort());
@@ -518,20 +574,6 @@ describe("restoreBySwap, PostgreSQL", () => {
     expect(server.names()).toEqual([D, PG_PREVIOUS, ...others].sort());
   });
 
-  it("leaves leftovers alone while another restore of this location runs", async () => {
-    const leftover = scratchName(
-      "postgres",
-      D,
-      new Date("2026-11-01T00:00:00Z")
-    );
-    const server = fakeServer("postgres", [D, leftover]);
-    otherActive = true;
-    await restoreBySwap(context(server), pgRestore);
-    expect(server.labels.some((l) => l === `drop:${leftover}`)).toBe(false);
-    expect(server.dbs.has(leftover)).toBe(true);
-    expect(output.join("\n")).toContain(leftover);
-  });
-
   it("refuses a previous copy the bookkeeping does not know (restoreNameReserved)", async () => {
     const server = fakeServer("postgres", [D, PG_PREVIOUS]);
     await expect(
@@ -541,6 +583,105 @@ describe("restoreBySwap, PostgreSQL", () => {
       params: { name: PG_PREVIOUS },
     });
     expect(server.labels).toEqual(["list"]);
+  });
+
+  it("lets D accept connections again when the swap fails", async () => {
+    const server = fakeServer("postgres", [D]);
+    server.fail.swap = [
+      (s) => {
+        const e = s.dbs.get(D);
+        if (e) e.allow = false;
+        return new RemoteCommandError(3, "", "ERROR:  55P03: lock timeout");
+      },
+    ];
+    await expect(
+      restoreBySwap(context(server), pgRestore)
+    ).rejects.toMatchObject({ params: { state: "unchanged" } });
+    expect(server.labels).toContain("allowconn");
+    expect(server.dbs.get(D)?.allow).toBe(true);
+  });
+
+  it("leaves a D that refused connections before as it was", async () => {
+    const server = fakeServer("postgres", [D]);
+    const d = server.dbs.get(D);
+    if (d) d.allow = false;
+    await restoreBySwap(context(server), pgRestore);
+    const swap = server.commands[server.labels.indexOf("swap")];
+    expect(swap?.kind === "pg" && swap.inner).not.toContain(
+      "ALLOW_CONNECTIONS false"
+    );
+    expect(server.labels).not.toContain("allowconn");
+  });
+
+  it("leaves an unrecorded retiring copy in place and refuses", async () => {
+    const server = fakeServer("postgres", [D, PG_RETIRING]);
+    await expect(
+      restoreBySwap(context(server), pgRestore)
+    ).rejects.toMatchObject({
+      code: "restoreNameReserved",
+      params: { name: PG_RETIRING },
+    });
+    expect(server.labels).toEqual(["list"]);
+    expect(server.names()).toEqual([D, PG_RETIRING]);
+  });
+
+  for (const [label, extra] of [
+    ["its previous copy", [PG_PREVIOUS]],
+    ["a retiring copy", [PG_RETIRING]],
+    [
+      "a scratch of it",
+      [scratchName("postgres", D, new Date("2026-11-01T00:00:00Z"))],
+    ],
+  ] as const) {
+    it(`refuses a missing D while ${label} exists (restoreNeedsReview)`, async () => {
+      const server = fakeServer("postgres", ["other", ...extra]);
+      recordCopy(PG_PREVIOUS);
+      await expect(
+        restoreBySwap(context(server), pgRestore)
+      ).rejects.toMatchObject({
+        code: "restoreNeedsReview",
+        params: { database: D, artifacts: [...extra] },
+      });
+      expect(server.labels).toEqual(["list"]);
+    });
+  }
+
+  it("retries the bookkeeping once", async () => {
+    const server = fakeServer("postgres", [D]);
+    copies.setPreviousCopy.mockRejectedValueOnce(new Error("db blip"));
+    await restoreBySwap(context(server), pgRestore);
+    expect(copies.setPreviousCopy).toHaveBeenCalledTimes(2);
+    expect(copies.rows.get(copies.key(LOC, D))?.copyName).toBe(PG_PREVIOUS);
+  });
+
+  it("says the next restore will be refused when the bookkeeping fails twice", async () => {
+    const server = fakeServer("postgres", [D, PG_PREVIOUS]);
+    recordCopy(PG_PREVIOUS);
+    copies.setPreviousCopy
+      .mockRejectedValueOnce(new Error("db down"))
+      .mockRejectedValueOnce(new Error("db down"));
+    await restoreBySwap(context(server), pgRestore);
+    expect(copies.setPreviousCopy).toHaveBeenCalledTimes(2);
+    expect(output.join("\n")).toContain(
+      `The next restore of ${D} will be refused until the previous copy is resolved`
+    );
+    // Without the record the older copy is not dropped either.
+    expect(server.labels.some((l) => l === `drop:${PG_RETIRING}`)).toBe(false);
+  });
+
+  it("refuses a dump that switches or creates databases (restoreDumpUnsupported)", async () => {
+    const server = fakeServer("postgres", [D]);
+    server.fail.load = [
+      new RemoteCommandError(3, "", "restoreDumpUnsupported: \\connect\n"),
+    ];
+    await expect(
+      restoreBySwap(context(server), pgRestore)
+    ).rejects.toMatchObject({
+      code: "restoreDumpUnsupported",
+      params: { statement: "\\connect" },
+    });
+    expect(server.labels.at(-1)).toBe(`drop:${PG_SCRATCH}`);
+    expect(server.names()).toEqual([D]);
   });
 
   it("renames a leftover retiring copy back when there is no previous copy", async () => {
@@ -766,15 +907,100 @@ vi.mock("@/lib/environments", () => ({
 }));
 
 const { processJob } = await import("@/lib/jobs/processor");
+let loadGate: PromiseWithResolvers<void> | null = null;
 const job = (name: string, data: Record<string, unknown>) =>
   ({ name, data }) as unknown as Job;
+
+describe("the restore job holds the location lock", () => {
+  beforeEach(() => {
+    ssh.executeRemoteCommand.mockReset();
+    progress.failRun.mockClear();
+    progress.completeRun.mockClear();
+    loadGate = null;
+  });
+
+  function pgServerOverSsh() {
+    const commands: string[] = [];
+    let names = [D];
+    ssh.executeRemoteCommand.mockImplementation(
+      async (_c: unknown, command: string) => {
+        commands.push(command);
+        if (command.includes("encode(convert_to(datname")) {
+          return names.map((n) => hex(n)).join("\n");
+        }
+        if (command.includes("roles=")) await loadGate?.promise;
+        const renamed = [
+          ...command.matchAll(/ALTER DATABASE "([^"]+)" RENAME TO "([^"]+)"/g),
+        ];
+        for (const [, from, to] of renamed) {
+          names = names.map((n) => (n === from ? (to ?? n) : n));
+        }
+        return "";
+      }
+    );
+    return { commands, names: () => names };
+  }
+
+  const restore = () =>
+    processJob(
+      job("db/restore.requested", {
+        environmentId: PG_ENV,
+        filename: "acme_2026-12-01.sql.gz",
+        runId: RUN,
+      })
+    );
+
+  it("refuses a second restore of the same database while the first runs", async () => {
+    const server = pgServerOverSsh();
+    loadGate = Promise.withResolvers<void>();
+    const first = restore();
+    // Let the first run reach its load.
+    await vi.waitFor(() =>
+      expect(server.commands.some((c) => c.includes("roles="))).toBe(true)
+    );
+    const before = server.commands.length;
+    await expect(restore()).rejects.toMatchObject({
+      code: "restoreLocationBusy",
+      params: { database: D },
+    });
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN,
+      expect.objectContaining({ code: "restoreLocationBusy" }),
+      {}
+    );
+    // The second run touched no database: only its free-space probes ran.
+    for (const c of server.commands.slice(before)) {
+      expect(c).not.toMatch(/DROP DATABASE|RENAME TO|CREATE DATABASE/);
+    }
+    loadGate.resolve();
+    await first;
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    expect(locks.held.size).toBe(0);
+  });
+
+  it("releases the lock after a failed restore", async () => {
+    pgServerOverSsh();
+    // The load fails inside the locked section.
+    loadGate = Promise.withResolvers<void>();
+    loadGate.promise.catch(() => {});
+    loadGate.reject(new RemoteCommandError(3, "", "ERROR:  boom"));
+    await expect(restore()).rejects.toThrow(/boom/);
+    expect(locks.held.size).toBe(0);
+    loadGate = null;
+    // …so the next restore runs.
+    pgServerOverSsh();
+    await restore();
+    expect(locks.held.size).toBe(0);
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+  });
+});
 
 describe("the restore job", () => {
   beforeEach(() => {
     ssh.executeRemoteCommand.mockReset();
     progress.failRun.mockClear();
     progress.completeRun.mockClear();
-    queue.activeJobData.mockResolvedValue([]);
+    loadGate = null;
   });
 
   it("restores a dedicated PostgreSQL database by swap, never dropping D", async () => {
@@ -783,6 +1009,7 @@ describe("the restore job", () => {
       async (_c: unknown, command: string) => {
         commands.push(command);
         if (command.includes("encode(convert_to(datname")) return hex(D);
+        if (command.includes("roles=")) await loadGate?.promise;
         return "";
       }
     );

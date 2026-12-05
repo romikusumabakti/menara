@@ -44,3 +44,41 @@ export function restoreNameReserved(name: string): CodedRunFailure {
     `A database named ${name} already exists and is not a previous copy Menara recorded; rename or remove it first`
   );
 }
+
+/**
+ * D does not exist while copies or scratch databases of it do (a dropped D
+ * kept as a rescue, or a swap that stopped half way): a fresh D would bury
+ * them, so the restore waits for someone to look.
+ */
+export function restoreNeedsReview(
+  database: string,
+  artifacts: string[]
+): CodedRunFailure {
+  return new CodedRunFailure(
+    "restoreNeedsReview",
+    { database, artifacts },
+    `${database} does not exist but ${artifacts.join(", ")} do; restore the previous version or remove them before restoring into ${database}`
+  );
+}
+
+/** Another restore, undo or delete of the same database is running. */
+export function restoreLocationBusy(database: string): CodedRunFailure {
+  return new CodedRunFailure(
+    "restoreLocationBusy",
+    { database },
+    `Another restore of ${database} is running; try again when it has finished`
+  );
+}
+
+/**
+ * The plain SQL dump switches or creates databases itself (a \connect,
+ * CREATE DATABASE or DROP DATABASE line), which a restore into a scratch
+ * database cannot honour. Menara's own dumps never contain them.
+ */
+export function restoreDumpUnsupported(statement: string): CodedRunFailure {
+  return new CodedRunFailure(
+    "restoreDumpUnsupported",
+    { statement },
+    `The dump contains ${statement}, which a database restore does not run; use a dump of a single database without it`
+  );
+}

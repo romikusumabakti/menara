@@ -4701,7 +4701,10 @@
   "runErrors": {
     "diskFull": "{variant, select, needed {The disk on {server} ({host}) is full: {free} left in {path}; this needs about {needed}. Free space on the server (ask infra) or delete old backups.} free {The disk on {server} ({host}) is full: {free} left in {path}. Free space on the server (ask infra) or delete old backups.} path {The disk on {server} ({host}) is full: {path}. Free space on the server (ask infra) or delete old backups.} other {The disk on {server} ({host}) is full. Free space on the server (ask infra) or delete old backups.}}",
     "restoreSwapFailed": "{state, select, restored {Swapping the restored database in failed. The renames were undone, so the original database is live again and nothing was lost. Try the restore again.} unchanged {Swapping the restored database in failed before anything was renamed, so the original database is unchanged. Try the restore again.} other {Swapping the restored database in failed and Menara could not tell which database now has which name. Check the server's databases before doing anything else.}}",
-    "restoreNameReserved": "A database named {name} already exists and is not a previous copy Menara recorded, so the restore did not start. Rename or remove it first."
+    "restoreNameReserved": "A database named {name} already exists and is not a previous copy Menara recorded, so the restore did not start. Rename or remove it first.",
+    "restoreNeedsReview": "{database} does not exist, but {artifacts} still do. The restore did not start, so they are not buried under a new {database}. Restore the previous version or remove them first.",
+    "restoreLocationBusy": "Another restore, undo or delete of {database} is running. Try again when it has finished.",
+    "restoreDumpUnsupported": "The dump contains {statement}, which a database restore does not run. Use a dump of a single database without it."
   },
   "disk": {
     "column": "Disk",

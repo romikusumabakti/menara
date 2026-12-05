@@ -53,8 +53,16 @@ vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
   getRunActor: async () => null,
 }));
 
+vi.mock("@/lib/db-restore/lock", () => ({
+  withDatabaseLocationLock: async (
+    _loc: unknown,
+    _engine: unknown,
+    _database: unknown,
+    fn: () => Promise<unknown>
+  ) => await fn(),
+}));
+
 const queue = vi.hoisted(() => ({
-  activeJobData: vi.fn(async () => []),
   runExclusive: vi.fn(
     async (_key: string, _ttlMs: number, fn: () => Promise<void>) => {
       await fn();

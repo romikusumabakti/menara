@@ -304,20 +304,6 @@ export async function pendingJobData<N extends JobName>(
   );
 }
 
-/**
- * The payloads of the jobs named `name` that a worker is running right now
- * (not the ones still waiting), e.g. the restores whose scratch databases are
- * not leftovers.
- */
-export async function activeJobData<N extends JobName>(
-  name: N
-): Promise<JobMap[N][]> {
-  const jobs = await getQueue().getJobs(["active"]);
-  return jobs
-    .filter((job) => job?.name === name)
-    .map((job) => migrateLegacyPayload(name, job.data) as JobMap[N]);
-}
-
 /** Whether a job with this id is still queued, running or retained. */
 export async function jobExists(jobId: string): Promise<boolean> {
   return (await getQueue().getJob(jobId)) != null;

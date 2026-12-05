@@ -4,7 +4,9 @@ import {
   setPreviousCopy,
 } from "@/lib/db-restore/copies";
 import {
+  restoreDumpUnsupported,
   restoreNameReserved,
+  restoreNeedsReview,
   restoreSwapFailed,
 } from "@/lib/db-restore/errors";
 import {
@@ -35,6 +37,7 @@ import {
   parseMssqlFileList,
   pgCreateDatabaseQuery,
   pgPsqlPipeline,
+  pgQuoteId,
   pgQuoteLiteral,
   pgRenameDatabaseQuery,
   pgRestorePipeline,
@@ -51,9 +54,11 @@ import { shq } from "@/lib/sh";
 // recorded. A failure before the swap drops the scratch and leaves D alone.
 //
 // It only ever drops names this run created (its scratch), leftover scratch
-// databases of D while no other restore of the location runs, and the
-// previous copy the bookkeeping recorded (lib/db-restore/copies) — never a
-// database found by its name alone.
+// databases of D, and the previous copy the bookkeeping recorded
+// (lib/db-restore/copies) — never a database found by its name alone. The
+// caller holds the location lock (withDatabaseLocationLock) around it, so
+// no other restore, undo or delete of D runs meanwhile and every scratch of
+// D found here is a leftover.
 
 export type SwapEngine = "postgres" | "mssql";
 
@@ -76,8 +81,6 @@ export type SwapContext = {
   log: (line: string) => Promise<void>;
   /** Logs `label`, runs `fn`, logs the failure and rethrows. */
   step: <T>(label: string, fn: () => Promise<T>) => Promise<T>;
-  /** Whether another restore of this location is running right now. */
-  otherRestoreActive: () => Promise<boolean>;
   now?: () => Date;
   retryDelayMs?: number;
 };
@@ -95,12 +98,18 @@ export type SwapRestore = {
 /** Attempts of the PostgreSQL swap when a session reconnects (55006). */
 const PG_SWAP_ATTEMPTS = 3;
 
+/** How long a rename may wait for a lock before the attempt fails. */
+const PG_SWAP_LOCK_TIMEOUT = "30s";
+
 const message = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
 
 // --- reading the server -------------------------------------------------------
 
-type Present = Map<string, { name: string; state: string }>;
+type Present = Map<
+  string,
+  { name: string; state: string; allowConnections: boolean }
+>;
 
 function pgShell(sql: string): string {
   return `psql -X -At -v ON_ERROR_STOP=on -U postgres -d postgres -c ${shq(sql)}`;
@@ -117,14 +126,18 @@ async function listDatabases(
     const out = await ctx.exec({
       kind: "pg",
       inner: pgShell(
-        "SELECT encode(convert_to(datname, 'UTF8'), 'hex') FROM pg_database"
+        "SELECT encode(convert_to(datname, 'UTF8'), 'hex') || ' ' || datallowconn FROM pg_database"
       ),
     });
     for (const line of out.split("\n")) {
-      const hex = line.trim();
-      if (!/^(?:[0-9a-f]{2})+$/.test(hex)) continue;
-      const name = Buffer.from(hex, "hex").toString("utf8");
-      present.set(name, { name, state: "ONLINE" });
+      const m = /^((?:[0-9a-f]{2})+) (true|false)$/.exec(line.trim());
+      if (!m?.[1]) continue;
+      const name = Buffer.from(m[1], "hex").toString("utf8");
+      present.set(name, {
+        name,
+        state: "ONLINE",
+        allowConnections: m[2] === "true",
+      });
     }
     return present;
   }
@@ -135,7 +148,11 @@ async function listDatabases(
     flags: MSSQL_FILE_LIST_FLAGS,
   });
   for (const row of parseMssqlRenameState(out)) {
-    present.set(row.name.toLowerCase(), { name: row.name, state: row.state });
+    present.set(row.name.toLowerCase(), {
+      name: row.name,
+      state: row.state,
+      allowConnections: true,
+    });
   }
   return present;
 }
@@ -231,13 +248,30 @@ export async function restoreBySwap(
   const recorded =
     copy?.mechanism === "swap" && norm(copy.copyName) === norm(previous);
 
-  await cleanUpLeftovers(ctx, engine, d, { present, norm, dExists, recorded });
+  const scratches = scratchesOf(engine, d, present, norm);
+
+  if (!dExists) {
+    // A dropped D whose copy was kept, or a swap that stopped half way: a
+    // fresh D would bury them.
+    const artifacts = [
+      ...(has(previous) ? [present.get(norm(previous))?.name ?? previous] : []),
+      ...(has(retiring) ? [present.get(norm(retiring))?.name ?? retiring] : []),
+      ...scratches,
+    ];
+    if (artifacts.length > 0) throw restoreNeedsReview(d, artifacts);
+  } else {
+    await cleanUpLeftovers(ctx, engine, d, scratches, {
+      present,
+      norm,
+      recorded,
+    });
+  }
 
   if (has(scratch)) throw restoreNameReserved(scratch);
+  if (has(retiring)) throw restoreNameReserved(retiring);
   let useRetiring = false;
   if (dExists && has(previous)) {
     if (!recorded) throw restoreNameReserved(previous);
-    if (has(retiring)) throw restoreNameReserved(retiring);
     useRetiring = true;
   }
 
@@ -253,7 +287,8 @@ export async function restoreBySwap(
           scratch,
           previous,
           dExists,
-          useRetiring ? retiring : null
+          useRetiring ? retiring : null,
+          present.get(d)?.allowConnections ?? true
         )
       : mssqlSwap(
           ctx,
@@ -269,30 +304,35 @@ export async function restoreBySwap(
   if (!dExists) return { previous: null, replacedCopy: null };
 
   const sizeBytes = await databaseSize(ctx, engine, previous);
+  const input = {
+    mechanism: "swap" as const,
+    copyName: previous,
+    sizeBytes,
+    sourceBackup: r.filename,
+    runId: ctx.runId,
+    restoredBy: ctx.restoredBy,
+  };
   let bookkept = false;
-  try {
-    await setPreviousCopy(ctx.loc, d, {
-      mechanism: "swap",
-      copyName: previous,
-      sizeBytes,
-      sourceBackup: r.filename,
-      runId: ctx.runId,
-      restoredBy: ctx.restoredBy,
-    });
-    bookkept = true;
-  } catch (err) {
+  for (let attempt = 1; attempt <= 2 && !bookkept; attempt++) {
+    try {
+      await setPreviousCopy(ctx.loc, d, input);
+      bookkept = true;
+    } catch (err) {
+      await ctx.log(
+        `⚠ The previous copy ${previous} could not be recorded (attempt ${attempt} of 2): ${message(err)}`
+      );
+    }
+  }
+  if (!bookkept) {
+    // The restore itself succeeded. Without the record Menara cannot tell
+    // its copy from a stranger's, so the next restore stops at it.
     await ctx.log(
-      `⚠ The previous copy ${previous} could not be recorded: ${message(err)}`
+      `⚠ ${d} was restored, but its previous copy ${previous} is not recorded. The next restore of ${d} will be refused until the previous copy is resolved${useRetiring ? ` (the older copy ${retiring} was also left in place)` : ""}.`
     );
+    return { previous, replacedCopy: useRetiring ? retiring : null };
   }
 
   if (!useRetiring) return { previous, replacedCopy: null };
-  if (!bookkept) {
-    // The bookkeeping still describes the older copy; the next restore
-    // drops the leftover once it can tell them apart.
-    await ctx.log(`⚠ The older previous copy ${retiring} was left in place`);
-    return { previous, replacedCopy: retiring };
-  }
   await ctx.step("Removing older previous copy", async () => {
     try {
       await ctx.exec(dropCommand(engine, retiring), { long: true });
@@ -307,31 +347,16 @@ export async function restoreBySwap(
   return { previous, replacedCopy: retiring };
 }
 
-/**
- * Before a new attempt: drop scratch databases of D a crashed run left, and
- * resolve a D__retiring a crashed swap left (renamed back when there is no
- * D__previous, dropped when the bookkeeping records D__previous, else left
- * and logged). Only while D exists — without D a leftover may be the only
- * copy of its data — and no other restore of this location runs.
- */
-async function cleanUpLeftovers(
-  ctx: SwapContext,
+/** Scratch databases of D on the server (shortened names included). */
+function scratchesOf(
   engine: SwapEngine,
   d: string,
-  s: {
-    present: Present;
-    norm: (n: string) => string;
-    dExists: boolean;
-    recorded: boolean;
-  }
-): Promise<void> {
-  const { present, norm } = s;
-  const has = (name: string) => present.has(norm(name));
-  const previous = previousName(engine, d);
-  const retiring = retiringName(engine, d);
-  // The part before the stamp depends on D only (shortened names included).
+  present: Present,
+  norm: (n: string) => string
+): string[] {
+  // The part before the stamp depends on D only.
   const base = parseRestoreArtifact(scratchName(engine, d, new Date(0)))?.base;
-  const scratches = [...present.values()]
+  return [...present.values()]
     .map((e) => e.name)
     .filter((name) => {
       const artifact = parseRestoreArtifact(name);
@@ -341,21 +366,30 @@ async function cleanUpLeftovers(
         norm(artifact.base) === norm(base)
       );
     });
-  const leftovers = [...scratches, ...(has(retiring) ? [retiring] : [])];
-  if (leftovers.length === 0) return;
+}
 
-  if (!s.dExists) {
-    await ctx.log(
-      `⚠ ${d} does not exist; left in place: ${leftovers.join(", ")}`
-    );
-    return;
+/**
+ * Before a new attempt on an existing D: drop the scratch databases of D a
+ * crashed run left (the location lock rules out a running one), and resolve
+ * a D__retiring a crashed swap left — only when the bookkeeping records
+ * D__previous as D's copy: renamed back when D__previous is gone, dropped
+ * when it is there. Otherwise it is left in place (the caller then refuses).
+ */
+async function cleanUpLeftovers(
+  ctx: SwapContext,
+  engine: SwapEngine,
+  d: string,
+  scratches: string[],
+  s: {
+    present: Present;
+    norm: (n: string) => string;
+    recorded: boolean;
   }
-  if (await ctx.otherRestoreActive()) {
-    await ctx.log(
-      `⚠ Another restore on this database server is running; left in place: ${leftovers.join(", ")}`
-    );
-    return;
-  }
+): Promise<void> {
+  const { present, norm } = s;
+  const has = (name: string) => present.has(norm(name));
+  const previous = previousName(engine, d);
+  const retiring = retiringName(engine, d);
 
   for (const name of scratches) {
     await ctx.step(`Removing leftover ${name}`, () =>
@@ -365,19 +399,26 @@ async function cleanUpLeftovers(
   }
 
   if (!has(retiring)) return;
+  if (!s.recorded) {
+    await ctx.log(`⚠ ${retiring} is not a copy Menara recorded; left in place`);
+    return;
+  }
   if (!has(previous)) {
     await ctx.step(`Renaming leftover ${retiring} back to ${previous}`, () =>
       ctx.exec(renameCommand(engine, retiring, previous), { long: true })
     );
+    const entry = present.get(norm(retiring));
     present.delete(norm(retiring));
-    present.set(norm(previous), { name: previous, state: "ONLINE" });
-  } else if (s.recorded) {
+    present.set(norm(previous), {
+      name: previous,
+      state: entry?.state ?? "ONLINE",
+      allowConnections: entry?.allowConnections ?? true,
+    });
+  } else {
     await ctx.step(`Removing leftover ${retiring}`, () =>
       ctx.exec(dropCommand(engine, retiring), { long: true })
     );
     present.delete(norm(retiring));
-  } else {
-    await ctx.log(`⚠ ${retiring} is not a copy Menara recorded; left in place`);
   }
 }
 
@@ -450,6 +491,14 @@ async function loadScratch(
     );
   } catch (err) {
     if (created) await dropOwn(ctx, engine, scratch);
+    // The dump guard in pgRestorePipeline names what it refused.
+    const refused =
+      err instanceof RemoteCommandError
+        ? /restoreDumpUnsupported: (\\connect|CREATE DATABASE|DROP DATABASE)/.exec(
+            err.stderr
+          )?.[1]
+        : undefined;
+    if (refused) throw restoreDumpUnsupported(refused);
     throw err;
   }
 }
@@ -483,10 +532,15 @@ function swapOutcome(
 }
 
 /**
- * The PostgreSQL swap: one transaction (pgSwapSql), retried when a session
- * reconnected between the terminate and the renames (55006). Any other
- * failure — including a lost connection, after which COMMIT may or may not
- * have happened — is decided by reading pg_database back.
+ * The PostgreSQL swap: one transaction (pgSwapSql). D stops accepting
+ * connections first (ALLOW_CONNECTIONS false), so pools reconnecting after
+ * the terminate cannot hold the rename off; a rename waits at most
+ * PG_SWAP_LOCK_TIMEOUT for a lock. Retried when a session still got in
+ * (55006), at most PG_SWAP_ATTEMPTS times. Any other failure — including a
+ * lost connection, after which COMMIT may or may not have happened — is
+ * decided by reading pg_database back. Whatever happens, D and its previous
+ * copy accept connections again afterwards when D did before (the new D got
+ * D's setting from pgFinalizeDatabaseSql).
  */
 async function pgSwap(
   ctx: SwapContext,
@@ -494,7 +548,49 @@ async function pgSwap(
   scratch: string,
   previous: string,
   dExists: boolean,
-  retiring: string | null
+  retiring: string | null,
+  allowedConnections: boolean
+): Promise<void> {
+  const block = dExists && allowedConnections;
+  try {
+    await pgSwapAttempts(ctx, d, scratch, previous, dExists, retiring, block);
+  } finally {
+    if (block) await pgAllowConnections(ctx, [d, previous]);
+  }
+}
+
+/** Best effort: let `names` (those that exist) accept connections again. */
+async function pgAllowConnections(
+  ctx: SwapContext,
+  names: string[]
+): Promise<void> {
+  const list = names.map(pgQuoteLiteral).join(", ");
+  try {
+    await ctx.exec(
+      {
+        kind: "pg",
+        inner: pgPsqlPipeline(
+          "SELECT format('ALTER DATABASE %I ALLOW_CONNECTIONS true', datname) FROM pg_database\n" +
+            `WHERE datname IN (${list}) AND NOT datallowconn \\gexec`
+        ),
+      },
+      { long: true }
+    );
+  } catch (err) {
+    await ctx.log(
+      `⚠ Could not let ${names.join(", ")} accept connections again: ${message(err)}`
+    );
+  }
+}
+
+async function pgSwapAttempts(
+  ctx: SwapContext,
+  d: string,
+  scratch: string,
+  previous: string,
+  dExists: boolean,
+  retiring: string | null,
+  block: boolean
 ): Promise<void> {
   const renames = !dExists
     ? `BEGIN;\n${pgRenameDatabaseQuery(scratch, d)}\nCOMMIT;`
@@ -502,7 +598,16 @@ async function pgSwap(
       ? pgSwapSql(d, scratch, previous)
       : pgSwapSql(d, scratch, previous, retiring);
   // Verbose errors carry the SQLSTATE in psql's stderr.
-  const inner = pgPsqlPipeline(`\\set VERBOSITY verbose\n${renames}`);
+  const inner = pgPsqlPipeline(
+    [
+      "\\set VERBOSITY verbose",
+      `SET lock_timeout = ${pgQuoteLiteral(PG_SWAP_LOCK_TIMEOUT)};`,
+      ...(block
+        ? [`ALTER DATABASE ${pgQuoteId(d)} ALLOW_CONNECTIONS false;`]
+        : []),
+      renames,
+    ].join("\n")
+  );
   for (let attempt = 1; ; attempt++) {
     try {
       await ctx.exec({ kind: "pg", inner }, { long: true });

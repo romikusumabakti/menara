@@ -43,15 +43,19 @@ vi.mock("@/lib/run-progress", () => ({
   failRun: async () => {},
 }));
 
-// The swap restore's bookkeeping, running-restore lookup and run actor.
+// The swap restore's bookkeeping, location lock and run actor.
 vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
   getPreviousCopy: async () => null,
   setPreviousCopy: async () => null,
 }));
-vi.mock("@/lib/queue", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/queue")>()),
-  activeJobData: async () => [],
+vi.mock("@/lib/db-restore/lock", () => ({
+  withDatabaseLocationLock: async (
+    _loc: unknown,
+    _engine: unknown,
+    _database: unknown,
+    fn: () => Promise<unknown>
+  ) => await fn(),
 }));
 vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),

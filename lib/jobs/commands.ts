@@ -303,12 +303,41 @@ copy { print; if ($0 == "\\.") copy = 0; next }
 `;
 
 /**
+ * awk guard for a plain dump restored into a database of Menara's choosing:
+ * a line (outside COPY data, ignoring case and leading blanks) that switches
+ * databases (`\connect`, `\c`) or creates or drops one would act outside
+ * the target, so the stream stops before it with
+ * `restoreDumpUnsupported: <statement>` on stderr and exit 3 (pipefail fails
+ * the restore; psql never sees the line). Line by line, so a dump of any
+ * size streams through. Menara's own dumps (pg_dump without --create)
+ * contain none of these.
+ */
+const PG_DUMP_GUARD_AWK = String.raw`
+copy { print; if ($0 == "\\.") copy = 0; next }
+/^COPY .* FROM stdin;$/ { copy = 1; print; next }
+{
+  l = tolower($0)
+  sub(/^[ \t]+/, "", l)
+  bad = ""
+  if (l ~ /^\\(c|connect)([ \t]|$)/) bad = "\\connect"
+  else if (l ~ /^drop[ \t]+database([ \t]|$)/) bad = "DROP DATABASE"
+  else if (l ~ /^create[ \t]+database([ \t]|$)/) bad = "CREATE DATABASE"
+  if (bad != "") {
+    print "restoreDumpUnsupported: " bad > "/dev/stderr"
+    exit 3
+  }
+  print
+}
+`;
+
+/**
  * The inner shell command that feeds a dump file into `psql`. Branches on the
  * file suffix so both gzipped (`.sql.gz`) and plain (`.sql`) dumps produced by
  * the backup handler restore. `set -o pipefail` is what makes a failing
  * `gunzip` (or the role filter) fail the whole command instead of being masked
  * by psql's exit code.
  *
+ * PG_DUMP_GUARD_AWK refuses a dump that would leave the target database.
  * The dump runs through PG_ROLE_FILTER_AWK so a dump from another server
  * restores even when its roles don't exist here. psql's stdout — one command
  * tag per statement — goes to /dev/null: it is thousands of lines of noise that
@@ -323,9 +352,10 @@ export function pgRestorePipeline(
     `roles=$(psql -X -At -U postgres -d postgres ` +
     `-c ${shq("SELECT rolname FROM pg_roles")}) || exit 1`;
   const reader = gzipped ? `gunzip -c ${shq(source)}` : `cat ${shq(source)}`;
+  const guard = `awk ${shq(PG_DUMP_GUARD_AWK)}`;
   const filter = `awk -v roles="$roles" ${shq(PG_ROLE_FILTER_AWK)}`;
   const psqlCmd = `psql -X -q -v ON_ERROR_STOP=on -U postgres -d ${shq(database)} > /dev/null`;
-  return `set -o pipefail; ${roles}; ${reader} | ${filter} | ${psqlCmd}`;
+  return `set -o pipefail; ${roles}; ${reader} | ${guard} | ${filter} | ${psqlCmd}`;
 }
 
 // --- Shared Postgres databases ----------------------------------------------

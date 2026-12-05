@@ -100,6 +100,40 @@ describe("useRunErrorText", () => {
     );
   });
 
+  it("renders the other restore refusals", async () => {
+    expect(
+      await textFor({
+        errorMessage: "x",
+        errorCode: "restoreNeedsReview",
+        errorParams: {
+          database: "acme",
+          artifacts: ["acme__previous", "acme__retiring"],
+        },
+      })
+    ).toBe(
+      "acme does not exist, but acme__previous, acme__retiring still do. The restore did not start, so they are not buried under a new acme. Restore the previous version or remove them first."
+    );
+    expect(
+      await textFor({
+        errorMessage: "x",
+        errorCode: "restoreLocationBusy",
+        errorParams: { database: "acme" },
+      })
+    ).toBe(
+      "Another restore, undo or delete of acme is running. Try again when it has finished."
+    );
+    expect(
+      await textFor(
+        {
+          errorMessage: "x",
+          errorCode: "restoreDumpUnsupported",
+          errorParams: { statement: "CREATE DATABASE" },
+        },
+        "id"
+      )
+    ).toContain("Dump berisi CREATE DATABASE");
+  });
+
   it("falls back to the stored message for an unknown or missing code", async () => {
     expect(
       await textFor({

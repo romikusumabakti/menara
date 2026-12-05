@@ -650,7 +650,9 @@
     "noEnvironment": "لم يتم العثور على بيئة.",
     "loadingBackups": "جارٍ تحميل النسخ الاحتياطية…",
     "confirmDescriptionCrossEnvironment": "استعادة {dbName} من {filename} (المصدر: {sourceName})؟ سيؤدي هذا إلى الكتابة فوق قاعدة البيانات الحالية.",
-    "advancedOptions": "خيارات متقدمة"
+    "advancedOptions": "خيارات متقدمة",
+    "keptNote": "يُحتفظ بقاعدة البيانات الحالية كنسخة سابقة حتى استعادتك التالية.",
+    "keptNoteDump": "تُحفظ قاعدة البيانات الحالية أولًا كملف نسخ احتياطي، ثم يُحتفظ بها كنسخة سابقة حتى استعادتك التالية."
   },
   "backupRestore": {
     "title": "النسخ الاحتياطي والاستعادة",
@@ -717,7 +719,35 @@
     "count": "{count, plural, other {# قاعدة بيانات}}",
     "dropConfirmTypingLabel": "اكتب اسم قاعدة البيانات للتأكيد",
     "dropConfirmTypingPlaceholder": "أدخل اسم قاعدة البيانات",
-    "backupsCount": "{count, plural, zero {لا نسخ احتياطية} one {نسخة احتياطية واحدة} two {نسختان احتياطيتان} few {# نسخ احتياطية} many {# نسخة احتياطية} other {# نسخة احتياطية}}"
+    "backupsCount": "{count, plural, zero {لا نسخ احتياطية} one {نسخة احتياطية واحدة} two {نسختان احتياطيتان} few {# نسخ احتياطية} many {# نسخة احتياطية} other {# نسخة احتياطية}}",
+    "previousToggle": "النسخة السابقة",
+    "previousToggleLabel": "عرض النسخة السابقة من {database}",
+    "previousSummary": "{kind, select, byFileAndPerson {النسخة السابقة من {time} ({size})، استُبدلت باستعادة {file} بواسطة {person}} byFile {النسخة السابقة من {time} ({size})، استُبدلت باستعادة {file}} undo {النسخة السابقة من {time} ({size})، استُبدلت عند التراجع عن استعادة} other {النسخة السابقة من {time} ({size})، استُبدلت باستعادة}}",
+    "previousTimeUnknown": "وقت غير معروف",
+    "previousSizeUnknown": "الحجم غير معروف",
+    "previousLoading": "جارٍ فحص النسخة السابقة…",
+    "previousLoadFailed": "تعذّرت قراءة النسخة السابقة. حاول مرة أخرى بعد قليل.",
+    "undoRestore": "التراجع عن الاستعادة",
+    "undoConfirmTitle": "التراجع عن استعادة {database}؟",
+    "undoConfirmDescription": "تعود {database} إلى نسخة {time}؛ وتصبح النسخة الحالية هي النسخة السابقة.",
+    "undoTaskTitle": "التراجع عن الاستعادة",
+    "deletePrevious": "حذف النسخة السابقة",
+    "deleteConfirmTitle": "حذف النسخة السابقة من {database}؟",
+    "deleteConfirmDescription": "ستُحذف النسخة السابقة نهائيًا، ولن يكون التراجع عن الاستعادة ممكنًا بعد ذلك.",
+    "deleteForgetDescription": "يُحذف سجل Menara فقط. تبقى النسخة على الخادم الذي كانت عليه {database}، ولن يكون التراجع عن الاستعادة ممكنًا بعد ذلك.",
+    "deleteTaskTitle": "حذف النسخة السابقة",
+    "previousDeleted": "تم حذف النسخة السابقة",
+    "needsReviewWarning": "توقفت استعادة {database} في منتصفها وتركت {artifacts} على الخادم. لا يتوفر التراجع حتى تُحل المشكلة. اطلب من مهندس حلّها.",
+    "adoptableNote": "توجد نسخة سابقة باسم {copy} ({size}، أُنشئت {age}) لكنها غير مسجّلة.",
+    "adoptButton": "الاحتفاظ بها كنسخة سابقة",
+    "adoptConfirmTitle": "الاحتفاظ بـ {copy} كنسخة سابقة؟",
+    "adoptConfirmDescription": "حجم {copy} هو {size} وقد أُنشئت {age}. ستسجّلها Menara كنسخة سابقة من {database}؛ وستحلّ الاستعادة التالية محلها.",
+    "adopted": "تم تسجيل النسخة السابقة",
+    "serverMismatchNote": "هذه النسخة السابقة موجودة على خادم آخر",
+    "notVerifiedNote": "لم يتم الفحص — استعادة قيد التنفيذ",
+    "droppedName": "{database} (محذوفة)",
+    "restorePreviousAs": "استعادة النسخة السابقة باسم {database}",
+    "restorePreviousAsTaskTitle": "استعادة النسخة السابقة"
   },
   "mockTime": {
     "title": "محاكاة الوقت",
@@ -4724,7 +4754,8 @@
     "restoreUndoFailed": "{state, select, restored {تعذّر التراجع عن الاستعادة في منتصف العملية. تم التراجع عن إعادة التسمية، فبقيت قاعدة البيانات ونسختها السابقة كما كانتا. أعد المحاولة.} unchanged {تعذّر التراجع عن الاستعادة قبل إعادة تسمية أي شيء، لذا لم تتغير قاعدة البيانات ونسختها السابقة. أعد المحاولة.} other {تعذّر التراجع عن الاستعادة، ولم يتمكن Menara من تحديد الاسم الذي تحمله كل قاعدة بيانات الآن. افحص قواعد البيانات على الخادم قبل أي إجراء آخر.}}",
     "previousCopyExists": "لـ {database} نسخة سابقة احتفظت بها عملية استعادة. احذف تلك النسخة السابقة أولًا أو اختر اسمًا آخر.",
     "databaseIsPreviousCopy": "{database} هي النسخة السابقة لـ {of} احتفظت بها عملية استعادة. تراجع عنها أو احذفها من {of} بدلًا من ذلك.",
-    "databaseRenameFailed": "{state, select, restored {تعذّرت إعادة تسمية {from} إلى {to} في منتصف العملية. تم التراجع عن إعادة التسمية، فاحتفظت {from} ونسختها السابقة باسميهما.} unchanged {تعذّرت إعادة تسمية {from} إلى {to} قبل إعادة تسمية أي شيء، لذا لم تتغير {from} ونسختها السابقة.} other {تعذّرت إعادة تسمية {from} إلى {to}، ولم يتمكن Menara من تحديد الاسم الذي تحمله كل قاعدة بيانات الآن. افحص قواعد البيانات على الخادم قبل أي إجراء آخر.}}"
+    "databaseRenameFailed": "{state, select, restored {تعذّرت إعادة تسمية {from} إلى {to} في منتصف العملية. تم التراجع عن إعادة التسمية، فاحتفظت {from} ونسختها السابقة باسميهما.} unchanged {تعذّرت إعادة تسمية {from} إلى {to} قبل إعادة تسمية أي شيء، لذا لم تتغير {from} ونسختها السابقة.} other {تعذّرت إعادة تسمية {from} إلى {to}، ولم يتمكن Menara من تحديد الاسم الذي تحمله كل قاعدة بيانات الآن. افحص قواعد البيانات على الخادم قبل أي إجراء آخر.}}",
+    "diskFullPreviousCopy": "احذف النسخة السابقة ({size}) لتوفير مساحة."
   },
   "disk": {
     "column": "القرص",

@@ -650,7 +650,9 @@
     "noEnvironment": "No se encontró ningún entorno.",
     "loadingBackups": "Cargando copias de seguridad…",
     "confirmDescriptionCrossEnvironment": "¿Restaurar {dbName} desde {filename} (origen: {sourceName})? Esto sobrescribirá la base de datos actual.",
-    "advancedOptions": "Opciones avanzadas"
+    "advancedOptions": "Opciones avanzadas",
+    "keptNote": "La base de datos actual se conserva como versión anterior hasta la próxima restauración.",
+    "keptNoteDump": "La base de datos actual se guarda primero como archivo de copia de seguridad y se conserva como versión anterior hasta la próxima restauración."
   },
   "backupRestore": {
     "title": "Copia de seguridad y restauración",
@@ -717,7 +719,35 @@
     "count": "{count, plural, one {# base de datos} other {# bases de datos}}",
     "dropConfirmTypingLabel": "Escribe el nombre de la base de datos para confirmar",
     "dropConfirmTypingPlaceholder": "Introduce el nombre de la base de datos",
-    "backupsCount": "{count, plural, one {# copia de seguridad} other {# copias de seguridad}}"
+    "backupsCount": "{count, plural, one {# copia de seguridad} other {# copias de seguridad}}",
+    "previousToggle": "Versión anterior",
+    "previousToggleLabel": "Mostrar la versión anterior de {database}",
+    "previousSummary": "{kind, select, byFileAndPerson {Versión anterior de {time} ({size}), reemplazada por una restauración de {file} hecha por {person}} byFile {Versión anterior de {time} ({size}), reemplazada por una restauración de {file}} undo {Versión anterior de {time} ({size}), reemplazada al deshacer una restauración} other {Versión anterior de {time} ({size}), reemplazada por una restauración}}",
+    "previousTimeUnknown": "hora desconocida",
+    "previousSizeUnknown": "tamaño desconocido",
+    "previousLoading": "Comprobando la versión anterior…",
+    "previousLoadFailed": "No se pudo leer la versión anterior. Inténtelo de nuevo en un momento.",
+    "undoRestore": "Deshacer restauración",
+    "undoConfirmTitle": "¿Deshacer la restauración de {database}?",
+    "undoConfirmDescription": "{database} vuelve a la versión de {time}; la versión actual pasa a ser la versión anterior.",
+    "undoTaskTitle": "Deshacer restauración",
+    "deletePrevious": "Eliminar versión anterior",
+    "deleteConfirmTitle": "¿Eliminar la versión anterior de {database}?",
+    "deleteConfirmDescription": "La versión anterior se elimina de forma definitiva. Ya no se podrá deshacer la restauración.",
+    "deleteForgetDescription": "Solo se elimina el registro de Menara. La copia permanece en el servidor donde vivía {database}, y ya no se podrá deshacer la restauración.",
+    "deleteTaskTitle": "Eliminar versión anterior",
+    "previousDeleted": "Versión anterior eliminada",
+    "needsReviewWarning": "Una restauración de {database} se detuvo a medias y dejó {artifacts} en el servidor. No se ofrece deshacer hasta que se resuelva. Pida a un ingeniero que lo resuelva.",
+    "adoptableNote": "Existe una copia anterior llamada {copy} ({size}, creada {age}), pero no está registrada.",
+    "adoptButton": "Conservar como versión anterior",
+    "adoptConfirmTitle": "¿Conservar {copy} como versión anterior?",
+    "adoptConfirmDescription": "{copy} ocupa {size} y se creó {age}. Menara la registrará como versión anterior de {database}; la próxima restauración la reemplazará.",
+    "adopted": "Versión anterior registrada",
+    "serverMismatchNote": "Esta versión anterior está en otro servidor",
+    "notVerifiedNote": "Sin comprobar: hay una restauración en curso",
+    "droppedName": "{database} (eliminada)",
+    "restorePreviousAs": "Restaurar la versión anterior como {database}",
+    "restorePreviousAsTaskTitle": "Restaurar versión anterior"
   },
   "mockTime": {
     "title": "Tiempo simulado",
@@ -4724,7 +4754,8 @@
     "restoreUndoFailed": "{state, select, restored {No se pudo deshacer la restauración a mitad del proceso. Se deshicieron los cambios de nombre, así que la base de datos y su versión anterior quedan como estaban. Vuelva a intentarlo.} unchanged {No se pudo deshacer la restauración antes de cambiar ningún nombre, así que la base de datos y su versión anterior no cambiaron. Vuelva a intentarlo.} other {No se pudo deshacer la restauración y Menara no puede determinar qué nombre tiene ahora cada base de datos. Revise las bases de datos del servidor antes de hacer nada más.}}",
     "previousCopyExists": "{database} ya tiene una versión anterior guardada por una restauración. Elimine primero esa versión anterior o elija otro nombre.",
     "databaseIsPreviousCopy": "{database} es la versión anterior de {of}, guardada por una restauración. Deshágala o elimínela desde {of}.",
-    "databaseRenameFailed": "{state, select, restored {No se pudo renombrar {from} a {to} a mitad del proceso. Se deshicieron los cambios de nombre, así que {from} y su versión anterior conservan sus nombres.} unchanged {No se pudo renombrar {from} a {to} antes de cambiar ningún nombre, así que {from} y su versión anterior no cambiaron.} other {No se pudo renombrar {from} a {to} y Menara no puede determinar qué nombre tiene ahora cada base de datos. Revise las bases de datos del servidor antes de hacer nada más.}}"
+    "databaseRenameFailed": "{state, select, restored {No se pudo renombrar {from} a {to} a mitad del proceso. Se deshicieron los cambios de nombre, así que {from} y su versión anterior conservan sus nombres.} unchanged {No se pudo renombrar {from} a {to} antes de cambiar ningún nombre, así que {from} y su versión anterior no cambiaron.} other {No se pudo renombrar {from} a {to} y Menara no puede determinar qué nombre tiene ahora cada base de datos. Revise las bases de datos del servidor antes de hacer nada más.}}",
+    "diskFullPreviousCopy": "Elimine la copia anterior ({size}) para liberar espacio."
   },
   "disk": {
     "column": "Disco",

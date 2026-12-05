@@ -34,7 +34,7 @@ export function useRunErrorText(): (run: RunErrorFields) => string {
               : path
                 ? "path"
                 : "other";
-        return t("diskFull", {
+        const text = t("diskFull", {
           variant,
           server: asString(p.server),
           host: asString(p.host),
@@ -42,6 +42,12 @@ export function useRunErrorText(): (run: RunErrorFields) => string {
           free: free === null ? "" : formatBytes(free),
           needed: needed === null ? "" : formatBytes(needed),
         });
+        // Deleting the database's previous copy (a restore keeps one) frees
+        // its size on the same disk.
+        const previous = asBytes(p.previousCopyBytes);
+        return previous === null
+          ? text
+          : `${text} ${t("diskFullPreviousCopy", { size: formatBytes(previous) })}`;
       }
       if (run.errorCode === "restoreSwapFailed") {
         return t("restoreSwapFailed", {

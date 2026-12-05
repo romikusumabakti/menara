@@ -650,7 +650,9 @@
     "noEnvironment": "No environment found.",
     "loadingBackups": "Loading backups…",
     "confirmDescriptionCrossEnvironment": "Restore {dbName} from {filename} (source: {sourceName})? This will overwrite the current database.",
-    "advancedOptions": "Advanced options"
+    "advancedOptions": "Advanced options",
+    "keptNote": "The current database is kept as the previous version until your next restore.",
+    "keptNoteDump": "The current database is saved as a backup file first, and kept as the previous version until your next restore."
   },
   "backupRestore": {
     "title": "Backup & restore",
@@ -717,7 +719,35 @@
     "count": "{count, plural, one {# database} other {# databases}}",
     "dropConfirmTypingLabel": "Type the database name to confirm",
     "dropConfirmTypingPlaceholder": "Enter the database name",
-    "backupsCount": "{count, plural, one {# backup} other {# backups}}"
+    "backupsCount": "{count, plural, one {# backup} other {# backups}}",
+    "previousToggle": "Previous version",
+    "previousToggleLabel": "Show the previous version of {database}",
+    "previousSummary": "{kind, select, byFileAndPerson {Previous version from {time} ({size}), replaced by a restore of {file} by {person}} byFile {Previous version from {time} ({size}), replaced by a restore of {file}} undo {Previous version from {time} ({size}), replaced by undoing a restore} other {Previous version from {time} ({size}), replaced by a restore}}",
+    "previousTimeUnknown": "unknown time",
+    "previousSizeUnknown": "size unknown",
+    "previousLoading": "Checking the previous version…",
+    "previousLoadFailed": "The previous version could not be read. Try again in a moment.",
+    "undoRestore": "Undo restore",
+    "undoConfirmTitle": "Undo the restore of {database}?",
+    "undoConfirmDescription": "{database} goes back to the version from {time}; the current version becomes the previous version.",
+    "undoTaskTitle": "Undo restore",
+    "deletePrevious": "Delete previous version",
+    "deleteConfirmTitle": "Delete the previous version of {database}?",
+    "deleteConfirmDescription": "The previous version is removed for good. Undo will no longer be possible.",
+    "deleteForgetDescription": "Only Menara's record is removed. The copy stays on the server {database} used to live on, and Undo will no longer be possible.",
+    "deleteTaskTitle": "Delete previous version",
+    "previousDeleted": "Previous version deleted",
+    "needsReviewWarning": "A restore of {database} stopped half way and left {artifacts} on the server. Undo is not offered until this is resolved. Ask an engineer to resolve it.",
+    "adoptableNote": "An earlier copy named {copy} exists ({size}, created {age}) but isn't recorded.",
+    "adoptButton": "Keep as previous version",
+    "adoptConfirmTitle": "Keep {copy} as the previous version?",
+    "adoptConfirmDescription": "{copy} is {size} and was created {age}. Menara will record it as the previous version of {database}; the next restore replaces it.",
+    "adopted": "Previous version recorded",
+    "serverMismatchNote": "This previous version is on another server",
+    "notVerifiedNote": "Not checked — a restore is in progress",
+    "droppedName": "{database} (dropped)",
+    "restorePreviousAs": "Restore previous version as {database}",
+    "restorePreviousAsTaskTitle": "Restore previous version"
   },
   "mockTime": {
     "title": "Mock time",
@@ -4724,7 +4754,8 @@
     "restoreUndoFailed": "{state, select, restored {Undoing the restore failed half way. The renames were undone, so the database and its previous version are as they were. Try again.} unchanged {Undoing the restore failed before anything was renamed, so the database and its previous version are unchanged. Try again.} other {Undoing the restore failed and Menara could not tell which database now has which name. Check the server's databases before doing anything else.}}",
     "previousCopyExists": "{database} already has a previous version kept by a restore. Delete that previous version first, or choose another name.",
     "databaseIsPreviousCopy": "{database} is the previous version of {of}, kept by a restore. Undo or delete it from {of} instead.",
-    "databaseRenameFailed": "{state, select, restored {Renaming {from} to {to} failed half way. The renames were undone, so {from} and its previous version keep their names.} unchanged {Renaming {from} to {to} failed before anything was renamed, so {from} and its previous version are unchanged.} other {Renaming {from} to {to} failed and Menara could not tell which database now has which name. Check the server's databases before doing anything else.}}"
+    "databaseRenameFailed": "{state, select, restored {Renaming {from} to {to} failed half way. The renames were undone, so {from} and its previous version keep their names.} unchanged {Renaming {from} to {to} failed before anything was renamed, so {from} and its previous version are unchanged.} other {Renaming {from} to {to} failed and Menara could not tell which database now has which name. Check the server's databases before doing anything else.}}",
+    "diskFullPreviousCopy": "Delete the previous copy ({size}) to make room."
   },
   "disk": {
     "column": "Disk",

@@ -1,4 +1,4 @@
-import { Database, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Database, History, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -26,6 +26,7 @@ import {
   renameDatabase,
 } from "@/web/api/databases";
 import type { EnvironmentWithServers } from "@/web/api/environments";
+import { OrphanedCopyRow, PreviousCopySection } from "./previous-copy";
 
 // Above this many databases the list gets a search box — small lists don't
 // need one and the extra control just adds noise.
@@ -34,9 +35,12 @@ const SEARCH_THRESHOLD = 8;
 export function ManageDatabases({
   environment,
   databases,
+  orphanedCopies = [],
 }: {
   environment: EnvironmentWithServers;
   databases: DatabaseEntry[];
+  // Databases dropped while a restore's previous version is still kept.
+  orphanedCopies?: { database: string; mechanism: "swap" | "dump" }[];
 }) {
   const t = useTranslations("databases");
   const tCommon = useTranslations("common");
@@ -50,6 +54,8 @@ export function ManageDatabases({
   const [taskTitle, setTaskTitle] = React.useState("");
   const [taskTarget, setTaskTarget] = React.useState("");
   const [submitting, startTransition] = React.useTransition();
+  // The one database whose previous version is open: it alone is fetched.
+  const [expanded, setExpanded] = React.useState<string | null>(null);
 
   const showSearch = databases.length > SEARCH_THRESHOLD;
   const filtered = React.useMemo(() => {
@@ -189,7 +195,7 @@ export function ManageDatabases({
         </div>
       )}
 
-      {filtered.length === 0 ? (
+      {filtered.length === 0 && orphanedCopies.length === 0 ? (
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -208,53 +214,89 @@ export function ManageDatabases({
           {filtered.map((d) => (
             <li
               key={d.name}
-              className="flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-muted/30"
+              className="flex flex-col gap-2 px-3 py-2 text-sm transition-colors hover:bg-muted/30"
             >
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <Database className="size-4 shrink-0 text-muted-foreground" />
-                <code className="min-w-0 truncate font-mono text-sm">
-                  {d.name}
-                </code>
-                {d.isDefault && (
-                  <Badge variant="secondary" className="shrink-0">
-                    {t("defaultBadge")}
-                  </Badge>
+              <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <Database className="size-4 shrink-0 text-muted-foreground" />
+                  <code className="min-w-0 truncate font-mono text-sm">
+                    {d.name}
+                  </code>
+                  {d.isDefault && (
+                    <Badge variant="secondary" className="shrink-0">
+                      {t("defaultBadge")}
+                    </Badge>
+                  )}
+                </div>
+                {d.sizeBytes !== undefined && (
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {formatBytes(d.sizeBytes)}
+                  </span>
                 )}
+                {d.hasPreviousCopy && (
+                  <TooltipHint label={t("previousToggle")}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="shrink-0"
+                      data-previous-toggle={d.name}
+                      aria-expanded={expanded === d.name}
+                      aria-label={t("previousToggleLabel", {
+                        database: d.name,
+                      })}
+                      onClick={() =>
+                        setExpanded(expanded === d.name ? null : d.name)
+                      }
+                    >
+                      <History className="size-4" />
+                    </Button>
+                  </TooltipHint>
+                )}
+                <TooltipHint label={t("renameTitle")}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    disabled={d.isDefault || submitting || !canRename}
+                    onClick={() => onRename(d.name)}
+                    title={
+                      d.isDefault ? t("cannotRenameDefault") : t("renameTitle")
+                    }
+                    aria-label={t("renameTitle")}
+                  >
+                    <Pencil className="size-4" />
+                  </Button>
+                </TooltipHint>
+                <TooltipHint label={t("dropTitle")}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 text-destructive hover:text-destructive"
+                    disabled={d.isDefault || submitting || !canDrop}
+                    onClick={() => onDrop(d.name)}
+                    title={
+                      d.isDefault ? t("cannotDropDefault") : t("dropTitle")
+                    }
+                    aria-label={t("dropTitle")}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </TooltipHint>
               </div>
-              {d.sizeBytes !== undefined && (
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {formatBytes(d.sizeBytes)}
-                </span>
+              {d.hasPreviousCopy && expanded === d.name && (
+                <PreviousCopySection
+                  environmentId={environment.id}
+                  database={d.name}
+                />
               )}
-              <TooltipHint label={t("renameTitle")}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  disabled={d.isDefault || submitting || !canRename}
-                  onClick={() => onRename(d.name)}
-                  title={
-                    d.isDefault ? t("cannotRenameDefault") : t("renameTitle")
-                  }
-                  aria-label={t("renameTitle")}
-                >
-                  <Pencil className="size-4" />
-                </Button>
-              </TooltipHint>
-              <TooltipHint label={t("dropTitle")}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 text-destructive hover:text-destructive"
-                  disabled={d.isDefault || submitting || !canDrop}
-                  onClick={() => onDrop(d.name)}
-                  title={d.isDefault ? t("cannotDropDefault") : t("dropTitle")}
-                  aria-label={t("dropTitle")}
-                >
-                  <Trash2 className="size-4" />
-                </Button>
-              </TooltipHint>
             </li>
+          ))}
+          {orphanedCopies.map((c) => (
+            <OrphanedCopyRow
+              key={`dropped:${c.database}`}
+              environmentId={environment.id}
+              database={c.database}
+            />
           ))}
         </ul>
       )}

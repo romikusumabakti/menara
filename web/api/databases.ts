@@ -56,3 +56,52 @@ export type DatabaseEntry = Extract<
   Awaited<ReturnType<typeof getDatabaseList>>,
   { success: true }
 >["data"][number];
+
+// The previous copy a restore kept of one database
+// (server/services/previous-copies.ts). The view is fetched for one database
+// at a time, never per list row.
+const previousRoutes =
+  api.api.environments[":id"].databases[":database"].previous;
+
+export async function getPreviousCopy(environmentId: string, database: string) {
+  return parseResponse(
+    previousRoutes.$get({ param: { id: environmentId, database } })
+  );
+}
+
+export const getPreviousCopyQuery = (
+  ...args: Parameters<typeof getPreviousCopy>
+) =>
+  queryOptions({
+    queryKey: ["databases", "getPreviousCopy", args],
+    queryFn: () => getPreviousCopy(...args),
+    ...REMOTE_PROBE,
+  });
+
+export type PreviousCopyView = NonNullable<
+  Awaited<ReturnType<typeof getPreviousCopy>>
+>;
+
+export async function undoRestore(environmentId: string, database: string) {
+  return parseResponse(
+    previousRoutes.undo.$post({ param: { id: environmentId, database } })
+  );
+}
+
+export async function adoptPreviousCopy(
+  environmentId: string,
+  database: string
+) {
+  return parseResponse(
+    previousRoutes.adopt.$post({ param: { id: environmentId, database } })
+  );
+}
+
+export async function deletePreviousCopy(
+  environmentId: string,
+  database: string
+) {
+  return parseResponse(
+    previousRoutes.$delete({ param: { id: environmentId, database } })
+  );
+}

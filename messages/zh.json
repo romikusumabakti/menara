@@ -650,7 +650,9 @@
     "noEnvironment": "未找到环境。",
     "loadingBackups": "正在加载备份…",
     "confirmDescriptionCrossEnvironment": "从 {filename} 还原 {dbName}（来源：{sourceName}）？这将覆盖当前数据库。",
-    "advancedOptions": "高级选项"
+    "advancedOptions": "高级选项",
+    "keptNote": "当前数据库会作为上一版本保留，直到你下一次恢复。",
+    "keptNoteDump": "当前数据库会先保存为备份文件，并作为上一版本保留，直到你下一次恢复。"
   },
   "backupRestore": {
     "title": "备份与还原",
@@ -717,7 +719,35 @@
     "count": "{count, plural, other {# 个数据库}}",
     "dropConfirmTypingLabel": "输入数据库名称以确认",
     "dropConfirmTypingPlaceholder": "输入数据库名称",
-    "backupsCount": "{count, plural, other {# 个备份}}"
+    "backupsCount": "{count, plural, other {# 个备份}}",
+    "previousToggle": "上一版本",
+    "previousToggleLabel": "显示 {database} 的上一版本",
+    "previousSummary": "{kind, select, byFileAndPerson {{time}的上一版本（{size}），已被 {person} 恢复 {file} 所替换} byFile {{time}的上一版本（{size}），已被恢复 {file} 所替换} undo {{time}的上一版本（{size}），已因撤销恢复而被替换} other {{time}的上一版本（{size}），已被一次恢复所替换}}",
+    "previousTimeUnknown": "未知时间",
+    "previousSizeUnknown": "大小未知",
+    "previousLoading": "正在检查上一版本…",
+    "previousLoadFailed": "无法读取上一版本。请稍后重试。",
+    "undoRestore": "撤销恢复",
+    "undoConfirmTitle": "撤销对 {database} 的恢复？",
+    "undoConfirmDescription": "{database} 将回到{time}的版本；当前版本将成为上一版本。",
+    "undoTaskTitle": "撤销恢复",
+    "deletePrevious": "删除上一版本",
+    "deleteConfirmTitle": "删除 {database} 的上一版本？",
+    "deleteConfirmDescription": "上一版本将被永久删除，之后将无法再撤销恢复。",
+    "deleteForgetDescription": "仅删除 Menara 的记录。副本仍保留在 {database} 原来所在的服务器上，之后将无法再撤销恢复。",
+    "deleteTaskTitle": "删除上一版本",
+    "previousDeleted": "已删除上一版本",
+    "needsReviewWarning": "{database} 的一次恢复中途停止，并在服务器上留下了 {artifacts}。在问题解决之前不提供撤销。请让工程师来处理。",
+    "adoptableNote": "存在名为 {copy} 的早期副本（{size}，创建于{age}），但没有被记录。",
+    "adoptButton": "保留为上一版本",
+    "adoptConfirmTitle": "将 {copy} 保留为上一版本？",
+    "adoptConfirmDescription": "{copy} 大小为 {size}，创建于{age}。Menara 会将其记录为 {database} 的上一版本；下一次恢复将替换它。",
+    "adopted": "已记录上一版本",
+    "serverMismatchNote": "此上一版本位于另一台服务器上",
+    "notVerifiedNote": "未检查：恢复正在进行",
+    "droppedName": "{database}（已删除）",
+    "restorePreviousAs": "将上一版本恢复为 {database}",
+    "restorePreviousAsTaskTitle": "恢复上一版本"
   },
   "mockTime": {
     "title": "模拟时间",
@@ -4724,7 +4754,8 @@
     "restoreUndoFailed": "{state, select, restored {撤销还原在中途失败。重命名已撤回，数据库及其先前版本保持原样。请重试。} unchanged {撤销还原失败，且尚未重命名任何数据库，数据库及其先前版本保持不变。请重试。} other {撤销还原失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。}}",
     "previousCopyExists": "{database} 已有一个由还原保留的先前版本。请先删除该先前版本，或选择其他名称。",
     "databaseIsPreviousCopy": "{database} 是还原时为 {of} 保留的先前版本。请改为在 {of} 处撤销或删除它。",
-    "databaseRenameFailed": "{state, select, restored {将 {from} 重命名为 {to} 在中途失败。重命名已撤回，{from} 及其先前版本保留原名称。} unchanged {将 {from} 重命名为 {to} 失败，且尚未重命名任何数据库，{from} 及其先前版本保持不变。} other {将 {from} 重命名为 {to} 失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。}}"
+    "databaseRenameFailed": "{state, select, restored {将 {from} 重命名为 {to} 在中途失败。重命名已撤回，{from} 及其先前版本保留原名称。} unchanged {将 {from} 重命名为 {to} 失败，且尚未重命名任何数据库，{from} 及其先前版本保持不变。} other {将 {from} 重命名为 {to} 失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。}}",
+    "diskFullPreviousCopy": "删除上一份副本（{size}）以腾出空间。"
   },
   "disk": {
     "column": "磁盘",

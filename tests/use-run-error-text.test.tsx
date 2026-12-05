@@ -176,3 +176,21 @@ describe("useRunErrorText", () => {
     ).toBe("");
   });
 });
+
+describe("useRunErrorText: previous copy hint", () => {
+  it("adds the way to make room when a previous copy is known", async () => {
+    const run = {
+      errorMessage: "x",
+      errorCode: "diskFull",
+      errorParams: {
+        server: "ACME",
+        host: "192.0.2.1",
+        previousCopyBytes: 3 * GiB,
+      },
+    };
+    expect(await textFor(run)).toBe(
+      "The disk on ACME (192.0.2.1) is full. Free space on the server (ask infra) or delete old backups. Delete the previous copy (3 GB) to make room."
+    );
+    expect(await textFor(run, "id")).toContain("3 GB");
+  });
+});

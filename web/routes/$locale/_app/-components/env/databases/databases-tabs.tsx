@@ -24,10 +24,12 @@ import type {
 import { RestoreDatabase } from "../restore-database";
 import { BackupList } from "./backup-list";
 import { ManageDatabases } from "./manage-databases";
+import { PreviousVersionNote } from "./previous-copy";
 
 export function DatabasesTabs({
   environment,
   databases,
+  orphanedCopies = [],
   backups,
   allProjects,
   listError,
@@ -38,6 +40,7 @@ export function DatabasesTabs({
 }: {
   environment: EnvironmentWithServers;
   databases: DatabaseEntry[];
+  orphanedCopies?: { database: string; mechanism: "swap" | "dump" }[];
   backups: BackupEntry[];
   allProjects: EnvironmentListItem[];
   listError: string | null;
@@ -154,6 +157,7 @@ export function DatabasesTabs({
                 <AlertTriangle className="size-4 shrink-0 mt-0.5" />
                 <p>{tRestore("dangerNote")}</p>
               </div>
+              <PreviousVersionNote environment={environment} />
               <RestoreDatabase
                 environment={environment}
                 backups={backups}
@@ -177,7 +181,11 @@ export function DatabasesTabs({
             <p>{listError}</p>
           </div>
         )}
-        <ManageDatabases environment={environment} databases={databases} />
+        <ManageDatabases
+          environment={environment}
+          databases={databases}
+          orphanedCopies={orphanedCopies}
+        />
       </TabsContent>
     </Tabs>
   );

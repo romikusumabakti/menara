@@ -1,9 +1,9 @@
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import {
   type DbLocation,
-  databasesWithPreviousCopy,
   dbLocationOf,
   getPreviousCopy,
+  previousCopiesAt,
   recordedSwapCopies,
 } from "@/lib/db-restore/copies";
 import {
@@ -157,27 +157,27 @@ export async function withoutRestoreArtifacts<T extends { name: string }>(
 }
 
 /**
- * `entries` each marked with whether the bookkeeping records a previous
- * copy for it (no server call), so a page only asks for the copy of the
- * database it shows. When the bookkeeping cannot be read, none is marked.
+ * The previous copies the bookkeeping records at the environment's
+ * database location (no server call); none when it cannot be read.
  */
-export async function withPreviousCopyFlags<T extends { name: string }>(
-  environment: EnvironmentWithServers,
-  entries: T[]
-): Promise<(T & { hasPreviousCopy: boolean })[]> {
-  const n = norm(dbConfig(environment).dbType);
-  let withCopy = new Set<string>();
+export async function previousCopiesHere(
+  environment: EnvironmentWithServers
+): Promise<{ database: string; mechanism: "swap" | "dump" }[]> {
   try {
     const loc = locationOf(environment);
-    if (loc) withCopy = new Set((await databasesWithPreviousCopy(loc)).map(n));
+    return loc ? await previousCopiesAt(loc) : [];
   } catch (error) {
     console.error(
       `Failed to read the previous copies of environment ${environment.id}:`,
       error
     );
+    return [];
   }
-  return entries.map((e) => ({
-    ...e,
-    hasPreviousCopy: withCopy.has(n(e.name)),
-  }));
+}
+
+/** Whether two database names are the same name to this environment's engine. */
+export function sameDatabaseName(
+  environment: EnvironmentWithServers
+): (name: string) => string {
+  return norm(dbConfig(environment).dbType);
 }

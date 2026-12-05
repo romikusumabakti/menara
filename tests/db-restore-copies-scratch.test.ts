@@ -306,7 +306,7 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
   });
   it("lists the swap copies of a location, and finds a copy stranded by a server move", async () => {
     const {
-      databasesWithPreviousCopy,
+      previousCopiesAt,
       recordedSwapCopies,
       setPreviousCopy,
       strandedPreviousCopy,
@@ -323,9 +323,13 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
     expect(await recordedSwapCopies(here)).toEqual([
       { database: "kept", copyName: "kept__previous" },
     ]);
-    expect((await databasesWithPreviousCopy(here)).sort()).toEqual([
-      "dumped",
-      "kept",
+    expect(
+      (await previousCopiesAt(here)).sort((a, b) =>
+        a.database < b.database ? -1 : 1
+      )
+    ).toEqual([
+      { database: "dumped", mechanism: "dump" },
+      { database: "kept", mechanism: "swap" },
     ]);
 
     // The project of the run every copy() names.

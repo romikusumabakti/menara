@@ -34,6 +34,8 @@ const state = vi.hoisted(() => ({
   templates: new Set<string>(),
   /** The location lock is held by another run. */
   lockBusy: false,
+  /** Every location lock taken. */
+  lockCalls: [] as string[],
   /** SQL Server create_date of each database. */
   created: "2026-12-04T10:00:00.123",
 }));
@@ -171,12 +173,12 @@ vi.mock("@/lib/db-restore/copies", async (importOriginal) => {
         )
         .map((r) => ({ database: r.database, copyName: r.copyName })),
     recordedDumpCopies: async () => [],
-    databasesWithPreviousCopy: async (loc: Loc) =>
+    previousCopiesAt: async (loc: Loc) =>
       [...copies.rows.values()]
         .filter(
           (r) => r.serverId === loc.serverId && r.dbLocation === loc.dbLocation
         )
-        .map((r) => r.database),
+        .map((r) => ({ database: r.database, mechanism: r.mechanism })),
     // No other environment uses the old server in these tests.
     strandedPreviousCopy: async (loc: Loc, d: string, _projectId: string) =>
       [...copies.rows.values()].find(
@@ -196,6 +198,7 @@ vi.mock("@/lib/db-restore/lock", async () => {
       d: string,
       fn: (lock: { held: () => boolean; assertHeld: () => void }) => unknown
     ) => {
+      state.lockCalls.push(d);
       if (state.lockBusy) throw restoreLocationBusy(d);
       return await fn({ held: () => true, assertHeld: () => {} });
     },
@@ -322,6 +325,7 @@ beforeEach(() => {
   state.sshDown = false;
   state.templates = new Set();
   state.lockBusy = false;
+  state.lockCalls = [];
   copies.rows.clear();
   jobs.enqueue.mockReset();
   jobs.activity.mockReset();
@@ -385,6 +389,26 @@ describe("the previous copy's view", () => {
     expect(copies.rows.size).toBe(0);
   });
 
+  it("checks without the lock when there is nothing to remove (Ruling 24)", async () => {
+    record();
+    await svc.getPreviousCopyFor(ENV, "acme");
+    state.databases = ["acme", "acme__retiring"];
+    await svc.getPreviousCopyFor(ENV, "acme");
+    expect(state.lockCalls).toEqual([]);
+  });
+
+  it("removes a gone copy's record under the lock, after checking again", async () => {
+    record();
+    state.databases = ["acme"];
+    await expect(svc.getPreviousCopyFor(ENV, "acme")).resolves.toBeNull();
+    expect(state.lockCalls).toEqual(["acme"]);
+    // Listed once without the lock, once under it.
+    expect(
+      state.commands.filter((c) => c.includes("pg_database_size(oid)"))
+    ).toHaveLength(2);
+    expect(copies.rows.size).toBe(0);
+  });
+
   it("changes nothing while another run holds the database's lock", async () => {
     record();
     state.databases = ["acme"];
@@ -394,7 +418,6 @@ describe("the previous copy's view", () => {
       verified: false,
     });
     expect(copies.rows.size).toBe(1);
-    expect(state.commands).toEqual([]);
   });
 
   it("keeps the record and says needsReview while a half-finished swap left D__retiring", async () => {
@@ -689,6 +712,36 @@ describe("a restore's own databases stay out of the ordinary flows", () => {
     ]);
     // One server call: the list itself.
     expect(state.commands).toHaveLength(1);
+  });
+
+  it("lists the copies whose database was dropped, only those the caller may see", async () => {
+    record({ database: "gone", copyName: "gone__previous" });
+    record({ database: "acme" });
+    state.databases = ["acme", PREVIOUS, "gone__previous"];
+    const result = await databases.getDatabaseList(ENV);
+    expect(result.success && result.orphanedCopies).toEqual([
+      { database: "gone", mechanism: "swap" },
+    ]);
+    expect(state.commands).toHaveLength(1);
+    // A confined caller on a shared host sees only their binding's.
+    state.kind = "shared";
+    copies.rows.clear();
+    record(
+      { database: "other", mechanism: "dump", copyName: "x.sql.gz" },
+      SHARED_LOC
+    );
+    record(
+      { database: "acme", mechanism: "dump", copyName: "y.sql.gz" },
+      SHARED_LOC
+    );
+    state.databases = [];
+    const confined = await databases.getDatabaseList(ENV);
+    expect(confined.success && confined.orphanedCopies).toEqual([]);
+    state.orgRole = "admin";
+    const admin = await databases.getDatabaseList(ENV);
+    expect(admin.success && admin.orphanedCopies).toEqual([
+      { database: "other", mechanism: "dump" },
+    ]);
   });
 
   it("refuses to create or rename to a restore's name (restoreNameReserved)", async () => {

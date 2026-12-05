@@ -31,9 +31,10 @@ import {
 } from "@/lib/db-restore/errors";
 import {
   type LocationLock,
-  withDatabaseLocationLock,
+  withWorkerLocationLock,
 } from "@/lib/db-restore/lock";
 import {
+  isReservedFor,
   parseRestoreArtifact,
   safetyDumpFilename,
 } from "@/lib/db-restore/names";
@@ -99,7 +100,11 @@ import {
   type DumpContext,
   restoreWithSafetyDump,
 } from "@/lib/jobs/restore-dump";
-import { restoreBySwap, type SwapContext } from "@/lib/jobs/restore-swap";
+import {
+  listDatabases,
+  restoreBySwap,
+  type SwapContext,
+} from "@/lib/jobs/restore-swap";
 import { runTeardown } from "@/lib/jobs/teardown";
 import { privileged } from "@/lib/privileged";
 import { syncAll as syncProxmox } from "@/lib/proxmox/sync";
@@ -911,7 +916,7 @@ async function handleRestoreDatabaseBackup(
       // database out for the whole run, leftover cleanup included.
       const actor = await getRunActor(runId).catch(() => null);
       const engine = db.dbType;
-      await withDatabaseLocationLock(dbLocationOf(db), engine, dbName, (lock) =>
+      await withWorkerLocationLock(dbLocationOf(db), engine, dbName, (lock) =>
         restoreBySwap(
           swapContext(db, credentials, runId, actor?.userId ?? null, lock),
           { engine, d: dbName, filename, source }
@@ -961,7 +966,7 @@ async function handleRestoreDatabaseBackup(
               });
             };
       const actor = await getRunActor(runId).catch(() => null);
-      await withDatabaseLocationLock(
+      await withWorkerLocationLock(
         dbLocationOf(db),
         db.dbType,
         dbName,
@@ -978,7 +983,6 @@ async function handleRestoreDatabaseBackup(
             engine: db.dbType,
             d: dbName,
             filename,
-            sourceFolder: backupPath,
           });
         }
       );
@@ -1452,6 +1456,41 @@ async function requireNotPreviousCopy(
   if (copy) throw databaseIsPreviousCopy(name, copy.database);
 }
 
+// The databases D whose restore could own `name` (a previous, scratch,
+// swapping or retiring name of D). The parsed base is D itself unless the
+// name may have been shortened (cut + `_<hash>`): then every D on the
+// server with isReservedFor(D, name) — none when no such D is left. None
+// for an ordinary name.
+async function artifactBases(
+  db: DbService,
+  credentials: SshTarget,
+  runId: string,
+  name: string
+): Promise<string[]> {
+  const artifact = parseRestoreArtifact(
+    db.dbType === "postgres" ? name : name.toLowerCase()
+  );
+  if (!artifact || artifact.kind === "safetyDump") return [];
+  // A base ending in `_<8 hex>` may be a cut D plus its hash (or a real D
+  // of that name): look the candidates up on the server.
+  if (!/_[0-9a-f]{8}$/.test(artifact.base) || db.dbType === "mysql") {
+    return [artifact.base];
+  }
+  const norm =
+    db.dbType === "postgres"
+      ? (s: string) => s
+      : (s: string) => s.toLowerCase();
+  const reader = swapContext(db, credentials, runId, null, {
+    held: () => true,
+    assertHeld: () => {},
+  });
+  const present = await listDatabases(reader, swapEngineOf(db));
+  return [...present.values()]
+    .map((e) => e.name)
+    .filter((d) => norm(d) !== norm(name) && isReservedFor(db.dbType, d, name))
+    .sort();
+}
+
 // Held while both are: a rename changes two names.
 function bothLocks(a: LocationLock, b: LocationLock): LocationLock {
   return {
@@ -1544,7 +1583,7 @@ async function handleUndoRestore(
   try {
     const engine = swapEngineOf(db);
     const actor = await getRunActor(runId).catch(() => null);
-    const { mode } = await withDatabaseLocationLock(
+    const { mode } = await withWorkerLocationLock(
       dbLocationOf(db),
       engine,
       database,
@@ -1579,7 +1618,7 @@ async function handleDeletePreviousCopy(
   const credentials = { ...sshTarget(db.server), run: runId };
   try {
     const engine = swapEngineOf(db);
-    const { dropped } = await withDatabaseLocationLock(
+    const { dropped } = await withWorkerLocationLock(
       dbLocationOf(db),
       engine,
       database,
@@ -1715,7 +1754,7 @@ async function handleDropDatabase(
     // or delete of the same database out meanwhile.
     const loc = dbLocationOf(db);
     const drop = () =>
-      withDatabaseLocationLock(loc, db.dbType, database, (lock) =>
+      withWorkerLocationLock(loc, db.dbType, database, (lock) =>
         tracked(runId, `Dropping database ${database}`, async () => {
           lock.assertHeld();
           if (db.dbType === "mssql") {
@@ -1727,26 +1766,22 @@ async function handleDropDatabase(
           }
         })
       );
-    // A name shaped like a restore's copy of base B is checked under B's
-    // lock (Ruling 23): a restore of B that is about to record it as B's
+    // A name shaped like a restore's copy of D is checked under D's lock
+    // (Rulings 23–24): a restore of D that is about to record it as D's
     // previous copy holds that lock, so the check cannot race it.
-    const artifact = parseRestoreArtifact(
-      db.dbType === "postgres" ? database : database.toLowerCase()
-    );
-    if (artifact && artifact.kind !== "safetyDump") {
-      await withDatabaseLocationLock(
-        loc,
-        db.dbType,
-        artifact.base,
-        async () => {
-          await requireNotPreviousCopy(loc, db.dbType, database);
-          await drop();
-        }
+    const bases = await artifactBases(db, credentials, runId, database);
+    const underLocks = async (rest: string[]): Promise<void> => {
+      const [base, ...others] = rest;
+      if (base === undefined) {
+        await requireNotPreviousCopy(loc, db.dbType, database);
+        await drop();
+        return;
+      }
+      await withWorkerLocationLock(loc, db.dbType, base, () =>
+        underLocks(others)
       );
-    } else {
-      await requireNotPreviousCopy(loc, db.dbType, database);
-      await drop();
-    }
+    };
+    await underLocks(bases);
 
     await appendRunOutput(runId, `✓ Database dropped: ${database}`);
     await completeRun(runId);
@@ -1851,8 +1886,8 @@ async function handleRenameDatabase(
     const loc = dbLocationOf(db);
     await requireNotPreviousCopy(loc, db.dbType, from);
     const engine = db.dbType;
-    await withDatabaseLocationLock(loc, engine, from, (fromLock) =>
-      withDatabaseLocationLock(loc, engine, to, async (toLock) => {
+    await withWorkerLocationLock(loc, engine, from, (fromLock) =>
+      withWorkerLocationLock(loc, engine, to, async (toLock) => {
         const lock = bothLocks(fromLock, toLock);
         if (engine === "mysql" || db.dbKind === "shared") {
           if (await getPreviousCopy(loc, to)) throw previousCopyExists(to);

@@ -121,12 +121,15 @@ export async function recordedSwapCopies(
     );
 }
 
-/** The databases at a location that have a previous copy recorded. */
-export async function databasesWithPreviousCopy(
+/** The databases at a location that have a previous copy recorded, and how it is kept. */
+export async function previousCopiesAt(
   loc: DbLocation
-): Promise<string[]> {
-  const rows = await db
-    .select({ database: databasePreviousCopies.database })
+): Promise<{ database: string; mechanism: "swap" | "dump" }[]> {
+  return await db
+    .select({
+      database: databasePreviousCopies.database,
+      mechanism: databasePreviousCopies.mechanism,
+    })
     .from(databasePreviousCopies)
     .where(
       and(
@@ -134,7 +137,6 @@ export async function databasesWithPreviousCopy(
         eq(databasePreviousCopies.dbLocation, loc.dbLocation)
       )
     );
-  return rows.map((r) => r.database);
 }
 
 /**

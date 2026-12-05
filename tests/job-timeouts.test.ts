@@ -49,14 +49,18 @@ vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
   getPreviousCopy: async () => null,
   setPreviousCopy: async () => null,
 }));
-vi.mock("@/lib/db-restore/lock", () => ({
-  withDatabaseLocationLock: async (
+vi.mock("@/lib/db-restore/lock", () => {
+  const withLock = async (
     _loc: unknown,
     _engine: unknown,
     _database: unknown,
     fn: (lock: unknown) => Promise<unknown>
-  ) => await fn({ held: () => true, assertHeld: () => {} }),
-}));
+  ) => await fn({ held: () => true, assertHeld: () => {} });
+  return {
+    withDatabaseLocationLock: withLock,
+    withWorkerLocationLock: withLock,
+  };
+});
 vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),
   getRunActor: async () => null,

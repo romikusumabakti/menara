@@ -389,13 +389,31 @@ describe("undo, PostgreSQL", () => {
     expect(copies.rows.size).toBe(0);
   });
 
-  it("refuses when the exchange's temporary name is taken", async () => {
+  for (const [label, leftover] of [
+    ["the exchange's temporary name", PG.tmp],
+    ["a retiring copy", PG.retiring],
+  ] as const) {
+    it(`refuses with restoreNeedsReview and keeps the record while ${label} exists`, async () => {
+      recordCopy();
+      const server = fakeServer("postgres", [D, PG.previous, leftover]);
+      await expect(
+        undoBySwap(context(server), { engine: "postgres", d: D })
+      ).rejects.toMatchObject({
+        code: "restoreNeedsReview",
+        params: { database: D, artifacts: [leftover] },
+      });
+      expect(server.labels).toEqual(["list"]);
+      expect(copies.rows.size).toBe(1);
+    });
+  }
+
+  it("keeps the record when the copy is gone but a retiring copy exists", async () => {
     recordCopy();
-    const server = fakeServer("postgres", [D, PG.previous, PG.tmp]);
+    const server = fakeServer("postgres", [D, PG.retiring]);
     await expect(
       undoBySwap(context(server), { engine: "postgres", d: D })
-    ).rejects.toMatchObject({ code: "restoreNameReserved" });
-    expect(server.labels).toEqual(["list"]);
+    ).rejects.toMatchObject({ code: "restoreNeedsReview" });
+    expect(copies.rows.size).toBe(1);
   });
 
   it("retries a busy exchange and gives up after five attempts (restoreSwapBusy), unchanged", async () => {

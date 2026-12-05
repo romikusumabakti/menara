@@ -88,8 +88,8 @@ const lock = vi.hoisted(() => ({
   calls: [] as unknown[][],
   held: new Set<string>(),
 }));
-vi.mock("@/lib/db-restore/lock", () => ({
-  withDatabaseLocationLock: async (
+vi.mock("@/lib/db-restore/lock", () => {
+  const withLock = async (
     loc: unknown,
     engine: unknown,
     database: unknown,
@@ -108,8 +108,12 @@ vi.mock("@/lib/db-restore/lock", () => ({
     } finally {
       lock.held.delete(name);
     }
-  },
-}));
+  };
+  return {
+    withDatabaseLocationLock: withLock,
+    withWorkerLocationLock: withLock,
+  };
+});
 vi.mock("@/lib/db", () => ({
   db: {
     select: () => ({
@@ -407,6 +411,41 @@ describe("the drop job", () => {
     ]);
     expect(copies.checks).toEqual([[D]]);
     expect([...server.dbs.keys()]).toEqual([D]);
+  });
+
+  it("finds the database of a shortened copy name on the server and checks under its lock", async () => {
+    const long = `sales_${"x".repeat(58)}`;
+    const shortened = previousName("postgres", long);
+    expect(shortened.startsWith(long)).toBe(false);
+    const server = pgServer([long, shortened]);
+    await processJob(
+      job("db/database.drop.requested", {
+        environmentId: PG_ENV,
+        database: shortened,
+        runId: RUN,
+      })
+    );
+    expect(lock.calls).toEqual([
+      [LOC, "postgres", long],
+      [LOC, "postgres", shortened],
+    ]);
+    expect(copies.checks).toEqual([[long]]);
+    expect([...server.dbs.keys()]).toEqual([long]);
+  });
+
+  it("drops a shortened copy-shaped name whose database is gone under its own lock only", async () => {
+    const long = `sales_${"x".repeat(58)}`;
+    const shortened = previousName("postgres", long);
+    const server = pgServer([shortened]);
+    await processJob(
+      job("db/database.drop.requested", {
+        environmentId: PG_ENV,
+        database: shortened,
+        runId: RUN,
+      })
+    );
+    expect(lock.calls).toEqual([[LOC, "postgres", shortened]]);
+    expect([...server.dbs.keys()]).toEqual([]);
   });
 
   it("refuses to drop a recorded previous copy (databaseIsPreviousCopy)", async () => {

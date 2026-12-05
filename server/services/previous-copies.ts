@@ -332,13 +332,12 @@ function halfSwapArtifacts(
 
 /**
  * The previous copy of `database` as the Databases page shows it, checked
- * against the server. The check only runs when the database's location
- * lock is free (a running restore, undo or delete is changing exactly
- * this): then a recorded copy that is gone (dropped or removed outside
- * Menara) loses its record — by the record's id — and null comes back,
- * unless a half-finished swap left D__retiring / D__swapping, when the
- * record is kept and the view says needsReview. Busy or unreachable: the
- * record is shown as it is, unverified. An unrecorded D__previous is
+ * against the server without the location lock (Ruling 24). A recorded
+ * copy that is gone (dropped or removed outside Menara) loses its record —
+ * under a try of the lock, after checking again, by the record's id — and
+ * null comes back; with the lock busy the record is shown as it is,
+ * unverified. A half-finished swap (D__retiring / D__swapping on the
+ * server) keeps the record and the view says needsReview. An unrecorded D__previous is
  * offered for adopting (with its size and, on SQL Server, its age), never
  * adopted here; a copy recorded on the server the database moved away from
  * is offered for forgetting.
@@ -409,12 +408,33 @@ export async function getPreviousCopyFor(
       serverMismatch: false,
       verified: false,
     });
+  // Checked without the lock (a page read must never make a restore, undo
+  // or delete of this database wait); the lock is taken only to remove a
+  // record that is gone.
+  const first = await assess(t, row, await listing());
+  if (first.kind === "view") return first.view;
   try {
     return await withDatabaseLocationLock(
       t.loc,
       t.dbSvc.dbType,
       database,
-      async () => await reconcile(t, listing)
+      async () => {
+        // The record may have changed before the lock was ours: only this
+        // very record, checked again, is removed.
+        const current = await getPreviousCopy(t.loc, database);
+        if (!current) return null;
+        if (current.id !== row.id) {
+          return await viewOf(current, {
+            liveExists: true,
+            serverMismatch: false,
+            verified: false,
+          });
+        }
+        const again = await assess(t, current, await listing());
+        if (again.kind === "view") return again.view;
+        await deletePreviousCopyById(current.id);
+        return null;
+      }
     );
   } catch (error) {
     // Someone is changing this very copy: show the record as it is.
@@ -428,30 +448,33 @@ export async function getPreviousCopyFor(
   }
 }
 
-/** The check of a recorded copy against the server, under the location lock. */
-async function reconcile(
+/**
+ * A recorded copy against the server's listing: its view, or "gone" when
+ * the copy is no longer there and nothing half-finished explains it (the
+ * caller removes the record under the lock).
+ */
+async function assess(
   t: Target,
-  listing: () => Promise<Map<string, Listed> | null>
-): Promise<PreviousCopyView | null> {
+  row: DatabasePreviousCopy,
+  listed: Map<string, Listed> | null
+): Promise<{ kind: "view"; view: PreviousCopyView } | { kind: "gone" }> {
   const { database } = t;
   const norm = normFor(t.dbSvc.dbType);
-  // The record may have changed before the lock was ours.
-  const row = await getPreviousCopy(t.loc, database);
-  if (!row) return null;
-  const listed = await listing();
+  const view = async (
+    extra: Parameters<typeof viewOf>[1]
+  ): Promise<{ kind: "view"; view: PreviousCopyView }> => ({
+    kind: "view",
+    view: await viewOf(row, extra),
+  });
   const liveExists = listed?.has(norm(database)) ?? true;
   if (!listed) {
-    return await viewOf(row, {
-      liveExists,
-      serverMismatch: false,
-      verified: false,
-    });
+    return await view({ liveExists, serverMismatch: false, verified: false });
   }
   if (row.mechanism === "swap") {
     const engine = swapEngine(t.dbSvc);
     const artifacts = engine ? halfSwapArtifacts(engine, database, listed) : [];
     if (artifacts.length > 0) {
-      return await viewOf(row, {
+      return await view({
         liveExists,
         serverMismatch: false,
         verified: true,
@@ -459,24 +482,13 @@ async function reconcile(
         artifacts,
       });
     }
-    if (!listed.has(norm(row.copyName))) {
-      await deletePreviousCopyById(row.id);
-      return null;
-    }
-    return await viewOf(row, {
-      liveExists,
-      serverMismatch: false,
-      verified: true,
-    });
+    if (!listed.has(norm(row.copyName))) return { kind: "gone" };
+    return await view({ liveExists, serverMismatch: false, verified: true });
   }
   const source = previousCopySource(row);
   const folder = source ? deletableBackupFolder(source.folder) : null;
   if (!source || !folder) {
-    return await viewOf(row, {
-      liveExists,
-      serverMismatch: false,
-      verified: false,
-    });
+    return await view({ liveExists, serverMismatch: false, verified: false });
   }
   let exists: boolean | null = null;
   try {
@@ -484,11 +496,8 @@ async function reconcile(
   } catch (error) {
     console.error(`Failed to check the previous copy of ${database}:`, error);
   }
-  if (exists === false) {
-    await deletePreviousCopyById(row.id);
-    return null;
-  }
-  return await viewOf(row, {
+  if (exists === false) return { kind: "gone" };
+  return await view({
     liveExists,
     serverMismatch: false,
     verified: exists === true,

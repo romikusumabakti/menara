@@ -69,11 +69,6 @@ export type DumpRestore = {
   d: string;
   /** The backup file restored from (bookkeeping, same-name check). */
   filename: string;
-  /**
-   * The folder `filename` is read from (an Undo reads the recorded folder);
-   * defaults to the context's folder. That file is never removed here.
-   */
-  sourceFolder?: string;
 };
 
 const message = (err: unknown) =>
@@ -197,7 +192,8 @@ export async function restoreWithSafetyDump(
   if (restoreError) {
     // D may be anything now: the older copy is kept as well (it can be the
     // very file this restore read, e.g. an Undo), unrecorded, so it shows
-    // in the backup list.
+    // in the backup list. Only a restore that succeeded removes it — an
+    // Undo's source included, keeping one copy (Ruling 24).
     if (replaced && replaced.mechanism === "dump") {
       await ctx.log(
         `The older previous version ${replaced.copyName}${replaced.copyFolder ? ` in ${replaced.copyFolder}` : ""} was kept and now shows in the backup list`
@@ -237,15 +233,6 @@ async function removeReplaced(
   const ownBase = parseRestoreArtifact(file)?.base;
   // The same name in the same folder is the new file itself.
   if (old === file && folder === ctx.folder) return null;
-  // The file this restore read (an Undo restores the recorded copy) is
-  // never removed: it stays, unrecorded, as an ordinary backup.
-  const sourceFolder = deletableBackupFolder(r.sourceFolder ?? ctx.folder);
-  if (old === r.filename && folder !== null && folder === sourceFolder) {
-    await ctx.log(
-      `The older previous version ${old} in ${folder} is the file this restore read; it was kept and now shows in the backup list`
-    );
-    return null;
-  }
   if (
     replaced.mechanism !== "dump" ||
     base?.kind !== "safetyDump" ||

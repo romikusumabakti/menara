@@ -977,6 +977,9 @@ vi.mock("@/lib/environments", () => ({
 }));
 
 const { processJob } = await import("@/lib/jobs/processor");
+const { workerLockWait } = await import("@/lib/db-restore/lock");
+// Worker jobs wait for a busy lock; here every pause is instant.
+workerLockWait.sleep = async () => {};
 let loadGate: PromiseWithResolvers<void> | null = null;
 const job = (name: string, data: Record<string, unknown>) =>
   ({ name, data }) as unknown as Job;
@@ -1045,6 +1048,34 @@ describe("the restore job holds the location lock", () => {
     loadGate.resolve();
     await first;
     expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    expect(locks.held.size).toBe(0);
+  });
+
+  it("waits for a lock that frees within the wait, then restores (Ruling 24)", async () => {
+    const server = pgServerOverSsh();
+    loadGate = Promise.withResolvers<void>();
+    const gate = loadGate;
+    const first = restore();
+    await vi.waitFor(() =>
+      expect(server.commands.some((c) => c.includes("roles="))).toBe(true)
+    );
+    // The first restore finishes during the second's first pause.
+    const pauses: number[] = [];
+    workerLockWait.sleep = async (ms) => {
+      pauses.push(ms);
+      gate.resolve();
+      await first;
+      // A fresh server for the second run (the fake does not track the
+      // first run's scratch database).
+      pgServerOverSsh();
+    };
+    try {
+      await restore();
+    } finally {
+      workerLockWait.sleep = async () => {};
+    }
+    expect(pauses).toEqual([500]);
+    expect(progress.completeRun).toHaveBeenCalledTimes(2);
     expect(locks.held.size).toBe(0);
   });
 

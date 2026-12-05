@@ -74,8 +74,8 @@ const lock = vi.hoisted(() => ({
   calls: [] as unknown[][],
   held: true,
 }));
-vi.mock("@/lib/db-restore/lock", () => ({
-  withDatabaseLocationLock: async (
+vi.mock("@/lib/db-restore/lock", () => {
+  const withLock = async (
     loc: unknown,
     engine: unknown,
     database: unknown,
@@ -88,8 +88,12 @@ vi.mock("@/lib/db-restore/lock", () => ({
         if (!lock.held) throw restoreLocationLockLost(String(database));
       },
     });
-  },
-}));
+  };
+  return {
+    withDatabaseLocationLock: withLock,
+    withWorkerLocationLock: withLock,
+  };
+});
 vi.mock("@/lib/db", () => ({
   db: {
     select: () => ({
@@ -901,18 +905,17 @@ describe("the restore job, Undo of a safety dump (sourceFolder)", () => {
     expect(dump).toBeGreaterThanOrEqual(0);
     expect(load).toBeGreaterThan(dump);
     // The new safety dump went to the environment's folder and is the
-    // previous copy now; the file that was restored is never removed
-    // (Ruling 22): it stays as an ordinary backup.
+    // previous copy now; the file that was restored is removed from its own
+    // folder after the restore succeeded (one copy, Ruling 24).
     expect(commands[dump]).toContain("/backups/acme_previous_");
     const row = copies.rows.get(copies.key(MY_LOC, D));
     expect(row?.copyFolder).toBe("/backups");
     expect(row?.copyName).not.toBe(OLD);
-    expect(
-      commands.some((c) => /rm -f -- "\$d"/.test(c) && c.includes(OLD))
-    ).toBe(false);
-    expect(progress.output.join("\n")).toContain(
-      `${OLD} in ${SOURCE_FOLDER} is the file this restore read; it was kept`
-    );
+    const rm = commands.filter((c) => /rm -f -- "\$d"/.test(c));
+    expect(rm).toHaveLength(1);
+    expect(rm[0]).toContain(SOURCE_FOLDER);
+    expect(rm[0]).toContain(OLD);
+    expect(commands.indexOf(rm[0] ?? "")).toBeGreaterThan(load);
   });
 
   it("keeps the file it was restoring from when the Undo's restore fails, recording the new dump", async () => {

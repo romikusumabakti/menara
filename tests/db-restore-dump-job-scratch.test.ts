@@ -229,14 +229,13 @@ describe.skipIf(!enabled)("restoreWithSafetyDump on a shared binding", () => {
       d: D,
       filename: first,
     });
-    // The file it restored is never removed (Ruling 22): it stays,
-    // unrecorded, as an ordinary backup.
-    expect(result).toEqual({ safetyFile: second, replacedCopy: null });
+    // The file it restored goes once the restore succeeded (Ruling 24).
+    expect(result).toEqual({ safetyFile: second, replacedCopy: first });
     expect(marker()).toBe("live");
     expect(files()).toContain(second);
-    expect(files()).toContain(first);
+    expect(files()).not.toContain(first);
     expect(copies.rows.get(D)?.copyName).toBe(second);
-    expect(output).not.toContain("Removing older previous copy");
+    expect(output).toContain("Removing older previous copy");
   });
 
   it("keeps D and records the new dump when the restore fails; the old dump stays too", async () => {

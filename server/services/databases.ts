@@ -26,11 +26,12 @@ import {
   requireUnconfined,
 } from "@/server/services/database-hosts";
 import {
+  previousCopiesHere,
   requireNoPreviousCopyFor,
   requireNotPreviousCopy,
   requireUnreservedName,
+  sameDatabaseName,
   withoutRestoreArtifacts,
-  withPreviousCopyFlags,
 } from "@/server/services/previous-copy-guards";
 import { createRunOrRefuse } from "@/server/services/teardown-runs";
 
@@ -46,8 +47,17 @@ export interface DatabaseEntry {
   hasPreviousCopy: boolean;
 }
 
+/**
+ * A previous copy whose database is no longer on the server (dropped, kept
+ * as a rescue): the page offers "Restore previous version as D".
+ */
+export interface OrphanedCopy {
+  database: string;
+  mechanism: "swap" | "dump";
+}
+
 type DatabaseListResult =
-  | { success: true; data: DatabaseEntry[] }
+  | { success: true; data: DatabaseEntry[]; orphanedCopies: OrphanedCopy[] }
   | { success: false; error: string };
 
 type ListedDatabase = Omit<DatabaseEntry, "hasPreviousCopy">;
@@ -203,18 +213,25 @@ export async function getDatabaseList(
     // A shared host lists every environment's databases; show only the ones
     // the caller may act on. A restore's previous copies and leftovers are
     // shown with their database, not as databases of their own.
-    const data = await withPreviousCopyFlags(
+    const listed = await probeDatabaseList(environment);
+    // Previous copies come from the bookkeeping, with no server call.
+    const copies = await previousCopiesHere(environment);
+    const norm = sameDatabaseName(environment);
+    const withCopy = new Set(copies.map((c) => norm(c.database)));
+    const data = filterAllowedDatabaseNames(
       environment,
-      filterAllowedDatabaseNames(
-        environment,
-        orgGrantRole(session),
-        await withoutRestoreArtifacts(
-          environment,
-          await probeDatabaseList(environment)
-        )
-      )
-    );
-    return { success: true, data };
+      orgGrantRole(session),
+      await withoutRestoreArtifacts(environment, listed)
+    ).map((e) => ({ ...e, hasPreviousCopy: withCopy.has(norm(e.name)) }));
+    const present = new Set(listed.map((e) => norm(e.name)));
+    const orphanedCopies = filterAllowedDatabaseNames(
+      environment,
+      orgGrantRole(session),
+      copies
+        .filter((c) => !present.has(norm(c.database)))
+        .map((c) => ({ name: c.database, mechanism: c.mechanism }))
+    ).map((c) => ({ database: c.name, mechanism: c.mechanism }));
+    return { success: true, data, orphanedCopies };
   } catch (error) {
     // Don't surface raw SSH stderr (paths, hostnames) to the client. "Environment
     // not found" / the mssql-password message are safe and stay verbatim.

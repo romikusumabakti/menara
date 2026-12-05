@@ -10,6 +10,7 @@ import {
   previousCopyNotFound,
   previousCopyStale,
   restoreNameReserved,
+  restoreNeedsReview,
   restoreUndoFailed,
   type SwapFailureState,
 } from "@/lib/db-restore/errors";
@@ -267,13 +268,18 @@ export async function undoBySwap(
   await recordedSwapCopy(ctx, engine, d);
   const present = await listDatabases(ctx, engine);
   const has = (name: string) => present.has(norm(name));
+  // A swap or exchange that stopped half way: which database holds what is
+  // for a person to decide, and the record stays (Ruling 24).
+  const halfway = [retiringName(engine, d), tmp]
+    .filter(has)
+    .map((n) => nameIn(present, norm, n));
+  if (halfway.length > 0) throw restoreNeedsReview(d, halfway);
   if (!has(previous)) {
     await bookkeep(ctx, `The removal of the missing ${previous}`, () =>
       deletePreviousCopy(ctx.loc, d)
     );
     throw previousCopyStale(d, previous);
   }
-  if (has(tmp)) throw restoreNameReserved(nameIn(present, norm, tmp));
 
   if (!has(d)) {
     await ctx.step(`Restoring ${previous} as ${d}`, () =>

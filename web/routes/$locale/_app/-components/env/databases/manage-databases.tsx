@@ -57,7 +57,14 @@ export function ManageDatabases({
   // The one database whose previous version is open: it alone is fetched.
   const [expanded, setExpanded] = React.useState<string | null>(null);
 
-  const showSearch = databases.length > SEARCH_THRESHOLD;
+  const showSearch =
+    databases.length + orphanedCopies.length > SEARCH_THRESHOLD;
+  const filteredOrphans = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q
+      ? orphanedCopies.filter((c) => c.database.toLowerCase().includes(q))
+      : orphanedCopies;
+  }, [orphanedCopies, query]);
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return databases;
@@ -195,7 +202,7 @@ export function ManageDatabases({
         </div>
       )}
 
-      {filtered.length === 0 && orphanedCopies.length === 0 ? (
+      {filtered.length === 0 && filteredOrphans.length === 0 ? (
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -291,11 +298,15 @@ export function ManageDatabases({
               )}
             </li>
           ))}
-          {orphanedCopies.map((c) => (
+          {filteredOrphans.map((c) => (
             <OrphanedCopyRow
               key={`dropped:${c.database}`}
               environmentId={environment.id}
               database={c.database}
+              expanded={expanded === c.database}
+              onToggle={() =>
+                setExpanded(expanded === c.database ? null : c.database)
+              }
             />
           ))}
         </ul>

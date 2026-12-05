@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, History, RotateCcw, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  History,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useNow, useTranslations } from "use-intl";
@@ -97,6 +103,8 @@ export function PreviousCopySection({
       : formatBytes(view.sizeBytes);
   const age = when(view.createdAt);
   const needsReview = view.state === "needsReview";
+  // The database was dropped: Undo is a restore of the previous version as it.
+  const restoreAs = !view.liveExists;
   // A safety dump is a backup file, so it is deleted with the backup role.
   const canDelete = view.mechanism === "swap" ? canDrop : canBackup;
   const kind =
@@ -110,16 +118,31 @@ export function PreviousCopySection({
 
   function onUndo() {
     startTransition(async () => {
-      const ok = await dialog.confirm({
-        title: t("undoConfirmTitle", { database }),
-        description: t("undoConfirmDescription", { database, time: age }),
-        confirmText: t("undoRestore"),
-        cancelText: tCommon("cancel"),
-      });
+      const ok = await dialog.confirm(
+        restoreAs
+          ? {
+              title: t("restoreAsConfirmTitle", { database }),
+              description: t("restoreAsConfirmDescription", { database }),
+              confirmText: t("restorePreviousAs", { database }),
+              cancelText: tCommon("cancel"),
+            }
+          : {
+              title: t("undoConfirmTitle", { database }),
+              description: t("undoConfirmDescription", { database, time: age }),
+              confirmText: t("undoRestore"),
+              cancelText: tCommon("cancel"),
+            }
+      );
       if (!ok) return;
       try {
         const { runId } = await undoRestore(environmentId, database);
-        runs.start({ runId, title: t("undoTaskTitle"), target: database });
+        runs.start({
+          runId,
+          title: restoreAs
+            ? t("restorePreviousAsTaskTitle")
+            : t("undoTaskTitle"),
+          target: database,
+        });
       } catch (error) {
         fail(error, tCommon("errorGeneric"));
       }
@@ -247,7 +270,9 @@ export function PreviousCopySection({
               onClick={onUndo}
             >
               <RotateCcw className="size-4" />
-              {t("undoRestore")}
+              {restoreAs
+                ? t("restorePreviousAs", { database })
+                : t("undoRestore")}
             </Button>
             {deleteButton}
           </div>
@@ -259,62 +284,55 @@ export function PreviousCopySection({
 }
 
 /**
- * A previous version whose database was dropped: restoring it as that name is
- * Undo (a single rename, or a restore of the safety dump).
+ * A previous version whose database was dropped. Opening it reads the copy
+ * (one GET) and offers what its state allows: restore it as that name, delete
+ * it, or nothing while it needs an engineer.
  */
 export function OrphanedCopyRow({
   environmentId,
   database,
+  expanded,
+  onToggle,
 }: {
   environmentId: string;
   database: string;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   const t = useTranslations("databases");
-  const tCommon = useTranslations("common");
-  const canRestore = useProjectCan({ database: ["restore"] });
-  const runs = useRunDialog();
-  const [busy, startTransition] = React.useTransition();
-
-  function onRestoreAs() {
-    startTransition(async () => {
-      try {
-        const { runId } = await undoRestore(environmentId, database);
-        runs.start({
-          runId,
-          title: t("restorePreviousAsTaskTitle"),
-          target: database,
-        });
-      } catch (error) {
-        fail(error, tCommon("errorGeneric"));
-      }
-    });
-  }
-
   return (
-    <li className="flex items-center gap-2 px-3 py-2 text-sm">
-      <History className="size-4 shrink-0 text-muted-foreground" />
-      <code className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">
-        {t("droppedName", { database })}
-      </code>
-      <Button
-        variant="outline"
-        size="sm"
-        className="shrink-0"
-        disabled={busy || !canRestore}
-        onClick={onRestoreAs}
-      >
-        <RotateCcw className="size-4" />
-        {t("restorePreviousAs", { database })}
-      </Button>
-      {runs.dialog}
+    <li className="flex flex-col gap-2 px-3 py-2 text-sm">
+      <div className="flex items-center gap-2">
+        <History className="size-4 shrink-0 text-muted-foreground" />
+        <code className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">
+          {t("droppedName", { database })}
+        </code>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="shrink-0"
+          data-previous-toggle={database}
+          aria-expanded={expanded}
+          aria-label={t("previousToggleLabel", { database })}
+          onClick={onToggle}
+        >
+          <ChevronDown className="size-4" />
+        </Button>
+      </div>
+      {expanded && (
+        <PreviousCopySection
+          environmentId={environmentId}
+          database={database}
+        />
+      )}
     </li>
   );
 }
 
 /**
- * The Restore tab's reminder that a restore is not final: the current
- * database stays as the previous version (a safety dump file first where
- * databases cannot be swapped: MySQL/MariaDB and shared PostgreSQL bindings).
+ * Where databases cannot be swapped (MySQL/MariaDB, shared PostgreSQL
+ * bindings) the current one is saved as a backup file first; the restore
+ * warning covers the swap case.
  */
 export function PreviousVersionNote({
   environment,
@@ -326,9 +344,9 @@ export function PreviousVersionNote({
   const swaps =
     db.dbType === "mssql" ||
     (db.dbType === "postgres" && db.dbKind !== "shared");
-  return (
-    <p className="text-sm text-muted-foreground">
-      {swaps ? t("keptNote") : t("keptNoteDump")}
-    </p>
+  // The restore warning already says the current version is kept; where the
+  // database cannot be swapped, say how.
+  return swaps ? null : (
+    <p className="text-sm text-muted-foreground">{t("keptNoteDump")}</p>
   );
 }

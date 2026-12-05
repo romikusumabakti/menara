@@ -630,11 +630,11 @@
     "backupSize": "大小：{sizeMb} MB（{sizeBytes} 字节）",
     "backupsNotFound": "没有可用的备份",
     "backupsNotFoundDescription": "配置路径中尚无备份文件。",
-    "dangerNote": "还原将覆盖当前数据库状态。此操作无法撤销。",
+    "dangerNote": "还原会替换当前数据库。当前版本会作为上一版本保留，直到你下一次还原。",
     "restartBackendLabel": "还原后重启后端",
     "restartBackendHint": "重启 {backendName} 以断开旧的数据库连接并清除内存缓存。",
     "confirmTitle": "还原数据库",
-    "confirmDescription": "从 {filename} 还原 {dbName}？这将覆盖当前数据库。",
+    "confirmDescription": "从 {filename} 还原 {dbName}？这将替换当前数据库；当前版本会作为上一版本保留，直到你下一次还原。",
     "successTitle": "还原已加入队列",
     "successDescription": "数据库 {dbName} 的还原已加入队列。",
     "targetDatabaseLabel": "目标数据库",
@@ -649,9 +649,8 @@
     "searchEnvironment": "搜索环境…",
     "noEnvironment": "未找到环境。",
     "loadingBackups": "正在加载备份…",
-    "confirmDescriptionCrossEnvironment": "从 {filename} 还原 {dbName}（来源：{sourceName}）？这将覆盖当前数据库。",
+    "confirmDescriptionCrossEnvironment": "从 {filename} 还原 {dbName}（来源：{sourceName}）？这将替换当前数据库；当前版本会作为上一版本保留，直到你下一次还原。",
     "advancedOptions": "高级选项",
-    "keptNote": "当前数据库会作为上一版本保留，直到你下一次恢复。",
     "keptNoteDump": "当前数据库会先保存为备份文件，并作为上一版本保留，直到你下一次恢复。"
   },
   "backupRestore": {
@@ -747,7 +746,9 @@
     "notVerifiedNote": "未检查：恢复正在进行",
     "droppedName": "{database}（已删除）",
     "restorePreviousAs": "将上一版本恢复为 {database}",
-    "restorePreviousAsTaskTitle": "恢复上一版本"
+    "restorePreviousAsTaskTitle": "恢复上一版本",
+    "restoreAsConfirmTitle": "将上一版本恢复为 {database}？",
+    "restoreAsConfirmDescription": "将根据上一版本重新创建 {database}。"
   },
   "mockTime": {
     "title": "模拟时间",

@@ -630,11 +630,11 @@
     "backupSize": "Size: {sizeMb} MB ({sizeBytes} bytes)",
     "backupsNotFound": "No backups available",
     "backupsNotFoundDescription": "There are no backup files at the configured path yet.",
-    "dangerNote": "Restoring will overwrite the current database state. This cannot be undone.",
+    "dangerNote": "Restoring replaces the current database. The current version is kept as the previous version until your next restore.",
     "restartBackendLabel": "Restart backend after restore",
     "restartBackendHint": "Restarts {backendName} so it drops stale DB connections and clears in-memory caches.",
     "confirmTitle": "Restore database",
-    "confirmDescription": "Restore {dbName} from {filename}? This will overwrite the current database.",
+    "confirmDescription": "Restore {dbName} from {filename}? This replaces the current database; the current version is kept as the previous version until your next restore.",
     "successTitle": "Restore queued",
     "successDescription": "A restore for database {dbName} has been queued.",
     "targetDatabaseLabel": "Target database",
@@ -649,9 +649,8 @@
     "searchEnvironment": "Search environment…",
     "noEnvironment": "No environment found.",
     "loadingBackups": "Loading backups…",
-    "confirmDescriptionCrossEnvironment": "Restore {dbName} from {filename} (source: {sourceName})? This will overwrite the current database.",
+    "confirmDescriptionCrossEnvironment": "Restore {dbName} from {filename} (source: {sourceName})? This replaces the current database; the current version is kept as the previous version until your next restore.",
     "advancedOptions": "Advanced options",
-    "keptNote": "The current database is kept as the previous version until your next restore.",
     "keptNoteDump": "The current database is saved as a backup file first, and kept as the previous version until your next restore."
   },
   "backupRestore": {
@@ -747,7 +746,9 @@
     "notVerifiedNote": "Not checked — a restore is in progress",
     "droppedName": "{database} (dropped)",
     "restorePreviousAs": "Restore previous version as {database}",
-    "restorePreviousAsTaskTitle": "Restore previous version"
+    "restorePreviousAsTaskTitle": "Restore previous version",
+    "restoreAsConfirmTitle": "Restore the previous version as {database}?",
+    "restoreAsConfirmDescription": "{database} is created again from its previous version."
   },
   "mockTime": {
     "title": "Mock time",

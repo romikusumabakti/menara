@@ -630,11 +630,11 @@
     "backupSize": "الحجم: {sizeMb} ميجابايت ({sizeBytes} بايت)",
     "backupsNotFound": "لا توجد نسخ احتياطية متاحة",
     "backupsNotFoundDescription": "لا توجد ملفات نسخ احتياطي في المسار المكوّن بعد.",
-    "dangerNote": "ستؤدي الاستعادة إلى الكتابة فوق حالة قاعدة البيانات الحالية. لا يمكن التراجع عن هذا.",
+    "dangerNote": "تستبدل الاستعادة قاعدة البيانات الحالية. يُحتفظ بالنسخة الحالية كنسخة سابقة حتى استعادتك التالية.",
     "restartBackendLabel": "إعادة تشغيل الخلفية بعد الاستعادة",
     "restartBackendHint": "إعادة تشغيل {backendName} لقطع اتصالات قاعدة البيانات القديمة ومسح ذاكرة التخزين المؤقت.",
     "confirmTitle": "استعادة قاعدة البيانات",
-    "confirmDescription": "استعادة {dbName} من {filename}؟ سيؤدي هذا إلى الكتابة فوق قاعدة البيانات الحالية.",
+    "confirmDescription": "استعادة {dbName} من {filename}؟ سيستبدل هذا قاعدة البيانات الحالية؛ ويُحتفظ بالنسخة الحالية كنسخة سابقة حتى استعادتك التالية.",
     "successTitle": "تم وضع الاستعادة في قائمة الانتظار",
     "successDescription": "تم وضع استعادة قاعدة البيانات {dbName} في قائمة الانتظار.",
     "targetDatabaseLabel": "قاعدة البيانات الهدف",
@@ -649,9 +649,8 @@
     "searchEnvironment": "ابحث عن بيئة…",
     "noEnvironment": "لم يتم العثور على بيئة.",
     "loadingBackups": "جارٍ تحميل النسخ الاحتياطية…",
-    "confirmDescriptionCrossEnvironment": "استعادة {dbName} من {filename} (المصدر: {sourceName})؟ سيؤدي هذا إلى الكتابة فوق قاعدة البيانات الحالية.",
+    "confirmDescriptionCrossEnvironment": "استعادة {dbName} من {filename} (المصدر: {sourceName})؟ سيستبدل هذا قاعدة البيانات الحالية؛ ويُحتفظ بالنسخة الحالية كنسخة سابقة حتى استعادتك التالية.",
     "advancedOptions": "خيارات متقدمة",
-    "keptNote": "يُحتفظ بقاعدة البيانات الحالية كنسخة سابقة حتى استعادتك التالية.",
     "keptNoteDump": "تُحفظ قاعدة البيانات الحالية أولًا كملف نسخ احتياطي، ثم يُحتفظ بها كنسخة سابقة حتى استعادتك التالية."
   },
   "backupRestore": {
@@ -747,7 +746,9 @@
     "notVerifiedNote": "لم يتم الفحص — استعادة قيد التنفيذ",
     "droppedName": "{database} (محذوفة)",
     "restorePreviousAs": "استعادة النسخة السابقة باسم {database}",
-    "restorePreviousAsTaskTitle": "استعادة النسخة السابقة"
+    "restorePreviousAsTaskTitle": "استعادة النسخة السابقة",
+    "restoreAsConfirmTitle": "استعادة النسخة السابقة باسم {database}؟",
+    "restoreAsConfirmDescription": "يُنشأ {database} من جديد من نسخته السابقة."
   },
   "mockTime": {
     "title": "محاكاة الوقت",

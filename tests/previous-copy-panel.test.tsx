@@ -341,27 +341,109 @@ describe("previous version section", () => {
     expect(text()).toContain("Not checked — a restore is in progress");
   });
 
-  it("lists a dropped database and restores its previous version as itself", async () => {
-    await renderManage(env(), [{ database: "gone", mechanism: "swap" }]);
-    expect(text()).toContain("gone (dropped)");
-    await click(button("Restore previous version as gone"));
-    expect(api.undoRestore).toHaveBeenCalledWith("e1", "gone");
-    expect(container.querySelector('[data-testid="run"]')).not.toBeNull();
-  });
+  describe("a dropped database", () => {
+    const gone = { ...baseView, database: "gone", liveExists: false };
+    const orphans = [{ database: "gone", mechanism: "swap" as const }];
+    const openGone = () =>
+      click(
+        container.querySelector<HTMLElement>('[data-previous-toggle="gone"]')
+      );
 
-  it("keeps the dropped database's restore button behind the restore role", async () => {
-    perms.granted = new Set();
-    await renderManage(env(), [{ database: "gone", mechanism: "swap" }]);
-    expect(button("Restore previous version as gone")?.disabled).toBe(true);
+    it("lists it, and reads its copy only when the row opens", async () => {
+      api.getPreviousCopy.mockResolvedValue(gone);
+      await renderManage(env(), orphans);
+      expect(text()).toContain("gone (dropped)");
+      expect(api.getPreviousCopy).not.toHaveBeenCalled();
+      await openGone();
+      expect(api.getPreviousCopy).toHaveBeenCalledTimes(1);
+      expect(api.getPreviousCopy).toHaveBeenCalledWith("e1", "gone");
+    });
+
+    it("restores the previous version as itself behind a one-line confirm", async () => {
+      api.getPreviousCopy.mockResolvedValue(gone);
+      await renderManage(env(), orphans);
+      await openGone();
+      expect(button("Undo restore")).toBeUndefined();
+      await click(button("Restore previous version as gone"));
+      expect(confirmText()).toContain(
+        "gone is created again from its previous version."
+      );
+      expect(api.undoRestore).toHaveBeenCalledWith("e1", "gone");
+      expect(container.querySelector('[data-testid="run"]')).not.toBeNull();
+    });
+
+    it("does nothing when that confirm is declined", async () => {
+      api.getPreviousCopy.mockResolvedValue(gone);
+      dialog.confirm.mockResolvedValue(false);
+      await renderManage(env(), orphans);
+      await openGone();
+      await click(button("Restore previous version as gone"));
+      expect(api.undoRestore).not.toHaveBeenCalled();
+    });
+
+    it("deletes the copy with the same confirm and gating as the section", async () => {
+      api.getPreviousCopy.mockResolvedValue(gone);
+      await renderManage(env(), orphans);
+      await openGone();
+      await click(button("Delete previous version"));
+      expect(confirmText()).toContain("Undo will no longer be possible");
+      expect(api.deletePreviousCopy).toHaveBeenCalledWith("e1", "gone");
+    });
+
+    it("keeps both buttons behind the role", async () => {
+      perms.granted = new Set();
+      api.getPreviousCopy.mockResolvedValue(gone);
+      await renderManage(env(), orphans);
+      await openGone();
+      expect(button("Restore previous version as gone")?.disabled).toBe(true);
+      expect(button("Delete previous version")?.disabled).toBe(true);
+    });
+
+    it("offers no restore while the copy needs an engineer", async () => {
+      api.getPreviousCopy.mockResolvedValue({
+        ...gone,
+        state: "needsReview",
+        artifacts: ["gone__retiring"],
+      });
+      await renderManage(env(), orphans);
+      await openGone();
+      expect(button("Restore previous version as gone")).toBeUndefined();
+      expect(text()).toContain("gone__retiring");
+    });
+
+    it("follows the page search", async () => {
+      const many = Array.from({ length: 9 }, (_, i) => ({
+        name: `db${i}`,
+        isDefault: false,
+        hasPreviousCopy: false,
+      }));
+      await mount(
+        <ManageDatabases
+          environment={env()}
+          databases={many}
+          orphanedCopies={[...orphans, { database: "lost", mechanism: "swap" }]}
+        />
+      );
+      expect(text()).toContain("gone (dropped)");
+      const input = container.querySelector("input") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(input, "lo");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await settle();
+      expect(text()).toContain("lost (dropped)");
+      expect(text()).not.toContain("gone (dropped)");
+    });
   });
 });
 
 describe("restore tab note", () => {
-  it("says the current database is kept as the previous version", async () => {
+  it("adds nothing where the warning already says the current version is kept", async () => {
     await mount(<PreviousVersionNote environment={env()} />);
-    expect(text()).toBe(
-      "The current database is kept as the previous version until your next restore."
-    );
+    expect(text()).toBe("");
   });
 
   it("says a safety dump is saved first where databases cannot be swapped", async () => {
@@ -373,5 +455,20 @@ describe("restore tab note", () => {
       <PreviousVersionNote environment={env("postgres", "shared")} />
     );
     expect(text()).toContain("saved as a backup file first");
+  });
+
+  it("no longer calls a restore final", () => {
+    for (const key of [
+      "dangerNote",
+      "confirmDescription",
+      "confirmDescriptionCrossEnvironment",
+    ] as const) {
+      const note = messages.restoreDb[key];
+      expect(note).not.toContain("cannot be undone");
+      expect(note).toContain("previous version");
+    }
+    expect(messages.restoreDb.dangerNote).toBe(
+      "Restoring replaces the current database. The current version is kept as the previous version until your next restore."
+    );
   });
 });

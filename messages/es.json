@@ -630,11 +630,11 @@
     "backupSize": "Tamaño: {sizeMb} MB ({sizeBytes} bytes)",
     "backupsNotFound": "No hay copias de seguridad disponibles",
     "backupsNotFoundDescription": "Todavía no hay archivos de copia de seguridad en la ruta configurada.",
-    "dangerNote": "La restauración sobrescribirá el estado actual de la base de datos. Esto no se puede deshacer.",
+    "dangerNote": "La restauración reemplaza la base de datos actual. La versión actual se conserva como versión anterior hasta la próxima restauración.",
     "restartBackendLabel": "Reiniciar el backend tras la restauración",
     "restartBackendHint": "Reinicia {backendName} para que descarte conexiones obsoletas a la BD y limpie las cachés en memoria.",
     "confirmTitle": "Restaurar base de datos",
-    "confirmDescription": "¿Restaurar {dbName} desde {filename}? Esto sobrescribirá la base de datos actual.",
+    "confirmDescription": "¿Restaurar {dbName} desde {filename}? Esto reemplaza la base de datos actual; la versión actual se conserva como versión anterior hasta la próxima restauración.",
     "successTitle": "Restauración en cola",
     "successDescription": "Se ha puesto en cola una restauración de la base de datos {dbName}.",
     "targetDatabaseLabel": "Base de datos de destino",
@@ -649,9 +649,8 @@
     "searchEnvironment": "Buscar entorno…",
     "noEnvironment": "No se encontró ningún entorno.",
     "loadingBackups": "Cargando copias de seguridad…",
-    "confirmDescriptionCrossEnvironment": "¿Restaurar {dbName} desde {filename} (origen: {sourceName})? Esto sobrescribirá la base de datos actual.",
+    "confirmDescriptionCrossEnvironment": "¿Restaurar {dbName} desde {filename} (origen: {sourceName})? Esto reemplaza la base de datos actual; la versión actual se conserva como versión anterior hasta la próxima restauración.",
     "advancedOptions": "Opciones avanzadas",
-    "keptNote": "La base de datos actual se conserva como versión anterior hasta la próxima restauración.",
     "keptNoteDump": "La base de datos actual se guarda primero como archivo de copia de seguridad y se conserva como versión anterior hasta la próxima restauración."
   },
   "backupRestore": {
@@ -747,7 +746,9 @@
     "notVerifiedNote": "Sin comprobar: hay una restauración en curso",
     "droppedName": "{database} (eliminada)",
     "restorePreviousAs": "Restaurar la versión anterior como {database}",
-    "restorePreviousAsTaskTitle": "Restaurar versión anterior"
+    "restorePreviousAsTaskTitle": "Restaurar versión anterior",
+    "restoreAsConfirmTitle": "¿Restaurar la versión anterior como {database}?",
+    "restoreAsConfirmDescription": "{database} se vuelve a crear a partir de su versión anterior."
   },
   "mockTime": {
     "title": "Tiempo simulado",

@@ -630,11 +630,11 @@
     "backupSize": "Ukuran: {sizeMb} MB ({sizeBytes} bytes)",
     "backupsNotFound": "Belum ada backup",
     "backupsNotFoundDescription": "Belum ada file backup di path yang dikonfigurasi.",
-    "dangerNote": "Restore akan menimpa kondisi database saat ini. Tindakan ini tidak bisa dibatalkan.",
+    "dangerNote": "Restore akan mengganti database saat ini. Versi saat ini disimpan sebagai versi sebelumnya sampai restore berikutnya.",
     "restartBackendLabel": "Restart backend setelah restore",
     "restartBackendHint": "Restart {backendName} agar koneksi DB lama diputus dan cache di memory dibersihkan.",
     "confirmTitle": "Restore database",
-    "confirmDescription": "Restore {dbName} dari {filename}? Ini akan menimpa database saat ini.",
+    "confirmDescription": "Restore {dbName} dari {filename}? Ini akan mengganti database saat ini; versi saat ini disimpan sebagai versi sebelumnya sampai restore berikutnya.",
     "successTitle": "Restore di-queue",
     "successDescription": "Restore untuk database {dbName} sudah di-queue.",
     "targetDatabaseLabel": "Database tujuan",
@@ -649,9 +649,8 @@
     "searchEnvironment": "Cari environment…",
     "noEnvironment": "Environment tidak ditemukan.",
     "loadingBackups": "Memuat backup…",
-    "confirmDescriptionCrossEnvironment": "Restore {dbName} dari {filename} (sumber: {sourceName})? Ini akan menimpa database saat ini.",
+    "confirmDescriptionCrossEnvironment": "Restore {dbName} dari {filename} (sumber: {sourceName})? Ini akan mengganti database saat ini; versi saat ini disimpan sebagai versi sebelumnya sampai restore berikutnya.",
     "advancedOptions": "Opsi lanjutan",
-    "keptNote": "Database saat ini disimpan sebagai versi sebelumnya sampai restore berikutnya.",
     "keptNoteDump": "Database saat ini disimpan dulu sebagai file backup, lalu dijaga sebagai versi sebelumnya sampai restore berikutnya."
   },
   "backupRestore": {
@@ -747,7 +746,9 @@
     "notVerifiedNote": "Belum diperiksa — restore sedang berjalan",
     "droppedName": "{database} (dihapus)",
     "restorePreviousAs": "Pulihkan versi sebelumnya sebagai {database}",
-    "restorePreviousAsTaskTitle": "Pulihkan versi sebelumnya"
+    "restorePreviousAsTaskTitle": "Pulihkan versi sebelumnya",
+    "restoreAsConfirmTitle": "Pulihkan versi sebelumnya sebagai {database}?",
+    "restoreAsConfirmDescription": "{database} dibuat kembali dari versi sebelumnya."
   },
   "mockTime": {
     "title": "Mock waktu",

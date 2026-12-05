@@ -278,25 +278,24 @@ export async function restoreBySwap(
     loadScratch(ctx, r, scratch, dExists)
   );
 
-  await ctx.step(`Swapping ${scratch} into ${d}`, () =>
-    engine === "postgres"
-      ? pgSwap(
-          ctx,
-          d,
-          scratch,
-          previous,
-          dExists,
-          useRetiring ? retiring : null
-        )
-      : mssqlSwap(
-          ctx,
-          d,
-          scratch,
-          previous,
-          dExists,
-          useRetiring ? retiring : null
-        )
-  );
+  await ctx.step(`Swapping ${scratch} into ${d}`, async () => {
+    try {
+      await (engine === "postgres" ? pgSwap : mssqlSwap)(
+        ctx,
+        d,
+        scratch,
+        previous,
+        dExists,
+        useRetiring ? retiring : null
+      );
+    } catch (err) {
+      // The lock is checked before any rename of the swap, so nothing was
+      // renamed: the scratch is still this run's own, safe to drop without
+      // the lock.
+      if (isLockLost(err)) await dropOwn(ctx, engine, scratch);
+      throw err;
+    }
+  });
 
   // D did not exist: there is no previous version to keep.
   if (!dExists) return { previous: null, replacedCopy: null };
@@ -339,8 +338,16 @@ export async function restoreBySwap(
   }
 
   if (!useRetiring) return { previous, replacedCopy: null };
+  if (!lockStillHeld(ctx)) {
+    // D is restored and the record points to the new copy: the run has
+    // succeeded. Without the lock another run may be at work, so the older
+    // copy is left for the next restore of D, which removes it.
+    await ctx.log(
+      `⚠ The lock was lost; ${retiring} left in place for the next restore to remove`
+    );
+    return { previous, replacedCopy: retiring };
+  }
   await ctx.step("Removing older previous copy", async () => {
-    ctx.assertLockHeld();
     try {
       await ctx.exec(dropCommand(engine, retiring), { long: true });
     } catch (err) {
@@ -352,6 +359,24 @@ export async function restoreBySwap(
     }
   });
   return { previous, replacedCopy: retiring };
+}
+
+function isLockLost(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { code?: unknown }).code === "restoreLocationLockLost"
+  );
+}
+
+function lockStillHeld(ctx: SwapContext): boolean {
+  try {
+    ctx.assertLockHeld();
+    return true;
+  } catch (err) {
+    if (isLockLost(err)) return false;
+    throw err;
+  }
 }
 
 /** Scratch databases of D on the server (shortened names included). */

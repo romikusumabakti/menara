@@ -558,11 +558,13 @@ describe("restoreBySwap, PostgreSQL", () => {
       restoreBySwap(context(server), pgRestore)
     ).rejects.toMatchObject({ code: "restoreLocationLockLost" });
     expect(server.labels).not.toContain("swap");
-    expect(server.dbs.has(D)).toBe(true);
+    // This run's own scratch does not stay behind; D is untouched.
+    expect(server.labels.at(-1)).toBe(`drop:${PG_SCRATCH}`);
+    expect(server.names()).toEqual([D]);
+  });
 
-    // Before the retiring drop: lost after the swap.
-    lockLost = false;
-    server = fakeServer("postgres", [D, PG_PREVIOUS]);
+  it("succeeds when the lock is lost after the swap, leaving the older copy", async () => {
+    const server = fakeServer("postgres", [D, PG_PREVIOUS]);
     recordCopy(PG_PREVIOUS);
     server.fail.size = [
       () => {
@@ -570,11 +572,23 @@ describe("restoreBySwap, PostgreSQL", () => {
         return undefined;
       },
     ];
-    await expect(
-      restoreBySwap(context(server), pgRestore)
-    ).rejects.toMatchObject({ code: "restoreLocationLockLost" });
+    const result = await restoreBySwap(context(server), pgRestore);
+    expect(result).toEqual({
+      previous: PG_PREVIOUS,
+      replacedCopy: PG_RETIRING,
+    });
     expect(server.labels).not.toContain(`drop:${PG_RETIRING}`);
-    expect(server.dbs.has(PG_RETIRING)).toBe(true);
+    expect(server.names()).toEqual([D, PG_PREVIOUS, PG_RETIRING]);
+    // The record points to the new copy.
+    expect(copies.rows.get(copies.key(LOC, D))).toMatchObject({
+      copyName: PG_PREVIOUS,
+      runId: RUN,
+      sourceBackup: "acme_2026-12-01.sql.gz",
+    });
+    expect(output).toContain(
+      `⚠ The lock was lost; ${PG_RETIRING} left in place for the next restore to remove`
+    );
+    expect(output).not.toContain("Removing older previous copy");
   });
 
   it("refuses the SQL Server swap once the lock is lost, never stopping between renames", async () => {
@@ -589,6 +603,8 @@ describe("restoreBySwap, PostgreSQL", () => {
       restoreBySwap(context(server), msRestore)
     ).rejects.toMatchObject({ code: "restoreLocationLockLost" });
     expect(server.labels.some((l) => l.startsWith("rename:"))).toBe(false);
+    expect(server.labels.at(-1)).toBe(`drop:${MS_SCRATCH}`);
+    expect(server.names()).toEqual([D]);
   });
 
   it("reads pg_database back when the outcome is unknown, and succeeds when it committed", async () => {

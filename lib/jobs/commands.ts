@@ -487,6 +487,16 @@ export function mysqlRestorePipeline(
     : `${prelude} ${client} < ${shq(source)}`;
 }
 
+/**
+ * Prints 1 when `database` exists, else 0 (run with `-N -B`). The name is a
+ * string literal: backslashes doubled (the default sql_mode treats them as
+ * escapes), single quotes doubled.
+ */
+export function mysqlDatabaseExistsQuery(database: string): string {
+  const literal = `'${database.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+  return `SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ${literal};`;
+}
+
 export function mysqlCreateDatabaseQuery(database: string): string {
   return `CREATE DATABASE ${mysqlQuoteId(database)};`;
 }

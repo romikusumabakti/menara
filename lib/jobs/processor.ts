@@ -6,6 +6,11 @@ import {
   pruneTemporaryConversations,
   pruneUnsentUploads,
 } from "@/lib/assistant/upload-prune";
+import {
+  deletableBackupFolder,
+  deleteBackupsCommand,
+  parseBackupListing,
+} from "@/lib/backup-listing";
 import { upsertBackupRecord } from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { dbLocationMatches } from "@/lib/db-location";
@@ -37,6 +42,7 @@ import {
   buildExtractCommand,
   buildPlaceCommand,
   buildRemovePlacedCommand,
+  dbBackupExtensionPattern,
   dbOsUser,
   dockerMountsCommand,
   isOnMount,
@@ -46,6 +52,7 @@ import {
   mssqlRenameDatabaseQuery,
   mysqlBackupPipeline,
   mysqlCreateDatabaseQuery,
+  mysqlDatabaseExistsQuery,
   mysqlDropDatabaseQuery,
   mysqlRecreateDatabaseQuery,
   mysqlRenameDatabasePipeline,
@@ -65,6 +72,10 @@ import { migrateLegacyPayload } from "@/lib/jobs/legacy-payload";
 import { parseJobPayload } from "@/lib/jobs/payloads";
 import { runProvisioning } from "@/lib/jobs/provision";
 import { handlePrepareRelease } from "@/lib/jobs/release";
+import {
+  type DumpContext,
+  restoreWithSafetyDump,
+} from "@/lib/jobs/restore-dump";
 import { restoreBySwap, type SwapContext } from "@/lib/jobs/restore-swap";
 import { runTeardown } from "@/lib/jobs/teardown";
 import { privileged } from "@/lib/privileged";
@@ -398,6 +409,42 @@ async function runPostgresBackup(
   const db = dbConfig(environment);
   const fname = compress ? `${database}_${ts}.sql.gz` : `${database}_${ts}.sql`;
   const target = `${db.dbBackupPath}/${fname}`;
+  await executeRemoteCommand(
+    credentials,
+    dumpCommand(db, database, target, compress, credentials),
+    DATA_COMMAND_TIMEOUT_MS
+  );
+  return fname;
+}
+
+// The remote command that dumps `database` of a PostgreSQL or MySQL service
+// to `target` (written as `<target>.partial`, moved into place when
+// complete). Backups and a restore's safety dump share it.
+function dumpCommand(
+  db: DbService,
+  database: string,
+  target: string,
+  compress: boolean,
+  credentials: SshTarget
+): string {
+  if (db.dbType === "mysql") {
+    const auth = dbAuth(db, "backups (mysqldump needs it)");
+    const inner = mysqlBackupPipeline(
+      database,
+      target,
+      compress,
+      auth.user,
+      auth.password
+    );
+    // `runAsUser` here is about the FILESYSTEM, not the login: mysqldump
+    // writes client-side, so it must run as the user owning the backup
+    // directory. The database login itself is the TCP one built into the
+    // pipeline.
+    return buildDbShellCommand(db.serviceType, db.serviceName, inner, {
+      runAsUser: dbOsUser(db.dbType),
+      server: credentials,
+    });
+  }
   // A shared binding dumps as its own role, never as postgres (see
   // pgSharedBackupPipeline); the stored service decides, not the payload.
   const inner =
@@ -407,12 +454,10 @@ async function runPostgresBackup(
   // `runAsUser: "postgres"` satisfies systemd-postgres peer auth (and is a
   // no-op for docker/kubernetes, which already enter the container as the
   // appropriate user).
-  const cmd = buildDbShellCommand(db.serviceType, db.serviceName, inner, {
+  return buildDbShellCommand(db.serviceType, db.serviceName, inner, {
     runAsUser: "postgres",
     server: credentials,
   });
-  await executeRemoteCommand(credentials, cmd, DATA_COMMAND_TIMEOUT_MS);
-  return fname;
 }
 
 async function runMssqlBackup(
@@ -451,25 +496,14 @@ async function runMysqlBackup(
   compress: boolean
 ): Promise<string> {
   const db = dbConfig(environment);
-  const auth = dbAuth(db, "backups (mysqldump needs it)");
   // mysqldump emits a plain SQL script, so the filenames match Postgres'.
   const fname = compress ? `${database}_${ts}.sql.gz` : `${database}_${ts}.sql`;
   const target = `${db.dbBackupPath}/${fname}`;
-  const inner = mysqlBackupPipeline(
-    database,
-    target,
-    compress,
-    auth.user,
-    auth.password
+  await executeRemoteCommand(
+    credentials,
+    dumpCommand(db, database, target, compress, credentials),
+    DATA_COMMAND_TIMEOUT_MS
   );
-  // `runAsUser` here is about the FILESYSTEM, not the login: mysqldump writes
-  // client-side, so it must run as the user owning the backup directory. The
-  // database login itself is the TCP one built into the pipeline.
-  const cmd = buildDbShellCommand(db.serviceType, db.serviceName, inner, {
-    runAsUser: dbOsUser(db.dbType),
-    server: credentials,
-  });
-  await executeRemoteCommand(credentials, cmd, DATA_COMMAND_TIMEOUT_MS);
   return fname;
 }
 
@@ -847,33 +881,64 @@ async function handleRestoreDatabaseBackup(
           { engine, d: dbName, filename, source }
         )
       );
-    } else if (db.dbType === "postgres" && db.dbKind === "shared") {
-      // A shared database is never dropped or recreated, and the dump is
-      // replayed as the binding's role (see pgSharedRestorePipeline).
-      await tracked(runId, `Restoring ${dbName} from ${filename}`, async () => {
-        await runPostgresSharedRestore(
-          environment,
-          dbName,
-          filename,
-          source,
-          credentials
-        );
-      });
     } else {
-      // MySQL loads a SQL script into an empty database, so it drops and
-      // recreates the target first.
-      await tracked(runId, `Dropping and recreating ${dbName}`, async () => {
-        await runMysqlRecreateDatabase(environment, dbName, credentials);
-      });
-      await tracked(runId, `Restoring from ${filename}`, async () => {
-        await runMysqlRestore(
-          environment,
-          dbName,
-          filename,
-          source,
-          credentials
-        );
-      });
+      // MySQL cannot rename a database and a shared binding's role cannot
+      // create one, so these still restore in place — after saving D as a
+      // safety dump in the backup folder, kept as the previous copy
+      // (lib/jobs/restore-dump). The location lock covers the whole run.
+      const restoreInPlace =
+        db.dbType === "postgres"
+          ? // A shared database is never dropped or recreated, and the dump
+            // is replayed as the binding's role (see pgSharedRestorePipeline).
+            () =>
+              tracked(runId, `Restoring ${dbName} from ${filename}`, () =>
+                runPostgresSharedRestore(
+                  environment,
+                  dbName,
+                  filename,
+                  source,
+                  credentials
+                )
+              )
+          : // MySQL loads a SQL script into an empty database, so it drops
+            // and recreates the target first.
+            async () => {
+              await tracked(
+                runId,
+                `Dropping and recreating ${dbName}`,
+                async () => {
+                  await runMysqlRecreateDatabase(
+                    environment,
+                    dbName,
+                    credentials
+                  );
+                }
+              );
+              await tracked(runId, `Restoring from ${filename}`, async () => {
+                await runMysqlRestore(
+                  environment,
+                  dbName,
+                  filename,
+                  source,
+                  credentials
+                );
+              });
+            };
+      const actor = await getRunActor(runId).catch(() => null);
+      await withDatabaseLocationLock(
+        dbLocationOf(db),
+        db.dbType,
+        dbName,
+        (lock) =>
+          restoreWithSafetyDump(
+            dumpContext(db, dbName, credentials, runId, {
+              restoredBy: actor?.userId ?? null,
+              lock,
+              restoreInPlace,
+            }),
+            { d: dbName, filename }
+          )
+      );
     }
 
     // Optional follow-up: restart backend so it picks up the fresh DB state
@@ -966,16 +1031,115 @@ function swapContext(
   };
 }
 
+// How restoreWithSafetyDump reaches this database service: the dump with the
+// backup pipeline (as the binding's role on a shared binding), the backup
+// folder as the database's OS user, like the backup list and delete.
+function dumpContext(
+  db: DbService,
+  dbName: string,
+  credentials: SshTarget,
+  runId: string,
+  run: {
+    restoredBy: string | null;
+    lock: LocationLock;
+    restoreInPlace: () => Promise<void>;
+  }
+): DumpContext {
+  const inFolder = (inner: string) =>
+    buildDbShellCommand(db.serviceType, db.serviceName, inner, {
+      runAsUser: dbOsUser(db.dbType),
+      server: credentials,
+    });
+  return {
+    runId,
+    loc: dbLocationOf(db),
+    restoredBy: run.restoredBy,
+    assertLockHeld: run.lock.assertHeld,
+    log: runLog(runId),
+    step: (label, fn) => tracked(runId, label, fn),
+    restoreInPlace: run.restoreInPlace,
+    databaseExists: async () => {
+      // The binding's database is provisioned with it and never dropped by
+      // a restore.
+      if (db.dbType !== "mysql") return true;
+      const auth = dbAuth(db, "restores");
+      const out = await executeRemoteCommand(
+        credentials,
+        buildMysqlCommand(
+          mysqlDatabaseExistsQuery(dbName),
+          auth.user,
+          auth.password,
+          db.serviceType,
+          db.serviceName,
+          ["-N", "-B"]
+        ),
+        SWAP_READ_TIMEOUT_MS
+      );
+      const count = out
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => /^\d+$/.test(l))
+        .at(-1);
+      if (count === undefined) {
+        throw new Error(`Could not read whether ${dbName} exists`);
+      }
+      return count !== "0";
+    },
+    dump: async (file) => {
+      await executeRemoteCommand(
+        credentials,
+        inFolder(`mkdir -p ${shq(db.dbBackupPath)}`)
+      );
+      await executeRemoteCommand(
+        credentials,
+        dumpCommand(
+          db,
+          dbName,
+          `${db.dbBackupPath}/${file}`,
+          true,
+          credentials
+        ),
+        DATA_COMMAND_TIMEOUT_MS
+      );
+    },
+    fileBytes: (file) =>
+      backupFileBytes(credentials, db, `${db.dbBackupPath}/${file}`),
+    removeFiles: async (files) => {
+      const folder = deletableBackupFolder(db.dbBackupPath);
+      if (!folder) {
+        throw new Error(
+          `The backup folder ${db.dbBackupPath} is not an absolute path Menara removes files from`
+        );
+      }
+      const out = await executeRemoteCommand(
+        credentials,
+        inFolder(deleteBackupsCommand(folder, files)),
+        SWAP_READ_TIMEOUT_MS
+      );
+      const left = new Set(
+        parseBackupListing(out, dbBackupExtensionPattern(db.dbType)).map(
+          (f) => f.name
+        )
+      );
+      const still = files.filter((f) => left.has(f));
+      if (still.length > 0) {
+        throw new Error(`${still.join(", ")} is still in the backup folder`);
+      }
+    },
+  };
+}
+
 // The size of the swap copy the bookkeeping recorded for this database, for
 // a diskFull refusal ("delete the previous copy to make room"); null when
 // there is none or it cannot be read.
 async function previousCopyBytes(
   db: DbService,
-  dbName: string
+  dbName: string,
+  mechanism: "swap" | "dump"
 ): Promise<number | null> {
   try {
     const copy = await getPreviousCopy(dbLocationOf(db), dbName);
-    return copy?.mechanism === "swap" && typeof copy.sizeBytes === "number"
+    return copy?.mechanism === mechanism && typeof copy.sizeBytes === "number"
       ? copy.sizeBytes
       : null;
   } catch {
@@ -983,12 +1147,22 @@ async function previousCopyBytes(
   }
 }
 
+// MySQL and shared PostgreSQL bindings restore in place after a safety dump
+// (lib/jobs/restore-dump); the others load next to D and swap.
+function restoresWithSafetyDump(db: DbService): boolean {
+  return (
+    db.dbType === "mysql" ||
+    (db.dbType === "postgres" && db.dbKind === "shared")
+  );
+}
+
 // The data directory needs max(2 GiB, 3 × a .gz file or 1.2 × a .sql/.bak
 // file): the live database and its previous copy stay until the swap, so
-// nothing is subtracted. A cross-environment transfer also needs file + 1 GiB
-// in the target backup folder. The file is measured where it is now (the
-// source server for a transfer). A refusal on the data directory names the
-// previous copy's size when there is one.
+// nothing is subtracted. The target backup folder needs room for the safety
+// dump of a MySQL or shared PostgreSQL database (as for a backup of it) plus,
+// for a cross-environment transfer, file + 1 GiB. The file is measured where
+// it is now (the source server for a transfer). A refusal on the place the
+// previous copy lives in names its size when there is one.
 async function checkRestoreSpace(
   runId: string,
   credentials: SshTarget,
@@ -1037,12 +1211,22 @@ async function checkRestoreSpace(
       "⚠ Free space not checked for the data directory: its location could not be read"
     );
   }
-  if (transferFrom) {
-    checks.push({
-      path: db.dbBackupPath,
-      neededBytes: transferNeededBytes(fileBytes),
-      inside,
-    });
+  // The backup folder takes the safety dump (as much room as a backup of
+  // D) and, for a transfer, the staged file.
+  const safetyDump = restoresWithSafetyDump(db);
+  let folderBytes = 0;
+  if (safetyDump) {
+    const estimate = await estimateDumpBytes(credentials, db, dbName, true);
+    if (estimate === null) {
+      await log(
+        `⚠ Could not read the size of ${dbName}; assuming the 1 GiB minimum for its safety dump`
+      );
+    }
+    folderBytes += backupNeededBytes(estimate);
+  }
+  if (transferFrom) folderBytes += transferNeededBytes(fileBytes);
+  if (folderBytes > 0) {
+    checks.push({ path: db.dbBackupPath, neededBytes: folderBytes, inside });
   }
   try {
     await ensureFreeSpace(
@@ -1052,12 +1236,18 @@ async function checkRestoreSpace(
       recordMeasuredDisk(credentials)
     );
   } catch (err) {
-    if (
-      err instanceof DiskFullError &&
-      dataDir &&
-      err.params.path === dataDir
-    ) {
-      const bytes = await previousCopyBytes(db, dbName);
+    if (err instanceof DiskFullError) {
+      // Deleting the previous copy frees the place it lives in: the data
+      // directory for a swap copy, the backup folder for a safety dump.
+      const mechanism =
+        !safetyDump && dataDir && err.params.path === dataDir
+          ? "swap"
+          : safetyDump && err.params.path === db.dbBackupPath
+            ? "dump"
+            : null;
+      const bytes = mechanism
+        ? await previousCopyBytes(db, dbName, mechanism)
+        : null;
       if (bytes !== null) {
         throw new DiskFullError({ ...err.params, previousCopyBytes: bytes });
       }

@@ -13,6 +13,7 @@ import {
 } from "@/lib/authz";
 import {
   backupListCommand,
+  deletableBackupFolder,
   deleteBackupsCommand,
   parseBackupListing,
 } from "@/lib/backup-listing";
@@ -26,6 +27,8 @@ import type {
   EnvironmentService,
   EnvironmentWithServers,
 } from "@/lib/db/schema";
+import { dbLocationOf, recordedDumpCopies } from "@/lib/db-restore/copies";
+import { parseRestoreArtifact } from "@/lib/db-restore/names";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { dbBackupExtensionPattern, dbOsUser } from "@/lib/jobs/commands";
 import { enqueue, pendingJobData } from "@/lib/queue";
@@ -127,6 +130,46 @@ async function withRecords(
   });
 }
 
+// The safety-dump files among `names` that the bookkeeping records as a
+// previous copy at this environment's database location. Only names shaped
+// like a safety dump are looked up; throws when the bookkeeping cannot be
+// read.
+async function recordedSafetyDumps(
+  environment: EnvironmentWithServers,
+  names: string[]
+): Promise<Set<string>> {
+  const candidates = names.filter(
+    (name) => parseRestoreArtifact(name)?.kind === "safetyDump"
+  );
+  if (candidates.length === 0) return new Set();
+  const recorded = new Set(
+    await recordedDumpCopies(dbLocationOf(dbConfig(environment)))
+  );
+  return new Set(candidates.filter((name) => recorded.has(name)));
+}
+
+// A safety dump is a previous copy, shown with its database, not a backup.
+// An unrecorded file of the same shape may be someone's own and stays; when
+// the bookkeeping cannot be read every file stays.
+async function withoutPreviousCopies(
+  environment: EnvironmentWithServers,
+  files: Backup[]
+): Promise<Backup[]> {
+  try {
+    const hidden = await recordedSafetyDumps(
+      environment,
+      files.map((f) => f.name)
+    );
+    return files.filter((f) => !hidden.has(f.name));
+  } catch (error) {
+    console.error(
+      `Failed to read the previous copies of environment ${environment.id}:`,
+      error
+    );
+    return files;
+  }
+}
+
 export async function getBackupList(
   environmentId: string
 ): Promise<BackupListResult> {
@@ -146,7 +189,10 @@ export async function getBackupList(
     const files = filterAllowedBackups(
       environment,
       orgGrantRole(session),
-      await probeBackupList(environment)
+      await withoutPreviousCopies(
+        environment,
+        await probeBackupList(environment)
+      )
     );
     return { success: true, data: await withRecords(environmentId, files) };
   } catch (error) {
@@ -399,16 +445,6 @@ async function backupsInUse(
   return names.filter((name) => inUse.has(name));
 }
 
-// The backup folder a delete may run in, without trailing slashes; null for
-// one that is not absolute, is the root, or climbs out with "..": an rm under
-// such a path could reach files that are not this environment's backups.
-function deletableBackupFolder(path: string): string | null {
-  const folder = path.replace(/\/+$/, "");
-  if (!path.startsWith("/") || folder === "") return null;
-  if (folder.split("/").includes("..")) return null;
-  return folder;
-}
-
 /**
  * Deletes backup files of an environment on request. Every name must be a
  * backup basename, one the caller may reach on a shared host, present in the
@@ -474,6 +510,17 @@ export async function deleteBackups(
   // caller may delete only their own.
   for (const name of names) {
     await requireAllowedBackup(environment, role, name);
+  }
+  // A safety dump the bookkeeping records is a previous copy: it goes
+  // through the previous copy's own delete, which also updates the record.
+  const [previousCopy] = await recordedSafetyDumps(environment, names);
+  if (previousCopy) {
+    throw new CodedHTTPException(
+      409,
+      "previousCopyUseDelete",
+      t("previousCopyUseDelete", { file: previousCopy }),
+      { file: previousCopy }
+    );
   }
   const present = new Set(
     (await probeBackupList(environment)).map((f) => f.name)

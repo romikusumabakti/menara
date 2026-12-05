@@ -1813,6 +1813,7 @@
     "noBackupsSelected": "请至少选择一个要删除的备份。",
     "tooManyBackups": "一次最多删除 {max} 个备份。",
     "backupInUse": "备份 {files} 正被进行中的恢复或备份使用；请在其完成后再删除。",
+    "previousCopyUseDelete": "{file} 是恢复时保留的数据库先前版本；请改为将其作为该数据库的先前版本删除。",
     "backupDeleteFailed": "无法在服务器上删除备份。请重试，或检查与服务器的连接。",
     "unsafeBackupFolder": "此环境的备份文件夹不适合执行删除：必须是绝对路径、不能是根目录、且不能包含“..”。请在环境设置中修正备份路径。",
     "databaseHostVersion": "该容器运行的 Postgres 版本低于 15；只能注册 Postgres 15 或更高版本。",

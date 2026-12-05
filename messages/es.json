@@ -1813,6 +1813,7 @@
     "noBackupsSelected": "Elige al menos una copia de seguridad para eliminar.",
     "tooManyBackups": "Elimina como máximo {max} copias de seguridad a la vez.",
     "backupInUse": "{count, plural, one {La copia {files} está en uso por una restauración o copia en curso; elimínala} other {Las copias {files} están en uso por una restauración o copia en curso; elimínalas}} cuando termine.",
+    "previousCopyUseDelete": "{file} es la versión anterior de una base de datos, guardada por una restauración; elimínala como versión anterior de esa base de datos.",
     "backupDeleteFailed": "No se pudieron eliminar las copias en el servidor. Inténtalo de nuevo o revisa la conexión con el servidor.",
     "unsafeBackupFolder": "La carpeta de copias de este entorno no es un lugar seguro para eliminar: debe ser una ruta absoluta, no la raíz y sin “..”. Corrige la ruta de copias en la configuración del entorno.",
     "databaseHostVersion": "Ese contenedor ejecuta un Postgres anterior a la 15; registra solo Postgres 15 o posterior.",

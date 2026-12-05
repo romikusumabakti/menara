@@ -9,6 +9,7 @@ import {
   safetyDumpFilename,
   scratchName,
 } from "@/lib/db-restore/names";
+import { backupFilenameSchema } from "@/lib/validation";
 
 const AT = new Date(Date.UTC(2026, 11, 5, 7, 8, 9));
 const STAMP = "20261205070809";
@@ -112,6 +113,43 @@ describe("shortening", () => {
     const f = safetyDumpFilename(d, AT, "sql.gz");
     expect(bytes(f)).toBeLessThanOrEqual(255);
     expect(f).toMatch(new RegExp(`_[0-9a-f]{8}_previous_${STAMP}\\.sql\\.gz$`));
+  });
+
+  // Ruling 3: a database name the backup filename check rejects gets the
+  // shortened+hash form, cut before the first rejected character.
+  it.each([
+    ["acme$x", "acme"],
+    ["acme$", "acme"],
+    ["acme..x", "acme."],
+    ["acme x", "acme"],
+    [EMOJI, "acme_"],
+  ])(
+    "gives %s a safety filename the backup filename check accepts",
+    (d, head) => {
+      const f = safetyDumpFilename(d, AT, "sql.gz");
+      expect(backupFilenameSchema.safeParse(f).success).toBe(true);
+      expect(f).toMatch(
+        new RegExp(
+          `^${head.replace(".", "\\.")}_[0-9a-f]{8}_previous_${STAMP}\\.sql\\.gz$`
+        )
+      );
+      expect(safetyDumpFilename(d, AT, "sql.gz")).toBe(f);
+      expect(parseRestoreArtifact(f)?.kind).toBe("safetyDump");
+    }
+  );
+
+  it("keeps the plain form for names the backup filename check accepts", () => {
+    for (const d of ["acme", "acme-db", "acme.v2", "ACME_1"]) {
+      const f = safetyDumpFilename(d, AT, "sql");
+      expect(f).toBe(`${d}_previous_${STAMP}.sql`);
+      expect(backupFilenameSchema.safeParse(f).success).toBe(true);
+    }
+  });
+
+  it("gives two rejected names with the same head different filenames", () => {
+    expect(safetyDumpFilename("acme$1", AT, "sql")).not.toBe(
+      safetyDumpFilename("acme$2", AT, "sql")
+    );
   });
 });
 

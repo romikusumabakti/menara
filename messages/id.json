@@ -1813,6 +1813,7 @@
     "noBackupsSelected": "Pilih setidaknya satu backup untuk dihapus.",
     "tooManyBackups": "Hapus paling banyak {max} backup sekaligus.",
     "backupInUse": "Backup {files} sedang dipakai oleh restore atau backup yang berjalan; hapus setelah selesai.",
+    "previousCopyUseDelete": "{file} adalah versi sebelumnya dari sebuah database yang disimpan oleh restore; hapus sebagai versi sebelumnya dari database tersebut.",
     "backupDeleteFailed": "Backup tidak dapat dihapus di server. Coba lagi, atau periksa koneksi ke server.",
     "unsafeBackupFolder": "Folder backup environment ini tidak aman untuk penghapusan: harus path absolut, bukan root, dan tanpa “..”. Perbaiki path backup di pengaturan environment.",
     "databaseHostVersion": "Container itu menjalankan Postgres lebih lama dari 15; daftarkan hanya Postgres 15 atau lebih baru.",

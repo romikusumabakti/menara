@@ -46,22 +46,39 @@ function shortHash(d: string): string {
   return createHash("sha256").update(d).digest("hex").slice(0, 8);
 }
 
-/** `d + suffix` when it fits, else D cut to fit plus `_<hash>` + suffix. */
+/**
+ * `d + suffix` when it fits (and every character of D may stand in it), else
+ * D cut to fit — before the first character it may not hold — plus `_<hash>`
+ * + suffix.
+ */
 function fitName(
   limit: { max: number; size: (s: string) => number },
   d: string,
-  suffix: string
+  suffix: string,
+  allowed: (head: string, char: string) => boolean = () => true
 ): string {
   const plain = `${d}${suffix}`;
-  if (limit.size(plain) <= limit.max) return plain;
+  const clean = [...d].every((char, i, all) =>
+    allowed(all.slice(0, i).join(""), char)
+  );
+  if (clean && limit.size(plain) <= limit.max) return plain;
   const tail = `_${shortHash(d)}${suffix}`;
   const room = limit.max - limit.size(tail);
   let head = "";
   for (const char of d) {
-    if (limit.size(head + char) > room) break;
+    if (!allowed(head, char) || limit.size(head + char) > room) break;
     head += char;
   }
   return `${head}${tail}`;
+}
+
+/**
+ * What a backup filename may hold (lib/validation backupFilenameSchema):
+ * letters, digits, `_`, `.` and `-`, never `..`.
+ */
+function backupFilenameChar(head: string, char: string): boolean {
+  if (!/^[\w.-]$/.test(char)) return false;
+  return !(char === "." && head.endsWith("."));
 }
 
 export function previousName(engine: RestoreEngine, d: string): string {
@@ -88,12 +105,17 @@ export function retiringName(engine: RestoreEngine, d: string): string {
   return fitName(LIMITS[engine], d, RETIRING);
 }
 
-/** `ext` is the backup extension, with or without its leading dot. */
+/**
+ * `ext` is the backup extension, with or without its leading dot. A D the
+ * backup filename check would reject (a `$`, a space, a non-ASCII letter)
+ * gets the shortened+hash form, so the file can be restored like a backup.
+ */
 export function safetyDumpFilename(d: string, at: Date, ext: string): string {
   return fitName(
     FILENAME,
     d,
-    `${SAFETY}${stamp(at)}.${ext.replace(/^\./, "")}`
+    `${SAFETY}${stamp(at)}.${ext.replace(/^\./, "")}`,
+    backupFilenameChar
   );
 }
 

@@ -1,0 +1,637 @@
+import type { Job } from "bullmq";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  DatabasePreviousCopy,
+  EnvironmentWithServers,
+} from "@/lib/db/schema";
+import { restoreLocationLockLost } from "@/lib/db-restore/errors";
+import { safetyDumpFilename } from "@/lib/db-restore/names";
+import { RemoteCommandError } from "@/lib/remote-command-error";
+
+// The safety-dump mechanism of a restore (MySQL/MariaDB, shared PostgreSQL
+// bindings): dump D into the backup folder first, restore in place, keep the
+// dump as the previous copy and remove the one it replaces.
+
+const copies = vi.hoisted(() => {
+  const rows = new Map<string, DatabasePreviousCopy>();
+  const key = (loc: { serverId: string; dbLocation: string }, d: string) =>
+    `${loc.serverId}|${loc.dbLocation}|${d}`;
+  return {
+    rows,
+    key,
+    getPreviousCopy: vi.fn(
+      async (loc: { serverId: string; dbLocation: string }, d: string) =>
+        rows.get(key(loc, d)) ?? null
+    ),
+    setPreviousCopy: vi.fn(
+      async (
+        loc: { serverId: string; dbLocation: string },
+        d: string,
+        input: Record<string, unknown>
+      ) => {
+        const replaced = rows.get(key(loc, d)) ?? null;
+        rows.set(key(loc, d), {
+          id: "row",
+          ...loc,
+          database: d,
+          createdAt: new Date(),
+          ...input,
+        } as DatabasePreviousCopy);
+        return replaced;
+      }
+    ),
+  };
+});
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  getPreviousCopy: copies.getPreviousCopy,
+  setPreviousCopy: copies.setPreviousCopy,
+}));
+
+const ssh = vi.hoisted(() => ({
+  executeRemoteCommand: vi.fn(),
+  downloadRemoteFile: vi.fn(),
+  uploadRemoteFile: vi.fn(),
+}));
+vi.mock("@/lib/ssh", () => ssh);
+const progress = vi.hoisted(() => ({
+  output: [] as string[],
+  appendRunOutput: vi.fn(async (_run: string, line: string) => {
+    progress.output.push(line);
+  }),
+  completeRun: vi.fn(async () => {}),
+  failRun: vi.fn(async () => true),
+}));
+vi.mock("@/lib/run-progress", () => progress);
+const lock = vi.hoisted(() => ({
+  calls: [] as unknown[][],
+  held: true,
+}));
+vi.mock("@/lib/db-restore/lock", () => ({
+  withDatabaseLocationLock: async (
+    loc: unknown,
+    engine: unknown,
+    database: unknown,
+    fn: (l: unknown) => Promise<unknown>
+  ) => {
+    lock.calls.push([loc, engine, database]);
+    return await fn({
+      held: () => lock.held,
+      assertHeld: () => {
+        if (!lock.held) throw restoreLocationLockLost(String(database));
+      },
+    });
+  },
+}));
+vi.mock("@/lib/db", () => ({
+  db: {
+    select: () => ({
+      from: () => ({
+        where: () => ({ limit: async () => [{ name: "ACME DB 1" }] }),
+      }),
+    }),
+  },
+}));
+vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),
+  getRunActor: async () => ({ userId: USER, triggeredBy: null }),
+}));
+
+const { restoreWithSafetyDump } = await import("@/lib/jobs/restore-dump");
+type DumpContext = Parameters<typeof restoreWithSafetyDump>[0];
+
+const USER = "0190a000-0000-7000-8000-0000000000a1";
+const RUN = "01a157b8-794f-7f5c-8a72-59f1cdc6808a";
+const LOC = { serverId: "s1", dbLocation: "binding:h1" };
+const NOW = new Date("2026-12-05T10:20:30Z");
+const D = "acme";
+const FILE = safetyDumpFilename(D, NOW, "sql.gz");
+const OLD = "acme_previous_20261201080000.sql.gz";
+const BACKUP = "acme_2026-12-01T01-00-00-000Z.sql.gz";
+
+function oldRow(
+  copyName = OLD,
+  mechanism: "dump" | "swap" = "dump"
+): DatabasePreviousCopy {
+  return {
+    id: "old",
+    ...LOC,
+    database: D,
+    mechanism,
+    copyName,
+    sizeBytes: 10,
+    sourceBackup: "x.sql.gz",
+    runId: null,
+    restoredBy: null,
+    createdAt: new Date("2026-12-01T08:00:00Z"),
+  } as DatabasePreviousCopy;
+}
+
+type Fake = {
+  events: string[];
+  labels: string[];
+  logs: string[];
+  files: Set<string>;
+  ctx: DumpContext;
+};
+
+/**
+ * A backup folder and a database simulated from the context's calls; each
+ * hook can be overridden to fail.
+ */
+function fake(
+  over: Partial<{
+    exists: boolean;
+    dump: (file: string) => Promise<void>;
+    restore: () => Promise<void>;
+    remove: (files: string[]) => Promise<void>;
+  }> = {}
+): Fake {
+  const events: string[] = [];
+  const labels: string[] = [];
+  const logs: string[] = [];
+  const files = new Set<string>([BACKUP, OLD]);
+  const ctx: DumpContext = {
+    runId: RUN,
+    loc: LOC,
+    restoredBy: USER,
+    now: () => NOW,
+    log: async (line) => {
+      logs.push(line);
+    },
+    step: async (label, fn) => {
+      labels.push(label);
+      return await fn();
+    },
+    assertLockHeld: () => {
+      if (!lock.held) throw restoreLocationLockLost(D);
+    },
+    databaseExists: async () => {
+      events.push("exists?");
+      return over.exists ?? true;
+    },
+    dump: async (file) => {
+      events.push(`dump:${file}`);
+      if (over.dump) return await over.dump(file);
+      files.add(file);
+    },
+    restoreInPlace: async () => {
+      events.push("restore");
+      if (over.restore) await over.restore();
+    },
+    fileBytes: async (file) => (files.has(file) ? 4096 : null),
+    removeFiles: async (names) => {
+      events.push(`remove:${names.join(",")}`);
+      if (over.remove) return await over.remove(names);
+      for (const n of names) files.delete(n);
+    },
+  };
+  return { events, labels, logs, files, ctx };
+}
+
+const restore = (f: Fake) =>
+  restoreWithSafetyDump(f.ctx, { d: D, filename: BACKUP });
+
+beforeEach(() => {
+  copies.rows.clear();
+  copies.getPreviousCopy.mockClear();
+  copies.setPreviousCopy.mockClear();
+  lock.held = true;
+  lock.calls.length = 0;
+});
+
+describe("restoreWithSafetyDump", () => {
+  it("names the safety file D_previous_<stamp>.sql.gz", () => {
+    expect(FILE).toBe("acme_previous_20261205102030.sql.gz");
+  });
+
+  it("dumps D first, restores, records the dump and removes the older copy", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    const f = fake();
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: FILE,
+      replacedCopy: OLD,
+    });
+    expect(f.events).toEqual([
+      "exists?",
+      `dump:${FILE}`,
+      "restore",
+      `remove:${OLD}`,
+    ]);
+    expect(f.labels).toEqual([
+      `Saving the current database as ${FILE}`,
+      "Removing older previous copy",
+    ]);
+    expect(copies.setPreviousCopy).toHaveBeenCalledWith(LOC, D, {
+      mechanism: "dump",
+      copyName: FILE,
+      sizeBytes: 4096,
+      sourceBackup: BACKUP,
+      runId: RUN,
+      restoredBy: USER,
+    });
+    expect([...f.files].sort()).toEqual([BACKUP, FILE].sort());
+  });
+
+  it("records the bookkeeping only after the in-place restore", async () => {
+    const f = fake({
+      restore: async () => {
+        expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+      },
+    });
+    await restore(f);
+    expect(copies.setPreviousCopy).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no older copy to remove on the first restore", async () => {
+    const f = fake();
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: FILE,
+      replacedCopy: null,
+    });
+    expect(f.labels).toEqual([`Saving the current database as ${FILE}`]);
+    expect(f.files.has(OLD)).toBe(true);
+  });
+
+  it("does not start the restore when the dump fails, and removes the partial file", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    const boom = new RemoteCommandError(2, "", "mysqldump: Got error: 2013");
+    const f = fake({
+      dump: async () => {
+        throw boom;
+      },
+    });
+    await expect(restore(f)).rejects.toBe(boom);
+    expect(f.events).toEqual([
+      "exists?",
+      `dump:${FILE}`,
+      `remove:${FILE},${FILE}.partial`,
+    ]);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+    expect(copies.rows.get(copies.key(LOC, D))?.copyName).toBe(OLD);
+    expect(f.files.has(OLD)).toBe(true);
+  });
+
+  it("keeps the dump error when removing the partial file fails too", async () => {
+    const boom = new Error("dump failed");
+    const f = fake({
+      dump: async () => {
+        throw boom;
+      },
+      remove: async () => {
+        throw new Error("rm failed");
+      },
+    });
+    await expect(restore(f)).rejects.toBe(boom);
+    expect(f.events).not.toContain("restore");
+  });
+
+  it("keeps and records the dump when the in-place restore fails, and says Undo restores it", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    const boom = new RemoteCommandError(1, "", "ERROR 1064 (42000)");
+    const f = fake({
+      restore: async () => {
+        throw boom;
+      },
+    });
+    await expect(restore(f)).rejects.toBe(boom);
+    expect(f.events).toEqual([
+      "exists?",
+      `dump:${FILE}`,
+      "restore",
+      `remove:${OLD}`,
+    ]);
+    expect(copies.rows.get(copies.key(LOC, D))).toMatchObject({
+      mechanism: "dump",
+      copyName: FILE,
+    });
+    expect(f.files.has(FILE)).toBe(true);
+    expect(f.logs.join("\n")).toContain(
+      `The previous version was saved as ${FILE} and can be restored with Undo`
+    );
+  });
+
+  it("stops before the in-place restore when the lock is lost after the dump, removing its own dump", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    const f = fake({
+      dump: async (file) => {
+        f.files.add(file);
+        lock.held = false;
+      },
+    });
+    await expect(restore(f)).rejects.toMatchObject({
+      code: "restoreLocationLockLost",
+    });
+    expect(f.events).not.toContain("restore");
+    expect(f.events.at(-1)).toBe(`remove:${FILE}`);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+    expect(f.files.has(OLD)).toBe(true);
+  });
+
+  it("succeeds when the lock is lost after the restore, leaving the older copy", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    const f = fake({
+      restore: async () => {
+        lock.held = false;
+      },
+    });
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: FILE,
+      replacedCopy: OLD,
+    });
+    expect(f.events.some((e) => e.startsWith("remove:"))).toBe(false);
+    expect(f.files.has(OLD)).toBe(true);
+    expect(copies.rows.get(copies.key(LOC, D))?.copyName).toBe(FILE);
+    expect(f.logs.join("\n")).toMatch(
+      /lock was lost.*acme_previous_2026120108/
+    );
+  });
+
+  it("never removes a replaced copy with the same name as the new one", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow(FILE));
+    const f = fake();
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: FILE,
+      replacedCopy: null,
+    });
+    expect(f.events.some((e) => e.startsWith("remove:"))).toBe(false);
+  });
+
+  it("never removes a replaced row that is not a safety dump", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow("acme__previous", "swap"));
+    const f = fake();
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: FILE,
+      replacedCopy: null,
+    });
+    expect(f.events.some((e) => e.startsWith("remove:"))).toBe(false);
+    expect(f.logs.join("\n")).toContain("acme__previous");
+  });
+
+  it("retries the bookkeeping once, then leaves the older copy recorded and in place", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    copies.setPreviousCopy.mockRejectedValueOnce(new Error("db down"));
+    copies.setPreviousCopy.mockRejectedValueOnce(new Error("db down"));
+    const f = fake();
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: FILE,
+      replacedCopy: null,
+    });
+    expect(copies.setPreviousCopy).toHaveBeenCalledTimes(2);
+    expect(f.events.some((e) => e.startsWith("remove:"))).toBe(false);
+    expect(f.files.has(FILE)).toBe(true);
+    expect(f.logs.join("\n")).toContain(`${FILE} is not recorded`);
+  });
+
+  it("succeeds when the older copy cannot be removed, and says so", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    const f = fake({
+      remove: async () => {
+        throw new Error("rm: Permission denied");
+      },
+    });
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: FILE,
+      replacedCopy: OLD,
+    });
+    expect(f.logs.join("\n")).toContain(`${OLD} could not be removed`);
+  });
+
+  it("restores without a dump when D does not exist, keeping the recorded copy", async () => {
+    copies.rows.set(copies.key(LOC, D), oldRow());
+    const f = fake({ exists: false });
+    await expect(restore(f)).resolves.toEqual({
+      safetyFile: null,
+      replacedCopy: null,
+    });
+    expect(f.events).toEqual(["exists?", "restore"]);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+    expect(f.files.has(OLD)).toBe(true);
+  });
+
+  it("does not restore when the existence check fails", async () => {
+    const f = fake();
+    f.ctx.databaseExists = async () => {
+      throw new Error("Access denied");
+    };
+    await expect(restore(f)).rejects.toThrow(/Access denied/);
+    expect(f.events).toEqual([]);
+  });
+});
+
+// --- through the job ---------------------------------------------------------
+
+const service = (dbType: string, extra = {}) => ({
+  role: "db",
+  serverId: "s1",
+  dbType,
+  dbName: D,
+  dbRole: null,
+  dbKind: null,
+  databaseHostId: null,
+  dbUser: "root",
+  dbPassword: "pw",
+  dbBackupPath: "/backups",
+  serviceType: "docker",
+  serviceName: "acme-db",
+  server: { id: "s1", host: "192.0.2.10", username: "ops", password: "pw" },
+  ...extra,
+});
+const MY_ENV = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe1";
+const SH_ENV = "01a157bd-38bd-7b91-a3f3-c14d8dfffbe2";
+const environments: Record<string, EnvironmentWithServers> = {
+  [MY_ENV]: {
+    id: MY_ENV,
+    name: "mysql",
+    services: [service("mysql")],
+  } as unknown as EnvironmentWithServers,
+  [SH_ENV]: {
+    id: SH_ENV,
+    name: "shared",
+    services: [
+      service("postgres", {
+        dbKind: "shared",
+        dbRole: "acme_role",
+        databaseHostId: "h1",
+        serviceName: "shared-pg",
+      }),
+    ],
+  } as unknown as EnvironmentWithServers,
+};
+vi.mock("@/lib/environments", () => ({
+  loadEnvironmentWithServers: async (id: string) => environments[id],
+}));
+
+const { processJob } = await import("@/lib/jobs/processor");
+const job = (name: string, data: Record<string, unknown>) =>
+  ({ name, data }) as unknown as Job;
+
+/** A server over SSH; `fail` decides which command throws. */
+function server(fail: (command: string) => Error | null = () => null) {
+  const commands: string[] = [];
+  ssh.executeRemoteCommand.mockImplementation(
+    async (_c: unknown, command: string) => {
+      commands.push(command);
+      const err = fail(command);
+      if (err) throw err;
+      if (command.includes("information_schema.SCHEMATA")) return "1\n";
+      if (command.includes("stat -c %s")) return "4096\n";
+      return "";
+    }
+  );
+  return commands;
+}
+
+const MY_LOC = { serverId: "s1", dbLocation: "service:acme-db" };
+const SH_LOC = { serverId: "s1", dbLocation: "binding:h1" };
+const isDump = (c: string) =>
+  /mysqldump|pg_dump/.test(c) && /_previous_\d{14}\.sql\.gz/.test(c);
+
+describe("the restore job, MySQL", () => {
+  beforeEach(() => {
+    ssh.executeRemoteCommand.mockReset();
+    progress.failRun.mockClear();
+    progress.completeRun.mockClear();
+    progress.output.length = 0;
+  });
+
+  const run = () =>
+    processJob(
+      job("db/restore.requested", {
+        environmentId: MY_ENV,
+        filename: BACKUP,
+        runId: RUN,
+      })
+    );
+
+  it("dumps D into the backup folder before dropping it, under the location lock", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow());
+    const commands = server();
+    await run();
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    expect(lock.calls).toEqual([[MY_LOC, "mysql", D]]);
+    const dump = commands.findIndex(isDump);
+    const drop = commands.findIndex((c) => c.includes("DROP DATABASE"));
+    expect(dump).toBeGreaterThanOrEqual(0);
+    expect(drop).toBeGreaterThan(dump);
+    // The backup pipeline: written to .partial and moved into place.
+    expect(commands[dump]).toMatch(
+      /\/backups\/acme_previous_\d{14}\.sql\.gz\.partial/
+    );
+    expect(commands[dump]).toContain("--single-transaction");
+    const row = copies.rows.get(copies.key(MY_LOC, D));
+    expect(row).toMatchObject({
+      mechanism: "dump",
+      sizeBytes: 4096,
+      sourceBackup: BACKUP,
+      runId: RUN,
+      restoredBy: USER,
+    });
+    expect(row?.copyName).toMatch(/^acme_previous_\d{14}\.sql\.gz$/);
+    // The older copy goes last, by its recorded name only.
+    const rm = commands.filter((c) => /rm -f -- "\$d"/.test(c));
+    expect(rm).toHaveLength(1);
+    expect(rm[0]).toContain(`'${OLD}'`);
+    expect(commands.indexOf(rm[0] ?? "")).toBeGreaterThan(drop);
+    expect(progress.output).toContain(
+      `Saving the current database as ${row?.copyName}`
+    );
+    expect(progress.output).toContain("Removing older previous copy");
+  });
+
+  it("checks the backup folder has room for the dump", async () => {
+    const commands = server();
+    await run();
+    const df = commands.filter((c) => c.includes("__menara_df_"));
+    expect(df.join("\n")).toContain("/backups");
+  });
+
+  it("never drops D when the dump fails, failing with the coded disk error", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow());
+    const commands = server((c) =>
+      isDump(c)
+        ? new RemoteCommandError(1, "", "gzip: stdout: No space left on device")
+        : null
+    );
+    await expect(run()).rejects.toThrow();
+    expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN,
+      expect.objectContaining({ code: "diskFull" }),
+      {}
+    );
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+    // Only its own partial file is removed.
+    const rm = commands.filter((c) => /rm -f -- "\$d"/.test(c));
+    expect(rm).toHaveLength(1);
+    expect(rm[0]).toMatch(/acme_previous_\d{14}\.sql\.gz\.partial/);
+    expect(rm[0]).not.toContain(OLD);
+  });
+
+  it("records the dump when the restore fails after dropping D", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), oldRow());
+    const commands = server((c) =>
+      c.includes("gunzip -c") && !isDump(c)
+        ? new RemoteCommandError(1, "", "ERROR 1064 (42000) at line 3")
+        : null
+    );
+    await expect(run()).rejects.toThrow(/1064/);
+    const row = copies.rows.get(copies.key(MY_LOC, D));
+    expect(row?.mechanism).toBe("dump");
+    expect(row?.copyName).toMatch(/^acme_previous_\d{14}\.sql\.gz$/);
+    expect(commands.some((c) => c.includes(`'${OLD}'`))).toBe(true);
+    expect(progress.output.join("\n")).toContain(
+      `The previous version was saved as ${row?.copyName} and can be restored with Undo`
+    );
+    expect(progress.failRun).toHaveBeenCalled();
+  });
+
+  it("restores a missing D without a dump", async () => {
+    const commands = server();
+    ssh.executeRemoteCommand.mockImplementation(
+      async (_c: unknown, command: string) => {
+        commands.push(command);
+        if (command.includes("information_schema.SCHEMATA")) return "0\n";
+        return "";
+      }
+    );
+    await run();
+    expect(commands.some(isDump)).toBe(false);
+    expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(true);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+  });
+});
+
+describe("the restore job, shared PostgreSQL binding", () => {
+  beforeEach(() => {
+    ssh.executeRemoteCommand.mockReset();
+    progress.failRun.mockClear();
+    progress.completeRun.mockClear();
+    progress.output.length = 0;
+  });
+
+  it("dumps as the binding role before the in-place restore, never as postgres", async () => {
+    const commands = server();
+    await processJob(
+      job("db/restore.requested", {
+        environmentId: SH_ENV,
+        filename: BACKUP,
+        runId: RUN,
+      })
+    );
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    expect(lock.calls).toEqual([[SH_LOC, "postgres", D]]);
+    const dump = commands.findIndex(isDump);
+    const load = commands.findIndex((c) =>
+      c.includes("DROP OWNED BY CURRENT_USER")
+    );
+    expect(dump).toBeGreaterThanOrEqual(0);
+    expect(load).toBeGreaterThan(dump);
+    expect(commands[dump]).toMatch(/pg_dump -U '\\''acme_role'\\''/);
+    for (const c of commands) expect(c).not.toContain("-U postgres");
+    expect(copies.rows.get(copies.key(SH_LOC, D))).toMatchObject({
+      mechanism: "dump",
+    });
+  });
+});

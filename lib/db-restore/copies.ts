@@ -73,6 +73,24 @@ export async function getPreviousCopy(
 }
 
 /**
+ * The safety-dump files the bookkeeping records at a location (mechanism
+ * `dump`): files in a backup folder that are previous copies, not backups.
+ */
+export async function recordedDumpCopies(loc: DbLocation): Promise<string[]> {
+  const rows = await db
+    .select({ copyName: databasePreviousCopies.copyName })
+    .from(databasePreviousCopies)
+    .where(
+      and(
+        eq(databasePreviousCopies.serverId, loc.serverId),
+        eq(databasePreviousCopies.dbLocation, loc.dbLocation),
+        eq(databasePreviousCopies.mechanism, "dump")
+      )
+    );
+  return rows.map((r) => r.copyName);
+}
+
+/**
  * Record the previous copy of a database, replacing the one already there.
  * Returns the replaced row (null when there was none) so the caller can drop
  * the old copy it no longer tracks.

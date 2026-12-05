@@ -22,6 +22,16 @@ export function backupListCommand(directory: string): string {
   );
 }
 
+// The backup folder a delete may run in, without trailing slashes; null for
+// one that is not absolute, is the root, or climbs out with "..": an rm under
+// such a path could reach files that are not this environment's backups.
+export function deletableBackupFolder(path: string): string | null {
+  const folder = path.replace(/\/+$/, "");
+  if (!path.startsWith("/") || folder === "") return null;
+  if (folder.split("/").includes("..")) return null;
+  return folder;
+}
+
 // Removes exactly `<dbBackupPath>/<name>` for each name, then lists the folder
 // again in the same call so the caller learns which files are really gone.
 // The folder goes in a variable once and each name is quoted on its own, so

@@ -32,6 +32,8 @@ const db = (dbKind: string | null, dbName: string) => ({
   dbName,
   dbRole: dbKind === "shared" ? dbName : null,
   dbKind,
+  databaseHostId:
+    dbKind === "shared" ? "0197f3a0-1b2c-7def-8000-0123456789d1" : null,
   dbBackupPath: "/var/lib/postgresql/backups",
   serviceType: "docker",
   serviceName: "acme-postgres",

@@ -1813,6 +1813,7 @@
     "noBackupsSelected": "Choose at least one backup to delete.",
     "tooManyBackups": "Delete at most {max} backups at a time.",
     "backupInUse": "{count, plural, one {Backup {files} is} other {Backups {files} are}} in use by a running restore or backup; delete {count, plural, one {it} other {them}} after it finishes.",
+    "previousCopyUseDelete": "{file} is the previous version of a database, kept by a restore; delete it as the previous version of that database instead.",
     "backupDeleteFailed": "The backups could not be deleted on the server. Try again, or check the connection to the server.",
     "unsafeBackupFolder": "This environment's backup folder is not a safe place to delete from: it must be an absolute path, not the root, without “..”. Fix the backup path in the environment settings.",
     "databaseHostVersion": "That container runs a Postgres older than 15; register only Postgres 15 or newer.",

@@ -3,7 +3,10 @@
 Restoring a backup over a database never starts by destroying what is there.
 Every restore keeps the version it replaced as a single **previous version**,
 and the database's row on the Databases page offers **Undo restore**. The
-mechanism depends on the database engine.
+mechanism depends on the database engine. Note the difference in failure
+behaviour: a swap restore loads on the side, so a failed restore leaves the
+live database untouched. A safety-dump restore runs **in place**, so after a
+failed restore the way back is **Undo restore** from the safety file.
 
 ## The two mechanisms
 
@@ -15,11 +18,16 @@ mechanism depends on the database engine.
 With a swap, a restore that fails while loading drops the scratch and leaves
 `D` untouched. A restore that fails during the swap undoes its renames, or
 says plainly that it could not tell which database now has which name (see
-[Coded errors](#coded-errors-and-what-to-do)). Safety dumps are hidden from
-the ordinary backup list and shown only with their database.
+[Coded errors](#coded-errors-and-what-to-do)). A safety-dump restore replaces
+`D` in place: if it fails part way, restore from the safety file with Undo.
 
-Scratch databases and `D__previous` are left out of the database lists,
-pickers, backup targets, and the Assistant and MCP database tools.
+Scratch and half-swapped leftovers of a database that is on the server, and
+the recorded `D__previous`, are left out of the database lists, pickers and backup targets, and only recorded safety files
+(the file the bookkeeping names, in this environment's backup folder) are
+hidden from the backup list. A `D__previous` or safety-dump-shaped file that
+Menara has no record of stays visible, so it can be adopted or dealt with. The
+Assistant and MCP database tools query only the environment's configured
+database; they do not filter a list.
 
 ## One previous copy
 
@@ -47,8 +55,28 @@ backup replaced it and who restored it, with two actions:
 
 If `D` was dropped, its previous version stays. The Manage tab then lists
 `D (dropped)` and offers **Restore previous version as D**, which creates `D`
-again from the copy. Renaming `D` in Menara renames its previous version with
-it.
+again from the copy.
+
+A copy recorded on another server (the database's service moved) cannot be
+undone from here: Delete then only forgets Menara's record and leaves the
+copy where it is.
+
+### Renaming `D`
+
+The previous version follows a rename of `D` to `E`, in the same run:
+
+- Swap: `D__previous` is renamed to `E__previous` and the record follows. On
+  PostgreSQL both renames are one transaction. On SQL Server the copy is
+  renamed first, then `D`, and the copy is renamed back if the second step
+  fails.
+- Safety dump (MySQL/MariaDB, shared PostgreSQL): the file is renamed in its
+  recorded folder to `E`'s safety name with the same stamp, so the next
+  restore of `E` recognises and replaces it. If that name is taken or the
+  rename does not happen, the file keeps its old name and the record still
+  follows `E`; a file that is gone loses only its record.
+- A rename is refused when `E` already has a previous version
+  (`previousCopyExists`) or when `E__previous` already exists on the server
+  (`restoreNameReserved`).
 
 ### Permissions
 
@@ -73,14 +101,20 @@ with `restoreNameReserved`.
 
 ## Disk needs
 
-The live database, the previous copy and the scratch database exist side by
-side during a restore, so peak disk use is **live + previous copy + the
-restored size**. The preflight subtracts nothing for the previous copy,
-because it is removed only after the swap has succeeded. When space is short,
-the `diskFull` error adds the line "Delete the previous copy (size) to make
-room." Deleting the previous version is often the fastest way to free the
-space. The error also names the server and the path, and suggests freeing
-space or deleting old backups.
+For a swap, the live database, the previous copy and the scratch database
+exist side by side while the restore runs, so the real peak is **live +
+previous copy + the restored size**. The preflight checks the database's data
+directory against an estimate from the backup file (the larger of 2 GiB, 3 x
+a `.gz` file, or 1.2 x a `.sql` or `.bak` file) and subtracts nothing for the
+live database or the previous copy, because both stay until the swap has
+succeeded. For a safety-dump restore, the preflight instead checks the backup
+folder for room for the safety dump.
+
+When the check fails on the place the previous copy lives in (the data
+directory for a swap, the backup folder for a safety dump) and a copy exists,
+the `diskFull` error adds "Delete the previous copy (size) to make room."
+Without a copy there is no such line. The error names the server and path, and
+suggests freeing space or deleting old backups.
 
 ## Coded errors and what to do
 
@@ -91,7 +125,7 @@ space or deleting old backups.
 | `restoreSwapFailed` | The swap failed. The message states where it stopped: `restored` (renames undone, the original is live), `unchanged` (nothing was renamed), or unknown. | For the first two, retry. For unknown, check the server's databases before doing anything else. |
 | `restoreUndoFailed`, `databaseRenameFailed` | The same three states, for an Undo and for a rename. | As for `restoreSwapFailed`. |
 | `restoreNeedsReview` | `D` is missing but leftovers (such as `D__previous` or a half-swapped name) are on the server. The restore did not start, so they are not buried under a new `D`. Undo is not offered meanwhile. | An engineer resolves the leftovers on the server: restore the previous version or remove them. |
-| `restoreNameReserved` | A database named like a restore's own copy exists and is not one Menara recorded. | Rename or remove it, or adopt it if it is a genuine previous version. |
+| `restoreNameReserved` | Two cases. When creating or renaming a database: the name is shaped like a restore's own database (scratch or previous), which is reserved. When running a restore: a scratch or retiring database already exists, or a `D__previous` exists that Menara did not record. Nothing is overwritten. | Choose another name; or rename or remove the leftover, or adopt an unrecorded previous version. |
 | `restoreDumpUnsupported` | A hand-made dump contains `\connect`, `CREATE DATABASE` or `DROP DATABASE`, which a restore does not run. | Use a dump of a single database without those statements. |
 | `restoreSafetyNameTaken` | The safety dump's file name is already taken in the backup folder, or is the file being restored. Nothing changed. | Retry in a few seconds (the name carries a timestamp). |
 | `restoreLocationUnknown` | A shared database has no database host, so Menara cannot tell where its previous version is kept. Nothing changed. | Fix the environment's database settings. |
@@ -105,13 +139,16 @@ space or deleting old backups.
 
 ## What Menara never does
 
-- It never drops a database it did not create or record. An unrecorded
-  `D__previous` is shown for adoption, not removed.
+- It drops only databases matching its own scratch pattern, and the recorded
+  previous copy. An unrecorded `D__previous` is shown for adoption, not
+  removed.
 - It never blocks connections to `D` while a restore loads: it sets no
   `ALLOW_CONNECTIONS false` or connection limit on it. Only at the swap does
   it end the sessions on `D` so the renames can run; a database that keeps
   getting reconnected reports `restoreSwapBusy` and stays unchanged.
-- It never drops the live database before the new version is loaded.
+- In a swap restore it never drops or renames the live database before the
+  new version is loaded. A safety-dump restore is in place by design; its
+  safety file is written first.
 
 ## Verification status
 

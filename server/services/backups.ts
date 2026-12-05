@@ -27,10 +27,9 @@ import type {
   EnvironmentService,
   EnvironmentWithServers,
 } from "@/lib/db/schema";
-import { dbLocationOf, recordedDumpCopies } from "@/lib/db-restore/copies";
+import { recordedDumpCopiesOnServer } from "@/lib/db-restore/copies";
 import { parseRestoreArtifact } from "@/lib/db-restore/names";
 import { loadEnvironmentWithServers } from "@/lib/environments";
-import { CodedRunFailure } from "@/lib/jobs/coded-run-failure";
 import { dbBackupExtensionPattern, dbOsUser } from "@/lib/jobs/commands";
 import { enqueue, pendingJobData } from "@/lib/queue";
 import { buildDbShellCommand, dbConfig } from "@/lib/services";
@@ -133,10 +132,10 @@ async function withRecords(
 }
 
 // The safety-dump files among `names` that the bookkeeping records as a
-// previous copy at this environment's database location, written to this
-// environment's backup folder. Only names shaped like a safety dump are
-// looked up; throws when the bookkeeping cannot be read (or the location is
-// unknown: restoreLocationUnknown).
+// previous copy in this environment's backup folder on its server — recorded
+// by any database location, since two locations can share one folder. Only
+// names shaped like a safety dump are looked up; throws when the bookkeeping
+// cannot be read.
 async function recordedSafetyDumps(
   environment: EnvironmentWithServers,
   names: string[]
@@ -148,9 +147,14 @@ async function recordedSafetyDumps(
   const dbSvc = dbConfig(environment);
   // A copy is this file only when it was written to this very folder.
   const folder = deletableBackupFolder(dbSvc.dbBackupPath);
+  if (folder === null) return new Set();
   const recorded = new Set(
-    (await recordedDumpCopies(dbLocationOf(dbSvc)))
-      .filter((c) => folder !== null && c.copyFolder === folder)
+    (await recordedDumpCopiesOnServer(dbSvc.serverId))
+      .filter(
+        (c) =>
+          c.copyFolder !== null &&
+          deletableBackupFolder(c.copyFolder) === folder
+      )
       .map((c) => c.copyName)
   );
   return new Set(candidates.filter((name) => recorded.has(name)));
@@ -523,23 +527,7 @@ export async function deleteBackups(
   }
   // A safety dump the bookkeeping records is a previous copy: it goes
   // through the previous copy's own delete, which also updates the record.
-  let recordedCopies: Set<string>;
-  try {
-    recordedCopies = await recordedSafetyDumps(environment, names);
-  } catch (error) {
-    if (
-      error instanceof CodedRunFailure &&
-      error.code === "restoreLocationUnknown"
-    ) {
-      throw new CodedHTTPException(
-        409,
-        "restoreLocationUnknown",
-        t("restoreLocationUnknown")
-      );
-    }
-    throw error;
-  }
-  const [previousCopy] = recordedCopies;
+  const [previousCopy] = await recordedSafetyDumps(environment, names);
   if (previousCopy) {
     throw new CodedHTTPException(
       409,

@@ -328,8 +328,12 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
         a.database < b.database ? -1 : 1
       )
     ).toEqual([
-      { database: "dumped", mechanism: "dump" },
-      { database: "kept", mechanism: "swap" },
+      {
+        database: "dumped",
+        mechanism: "dump",
+        copyName: "dumped_previous_20261205100000.sql.gz",
+      },
+      { database: "kept", mechanism: "swap", copyName: "kept__previous" },
     ]);
 
     // The project of the run every copy() names.

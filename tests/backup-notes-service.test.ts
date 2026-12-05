@@ -41,7 +41,7 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
   recordedSwapCopies: async () => [],
-  recordedDumpCopies: async () => [],
+  recordedDumpCopiesOnServer: async () => [],
   getPreviousCopy: async () => null,
 }));
 vi.mock("@/lib/activity", () => ({ recordActivity: vi.fn() }));

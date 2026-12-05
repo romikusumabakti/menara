@@ -153,6 +153,7 @@ function DatabasesContent({
           name: dbService(environment).dbName ?? "",
           isDefault: true,
           hasPreviousCopy: false,
+          hasUnrecordedPreviousCopy: false,
         },
       ];
   const orphanedCopies = dbResult.success ? dbResult.orphanedCopies : [];

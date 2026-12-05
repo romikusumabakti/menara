@@ -131,8 +131,18 @@ async function mount(node: React.ReactNode) {
 }
 
 const databases = [
-  { name: "acme", isDefault: true, hasPreviousCopy: true },
-  { name: "other", isDefault: false, hasPreviousCopy: false },
+  {
+    name: "acme",
+    isDefault: true,
+    hasPreviousCopy: true,
+    hasUnrecordedPreviousCopy: false,
+  },
+  {
+    name: "other",
+    isDefault: false,
+    hasPreviousCopy: false,
+    hasUnrecordedPreviousCopy: false,
+  },
 ];
 
 async function renderManage(
@@ -321,6 +331,41 @@ describe("previous version section", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("opens the section for an unrecorded copy the list flags, so Adopt is reachable", async () => {
+    api.getPreviousCopy.mockResolvedValue({
+      ...baseView,
+      adoptable: true,
+      createdAt: ago(48),
+    });
+    await mount(
+      <ManageDatabases
+        environment={env()}
+        databases={[
+          {
+            name: "acme",
+            isDefault: true,
+            hasPreviousCopy: false,
+            hasUnrecordedPreviousCopy: true,
+          },
+          {
+            name: "other",
+            isDefault: false,
+            hasPreviousCopy: false,
+            hasUnrecordedPreviousCopy: false,
+          },
+        ]}
+        orphanedCopies={[]}
+      />
+    );
+    expect(container.querySelectorAll("[data-previous-toggle]")).toHaveLength(
+      1
+    );
+    await openSection();
+    expect(api.getPreviousCopy).toHaveBeenCalledWith("e1", "acme");
+    await click(button("Keep as previous version"));
+    expect(api.adoptPreviousCopy).toHaveBeenCalledWith("e1", "acme");
+  });
+
   it("offers only a record removal for a copy on another server", async () => {
     api.getPreviousCopy.mockResolvedValue({
       ...baseView,
@@ -416,6 +461,7 @@ describe("previous version section", () => {
         name: `db${i}`,
         isDefault: false,
         hasPreviousCopy: false,
+        hasUnrecordedPreviousCopy: false,
       }));
       await mount(
         <ManageDatabases

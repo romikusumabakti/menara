@@ -448,7 +448,19 @@ export function mssqlEnableAssistantDbSql(input: {
   login: string;
   password: string;
   adopt: boolean;
+  /**
+   * The previous copies a restore keeps on this server (D__previous): the
+   * restore removes the login's user from them, and they are never queried,
+   * so a user left in one does not refuse the login.
+   */
+  previousCopies?: string[];
 }): string {
+  const skipCopies =
+    input.previousCopies && input.previousCopies.length > 0
+      ? ` AND name NOT IN (${input.previousCopies
+          .map((name) => `N'${sqlQuoteString(name)}'`)
+          .join(", ")})`
+      : "";
   // Runs inside the database (sp_executesql after USE), @login a parameter.
   const inDatabase = [
     "DECLARE @q nvarchar(max);",
@@ -494,7 +506,7 @@ export function mssqlEnableAssistantDbSql(input: {
     "  DECLARE dbs CURSOR LOCAL FAST_FORWARD FOR",
     // Online databases only: one offline or restoring can't be read here
     // (accepted; it can't be queried either until it comes back).
-    "    SELECT name FROM sys.databases WHERE name <> @db AND state = 0;",
+    `    SELECT name FROM sys.databases WHERE name <> @db AND state = 0${skipCopies};`,
     "  OPEN dbs;",
     "  FETCH NEXT FROM dbs INTO @other;",
     "  WHILE @@FETCH_STATUS = 0",
@@ -531,6 +543,36 @@ export function mssqlEnableAssistantDbSql(input: {
     "END",
     `SET @sql = N'USE ' + QUOTENAME(@db) + N';' + NCHAR(10) + N'${sqlQuoteString(inDatabase)}';`,
     "EXEC sp_executesql @sql, N'@login sysname, @adopt bit', @login = @login, @adopt = @adopt;",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Drops the database user mapped to the login (by its SID) from `database`,
+ * when both exist: after a restore's swap, from the previous copy, where the
+ * live database's user went along. The login and its user in the live
+ * database stay.
+ */
+export function mssqlDropAssistantDbUserSql(input: {
+  database: string;
+  login: string;
+}): string {
+  const inDatabase = [
+    "DECLARE @user sysname, @q nvarchar(max);",
+    "SELECT @user = name FROM sys.database_principals WHERE sid = SUSER_SID(@login);",
+    "IF @user IS NOT NULL",
+    "BEGIN",
+    "  SET @q = N'DROP USER ' + QUOTENAME(@user);",
+    "  EXEC (@q);",
+    "END",
+  ].join("\n");
+  return [
+    ...mssqlDeclares(input),
+    "IF DB_ID(@db) IS NOT NULL AND SUSER_SID(@login) IS NOT NULL",
+    "BEGIN",
+    `  SET @sql = N'USE ' + QUOTENAME(@db) + N';' + NCHAR(10) + N'${sqlQuoteString(inDatabase)}';`,
+    "  EXEC sp_executesql @sql, N'@login sysname', @login = @login;",
+    "END",
     "",
   ].join("\n");
 }
@@ -793,6 +835,8 @@ export async function enableAssistantDbLogin(
     environmentId: string;
     ownLogin: string | null;
     password: string | null;
+    /** SQL Server: the restore's previous copies on the server (see mssqlEnableAssistantDbSql). */
+    previousCopies?: string[];
   }
 ): Promise<{ login: string; password: string | null }> {
   const service = ready(input);
@@ -874,6 +918,7 @@ export async function enableAssistantDbLogin(
         login,
         password,
         adopt,
+        previousCopies: opts.previousCopies,
       });
       await run(
         creds,

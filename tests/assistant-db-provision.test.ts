@@ -30,6 +30,7 @@ const {
   enableAssistantDbLogin,
   generateAssistantDbPassword,
   mssqlDisableAssistantDbSql,
+  mssqlDropAssistantDbUserSql,
   mssqlEnableAssistantDbSql,
   mysqlAssistantDbProbeSql,
   mysqlDisableAssistantDbSql,
@@ -411,6 +412,63 @@ describe("mssqlEnableAssistantDbSql", () => {
     expect(sql).toContain("DECLARE @pw nvarchar(128) = N'p''w';");
     // Identifiers are bracketed by QUOTENAME at run time, never by hand.
     expect(sql).not.toContain("[a'b]c]");
+  });
+});
+
+describe("SQL Server previous copies of a restore", () => {
+  it("leaves the recorded previous copies out of the mapped-elsewhere check", () => {
+    const sql = mssqlEnableAssistantDbSql({
+      database: "kestrel_qa",
+      login: "menara_ro_kestrel_qa",
+      password: "Abc1",
+      adopt: true,
+      previousCopies: ["kestrel_qa__previous", "o'x__previous"],
+    });
+    expect(sql).toContain(
+      "SELECT name FROM sys.databases WHERE name <> @db AND state = 0 AND name NOT IN (N'kestrel_qa__previous', N'o''x__previous');"
+    );
+    // Without copies the check is unchanged.
+    expect(
+      mssqlEnableAssistantDbSql({
+        database: "kestrel_qa",
+        login: "menara_ro_kestrel_qa",
+        password: "Abc1",
+        adopt: true,
+      })
+    ).toContain(
+      "SELECT name FROM sys.databases WHERE name <> @db AND state = 0;"
+    );
+  });
+
+  it("drops the user mapped to the login from a database, by the login's SID", () => {
+    const sql = mssqlDropAssistantDbUserSql({
+      database: "kestrel_qa__previous",
+      login: "menara_ro_kestrel_qa",
+    });
+    expect(sql).toContain("DECLARE @db sysname = N'kestrel_qa__previous';");
+    expect(sql).toContain("DECLARE @login sysname = N'menara_ro_kestrel_qa';");
+    expect(sql).toContain(
+      "IF DB_ID(@db) IS NOT NULL AND SUSER_SID(@login) IS NOT NULL"
+    );
+    expect(sql).toContain("WHERE sid = SUSER_SID(@login)");
+    expect(sql).toContain("DROP USER");
+    // Only a user: the login itself (and its user in D) stays.
+    expect(sql).not.toContain("DROP LOGIN");
+  });
+
+  it("passes the copies to the enable script", async () => {
+    await enableAssistantDbLogin(
+      service({ dbType: "mssql", dbPassword: "Adm1n-pw", dbUser: "sa" }),
+      {
+        environmentId: ENV_ID,
+        ownLogin: "menara_ro_kestrel_qa",
+        password: "Abc123def456ghi789jkl012mno345pq",
+        previousCopies: ["kestrel_qa__previous"],
+      }
+    ).catch(() => {});
+    expect(ssh.calls[0]?.stdin).toContain(
+      "AND name NOT IN (N'kestrel_qa__previous')"
+    );
   });
 });
 

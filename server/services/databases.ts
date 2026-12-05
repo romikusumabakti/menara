@@ -8,6 +8,7 @@ import { recordActivity, type WriteVia } from "@/lib/activity";
 import { requireSession } from "@/lib/auth-session";
 import { orgGrantRole, requireProjectPermission } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
+import { previousName } from "@/lib/db-restore/names";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { enqueue } from "@/lib/queue";
 import {
@@ -45,6 +46,10 @@ export interface DatabaseEntry {
   // Whether a restore kept a previous copy of it (from the bookkeeping, no
   // server call): the page fetches that copy only for these.
   hasPreviousCopy: boolean;
+  // Its D__previous is on the server but no record names it (a swap engine
+  // only): a restore of it is refused until someone adopts or removes that
+  // copy, so the page opens the copy's view for these too (Adopt).
+  hasUnrecordedPreviousCopy: boolean;
 }
 
 /**
@@ -60,7 +65,10 @@ type DatabaseListResult =
   | { success: true; data: DatabaseEntry[]; orphanedCopies: OrphanedCopy[] }
   | { success: false; error: string };
 
-type ListedDatabase = Omit<DatabaseEntry, "hasPreviousCopy">;
+type ListedDatabase = Omit<
+  DatabaseEntry,
+  "hasPreviousCopy" | "hasUnrecordedPreviousCopy"
+>;
 
 // The actual SSH probe, with no session/request state. Throws on any failure.
 async function probeDatabaseList(
@@ -218,12 +226,26 @@ export async function getDatabaseList(
     const copies = await previousCopiesHere(environment);
     const norm = sameDatabaseName(environment);
     const withCopy = new Set(copies.map((c) => norm(c.database)));
+    const present = new Set(listed.map((e) => norm(e.name)));
+    // From the listing already read: a D__previous no swap record names.
+    const engine = swapEngineOf(environment);
+    const recordedNames = new Set(
+      copies.filter((c) => c.mechanism === "swap").map((c) => norm(c.copyName))
+    );
+    const unrecordedCopy = (name: string) => {
+      if (!engine) return false;
+      const previous = norm(previousName(engine, name));
+      return present.has(previous) && !recordedNames.has(previous);
+    };
     const data = filterAllowedDatabaseNames(
       environment,
       orgGrantRole(session),
       await withoutRestoreArtifacts(environment, listed)
-    ).map((e) => ({ ...e, hasPreviousCopy: withCopy.has(norm(e.name)) }));
-    const present = new Set(listed.map((e) => norm(e.name)));
+    ).map((e) => ({
+      ...e,
+      hasPreviousCopy: withCopy.has(norm(e.name)),
+      hasUnrecordedPreviousCopy: unrecordedCopy(e.name),
+    }));
     const orphanedCopies = filterAllowedDatabaseNames(
       environment,
       orgGrantRole(session),
@@ -248,6 +270,19 @@ export async function getDatabaseList(
     );
     return { success: false, error: "Failed to list databases" };
   }
+}
+
+// The engines that keep a previous copy as a database (dedicated
+// PostgreSQL, SQL Server); null for the safety-dump ones.
+function swapEngineOf(
+  environment: EnvironmentWithServers
+): "postgres" | "mssql" | null {
+  const dbSvc = dbConfig(environment);
+  if (dbSvc.dbType === "mssql") return "mssql";
+  if (dbSvc.dbType === "postgres" && dbSvc.dbKind !== "shared") {
+    return "postgres";
+  }
+  return null;
 }
 
 export async function createDatabase(

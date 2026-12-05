@@ -10,6 +10,7 @@ import { requireOrgGrant, requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import type { ServiceWithServer } from "@/lib/db/schema";
 import { environmentServices } from "@/lib/db/schema";
+import { recordedCopyNamesOf } from "@/lib/db-restore/copies";
 import {
   environmentName,
   loadEnvironmentWithServers,
@@ -106,6 +107,10 @@ async function enable(
     hasAdminPassword: Boolean(stored.dbPassword),
   });
   if (reason) return refuse(409, "assistantDbUnavailable", { reason });
+  // SQL Server: a restore's previous copies hold no user of the login (the
+  // swap drops it) and are never queried, so they never refuse the login.
+  const previousCopies =
+    stored.dbType === "mssql" ? await recordedCopyNamesOf(stored) : [];
   // The row lock serializes toggles of one environment for the whole run.
   // The environment's shared lock, held until commit, keeps a teardown start
   // or a Menara-only delete (both exclusive) from passing a login being made;
@@ -131,6 +136,7 @@ async function enable(
         // other of that name on the server is refused.
         ownLogin: locked.login,
         password: stored.assistantDbPassword,
+        previousCopies,
       });
     } catch (error) {
       if (error instanceof AssistantDbLoginRefused) {

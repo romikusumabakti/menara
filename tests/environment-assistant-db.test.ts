@@ -174,6 +174,9 @@ describe("who writes the assistant_db_* columns", () => {
       // name; db-markers only reads which databases have one.
       "lib/remark/assistant-logins.ts",
       "lib/remark/db-markers.ts",
+      // A SQL Server restore reads the login to drop its user from the
+      // previous copy the swap made.
+      "lib/jobs/processor.ts",
     ]);
     const offenders = [...sources("lib"), ...sources("server")].filter(
       (path) =>
@@ -192,5 +195,8 @@ describe("who writes the assistant_db_* columns", () => {
     expect(
       readFileSync("server/services/project-catalog.ts", "utf8")
     ).not.toMatch(/assistantDb\w+\s*:/);
+    expect(readFileSync("lib/jobs/processor.ts", "utf8")).not.toMatch(
+      /assistantDb\w+\s*:/
+    );
   });
 });

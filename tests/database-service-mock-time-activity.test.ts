@@ -60,7 +60,7 @@ vi.mock("@/lib/run-progress", () => ({ createRun: async () => RUN_ID }));
 vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
   recordedSwapCopies: async () => [],
-  recordedDumpCopies: async () => [],
+  recordedDumpCopiesOnServer: async () => [],
   getPreviousCopy: async () => null,
 }));
 vi.mock("@/lib/db", () => ({

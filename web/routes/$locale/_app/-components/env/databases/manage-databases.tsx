@@ -240,7 +240,7 @@ export function ManageDatabases({
                     {formatBytes(d.sizeBytes)}
                   </span>
                 )}
-                {d.hasPreviousCopy && (
+                {(d.hasPreviousCopy || d.hasUnrecordedPreviousCopy) && (
                   <TooltipHint label={t("previousToggle")}>
                     <Button
                       variant="ghost"
@@ -290,12 +290,13 @@ export function ManageDatabases({
                   </Button>
                 </TooltipHint>
               </div>
-              {d.hasPreviousCopy && expanded === d.name && (
-                <PreviousCopySection
-                  environmentId={environment.id}
-                  database={d.name}
-                />
-              )}
+              {(d.hasPreviousCopy || d.hasUnrecordedPreviousCopy) &&
+                expanded === d.name && (
+                  <PreviousCopySection
+                    environmentId={environment.id}
+                    database={d.name}
+                  />
+                )}
             </li>
           ))}
           {filteredOrphans.map((c) => (

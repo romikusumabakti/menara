@@ -1055,6 +1055,8 @@ function swapContext(
     runId,
     loc,
     restoredBy,
+    assistantLogin:
+      db.dbType === "mssql" ? (db.assistantDbLogin ?? null) : null,
     assertLockHeld: lock.assertHeld,
     log: runLog(runId),
     step: (label, fn) => tracked(runId, label, fn),

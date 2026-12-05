@@ -162,7 +162,9 @@ export async function withoutRestoreArtifacts<T extends { name: string }>(
  */
 export async function previousCopiesHere(
   environment: EnvironmentWithServers
-): Promise<{ database: string; mechanism: "swap" | "dump" }[]> {
+): Promise<
+  { database: string; mechanism: "swap" | "dump"; copyName: string }[]
+> {
   try {
     const loc = locationOf(environment);
     return loc ? await previousCopiesAt(loc) : [];

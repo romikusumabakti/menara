@@ -172,13 +172,17 @@ vi.mock("@/lib/db-restore/copies", async (importOriginal) => {
             r.mechanism === "swap"
         )
         .map((r) => ({ database: r.database, copyName: r.copyName })),
-    recordedDumpCopies: async () => [],
+    recordedDumpCopiesOnServer: async () => [],
     previousCopiesAt: async (loc: Loc) =>
       [...copies.rows.values()]
         .filter(
           (r) => r.serverId === loc.serverId && r.dbLocation === loc.dbLocation
         )
-        .map((r) => ({ database: r.database, mechanism: r.mechanism })),
+        .map((r) => ({
+          database: r.database,
+          mechanism: r.mechanism,
+          copyName: r.copyName,
+        })),
     // No other environment uses the old server in these tests.
     strandedPreviousCopy: async (loc: Loc, d: string, _projectId: string) =>
       [...copies.rows.values()].find(
@@ -712,6 +716,41 @@ describe("a restore's own databases stay out of the ordinary flows", () => {
     ]);
     // One server call: the list itself.
     expect(state.commands).toHaveLength(1);
+  });
+
+  it("flags a database whose D__previous is on the server but unrecorded, so Adopt is reachable", async () => {
+    state.databases = ["acme", PREVIOUS, "sales"];
+    const result = await databases.getDatabaseList(ENV);
+    expect(
+      result.success &&
+        result.data.map(
+          (e) =>
+            [e.name, e.hasPreviousCopy, e.hasUnrecordedPreviousCopy] as const
+        )
+    ).toEqual([
+      ["acme", false, true],
+      [PREVIOUS, false, false],
+      ["sales", false, false],
+    ]);
+    // No extra server call: the flag comes from the listing it already has.
+    expect(state.commands).toHaveLength(1);
+  });
+
+  it("does not flag a recorded D__previous, nor anything where the copy is a safety dump", async () => {
+    record();
+    state.databases = ["acme", PREVIOUS];
+    let result = await databases.getDatabaseList(ENV);
+    expect(
+      result.success &&
+        result.data.map((e) => [e.name, e.hasUnrecordedPreviousCopy] as const)
+    ).toEqual([["acme", false]]);
+    copies.rows.clear();
+    state.kind = "mysql";
+    state.databases = ["acme", PREVIOUS];
+    result = await databases.getDatabaseList(ENV);
+    expect(
+      result.success && result.data.some((e) => e.hasUnrecordedPreviousCopy)
+    ).toBe(false);
   });
 
   it("lists the copies whose database was dropped, only those the caller may see", async () => {

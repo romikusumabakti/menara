@@ -158,6 +158,7 @@ async function stubServer(page: Page, seeded: Seeded) {
             isDefault: true,
             sizeBytes: 3 * GIB,
             hasPreviousCopy: byName.has("app"),
+            hasUnrecordedPreviousCopy: false,
           },
         ],
         orphanedCopies: [...byName.keys()]

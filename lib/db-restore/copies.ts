@@ -76,12 +76,13 @@ export async function getPreviousCopy(
 }
 
 /**
- * The safety-dump files the bookkeeping records at a location (mechanism
- * `dump`), with the folder each was written to: files in a backup folder
- * that are previous copies, not backups.
+ * The safety-dump files the bookkeeping records on a server (mechanism
+ * `dump`), whatever location recorded them, with the folder each was
+ * written to: two locations whose backup paths name the same folder see the
+ * same files, so a file is a previous copy (not a backup) to both.
  */
-export async function recordedDumpCopies(
-  loc: DbLocation
+export async function recordedDumpCopiesOnServer(
+  serverId: string
 ): Promise<{ copyName: string; copyFolder: string | null }[]> {
   return await db
     .select({
@@ -91,8 +92,7 @@ export async function recordedDumpCopies(
     .from(databasePreviousCopies)
     .where(
       and(
-        eq(databasePreviousCopies.serverId, loc.serverId),
-        eq(databasePreviousCopies.dbLocation, loc.dbLocation),
+        eq(databasePreviousCopies.serverId, serverId),
         eq(databasePreviousCopies.mechanism, "dump")
       )
     );
@@ -121,14 +121,34 @@ export async function recordedSwapCopies(
     );
 }
 
+/**
+ * The names of the previous-copy databases recorded where `service` lives,
+ * or none when they cannot be read (callers then treat every database as
+ * an ordinary one, the strict side).
+ */
+export async function recordedCopyNamesOf(
+  service: DbLocationSource
+): Promise<string[]> {
+  try {
+    return (await recordedSwapCopies(dbLocationOf(service))).map(
+      (c) => c.copyName
+    );
+  } catch {
+    return [];
+  }
+}
+
 /** The databases at a location that have a previous copy recorded, and how it is kept. */
 export async function previousCopiesAt(
   loc: DbLocation
-): Promise<{ database: string; mechanism: "swap" | "dump" }[]> {
+): Promise<
+  { database: string; mechanism: "swap" | "dump"; copyName: string }[]
+> {
   return await db
     .select({
       database: databasePreviousCopies.database,
       mechanism: databasePreviousCopies.mechanism,
+      copyName: databasePreviousCopies.copyName,
     })
     .from(databasePreviousCopies)
     .where(

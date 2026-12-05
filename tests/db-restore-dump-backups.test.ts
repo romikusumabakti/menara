@@ -71,7 +71,7 @@ vi.mock("@/lib/backups/metadata", async (importOriginal) => ({
   listBackupRecords: vi.fn(async () => []),
   deleteBackupRecords: vi.fn(async () => {}),
 }));
-const copies = vi.hoisted(() => ({ recordedDumpCopies: vi.fn() }));
+const copies = vi.hoisted(() => ({ recordedDumpCopiesOnServer: vi.fn() }));
 vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
   ...copies,
@@ -95,7 +95,7 @@ beforeEach(() => {
   jobs.pendingJobData.mockResolvedValue([]);
   env.dbKind = null;
   env.dbBackupPath = "/backups";
-  copies.recordedDumpCopies.mockResolvedValue([
+  copies.recordedDumpCopiesOnServer.mockResolvedValue([
     { copyName: SAFETY, copyFolder: "/backups" },
   ]);
   ssh.executeRemoteCommand.mockImplementation(
@@ -115,14 +115,11 @@ describe("getBackupList and safety dumps", () => {
     expect(result.data.map((b) => b.name).sort()).toEqual(
       [BACKUP, LOOKALIKE].sort()
     );
-    expect(copies.recordedDumpCopies).toHaveBeenCalledWith({
-      serverId: "s1",
-      dbLocation: "service:acme-db",
-    });
+    expect(copies.recordedDumpCopiesOnServer).toHaveBeenCalledWith("s1");
   });
 
   it("hides a recorded file only in the folder it was written to", async () => {
-    copies.recordedDumpCopies.mockResolvedValue([
+    copies.recordedDumpCopiesOnServer.mockResolvedValue([
       { copyName: SAFETY, copyFolder: "/a" },
     ]);
     const result = await getBackupList(ENV_ID);
@@ -138,11 +135,41 @@ describe("getBackupList and safety dumps", () => {
   });
 
   it("shows every file when the bookkeeping cannot be read", async () => {
-    copies.recordedDumpCopies.mockRejectedValue(new Error("db down"));
+    copies.recordedDumpCopiesOnServer.mockRejectedValue(new Error("db down"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const result = await getBackupList(ENV_ID);
     expect(result.success && result.data).toHaveLength(3);
     error.mockRestore();
+  });
+});
+
+describe("a safety dump in a folder two locations share", () => {
+  // Another database location on the same server (another service, or a
+  // binding of another host) writes to the same folder and recorded SAFETY:
+  // this location must see it as recorded too.
+  beforeEach(() => {
+    copies.recordedDumpCopiesOnServer.mockResolvedValue([
+      { copyName: SAFETY, copyFolder: "/backups/" },
+    ]);
+  });
+
+  it("is hidden from this location's backup list", async () => {
+    const result = await getBackupList(ENV_ID);
+    if (!result.success) throw new Error(result.error);
+    expect(result.data.map((b) => b.name)).not.toContain(SAFETY);
+    expect(copies.recordedDumpCopiesOnServer).toHaveBeenCalledWith("s1");
+  });
+
+  it("cannot be deleted from this location (previousCopyUseDelete)", async () => {
+    await expect(deleteBackups(ENV_ID, [SAFETY])).rejects.toMatchObject({
+      status: 409,
+      code: "previousCopyUseDelete",
+      params: { file: SAFETY },
+    });
+    const rm = ssh.executeRemoteCommand.mock.calls.filter(([, c]) =>
+      String(c).includes("rm -f --")
+    );
+    expect(rm).toHaveLength(0);
   });
 });
 
@@ -169,7 +196,7 @@ describe("deleteBackups and safety dumps", () => {
   });
 
   it("deletes a file recorded for another folder", async () => {
-    copies.recordedDumpCopies.mockResolvedValue([
+    copies.recordedDumpCopiesOnServer.mockResolvedValue([
       { copyName: SAFETY, copyFolder: "/a" },
     ]);
     await expect(deleteBackups(ENV_ID, [SAFETY])).resolves.toEqual({
@@ -182,16 +209,16 @@ describe("deleteBackups and safety dumps", () => {
     expect(rm).toHaveLength(1);
   });
 
-  it("refuses with restoreLocationUnknown for a shared binding without a host", async () => {
+  it("refuses a recorded file for a shared binding without a host too: the folder decides", async () => {
     env.dbKind = "shared";
     await expect(deleteBackups(ENV_ID, [SAFETY])).rejects.toMatchObject({
       status: 409,
-      code: "restoreLocationUnknown",
+      code: "previousCopyUseDelete",
     });
   });
 
   it("refuses when the bookkeeping cannot be read", async () => {
-    copies.recordedDumpCopies.mockRejectedValue(new Error("db down"));
+    copies.recordedDumpCopiesOnServer.mockRejectedValue(new Error("db down"));
     await expect(deleteBackups(ENV_ID, [LOOKALIKE])).rejects.toThrow();
     const rm = ssh.executeRemoteCommand.mock.calls.filter(([, c]) =>
       String(c).includes("rm -f --")

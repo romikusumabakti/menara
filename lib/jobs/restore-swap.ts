@@ -1,3 +1,4 @@
+import { mssqlDropAssistantDbUserSql } from "@/lib/assistant-db/provision";
 import {
   type DbLocation,
   getPreviousCopy,
@@ -91,6 +92,12 @@ export type SwapContext = {
    * called right before every destructive step.
    */
   assertLockHeld: () => void;
+  /**
+   * SQL Server: the Assistant's read-only login of the environment, when it
+   * has one. D's database user for it goes along to D__previous in the
+   * swap; it is dropped there, so the login reaches no previous copy.
+   */
+  assistantLogin?: string | null;
 };
 
 export type SwapRestore = {
@@ -308,6 +315,10 @@ export async function restoreBySwap(
   // D did not exist: there is no previous version to keep.
   if (!dExists) return { previous: null, replacedCopy: null };
 
+  if (engine === "mssql" && ctx.assistantLogin) {
+    await dropAssistantUser(ctx, previous, ctx.assistantLogin);
+  }
+
   const sizeBytes = await databaseSize(ctx, engine, previous);
   const input = {
     mechanism: "swap" as const,
@@ -368,6 +379,33 @@ export async function restoreBySwap(
     }
   });
   return { previous, replacedCopy: retiring };
+}
+
+/**
+ * Drop the Assistant login's user from the previous copy (SQL Server). A
+ * failure never fails the restore, which has already happened: it is logged
+ * for someone to remove by hand.
+ */
+async function dropAssistantUser(
+  ctx: SwapContext,
+  previous: string,
+  login: string
+): Promise<void> {
+  await ctx.step(
+    `Removing the Assistant's database user from ${previous}`,
+    async () => {
+      try {
+        await ctx.exec({
+          kind: "sqlcmd",
+          query: mssqlDropAssistantDbUserSql({ database: previous, login }),
+        });
+      } catch (err) {
+        await ctx.log(
+          `⚠ The Assistant's database user for ${login} could not be removed from ${previous}: ${message(err)}`
+        );
+      }
+    }
+  );
 }
 
 export function isLockLost(err: unknown): boolean {

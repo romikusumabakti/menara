@@ -2,6 +2,7 @@ import { Worker } from "bullmq";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { jiraProjectLinks } from "@/lib/db/schema";
+import { failInterruptedDatabaseRuns } from "@/lib/db-restore/runs";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
 import { failStaleDeployments } from "@/lib/jobs/deploy";
 import { processJob } from "@/lib/jobs/processor";
@@ -42,9 +43,12 @@ export function startWorker(): Worker | null {
     return null;
   }
 
+  // Started below, once the database runs a stopped worker left running are
+  // failed: a job of this process must never be taken for one of those.
   const worker = new Worker(TASKS_QUEUE, processJob, {
     connection: createRedisConnection(),
     concurrency: WORKER_CONCURRENCY,
+    autorun: false,
   });
 
   // A job's own handler records run success/failure in Postgres; this is a
@@ -84,6 +88,20 @@ export function startWorker(): Worker | null {
   failStaleTeardownRuns().catch((error) => {
     console.error("Failed to sweep stale teardown runs:", error);
   });
+
+  // A restore, undo, delete, drop or rename still `started` at boot lost its
+  // worker part way; it is failed for someone to check and never re-run
+  // (lib/db-restore/runs). Only then does the worker take jobs, so the sweep
+  // cannot catch a run this process has just started.
+  failInterruptedDatabaseRuns()
+    .catch((error) => {
+      console.error("Failed to sweep interrupted database runs:", error);
+    })
+    .finally(() => {
+      worker.run().catch((error) => {
+        console.error("The job worker stopped:", error);
+      });
+    });
 
   // Expired deploy locks are released every 60 s by a repeatable job. Its
   // scheduler lives in Redis like the Jira ones, so re-register it on boot,

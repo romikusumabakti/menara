@@ -18,6 +18,7 @@ const progress = vi.hoisted(() => ({
   appendRunOutput: vi.fn(async () => {}),
   completeRun: vi.fn(async () => {}),
   failRun: vi.fn(async () => true),
+  claimRun: vi.fn(async () => true),
 }));
 vi.mock("@/lib/run-progress", () => progress);
 

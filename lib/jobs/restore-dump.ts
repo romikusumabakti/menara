@@ -1,7 +1,10 @@
 import { deletableBackupFolder } from "@/lib/backup-listing";
 import type { DbLocation } from "@/lib/db-restore/copies";
-import { setPreviousCopy } from "@/lib/db-restore/copies";
-import { restoreSafetyNameTaken } from "@/lib/db-restore/errors";
+import { getPreviousCopy, setPreviousCopy } from "@/lib/db-restore/copies";
+import {
+  restoreNeedsReview,
+  restoreSafetyNameTaken,
+} from "@/lib/db-restore/errors";
 import {
   parseRestoreArtifact,
   type RestoreEngine,
@@ -113,6 +116,14 @@ export async function restoreWithSafetyDump(
 ): Promise<{ safetyFile: string | null; replacedCopy: string | null }> {
   const { d } = r;
   const file = safetyDumpFilename(d, ctx.now?.() ?? new Date(), SAFETY_EXT);
+
+  // This very run recorded the copy: it ran before (redelivered after the
+  // worker stopped) and that dump may be the only copy of D as it was — a
+  // second run would dump the half-restored D over it and remove it.
+  const recorded = await getPreviousCopy(ctx.loc, d);
+  if (recorded && recorded.runId === ctx.runId) {
+    throw restoreNeedsReview(d, [recorded.copyName], "rerun");
+  }
 
   if (!(await ctx.databaseExists())) {
     // Nothing to keep: restore into a fresh D. A copy recorded for an

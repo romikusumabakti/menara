@@ -68,6 +68,7 @@ const progress = vi.hoisted(() => ({
   }),
   completeRun: vi.fn(async () => {}),
   failRun: vi.fn(async () => true),
+  claimRun: vi.fn(async () => true),
 }));
 vi.mock("@/lib/run-progress", () => progress);
 const lock = vi.hoisted(() => ({
@@ -270,6 +271,22 @@ describe("restoreWithSafetyDump", () => {
     });
     await restore(f);
     expect(copies.setPreviousCopy).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a re-run of the run that recorded the safety dump, dumping and removing nothing (Ruling 27)", async () => {
+    // The first attempt dumped D as S0 and recorded it, then the worker
+    // died mid-load: S0 is the only copy of D as it was.
+    const s0 = "acme_previous_20261205101500.sql.gz";
+    copies.rows.set(copies.key(LOC, D), { ...oldRow(s0), runId: RUN });
+    const f = fake();
+    f.files.add(s0);
+    await expect(restore(f)).rejects.toMatchObject({
+      code: "restoreNeedsReview",
+      params: { reason: "rerun" },
+    });
+    expect(f.events).toEqual([]);
+    expect(f.files.has(s0)).toBe(true);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
   });
 
   it("has no older copy to remove on the first restore", async () => {
@@ -940,6 +957,23 @@ describe("the restore job, Undo of a safety dump (sourceFolder)", () => {
     expect(progress.output.join("\n")).toContain(
       `The older previous version ${OLD} in ${SOURCE_FOLDER} was kept`
     );
+  });
+
+  it("refuses a re-run of the Undo that recorded the current copy (restoreNeedsReview), touching nothing", async () => {
+    // The first attempt dumped S1 and recorded it, then the worker died:
+    // the record now names this run's own dump, not the Undo's source.
+    copies.rows.set(copies.key(MY_LOC, D), {
+      ...oldRow("acme_previous_20261205101500.sql.gz", "dump", "/backups"),
+      runId: RUN,
+    });
+    const commands = server(() => null, [`${SOURCE_FOLDER}/${OLD}`]);
+    await expect(undo()).rejects.toMatchObject({
+      code: "restoreNeedsReview",
+      params: { reason: "rerun" },
+    });
+    expect(commands.some(isDump)).toBe(false);
+    expect(commands.some((c) => /rm -f/.test(c))).toBe(false);
+    expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
   });
 
   it("refuses a folder or file the record does not name (previousCopyNotFound), touching nothing", async () => {

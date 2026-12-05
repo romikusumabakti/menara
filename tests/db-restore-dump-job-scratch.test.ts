@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   afterAll,
   beforeAll,
@@ -115,8 +116,10 @@ const output: string[] = [];
 let clock = new Date("2026-12-05T10:00:00Z");
 let source = "";
 
+// Each call is its own run: a run that already recorded the copy is
+// refused as a redelivery (Ruling 27).
 const context = (over: Partial<DumpContext> = {}): DumpContext => ({
-  runId: "01a157b8-794f-7f5c-8a72-59f1cdc6808a",
+  runId: randomUUID(),
   loc: { serverId: "s1", dbLocation: "binding:h1" },
   restoredBy: null,
   folder: DIR,

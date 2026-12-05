@@ -72,6 +72,7 @@ const progress = vi.hoisted(() => ({
   appendRunOutput: vi.fn(async () => {}),
   completeRun: vi.fn(async () => {}),
   failRun: vi.fn(async () => true),
+  claimRun: vi.fn(async () => true),
 }));
 vi.mock("@/lib/run-progress", () => progress);
 // lockConnection's advisory locks, shared by every fake session.
@@ -129,6 +130,7 @@ type SwapCommand = Parameters<SwapContext["exec"]>[0];
 
 const USER = "0190a000-0000-7000-8000-0000000000a1";
 const RUN = "01a157b8-794f-7f5c-8a72-59f1cdc6808a";
+const RUN_2 = "01a157b8-794f-7f5c-8a72-59f1cdc6808b";
 const LOC = { serverId: "s1", dbLocation: "service:acme-db" };
 const NOW = new Date("2026-12-05T10:20:30Z");
 const D = "acme";
@@ -639,6 +641,36 @@ describe("restoreBySwap, PostgreSQL", () => {
     expect(copies.setPreviousCopy).not.toHaveBeenCalled();
   });
 
+  it("refuses a re-run of the same run after a committed swap and drops nothing (Ruling 27)", async () => {
+    // The first attempt swapped and recorded D__previous (the data before
+    // the restore), then the worker died before dropping D__retiring.
+    const server = fakeServer("postgres", [D, PG_PREVIOUS, PG_RETIRING]);
+    recordCopy(PG_PREVIOUS);
+    const row = copies.rows.get(copies.key(LOC, D));
+    if (row) row.runId = RUN;
+    await expect(
+      restoreBySwap(context(server), pgRestore)
+    ).rejects.toMatchObject({
+      code: "restoreNeedsReview",
+      params: { reason: "rerun" },
+    });
+    expect(server.labels).toEqual([]);
+    expect(server.names()).toEqual([D, PG_PREVIOUS, PG_RETIRING].sort());
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+  });
+
+  it("refuses a re-run of the same SQL Server run and drops nothing", async () => {
+    const server = fakeServer("mssql", [D, MS_PREVIOUS]);
+    recordCopy(MS_PREVIOUS);
+    const row = copies.rows.get(copies.key(LOC, D));
+    if (row) row.runId = RUN;
+    await expect(
+      restoreBySwap(context(server), msRestore)
+    ).rejects.toMatchObject({ code: "restoreNeedsReview" });
+    expect(server.labels).toEqual([]);
+    expect(server.names()).toEqual([D, MS_PREVIOUS].sort());
+  });
+
   it("drops leftover scratch databases of D first, and only D's", async () => {
     const leftover = scratchName(
       "postgres",
@@ -1014,12 +1046,13 @@ describe("the restore job holds the location lock", () => {
     return { commands, names: () => names };
   }
 
-  const restore = () =>
+  // Each run its own id: a run that already recorded the copy is refused.
+  const restore = (runId = RUN) =>
     processJob(
       job("db/restore.requested", {
         environmentId: PG_ENV,
         filename: "acme_2026-12-01.sql.gz",
-        runId: RUN,
+        runId,
       })
     );
 
@@ -1070,7 +1103,7 @@ describe("the restore job holds the location lock", () => {
       pgServerOverSsh();
     };
     try {
-      await restore();
+      await restore(RUN_2);
     } finally {
       workerLockWait.sleep = async () => {};
     }

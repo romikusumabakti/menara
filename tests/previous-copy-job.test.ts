@@ -352,7 +352,11 @@ describe("undo, PostgreSQL", () => {
     const server = fakeServer("postgres", [D, PG.previous]);
     const start = server.ids();
     await undoBySwap(context(server), { engine: "postgres", d: D });
-    await undoBySwap(context(server), { engine: "postgres", d: D });
+    // A second Undo is another run.
+    await undoBySwap(
+      { ...context(server), runId: "01a157b8-794f-7f5c-8a72-59f1cdc6808b" },
+      { engine: "postgres", d: D }
+    );
     expect(server.ids()).toEqual(start);
     expect(copies.rows.size).toBe(1);
     expect(copies.rows.get(copies.key(LOC, D))?.copyName).toBe(PG.previous);
@@ -369,6 +373,23 @@ describe("undo, PostgreSQL", () => {
     expect(result).toEqual({ mode: "restoreAs" });
     expect(server.ids()).toEqual({ [D]: copyId });
     expect(copies.rows.size).toBe(0);
+  });
+
+  it("refuses a re-run of the run that recorded the copy (restoreNeedsReview), renaming nothing", async () => {
+    recordCopy();
+    const row = copies.rows.get(copies.key(LOC, D));
+    if (row) row.runId = RUN;
+    const server = fakeServer("postgres", [D, PG.previous]);
+    const start = server.ids();
+    await expect(
+      undoBySwap(context(server), { engine: "postgres", d: D })
+    ).rejects.toMatchObject({
+      code: "restoreNeedsReview",
+      params: { reason: "rerun" },
+    });
+    expect(server.commands).toEqual([]);
+    expect(server.ids()).toEqual(start);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
   });
 
   it("refuses without a recorded copy and runs nothing", async () => {

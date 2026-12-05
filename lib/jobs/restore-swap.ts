@@ -241,10 +241,16 @@ export async function restoreBySwap(
   const previous = previousName(engine, d);
   const retiring = retiringName(engine, d);
 
+  const copy = await getPreviousCopy(ctx.loc, d);
+  // This very run recorded the copy: it ran before (redelivered after the
+  // worker stopped) and D__previous holds D as it was — a second run would
+  // retire and drop it.
+  if (copy && copy.runId === ctx.runId) {
+    throw restoreNeedsReview(d, [copy.copyName], "rerun");
+  }
   const present = await listDatabases(ctx, engine);
   const has = (name: string) => present.has(norm(name));
   const dExists = has(d);
-  const copy = await getPreviousCopy(ctx.loc, d);
   // The bookkeeping says D__previous is the copy Menara keeps for D.
   const recorded =
     copy?.mechanism === "swap" && norm(copy.copyName) === norm(previous);

@@ -28,6 +28,7 @@ import {
   previousCopyExists,
   previousCopyNotFound,
   previousCopyStale,
+  restoreNeedsReview,
 } from "@/lib/db-restore/errors";
 import {
   type LocationLock,
@@ -38,6 +39,7 @@ import {
   parseRestoreArtifact,
   safetyDumpFilename,
 } from "@/lib/db-restore/names";
+import { DATABASE_RUN_CLAIM } from "@/lib/db-restore/runs";
 import { sweepExpiredLocks } from "@/lib/deploy/lock-release";
 import { getRunActor } from "@/lib/deploy/repository";
 import { DiskFullError } from "@/lib/disk/errors";
@@ -117,7 +119,12 @@ import {
   PROXMOX_SYNC_LOCK_TTL_MS,
   runExclusive,
 } from "@/lib/queue";
-import { appendRunOutput, completeRun } from "@/lib/run-progress";
+import {
+  appendRunOutput,
+  claimRun,
+  completeRun,
+  failRun,
+} from "@/lib/run-progress";
 import {
   backendService,
   buildControlCommand,
@@ -1202,6 +1209,11 @@ async function requireRecordedSafetyDump(
   folder: string
 ): Promise<void> {
   const copy = await getPreviousCopy(ctx.loc, dbName);
+  // This very run recorded the copy: the Undo ran before (redelivered after
+  // the worker stopped) and the record names its own dump now.
+  if (copy && copy.runId === ctx.runId) {
+    throw restoreNeedsReview(dbName, [copy.copyName], "rerun");
+  }
   const source = copy ? previousCopySource(copy) : null;
   if (
     !source ||
@@ -2000,6 +2012,30 @@ export async function handleInstanceBackup(
   return result;
 }
 
+// A database job that changes or drops a database or its previous copy runs
+// its work at most once (lib/db-restore/runs): a re-run of a restore whose
+// swap already happened would retire the copy it just made. BullMQ sets
+// maxStalledCount per worker only, so its per-job equivalent is here: a job
+// moved back from a stall is refused, and so is any delivery that cannot
+// claim the run (it already logged something, or is closed). A run still
+// marked started is failed for someone to check; a closed one is left alone.
+async function claimDatabaseRun(
+  job: Job,
+  runId: string,
+  database: string
+): Promise<void> {
+  const stalled = (job.stalledCounter ?? 0) > 0;
+  if (!stalled && (await claimRun(runId, DATABASE_RUN_CLAIM))) return;
+  const refusal = restoreNeedsReview(database, [], "rerun");
+  await appendRunOutput(runId, `✗ ${refusal.message}`).catch(() => {});
+  await failRun(
+    runId,
+    { message: refusal.message, code: refusal.code, params: refusal.params },
+    { onlyIfStarted: true }
+  ).catch(() => false);
+  throw refusal;
+}
+
 // Dispatches a job to its handler by name. The Worker calls this for every job;
 // a thrown error propagates to BullMQ, which (with attempts: 1) marks the job
 // failed — the handlers have already recorded the run failure in Postgres.
@@ -2013,18 +2049,33 @@ export async function processJob(job: Job): Promise<unknown> {
   switch (name) {
     case "db/backup.requested":
       return handleCreateDatabaseBackup(parseJobPayload(name, raw));
-    case "db/restore.requested":
-      return handleRestoreDatabaseBackup(parseJobPayload(name, raw));
-    case "db/previous-copy.undo.requested":
-      return handleUndoRestore(parseJobPayload(name, raw));
-    case "db/previous-copy.delete.requested":
-      return handleDeletePreviousCopy(parseJobPayload(name, raw));
+    case "db/restore.requested": {
+      const data = parseJobPayload(name, raw);
+      await claimDatabaseRun(job, data.runId, data.database ?? "");
+      return handleRestoreDatabaseBackup(data);
+    }
+    case "db/previous-copy.undo.requested": {
+      const data = parseJobPayload(name, raw);
+      await claimDatabaseRun(job, data.runId, data.database);
+      return handleUndoRestore(data);
+    }
+    case "db/previous-copy.delete.requested": {
+      const data = parseJobPayload(name, raw);
+      await claimDatabaseRun(job, data.runId, data.database);
+      return handleDeletePreviousCopy(data);
+    }
     case "db/database.create.requested":
       return handleCreateDatabase(parseJobPayload(name, raw));
-    case "db/database.drop.requested":
-      return handleDropDatabase(parseJobPayload(name, raw));
-    case "db/database.rename.requested":
-      return handleRenameDatabase(parseJobPayload(name, raw));
+    case "db/database.drop.requested": {
+      const data = parseJobPayload(name, raw);
+      await claimDatabaseRun(job, data.runId, data.database);
+      return handleDropDatabase(data);
+    }
+    case "db/database.rename.requested": {
+      const data = parseJobPayload(name, raw);
+      await claimDatabaseRun(job, data.runId, data.from);
+      return handleRenameDatabase(data);
+    }
     case "service/control.requested":
       return handleControlService(parseJobPayload(name, raw));
     case "environment/mock-time.legacy":

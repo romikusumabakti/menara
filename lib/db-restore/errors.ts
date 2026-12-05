@@ -46,18 +46,33 @@ export function restoreNameReserved(name: string): CodedRunFailure {
 }
 
 /**
- * D does not exist while copies or scratch databases of it do (a dropped D
- * kept as a rescue, or a swap that stopped half way): a fresh D would bury
- * them, so the restore waits for someone to look.
+ * Why a run stops for someone to look:
+ * - missing: D does not exist while copies or scratch databases of it do (a
+ *   dropped D kept as a rescue, or a swap that stopped half way): a fresh D
+ *   would bury them;
+ * - rerun: the run was delivered again after Menara's worker stopped during
+ *   it (its log or the recorded copy shows it already ran): repeating it
+ *   could replace the only copy of the data as it was before;
+ * - interrupted: the worker stopped while the run was in progress (the boot
+ *   sweep, lib/db-restore/runs).
  */
+export type ReviewReason = "missing" | "rerun" | "interrupted";
+
 export function restoreNeedsReview(
   database: string,
-  artifacts: string[]
+  artifacts: string[],
+  reason: ReviewReason = "missing"
 ): CodedRunFailure {
+  const message = {
+    missing: `${database} does not exist but ${artifacts.join(", ")} do; restore the previous version or remove them before restoring into ${database}`,
+    rerun: `This run was delivered again after Menara's worker stopped during it and was not repeated: the first attempt may already have changed ${database || "the database"}. Check the database and its previous version before starting a new run`,
+    interrupted:
+      "Menara's worker stopped while this run was in progress, so it may have stopped part way. Check the database and its previous version before starting a new run",
+  }[reason];
   return new CodedRunFailure(
     "restoreNeedsReview",
-    { database, artifacts },
-    `${database} does not exist but ${artifacts.join(", ")} do; restore the previous version or remove them before restoring into ${database}`
+    { database, artifacts, reason },
+    message
   );
 }
 

@@ -82,6 +82,7 @@ const progress = vi.hoisted(() => ({
   }),
   completeRun: vi.fn(async () => {}),
   failRun: vi.fn(async () => true),
+  claimRun: vi.fn(async () => true),
 }));
 vi.mock("@/lib/run-progress", () => progress);
 const lock = vi.hoisted(() => ({
@@ -238,8 +239,68 @@ beforeEach(() => {
   progress.output.length = 0;
   progress.completeRun.mockClear();
   progress.failRun.mockClear();
+  progress.claimRun.mockClear();
+  progress.claimRun.mockResolvedValue(true);
   lock.calls.length = 0;
   copies.checks.length = 0;
+});
+
+describe("a redelivered database job (Ruling 27)", () => {
+  const jobs: [string, Record<string, unknown>][] = [
+    [
+      "db/restore.requested",
+      { environmentId: PG_ENV, filename: "sales_2026-12-01.sql.gz" },
+    ],
+    ["db/previous-copy.undo.requested", { environmentId: PG_ENV, database: D }],
+    [
+      "db/previous-copy.delete.requested",
+      { environmentId: PG_ENV, database: D },
+    ],
+    ["db/database.drop.requested", { environmentId: PG_ENV, database: D }],
+    ["db/database.rename.requested", { environmentId: PG_ENV, from: D, to: E }],
+  ];
+
+  it.each(jobs)(
+    "%s: refuses a run that already started, before any command",
+    async (name, data) => {
+      record();
+      const server = pgServer([D, PREV]);
+      progress.claimRun.mockResolvedValueOnce(false);
+      await expect(
+        processJob(job(name, { ...data, runId: RUN }))
+      ).rejects.toMatchObject({
+        code: "restoreNeedsReview",
+        params: { reason: "rerun" },
+      });
+      expect(progress.claimRun).toHaveBeenCalledWith(RUN, expect.any(String));
+      expect(server.commands).toEqual([]);
+      expect(lock.calls).toEqual([]);
+      expect(copies.rows.get(copies.key(LOC, D))?.copyName).toBe(PREV);
+      // A run still marked started is closed; a closed one is left alone.
+      expect(progress.failRun).toHaveBeenCalledWith(
+        RUN,
+        expect.objectContaining({ code: "restoreNeedsReview" }),
+        { onlyIfStarted: true }
+      );
+      expect(progress.completeRun).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(jobs)(
+    "%s: refuses a job BullMQ moved back from a stall, without claiming it",
+    async (name, data) => {
+      const server = pgServer([D, PREV]);
+      await expect(
+        processJob({
+          name,
+          data: { ...data, runId: RUN },
+          stalledCounter: 1,
+        } as unknown as Job)
+      ).rejects.toMatchObject({ code: "restoreNeedsReview" });
+      expect(progress.claimRun).not.toHaveBeenCalled();
+      expect(server.commands).toEqual([]);
+    }
+  );
 });
 
 describe("the undo job", () => {

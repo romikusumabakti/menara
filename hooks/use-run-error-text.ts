@@ -57,6 +57,8 @@ export function useRunErrorText(): (run: RunErrorFields) => string {
       if (run.errorCode === "restoreNeedsReview") {
         const artifacts = run.errorParams?.artifacts;
         return t("restoreNeedsReview", {
+          // Runs stored before the reason existed are the missing-D case.
+          reason: asString(run.errorParams?.reason) || "missing",
           database: asString(run.errorParams?.database),
           artifacts: Array.isArray(artifacts)
             ? artifacts.map(asString).join(", ")

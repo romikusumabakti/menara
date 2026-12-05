@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   afterAll,
   beforeAll,
@@ -148,6 +149,10 @@ const context: SwapContext = {
   },
 };
 
+// Each restore, undo or delete is its own run: a run that already recorded
+// the copy is refused as a redelivery (Ruling 27).
+const aRun = () => ({ ...context, runId: randomUUID() });
+
 function cleanup(): void {
   for (const name of ours()) {
     value(`ALTER DATABASE ${pgQuoteId(name)} IS_TEMPLATE false`);
@@ -181,7 +186,7 @@ describe.skipIf(!enabled)("restoreBySwap on a real Postgres", () => {
 
   it("restores with no previous copy: D is the backup, the old D is the previous copy", async () => {
     clock = new Date("2026-12-05T10:00:00Z");
-    const result = await restoreBySwap(context, {
+    const result = await restoreBySwap(aRun(), {
       engine: "postgres",
       d: D,
       filename: "first.sql",
@@ -208,7 +213,7 @@ describe.skipIf(!enabled)("restoreBySwap on a real Postgres", () => {
 
   it("a second restore retires the first copy and drops it after the swap", async () => {
     clock = new Date("2026-12-05T11:00:00Z");
-    const result = await restoreBySwap(context, {
+    const result = await restoreBySwap(aRun(), {
       engine: "postgres",
       d: D,
       filename: "second.sql",
@@ -227,7 +232,7 @@ describe.skipIf(!enabled)("restoreBySwap on a real Postgres", () => {
     clock = new Date("2026-12-05T12:00:00Z");
     const before = copies.rows.get(D);
     await expect(
-      restoreBySwap(context, {
+      restoreBySwap(aRun(), {
         engine: "postgres",
         d: D,
         filename: "bad.sql",
@@ -244,7 +249,7 @@ describe.skipIf(!enabled)("restoreBySwap on a real Postgres", () => {
     const leftover = `${D}__restoring_20261101000000`;
     value(`CREATE DATABASE ${pgQuoteId(leftover)}`);
     clock = new Date("2026-12-05T13:00:00Z");
-    await restoreBySwap(context, {
+    await restoreBySwap(aRun(), {
       engine: "postgres",
       d: D,
       filename: "first.sql",
@@ -294,7 +299,7 @@ describe.skipIf(!enabled)("restoreBySwap on a real Postgres", () => {
         )
       ).toBeGreaterThan(0);
       clock = new Date("2026-12-05T14:00:00Z");
-      await restoreBySwap(context, {
+      await restoreBySwap(aRun(), {
         engine: "postgres",
         d: D,
         filename: "second.sql",

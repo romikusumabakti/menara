@@ -389,4 +389,122 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
       "newer.sql"
     );
   });
+
+  it("claims a database run once, and only while it is started and untouched (Ruling 27)", async () => {
+    const { claimRun } = await import("@/lib/run-progress");
+    const { DATABASE_RUN_CLAIM } = await import("@/lib/db-restore/runs");
+    const [base] =
+      await client`select environment_id from runs where id = ${runId}::uuid`;
+    const envId = base?.environment_id as string;
+    const insert = async (status: string, output: string) => {
+      const [row] = await client`
+        insert into runs (environment_id, description, status, kind, output, run_at)
+        values (${envId}::uuid, 'Claim test', ${status}, 'restore', ${output}, now())
+        returning id`;
+      return row?.id as string;
+    };
+    const fresh = await insert("started", "");
+    expect(await claimRun(fresh, DATABASE_RUN_CLAIM)).toBe(true);
+    expect(await claimRun(fresh, DATABASE_RUN_CLAIM)).toBe(false);
+    const [claimed] =
+      await client`select output from runs where id = ${fresh}::uuid`;
+    expect(claimed?.output).toContain(DATABASE_RUN_CLAIM);
+    expect(await claimRun(await insert("failed", ""), DATABASE_RUN_CLAIM)).toBe(
+      false
+    );
+    expect(
+      await claimRun(await insert("started", "[t] step\n"), DATABASE_RUN_CLAIM)
+    ).toBe(false);
+  });
+
+  it("fails database runs a stopped worker left running, and only those (Ruling 27)", async () => {
+    const { failInterruptedDatabaseRuns, DATABASE_RUN_CLAIM } = await import(
+      "@/lib/db-restore/runs"
+    );
+    const [base] =
+      await client`select environment_id from runs where id = ${runId}::uuid`;
+    const envId = base?.environment_id as string;
+    const insert = async (
+      description: string,
+      status: string,
+      kind: string | null,
+      output: string
+    ) => {
+      const [row] = await client`
+        insert into runs (environment_id, description, status, kind, output, run_at)
+        values (${envId}::uuid, ${description}, ${status}, ${kind}, ${output}, now())
+        returning id`;
+      return row?.id as string;
+    };
+    const claimed = `[2026-12-05T10:00:00.000Z] ${DATABASE_RUN_CLAIM}\n[2026-12-05T10:00:01.000Z] Swapping\n`;
+    const restore = await insert("Restore acme", "started", "restore", claimed);
+    const drop = await insert("Drop database (acme)", "started", null, claimed);
+    // A long log whose claim line was cut off the kept tail.
+    const clipped = await insert(
+      "Restore big",
+      "started",
+      "restore",
+      "[t] …\n"
+    );
+    const queued = await insert("Restore queued", "started", "restore", "");
+    const backup = await insert("Backup", "started", "backup", "[t] dumping\n");
+    const other = await insert(
+      "Restart app",
+      "started",
+      null,
+      "[t] restarting\n"
+    );
+    const done = await insert("Restore done", "success", "restore", claimed);
+    // The claim test above left two started runs of its own.
+    expect(await failInterruptedDatabaseRuns()).toBeGreaterThanOrEqual(3);
+    const rows = await client`
+      select id, status, error_code, error_params from runs
+      where id in ${client([restore, drop, clipped, queued, backup, other, done])}`;
+    const by = Object.fromEntries(rows.map((r) => [r.id as string, r]));
+    for (const id of [restore, drop, clipped]) {
+      expect(by[id]).toMatchObject({
+        status: "failed",
+        error_code: "restoreNeedsReview",
+        error_params: { reason: "interrupted" },
+      });
+    }
+    expect(by[queued]?.status).toBe("started");
+    expect(by[backup]?.status).toBe("started");
+    expect(by[other]?.status).toBe("started");
+    expect(by[done]?.status).toBe("success");
+  });
+
+  it("finds the safety dumps any location recorded on a server, with their folders", async () => {
+    const { recordedDumpCopiesOnServer, setPreviousCopy } = await import(
+      "@/lib/db-restore/copies"
+    );
+    const dump = (name: string) => ({
+      ...copy(name, "s.sql"),
+      mechanism: "dump" as const,
+      copyFolder: "/srv/shared-backups",
+    });
+    await setPreviousCopy(
+      { serverId, dbLocation: "service:acme-shared-a" },
+      "a",
+      dump("a_previous_20261205100000.sql.gz")
+    );
+    await setPreviousCopy(
+      { serverId, dbLocation: "binding:other-host" },
+      "b",
+      dump("b_previous_20261205100000.sql.gz")
+    );
+    await setPreviousCopy(
+      { serverId: otherServerId, dbLocation: "service:acme-shared-a" },
+      "c",
+      dump("c_previous_20261205100000.sql.gz")
+    );
+    const names = (await recordedDumpCopiesOnServer(serverId))
+      .filter((c) => c.copyFolder === "/srv/shared-backups")
+      .map((c) => c.copyName)
+      .sort();
+    expect(names).toEqual([
+      "a_previous_20261205100000.sql.gz",
+      "b_previous_20261205100000.sql.gz",
+    ]);
+  });
 });

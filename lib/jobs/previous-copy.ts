@@ -265,7 +265,13 @@ export async function undoBySwap(
   const previous = previousName(engine, d);
   const tmp = exchangeTempName(engine, d);
 
-  await recordedSwapCopy(ctx, engine, d);
+  const copy = await recordedSwapCopy(ctx, engine, d);
+  // This very run rewrote the record: the exchange already happened (the
+  // run was redelivered after the worker stopped); exchanging again would
+  // undo the undo.
+  if (copy.runId === ctx.runId) {
+    throw restoreNeedsReview(d, [copy.copyName], "rerun");
+  }
   const present = await listDatabases(ctx, engine);
   const has = (name: string) => present.has(norm(name));
   // A swap or exchange that stopped half way: which database holds what is

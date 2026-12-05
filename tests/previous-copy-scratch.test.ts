@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   afterAll,
   beforeAll,
@@ -163,6 +164,10 @@ const context: CopyContext = {
   },
 };
 
+// Each restore, undo or delete is its own run: a run that already recorded
+// the copy is refused as a redelivery (Ruling 27).
+const aRun = () => ({ ...context, runId: randomUUID() });
+
 function cleanup(): void {
   for (const name of ours()) {
     value(`DROP DATABASE IF EXISTS ${pgQuoteId(name)} WITH (FORCE)`);
@@ -205,7 +210,7 @@ describe.skipIf(!enabled)("previous copies on a real Postgres", () => {
       { timeout: 10_000 }
     );
     await expect(
-      undoBySwap(context, { engine: "postgres", d: D })
+      undoBySwap(aRun(), { engine: "postgres", d: D })
     ).resolves.toEqual({
       mode: "exchange",
     });
@@ -219,7 +224,7 @@ describe.skipIf(!enabled)("previous copies on a real Postgres", () => {
     });
     expect(copies.rows.get(D)?.sizeBytes).toBeGreaterThan(0);
 
-    await undoBySwap(context, { engine: "postgres", d: D });
+    await undoBySwap(aRun(), { engine: "postgres", d: D });
     expect(ours()).toEqual([D, PREVIOUS].sort());
     expect(marker(D)).toBe("restored");
     expect(marker(PREVIOUS)).toBe("original");
@@ -229,7 +234,7 @@ describe.skipIf(!enabled)("previous copies on a real Postgres", () => {
   it("restores the previous version as D after D was dropped", async () => {
     value(`DROP DATABASE ${pgQuoteId(D)} WITH (FORCE)`);
     await expect(
-      undoBySwap(context, { engine: "postgres", d: D })
+      undoBySwap(aRun(), { engine: "postgres", d: D })
     ).resolves.toEqual({
       mode: "restoreAs",
     });
@@ -241,7 +246,7 @@ describe.skipIf(!enabled)("previous copies on a real Postgres", () => {
   it("carries the previous copy through a rename of D", async () => {
     const renameLive = vi.fn(async () => {});
     await expect(
-      renameWithSwapCopy(context, {
+      renameWithSwapCopy(aRun(), {
         engine: "postgres",
         from: D,
         to: E,
@@ -254,13 +259,13 @@ describe.skipIf(!enabled)("previous copies on a real Postgres", () => {
     expect(marker(E_PREVIOUS)).toBe("original");
     expect(copies.rows.get(E)).toMatchObject({ copyName: E_PREVIOUS });
     // …and Undo works on the new name.
-    await undoBySwap(context, { engine: "postgres", d: E });
+    await undoBySwap(aRun(), { engine: "postgres", d: E });
     expect(marker(E)).toBe("original");
   });
 
   it("deletes the previous copy and a leftover retiring copy, keeping D", async () => {
     create(RETIRING, "older");
-    const result = await deleteSwapCopy(context, { engine: "postgres", d: D });
+    const result = await deleteSwapCopy(aRun(), { engine: "postgres", d: D });
     expect(result.dropped).toEqual([PREVIOUS, RETIRING]);
     expect(ours()).toEqual([D]);
     expect(marker(D)).toBe("restored");
@@ -270,10 +275,10 @@ describe.skipIf(!enabled)("previous copies on a real Postgres", () => {
   it("never touches an unrecorded copy", async () => {
     copies.rows.clear();
     await expect(
-      deleteSwapCopy(context, { engine: "postgres", d: D })
+      deleteSwapCopy(aRun(), { engine: "postgres", d: D })
     ).rejects.toMatchObject({ code: "previousCopyNotFound" });
     await expect(
-      undoBySwap(context, { engine: "postgres", d: D })
+      undoBySwap(aRun(), { engine: "postgres", d: D })
     ).rejects.toMatchObject({ code: "previousCopyNotFound" });
     expect(ours()).toEqual([D, PREVIOUS].sort());
   });

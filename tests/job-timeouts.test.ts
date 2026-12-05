@@ -41,6 +41,7 @@ vi.mock("@/lib/run-progress", () => ({
   appendRunOutput: async () => {},
   completeRun: async () => {},
   failRun: async () => {},
+  claimRun: async () => true,
 }));
 
 // The swap restore's bookkeeping, location lock and run actor.

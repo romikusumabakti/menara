@@ -437,3 +437,144 @@ describe("requiresConfirm", () => {
     expect(requiresConfirm("mssql", [], "full", true)).toBe(false);
   });
 });
+
+// Fix round 1: fail-open paths found in review.
+const failOpen: Array<[DatabaseType, string, StatementKind]> = [
+  // SQL Server statements run together without `;` after a known one
+  ["mssql", "SELECT 1\nDISABLE TRIGGER audit_tr ON t", "destructive"],
+  ["mssql", "SELECT 1\nENABLE TRIGGER audit_tr ON t", "destructive"],
+  ["mssql", "SELECT 1\nWRITETEXT t.c @ptr 'x'", "destructive"],
+  ["mssql", "SELECT 1\nUPDATETEXT t.c @ptr 0 NULL 'x'", "destructive"],
+  ["mssql", "SELECT 1\nRECONFIGURE", "destructive"],
+  ["mssql", "SELECT 1\nSETUSER 'u'", "destructive"],
+  ["mssql", "SELECT 1\nCHECKPOINT", "destructive"],
+  ["mssql", "SELECT 1\nREVERT", "destructive"],
+  ["mssql", "SELECT 1\nSEND ON CONVERSATION @h ('x')", "destructive"],
+  ["mssql", "SELECT 1\nMOVE CONVERSATION @h TO @g", "destructive"],
+  ["mssql", "SELECT 1\nGET CONVERSATION GROUP @g FROM q", "destructive"],
+  ["mssql", "SELECT 1\nOPEN c", "destructive"],
+  ["mssql", "SELECT 1\nFETCH NEXT FROM c", "destructive"],
+  ["mssql", "SELECT 1\nWAITFOR DELAY '00:00:05'", "destructive"],
+  ["mssql", "SELECT 1\nTHROW 50000, 'x', 1", "destructive"],
+  ["mssql", "SELECT 1\nmy_label:\nDELETE FROM t WHERE id = 1", "destructive"],
+  ["mssql", "SELECT 1\nSET IDENTITY_INSERT t ON", "write"],
+  ["mssql", "SELECT 1\nSET @x = 1", "write"],
+  [
+    "mssql",
+    "DELETE FROM t\nRECEIVE TOP (1) * FROM q WHERE conversation_group_id = @g",
+    "destructive",
+  ],
+  ["mssql", "UPDATE t SET a = 1\nSELECT * FROM u WHERE id = 1", "destructive"],
+  // continuations that must not cut
+  ["mssql", "UPDATE t SET a = 1, b = 2 WHERE id = 1", "write"],
+  [
+    "mssql",
+    "ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON",
+    "destructive",
+  ],
+  [
+    "mssql",
+    "MERGE t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = s.a;",
+    "write",
+  ],
+  [
+    "mssql",
+    "SELECT a FROM t ORDER BY a OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY",
+    "read",
+  ],
+  ["mssql", "SELECT CASE WHEN a = 1 THEN 'x' ELSE 'y' END AS k FROM t", "read"],
+  ["mssql", "PRINT 'hello'", "read"],
+  // PG `begin` is a valid name
+  [
+    "postgres",
+    "CREATE FUNCTION begin() RETURNS int LANGUAGE sql RETURN 1; DROP TABLE t; SELECT 1",
+    "destructive",
+  ],
+  [
+    "postgres",
+    "CREATE FUNCTION f(begin int) RETURNS int LANGUAGE sql RETURN begin; DROP TABLE t",
+    "destructive",
+  ],
+  [
+    "mysql",
+    "CREATE FUNCTION begin() RETURNS int RETURN 1; DROP TABLE t",
+    "destructive",
+  ],
+  [
+    "postgres",
+    "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END",
+    "write",
+  ],
+  [
+    "mysql",
+    "CREATE EVENT e ON SCHEDULE EVERY 1 DAY DO BEGIN DELETE FROM t; END",
+    "write",
+  ],
+  // MySQL SET items
+  ["mysql", "SET sql_mode = '', GLOBAL max_connections = 10", "destructive"],
+  [
+    "mysql",
+    "SET @@session.a = 1, @@global.max_connections = 10",
+    "destructive",
+  ],
+  ["mysql", "SET SESSION a = 1, PERSIST b = 2", "destructive"],
+  ["mysql", "SET DEFAULT ROLE r TO u", "destructive"],
+  ["mysql", "SET PASSWORD FOR u = 'x'", "destructive"],
+  ["mysql", "SET a = (SELECT 1), b = 2", "write"],
+  // executable comments
+  ["mysql", "SELECT 1 /*M! INTO OUTFILE '/tmp/x' */", "destructive"],
+  ["mysql", "SELECT 1 /*!50000 INTO OUTFILE '/tmp/x' */", "destructive"],
+  // remote execution
+  ["mssql", "SELECT * FROM OPENQUERY(srv, 'DELETE FROM t')", "destructive"],
+  [
+    "mssql",
+    "SELECT * FROM OPENROWSET('SQLNCLI', 'x', 'SELECT 1')",
+    "destructive",
+  ],
+  [
+    "mssql",
+    "SELECT * FROM OPENDATASOURCE('SQLNCLI', 'x').db.dbo.t",
+    "destructive",
+  ],
+  ["postgres", "SELECT dblink_exec('conn', 'DELETE FROM t')", "destructive"],
+  ["postgres", "SELECT public.dblink_exec('DELETE FROM t')", "destructive"],
+];
+
+describe("classify (fix round 1)", () => {
+  it.each(failOpen)("%s: %s → %s", (engine, sql, kind) => {
+    expect(classify(engine, sql)).toBe(kind);
+  });
+
+  it("splits a Postgres script whose function or parameter is named begin", () => {
+    expect(
+      texts(
+        "postgres",
+        "CREATE FUNCTION begin() RETURNS int LANGUAGE sql RETURN 1; DROP TABLE t; SELECT 1"
+      )
+    ).toEqual([
+      "CREATE FUNCTION begin() RETURNS int LANGUAGE sql RETURN 1",
+      "DROP TABLE t",
+      "SELECT 1",
+    ]);
+    expect(
+      texts(
+        "postgres",
+        "CREATE FUNCTION f(begin int) RETURNS int LANGUAGE sql RETURN begin; DROP TABLE t"
+      )
+    ).toEqual([
+      "CREATE FUNCTION f(begin int) RETURNS int LANGUAGE sql RETURN begin",
+      "DROP TABLE t",
+    ]);
+  });
+
+  it("does not cut a MySQL executable comment on the delimiter", () => {
+    expect(texts("mysql", "/*!40101 SET a=1; SET b=2 */; SELECT 1")).toEqual([
+      "/*!40101 SET a=1; SET b=2 */",
+      "SELECT 1",
+    ]);
+    expect(texts("mysql", "/*M!100100 SET a=1; SET b=2 */; SELECT 1")).toEqual([
+      "/*M!100100 SET a=1; SET b=2 */",
+      "SELECT 1",
+    ]);
+  });
+});

@@ -109,6 +109,15 @@ const EXPLAINED = new Set([
   "REPLACE",
   "FOR",
 ]);
+const MSSQL_UNRESERVED_STATEMENT = [
+  "DISABLE",
+  "ENABLE",
+  "RECEIVE",
+  "SEND",
+  "MOVE",
+  "GET",
+  "THROW",
+];
 const MSSQL_STATEMENT = new Set([
   "SELECT",
   "INSERT",
@@ -137,9 +146,63 @@ const MSSQL_STATEMENT = new Set([
   "BEGIN",
   "COMMIT",
   "ROLLBACK",
+  "SAVE",
+  "SET",
+  "WITH",
+  "OPEN",
+  "CLOSE",
+  "FETCH",
+  "DEALLOCATE",
+  "WAITFOR",
+  "RAISERROR",
+  "PRINT",
+  "RETURN",
+  "GOTO",
+  "BREAK",
+  "CONTINUE",
+  "CHECKPOINT",
+  "RECONFIGURE",
+  "SETUSER",
+  "REVERT",
+  "WRITETEXT",
+  "UPDATETEXT",
+  "READTEXT",
+  // Not reserved in T-SQL: cut only where a new statement can start.
+  ...MSSQL_UNRESERVED_STATEMENT,
   // A `GO` line splitScript did not take (count 0 or above MAX_GO_COUNT).
   "GO",
 ]);
+/** Words before which an unreserved word is a name, not a new statement. */
+const MSSQL_NAME_AFTER = new Set([
+  "SELECT",
+  "FROM",
+  "JOIN",
+  "APPLY",
+  "AS",
+  "BY",
+  "WHERE",
+  "AND",
+  "OR",
+  "NOT",
+  "DISTINCT",
+  "TOP",
+  "INTO",
+  "UPDATE",
+  "TABLE",
+  "IS",
+  "IN",
+  "LIKE",
+  "WHEN",
+  "THEN",
+  "ELSE",
+  "CASE",
+  "SET",
+  "DECLARE",
+  "EXEC",
+  "EXECUTE",
+]);
+/** Statement leaders whose own syntax has a SET clause. */
+const MSSQL_SET_CLAUSE = new Set(["UPDATE", "ALTER", "MERGE"]);
 const MSSQL_NOT_AFTER = new Set([
   "THEN",
   "ON",
@@ -164,12 +227,13 @@ const MSSQL_LOCK_HINTS = new Set([
   "TABLOCK",
   "TABLOCKX",
 ]);
-const MYSQL_GLOBAL_SET = new Set([
-  "GLOBAL",
-  "PERSIST",
-  "PERSIST_ONLY",
-  "PASSWORD",
-]);
+const MYSQL_GLOBAL_SET = new Set(["GLOBAL", "PERSIST", "PERSIST_ONLY"]);
+/** Calls that run SQL elsewhere (linked servers, remote databases). */
+const REMOTE_CALLS: Record<DatabaseType, Set<string>> = {
+  postgres: new Set(["DBLINK_EXEC"]),
+  mysql: new Set(),
+  mssql: new Set(["OPENQUERY", "OPENROWSET", "OPENDATASOURCE"]),
+};
 
 const word = (t: Tok | undefined): string => (t?.kind === "word" ? t.up : "");
 const isPunct = (t: Tok | undefined, p: string) =>
@@ -313,16 +377,9 @@ function leading(engine: DatabaseType, all: Tok[]): StatementKind {
     case "CREATE":
       return w1 === "OR" ? "destructive" : "write";
     case "SET":
-      if (engine === "mysql") {
-        const first = toks[1]?.up ?? "";
-        if (
-          MYSQL_GLOBAL_SET.has(w1) ||
-          first.startsWith("@@GLOBAL") ||
-          first.startsWith("@@PERSIST")
-        )
-          return "destructive";
-      }
-      return "write";
+      return engine === "mysql" ? mysqlSet(toks) : "write";
+    case "PRINT":
+      return engine === "mssql" ? "read" : "destructive";
     case "RESET":
       return engine === "mysql" ? "destructive" : "write";
     case "BEGIN":
@@ -343,6 +400,25 @@ function leading(engine: DatabaseType, all: Tok[]): StatementKind {
   return "destructive";
 }
 
+/** MySQL SET: server-wide or credential settings in any item are destructive. */
+function mysqlSet(toks: Tok[]): StatementKind {
+  const w1 = word(toks[1]);
+  if (w1 === "PASSWORD" || (w1 === "DEFAULT" && word(toks[2]) === "ROLE"))
+    return "destructive";
+  const d = looseDepths(toks);
+  for (let i = 1; i < toks.length; i++) {
+    if (d[i] !== 0 || (i > 1 && !isPunct(toks[i - 1], ","))) continue;
+    const t = toks[i] as Tok;
+    if (
+      MYSQL_GLOBAL_SET.has(word(t)) ||
+      t.up.startsWith("@@GLOBAL") ||
+      t.up.startsWith("@@PERSIST")
+    )
+      return "destructive";
+  }
+  return "write";
+}
+
 function isMssqlModule(toks: Tok[]): boolean {
   const [a, b, c, d] = toks.map(word);
   if (a === "CREATE")
@@ -351,6 +427,35 @@ function isMssqlModule(toks: Tok[]): boolean {
       (b === "OR" && c === "ALTER" && MSSQL_MODULES.has(d ?? ""))
     );
   return a === "ALTER" && MSSQL_MODULES.has(b ?? "");
+}
+
+/**
+ * Whether `toks` is one routine definition whose body holds `;`: Postgres
+ * `CREATE … BEGIN ATOMIC`, MySQL `CREATE|ALTER … PROCEDURE|FUNCTION|TRIGGER|
+ * EVENT … BEGIN` (not `begin(`, a routine named begin), a SQL Server module.
+ */
+function isRoutineBody(engine: DatabaseType, toks: Tok[]): boolean {
+  if (engine === "mssql") return isMssqlModule(toks);
+  const lead = word(toks[0]);
+  const d = looseDepths(toks);
+  if (engine === "postgres")
+    return (
+      lead === "CREATE" &&
+      toks.some(
+        (t, i) =>
+          d[i] === 0 && word(t) === "BEGIN" && word(toks[i + 1]) === "ATOMIC"
+      )
+    );
+  if (lead !== "CREATE" && lead !== "ALTER") return false;
+  let kindSeen = false;
+  for (let i = 1; i < toks.length; i++) {
+    if (d[i] !== 0) continue;
+    const w = word(toks[i]);
+    if (["PROCEDURE", "FUNCTION", "TRIGGER", "EVENT"].includes(w))
+      kindSeen = true;
+    else if (w === "BEGIN" && !isPunct(toks[i + 1], "(")) return kindSeen;
+  }
+  return false;
 }
 
 /** SQL Server: one class per statement run together without a separator. */
@@ -365,14 +470,43 @@ function mssqlSegments(toks: Tok[]): StatementKind {
   }
   const d = looseDepths(toks);
   const cuts = [0];
+  let leader = word(toks[from]);
   for (let i = from + 1; i < toks.length; i++) {
+    if (d[i] !== 0) continue;
     const prev = toks[i - 1] as Tok;
+    const w = word(toks[i]);
+    let cut =
+      MSSQL_STATEMENT.has(w) &&
+      !MSSQL_NOT_AFTER.has(prev.up) &&
+      // `SET` belongs to UPDATE … SET, ALTER … SET, MERGE … UPDATE SET.
+      !(w === "SET" && MSSQL_SET_CLAUSE.has(leader)) &&
+      // `OFFSET … ROWS FETCH NEXT …`.
+      !(w === "FETCH" && (prev.up === "ROWS" || prev.up === "ROW")) &&
+      // A CTE (`WITH name AS (` / `WITH name (cols) AS`), not a hint.
+      !(
+        w === "WITH" &&
+        !(
+          (toks[i + 1]?.kind === "word" || toks[i + 1]?.kind === "quoted") &&
+          (word(toks[i + 2]) === "AS" || isPunct(toks[i + 2], "("))
+        )
+      ) &&
+      !(
+        MSSQL_UNRESERVED_STATEMENT.includes(w) &&
+        ((prev.kind === "punct" && prev.up !== ")") ||
+          MSSQL_NAME_AFTER.has(word(prev)))
+      );
+    // A label (`name:`) starts a statement too.
     if (
-      d[i] === 0 &&
-      MSSQL_STATEMENT.has(word(toks[i])) &&
-      !MSSQL_NOT_AFTER.has(prev.up)
+      !cut &&
+      toks[i]?.kind === "word" &&
+      isPunct(toks[i + 1], ":") &&
+      !isPunct(toks[i + 2], ":")
     )
+      cut = true;
+    if (cut) {
       cuts.push(i);
+      leader = w;
+    }
   }
   let kind: StatementKind = "read";
   for (let k = 0; k < cuts.length; k++)
@@ -393,9 +527,7 @@ function classifyTokens(engine: DatabaseType, toks: Tok[]): StatementKind {
     else pieces[pieces.length - 1]?.push(t);
   });
   const nonEmpty = pieces.filter((p) => p.length > 0);
-  const lead = word(toks[0]);
-  const routine =
-    (lead === "CREATE" || lead === "ALTER") && hasWordAtTop(toks, "BEGIN");
+  const routine = isRoutineBody(engine, toks);
   if (nonEmpty.length > 1 && !routine)
     return nonEmpty
       .map((p) => classifyTokens(engine, p))
@@ -430,7 +562,10 @@ export function classify(
   for (const t of lexSql(engine, statementText)) {
     if (t.unterminated) return "destructive";
     if (t.kind === "space" || t.kind === "comment") continue;
-    toks.push({ kind: t.kind, up: t.text.toUpperCase() });
+    const up = t.text.toUpperCase();
+    // Remote execution runs SQL this classifier cannot see.
+    if (t.kind === "word" && REMOTE_CALLS[engine].has(up)) return "destructive";
+    toks.push({ kind: t.kind, up });
   }
   if (toks.length === 0 || !depths(toks)) return "destructive";
   return classifyTokens(engine, toks);
@@ -442,8 +577,9 @@ export function classify(
  * admin/infra elevation on a release/prod/unset environment (pass true only
  * there; the env's own access may be given as `read` or `full`): then every
  * non-read statement needs it. Otherwise `full` access confirms destructive
- * statements, and `read` access confirms nothing (non-read statements are
- * refused before this, and the read-only login refuses them anyway).
+ * statements, and `read` access confirms nothing: a read session runs on the
+ * read-only login, so the engine itself refuses any write (an engine error,
+ * reported coded).
  */
 export function statementRequiresConfirm(
   kind: StatementKind,

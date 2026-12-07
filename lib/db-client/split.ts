@@ -10,8 +10,8 @@ import type { DatabaseType } from "@/lib/services";
 // standard_conforming_strings on (backslashes only escape inside E'…'),
 // MySQL without NO_BACKSLASH_ESCAPES or ANSI_QUOTES ("…" is a string),
 // SQL Server with QUOTED_IDENTIFIER on. Postgres and SQL Server nest block
-// comments, MySQL does not; MySQL `/*!…*/` comments hold code the server
-// runs, so their content is lexed as code.
+// comments, MySQL does not; MySQL `/*!…*/` and MariaDB `/*M!…*/` comments
+// hold code the server runs, so their content is lexed as code.
 
 export type SqlTokenKind =
   | "word"
@@ -49,7 +49,8 @@ const WORD_CHAR: Record<DatabaseType, RegExp> = {
   mssql: /[\p{L}\p{N}_$@#]/u,
 };
 const DOLLAR_TAG = /^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/u;
-const MYSQL_EXEC_COMMENT = /^\/\*!\d*/;
+// MySQL `/*!NNNNN …` and MariaDB `/*M!NNNNNN …` comments: code the server runs.
+const MYSQL_EXEC_COMMENT = /^\/\*M?!\d*/;
 /** `GO`, `GO 5`, optionally followed by a line comment (sqlcmd). */
 const GO_LINE = /^[ \t]*go(?:[ \t]+(\d+))?[ \t]*(?:--.*)?\r?$/i;
 const DELIMITER_LINE = /^[ \t]*delimiter[ \t]+(\S+)/i;
@@ -278,14 +279,18 @@ function isMssqlModuleStart(words: string[]): boolean {
  * only comments are dropped.
  *
  * - SQL Server: a line holding only `GO [count]` ends the batch (the count,
- *   up to MAX_GO_COUNT, repeats it, as sqlcmd does). A module definition
+ *   up to MAX_GO_COUNT, repeats it, as sqlcmd does; the repeated entries
+ *   share `start`/`end`, so callers must not key statements on offsets). A
+ *   module definition
  *   (`CREATE [OR ALTER] PROCEDURE|FUNCTION|TRIGGER|VIEW`, `ALTER …`) runs to
  *   the end of its batch, and `;` inside `BEGIN … END` / `CASE … END` does
  *   not split. Statements of one batch share variables: run them as one batch.
  * - MySQL: a line starting with `DELIMITER <d>` changes the delimiter, so
- *   routine bodies stay one statement.
+ *   routine bodies stay one statement. The delimiter does not split inside
+ *   an executable comment (`/*!…`, `/*M!…`).
  * - Postgres: a `CREATE FUNCTION|PROCEDURE … BEGIN ATOMIC … END` body stays
- *   one statement, as psql keeps it.
+ *   one statement, as psql keeps it. Only `BEGIN ATOMIC` outside parentheses
+ *   opens a body: `begin` is a valid function, parameter or column name.
  */
 export function splitScript(
   engine: DatabaseType,
@@ -302,6 +307,7 @@ export function splitScript(
   let words: string[] = [];
   let depth = 0;
   let moduleBody = false;
+  let parens = 0;
 
   const flush = () => {
     if (hasCode)
@@ -312,6 +318,7 @@ export function splitScript(
     words = [];
     depth = 0;
     moduleBody = false;
+    parens = 0;
   };
   const endBatch = (count: number) => {
     flush();
@@ -337,8 +344,11 @@ export function splitScript(
         words[0] === "CREATE" &&
         (words.includes("FUNCTION") || words.includes("PROCEDURE"));
       if (!routine) return;
-      if (word === "BEGIN") depth++;
-      else if (word === "CASE" && depth > 0) depth++;
+      if (word === "BEGIN") {
+        if (depth > 0) depth++;
+        else if (parens === 0 && nextWord(engine, script, after) === "ATOMIC")
+          depth = 1;
+      } else if (word === "CASE" && depth > 0) depth++;
       else if (word === "END" && depth > 0) depth--;
     }
   };
@@ -366,7 +376,7 @@ export function splitScript(
       }
     }
     if (engine === "mysql") {
-      if (script.startsWith(delimiter, i)) {
+      if (!state.execComment && script.startsWith(delimiter, i)) {
         flush();
         i += delimiter.length;
         continue;
@@ -387,6 +397,10 @@ export function splitScript(
       if (start < 0) start = t.start;
       end = stop;
       if (t.kind !== "comment") hasCode = true;
+    }
+    if (t.kind === "punct") {
+      if (t.text === "(") parens++;
+      else if (t.text === ")" && parens > 0) parens--;
     }
     if (t.kind === "word" && engine !== "mysql")
       track(t.text.toUpperCase(), t.end);

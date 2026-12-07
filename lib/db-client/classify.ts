@@ -32,18 +32,33 @@ import type { DatabaseType } from "@/lib/services";
 //   parenthesised INSERT/UPDATE/DELETE/MERGE is classified on its own and the
 //   statement takes the higher class (`WITH d AS (DELETE FROM t RETURNING *)
 //   SELECT …` is destructive).
-// - SQL Server runs several statements without a separator; inside one
-//   statement text, every keyword that can only start a statement (outside
-//   parentheses, not after THEN/ON/FOR/AFTER/OF/INSTEAD/`,`/`.`) starts a
-//   new segment and the statement takes the highest class. Module bodies
-//   (CREATE PROCEDURE/FUNCTION/TRIGGER/VIEW) are not segmented: creating
-//   them runs nothing.
+// - SQL Server runs several statements without a separator. Inside one
+//   statement text, outside parentheses, a new segment starts at every T-SQL
+//   statement keyword (MSSQL_STATEMENT, the full list of statement starters)
+//   not preceded by THEN/ON/FOR/AFTER/OF/INSTEAD/`,`/`.`, and at a label
+//   (`name:`). Exceptions: SET inside an UPDATE/ALTER/MERGE segment; FETCH
+//   after ROWS/ROW (OFFSET … FETCH); WITH unless followed by a name and AS
+//   or `(` (a CTE, not a hint); the unreserved starters (DISABLE, ENABLE,
+//   RECEIVE, SEND, MOVE, GET, THROW) after punctuation other than `)` or
+//   after a keyword that expects a name. The statement takes the highest
+//   segment class. Only keywords start T-SQL statements; a bare name does
+//   only as a batch's first statement, which is unknown, so destructive.
+//   Module bodies (CREATE PROCEDURE/FUNCTION/TRIGGER/VIEW) are not
+//   segmented: creating them runs nothing.
+// - Remote execution (SQL Server OPENQUERY/OPENROWSET/OPENDATASOURCE,
+//   Postgres dblink/dblink_exec/dblink_send_query) anywhere: destructive.
 //
-// Known limits: a function that writes, called from a SELECT
-// (`SELECT pg_terminate_backend(…)`, `SELECT setval(…)`, a user function),
-// is read; `WHERE 1 = 1` counts as a WHERE; non-default lexing settings
-// (Postgres standard_conforming_strings off, MySQL NO_BACKSLASH_ESCAPES or
-// ANSI_QUOTES, SQL Server QUOTED_IDENTIFIER off) can mislex a statement.
+// Known limits:
+// - A function that writes, called from a SELECT (`SELECT
+//   pg_terminate_backend(…)`, `SELECT setval(…)`, a user function), is read.
+// - SQL Server: an alias or label spelled like an unreserved starter
+//   (`SELECT a send FROM t`, `my_label:`) is destructive (upward false
+//   positive); a CTE following another statement without `;` (which T-SQL
+//   rejects anyway) is destructive.
+// - `WHERE 1 = 1` counts as a WHERE.
+// - Non-default lexing settings (Postgres standard_conforming_strings off,
+//   MySQL NO_BACKSLASH_ESCAPES or ANSI_QUOTES, SQL Server QUOTED_IDENTIFIER
+//   off) can mislex a statement.
 
 export type StatementKind = "read" | "write" | "destructive";
 export type DbClientAccessLevel = "full" | "read";
@@ -230,7 +245,7 @@ const MSSQL_LOCK_HINTS = new Set([
 const MYSQL_GLOBAL_SET = new Set(["GLOBAL", "PERSIST", "PERSIST_ONLY"]);
 /** Calls that run SQL elsewhere (linked servers, remote databases). */
 const REMOTE_CALLS: Record<DatabaseType, Set<string>> = {
-  postgres: new Set(["DBLINK_EXEC"]),
+  postgres: new Set(["DBLINK", "DBLINK_EXEC", "DBLINK_SEND_QUERY"]),
   mysql: new Set(),
   mssql: new Set(["OPENQUERY", "OPENROWSET", "OPENDATASOURCE"]),
 };

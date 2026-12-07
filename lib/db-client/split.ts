@@ -232,6 +232,18 @@ export function lexSql(engine: DatabaseType, sql: string): SqlToken[] {
   return out;
 }
 
+/** The next token's text after `i`, skipping whitespace and comments. */
+function nextToken(engine: DatabaseType, s: string, i: number): string {
+  const state: LexState = { execComment: false };
+  let j = i;
+  while (j < s.length) {
+    const t = scanToken(engine, s, j, state);
+    if (t.kind !== "space" && t.kind !== "comment") return t.text;
+    j = t.end;
+  }
+  return "";
+}
+
 /** The next word after `i`, upper-cased, skipping whitespace and comments. */
 function nextWord(engine: DatabaseType, s: string, i: number): string {
   const state: LexState = { execComment: false };
@@ -308,6 +320,7 @@ export function splitScript(
   let depth = 0;
   let moduleBody = false;
   let parens = 0;
+  let prev = "";
 
   const flush = () => {
     if (hasCode)
@@ -319,6 +332,7 @@ export function splitScript(
     depth = 0;
     moduleBody = false;
     parens = 0;
+    prev = "";
   };
   const endBatch = (count: number) => {
     flush();
@@ -344,12 +358,19 @@ export function splitScript(
         words[0] === "CREATE" &&
         (words.includes("FUNCTION") || words.includes("PROCEDURE"));
       if (!routine) return;
+      // SQL-standard bodies hold no nested compound blocks; inside one,
+      // `begin` is a name unless BEGIN ATOMIC, and a qualified (`t.end`) or
+      // called (`end(…)`) CASE/END is a name too. CASE … END stay balanced.
       if (word === "BEGIN") {
-        if (depth > 0) depth++;
-        else if (parens === 0 && nextWord(engine, script, after) === "ATOMIC")
-          depth = 1;
-      } else if (word === "CASE" && depth > 0) depth++;
-      else if (word === "END" && depth > 0) depth--;
+        if (
+          (depth > 0 || parens === 0) &&
+          nextWord(engine, script, after) === "ATOMIC"
+        )
+          depth++;
+      } else if ((word === "CASE" || word === "END") && depth > 0) {
+        if (prev === "." || nextToken(engine, script, after) === "(") return;
+        depth += word === "CASE" ? 1 : -1;
+      }
     }
   };
 
@@ -404,6 +425,7 @@ export function splitScript(
     }
     if (t.kind === "word" && engine !== "mysql")
       track(t.text.toUpperCase(), t.end);
+    if (t.kind !== "space" && t.kind !== "comment") prev = t.text;
     i = stop;
   }
   flush();

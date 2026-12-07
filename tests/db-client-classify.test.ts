@@ -578,3 +578,42 @@ describe("classify (fix round 1)", () => {
     ]);
   });
 });
+
+describe("fix round 2", () => {
+  it.each([
+    "SELECT * FROM dblink('c', 'DELETE FROM t RETURNING 1') AS r(x int)",
+    "SELECT dblink('c', 'SELECT 1')",
+    "SELECT dblink_send_query('c', 'DELETE FROM t')",
+    "SELECT ext.dblink('c', 'DELETE FROM t')",
+  ])("postgres remote call is destructive: %s", (sql) => {
+    expect(classify("postgres", sql)).toBe("destructive");
+  });
+
+  it("a name begin inside a BEGIN ATOMIC body does not open a block", () => {
+    const body =
+      "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT begin FROM t; END";
+    const out = texts("postgres", `${body}; DROP TABLE x`);
+    expect(out).toEqual([body, "DROP TABLE x"]);
+    expect(classify("postgres", out[1] as string)).toBe("destructive");
+  });
+
+  it("a qualified or called end/case inside a BEGIN ATOMIC body is a name", () => {
+    const body =
+      "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT t.end FROM t; END";
+    expect(texts("postgres", `${body}; SELECT 1`)).toEqual([body, "SELECT 1"]);
+    const called =
+      "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT s.case, end(1) FROM s; END";
+    expect(texts("postgres", `${called}; SELECT 1`)).toEqual([
+      called,
+      "SELECT 1",
+    ]);
+  });
+
+  it("keeps CASE … END expressions balanced inside a BEGIN ATOMIC body", () => {
+    const body =
+      "CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT CASE WHEN a > 0 THEN 1 ELSE CASE WHEN a < 0 THEN -1 END END; SELECT 2; END";
+    const out = texts("postgres", `${body}; DROP TABLE x`);
+    expect(out).toEqual([body, "DROP TABLE x"]);
+    expect(classify("postgres", out[0] as string)).toBe("write");
+  });
+});

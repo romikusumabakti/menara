@@ -16,6 +16,9 @@ import {
   buildCatalog,
   catalogSql,
   type DbCatalog,
+  type DbColumn,
+  objectMetaOf,
+  objectMetaSql,
   tableMetaOf,
   tableMetaSql,
 } from "@/lib/db-client/catalog";
@@ -32,6 +35,7 @@ import {
   dbClientConnectionLost,
   dbClientCursorExpired,
   dbClientInvalidEdit,
+  dbClientInvalidRead,
   dbClientNoPrimaryKey,
   dbClientNoTransaction,
   dbClientReadOnlyAccess,
@@ -70,6 +74,14 @@ import {
   statementException,
   statementFailure,
 } from "@/lib/db-client/statement-error";
+import {
+  nextCursor,
+  planTableRead,
+  type TableCursor,
+  type TablePaging,
+  TableReadError,
+  type TableReadRequest,
+} from "@/lib/db-client/table-read";
 import { resolveTarget } from "@/lib/db-client/target";
 import {
   environmentName,
@@ -149,6 +161,10 @@ export const DB_CLIENT_ACTIONS = {
     changes: "byStatement",
   },
   "dbClient.fetchMore": {
+    permission: { database: ["query"] },
+    changes: "never",
+  },
+  "dbClient.readTable": {
     permission: { database: ["query"] },
     changes: "never",
   },
@@ -741,6 +757,124 @@ export async function listObjectsFor(
       if (isCodedDbClientError(error)) throw error;
       throw statementException(failureOf(session, error));
     }
+  });
+}
+
+export type TablePage = {
+  columns: DbColumn[];
+  primaryKey: string[];
+  paging: TablePaging;
+  rows: unknown[][];
+  // [row, column] of cells cut at CELL_LIMIT.
+  truncatedCells: [number, number][];
+  // Where the next page starts; null after the last one.
+  next: TableCursor | null;
+  // The session holds an open transaction (grid edits, or one begun in SQL).
+  inTransaction: boolean;
+};
+
+const READ_SAVEPOINT = "menara_db_client_read";
+
+/**
+ * One page of a table or view for the Data tab (Goal 6): the object's
+ * columns and primary key from the catalog (sort and filter names must be
+ * among them), then one parameterized SELECT (lib/db-client/table-read):
+ * keyset paging by the whole primary key when the sort is the key, else
+ * offset paging. A read at every access level, like the catalog: no audit
+ * row, no history. Cells are cut at 64 KiB; a page that would pass the
+ * memory budgets ends early (the next cursor starts after the last row
+ * kept). On Postgres a read inside an open transaction runs under a
+ * savepoint, so a failing filter (a value the column's type refuses)
+ * doesn't doom the user's pending edits.
+ */
+export async function readTableFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  request: TableReadRequest
+): Promise<TablePage> {
+  const ctx = await contextFor(scope, environmentId, database);
+  const label = `${request.schema}.${request.table}`;
+  const session = await sessionFor(ctx);
+  return sessions().exclusive(session, async () => {
+    const run = async (sql: string, params: unknown[], maxRows: number) => {
+      try {
+        return await session.handle.run(sql, params, { maxRows });
+      } catch (error) {
+        if (isCodedDbClientError(error)) throw error;
+        throw statementException(failureOf(session, error));
+      }
+    };
+    const meta = objectMetaOf(
+      (
+        await run(
+          objectMetaSql(ctx.engine),
+          [request.schema, request.table],
+          RESULT_ROWS
+        )
+      ).rows
+    );
+    if (!meta) throw dbClientInvalidRead(label, "unknownTable");
+    let plan: ReturnType<typeof planTableRead>;
+    try {
+      plan = planTableRead(ctx.engine, meta, request);
+    } catch (error) {
+      if (!(error instanceof TableReadError)) throw error;
+      throw dbClientInvalidRead(label, error.reason, error.column);
+    }
+    // Drivers take bytes as a Buffer (mssql infers VarBinary only for one).
+    const params = plan.params.map((p) =>
+      p instanceof Uint8Array ? Buffer.from(p) : p
+    );
+    const savepoint = ctx.engine === "postgres" && session.inTransaction;
+    if (savepoint) await run(`savepoint ${READ_SAVEPOINT}`, [], 1);
+    let result: Awaited<ReturnType<DbHandle["run"]>>;
+    try {
+      result = await run(plan.sql, params, plan.limit + 1);
+    } catch (error) {
+      if (savepoint) {
+        await session.handle
+          .run(`rollback to savepoint ${READ_SAVEPOINT}`, [], { maxRows: 1 })
+          .catch(() => {});
+      }
+      await syncTransaction(session);
+      throw error;
+    }
+    if (savepoint) await run(`release savepoint ${READ_SAVEPOINT}`, [], 1);
+
+    const budget = Math.min(
+      budgets.sessionBytes - bufferedBytes(session),
+      budgets.processBytes - processBufferedBytes()
+    );
+    const rows: unknown[][] = [];
+    const truncatedCells: [number, number][] = [];
+    let bytes = 0;
+    for (const row of result.rows.slice(0, plan.limit)) {
+      let rowBytes = 32;
+      const cut: [number, number][] = [];
+      const values = row.map((value, c) => {
+        const cell = limitCell(value);
+        if (cell.cut) cut.push([rows.length, c]);
+        rowBytes += cell.size;
+        return cell.value;
+      });
+      // At least one row, so paging always moves on.
+      if (rows.length > 0 && bytes + rowBytes > budget) break;
+      bytes += rowBytes;
+      rows.push(values);
+      truncatedCells.push(...cut);
+    }
+    const more = rows.length < result.rows.length;
+    const last = result.rows[rows.length - 1];
+    return {
+      columns: meta.columns,
+      primaryKey: meta.primaryKey,
+      paging: plan.paging,
+      rows,
+      truncatedCells,
+      next: more && last ? nextCursor(plan, meta, last, rows.length) : null,
+      inTransaction: session.inTransaction,
+    };
   });
 }
 

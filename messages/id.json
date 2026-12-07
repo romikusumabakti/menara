@@ -2007,6 +2007,7 @@
     "dbClientCursorExpired": "Hasil ini sudah tidak tersedia. Jalankan kueri lagi.",
     "dbClientNoPrimaryKey": "Tabel {table} tidak punya primary key, jadi barisnya tidak bisa diubah di sini.",
     "dbClientInvalidEdit": "Perubahan pada {table} tidak bisa diterapkan: {reason, select, keyMismatch {baris harus dikenali lewat seluruh primary key-nya} unknownColumn {tabel tidak punya kolom {column}} noValues {tidak ada yang diubah} unknownTable {tabel tidak ada atau tidak terlihat oleh login ini} count {kirim antara 1 dan 1.000 perubahan sekaligus} other {format perubahannya tidak valid}}.",
+    "dbClientInvalidRead": "{table} tidak bisa dibaca dengan cara ini: {reason, select, unknownTable {tabel atau view tidak ada atau tidak terlihat oleh login ini} unknownColumn {tidak ada kolom {column}} sort {urutannya tidak valid} filterOp {operator filter itu tidak tersedia} filterValue {filter pada {column} perlu nilai paling panjang 4.096 karakter} count {gunakan paling banyak 20 filter} cursor {posisi halaman sudah tidak cocok, muat ulang tabelnya} limit {minta 1 sampai 1.000 baris per halaman} other {format permintaannya tidak valid}}.",
     "dbClientReadOnlyAccess": "Akses Anda ke basis data ini hanya baca.",
     "dbClientScriptTooLarge": "Skripnya terlalu panjang (lebih dari {max} karakter).",
     "dbClientPermissionDenied": "Basis data menolak perintah ini untuk login Anda ({engineCode}): {message}",

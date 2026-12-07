@@ -21,6 +21,7 @@ export type DbClientErrorCode =
   | "dbClientCursorExpired"
   | "dbClientNoPrimaryKey"
   | "dbClientInvalidEdit"
+  | "dbClientInvalidRead"
   | "dbClientReadOnlyAccess"
   | "dbClientScriptTooLarge"
   | "dbClientPermissionDenied"
@@ -185,6 +186,20 @@ export function dbClientInvalidEdit(
     422,
     "dbClientInvalidEdit",
     `The edit of ${table} was refused (${reason})`,
+    { table, reason, ...(column === undefined ? {} : { column }) }
+  );
+}
+
+/** A Data tab read the table can't answer (a name, operator or cursor). */
+export function dbClientInvalidRead(
+  table: string,
+  reason: string,
+  column?: string
+): CodedHTTPException {
+  return new CodedHTTPException(
+    422,
+    "dbClientInvalidRead",
+    `The read of ${table} was refused (${reason})`,
     { table, reason, ...(column === undefined ? {} : { column }) }
   );
 }

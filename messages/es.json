@@ -2007,6 +2007,7 @@
     "dbClientCursorExpired": "Estos resultados ya no están disponibles. Vuelve a ejecutar la consulta.",
     "dbClientNoPrimaryKey": "La tabla {table} no tiene clave primaria, así que sus filas no se pueden editar aquí.",
     "dbClientInvalidEdit": "No se puede aplicar el cambio en {table}: {reason, select, keyMismatch {una fila debe identificarse por toda su clave primaria} unknownColumn {la tabla no tiene la columna {column}} noValues {no hay nada que cambiar} unknownTable {la tabla no existe o este inicio de sesión no puede verla} count {envía entre 1 y 1000 cambios a la vez} other {el cambio no tiene un formato válido}}.",
+    "dbClientInvalidRead": "No se puede leer {table} así: {reason, select, unknownTable {la tabla o vista no existe o este inicio de sesión no puede verla} unknownColumn {no tiene la columna {column}} sort {el orden no es válido} filterOp {ese operador de filtro no está disponible} filterValue {el filtro de {column} necesita un valor de 4096 caracteres como máximo} count {usa 20 filtros como máximo} cursor {la posición de la página ya no coincide, vuelve a cargar la tabla} limit {pide de 1 a 1000 filas por página} other {la solicitud no tiene un formato válido}}.",
     "dbClientReadOnlyAccess": "Tu acceso a esta base de datos es de solo lectura.",
     "dbClientScriptTooLarge": "El script es demasiado largo (más de {max} caracteres).",
     "dbClientPermissionDenied": "La base de datos rechazó esto para tu inicio de sesión ({engineCode}): {message}",

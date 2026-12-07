@@ -1108,6 +1108,7 @@ describe("messages", () => {
     ["dbClientCursorExpired", []],
     ["dbClientNoPrimaryKey", ["{table}"]],
     ["dbClientInvalidEdit", ["{table}", "{reason, select", "{column}"]],
+    ["dbClientInvalidRead", ["{table}", "{reason, select", "{column}"]],
     ["dbClientReadOnlyAccess", []],
     ["dbClientScriptTooLarge", ["{max}"]],
     ["dbClientPermissionDenied", ["{engineCode}", "{message}"]],
@@ -1762,5 +1763,221 @@ describe("fix round 2: session races and teardown", () => {
     // The next call opens a new session.
     await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
     expect(state.handles).toHaveLength(2);
+  });
+});
+
+describe("readTableFor (Data tab)", () => {
+  const META = [
+    ["app", "items", "id", "integer", false, true],
+    ["app", "items", "label", "text", true, false],
+    ["app", "items", "created", "timestamp(6) without time zone", true, false],
+  ];
+  const rowsOf = (n: number, from = 1) =>
+    Array.from({ length: n }, (_, i) => [
+      from + i,
+      `label ${from + i}`,
+      "2026-01-02 03:04:05.123456",
+    ]);
+  const respond =
+    (rows: unknown[][], meta: unknown[][] = META) =>
+    (sql: string) =>
+      sql.includes("pg_attribute")
+        ? { rows: meta }
+        : sql.startsWith("SELECT ")
+          ? { rows }
+          : undefined;
+  const ran = () =>
+    lastHandle().fake.ran.filter((r) => r.sql.startsWith("SELECT "));
+
+  it("reads a page on every access level (read login on prod), without an audit row or history", async () => {
+    state.kind = "prod";
+    state.respond = respond(rowsOf(3));
+    const page = await svc.readTableFor(scope("qa"), ENV_ID, DB, {
+      schema: "app",
+      table: "items",
+      limit: 2,
+    });
+    expect(state.calls.at(-1)).toBe("open menara_ro_acme_qa");
+    expect(ran()[0]).toEqual({
+      sql: 'SELECT "id", "label", "created" FROM "app"."items" ORDER BY "id" ASC LIMIT 3',
+      params: [],
+    });
+    expect(page).toMatchObject({
+      columns: [
+        { name: "id", type: "integer", nullable: false },
+        { name: "label", type: "text", nullable: true },
+        {
+          name: "created",
+          type: "timestamp(6) without time zone",
+          nullable: true,
+        },
+      ],
+      primaryKey: ["id"],
+      paging: "keyset",
+      rows: rowsOf(2),
+      next: { key: [2] },
+      inTransaction: false,
+      truncatedCells: [],
+    });
+    expect(state.activity).toEqual([]);
+  });
+
+  it("continues after the key it handed out and ends without a next cursor", async () => {
+    state.respond = respond(rowsOf(1, 3));
+    const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "app",
+      table: "items",
+      limit: 2,
+      after: { key: [2] },
+      filters: [{ column: "label", op: "contains", value: "label" }],
+    });
+    expect(ran()[0]?.params).toEqual(["%label%", 2]);
+    expect(page.next).toBeNull();
+    expect(page.rows).toHaveLength(1);
+  });
+
+  it("pages a view or a table without a primary key by offset", async () => {
+    state.respond = respond(
+      [
+        ["a", 1],
+        ["b", 2],
+      ],
+      [
+        ["app", "log", "line", "text", true, false],
+        ["app", "log", "n", "integer", true, false],
+      ]
+    );
+    const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "app",
+      table: "log",
+      limit: 1,
+      after: { offset: 10 },
+    });
+    expect(page.paging).toBe("offset");
+    expect(page.primaryKey).toEqual([]);
+    expect(page.next).toEqual({ offset: 11 });
+  });
+
+  it("refuses an unknown object, column or operator with dbClientInvalidRead before reading rows", async () => {
+    state.respond = respond([], []);
+    await expect(
+      svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: "app",
+        table: "nope",
+      })
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "dbClientInvalidRead",
+      params: { table: "app.nope", reason: "unknownTable" },
+    });
+    state.respond = respond([]);
+    await expect(
+      svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: "app",
+        table: "items",
+        sort: [{ column: "id; drop table items", dir: "asc" }],
+      })
+    ).rejects.toMatchObject({
+      code: "dbClientInvalidRead",
+      params: { reason: "unknownColumn", column: "id; drop table items" },
+    });
+    expect(ran()).toEqual([]);
+  });
+
+  it("shares the session's one-statement rule (dbClientBusy)", async () => {
+    state.hangSql = "select pg_sleep(60)";
+    const running = svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select pg_sleep(60)"
+    );
+    await vi.waitFor(() =>
+      expect(lastHandle()?.fake.hang).toBeTypeOf("function")
+    );
+    await expect(
+      svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: "app",
+        table: "items",
+      })
+    ).rejects.toMatchObject({ code: "dbClientBusy" });
+    await svc.cancelQueryFor(scope("engineer"), ENV_ID, DB);
+    await running;
+  });
+
+  it("cuts cells at 64 KiB and lists them", async () => {
+    state.respond = respond([[1, "x".repeat(70_000), null]]);
+    const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "app",
+      table: "items",
+    });
+    expect(String(page.rows[0]?.[1]).length).toBe(65_536);
+    expect(page.truncatedCells).toEqual([[0, 1]]);
+  });
+
+  it("sends a binary key part back as bytes", async () => {
+    state.respond = respond([], [["app", "blobs", "k", "bytea", false, true]]);
+    await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "app",
+      table: "blobs",
+      after: { key: [{ bytes: "00ff" }] },
+    });
+    const param = ran()[0]?.params[0];
+    expect(Buffer.isBuffer(param)).toBe(true);
+    expect([...(param as Buffer)]).toEqual([0, 255]);
+  });
+
+  it("on Postgres, a failing read inside an open transaction rolls back to a savepoint and keeps the transaction", async () => {
+    state.respond = (sql: string, params: unknown[]) => {
+      if (sql.includes("pg_attribute")) {
+        return params.length ? { rows: META } : { rows: [] };
+      }
+      if (sql.startsWith("SELECT ")) {
+        return Object.assign(
+          new Error("invalid input syntax for type integer"),
+          {
+            code: "22P02",
+          }
+        );
+      }
+      return undefined;
+    };
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      {
+        table: { schema: "app", name: "items" },
+        op: "delete",
+        key: { id: 1 },
+      },
+    ]);
+    await expect(
+      svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: "app",
+        table: "items",
+        filters: [{ column: "id", op: "eq", value: "abc" }],
+      })
+    ).rejects.toMatchObject({ code: "dbClientStatementFailed" });
+    const sqls = lastHandle().fake.ran.map((r) => r.sql);
+    const read = sqls.findIndex((s) => s.startsWith("SELECT "));
+    expect(sqls[read - 1]).toBe("savepoint menara_db_client_read");
+    expect(sqls[read + 1]).toBe("rollback to savepoint menara_db_client_read");
+    expect(lastHandle().inTransaction).toBe(true);
+  });
+
+  it("reports an open transaction so the tab can show its banner", async () => {
+    state.respond = respond(rowsOf(1));
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      {
+        table: { schema: "app", name: "items" },
+        op: "delete",
+        key: { id: 1 },
+      },
+    ]);
+    const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "app",
+      table: "items",
+    });
+    expect(page.inTransaction).toBe(true);
+    const sqls = lastHandle().fake.ran.map((r) => r.sql);
+    expect(sqls).toContain("release savepoint menara_db_client_read");
   });
 });

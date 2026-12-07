@@ -1,6 +1,7 @@
 import type { DbClientLoginKind } from "@/lib/db-client/access";
 import { dbClientBusy } from "@/lib/db-client/errors";
 import type { DbHandle } from "@/lib/db-client/handle";
+import { TX_IDLE_MS } from "@/lib/db-client/limits";
 import type { DatabaseType } from "@/lib/services";
 
 // The DB client's sessions (spec Goal 8): one per user, environment and
@@ -31,7 +32,7 @@ import type { DatabaseType } from "@/lib/services";
 //   environment's sessions were closed meanwhile) closes the new session
 //   and fails with SessionClosedWhileOpening.
 
-export const TX_IDLE_MS = 5 * 60_000;
+export { TX_IDLE_MS };
 export const SESSION_IDLE_MS = 15 * 60_000;
 export const CLOSE_WAIT_MS = 5_000;
 

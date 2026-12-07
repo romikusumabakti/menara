@@ -8,3 +8,5 @@ export const PAGE_ROWS = 1_000;
 export const RESULT_ROWS = 50_000;
 /** A cell's text or bytes past this are cut (`truncatedCells`). */
 export const CELL_LIMIT = 64 * 1024;
+/** An open transaction without activity is rolled back after this. */
+export const TX_IDLE_MS = 5 * 60_000;

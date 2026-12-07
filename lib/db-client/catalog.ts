@@ -81,6 +81,17 @@ ORDER BY c.column_id`,
 ORDER BY c.ORDINAL_POSITION`,
 };
 
+// One table or view (the Data tab reads both), by schema and name as
+// parameters.
+const OBJECT_SQL: Record<DatabaseType, string> = {
+  postgres: `${PG_COLUMNS}${PG_OBJECT_FILTER} and n.nspname = $1 and c.relname = $2
+order by a.attnum`,
+  mssql: `${MSSQL_COLUMNS}o.type IN ('U', 'V') AND s.name = @p1 AND o.name = @p2
+ORDER BY c.column_id`,
+  mysql: `${MYSQL_COLUMNS}c.TABLE_SCHEMA = ? AND c.TABLE_NAME = ?
+ORDER BY c.ORDINAL_POSITION`,
+};
+
 export function catalogSql(engine: DatabaseType): {
   objects: string;
   columns: string;
@@ -136,6 +147,26 @@ export function buildCatalog(
       objects: [...objects.values()],
     })),
     truncated,
+  };
+}
+
+/** The columns of one table or view; params `[schema, name]`. */
+export function objectMetaSql(engine: DatabaseType): string {
+  return OBJECT_SQL[engine];
+}
+
+/** A table's or view's columns and primary key; null when there is no such object. */
+export function objectMetaOf(
+  columnRows: unknown[][]
+): { columns: DbColumn[]; primaryKey: string[] } | null {
+  if (columnRows.length === 0) return null;
+  return {
+    columns: columnRows.map((r) => ({
+      name: String(r[2]),
+      type: String(r[3]),
+      nullable: truthy(r[4]),
+    })),
+    primaryKey: columnRows.filter((r) => truthy(r[5])).map((r) => String(r[2])),
   };
 }
 

@@ -197,6 +197,10 @@ function engineChecks(opts: {
   updateTwo: string;
   label: (id: number) => Promise<string>;
   schema: string;
+  // Creates `pages` (at <timestamp with 6-7 digits>, seq, note; key (at, seq))
+  // with the rows of PAGE_ROWS below.
+  createPages: () => Promise<{ code: number | null }>;
+  stamp: (micro: string) => string;
 }) {
   let svc: typeof import("@/server/services/db-client");
 
@@ -314,6 +318,75 @@ function engineChecks(opts: {
     expect(await opts.label(2)).toBe("b2");
     await svc.resetDbClientSessionsForTests();
   }, 60_000);
+
+  it("readTableFor pages by a fractional-second key exactly at a page boundary and filters by parameters (read login)", async () => {
+    expect(await opts.createPages()).toMatchObject({ code: 0 });
+    state.kind = "prod";
+    try {
+      const read = (request: Record<string, unknown>) =>
+        svc.readTableFor(scope("qa"), ENV_ID, DB, {
+          schema: opts.schema,
+          table: "pages",
+          ...request,
+        });
+      const first = await read({ limit: 2 });
+      expect(first.paging).toBe("keyset");
+      expect(first.primaryKey).toEqual(["at", "seq"]);
+      expect(first.rows.map((r) => [r[0], r[1]])).toEqual([
+        [opts.stamp("5"), 1],
+        [opts.stamp("6"), 1],
+      ]);
+      const second = await read({
+        limit: 2,
+        after: first.next as { key: string[] },
+      });
+      expect(second.rows.map((r) => [r[0], r[1]])).toEqual([
+        [opts.stamp("6"), 2],
+        [opts.stamp("7"), 1],
+      ]);
+      expect(second.next).toBeNull();
+      const desc = await read({
+        limit: 2,
+        sort: [
+          { column: "at", dir: "desc" },
+          { column: "seq", dir: "desc" },
+        ],
+      });
+      const descRest = await read({
+        limit: 2,
+        sort: [
+          { column: "at", dir: "desc" },
+          { column: "seq", dir: "desc" },
+        ],
+        after: desc.next as { key: string[] },
+      });
+      expect([...desc.rows, ...descRest.rows].map((r) => r[1])).toEqual([
+        1, 2, 1, 1,
+      ]);
+      const like = await read({
+        filters: [{ column: "note", op: "contains", value: "50%" }],
+      });
+      expect(like.rows.map((r) => r[2])).toEqual(["50% off"]);
+      const bracket = await read({
+        filters: [{ column: "note", op: "startsWith", value: "[a" }],
+      });
+      expect(bracket.rows.map((r) => r[2])).toEqual(["[a]"]);
+      const later = await read({
+        filters: [{ column: "at", op: "ge", value: opts.stamp("6") }],
+        sort: [{ column: "note", dir: "asc" }],
+        limit: 1,
+      });
+      expect(later.paging).toBe("offset");
+      expect(later.next).toEqual({ offset: 1 });
+      const injected = await read({
+        filters: [{ column: "note", op: "eq", value: "x' OR '1'='1" }],
+      });
+      expect(injected.rows).toEqual([]);
+    } finally {
+      state.kind = "dev";
+      await svc.resetDbClientSessionsForTests();
+    }
+  }, 60_000);
 }
 
 describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
@@ -396,6 +469,14 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
       label: async (id) =>
         (await admin(`SELECT label FROM items WHERE id = ${id};`)).stdout,
       schema: DB,
+      createPages: () =>
+        admin(
+          [
+            "CREATE TABLE pages (at datetime(6), seq int, note varchar(20), primary key (at, seq));",
+            "INSERT INTO pages VALUES ('2026-01-02 03:04:05.123455', 1, '50% off'), ('2026-01-02 03:04:05.123456', 1, '[a]'), ('2026-01-02 03:04:05.123456', 2, NULL), ('2026-01-02 03:04:05.123457', 1, '50_ off');",
+          ].join("\n")
+        ),
+      stamp: (last) => `2026-01-02 03:04:05.12345${last}`,
     });
 
     it("reports a cancelled SLEEP() as cancelled (KILL QUERY makes it return 1)", async () => {
@@ -539,6 +620,16 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
           )
         ).stdout,
       schema: "dbo",
+      createPages: () =>
+        sqlcmd(
+          [
+            `USE ${DB};`,
+            "CREATE TABLE dbo.pages (at datetime2(7), seq int, note nvarchar(20), primary key (at, seq));",
+            "INSERT INTO dbo.pages VALUES ('2026-01-02 03:04:05.1234565', 1, N'50% off'), ('2026-01-02 03:04:05.1234566', 1, N'[a]'), ('2026-01-02 03:04:05.1234566', 2, NULL), ('2026-01-02 03:04:05.1234567', 1, N'50_ off');",
+            "GO",
+          ].join("\n")
+        ),
+      stamp: (last) => `2026-01-02 03:04:05.123456${last}`,
     });
 
     it("keeps the duplicate key value out of a unique-key error", async () => {

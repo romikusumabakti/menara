@@ -69,6 +69,15 @@ const cores = vi.hoisted(() => ({
   })),
   commitFor: vi.fn(async () => ({ inTransaction: false })),
   rollbackFor: vi.fn(async () => ({ inTransaction: false })),
+  readTableFor: vi.fn(async (..._args: unknown[]) => ({
+    columns: [] as unknown[],
+    primaryKey: [] as string[],
+    paging: "keyset",
+    rows: [] as unknown[][],
+    truncatedCells: [],
+    next: null as unknown,
+    inTransaction: false,
+  })),
 }));
 vi.mock("@/server/services/db-client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -89,9 +98,8 @@ vi.mock("@/server/services/db-client-queries", async (importOriginal) => ({
 }));
 
 const { app } = await import("@/server/app");
-const { RUN_BODY_LIMIT, EDITS_BODY_LIMIT, SMALL_BODY_LIMIT } = await import(
-  "@/server/routes/db-client"
-);
+const { RUN_BODY_LIMIT, EDITS_BODY_LIMIT, SMALL_BODY_LIMIT, TABLE_BODY_LIMIT } =
+  await import("@/server/routes/db-client");
 
 const send = (method: string, path: string, body?: unknown) =>
   app.request(`/api/db-client${path}`, {
@@ -129,6 +137,11 @@ describe("authentication", () => {
       ],
       ["POST", "/edits/commit", { environmentId: ENV_ID, database: DB }],
       ["POST", "/edits/rollback", { environmentId: ENV_ID, database: DB }],
+      [
+        "POST",
+        "/table",
+        { environmentId: ENV_ID, database: DB, schema: "app", table: "t" },
+      ],
       ["GET", `/history?environmentId=${ENV_ID}&database=${DB}`],
       ["GET", `/saved-queries?environmentId=${ENV_ID}`],
       [
@@ -487,5 +500,86 @@ describe("history and saved queries", () => {
   it("refuses a non-uuid saved-query id with the generic 400", async () => {
     expect((await send("DELETE", "/saved-queries/nope")).status).toBe(400);
     expect(queries.deleteSavedQueryFor).not.toHaveBeenCalled();
+  });
+});
+
+describe("table reads (Data tab)", () => {
+  const body = {
+    environmentId: ENV_ID,
+    database: DB,
+    schema: "app",
+    table: "items",
+    limit: 100,
+    after: { key: ["2026-01-02 03:04:05.123456", { bytes: "00ff" }] },
+    sort: [{ column: "at", dir: "desc" }],
+    filters: [
+      { column: "label", op: "contains", value: "x" },
+      { column: "note", op: "isNull" },
+    ],
+  };
+
+  it("reads through readTableFor with the caller's scope and JSON-safe cells", async () => {
+    cores.readTableFor.mockResolvedValueOnce({
+      columns: [{ name: "k", type: "bytea", nullable: false }],
+      primaryKey: ["k"],
+      paging: "keyset",
+      rows: [[new Uint8Array([1, 2]), 2n ** 70n]],
+      truncatedCells: [],
+      next: { key: [{ bytes: "0102" }] },
+      inTransaction: true,
+    });
+    const res = await post("/table", body);
+    expect(res.status).toBe(200);
+    expect(cores.readTableFor).toHaveBeenCalledWith(scope, ENV_ID, DB, {
+      schema: "app",
+      table: "items",
+      limit: 100,
+      after: body.after,
+      sort: body.sort,
+      filters: body.filters,
+    });
+    expect(await res.json()).toMatchObject({
+      rows: [[{ bytes: "0102" }, "1180591620717411303424"]],
+      next: { key: [{ bytes: "0102" }] },
+      inTransaction: true,
+    });
+  });
+
+  it("leaves the operator and filter count to the core (coded there)", async () => {
+    const res = await post("/table", {
+      ...body,
+      filters: Array.from({ length: 30 }, () => ({
+        column: "a",
+        op: "regex",
+        value: "1",
+      })),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("passes coded refusals through", async () => {
+    cores.readTableFor.mockRejectedValueOnce(
+      new CodedHTTPException(422, "dbClientInvalidRead", "refused", {
+        table: "app.items",
+        reason: "unknownColumn",
+        column: "x",
+      })
+    );
+    const res = await post("/table", body);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: "dbClientInvalidRead",
+      params: { reason: "unknownColumn", column: "x" },
+    });
+  });
+
+  it("refuses a body past the table-read limit by code, before the core", async () => {
+    const res = await post("/table", {
+      ...body,
+      filters: [{ column: "a", op: "eq", value: "x".repeat(TABLE_BODY_LIMIT) }],
+    });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ code: "dbClientRequestTooLarge" });
+    expect(cores.readTableFor).not.toHaveBeenCalled();
   });
 });

@@ -40,7 +40,8 @@ export function quoteIdent(engine: DatabaseType, name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
-function placeholder(engine: DatabaseType, n: number): string {
+/** The engine's n-th (1-based) parameter placeholder. */
+export function placeholder(engine: DatabaseType, n: number): string {
   if (engine === "postgres") return `$${n}`;
   if (engine === "mssql") return `@p${n}`;
   return "?";

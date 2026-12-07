@@ -112,6 +112,21 @@ export async function rollbackDbEdits(target: Target) {
   );
 }
 
+/**
+ * One page of a table or view (Data tab). `after` is the previous page's
+ * `next`; sort and filter names are the object's columns.
+ */
+export async function readDbTable(
+  target: Target,
+  request: Omit<Body<"table">, "environmentId" | "database">
+) {
+  return parseResponse(
+    routes.table.$post({ json: { ...target, ...request } }, NO_REFETCH)
+  );
+}
+
+export type DbTablePage = Awaited<ReturnType<typeof readDbTable>>;
+
 /** The caller's own runs, newest first; `before` = the last entry's id. */
 export async function listDbHistory(target: Target, before?: string) {
   return parseResponse(

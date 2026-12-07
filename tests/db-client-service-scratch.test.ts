@@ -570,4 +570,145 @@ describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
       data: { reason: "sessionClosed" },
     });
   }, 30_000);
+
+  it("readTableFor pages by a timestamp(6) key exactly at a page boundary, filters by parameters and keeps an open transaction through a failing read", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "Asia/Jakarta";
+    try {
+      psql(
+        DB,
+        `create table pages (at timestamp(6), seq int, note text, primary key (at, seq));
+         insert into pages values
+           ('2026-01-02 03:04:05.123455', 1, '50% off'),
+           ('2026-01-02 03:04:05.123456', 1, 'Fifty'),
+           ('2026-01-02 03:04:05.123456', 2, null),
+           ('2026-01-02 03:04:05.123457', 1, '50_ off');
+         create view pages_view as select seq, note from pages;
+         grant select, insert, update, delete on pages to ${LOGINS.data.user}, ${LOGINS.full.user};
+         grant select on pages, pages_view to ${LOGINS.read.user}, ${LOGINS.full.user};`
+      );
+      state.kind = "prod";
+      const read = (request: Record<string, unknown>) =>
+        svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+          schema: "public",
+          table: "pages",
+          ...request,
+        });
+      const first = await read({ limit: 2 });
+      expect(first.paging).toBe("keyset");
+      expect(first.rows.map((r) => [r[0], r[1]])).toEqual([
+        ["2026-01-02 03:04:05.123455", 1],
+        ["2026-01-02 03:04:05.123456", 1],
+      ]);
+      expect(first.next).toEqual({ key: ["2026-01-02 03:04:05.123456", 1] });
+      const second = await read({
+        limit: 2,
+        after: first.next as { key: string[] },
+      });
+      expect(second.rows.map((r) => [r[0], r[1]])).toEqual([
+        ["2026-01-02 03:04:05.123456", 2],
+        ["2026-01-02 03:04:05.123457", 1],
+      ]);
+      expect(second.next).toBeNull();
+
+      // The key's columns in another order and direction: still keyset.
+      const desc = await read({
+        limit: 3,
+        sort: [
+          { column: "seq", dir: "desc" },
+          { column: "at", dir: "desc" },
+        ],
+      });
+      expect(desc.paging).toBe("keyset");
+      const rest = await read({
+        limit: 3,
+        sort: [
+          { column: "seq", dir: "desc" },
+          { column: "at", dir: "desc" },
+        ],
+        after: desc.next as { key: string[] },
+      });
+      expect([...desc.rows, ...rest.rows].map((r) => [r[1], r[0]])).toEqual([
+        [2, "2026-01-02 03:04:05.123456"],
+        [1, "2026-01-02 03:04:05.123457"],
+        [1, "2026-01-02 03:04:05.123456"],
+        [1, "2026-01-02 03:04:05.123455"],
+      ]);
+
+      // Filters: the wildcard in the value is literal, ILIKE ignores case,
+      // a timestamp compared as engine text.
+      const like = await read({
+        filters: [{ column: "note", op: "contains", value: "50%" }],
+      });
+      expect(like.rows.map((r) => r[2])).toEqual(["50% off"]);
+      const ci = await read({
+        filters: [{ column: "note", op: "startsWith", value: "fif" }],
+      });
+      expect(ci.rows.map((r) => r[2])).toEqual(["Fifty"]);
+      const after = await read({
+        filters: [
+          { column: "at", op: "gt", value: "2026-01-02 03:04:05.123455" },
+          { column: "note", op: "isNotNull" },
+        ],
+      });
+      expect(after.rows.map((r) => r[2])).toEqual(["Fifty", "50_ off"]);
+
+      // Offset paging for another sort, and for a view.
+      const byNote = await read({
+        limit: 2,
+        sort: [{ column: "note", dir: "asc" }],
+      });
+      expect(byNote.paging).toBe("offset");
+      expect(byNote.next).toEqual({ offset: 2 });
+      const view = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: "public",
+        table: "pages_view",
+        limit: 3,
+      });
+      expect(view).toMatchObject({ paging: "offset", primaryKey: [] });
+      expect(view.rows).toHaveLength(3);
+
+      // An injection attempt as a value is just a value.
+      const injected = await read({
+        filters: [{ column: "note", op: "eq", value: "x' or '1'='1" }],
+      });
+      expect(injected.rows).toEqual([]);
+
+      // A full session with a pending edit: a read the engine refuses
+      // (22P02) doesn't doom the transaction.
+      state.kind = "dev";
+      await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+        {
+          table: { schema: "public", name: "pages" },
+          op: "update",
+          key: { at: "2026-01-02 03:04:05.123457", seq: 1 },
+          values: { note: "edited" },
+        },
+      ]);
+      await expect(
+        svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+          schema: "public",
+          table: "pages",
+          filters: [{ column: "seq", op: "eq", value: "abc" }],
+        })
+      ).rejects.toMatchObject({
+        code: "dbClientStatementFailed",
+        params: { engineCode: "22P02" },
+      });
+      const pending = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: "public",
+        table: "pages",
+        filters: [{ column: "note", op: "eq", value: "edited" }],
+      });
+      expect(pending.inTransaction).toBe(true);
+      expect(pending.rows).toHaveLength(1);
+      await svc.commitFor(scope("engineer"), ENV_ID, DB);
+      expect(psql(DB, "select count(*) from pages where note = 'edited'")).toBe(
+        "1"
+      );
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  }, 60_000);
 });

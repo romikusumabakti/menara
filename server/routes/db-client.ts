@@ -6,6 +6,7 @@ import {
   dbClientRequestTooLarge,
   dbClientScriptTooLarge,
 } from "@/lib/db-client/errors";
+import type { TableReadRequest } from "@/lib/db-client/table-read";
 import { toWireRows } from "@/lib/db-client/wire";
 import { uuidSchema } from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
@@ -17,6 +18,7 @@ import {
   fetchMoreFor,
   listObjectsFor,
   MAX_SCRIPT_LENGTH,
+  readTableFor,
   rollbackFor,
   runQueryFor,
 } from "@/server/services/db-client";
@@ -52,6 +54,9 @@ export const SAVED_QUERY_BODY_LIMIT = 1024 * 1024;
 // The calls that carry only the target (and a cursor id).
 export const SMALL_BODY_LIMIT = 16 * 1024;
 
+// A table read: up to 20 filters of 4,096 characters, a sort and a key.
+export const TABLE_BODY_LIMIT = 256 * 1024;
+
 const runBodyLimit = bodyLimit({
   maxSize: RUN_BODY_LIMIT,
   onError: () => {
@@ -82,6 +87,48 @@ const smallBodyLimit = bodyLimit({
   onError: () => {
     throw dbClientRequestTooLarge(SMALL_BODY_LIMIT);
   },
+});
+const tableBodyLimit = bodyLimit({
+  maxSize: TABLE_BODY_LIMIT,
+  onError: () => {
+    throw dbClientRequestTooLarge(TABLE_BODY_LIMIT);
+  },
+});
+// The operators, the filter count and the cursor's fit to the table are
+// the core's rules (dbClientInvalidRead); only the shapes are checked here.
+const keyCell = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.object({ bytes: z.string() }),
+]);
+const tableRead = target.extend({
+  schema: z.string().max(256),
+  table: z.string().max(256),
+  limit: z.number().int().optional(),
+  after: z
+    .union([
+      z.object({ key: z.array(keyCell).max(256) }),
+      z.object({ offset: z.number().int() }),
+    ])
+    .optional(),
+  sort: z
+    .array(
+      z.object({ column: z.string().max(256), dir: z.enum(["asc", "desc"]) })
+    )
+    .max(1000)
+    .optional(),
+  filters: z
+    .array(
+      z.object({
+        column: z.string().max(256),
+        op: z.string().max(32),
+        value: z.string().optional(),
+      })
+    )
+    .max(1000)
+    .optional(),
 });
 const savedQueryBodyLimit = bodyLimit({
   maxSize: SAVED_QUERY_BODY_LIMIT,
@@ -196,6 +243,17 @@ export const dbClientRouter = sessionRouter()
     return c.json(
       await rollbackFor(await accessScopeFromSession(), environmentId, database)
     );
+  })
+  /** One page of a table or view (Data tab): keyset or offset paging. */
+  .post("/table", tableBodyLimit, json(tableRead), async (c) => {
+    const { environmentId, database, ...request } = c.req.valid("json");
+    const page = await readTableFor(
+      await accessScopeFromSession(),
+      environmentId,
+      database,
+      request as TableReadRequest
+    );
+    return c.json({ ...page, rows: toWireRows(page.rows) });
   })
   /** The caller's own runs on the database, newest first. */
   .get(

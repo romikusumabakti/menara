@@ -2007,6 +2007,7 @@
     "dbClientCursorExpired": "لم تعد هذه النتائج متاحة. شغّل الاستعلام مرة أخرى.",
     "dbClientNoPrimaryKey": "الجدول {table} ليس له مفتاح أساسي، لذلك لا يمكن تعديل صفوفه هنا.",
     "dbClientInvalidEdit": "تعذّر تطبيق التغيير على {table}: {reason, select, keyMismatch {يجب تحديد الصف بمفتاحه الأساسي كاملًا} unknownColumn {لا يحتوي الجدول على العمود {column}} noValues {لا يوجد ما يُغيَّر} unknownTable {الجدول غير موجود أو لا يراه تسجيل الدخول هذا} count {أرسل من 1 إلى 1000 تغيير في المرة الواحدة} other {صيغة التغيير غير صالحة}}.",
+    "dbClientInvalidRead": "تعذّرت قراءة {table} بهذه الطريقة: {reason, select, unknownTable {الجدول أو العرض غير موجود أو لا يراه تسجيل الدخول هذا} unknownColumn {لا يحتوي على العمود {column}} sort {صيغة الترتيب غير صالحة} filterOp {عامل التصفية هذا غير متاح} filterValue {تحتاج التصفية على {column} إلى قيمة لا تتجاوز 4096 حرفًا} count {استخدم 20 عامل تصفية على الأكثر} cursor {لم يعد موضع الصفحة مطابقًا، أعد تحميل الجدول} limit {اطلب من 1 إلى 1000 صف في كل صفحة} other {صيغة الطلب غير صالحة}}.",
     "dbClientReadOnlyAccess": "وصولك إلى قاعدة البيانات هذه للقراءة فقط.",
     "dbClientScriptTooLarge": "النص البرمجي طويل جدًا (أكثر من {max} حرف).",
     "dbClientPermissionDenied": "رفضت قاعدة البيانات هذا الإجراء لتسجيل دخولك ({engineCode}): {message}",

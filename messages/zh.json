@@ -2007,6 +2007,7 @@
     "dbClientCursorExpired": "这些结果已不可用。请重新运行查询。",
     "dbClientNoPrimaryKey": "表 {table} 没有主键，因此无法在此编辑其行。",
     "dbClientInvalidEdit": "无法应用对 {table} 的更改：{reason, select, keyMismatch {必须用完整的主键标识一行} unknownColumn {该表没有列 {column}} noValues {没有要更改的内容} unknownTable {该表不存在，或此登录名看不到它} count {每次请发送 1 到 1,000 项更改} other {更改的格式无效}}。",
+    "dbClientInvalidRead": "无法以这种方式读取 {table}：{reason, select, unknownTable {该表或视图不存在，或此登录名看不到它} unknownColumn {它没有列 {column}} sort {排序格式无效} filterOp {该筛选运算符不可用} filterValue {{column} 上的筛选需要不超过 4,096 个字符的值} count {最多使用 20 个筛选条件} cursor {页面位置已不再匹配，请重新加载该表} limit {每页请求 1 到 1,000 行} other {请求的格式无效}}。",
     "dbClientReadOnlyAccess": "你对此数据库的访问是只读的。",
     "dbClientScriptTooLarge": "脚本太长（超过 {max} 个字符）。",
     "dbClientPermissionDenied": "数据库拒绝了你的登录名执行此操作（{engineCode}）：{message}",

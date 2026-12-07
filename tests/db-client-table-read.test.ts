@@ -1,0 +1,295 @@
+import { describe, expect, it } from "vitest";
+import {
+  likePattern,
+  nextCursor,
+  planTableRead,
+  TableReadError,
+  type TableReadMeta,
+} from "@/lib/db-client/table-read";
+
+// The Data tab's table read (spec Goal 6) as one parameterized SELECT per
+// page: names checked against the catalog and quoted per engine, values
+// only as parameters, keyset paging by the whole primary key when the sort
+// is the key (else offset paging), filters from a fixed list of operators.
+
+const ITEMS: TableReadMeta = {
+  columns: [
+    { name: "id", type: "integer", nullable: false },
+    { name: "label", type: "text", nullable: true },
+    { name: "created", type: "timestamp(6) without time zone", nullable: true },
+  ],
+  primaryKey: ["id"],
+};
+
+const EVENTS: TableReadMeta = {
+  columns: [
+    { name: "at", type: "timestamp(6)", nullable: false },
+    { name: "seq", type: "int", nullable: false },
+    { name: "note", type: "text", nullable: true },
+  ],
+  primaryKey: ["at", "seq"],
+};
+
+const NO_KEY: TableReadMeta = {
+  columns: [
+    { name: "line", type: "text", nullable: true },
+    { name: "n", type: "int", nullable: true },
+  ],
+  primaryKey: [],
+};
+
+const req = (over: Record<string, unknown> = {}) => ({
+  schema: "app",
+  table: "items",
+  ...over,
+});
+
+describe("planTableRead: paging", () => {
+  it("pages by the primary key ascending when nothing is sorted (keyset)", () => {
+    const plan = planTableRead("postgres", ITEMS, req());
+    expect(plan.paging).toBe("keyset");
+    expect(plan.sql).toBe(
+      'SELECT "id", "label", "created" FROM "app"."items" ORDER BY "id" ASC LIMIT 1001'
+    );
+    expect(plan.params).toEqual([]);
+    expect(plan.order).toEqual([{ column: "id", dir: "asc" }]);
+  });
+
+  it("continues after the last key with parameters only", () => {
+    const plan = planTableRead(
+      "postgres",
+      ITEMS,
+      req({ after: { key: [41] }, limit: 50 })
+    );
+    expect(plan.sql).toBe(
+      'SELECT "id", "label", "created" FROM "app"."items" WHERE ("id" > $1) ORDER BY "id" ASC LIMIT 51'
+    );
+    expect(plan.params).toEqual([41]);
+  });
+
+  it("expands a composite key in the sort's directions (no row-value comparison, SQL Server has none)", () => {
+    const plan = planTableRead(
+      "mssql",
+      EVENTS,
+      req({
+        sort: [
+          { column: "at", dir: "desc" },
+          { column: "seq", dir: "asc" },
+        ],
+        after: { key: ["2026-01-02 03:04:05.123456", 7] },
+      })
+    );
+    expect(plan.paging).toBe("keyset");
+    expect(plan.sql).toBe(
+      "SELECT [at], [seq], [note] FROM [app].[items] WHERE (([at] < @p1) OR ([at] = @p2 AND [seq] > @p3)) ORDER BY [at] DESC, [seq] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+    );
+    expect(plan.params).toEqual([
+      "2026-01-02 03:04:05.123456",
+      "2026-01-02 03:04:05.123456",
+      7,
+    ]);
+  });
+
+  it("pages by offset when the sort is not the key, the key breaking ties", () => {
+    const plan = planTableRead(
+      "mysql",
+      ITEMS,
+      req({ sort: [{ column: "label", dir: "desc" }], after: { offset: 2000 } })
+    );
+    expect(plan.paging).toBe("offset");
+    expect(plan.sql).toBe(
+      "SELECT `id`, `label`, `created` FROM `app`.`items` ORDER BY `label` DESC, `id` ASC LIMIT 1001 OFFSET 2000"
+    );
+  });
+
+  it("pages a table without a primary key by offset, unordered unless sorted", () => {
+    expect(planTableRead("postgres", NO_KEY, req()).sql).toBe(
+      'SELECT "line", "n" FROM "app"."items" LIMIT 1001 OFFSET 0'
+    );
+    expect(planTableRead("mssql", NO_KEY, req()).sql).toBe(
+      "SELECT [line], [n] FROM [app].[items] ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+    );
+    expect(planTableRead("mssql", NO_KEY, req()).paging).toBe("offset");
+  });
+
+  it("refuses a cursor of the other kind, a malformed key and a bad limit", () => {
+    const bad = (meta: TableReadMeta, over: Record<string, unknown>) => {
+      try {
+        planTableRead("postgres", meta, req(over));
+      } catch (error) {
+        expect(error).toBeInstanceOf(TableReadError);
+        return (error as TableReadError).reason;
+      }
+      return "accepted";
+    };
+    expect(bad(ITEMS, { after: { offset: 10 } })).toBe("cursor");
+    expect(bad(NO_KEY, { after: { key: [1] } })).toBe("cursor");
+    expect(bad(ITEMS, { after: { key: [1, 2] } })).toBe("cursor");
+    expect(bad(ITEMS, { after: { key: [null] } })).toBe("cursor");
+    expect(bad(NO_KEY, { after: { offset: -1 } })).toBe("cursor");
+    expect(bad(NO_KEY, { after: { offset: 1.5 } })).toBe("cursor");
+    expect(bad(ITEMS, { limit: 0 })).toBe("limit");
+    expect(bad(ITEMS, { limit: 1001 })).toBe("limit");
+  });
+
+  it("turns a binary key part back into bytes", () => {
+    const meta: TableReadMeta = {
+      columns: [{ name: "k", type: "bytea", nullable: false }],
+      primaryKey: ["k"],
+    };
+    const plan = planTableRead(
+      "postgres",
+      meta,
+      req({ after: { key: [{ bytes: "00ff10" }] } })
+    );
+    expect(plan.params[0]).toEqual(new Uint8Array([0, 255, 16]));
+  });
+});
+
+describe("planTableRead: names", () => {
+  it("quotes names with quotes, brackets and unicode per engine", () => {
+    const meta: TableReadMeta = {
+      columns: [{ name: 'we"ird]`col', type: "text", nullable: true }],
+      primaryKey: ['we"ird]`col'],
+    };
+    const r = { schema: 'sch]e`m"a', table: 'tä]b`l"e' };
+    expect(planTableRead("postgres", meta, r).sql).toBe(
+      'SELECT "we""ird]`col" FROM "sch]e`m""a"."tä]b`l""e" ORDER BY "we""ird]`col" ASC LIMIT 1001'
+    );
+    expect(planTableRead("mssql", meta, r).sql).toContain(
+      'SELECT [we"ird]]`col] FROM [sch]]e`m"a].[tä]]b`l"e]'
+    );
+    expect(planTableRead("mysql", meta, r).sql).toContain(
+      'SELECT `we"ird]``col` FROM `sch]e``m"a`.`tä]b``l"e`'
+    );
+  });
+
+  it("refuses a sort or filter column the table doesn't have", () => {
+    for (const over of [
+      { sort: [{ column: "nope", dir: "asc" }] },
+      { filters: [{ column: 'id"; drop table x; --', op: "eq", value: "1" }] },
+    ]) {
+      expect(() => planTableRead("postgres", ITEMS, req(over))).toThrow(
+        expect.objectContaining({ reason: "unknownColumn" })
+      );
+    }
+    expect(() =>
+      planTableRead(
+        "postgres",
+        ITEMS,
+        req({ sort: [{ column: "id", dir: "sideways" }] })
+      )
+    ).toThrow(expect.objectContaining({ reason: "sort" }));
+    expect(() =>
+      planTableRead(
+        "postgres",
+        ITEMS,
+        req({
+          sort: [
+            { column: "id", dir: "asc" },
+            { column: "id", dir: "desc" },
+          ],
+        })
+      )
+    ).toThrow(expect.objectContaining({ reason: "sort" }));
+  });
+});
+
+describe("planTableRead: filters", () => {
+  it("compares with parameters from the fixed operator list", () => {
+    const plan = planTableRead(
+      "postgres",
+      ITEMS,
+      req({
+        filters: [
+          { column: "id", op: "ge", value: "10" },
+          { column: "id", op: "ne", value: "12" },
+          { column: "created", op: "lt", value: "2026-01-02 03:04:05.123456" },
+          { column: "label", op: "isNull" },
+        ],
+        after: { key: [11] },
+      })
+    );
+    expect(plan.sql).toBe(
+      'SELECT "id", "label", "created" FROM "app"."items" WHERE "id" >= $1 AND "id" <> $2 AND "created" < $3 AND "label" IS NULL AND ("id" > $4) ORDER BY "id" ASC LIMIT 1001'
+    );
+    expect(plan.params).toEqual(["10", "12", "2026-01-02 03:04:05.123456", 11]);
+  });
+
+  it("matches text with LIKE and an escape character that means the same on every engine", () => {
+    const filters = [
+      { column: "label", op: "contains", value: "50%_off!" },
+      { column: "id", op: "startsWith", value: "[1" },
+      { column: "created", op: "isNotNull" },
+    ];
+    const pg = planTableRead("postgres", ITEMS, req({ filters }));
+    expect(pg.sql).toContain(
+      `WHERE CAST("label" AS text) ILIKE $1 ESCAPE '!' AND CAST("id" AS text) ILIKE $2 ESCAPE '!' AND "created" IS NOT NULL`
+    );
+    expect(pg.params).toEqual(["%50!%!_off!!%", "[1%"]);
+    const ms = planTableRead("mssql", ITEMS, req({ filters }));
+    expect(ms.sql).toContain(
+      "WHERE CAST([label] AS nvarchar(max)) LIKE @p1 ESCAPE '!' AND CAST([id] AS nvarchar(max)) LIKE @p2 ESCAPE '!'"
+    );
+    // SQL Server's [ is a wildcard too.
+    expect(ms.params).toEqual(["%50!%!_off!!%", "![1%"]);
+    const my = planTableRead("mysql", ITEMS, req({ filters }));
+    expect(my.sql).toContain(
+      "WHERE CAST(`label` AS CHAR) LIKE ? ESCAPE '!' AND CAST(`id` AS CHAR) LIKE ? ESCAPE '!'"
+    );
+  });
+
+  it("refuses an unknown operator, a missing or oversized value and too many filters", () => {
+    const reason = (filters: unknown[]) => {
+      try {
+        planTableRead("postgres", ITEMS, req({ filters }));
+        return "accepted";
+      } catch (error) {
+        return (error as TableReadError).reason;
+      }
+    };
+    expect(reason([{ column: "id", op: "regex", value: "1" }])).toBe(
+      "filterOp"
+    );
+    expect(reason([{ column: "id", op: "eq" }])).toBe("filterValue");
+    expect(reason([{ column: "id", op: "eq", value: 5 }])).toBe("filterValue");
+    expect(reason([{ column: "id", op: "eq", value: "x".repeat(4097) }])).toBe(
+      "filterValue"
+    );
+    expect(
+      reason(Array.from({ length: 21 }, () => ({ column: "id", op: "isNull" })))
+    ).toBe("count");
+  });
+
+  it("likePattern escapes the escape character itself", () => {
+    expect(likePattern("postgres", "a!b", "contains")).toBe("%a!!b%");
+    expect(likePattern("mysql", "_x", "startsWith")).toBe("!_x%");
+  });
+});
+
+describe("nextCursor", () => {
+  it("carries the last row's key in the plan's order, as wire cells", () => {
+    const plan = planTableRead(
+      "postgres",
+      EVENTS,
+      req({
+        sort: [
+          { column: "seq", dir: "desc" },
+          { column: "at", dir: "desc" },
+        ],
+      })
+    );
+    expect(
+      nextCursor(plan, EVENTS, ["2026-01-02 03:04:05.123456", 9n, "x"], 1000)
+    ).toEqual({ key: ["9", "2026-01-02 03:04:05.123456"] });
+  });
+
+  it("moves the offset by the rows kept", () => {
+    const plan = planTableRead(
+      "postgres",
+      NO_KEY,
+      req({ after: { offset: 40 } })
+    );
+    expect(nextCursor(plan, NO_KEY, ["a", 1], 25)).toEqual({ offset: 65 });
+  });
+});

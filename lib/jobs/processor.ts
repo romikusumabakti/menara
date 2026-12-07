@@ -13,6 +13,7 @@ import {
 } from "@/lib/backup-listing";
 import { upsertBackupRecord } from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
+import { forgetDatabaseGrantsAt } from "@/lib/db-client/grants";
 import { dbLocationMatches } from "@/lib/db-location";
 import {
   type DbLocation,
@@ -1038,6 +1039,27 @@ async function handleRestoreDatabaseBackup(
     // Remove the staged copy from the target's backup dir (cross-server source
     // only). Best-effort: never let cleanup change the run's outcome.
     if (cleanupTransfer) await cleanupTransfer();
+    await forgetDbClientGrants(db, [dbName]);
+  }
+}
+
+/**
+ * Forgets the DB client's grant records (lib/db-client/grants) of the
+ * databases a job restored, swapped back, renamed or dropped, whatever its
+ * outcome: their rights may be gone, and the next open in the DB client
+ * grants again. Best effort.
+ */
+async function forgetDbClientGrants(
+  db: DbService,
+  databases: (string | null | undefined)[]
+): Promise<void> {
+  try {
+    await forgetDatabaseGrantsAt(
+      { serverId: db.serverId, serviceName: db.serviceName },
+      databases.filter((d): d is string => Boolean(d))
+    );
+  } catch (err) {
+    console.error("Forgetting the DB client's grants failed:", err);
   }
 }
 
@@ -1061,6 +1083,7 @@ function swapContext(
     restoredBy,
     assistantLogin:
       db.dbType === "mssql" ? (db.assistantDbLogin ?? null) : null,
+    dbClientLogin: db.dbType === "mssql" ? (db.dbClientLogin ?? null) : null,
     assertLockHeld: lock.assertHeld,
     log: runLog(runId),
     step: (label, fn) => tracked(runId, label, fn),
@@ -1625,6 +1648,8 @@ async function handleUndoRestore(
   } catch (err) {
     await failRunFrom(runId, err, credentials);
     throw err;
+  } finally {
+    await forgetDbClientGrants(db, [database]);
   }
 }
 
@@ -1811,6 +1836,8 @@ async function handleDropDatabase(
   } catch (err) {
     await failRunFrom(runId, err, credentials);
     throw err;
+  } finally {
+    await forgetDbClientGrants(db, [database]);
   }
 }
 
@@ -1946,6 +1973,8 @@ async function handleRenameDatabase(
   } catch (err) {
     await failRunFrom(runId, err, credentials);
     throw err;
+  } finally {
+    await forgetDbClientGrants(db, [from, to]);
   }
 }
 

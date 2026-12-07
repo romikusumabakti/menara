@@ -115,8 +115,8 @@ const enable = (
       adopt,
     })
   );
-const disable = (database: string, role: string, environmentId: string) =>
-  shell(pgDisableAssistantDbPipeline({ database, role, environmentId }));
+const disable = (_database: string, role: string, environmentId: string) =>
+  shell(pgDisableAssistantDbPipeline({ role, environmentId }));
 
 async function cleanup() {
   for (const db of [DB_A, DB_B, DB_C]) {

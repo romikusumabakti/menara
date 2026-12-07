@@ -638,6 +638,12 @@ function message(
         environment: String(d.environment),
         enabled: String(d.enabled),
       });
+    case "environment.dbClientAccess":
+      return t("environmentDbClientAccess", {
+        actor,
+        environment: String(d.environment),
+        enabled: String(d.enabled),
+      });
     case "environment.slugChanged":
       return t("environmentSlugChanged", {
         actor,

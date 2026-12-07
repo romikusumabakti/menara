@@ -345,6 +345,7 @@ describe("planTeardown", () => {
                 dbType,
                 dbKind: "container",
                 assistantDbLogin: null,
+                dbClientLogin: null,
               },
             ],
           })
@@ -362,12 +363,14 @@ describe("planTeardown", () => {
             dbType: "postgres",
             dbKind: "shared",
             assistantDbLogin: null,
+            dbClientLogin: null,
           },
           {
             id: "svc-stack",
             dbType: "postgres",
             dbKind: "container",
             assistantDbLogin: null,
+            dbClientLogin: null,
           },
         ],
       })
@@ -392,12 +395,14 @@ describe("planTeardown", () => {
             dbType: "postgres",
             dbKind: "container",
             assistantDbLogin: "menara_ro_dms",
+            dbClientLogin: null,
           },
           {
             id: "svc-plain",
             dbType: "postgres",
             dbKind: null,
             assistantDbLogin: null,
+            dbClientLogin: null,
           },
         ],
       })
@@ -415,6 +420,41 @@ describe("planTeardown", () => {
     );
   });
 
+  it("drops the DB client's full login after the read-only one, before the stacks stop", () => {
+    const result = planTeardown(
+      env({
+        targets: [{ serverId: S1, deployDir: "/deployments/dms" }],
+        dbServices: [
+          {
+            id: "svc-stack",
+            dbType: "postgres",
+            dbKind: "container",
+            assistantDbLogin: "menara_ro_dms",
+            dbClientLogin: "menara_rw_dms",
+          },
+          {
+            id: "svc-plain",
+            dbType: "postgres",
+            dbKind: null,
+            assistantDbLogin: null,
+            dbClientLogin: null,
+          },
+        ],
+      })
+    );
+    const steps = "steps" in result ? result.steps : [];
+    expect(steps.filter((s) => s.kind === "drop_db_client_login")).toEqual([
+      { kind: "drop_db_client_login", params: { serviceId: "svc-stack" } },
+    ]);
+    const order = steps.map((s) => s.kind);
+    expect(order.indexOf("drop_db_client_login")).toBeGreaterThan(
+      order.indexOf("drop_assistant_db_login")
+    );
+    expect(order.indexOf("drop_db_client_login")).toBeLessThan(
+      order.indexOf("stop_stack")
+    );
+  });
+
   it("an external environment's plan is unchanged", () => {
     const result = planTeardown(
       env({
@@ -425,6 +465,7 @@ describe("planTeardown", () => {
             dbType: "postgres",
             dbKind: "external",
             assistantDbLogin: "menara_ro_dms",
+            dbClientLogin: null,
           },
         ],
       })
@@ -444,6 +485,7 @@ describe("planTeardown", () => {
             dbType: "mssql",
             dbKind: "external",
             assistantDbLogin: "menara_ro_dms",
+            dbClientLogin: null,
           },
         ],
       })
@@ -509,6 +551,7 @@ describe("planTeardown", () => {
             dbType: "postgres",
             dbKind: "shared",
             assistantDbLogin: "menara_ro_dms",
+            dbClientLogin: null,
           },
         ],
         domain: {

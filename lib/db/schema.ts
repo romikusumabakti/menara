@@ -600,6 +600,31 @@ export const environmentServices = pgTable(
         onDelete: "set null",
       }
     ),
+
+    // --- db-role: the DB client's full-access login (opt-in, off by default) ---
+    // An admin or infra user let the project's engineers and QA browse,
+    // query and edit this database through a dedicated login with full
+    // rights per database (never a superuser, never an owner-role member);
+    // see lib/db-client/provision. Read-only sessions use the Assistant's
+    // read-only login above. Shared bindings provision nothing: full
+    // sessions use the binding's own role.
+    dbClientEnabled: boolean("db_client_enabled").notNull().default(false),
+    // The full-access login/role; null while not enabled (or shared).
+    dbClientLogin: text("db_client_login"),
+    // The login's generated password, encrypted with lib/secrets.ts like
+    // db_password. Never leaves the server.
+    dbClientPassword: text("db_client_password"),
+    dbClientEnabledAt: timestamp("db_client_enabled_at"),
+    dbClientEnabledBy: uuid("db_client_enabled_by").references(() => users.id, {
+      name: "environment_services_db_client_enabled_by_fkey",
+      onDelete: "set null",
+    }),
+    // SQL Server: accept the server's self-signed TLS certificate.
+    dbClientTrustServerCertificate: boolean(
+      "db_client_trust_server_certificate"
+    )
+      .notNull()
+      .default(true),
   },
   (t) => [
     // Exactly one service per role today (getServiceConfig resolves by role).
@@ -1070,6 +1095,8 @@ export const teardownStepKindEnum = pgEnum("teardown_step_kind", [
   "drop_database",
   // Drops the Assistant's read-only database login (lib/assistant-db).
   "drop_assistant_db_login",
+  // Drops the DB client's full-access login (lib/db-client/provision).
+  "drop_db_client_login",
   "remove_tunnel_route",
   "remove_access_app",
   "remove_dns_record",
@@ -3108,7 +3135,7 @@ export type SafeServer = Omit<
 // requirements without ever receiving the secret.
 export type SafeServiceWithServer = Omit<
   EnvironmentService,
-  "dbPassword" | "mockTimeApiKey" | "assistantDbPassword"
+  "dbPassword" | "mockTimeApiKey" | "assistantDbPassword" | "dbClientPassword"
 > & {
   server: SafeServer;
   hasDbPassword: boolean;
@@ -3883,6 +3910,39 @@ export const databasePreviousCopies = pgTable(
     check(
       "database_previous_copies_mechanism_check",
       sql`${t.mechanism} in ('swap', 'dump')`
+    ),
+  ]
+);
+
+// The databases the DB client's logins hold rights on, per db service and
+// login: rights are added when a database is first opened in the DB client
+// (lib/db-client/provision) and the rows go when the login is dropped or the
+// database is restored, renamed or dropped (the next open grants again).
+export const dbClientGrants = pgTable(
+  "db_client_grants",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    serviceId: uuid("service_id")
+      .notNull()
+      .references(() => environmentServices.id, {
+        name: "db_client_grants_service_id_fkey",
+        onDelete: "cascade",
+      }),
+    database: text("database").notNull(),
+    // "full": the DB client login; "read": the Assistant's read-only login.
+    loginKind: text("login_kind", { enum: ["full", "read"] }).notNull(),
+    grantedAt: timestamp("granted_at").notNull().defaultNow(),
+  },
+  (t) => [
+    // Also serves the FK's service_id lookups via the leading column.
+    uniqueIndex("db_client_grants_service_database_kind_idx").on(
+      t.serviceId,
+      t.database,
+      t.loginKind
+    ),
+    check(
+      "db_client_grants_login_kind_check",
+      sql`${t.loginKind} in ('full', 'read')`
     ),
   ]
 );

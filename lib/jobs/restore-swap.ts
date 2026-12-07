@@ -98,6 +98,12 @@ export type SwapContext = {
    * swap; it is dropped there, so the login reaches no previous copy.
    */
   assistantLogin?: string | null;
+  /**
+   * SQL Server: the DB client's full login of the environment, when it has
+   * one; its db_owner user goes along to D__previous like the Assistant's
+   * and is dropped there too (D gets its rights again on the next open).
+   */
+  dbClientLogin?: string | null;
 };
 
 export type SwapRestore = {
@@ -331,6 +337,9 @@ export async function restoreBySwap(
   if (engine === "mssql" && ctx.assistantLogin) {
     await dropAssistantUser(ctx, previous, ctx.assistantLogin);
   }
+  if (engine === "mssql" && ctx.dbClientLogin) {
+    await dropDbClientUser(ctx, previous, ctx.dbClientLogin);
+  }
 
   const sizeBytes = await databaseSize(ctx, engine, previous);
   const input = {
@@ -415,6 +424,33 @@ export async function dropAssistantUser(
       } catch (err) {
         await ctx.log(
           `⚠ The Assistant's database user for ${login} could not be removed from ${previous}: ${message(err)}`
+        );
+      }
+    }
+  );
+}
+
+/**
+ * Drop the DB client login's user from the previous copy (SQL Server), as
+ * dropAssistantUser does: the login reaches no previous copy. A failure is
+ * logged, never fails the restore.
+ */
+export async function dropDbClientUser(
+  ctx: Pick<SwapContext, "exec" | "log" | "step">,
+  previous: string,
+  login: string
+): Promise<void> {
+  await ctx.step(
+    `Removing the DB client's database user from ${previous}`,
+    async () => {
+      try {
+        await ctx.exec({
+          kind: "sqlcmd",
+          query: mssqlDropAssistantDbUserSql({ database: previous, login }),
+        });
+      } catch (err) {
+        await ctx.log(
+          `⚠ The DB client's database user for ${login} could not be removed from ${previous}: ${message(err)}`
         );
       }
     }

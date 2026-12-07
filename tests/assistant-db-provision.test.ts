@@ -475,7 +475,6 @@ describe("SQL Server previous copies of a restore", () => {
 describe("mssqlDisableAssistantDbSql", () => {
   it("drops the user, ends the login's sessions, then drops the login", () => {
     const sql = mssqlDisableAssistantDbSql({
-      database: "kestrel_qa",
       login: "menara_ro_kestrel_qa",
     });
     expect(sql).toContain("DROP USER");
@@ -552,8 +551,9 @@ describe("mysqlEnableAssistantDbSql", () => {
   });
 
   it("drops the user on disable", () => {
+    // With the DB client's `%` account of the same user.
     expect(mysqlDisableAssistantDbSql({ user: "menara_ro_x" })).toBe(
-      "DROP USER IF EXISTS 'menara_ro_x'@'127.0.0.1';"
+      "DROP USER IF EXISTS 'menara_ro_x'@'127.0.0.1', 'menara_ro_x'@'%';"
     );
   });
 });
@@ -721,7 +721,9 @@ describe("enableAssistantDbLogin / disableAssistantDbLogin", () => {
 
   it("container postgres commands are unchanged", async () => {
     // Captured from the code before external/systemd support: sha256 of the
-    // SQL-bearing commands, the check command verbatim.
+    // SQL-bearing commands, the check command verbatim. The drop changed on
+    // purpose with the DB client (it cleans every database holding a grant
+    // of the role, not only the environment's): pgDropRolePipeline.
     const sha = (s: string) => createHash("sha256").update(s).digest("hex");
     const shared = service({ dbKind: "shared", dbRole: "kestrel_app" });
     const result = await enableAssistantDbLogin(shared, {
@@ -743,7 +745,7 @@ describe("enableAssistantDbLogin / disableAssistantDbLogin", () => {
       "docker exec 'kestrel-db' bash -c 'psql -X -q -v ON_ERROR_STOP=on -U '\\''menara_ro_kestrel_qa'\\'' -d '\\''kestrel_qa'\\'' -Atc '\\''select 1'\\'''"
     );
     expect(sha(drop?.command ?? "")).toBe(
-      "21b2f1245aa36c9d9bfad515aa10d2d8363c04f0f703f1e5afd400e02d5a8b2a"
+      "8f63562eb6c97b35088142c2b46723522fd9c49e0fe3538a3f0d1ed229112cf1"
     );
     for (const call of ssh.calls) expect(call.stdin).toBeUndefined();
   });
@@ -869,14 +871,15 @@ describe("enableAssistantDbLogin / disableAssistantDbLogin", () => {
     });
   });
 
-  it("postgres disable drops the role in its database when it exists", async () => {
+  it("postgres disable drops the role from every database holding a grant of it", async () => {
     await disableAssistantDbLogin(service(), {
       environmentId: ENV_ID,
       login: "menara_ro_kestrel_qa",
     });
     expect(ssh.calls).toHaveLength(1);
     expect(ssh.calls[0]?.command).toContain("DROP ROLE");
-    expect(ssh.calls[0]?.command).toContain("pg_database WHERE datname");
+    expect(ssh.calls[0]?.command).toContain("pg_shdepend");
+    expect(ssh.calls[0]?.command).not.toContain("REASSIGN");
   });
 
   it("disables an external mssql and an external systemd postgres login", async () => {
@@ -905,7 +908,7 @@ describe("enableAssistantDbLogin / disableAssistantDbLogin", () => {
       { environmentId: ENV_ID, login: "menara_ro_kestrel_qa" }
     );
     expect(ssh.calls[0]?.stdin).toBe(
-      `${ADMIN_PW}\nDROP USER IF EXISTS 'menara_ro_kestrel_qa'@'127.0.0.1';\n`
+      `${ADMIN_PW}\nDROP USER IF EXISTS 'menara_ro_kestrel_qa'@'127.0.0.1', 'menara_ro_kestrel_qa'@'%';\n`
     );
   });
 });

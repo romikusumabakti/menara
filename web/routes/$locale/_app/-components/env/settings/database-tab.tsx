@@ -21,6 +21,7 @@ import { dbAdminUser } from "@/lib/services";
 import { listDatabaseHostsQuery } from "@/web/api/database-hosts";
 import { listVariablesQuery } from "@/web/api/variables";
 import { AssistantDbAccess } from "./assistant-db-access";
+import { DbClientAccess } from "./db-client-access";
 import { EnumSelect, Hint, SaveButton, ServerSelect } from "./fields";
 import {
   DB_TYPES,
@@ -324,6 +325,10 @@ export function DatabaseTab({
         </CardContent>
       </Card>
       <AssistantDbAccess
+        environment={environment}
+        canManageServers={canManageServers}
+      />
+      <DbClientAccess
         environment={environment}
         canManageServers={canManageServers}
       />

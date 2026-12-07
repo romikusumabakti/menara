@@ -7,6 +7,7 @@ import {
   uuidSchema,
 } from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
+import { setDbClientAccess } from "@/server/services/db-client-access";
 import { setAssistantDbAccess } from "@/server/services/environment-assistant-db";
 import {
   cancelTeardown,
@@ -125,6 +126,22 @@ export const environmentsRouter = sessionRouter()
     async (c) =>
       c.json(
         await setAssistantDbAccess(
+          c.req.valid("param").id,
+          c.req.valid("json").enabled
+        )
+      )
+  )
+  /**
+   * The DB client's full-access login (admin/infra): provisions, grants and
+   * proves it, or drops it, then answers the new state.
+   */
+  .post(
+    "/:id/db-client-access",
+    envParam,
+    json(z.object({ enabled: z.boolean() })),
+    async (c) =>
+      c.json(
+        await setDbClientAccess(
           c.req.valid("param").id,
           c.req.valid("json").enabled
         )

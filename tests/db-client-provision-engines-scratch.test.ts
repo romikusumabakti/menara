@@ -1,0 +1,505 @@
+import { spawn, spawnSync } from "node:child_process";
+import mysql from "mysql2/promise";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+// The DB client's logins on real MariaDB and SQL Server engines (spec Goal
+// 2), in throwaway containers this suite starts from images already on the
+// machine (never pulled), memory-capped and removed by name: the full login
+// writes in the database it was granted and nowhere else, holds no global
+// or server privilege, the grants quote hostile names, the read-only login
+// granted another database reads there but cannot INSERT, SQL Server
+// refuses a TRUSTWORTHY database owned by sa, and dropping removes every
+// trace. The admin SQL runs the way the admin path runs it (the engine's
+// own client in the container, script on stdin).
+//
+//   DB_CLIENT_SCRATCH_DB=1 bun --bun vitest run tests/db-client-provision-engines-scratch.test.ts
+const enabled = process.env.DB_CLIENT_SCRATCH_DB === "1";
+const MARIADB_IMAGE = "docker.io/library/mariadb:11";
+const MSSQL_IMAGE = "mcr.microsoft.com/mssql/server:2022-latest";
+const MARIADB = "menara-dbc-t3-mariadb";
+const MSSQL = "menara-dbc-t3-mssql";
+// Fictional, local throwaway credentials.
+const ROOT_PW = "ThrowawayRoot0123456789abcdefAB";
+const SA_PW = "Throwaway-Sa-0123456789abcdefAB";
+const RW_PW = "RwEngine0123456789abcdefABCDEFgh";
+const RO_PW = "RoEngine0123456789abcdefABCDEFgh";
+
+const hasImage = (image: string) =>
+  spawnSync("podman", ["image", "exists", image]).status === 0;
+
+type Result = { code: number; stdout: string; stderr: string };
+
+function podman(args: string[], stdin?: string): Promise<Result> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("podman", args, {
+      stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    proc.stdout?.on("data", (d) => {
+      stdout += d;
+    });
+    proc.stderr?.on("data", (d) => {
+      stderr += d;
+    });
+    proc.on("error", reject);
+    proc.on("close", (code) => {
+      // The engine's own error, for a failing assertion's context.
+      if (code !== 0 && process.env.DB_CLIENT_SCRATCH_VERBOSE === "1") {
+        console.error(stderr.trim() || stdout.trim());
+      }
+      resolve({
+        code: code ?? 1,
+        stdout: stdout.trim(),
+        stderr: stderr.trim(),
+      });
+    });
+    if (stdin !== undefined) proc.stdin?.end(stdin);
+  });
+}
+
+const remove = (name: string) =>
+  spawnSync("podman", ["rm", "-f", "-t", "0", name], { stdio: "ignore" });
+
+async function waitFor(check: () => Promise<boolean>, seconds: number) {
+  for (let i = 0; i < seconds; i++) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error("engine did not come up");
+}
+
+describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
+  "DB client logins on MariaDB",
+  () => {
+    let port = 0;
+    let provision: typeof import("@/lib/db-client/provision");
+    let assistant: typeof import("@/lib/assistant-db/provision");
+    const RW = "menara_rw_cnry_rw_a";
+    const RO = "menara_ro_cnry_rw_a";
+    const HOSTILE = "cnry_rw`q'x%";
+    // As root over the container's own client (the admin path's way).
+    const admin = (sql: string, extra: string[] = []) =>
+      podman(
+        [
+          "exec",
+          "-i",
+          "-e",
+          `MYSQL_PWD=${ROOT_PW}`,
+          MARIADB,
+          "mariadb",
+          "-h",
+          "127.0.0.1",
+          "-u",
+          "root",
+          ...extra,
+        ],
+        sql
+      );
+    const as = (user: string, password: string, database: string) =>
+      mysql.createConnection({
+        host: "127.0.0.1",
+        port,
+        user,
+        password,
+        database,
+        connectTimeout: 10_000,
+      });
+
+    beforeAll(async () => {
+      provision = await import("@/lib/db-client/provision");
+      assistant = await import("@/lib/assistant-db/provision");
+      remove(MARIADB);
+      const started = spawnSync("podman", [
+        "run",
+        "-d",
+        "--name",
+        MARIADB,
+        "--memory",
+        "768m",
+        "-e",
+        `MARIADB_ROOT_PASSWORD=${ROOT_PW}`,
+        "-p",
+        "127.0.0.1::3306",
+        MARIADB_IMAGE,
+      ]);
+      expect(started.status).toBe(0);
+      const mapped = spawnSync("podman", ["port", MARIADB, "3306"], {
+        encoding: "utf8",
+      }).stdout.trim();
+      port = Number(mapped.split(":").pop());
+      await waitFor(async () => (await admin("SELECT 1;")).code === 0, 90);
+      const setup = await admin(
+        [
+          "CREATE DATABASE cnry_rw_a;",
+          "CREATE DATABASE cnry_rw_b;",
+          // `_` is a wildcard in a GRANT's database: this one must not match.
+          "CREATE DATABASE cnryXrwXa;",
+          "CREATE DATABASE `cnry_rw``q'x%`;",
+          "CREATE TABLE cnry_rw_b.members (id int primary key, name text);",
+          "INSERT INTO cnry_rw_b.members VALUES (1, 'Ada');",
+        ].join("\n")
+      );
+      expect(setup).toMatchObject({ code: 0 });
+    }, 180_000);
+
+    afterAll(() => {
+      remove(MARIADB);
+    });
+
+    it("the full login: created, granted, writes there and nowhere else, no global privilege", async () => {
+      expect(
+        await admin(
+          provision.mysqlEnableDbClientLoginSql({
+            user: RW,
+            password: RW_PW,
+            adopt: false,
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      for (const database of ["cnry_rw_a", HOSTILE]) {
+        expect(
+          await admin(provision.mysqlGrantDbClientSql({ database, user: RW }))
+        ).toMatchObject({ code: 0 });
+      }
+      const conn = await as(RW, RW_PW, "cnry_rw_a");
+      try {
+        await conn.query("CREATE TABLE notes (id int primary key, body text)");
+        await conn.query("INSERT INTO notes VALUES (1, 'hello')");
+        await conn.query("CREATE TABLE `cnry_rw``q'x%`.notes2 (id int)");
+        await conn.query("INSERT INTO `cnry_rw``q'x%`.notes2 VALUES (1)");
+        await expect(
+          conn.query("SELECT * FROM cnry_rw_b.members")
+        ).rejects.toThrow(/denied/);
+        await expect(
+          conn.query("CREATE TABLE cnryXrwXa.t (id int)")
+        ).rejects.toThrow(/denied/);
+        const [grants] = await conn.query("SHOW GRANTS");
+        const lines = (grants as Record<string, string>[]).map(
+          (g) => Object.values(g)[0] ?? ""
+        );
+        // Only USAGE at the global level; ALL on its two databases.
+        expect(lines.filter((l) => l.includes(" ON *.* "))).toHaveLength(1);
+        expect(lines.find((l) => l.includes(" ON *.* "))).toMatch(
+          /^GRANT USAGE ON \*\.\* TO /
+        );
+        expect(lines.join("\n")).not.toMatch(/PROCESS|SUPER|WITH GRANT OPTION/);
+        expect(lines.filter((l) => l.startsWith("GRANT ALL"))).toEqual([
+          "GRANT ALL PRIVILEGES ON `cnry\\_rw\\_a`.* TO `menara_rw_cnry_rw_a`@`%`",
+          "GRANT ALL PRIVILEGES ON `cnry\\_rw``q'x\\%`.* TO `menara_rw_cnry_rw_a`@`%`",
+        ]);
+      } finally {
+        await conn.end();
+      }
+      await expect(as(RW, RW_PW, "cnry_rw_b")).rejects.toThrow(/denied/);
+      await expect(as(RW, `${RW_PW}x`, "cnry_rw_a")).rejects.toThrow(/denied/);
+      // A re-enable (adopt) keeps the database rights.
+      expect(
+        await admin(
+          provision.mysqlEnableDbClientLoginSql({
+            user: RW,
+            password: RW_PW,
+            adopt: true,
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      const again = await as(RW, RW_PW, "cnry_rw_a");
+      await again.query("INSERT INTO notes VALUES (2, 'again')");
+      await again.end();
+    });
+
+    it("the read-only login granted another database reads there, cannot INSERT", async () => {
+      expect(
+        await admin(
+          assistant.mysqlEnableAssistantDbSql({
+            database: "cnry_rw_a",
+            user: RO,
+            password: RO_PW,
+            adopt: false,
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      expect(
+        await admin(
+          assistant.mysqlGrantReadDatabaseSql({
+            database: "cnry_rw_b",
+            user: RO,
+            password: RO_PW,
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      // From the host: the `%` account.
+      const conn = await as(RO, RO_PW, "cnry_rw_b");
+      try {
+        const [rows] = await conn.query("SELECT name FROM members");
+        expect(rows).toEqual([{ name: "Ada" }]);
+        await expect(
+          conn.query("INSERT INTO members VALUES (2, 'x')")
+        ).rejects.toThrow(/denied/);
+      } finally {
+        await conn.end();
+      }
+    });
+
+    it("dropping removes both logins with their rights", async () => {
+      expect(
+        await admin(provision.mysqlDropDbClientLoginSql({ user: RW }))
+      ).toMatchObject({ code: 0 });
+      expect(
+        await admin(assistant.mysqlDisableAssistantDbSql({ user: RO }))
+      ).toMatchObject({ code: 0 });
+      const left = await admin(
+        `SELECT COUNT(*) FROM mysql.user WHERE User IN ('${RW}', '${RO}');`,
+        ["-N", "-B"]
+      );
+      expect(left.stdout).toBe("0");
+      // The tables the full login made stay.
+      expect(
+        (await admin("SELECT COUNT(*) FROM cnry_rw_a.notes;", ["-N", "-B"]))
+          .stdout
+      ).toBe("2");
+    });
+  }
+);
+
+describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
+  "DB client logins on SQL Server",
+  () => {
+    let provision: typeof import("@/lib/db-client/provision");
+    let assistant: typeof import("@/lib/assistant-db/provision");
+    const RW = "menara_rw_cnry_rw_a";
+    const RO = "menara_ro_cnry_rw_a";
+    const HOSTILE = "cnry]rw'x";
+    const sqlcmd = (
+      user: string,
+      password: string,
+      sql: string,
+      db = "master"
+    ) =>
+      podman(
+        [
+          "exec",
+          "-i",
+          "-e",
+          `SQLCMDPASSWORD=${password}`,
+          MSSQL,
+          "/opt/mssql-tools18/bin/sqlcmd",
+          "-S",
+          "localhost",
+          "-U",
+          user,
+          "-C",
+          "-b",
+          "-r0",
+          "-h",
+          "-1",
+          "-W",
+          "-d",
+          db,
+        ],
+        sql
+      );
+    const admin = (sql: string) => sqlcmd("sa", SA_PW, sql);
+
+    beforeAll(async () => {
+      provision = await import("@/lib/db-client/provision");
+      assistant = await import("@/lib/assistant-db/provision");
+      remove(MSSQL);
+      const started = spawnSync("podman", [
+        "run",
+        "-d",
+        "--name",
+        MSSQL,
+        "--memory",
+        "2g",
+        "-e",
+        "ACCEPT_EULA=Y",
+        "-e",
+        `MSSQL_SA_PASSWORD=${SA_PW}`,
+        MSSQL_IMAGE,
+      ]);
+      expect(started.status).toBe(0);
+      await waitFor(async () => (await admin("SELECT 1")).code === 0, 150);
+      const setup = await admin(
+        [
+          "CREATE DATABASE cnry_rw_a;",
+          "CREATE DATABASE cnry_rw_b;",
+          "CREATE DATABASE [cnry]]rw'x];",
+          "GO",
+          "USE cnry_rw_b; CREATE TABLE members (id int primary key, name nvarchar(50)); INSERT INTO members VALUES (1, N'Ada');",
+          "GO",
+          "USE [cnry]]rw'x]; CREATE TABLE members (id int primary key, name nvarchar(50)); INSERT INTO members VALUES (1, N'Quoted');",
+          "GO",
+        ].join("\n")
+      );
+      expect(setup).toMatchObject({ code: 0 });
+    }, 240_000);
+
+    afterAll(() => {
+      remove(MSSQL);
+    });
+
+    it("the full login: db_owner where granted, nothing elsewhere, no server role", async () => {
+      expect(
+        await admin(
+          provision.mssqlEnableDbClientLoginSql({
+            login: RW,
+            password: RW_PW,
+            defaultDatabase: "cnry_rw_a",
+            adopt: false,
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      for (const database of ["cnry_rw_a", HOSTILE]) {
+        const granted = await admin(
+          assistant.mssqlGrantDatabaseSql({
+            database,
+            login: RW,
+            role: "db_owner",
+          })
+        );
+        expect(granted, database).toMatchObject({ code: 0 });
+      }
+      const write = await sqlcmd(
+        RW,
+        RW_PW,
+        "SET NOCOUNT ON; CREATE TABLE notes (id int primary key, body nvarchar(50)); INSERT INTO notes VALUES (1, N'hello'); SELECT IS_SRVROLEMEMBER('sysadmin');",
+        "cnry_rw_a"
+      );
+      expect(write).toMatchObject({ code: 0 });
+      expect(write.stdout.split("\n").pop()).toBe("0");
+      expect(
+        await sqlcmd(
+          RW,
+          RW_PW,
+          "INSERT INTO members VALUES (2, N'Grace')",
+          HOSTILE
+        )
+      ).toMatchObject({ code: 0 });
+      // No user in cnry_rw_b: it can't open it, nor read it by a
+      // three-part name.
+      expect((await sqlcmd(RW, RW_PW, "SELECT 1", "cnry_rw_b")).code).not.toBe(
+        0
+      );
+      expect(
+        (
+          await sqlcmd(
+            RW,
+            RW_PW,
+            "SELECT * FROM cnry_rw_b.dbo.members",
+            "cnry_rw_a"
+          )
+        ).code
+      ).not.toBe(0);
+      expect(
+        (await sqlcmd(RW, `${RW_PW}x`, "SELECT 1", "cnry_rw_a")).code
+      ).not.toBe(0);
+    });
+
+    it("refuses db_owner in a TRUSTWORTHY database owned by sa", async () => {
+      expect(
+        await admin("ALTER DATABASE cnry_rw_b SET TRUSTWORTHY ON")
+      ).toMatchObject({ code: 0 });
+      const refused = await admin(
+        assistant.mssqlGrantDatabaseSql({
+          database: "cnry_rw_b",
+          login: RW,
+          role: "db_owner",
+        })
+      );
+      expect(refused.code).not.toBe(0);
+      expect(`${refused.stdout}${refused.stderr}`).toContain(
+        "menara-db-client-trustworthy"
+      );
+      expect((await sqlcmd(RW, RW_PW, "SELECT 1", "cnry_rw_b")).code).not.toBe(
+        0
+      );
+    });
+
+    it("the read-only login granted another database reads there, cannot INSERT; the Assistant still adopts it", async () => {
+      expect(
+        await admin(
+          assistant.mssqlEnableAssistantDbSql({
+            database: "cnry_rw_a",
+            login: RO,
+            password: RO_PW,
+            adopt: false,
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      expect(
+        await admin(
+          assistant.mssqlGrantDatabaseSql({
+            database: "cnry_rw_b",
+            login: RO,
+            role: "db_datareader",
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      const read = await sqlcmd(
+        RO,
+        RO_PW,
+        "SELECT name FROM members",
+        "cnry_rw_b"
+      );
+      expect(read).toMatchObject({ code: 0 });
+      expect(read.stdout).toContain("Ada");
+      expect(
+        (
+          await sqlcmd(
+            RO,
+            RO_PW,
+            "INSERT INTO members VALUES (3, N'x')",
+            "cnry_rw_b"
+          )
+        ).code
+      ).not.toBe(0);
+      // A re-enable refuses a user elsewhere unless the DB client granted it.
+      const mapped = await admin(
+        assistant.mssqlEnableAssistantDbSql({
+          database: "cnry_rw_a",
+          login: RO,
+          password: RO_PW,
+          adopt: true,
+        })
+      );
+      expect(`${mapped.stdout}${mapped.stderr}`).toContain(
+        "menara-assistant-login-mapped"
+      );
+      expect(
+        await admin(
+          assistant.mssqlEnableAssistantDbSql({
+            database: "cnry_rw_a",
+            login: RO,
+            password: RO_PW,
+            adopt: true,
+            grantedDatabases: ["cnry_rw_b"],
+          })
+        )
+      ).toMatchObject({ code: 0 });
+    });
+
+    it("dropping removes the logins and their users in every database; tables stay", async () => {
+      for (const login of [RW, RO]) {
+        expect(
+          await admin(assistant.mssqlDropLoginSql({ login }))
+        ).toMatchObject({ code: 0 });
+      }
+      const left = await admin(
+        [
+          "SET NOCOUNT ON;",
+          `SELECT COUNT(*) FROM sys.server_principals WHERE name IN (N'${RW}', N'${RO}');`,
+          `SELECT COUNT(*) FROM cnry_rw_a.sys.database_principals WHERE name IN (N'${RW}', N'${RO}');`,
+          `SELECT COUNT(*) FROM cnry_rw_b.sys.database_principals WHERE name IN (N'${RW}', N'${RO}');`,
+          `SELECT COUNT(*) FROM [cnry]]rw'x].sys.database_principals WHERE name IN (N'${RW}', N'${RO}');`,
+          "SELECT COUNT(*) FROM cnry_rw_a.dbo.notes;",
+        ].join("\n")
+      );
+      expect(left.stdout.split("\n")).toEqual(["0", "0", "0", "0", "1"]);
+      // Again: a no-op.
+      expect(
+        await admin(assistant.mssqlDropLoginSql({ login: RW }))
+      ).toMatchObject({ code: 0 });
+    });
+  }
+);

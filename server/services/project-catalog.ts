@@ -430,7 +430,8 @@ class DeleteRefused extends Error {}
  * While any environment of the project records an Assistant read-only
  * database login, the delete is refused (409 `projectHasAssistantDbLogins`)
  * for everyone: the cascade would leave the login on the database server
- * with nothing tracking it. Turning the access off drops it first. The
+ * with nothing tracking it. Turning the access off drops it first. The DB
+ * client's full login likewise (409 `projectHasDbClientLogins`). The
  * delete holds every environment's lock exclusively (as a Menara-only
  * environment delete does), so an enable in flight finishes first, and its
  * WHERE re-checks for a recorded login.
@@ -450,6 +451,7 @@ export async function removeProject(
       | "projectHasReleases"
       | "projectHasEscrowedVariables"
       | "projectHasAssistantDbLogins"
+      | "projectHasDbClientLogins"
   ): Promise<never> => {
     const t = await getServerTranslator("actionErrors");
     throw new CodedHTTPException(409, code, t(code));
@@ -461,7 +463,11 @@ export async function removeProject(
     .limit(1);
   if (release) await refuse("projectHasReleases");
 
-  const withLogin = () =>
+  const withLogin = (
+    column:
+      | typeof environmentServices.assistantDbLogin
+      | typeof environmentServices.dbClientLogin
+  ) =>
     db
       .select({ id: environmentServices.id })
       .from(environmentServices)
@@ -469,14 +475,16 @@ export async function removeProject(
         environments,
         eq(environments.id, environmentServices.environmentId)
       )
-      .where(
-        and(
-          eq(environments.projectId, id),
-          isNotNull(environmentServices.assistantDbLogin)
-        )
-      );
-  const [login] = await withLogin().limit(1);
+      .where(and(eq(environments.projectId, id), isNotNull(column)));
+  const [login] = await withLogin(environmentServices.assistantDbLogin).limit(
+    1
+  );
   if (login) await refuse("projectHasAssistantDbLogins");
+  // The DB client's full login likewise: turning its access off drops it.
+  const [dbClientLogin] = await withLogin(
+    environmentServices.dbClientLogin
+  ).limit(1);
+  if (dbClientLogin) await refuse("projectHasDbClientLogins");
 
   const variables = await db
     .select({
@@ -555,7 +563,8 @@ export async function removeProject(
         .where(
           and(
             eq(projects.id, id),
-            notExists(withLogin()),
+            notExists(withLogin(environmentServices.assistantDbLogin)),
+            notExists(withLogin(environmentServices.dbClientLogin)),
             confirmed ? undefined : notExists(escrowed())
           )
         )
@@ -576,8 +585,14 @@ export async function removeProject(
   // Nothing deleted: a login is recorded, a variable was escrowed since the
   // check, or the project is gone.
   if (!deleted) {
-    const [recorded] = await withLogin().limit(1);
+    const [recorded] = await withLogin(
+      environmentServices.assistantDbLogin
+    ).limit(1);
     if (recorded) await refuse("projectHasAssistantDbLogins");
+    const [recordedDbClient] = await withLogin(
+      environmentServices.dbClientLogin
+    ).limit(1);
+    if (recordedDbClient) await refuse("projectHasDbClientLogins");
     if (!confirmed && variables.length > 0) {
       await refuse("projectHasEscrowedVariables");
     }

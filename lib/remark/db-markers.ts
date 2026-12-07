@@ -19,7 +19,8 @@ import { sshTarget } from "@/lib/ssh-connect";
 // `COMMENT ON ROLE … IS 'menara:<envId>'`. Only Postgres roles carry a marker
 // (shared-database owners and the Assistant's read-only roles); MySQL and SQL
 // Server logins have none. The clusters read are the registered database
-// hosts and every other Postgres database with an Assistant login, each once.
+// hosts and every other Postgres database with an Assistant or DB client
+// login, each once.
 
 /** A Postgres cluster Menara administers as `postgres`, over SSH. */
 type PgPlace = {
@@ -79,7 +80,7 @@ async function pgPlaces(ctx: RemarkContext): Promise<PgPlace[]> {
       s.role === "db" &&
       s.dbType === "postgres" &&
       s.dbKind !== "shared" &&
-      s.assistantDbLogin !== null
+      (s.assistantDbLogin !== null || Boolean(s.dbClientLogin))
     ) {
       add(`services/${s.id}`, s.serverId, s.serviceType, s.serviceName);
     }

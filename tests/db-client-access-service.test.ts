@@ -1,0 +1,719 @@
+import { randomBytes } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { IntlMessageFormat } from "intl-messageformat";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { applyBranding } from "@/i18n/branding";
+import { locales } from "@/i18n/locales";
+
+// DB client access per environment (spec Goal 2): who may switch it (org
+// server:manage only), the order of enabling (login, the environment's
+// database, preflight, then the row), a failed preflight leaving nothing
+// behind, a shared binding provisioning nothing, disabling (row off first,
+// then the login and its grant records), the per-database grants of both
+// logins, and that no password reaches a response, an activity row or an
+// error. The database server and Menara's database are faked at their
+// module boundaries; the SQL itself runs in
+// tests/db-client-provision-scratch.test.ts.
+
+process.env.SECRETS_KEY ??= randomBytes(32).toString("base64");
+
+const RW_PW = "RwSecret0123456789abcdefABCDEFgh";
+const RO_PW = "RoSecret0123456789abcdefABCDEFgh";
+const ADMIN_PW = "fictional-admin-Pw-31";
+const BINDING_PW = "fictional-binding-Pw-77";
+const ENV_ID = "0197f3a0-1b2c-7def-8000-00000000e0e1";
+const SVC_ID = "0197f3a0-1b2c-7def-8000-00000000e0f1";
+
+const state = vi.hoisted(() => ({
+  role: "admin",
+  locked: {} as Record<string, unknown>,
+  sets: [] as Record<string, unknown>[],
+  activity: [] as unknown[],
+  granted: new Set<string>(),
+  tearingDown: false,
+}));
+
+vi.mock("@/lib/authz", async () => {
+  const { canOrg } = await import("@/lib/permissions");
+  const { ForbiddenError } = await import("@/lib/access-scope");
+  return {
+    requireProjectPermission: vi.fn(async () => ({
+      session: {
+        user: { id: "00000000-0000-7000-8000-00000000a001", role: state.role },
+        session: { signInMethod: "passkey" },
+      },
+    })),
+    requireOrgGrant: vi.fn(
+      (
+        session: { user: { role: string } },
+        perms: Record<string, string[]>
+      ) => {
+        if (!canOrg(session.user.role, perms)) throw new ForbiddenError();
+      }
+    ),
+  };
+});
+
+// A drizzle-shaped fake: selects answer the locked row, updates merge what
+// they set into it.
+function chain(kind: "select" | "update") {
+  let set: Record<string, unknown> = {};
+  const c: Record<string, unknown> = {};
+  for (const m of ["from", "where", "for", "limit", "returning"]) {
+    c[m] = () => c;
+  }
+  c.set = (values: Record<string, unknown>) => {
+    set = values;
+    state.sets.push(values);
+    return c;
+  };
+  // biome-ignore lint/suspicious/noThenProperty: awaitable like a drizzle query
+  c.then = (
+    resolve: (v: unknown) => unknown,
+    reject: (e: unknown) => unknown
+  ) => {
+    if (kind === "update") Object.assign(state.locked, set);
+    return Promise.resolve([{ ...state.locked, id: SVC_ID }]).then(
+      resolve,
+      reject
+    );
+  };
+  return c;
+}
+vi.mock("@/lib/db", () => {
+  const db = {
+    select: () => chain("select"),
+    update: () => chain("update"),
+    transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+  };
+  return { db };
+});
+
+vi.mock("@/lib/db-client/grants", () => ({
+  isDatabaseGranted: vi.fn(
+    async (serviceId: string, database: string, kind: string) =>
+      state.granted.has(`${serviceId}|${database}|${kind}`)
+  ),
+  recordDatabaseGrant: vi.fn(
+    async (serviceId: string, database: string, kind: string) => {
+      state.granted.add(`${serviceId}|${database}|${kind}`);
+    }
+  ),
+  forgetGrants: vi.fn(async (serviceId: string, kind: string) => {
+    for (const key of state.granted) {
+      if (key.startsWith(`${serviceId}|`) && key.endsWith(`|${kind}`)) {
+        state.granted.delete(key);
+      }
+    }
+  }),
+}));
+
+const provision = vi.hoisted(() => ({
+  enableDbClientLogin: vi.fn(),
+  grantDbClientDatabase: vi.fn(),
+  disableDbClientLogin: vi.fn(),
+  preflightLogin: vi.fn(),
+}));
+vi.mock("@/lib/db-client/provision", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-client/provision")>()),
+  ...provision,
+}));
+const grantRead = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/assistant-db/provision", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/assistant-db/provision")>()),
+  grantAssistantDbDatabase: grantRead,
+}));
+vi.mock("@/lib/db-client/ssh-pool", () => ({
+  acquireSsh: vi.fn(async () => ({ client: {}, release: vi.fn() })),
+}));
+
+const environment = vi.hoisted(() => ({
+  service: {} as Record<string, unknown>,
+}));
+vi.mock("@/lib/environments", () => ({
+  loadEnvironmentWithServers: vi.fn(async () => ({
+    id: ENV_ID,
+    services: [environment.service],
+  })),
+  environmentName: vi.fn(async () => "Kestrel QA"),
+}));
+vi.mock("@/lib/activity", () => ({
+  recordActivity: vi.fn(async (row: unknown) => {
+    state.activity.push(row);
+  }),
+}));
+vi.mock("@/lib/teardown/guard", () => ({
+  tearingDownIn: vi.fn(async () => state.tearingDown),
+}));
+vi.mock("@/server/i18n", () => ({
+  getServerTranslator: async () => (key: string) => key,
+}));
+vi.mock("@/lib/variables/repository", () => ({
+  getVariable: vi.fn(async () => ({
+    kind: "secret",
+    value: "ciphertext",
+  })),
+}));
+vi.mock("@/lib/variables/managed-env", () => ({
+  decodeVariableValue: () => BINDING_PW,
+}));
+
+const svc = await import("@/server/services/db-client-access");
+const { decryptSecret } = await import("@/lib/secrets");
+
+const dbService = (over: Record<string, unknown> = {}) => ({
+  id: SVC_ID,
+  environmentId: ENV_ID,
+  role: "db",
+  serverId: "0197f3a0-1b2c-7def-8000-00000000e0b1",
+  serviceType: "docker",
+  serviceName: "kestrel-db",
+  dbType: "postgres",
+  dbName: "kestrel_qa",
+  dbUser: null,
+  dbPassword: null,
+  dbKind: "container",
+  databaseHostId: null,
+  dbRole: null,
+  dbPasswordVariable: null,
+  assistantDbEnabled: false,
+  assistantDbLogin: null,
+  assistantDbPassword: null,
+  dbClientEnabled: false,
+  dbClientLogin: null,
+  dbClientPassword: null,
+  dbClientEnabledAt: null,
+  dbClientTrustServerCertificate: true,
+  server: {
+    id: "0197f3a0-1b2c-7def-8000-00000000e0b1",
+    host: "db.example.invalid",
+    username: "ops",
+    password: "fictional-ssh-pw",
+    auth: "password",
+    preflight: null,
+  },
+  ...over,
+});
+
+beforeEach(() => {
+  state.role = "admin";
+  state.sets = [];
+  state.activity = [];
+  state.granted = new Set();
+  state.tearingDown = false;
+  environment.service = dbService();
+  state.locked = { ...environment.service, enabled: false, login: null };
+  for (const fn of Object.values(provision)) fn.mockReset();
+  grantRead.mockReset();
+  provision.enableDbClientLogin.mockResolvedValue({
+    login: "menara_rw_kestrel_qa",
+    password: RW_PW,
+  });
+  provision.grantDbClientDatabase.mockResolvedValue(undefined);
+  provision.disableDbClientLogin.mockResolvedValue(undefined);
+  provision.preflightLogin.mockResolvedValue({ ok: true, trustAuth: false });
+});
+
+const codeOf = (e: unknown) => (e as { code?: string }).code;
+const noSecret = (value: unknown) => {
+  const text = JSON.stringify(value);
+  for (const secret of [RW_PW, RO_PW, ADMIN_PW, BINDING_PW]) {
+    expect(text).not.toContain(secret);
+  }
+};
+
+describe("enableDbClient / disableDbClient", () => {
+  for (const role of ["engineer", "qa", "member"]) {
+    it(`refuses ${role} before any server call`, async () => {
+      state.role = role;
+      await expect(svc.enableDbClient(ENV_ID)).rejects.toMatchObject({
+        status: 403,
+      });
+      await expect(svc.disableDbClient(ENV_ID)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(provision.enableDbClientLogin).not.toHaveBeenCalled();
+      expect(provision.disableDbClientLogin).not.toHaveBeenCalled();
+    });
+  }
+
+  it("admin: makes the login, grants the environment's database, proves it, then stores it", async () => {
+    const access = await svc.enableDbClient(ENV_ID);
+    expect(access).toEqual({
+      enabled: true,
+      login: "menara_rw_kestrel_qa",
+      enabledAt: expect.any(String),
+      shared: false,
+    });
+    expect(provision.grantDbClientDatabase).toHaveBeenCalledWith(
+      expect.objectContaining({ id: SVC_ID }),
+      expect.objectContaining({
+        login: "menara_rw_kestrel_qa",
+        database: "kestrel_qa",
+      })
+    );
+    const [preflightInput] = provision.preflightLogin.mock.calls[0] ?? [];
+    expect(preflightInput).toMatchObject({
+      database: "kestrel_qa",
+      creds: { user: "menara_rw_kestrel_qa", password: RW_PW },
+    });
+    const stored = state.sets.find((s) => "dbClientPassword" in s);
+    expect(stored?.dbClientPassword).not.toBe(RW_PW);
+    expect(decryptSecret(stored?.dbClientPassword as string)).toBe(RW_PW);
+    expect(state.granted.has(`${SVC_ID}|kestrel_qa|full`)).toBe(true);
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "environment.dbClientAccess",
+        data: { environment: "Kestrel QA", enabled: "true" },
+      }),
+    ]);
+    noSecret(access);
+    noSecret(state.activity);
+  });
+
+  it("infra may enable too", async () => {
+    state.role = "infra";
+    await expect(svc.enableDbClient(ENV_ID)).resolves.toMatchObject({
+      enabled: true,
+    });
+  });
+
+  it("a failed preflight drops a new login again and refuses with its code", async () => {
+    provision.preflightLogin.mockResolvedValue({
+      ok: false,
+      code: "dbClientTrustAuth",
+      params: { database: "kestrel_qa" },
+    });
+    const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientTrustAuth");
+    expect(provision.disableDbClientLogin).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ login: "menara_rw_kestrel_qa" })
+    );
+    expect(state.sets).toEqual([]);
+    expect(state.activity).toEqual([]);
+  });
+
+  it("a refused grant on the environment's database (TRUSTWORTHY) drops a new login again", async () => {
+    environment.service = dbService({ dbType: "mssql", dbPassword: ADMIN_PW });
+    const { dbClientTrustworthy } = await import("@/lib/db-client/provision");
+    provision.grantDbClientDatabase.mockRejectedValue(
+      dbClientTrustworthy("kestrel_qa")
+    );
+    const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientTrustworthy");
+    expect(provision.disableDbClientLogin).toHaveBeenCalledTimes(1);
+    expect(provision.preflightLogin).not.toHaveBeenCalled();
+    expect(state.sets).toEqual([]);
+  });
+
+  it("refuses a database the DB client can't serve, before any server call", async () => {
+    environment.service = dbService({ dbType: "mssql", dbPassword: null });
+    const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientUnavailable");
+    expect(provision.enableDbClientLogin).not.toHaveBeenCalled();
+  });
+
+  it("a provisioning failure is a redacted 502", async () => {
+    environment.service = dbService({ dbType: "mysql", dbPassword: ADMIN_PW });
+    provision.enableDbClientLogin.mockRejectedValue(
+      new Error(`mysql said no to ${ADMIN_PW}`)
+    );
+    const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientProvisionFailed");
+    expect((failed as Error).message).not.toContain(ADMIN_PW);
+  });
+
+  it("a shared binding provisions nothing; it proves the binding's own role", async () => {
+    environment.service = dbService({
+      dbKind: "shared",
+      dbRole: "kestrel_app",
+      dbPasswordVariable: "DB_PASSWORD",
+      databaseHostId: null,
+    });
+    state.locked = { ...environment.service, enabled: false, login: null };
+    const access = await svc.enableDbClient(ENV_ID);
+    expect(access).toMatchObject({ enabled: true, login: null, shared: true });
+    expect(provision.enableDbClientLogin).not.toHaveBeenCalled();
+    expect(provision.preflightLogin.mock.calls[0]?.[0]).toMatchObject({
+      creds: { user: "kestrel_app", password: BINDING_PW },
+    });
+    noSecret(access);
+  });
+
+  it("disable: off first, then the login and its grant records go", async () => {
+    state.locked = {
+      ...dbService({
+        dbClientEnabled: true,
+        dbClientLogin: "menara_rw_kestrel_qa",
+      }),
+      login: "menara_rw_kestrel_qa",
+    };
+    state.granted.add(`${SVC_ID}|kestrel_qa|full`);
+    state.granted.add(`${SVC_ID}|kestrel_reports|full`);
+    state.granted.add(`${SVC_ID}|kestrel_qa|read`);
+    const access = await svc.disableDbClient(ENV_ID);
+    expect(state.sets[0]).toEqual({ dbClientEnabled: false });
+    expect(provision.disableDbClientLogin).toHaveBeenCalledWith(
+      expect.anything(),
+      { environmentId: ENV_ID, login: "menara_rw_kestrel_qa" }
+    );
+    expect([...state.granted]).toEqual([`${SVC_ID}|kestrel_qa|read`]);
+    expect(access).toMatchObject({ enabled: false, login: null });
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        data: { environment: "Kestrel QA", enabled: "false" },
+      }),
+    ]);
+  });
+
+  it("disable: a failed drop keeps the login recorded and says why, redacted", async () => {
+    state.locked = { login: "menara_rw_kestrel_qa" };
+    environment.service = dbService({ dbClientPassword: RW_PW });
+    provision.disableDbClientLogin.mockRejectedValue(
+      new Error(`could not drop with ${RW_PW}`)
+    );
+    const failed = await svc.disableDbClient(ENV_ID).catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientDropFailed");
+    expect((failed as Error).message).not.toContain(RW_PW);
+    expect(state.sets.some((s) => s.dbClientLogin === null)).toBe(false);
+  });
+
+  it("refuses while a teardown runs", async () => {
+    state.tearingDown = true;
+    const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("teardownRunning");
+    expect(provision.enableDbClientLogin).not.toHaveBeenCalled();
+  });
+});
+
+describe("ensureDatabaseGrant", () => {
+  const enabled = () =>
+    dbService({
+      dbClientEnabled: true,
+      dbClientLogin: "menara_rw_kestrel_qa",
+      dbClientPassword: RW_PW,
+    });
+
+  it("grants the full login once per database, then costs no server call", async () => {
+    state.locked = {
+      environmentId: ENV_ID,
+      enabled: true,
+      login: "menara_rw_kestrel_qa",
+      readEnabled: false,
+      readLogin: null,
+    };
+    await svc.ensureDatabaseGrant(enabled() as never, `odd "name']`, "full");
+    await svc.ensureDatabaseGrant(enabled() as never, `odd "name']`, "full");
+    expect(provision.grantDbClientDatabase).toHaveBeenCalledTimes(1);
+    expect(provision.grantDbClientDatabase.mock.calls[0]?.[1]).toMatchObject({
+      database: `odd "name']`,
+      login: "menara_rw_kestrel_qa",
+      readLogin: null,
+    });
+    expect(state.granted.has(`${SVC_ID}|odd "name']|full`)).toBe(true);
+  });
+
+  it("refuses while DB client access is off", async () => {
+    state.locked = { environmentId: ENV_ID, enabled: false, login: null };
+    const failed = await svc
+      .ensureDatabaseGrant(dbService() as never, "kestrel_qa", "full")
+      .catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientDisabled");
+    expect(provision.grantDbClientDatabase).not.toHaveBeenCalled();
+  });
+
+  it("a shared binding's full access needs no grant", async () => {
+    await svc.ensureDatabaseGrant(
+      dbService({ dbKind: "shared" }) as never,
+      "kestrel_qa",
+      "full"
+    );
+    expect(provision.grantDbClientDatabase).not.toHaveBeenCalled();
+    expect(state.granted.size).toBe(0);
+  });
+
+  it("read: refused without the read-only login", async () => {
+    state.locked = {
+      environmentId: ENV_ID,
+      readEnabled: false,
+      readLogin: null,
+    };
+    const failed = await svc
+      .ensureDatabaseGrant(dbService() as never, "kestrel_reports", "read")
+      .catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientReadOnlyLoginMissing");
+    expect(grantRead).not.toHaveBeenCalled();
+  });
+
+  it("read: grants the read-only login and stores the password it now has, encrypted", async () => {
+    state.locked = {
+      environmentId: ENV_ID,
+      readEnabled: true,
+      readLogin: "menara_ro_kestrel_qa",
+    };
+    grantRead.mockResolvedValue({ password: RO_PW });
+    await svc.ensureDatabaseGrant(
+      dbService({
+        assistantDbEnabled: true,
+        assistantDbLogin: "menara_ro_kestrel_qa",
+        dbClientLogin: "menara_rw_kestrel_qa",
+      }) as never,
+      "kestrel_reports",
+      "read"
+    );
+    expect(grantRead.mock.calls[0]?.[1]).toMatchObject({
+      login: "menara_ro_kestrel_qa",
+      database: "kestrel_reports",
+      appRoles: ["menara_rw_kestrel_qa"],
+    });
+    const stored = state.sets.find((s) => "assistantDbPassword" in s);
+    expect(decryptSecret(stored?.assistantDbPassword as string)).toBe(RO_PW);
+    expect(state.granted.has(`${SVC_ID}|kestrel_reports|read`)).toBe(true);
+  });
+
+  it("a TRUSTWORTHY SQL Server database stays ungranted, coded", async () => {
+    state.locked = {
+      environmentId: ENV_ID,
+      enabled: true,
+      login: "menara_rw_kestrel_qa",
+    };
+    const { dbClientTrustworthy } = await import("@/lib/db-client/provision");
+    provision.grantDbClientDatabase.mockRejectedValue(
+      dbClientTrustworthy("kestrel_reports")
+    );
+    const failed = await svc
+      .ensureDatabaseGrant(enabled() as never, "kestrel_reports", "full")
+      .catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientTrustworthy");
+    expect(state.granted.size).toBe(0);
+  });
+});
+
+describe("dbClientCredentials and preflight", () => {
+  it("full: the DB client login; read: the read-only login; none while off", async () => {
+    expect(await svc.dbClientCredentials(dbService() as never, "full")).toBe(
+      null
+    );
+    expect(
+      await svc.dbClientCredentials(
+        dbService({
+          dbClientEnabled: true,
+          dbClientLogin: "menara_rw_kestrel_qa",
+          dbClientPassword: RW_PW,
+        }) as never,
+        "full"
+      )
+    ).toEqual({ user: "menara_rw_kestrel_qa", password: RW_PW });
+    expect(
+      await svc.dbClientCredentials(
+        dbService({
+          assistantDbEnabled: true,
+          assistantDbLogin: "menara_ro_kestrel_qa",
+          assistantDbPassword: RO_PW,
+        }) as never,
+        "read"
+      )
+    ).toEqual({ user: "menara_ro_kestrel_qa", password: RO_PW });
+  });
+
+  it("preflight without a login answers coded, no connection", async () => {
+    expect(
+      await svc.preflight(dbService() as never, "kestrel_qa", { kind: "read" })
+    ).toEqual({ ok: false, code: "dbClientReadOnlyLoginMissing", params: {} });
+    expect(provision.preflightLogin).not.toHaveBeenCalled();
+  });
+});
+
+// --- Wiring without a runtime of its own ----------------------------------------
+
+type Messages = Record<string, Record<string, unknown>>;
+const messages = (locale: string): Messages =>
+  JSON.parse(readFileSync(`messages/${locale}.json`, "utf8"));
+
+function leaves(node: unknown, prefix = ""): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  if (node && typeof node === "object") {
+    for (const [key, value] of Object.entries(node)) {
+      const path = prefix ? `${prefix}.${key}` : key;
+      for (const [k, v] of leaves(value, path)) out.set(k, v);
+    }
+  } else {
+    out.set(prefix, node);
+  }
+  return out;
+}
+
+// Every code the toggle, the grants and the preflight can answer.
+const ERROR_KEYS = [
+  "dbClientNoDatabase",
+  "dbClientLoginExists",
+  "dbClientUnavailable",
+  "dbClientProvisionFailed",
+  "dbClientDropFailed",
+  "dbClientLoginMissing",
+  "dbClientDisabled",
+  "dbClientReadOnlyLoginMissing",
+  "dbClientGrantFailed",
+  "dbClientTrustAuth",
+  "dbClientTrustworthy",
+  "dbClientPreflightFailed",
+  "dbClientBindingPasswordMissing",
+  "dbClientAccessBlocksRebind",
+  "dbClientLoginRecorded",
+  "projectHasDbClientLogins",
+  "dbClientForwardingDisabled",
+  "dbClientUnreachable",
+  "dbClientAuthFailed",
+  "dbClientTls",
+  "dbClientTimeout",
+  "dbClientUnsupportedRuntime",
+  "dbClientTooManySessions",
+  "dbClientConnectionLost",
+];
+
+describe("DB client access messages", () => {
+  const en = leaves(messages("en").environmentSettings?.dbClient);
+  for (const locale of locales) {
+    it(`${locale} words the toggle, its errors, its activity entry and teardown step`, () => {
+      const m = messages(locale);
+      const own = leaves(m.environmentSettings?.dbClient);
+      expect([...own.keys()].sort()).toEqual([...en.keys()].sort());
+      const all: [string, unknown][] = [
+        ...own,
+        ...ERROR_KEYS.map((k) => [k, m.actionErrors?.[k]] as [string, unknown]),
+        ["activity", m.activity?.environmentDbClientAccess],
+        [
+          "teardown",
+          (m.teardown?.steps as Record<string, unknown>)?.drop_db_client_login,
+        ],
+      ];
+      for (const [key, value] of all) {
+        expect(typeof value, key).toBe("string");
+        expect(String(value).trim(), key).not.toBe("");
+        expect(String(value), key).not.toMatch(/<[a-z]+>/i);
+        expect(String(value).toLowerCase(), key).not.toContain("panel");
+        new IntlMessageFormat(
+          applyBranding(String(value), {
+            appName: "Menara",
+            companyName: null,
+            allowedEmailDomain: "example.com",
+          }),
+          locale
+        );
+      }
+      const select = String(m.actionErrors?.dbClientUnavailable);
+      for (const branch of [
+        "incomplete",
+        "adminPasswordMissing",
+        "kubernetes",
+        "other",
+      ]) {
+        expect(select, branch).toContain(`${branch} {`);
+      }
+      expect(own.get("enabledAs")).toContain("{login}");
+      expect(own.get("leftover")).toContain("{login}");
+      for (const token of ["{actor}", "{environment}", "{enabled, select"]) {
+        expect(m.activity?.environmentDbClientAccess, token).toContain(token);
+      }
+    });
+  }
+
+  it("the activity page renders environment.dbClientAccess", () => {
+    expect(
+      readFileSync(
+        "web/routes/$locale/_app/-components/admin/activity-feed.tsx",
+        "utf8"
+      )
+    ).toMatch(
+      /case "environment\.dbClientAccess":\s*return t\("environmentDbClientAccess"/
+    );
+  });
+
+  it("the Database tab shows the toggle next to the Assistant's, admin/infra only", () => {
+    const tab = readFileSync(
+      "web/routes/$locale/_app/-components/env/settings/database-tab.tsx",
+      "utf8"
+    );
+    expect(tab.indexOf("<DbClientAccess")).toBeGreaterThan(
+      tab.indexOf("<AssistantDbAccess")
+    );
+    const toggle = readFileSync(
+      "web/routes/$locale/_app/-components/env/settings/db-client-access.tsx",
+      "utf8"
+    );
+    expect(toggle).toContain("disabled={!canManageServers || blocked || busy}");
+    expect(toggle).toContain("unavailable.$" + "{reason}");
+  });
+});
+
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return sources(path);
+    return /\.tsx?$/.test(name) ? [path] : [];
+  });
+}
+
+describe("who names the db_client_* columns", () => {
+  it("only the toggle, the grants, the lifecycle hooks and the secret plumbing", () => {
+    const allowed = new Set([
+      "lib/db/schema.ts",
+      // Decrypts the password for server use, strips it for clients.
+      "lib/environments.ts",
+      "server/services/db-client-access.ts",
+      // The teardown step that drops the login.
+      "lib/teardown/db-client.ts",
+      "lib/teardown/repository.ts",
+      "lib/teardown/plan.ts",
+      // The rebind and delete guards read them.
+      "server/services/environments.ts",
+      "server/services/project-catalog.ts",
+      // db-markers reads which clusters hold one.
+      "lib/remark/db-markers.ts",
+      // A SQL Server restore drops the login's user from the previous copy
+      // (the swap context carries the login).
+      "lib/jobs/processor.ts",
+      "lib/jobs/restore-swap.ts",
+      "lib/jobs/previous-copy.ts",
+    ]);
+    const offenders = [...sources("lib"), ...sources("server")].filter(
+      (path) =>
+        !allowed.has(path) &&
+        /dbClient(Enabled|Login|Password|EnabledAt|EnabledBy|TrustServerCertificate)\b/.test(
+          readFileSync(path, "utf8")
+        )
+    );
+    expect(offenders).toEqual([]);
+    // The guards and db-markers only read them.
+    for (const path of [
+      "server/services/environments.ts",
+      "server/services/project-catalog.ts",
+      "lib/remark/db-markers.ts",
+    ]) {
+      expect(readFileSync(path, "utf8"), path).not.toMatch(
+        /dbClient(Enabled|Login|Password)\w*\s*:\s*(?!\()/
+      );
+    }
+  });
+});
+
+describe("the db_client migration", () => {
+  it("is expand-only and adds drop_db_client_login to teardown_step_kind", () => {
+    const sql = readFileSync(
+      "drizzle/20261207000011_db_client/migration.sql",
+      "utf8"
+    );
+    expect(sql.startsWith("SET LOCAL lock_timeout = '5s';")).toBe(true);
+    expect(sql).toContain(
+      `ALTER TYPE "teardown_step_kind" ADD VALUE IF NOT EXISTS 'drop_db_client_login'`
+    );
+    expect(sql).toContain('CREATE TABLE "db_client_grants"');
+    expect(sql).toContain("ON DELETE CASCADE");
+    expect(sql).toContain(
+      '"db_client_trust_server_certificate" boolean DEFAULT true NOT NULL'
+    );
+    expect(sql).not.toMatch(/\b(DROP|RENAME)\b/);
+  });
+});

@@ -474,6 +474,34 @@ describe("recordTestRunFor", () => {
       action: "test.recorded",
       data: { key: "ACME-7", result: "pass", ...ACTIVITY_VIA },
     });
+    expect(recorded.calls[0]?.data).toEqual({
+      key: "ACME-7",
+      result: "pass",
+      viaChannel: "mcp",
+      viaClient: "Test Agent",
+      viaClientId: "client-1",
+    });
+  });
+
+  it("tags a run recorded through the Assistant with its conversation", async () => {
+    await testRuns.recordTestRunFor(
+      scopeOf("qa"),
+      { issueId: ISSUE_ID, passed: false },
+      {
+        channel: "assistant",
+        client: "Assistant",
+        conversationId: "conv-1",
+        approvalId: "approval-1",
+      }
+    );
+    expect(recorded.calls.at(-1)?.data).toEqual({
+      key: "ACME-7",
+      result: "fail",
+      viaChannel: "assistant",
+      viaClient: "Assistant",
+      viaConversationId: "conv-1",
+      approvalId: "approval-1",
+    });
   });
 
   it("answers no_environment for an issue without one", async () => {

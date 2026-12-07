@@ -5,6 +5,7 @@ import {
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { runs } from "@/lib/db/schema";
@@ -105,11 +106,7 @@ export async function recordTestRunFor(
           jiraKey: issue.jiraKey,
         }),
         result: input.passed ? "pass" : "fail",
-        ...(via && {
-          viaClient: via.client,
-          viaClientId: via.clientId,
-          ...(via.approvalId && { approvalId: via.approvalId }),
-        }),
+        ...viaActivityData(via),
       },
     });
     return { success: true };

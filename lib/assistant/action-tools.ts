@@ -232,8 +232,8 @@ export function assistantCaller(ctx: ToolContext): AgentCaller {
 
 /**
  * Counts one write against the conversation's minute quota: every call
- * that may change something, approved ones and approval requests included
- * (Ruling 19).
+ * whose input writes and every approval request (Ruling 19); the approved
+ * call itself is not counted again (Ruling 21).
  */
 export function consumeAssistantWrite(
   conversationId: string
@@ -317,7 +317,9 @@ export async function callAssistantAction(
   opts: CallOptions = {}
 ): Promise<ActionToolResult> {
   const caller = assistantCaller(ctx);
-  if (await writesWith(action.def, input)) {
+  // An approved call was counted when its approval was requested (Ruling
+  // 21): once the person approved, the quota never refuses it.
+  if (!opts.preApproved && (await writesWith(action.def, input))) {
     const quota = await consumeAssistantWrite(caller.bindingKey);
     if (!quota.ok) {
       return failed(

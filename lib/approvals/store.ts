@@ -8,6 +8,7 @@ import type {
   EnvironmentKind,
 } from "@/lib/actions/types";
 import { recordActivity } from "@/lib/activity";
+import { viaActivityData, writeViaOf } from "@/lib/activity-via";
 import type { SettledApproval } from "@/lib/assistant/approval-turns";
 import { instanceOrigin } from "@/lib/assistant/tools/links";
 import { db } from "@/lib/db";
@@ -212,9 +213,7 @@ async function announceRequest(
         action: binding.actionId,
         channel: binding.channel,
         client: clientName ?? "",
-        ...(binding.channel === "mcp" &&
-          via.client &&
-          via.clientId && { viaClient: via.client, viaClientId: via.clientId }),
+        ...viaActivityData(writeViaOf({ via })),
       },
     }),
   ]);

@@ -5,7 +5,6 @@ import type {
   ApprovalSummary,
   EnvironmentKind,
 } from "@/lib/actions/types";
-import type { WriteVia } from "@/lib/activity";
 import { createAutoToolContext } from "@/lib/assistant/auto-context";
 import type { ToolContext } from "@/lib/assistant/tool-defs";
 import { buildAssistantViewer } from "@/lib/assistant/viewer";
@@ -90,31 +89,7 @@ export function toolRefused(tool: string, message: string): CodedHTTPException {
   });
 }
 
-/** How the Assistant is named on activity rows ("via Assistant"). */
-const ASSISTANT_CLIENT = "Assistant";
-
-/**
- * The `via` a tool core records on its activity row: the MCP client (name
- * and id), or the Assistant and its conversation, plus the approval the
- * call consumed. A UI call records none.
- */
-export function writeViaOf(ctx: ActionContext): WriteVia | undefined {
-  const { via, approvalId } = ctx;
-  if (via.channel === "ui") return undefined;
-  const base: WriteVia =
-    via.channel === "assistant"
-      ? {
-          channel: "assistant",
-          client: ASSISTANT_CLIENT,
-          ...(via.conversationId && { conversationId: via.conversationId }),
-        }
-      : {
-          channel: "mcp",
-          client: via.client ?? "",
-          clientId: via.clientId ?? "",
-        };
-  return approvalId ? { ...base, approvalId } : base;
-}
+export { writeViaOf } from "@/lib/activity-via";
 
 /** An environment's kind; null when unset (or the row is gone). */
 export async function environmentKindOf(

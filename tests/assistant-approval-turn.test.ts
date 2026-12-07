@@ -590,6 +590,20 @@ describe("a call that needs the person's approval", () => {
     expect(shredRuns).not.toHaveBeenCalled();
   });
 
+  it("runs an approved call even when the chat's write quota is full", async () => {
+    const { pending } = await askToShred();
+    const [row] = store.rows;
+    if (!row) throw new Error("expected an approval");
+    row.status = "approved";
+    limits.counts.set(
+      `assistant:rl:write:${CONVERSATION_ID}`,
+      ASSISTANT_WRITE_LIMIT
+    );
+    await continueWith(withDecision(pending, row.id, "approved"));
+    expect(shredRuns).toHaveBeenCalledTimes(1);
+    expect(row.status).toBe("consumed");
+  });
+
   it("sends the model a denied result after a denial, never running the core", async () => {
     const { pending } = await askToShred();
     const [row] = store.rows;

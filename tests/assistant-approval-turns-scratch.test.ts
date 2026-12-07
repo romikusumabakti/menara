@@ -287,6 +287,22 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
     expect(turns.queued).toEqual([continuation?.id]);
   });
 
+  it("records the Assistant and its conversation on approval.requested", async () => {
+    const approval = await ask("w0");
+    const [row] = await d
+      .select()
+      .from(schema.activityLog)
+      .where(eq(schema.activityLog.entityId, approval.id));
+    expect(row?.data).toEqual({
+      action: "widget.shred",
+      channel: "assistant",
+      client: "",
+      viaChannel: "assistant",
+      viaClient: "Assistant",
+      viaConversationId: CONVERSATION,
+    });
+  });
+
   it("continues after a denial with approvalDenied", async () => {
     const approval = await ask("w0");
     await awaiting([approval.id]);

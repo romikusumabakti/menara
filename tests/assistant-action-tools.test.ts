@@ -307,7 +307,8 @@ describe("the write quota", () => {
     expect((await callAssistantAction(other, touch, { name: "a" })).ok).toBe(
       true
     );
-    // A continuation's approved call counts too (Ruling 19).
+    // A continuation's approved call was counted when it was requested
+    // (Ruling 21): the quota never refuses it after the person approved.
     expect(
       await callAssistantAction(
         ctx,
@@ -315,7 +316,7 @@ describe("the write quota", () => {
         { name: "a" },
         { preApproved: "approval-1" }
       )
-    ).toMatchObject({ ok: false, code: "assistantWriteLimited" });
+    ).toMatchObject({ ok: true });
   });
 
   it("counts a per-input action only for an input that writes", async () => {

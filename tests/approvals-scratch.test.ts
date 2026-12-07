@@ -272,6 +272,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
           action: "database.drop",
           channel: "mcp",
           client: "ACME Agent",
+          viaChannel: "mcp",
           viaClient: "ACME Agent",
           viaClientId: "client-1",
         },

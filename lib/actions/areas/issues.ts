@@ -66,7 +66,9 @@ function issueAction<I extends z.ZodType>(def: {
     environment: "none",
     risk: "write",
     mcpName: def.spec.name,
-    ...(def.spec.annotations.idempotentHint && { idempotent: true }),
+    ...(def.spec.idempotent && { idempotent: true }),
+    ...(def.spec.destructiveHint && { destructiveHint: true }),
+    mcpTitle: def.spec.title,
     projectOf: (input: z.infer<I>, scope: AccessScope) =>
       refusingCoded(() => def.target(viewerRef(scope), input)),
     summary: (input: z.infer<I>) => ({

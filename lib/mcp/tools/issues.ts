@@ -139,18 +139,12 @@ export async function resolveIssues(
   return found;
 }
 
-const WRITE = {
-  readOnlyHint: false,
-  openWorldHint: false,
-  destructiveHint: false,
-} as const;
-
 export const bulkUpdateSpec = {
   name: "bulk_update_issues",
+  title: "Update issues in bulk",
   description:
     "Set one status, or one assignee, on up to 100 issues at once. Give exactly one of status and assignee (an email, or none to unassign). All or nothing: an unknown key or an issue you may not change refuses the whole call.",
   input: bulkInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof bulkInput>;
 
 export async function bulkUpdateCore(
@@ -202,10 +196,10 @@ export async function bulkUpdateCore(
 
 export const recordTestRunSpec = {
   name: "record_test_run",
+  title: "Record test run",
   description:
     "Record a QA test result (passed or failed, with an optional note) against an issue. The issue must be pinned to an environment (issueHasNoEnvironment otherwise).",
   input: testRunInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof testRunInput>;
 
 export async function recordTestRunCore(

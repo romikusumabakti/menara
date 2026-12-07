@@ -97,6 +97,20 @@ export type ActionContext = {
 // are bivariant; plain function properties are not under strictFunctionTypes).
 type ByInput<I, R> = { decide(input: I): R }["decide"];
 
+/** One UI permission statement, on a project (the target's) or the org. */
+export type ActionPermission =
+  | { project: ProjectPermissions }
+  | { org: OrgPermissions };
+
+/**
+ * A statement per input: `of` picks the one a call needs, `variants` are
+ * all it can pick (an agent is offered the action when it holds any).
+ */
+export type PerInputPermission<I> = {
+  variants: readonly ActionPermission[];
+  of: ByInput<I, ActionPermission>;
+};
+
 export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   /** `area.verb` in camelCase segments, e.g. `database.drop`. */
   id: `${string}.${string}`;
@@ -105,8 +119,11 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   /** The LLM-facing description (English). */
   description: string;
   input: I;
-  /** The same statement the UI checks. */
-  permission: { project: ProjectPermissions } | { org: OrgPermissions };
+  /**
+   * The same statement the UI checks; per input when the UI checks a
+   * different one per variant (a service stop vs a restart).
+   */
+  permission: ActionPermission | PerInputPermission<z.infer<I>>;
   /** The UI requires a strong sign-in. */
   strong: boolean | ByInput<z.infer<I>, boolean>;
   environment: ActionEnvironment;
@@ -121,6 +138,13 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   /** Further tool names the action answers to (earlier names). */
   aliases?: string[];
   idempotent?: boolean;
+  /** The MCP tool title (English) the tool has always carried. */
+  mcpTitle?: string;
+  /**
+   * MCP's destructiveHint when it is not the risk's: a write that changes
+   * what is running (a deploy, a service stop) though nothing is lost.
+   */
+  destructiveHint?: boolean;
   /** `writeOnly`: may set a secret; its output never contains a value. */
   secrets?: "none" | "writeOnly";
   /** The environment the input targets (agentRule/dbClient actions). */

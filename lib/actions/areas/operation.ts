@@ -59,7 +59,9 @@ export function operationAction<I extends z.ZodType>(
     risk: "write",
     ...(def.interrupts && { interrupts: def.interrupts }),
     mcpName: def.spec.name,
-    ...(def.spec.annotations.idempotentHint && { idempotent: true }),
+    ...(def.spec.idempotent && { idempotent: true }),
+    ...(def.spec.destructiveHint && { destructiveHint: true }),
+    mcpTitle: def.spec.title,
     environmentOf: async (input: z.infer<I>, scope: AccessScope) => {
       const env = await refusingCoded(() => def.resolve(scope, input));
       return { id: env.id, kind: await environmentKindOf(env.id) };

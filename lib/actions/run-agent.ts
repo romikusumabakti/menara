@@ -16,6 +16,7 @@ import {
 } from "@/lib/actions/errors";
 import { canonicalInputHash } from "@/lib/actions/input-hash";
 import { filterAgentOutput } from "@/lib/actions/output-filter";
+import { permissionFor, permissionVariants } from "@/lib/actions/permission";
 import { getAction } from "@/lib/actions/registry";
 import type {
   ActionDefinition,
@@ -96,15 +97,19 @@ export function permittedAnywhere(
   scope: AccessScope,
   permission: ActionDefinition["permission"]
 ): boolean {
-  if ("org" in permission) return canOrgAccess(scope.orgRole, permission.org);
-  return Object.values(scope.projectRoles).some((role) =>
-    canProject(role, permission.project)
+  return permissionVariants({ permission }).some((statement) =>
+    "org" in statement
+      ? canOrgAccess(scope.orgRole, statement.org)
+      : Object.values(scope.projectRoles).some((role) =>
+          canProject(role, statement.project)
+        )
   );
 }
 
 /**
- * Ruling 2: a non-read action's permission on the call's project or the
- * org (reads skip it, Ruling 12). A project action is checked on its
+ * Ruling 2: a non-read action's permission (the statement its input
+ * needs, Ruling 14) on the call's project or the org (reads skip it,
+ * Ruling 12). A project action is checked on its
  * environment's project, else on the project `projectOf` names
  * (registration requires one of the two); naming none is not found.
  */
@@ -114,7 +119,7 @@ async function assertPermitted(
   input: unknown,
   env: { id: string } | null
 ): Promise<void> {
-  const { permission } = def;
+  const permission = permissionFor(def, input);
   if ("org" in permission) {
     if (!canOrgAccess(scope.orgRole, permission.org)) {
       throw new ForbiddenError();

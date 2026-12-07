@@ -185,18 +185,12 @@ function issueSummary(
   };
 }
 
-const WRITE = {
-  readOnlyHint: false,
-  openWorldHint: false,
-  destructiveHint: false,
-} as const;
-
 export const createIssueSpec = {
   name: "create_issue",
+  title: "Create issue",
   description:
     "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names.",
   input: createIssueInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof createIssueInput>;
 
 export async function createIssueCore(
@@ -238,10 +232,11 @@ export async function createIssueCore(
 
 export const updateIssueSpec = {
   name: "update_issue",
+  title: "Update issue",
   description:
     "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set.",
   input: updateIssueInput,
-  annotations: { ...WRITE, idempotentHint: true },
+  idempotent: true,
 } as const satisfies ToolSpec<typeof updateIssueInput>;
 
 export async function updateIssueCore(
@@ -290,9 +285,9 @@ export async function updateIssueCore(
 
 export const addCommentSpec = {
   name: "add_issue_comment",
+  title: "Comment on issue",
   description: "Add a comment (Markdown) to an issue.",
   input: addCommentInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof addCommentInput>;
 
 export async function addCommentCore(
@@ -328,11 +323,12 @@ export async function resolveDeployEnvironment(
 
 export const deploySpec = {
   name: "deploy",
+  title: "Deploy build",
   description:
     "Deploy a CI build tag of the target's branch to a component of an environment. " +
     AGENT_ENVIRONMENT_RULE,
   input: deployInput,
-  annotations: { ...WRITE, destructiveHint: true },
+  destructiveHint: true,
 } as const satisfies ToolSpec<typeof deployInput>;
 
 /** Deploys the tag; the environment rule has been applied by the caller. */
@@ -358,11 +354,12 @@ export async function deployCore(
 
 export const rollbackSpec = {
   name: "rollback",
+  title: "Roll back",
   description:
     "Deploy the component's previous successful tag again. " +
     AGENT_ENVIRONMENT_RULE,
   input: rollbackInput,
-  annotations: { ...WRITE, destructiveHint: true },
+  destructiveHint: true,
 } as const satisfies ToolSpec<typeof rollbackInput>;
 
 /** Rolls back; the environment rule has been applied by the caller. */

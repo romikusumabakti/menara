@@ -182,12 +182,6 @@ function documentSummary(
   };
 }
 
-const WRITE = {
-  readOnlyHint: false,
-  openWorldHint: false,
-  destructiveHint: false,
-} as const;
-
 /** Who the knowledge cores record as acting. */
 function actorOf(who: ViewerRef): KnowledgeActor {
   return { userId: who.viewer.userId, role: who.viewer.orgRole };
@@ -195,10 +189,10 @@ function actorOf(who: ViewerRef): KnowledgeActor {
 
 export const createDocumentSpec = {
   name: "create_document",
+  title: "Create document",
   description:
     "Create a knowledge document in a collection (by name, slug or id). It is a draft only you see unless publish is true. An unknown collection is refused with the valid names.",
   input: createDocumentInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof createDocumentInput>;
 
 export async function createDocumentCore(
@@ -224,10 +218,10 @@ export async function createDocumentCore(
 
 export const updateDocumentSpec = {
   name: "update_document",
+  title: "Update document",
   description:
     "Change a knowledge document's title or publish state, or edit its text by exact replacement (edits: oldText must occur once). Give the version you read; a newer one is refused (versionConflict). Text edits are refused on a document whose read_knowledge view hides text, redacted lines or a cut tail (documentHasHiddenText); edit those in the web UI. Nothing is written when any edit fails.",
   input: updateDocumentInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof updateDocumentInput>;
 
 export async function updateDocumentCore(
@@ -299,10 +293,10 @@ export async function updateDocumentCore(
 
 export const moveDocumentSpec = {
   name: "move_document",
+  title: "Move document",
   description:
     "Move a knowledge document, with its sub-documents, to the top level of another collection (by name, slug or id).",
   input: moveDocumentInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof moveDocumentInput>;
 
 export async function moveDocumentCore(

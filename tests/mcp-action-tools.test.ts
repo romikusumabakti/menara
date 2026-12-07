@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   Client,
   type ElicitRequestURLParams,
@@ -7,7 +8,13 @@ import {
 import { type CryptoKey, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
+import type { ActionPermission } from "@/lib/actions/types";
 import { MCP_RESOURCE } from "@/lib/mcp/config";
+import {
+  canOrgAccess,
+  canProject,
+  requiresStrongSignIn,
+} from "@/lib/permissions";
 
 // The MCP tools generated from the action registry (lib/mcp/action-tools),
 // through /api/mcp with the in-process SDK client: the listing by role, every
@@ -211,8 +218,8 @@ const { mcpRouter } = await import("@/server/routes/mcp");
 const { invalidateMcpEnabled } = await import("@/lib/mcp/config");
 const { resetGrantUsageThrottle } = await import("@/lib/mcp/gate");
 const { setRateLimitConnectionForTests } = await import("@/lib/mcp/rate-limit");
-const { AGENT_ACTIONS } = await import("@/lib/actions/index");
-const { permittedAnywhere } = await import("@/lib/actions/run-agent");
+const { autoToolCatalog } = await import("@/lib/assistant/tool-defs");
+const { buildAssistantViewer } = await import("@/lib/assistant/viewer");
 
 const app = createBaseApp().route("/api/mcp", mcpRouter);
 
@@ -346,31 +353,94 @@ const deployVia = (approvalId?: string) => ({
   ...(approvalId && { approvalId }),
 });
 
+// What MCP listed before the registry (lib/mcp at f0512de3): the
+// Assistant's automatic read catalog for the viewer, get_run, and each
+// write tool whose statement the role holds in a visible project (or on the
+// org, outside the strong-only statements).
+const PREVIOUS_WRITES: Record<string, ActionPermission> = {
+  create_issue: { project: { issue: ["write"] } },
+  update_issue: { project: { issue: ["write"] } },
+  add_issue_comment: { project: { issue: ["write"] } },
+  bulk_update_issues: { project: { issue: ["write"] } },
+  record_test_run: { project: { issue: ["write"] } },
+  create_document: { org: { knowledge: ["write"] } },
+  update_document: { org: { knowledge: ["write"] } },
+  move_document: { org: { knowledge: ["write"] } },
+  deploy: { project: { deploy: ["run"] } },
+  rollback: { project: { deploy: ["rollback"] } },
+  lock_deploys: { project: { deploy: ["run"] } },
+  unlock_deploys: { project: { deploy: ["run"] } },
+  create_backup: { project: { database: ["backup"] } },
+  set_backup_note: { project: { database: ["backup"] } },
+  create_database: { project: { database: ["create"] } },
+  control_service: { project: { service: ["restart"] } },
+  set_mock_time: { project: { clock: ["control"] } },
+};
+
+function previousListing(scope: AccessScope): string[] {
+  const reads = autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name);
+  const writes = Object.entries(PREVIOUS_WRITES)
+    .filter(([, permission]) =>
+      "project" in permission
+        ? Object.values(scope.projectRoles).some((role) =>
+            canProject(role, permission.project)
+          )
+        : canOrgAccess(scope.orgRole, permission.org) &&
+          !requiresStrongSignIn(permission.org)
+    )
+    .map(([name]) => name);
+  return [...reads, "get_run", ...writes].sort();
+}
+
 describe("MCP tools from the action registry", () => {
-  it("lists the registry's MCP actions the role may do, by their tool names", async () => {
-    for (const role of ["engineer", "qa"] as const) {
-      state.scope = scopeAs(role);
+  it("lists per role exactly what MCP listed before the registry", async () => {
+    const scopes: Record<string, AccessScope> = {
+      staff: { ...scopeAs("engineer"), orgRole: "staff", projectRoles: {} },
+      "engineer without projects": { ...scopeAs("engineer"), projectRoles: {} },
+      engineer: scopeAs("engineer"),
+      qa: scopeAs("qa"),
+      ba: { ...scopeAs("qa"), orgRole: "ba" },
+      observer: {
+        ...scopeAs("engineer"),
+        orgRole: "observer",
+        projectRoles: { [ACME_ID]: "viewer" },
+        seesAllProjects: true,
+      },
+      admin: scopeAs("admin"),
+    };
+    for (const [label, scope] of Object.entries(scopes)) {
+      state.scope = scope;
       const client = await connect("modern-plain");
       const listed = (await client.listTools()).tools.map((t) => t.name);
       await client.close();
-      const expected = AGENT_ACTIONS.filter(
-        (def) =>
-          !def.channels?.length &&
-          permittedAnywhere(state.scope as AccessScope, def.permission)
-      ).map((def) => def.mcpName);
-      expect(listed.sort(), role).toEqual([...expected].sort());
+      expect(listed.sort(), label).toEqual(previousListing(scope));
     }
-    // QA may not deploy; the chat-only tools never reach MCP.
+  });
+
+  it("lists control_service for QA (restart) though a stop needs service:control", async () => {
     state.scope = scopeAs("qa");
     const client = await connect("modern-plain");
     const names = (await client.listTools()).tools.map((t) => t.name);
     await client.close();
+    expect(names).toContain("control_service");
     expect(names).toContain("create_issue");
     expect(names).not.toContain("deploy");
+    // The chat-only tools never reach MCP.
     expect(names).not.toContain("read_upload");
   });
 
-  it("annotates each tool from its action's risk and names the scope", async () => {
+  it("keeps today's MCP tool titles", async () => {
+    const client = await connect("modern-plain");
+    const tools = (await client.listTools()).tools;
+    await client.close();
+    const titleOf = (name: string) => tools.find((t) => t.name === name)?.title;
+    expect(titleOf("deploy")).toBe("Deploy build");
+    expect(titleOf("create_issue")).toBe("Create issue");
+    expect(titleOf("get_run")).toBe("Get run");
+    expect(titleOf("list_issues")).toBeUndefined();
+  });
+
+  it("keeps today's annotations and names the scope", async () => {
     const client = await connect("modern-plain");
     const tools = (await client.listTools()).tools;
     await client.close();
@@ -380,6 +450,11 @@ describe("MCP tools from the action registry", () => {
       openWorldHint: false,
     });
     expect(byName("deploy")?.annotations).toEqual({
+      readOnlyHint: false,
+      openWorldHint: false,
+      destructiveHint: true,
+    });
+    expect(byName("create_issue")?.annotations).toEqual({
       readOnlyHint: false,
       openWorldHint: false,
       destructiveHint: false,
@@ -453,6 +528,23 @@ describe("MCP tools from the action registry", () => {
     expect(result.isError).toBe(true);
     expect(textOf(result)).toMatch(/^approvalRequired: /);
     expect(textOf(result)).toContain(`${ORIGIN}/approvals/approval-1`);
+    expect(deploys.deployTagFor).not.toHaveBeenCalled();
+  });
+
+  it("answers a 2026-07-28 client that accepts without approving with the text, once", async () => {
+    useEnvironment("demo");
+    // The person opens the page but decides nothing.
+    const onElicit = vi.fn(async () => "accept" as const);
+    const client = await connect("modern-url", onElicit);
+    const result = await client.callTool(DEPLOY);
+    await client.close();
+    expect(onElicit).toHaveBeenCalledOnce();
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/^approvalRequired: /);
+    expect(textOf(result)).toContain("approval-1");
+    expect(approvals.rows).toEqual([
+      expect.objectContaining({ id: "approval-1", status: "pending" }),
+    ]);
     expect(deploys.deployTagFor).not.toHaveBeenCalled();
   });
 
@@ -623,5 +715,19 @@ describe("MCP tools from the action registry", () => {
         .filter(([key]) => key.startsWith(`mcp:rl:${kind}:${USER_ID}:`))
         .reduce((sum, [, value]) => sum + value, 0);
     expect(counted("write")).toBe(1);
+  });
+});
+
+describe("consent labels", () => {
+  it("state the approval path for deploys and databases", () => {
+    const en = JSON.parse(readFileSync("messages/en.json", "utf8")) as {
+      oauthConsent: Record<string, string>;
+    };
+    for (const key of ["scopeDeploysWrite", "scopeDatabasesWrite"]) {
+      const label = en.oauthConsent[key] ?? "";
+      expect(label, key).toMatch(/demo/i);
+      expect(label, key).toMatch(/approval/i);
+      expect(label, key).toMatch(/release.*prod.*admin/i);
+    }
   });
 });

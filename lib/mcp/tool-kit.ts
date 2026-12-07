@@ -1,7 +1,4 @@
-import type {
-  CallToolResult,
-  ToolAnnotations,
-} from "@modelcontextprotocol/server";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { assignableUsersWhere } from "@/lib/assignees";
@@ -211,15 +208,19 @@ export async function resolveAssignee(
 }
 
 /**
- * A tool as agents see it: its name, description, input and MCP
- * annotations. The action registry (lib/actions/areas) defines each tool
- * from its spec; the MCP adapter (lib/mcp/action-tools) lists it from there.
+ * A tool as agents see it: its name, MCP title, description and input, and
+ * the MCP hints it has always carried (idempotent; destructive for a write
+ * that changes what is running). The action registry (lib/actions/areas)
+ * defines each tool from its spec; the MCP adapter (lib/mcp/action-tools)
+ * lists it from the action.
  */
 export type ToolSpec<I extends z.ZodType> = {
   name: string;
+  title: string;
   description: string;
   input: I;
-  annotations: ToolAnnotations;
+  idempotent?: true;
+  destructiveHint?: true;
 };
 
 /**

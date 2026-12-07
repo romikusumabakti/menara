@@ -43,6 +43,7 @@ function knowledgeAction<I extends z.ZodType>(def: {
     environment: "none",
     risk: "write",
     mcpName: def.spec.name,
+    mcpTitle: def.spec.title,
     summary: (input: z.infer<I>) => ({
       titleKey: `actions.${def.id}`,
       params: definedParams(def.params(input)),

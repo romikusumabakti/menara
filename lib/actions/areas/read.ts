@@ -217,6 +217,7 @@ const getRun = defineAction({
   environment: "none",
   risk: "read",
   mcpName: getRunSpec.name,
+  mcpTitle: getRunSpec.title,
   projectOf: async () => null,
   outputFilter: { secretLines: ["log", "message"] },
   summary: plainSummary("run.get"),

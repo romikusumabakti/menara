@@ -130,12 +130,6 @@ const queued = (env: OperationEnvironment, runId: string) => ({
   runUrl: runUrl(env.project, env.slug),
 });
 
-const WRITE = {
-  readOnlyHint: false,
-  openWorldHint: false,
-  destructiveHint: false,
-} as const;
-
 /** An operation tool's core, once its environment passed the rule. */
 type OperationCore<I extends z.ZodType> = (
   scope: AccessScope,
@@ -146,11 +140,12 @@ type OperationCore<I extends z.ZodType> = (
 
 export const lockDeploysSpec = {
   name: "lock_deploys",
+  title: "Lock deploys",
   description:
     "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its reason and expiry. " +
     AGENT_ENVIRONMENT_RULE,
   input: lockInput,
-  annotations: { ...WRITE, idempotentHint: true },
+  idempotent: true,
 } as const satisfies ToolSpec<typeof lockInput>;
 
 export const lockDeploysCore: OperationCore<typeof lockInput> = async (
@@ -180,11 +175,12 @@ export const lockDeploysCore: OperationCore<typeof lockInput> = async (
 
 export const unlockDeploysSpec = {
   name: "unlock_deploys",
+  title: "Unlock deploys",
   description:
     "Release the deploy lock of an environment; the newest held build of each target is queued. Only whoever set the lock, or the environment's owner, may. No lock: nothing happens. " +
     AGENT_ENVIRONMENT_RULE,
   input: unlockInput,
-  annotations: { ...WRITE, idempotentHint: true },
+  idempotent: true,
 } as const satisfies ToolSpec<typeof unlockInput>;
 
 export const unlockDeploysCore: OperationCore<typeof unlockInput> = async (
@@ -199,11 +195,11 @@ export const unlockDeploysCore: OperationCore<typeof unlockInput> = async (
 
 export const createBackupSpec = {
   name: "create_backup",
+  title: "Back up database",
   description:
     "Queue a database backup on an environment. Returns the run to follow with get_run. " +
     AGENT_ENVIRONMENT_RULE,
   input: backupInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof backupInput>;
 
 export const createBackupCore: OperationCore<typeof backupInput> = async (
@@ -227,11 +223,12 @@ export const createBackupCore: OperationCore<typeof backupInput> = async (
 
 export const setBackupNoteSpec = {
   name: "set_backup_note",
+  title: "Set backup note",
   description:
     "Set or clear (empty string) the note of an existing backup file on an environment. " +
     AGENT_ENVIRONMENT_RULE,
   input: backupNoteInput,
-  annotations: { ...WRITE, idempotentHint: true },
+  idempotent: true,
 } as const satisfies ToolSpec<typeof backupNoteInput>;
 
 export const setBackupNoteCore: OperationCore<typeof backupNoteInput> = async (
@@ -246,11 +243,11 @@ export const setBackupNoteCore: OperationCore<typeof backupNoteInput> = async (
 
 export const createDatabaseSpec = {
   name: "create_database",
+  title: "Create database",
   description:
     "Queue the creation of an empty database on an environment's database server. Returns the run to follow with get_run. " +
     AGENT_ENVIRONMENT_RULE,
   input: createDatabaseInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof createDatabaseInput>;
 
 export const createDatabaseCore: OperationCore<
@@ -267,11 +264,12 @@ export const createDatabaseCore: OperationCore<
 
 export const controlServiceSpec = {
   name: "control_service",
+  title: "Control service",
   description:
     "Restart, start or stop the backend, frontend or db service of an environment. Stop takes the service down until someone starts it again, so a stop always waits for the person's approval. Restart is open to QA; start and stop need an engineer (a coded 403 otherwise). Returns the run to follow with get_run. " +
     AGENT_ENVIRONMENT_RULE,
   input: controlServiceInput,
-  annotations: { ...WRITE, destructiveHint: true },
+  destructiveHint: true,
 } as const satisfies ToolSpec<typeof controlServiceInput>;
 
 export const controlServiceCore: OperationCore<
@@ -289,11 +287,11 @@ export const controlServiceCore: OperationCore<
 
 export const setMockTimeSpec = {
   name: "set_mock_time",
+  title: "Set mock time",
   description:
     "Change the mock clock of an environment: travel (needs to, an ISO-8601 date-time), freeze, advance (needs by) or reset to real time. Durations are ISO-8601 and support only D, H, M and S units (e.g. PT90M, P3D); weeks, months and years are refused. An environment without a clock API cannot freeze. Returns the new clock state, or a run for an environment without a clock API. " +
     AGENT_ENVIRONMENT_RULE,
   input: mockTimeInput,
-  annotations: WRITE,
 } as const satisfies ToolSpec<typeof mockTimeInput>;
 
 export const setMockTimeCore: OperationCore<typeof mockTimeInput> = async (

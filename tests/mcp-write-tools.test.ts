@@ -841,14 +841,13 @@ describe("MCP write tools", () => {
     expect(params.valid).toHaveLength(20);
   });
 
-  it("annotates the write tools from their action's risk", async () => {
+  it("annotates deploy and rollback destructive", async () => {
     const client = await connect();
     try {
       const { tools } = await client.listTools();
       const byName = new Map(tools.map((t) => [t.name, t.annotations]));
-      // Deploys replace a build reversibly: risk "write", not destructive.
-      expect(byName.get("deploy")).toMatchObject({ destructiveHint: false });
-      expect(byName.get("rollback")).toMatchObject({ destructiveHint: false });
+      expect(byName.get("deploy")).toMatchObject({ destructiveHint: true });
+      expect(byName.get("rollback")).toMatchObject({ destructiveHint: true });
       expect(byName.get("create_issue")).toMatchObject({
         readOnlyHint: false,
         destructiveHint: false,

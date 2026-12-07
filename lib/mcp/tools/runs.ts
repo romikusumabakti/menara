@@ -25,10 +25,10 @@ export const runInput = z.object({
 
 export const getRunSpec = {
   name: "get_run",
+  title: "Get run",
   description:
     "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, and the tail of its log (secrets redacted). Only runs of projects you can see.",
   input: runInput,
-  annotations: { readOnlyHint: true, openWorldHint: false },
 } as const satisfies ToolSpec<typeof runInput>;
 
 export async function getRunCore(

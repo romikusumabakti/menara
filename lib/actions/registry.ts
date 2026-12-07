@@ -1,3 +1,4 @@
+import { permissionVariants } from "@/lib/actions/permission";
 import type { ActionDefinition } from "@/lib/actions/types";
 
 // Where the actions live once defined: by id, and by every MCP tool name an
@@ -40,7 +41,7 @@ function assertTargeted(def: AnyActionDefinition): void {
     );
   }
   if (
-    "project" in def.permission &&
+    permissionVariants(def).some((statement) => "project" in statement) &&
     def.environment === "none" &&
     !def.projectOf
   ) {

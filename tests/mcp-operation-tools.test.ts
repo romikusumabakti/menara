@@ -240,6 +240,12 @@ vi.mock("@/lib/run-progress", () => ({ createRun: jobs.createRun }));
 vi.mock("@/lib/teardown/guard", () => ({
   createRunUnlessTearingDown: jobs.guardedRun,
 }));
+// The approval store: a spy, so a test can see no approval was asked for.
+const approvalStore = vi.hoisted(() => ({ requestApproval: vi.fn() }));
+vi.mock("@/lib/approvals/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/approvals/store")>()),
+  requestApproval: approvalStore.requestApproval,
+}));
 vi.mock("@/lib/ssh", () => ({
   executeRemoteCommand: vi.fn(),
   streamRemoteCommand: vi.fn(),
@@ -556,19 +562,23 @@ describe("MCP operations tools", () => {
     expect(cores.createDatabaseBackupFor).not.toHaveBeenCalled();
   });
 
-  it("a QA user's control_service start gets the core's coded 403, not a challenge", async () => {
+  it("refuses a QA user's control_service stop before any approval, and lets QA restart", async () => {
     state.scope = scopeAs("qa");
     const actual = await vi.importActual<
       typeof import("@/server/services/services")
     >("@/server/services/services");
     cores.controlServiceFor.mockImplementation(actual.controlServiceFor);
-    const start = await call("control_service", {
+    // A stop needs service:control, which QA lacks: the runner's pre-check
+    // refuses it, so the person is never asked to approve it.
+    const stop = await call("control_service", {
       ...BASE,
       service: "backend",
-      action: "start",
+      action: "stop",
     });
-    expect(start.isError).toBe(true);
-    expect(textOf(start)).toMatch(/^forbidden: /);
+    expect(stop.isError).toBe(true);
+    expect(textOf(stop)).toMatch(/^forbidden: /);
+    expect(approvalStore.requestApproval).not.toHaveBeenCalled();
+    expect(cores.controlServiceFor).not.toHaveBeenCalled();
     expect(jobs.enqueue).not.toHaveBeenCalled();
     // The same QA user restarts.
     const restart = await call("control_service", {
@@ -676,9 +686,9 @@ describe("MCP operations tools", () => {
           readOnlyHint: false,
           openWorldHint: false,
         });
-        // From the action's risk: none of them is destructive (a stop
-        // waits for an approval instead).
-        expect(tool?.annotations?.destructiveHint).toBe(false);
+        expect(tool?.annotations?.destructiveHint).toBe(
+          name === "control_service"
+        );
         expect(tool?.annotations?.idempotentHint === true).toBe(
           idempotent.includes(name)
         );

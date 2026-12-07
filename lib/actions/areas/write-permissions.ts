@@ -1,8 +1,11 @@
-import type { ActionDefinition } from "@/lib/actions/types";
+import type { ActionDefinition, ActionPermission } from "@/lib/actions/types";
 
-// The UI permission each existing agent write tool runs under: one
-// statement, on a project (checked on the call's target) or on the org.
-// The MCP adapter lists a tool where the role holds it somewhere.
+// The UI permission each existing agent write tool runs under: a statement
+// on a project (checked on the call's target) or on the org, or one per
+// input. The MCP adapter lists a tool where the role holds one somewhere.
+
+const RESTART: ActionPermission = { project: { service: ["restart"] } };
+const CONTROL: ActionPermission = { project: { service: ["control"] } };
 
 export const WRITE_PERMISSIONS = {
   create_issue: { project: { issue: ["write"] } },
@@ -22,8 +25,15 @@ export const WRITE_PERMISSIONS = {
   create_backup: { project: { database: ["backup"] } },
   set_backup_note: { project: { database: ["backup"] } },
   create_database: { project: { database: ["create"] } },
-  // QA restarts; start and stop get the core's coded 403 for them.
-  control_service: { project: { service: ["restart"] } },
+  // QA restarts; start and stop need service:control (engineers), checked
+  // before any approval is asked for (Ruling 14).
+  control_service: {
+    variants: [RESTART, CONTROL],
+    // Shared by every operation action's generic input: read as the
+    // control_service input it is (its schema has `action`).
+    of: (input: unknown) =>
+      (input as { action?: unknown }).action === "restart" ? RESTART : CONTROL,
+  },
   set_mock_time: { project: { clock: ["control"] } },
 } as const satisfies Record<string, ActionDefinition["permission"]>;
 

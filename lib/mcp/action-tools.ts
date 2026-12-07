@@ -46,14 +46,15 @@ const URL_ELICITATION_LEGACY_VERSIONS: ReadonlySet<string> = new Set([
   "2025-11-25",
 ]);
 
-/** The tool's MCP annotations, from the action's risk. */
+/** The tool's MCP annotations: from the action's risk and its own hints. */
 export function annotationsOf(def: AnyActionDefinition): ToolAnnotations {
   if (!mayWrite(def)) return { readOnlyHint: true, openWorldHint: false };
   return {
     readOnlyHint: false,
     openWorldHint: false,
-    // A per-input risk may be destructive for some inputs.
-    destructiveHint: def.risk !== "write",
+    // The action's own hint (a write that changes what is running), else
+    // the risk's: a per-input risk may be destructive for some inputs.
+    destructiveHint: def.destructiveHint ?? def.risk !== "write",
     ...(def.idempotent && { idempotentHint: true }),
   };
 }
@@ -228,6 +229,7 @@ export function registerActionTools(
     server.registerTool(
       name,
       {
+        ...(def.mcpTitle && { title: def.mcpTitle }),
         description: describeWithScope(name, def.description),
         // Widened for the SDK's overloads. The SDK validates the arguments
         // with it before the handler; the runner parses them again (the

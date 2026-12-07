@@ -6,6 +6,7 @@ import {
   scopeGrantRole,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
 import { orgGrantRole } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
@@ -235,11 +236,7 @@ async function requestServiceControl(
       role: parsedRole.data,
       serviceName: cfg.serviceName,
       runId,
-      ...(via && {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-        ...(via.approvalId && { approvalId: via.approvalId }),
-      }),
+      ...viaActivityData(via),
     },
   });
   return { runId };

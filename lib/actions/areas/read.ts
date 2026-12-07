@@ -35,7 +35,9 @@ import {
 
 type ReadPermission = ActionDefinition["permission"];
 
-const PROJECT_READ: ReadPermission = { project: { project: ["read"] } };
+export const PROJECT_READ: ReadPermission = {
+  project: { project: ["read"] },
+};
 const DEPLOY_VIEW: ReadPermission = { project: { deploy: ["view"] } };
 
 type ReadSpec = {
@@ -52,7 +54,7 @@ function gated(name: "list_servers" | "get_server" | "recent_activity") {
   return { org } satisfies ReadPermission;
 }
 
-const COMMIT_TEXT: AgentOutputFilter = {
+export const COMMIT_TEXT: AgentOutputFilter = {
   secretLines: ["message", "patch"],
   pii: ["message", "patch", "author"],
 };
@@ -193,6 +195,12 @@ export function catalogReadAction(
     }),
     ...("project" in spec.permission && { projectOf: async () => null }),
     ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
+    // What the Assistant's model has always been sent (Ruling 13).
+    assistant: {
+      description: entry.description,
+      input: entry.modelInput,
+      ...(entry.modes && { modes: entry.modes }),
+    },
     summary: plainSummary(spec.id),
     async run(scope, input, ctx) {
       const result = await runTool(
@@ -200,6 +208,8 @@ export function catalogReadAction(
         input,
         await toolContextFor(scope, ctx)
       );
+      // The Assistant's audit trail and source chips, refusal or not.
+      ctx.reportMeta?.(result.meta as Record<string, unknown>);
       if (!result.ok) throw toolRefused(name, result.error);
       return result.data;
     },

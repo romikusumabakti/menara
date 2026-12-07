@@ -1,6 +1,7 @@
 import type { ToolResultOutput } from "@ai-sdk/provider-utils";
-import { type FlexibleSchema, jsonSchema, type ToolSet, tool } from "ai";
+import { type FlexibleSchema, jsonSchema } from "ai";
 import { z } from "zod";
+import type { AssistantMode } from "@/lib/actions/types";
 import { errorSummary } from "@/lib/error-summary";
 import type { AttachmentRef } from "./attachment-refs";
 import {
@@ -18,7 +19,7 @@ import {
   jiraDraftSchema,
 } from "./draft-schemas";
 import type { UploadRef } from "./file-store";
-import type { ProviderOptions, StrictBudget } from "./providers";
+import type { StrictBudget } from "./providers";
 import type { AssistantSource } from "./sources";
 import {
   listFiles,
@@ -44,8 +45,8 @@ import {
   DATA_TOOL_NAMES,
   type DataToolName,
   type DataTurn,
-  dataDefinitions,
   dataToolDescription,
+  dataToolInputSchema,
   dataToolOffered,
   isDataTool,
   runDataTool,
@@ -55,8 +56,8 @@ import {
   DATABASE_INPUTS,
   DATABASE_TOOL_NAMES,
   type DatabaseToolName,
-  databaseDefinitions,
   databaseToolDescription,
+  databaseToolInputSchema,
   databaseToolsOffered,
   isDatabaseTool,
   runDatabaseTool,
@@ -317,7 +318,7 @@ export const TOOL_NAMES = Object.keys(DEFINITIONS) as ToolName[];
 
 /** One executed tool call, as written to the audit trail. */
 export type RecordedToolCall = {
-  tool: ToolName;
+  tool: string;
   input: Record<string, unknown>;
   resultMeta: Record<string, unknown>;
 };
@@ -381,12 +382,37 @@ export function capabilityGaps(viewer: AssistantViewer): CapabilityGap[] {
   return gaps;
 }
 
-/** One read tool as the MCP server registers it. */
+/**
+ * One read tool as the action registry defines it: its validation schema
+ * (`input`), and what the Assistant's model is sent (Ruling 13): the strict,
+ * described `modelInput`, in the question contexts `modes` (absent: both).
+ */
 export type CatalogEntry = {
   name: ToolName;
   description: string;
   input: z.ZodType;
+  modelInput: FlexibleSchema<unknown>;
+  modes?: readonly AssistantMode[];
 };
+
+/** The automatic context's own variants: they take the project by key. */
+const AUTO_ONLY = new Set<string>([
+  "list_projects",
+  "list_files",
+  "search_code",
+  "read_file",
+  "list_commits",
+  "get_commit",
+]);
+
+/** The pinned context's variants of the AUTO_ONLY tools (no project key). */
+const PINNED_VARIANTS = [
+  "list_files",
+  "search_code",
+  "read_file",
+  "list_commits",
+  "get_commit",
+] as const;
 
 /** Chat-only tools the MCP server never offers. */
 const MCP_EXCLUDED = new Set<string>([
@@ -424,6 +450,8 @@ export function agentReadToolCatalog(): CatalogEntry[] {
         name: name as ToolName,
         description: definition.description,
         input: AUTO_INPUTS[name as keyof typeof AUTO_INPUTS],
+        modelInput: definition.inputSchema,
+        ...(AUTO_ONLY.has(name) && { modes: ["auto"] as const }),
       })
     );
   const data = DATA_TOOL_NAMES.map(
@@ -431,6 +459,7 @@ export function agentReadToolCatalog(): CatalogEntry[] {
       name,
       description: dataToolDescription(name),
       input: DATA_INPUTS[name] as z.ZodType,
+      modelInput: dataToolInputSchema(name),
     })
   );
   const database = DATABASE_TOOL_NAMES.map(
@@ -438,9 +467,27 @@ export function agentReadToolCatalog(): CatalogEntry[] {
       name,
       description: databaseToolDescription(name),
       input: DATABASE_INPUTS[name],
+      modelInput: databaseToolInputSchema(name),
     })
   );
   return [...own, ...data, ...database];
+}
+
+/**
+ * The pinned context's code and commit tools (a project's branches or an
+ * environment's running commits, resolved with the question): the same
+ * names as the automatic ones, without the project key.
+ */
+export function pinnedToolCatalog(): CatalogEntry[] {
+  return PINNED_VARIANTS.map(
+    (name): CatalogEntry => ({
+      name,
+      description: DEFINITIONS[name].description,
+      input: INPUTS[name],
+      modelInput: DEFINITIONS[name].inputSchema,
+      modes: ["pinned"],
+    })
+  );
 }
 
 /**
@@ -459,65 +506,8 @@ export function chatToolCatalog(): CatalogEntry[] {
       name: name as ToolName,
       description: definition.description,
       input: AUTO_INPUTS[name as keyof typeof AUTO_INPUTS],
+      modelInput: definition.inputSchema,
     })
-  );
-}
-
-/**
- * The tools for one turn. Each call runs through `execute` (executeTool by
- * default) and is then passed to `record` for the audit trail; a failing
- * `record` fails the call. `lastToolProviderOptions` go on the last tool only
- * (a prompt-cache breakpoint after the tool definitions).
- */
-export function buildTools(
-  ctx: ToolContext,
-  record: (call: RecordedToolCall) => Promise<void>,
-  options: {
-    execute?: ToolExecutor;
-    lastToolProviderOptions?: ProviderOptions;
-    /** The provider's strict-schema budgets per request (strictBudgetFor). */
-    strictBudget?: StrictBudget | null;
-  } = {}
-): ToolSet {
-  const execute = options.execute ?? executeTool;
-  // The data tools follow the context's own tools, so a pinned context's
-  // Stage 2 tools come first and unchanged; which data tools appear depends
-  // only on the user's org role (stable across their turns, prompt cache).
-  // The database tools come last, for engineer, infra and admin only.
-  const entries = [
-    ...Object.entries(ctx.mode === "auto" ? AUTO_DEFINITIONS : DEFINITIONS),
-    ...Object.entries(UPLOAD_DEFINITIONS),
-    ...dataDefinitions(ctx.viewer),
-    ...databaseDefinitions(ctx.viewer),
-  ] as Array<
-    [ToolName, { description: string; inputSchema: FlexibleSchema<unknown> }]
-  >;
-  const strict = strictTools(entries, options.strictBudget ?? null);
-  return Object.fromEntries(
-    entries.map(([name, definition], index) => [
-      name,
-      tool({
-        description: definition.description,
-        inputSchema: definition.inputSchema as FlexibleSchema<
-          Record<string, unknown>
-        >,
-        strict: strict.has(name),
-        ...(index === entries.length - 1 && options.lastToolProviderOptions
-          ? { providerOptions: options.lastToolProviderOptions }
-          : {}),
-        execute: async (input: Record<string, unknown>) => {
-          const result = await execute(name, input, ctx);
-          await record({
-            tool: name,
-            input: input ?? {},
-            resultMeta: result.meta as Record<string, unknown>,
-          });
-          return result;
-        },
-        toModelOutput: ({ output }) =>
-          toolModelOutput(name, output as ToolResult<unknown>),
-      }),
-    ])
   );
 }
 
@@ -597,10 +587,10 @@ const STRICT_LAST = new Set<string>([
  * the provider-side schema guarantee. Depends only on the offered set, so it
  * is as stable as the tools for the prompt cache.
  */
-function strictTools(
-  entries: Array<[ToolName, { inputSchema: FlexibleSchema<unknown> }]>,
+export function strictTools(
+  entries: Array<[string, { inputSchema: FlexibleSchema<unknown> }]>,
   budget: StrictBudget | null
-): Set<ToolName> {
+): Set<string> {
   const withInput = entries.filter(([, definition]) =>
     takesInput(definition.inputSchema)
   );
@@ -612,7 +602,7 @@ function strictTools(
     ...withInput.filter(([name]) => STRICT_LAST.has(name)),
   ];
   if (budget === null) return new Set(ordered.map(([name]) => name));
-  const strict = new Set<ToolName>();
+  const strict = new Set<string>();
   let unions = 0;
   let optionals = 0;
   for (const [name, definition] of ordered) {

@@ -177,6 +177,15 @@ beforeEach(() => {
   ]);
 });
 
+/** The pinned-context reads, registered as Assistant-only variants. */
+const PINNED_VARIANTS = [
+  "list_files",
+  "search_code",
+  "read_file",
+  "list_commits",
+  "get_commit",
+];
+
 describe("the existing agent tools as actions", () => {
   it("answers every MCP tool name and every Assistant tool name", () => {
     const names = new Set([
@@ -187,7 +196,21 @@ describe("the existing agent tools as actions", () => {
     for (const name of names) {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
-    expect(AGENT_ACTIONS).toHaveLength(45);
+    // The 45, and the pinned-context variants of five Assistant reads.
+    expect(AGENT_ACTIONS).toHaveLength(45 + PINNED_VARIANTS.length);
+  });
+
+  it("registers the pinned-context reads as Assistant-only variants under the same Assistant names", () => {
+    const pinned = AGENT_ACTIONS.filter((a) =>
+      a.assistant?.modes?.includes("pinned")
+    );
+    expect(pinned.map((a) => a.assistant?.name)).toEqual(PINNED_VARIANTS);
+    for (const action of pinned) {
+      expect(action.channels, action.id).toEqual(["assistant"]);
+      expect(action.channelReason, action.id).toMatch(/\S/);
+      expect(action.mcpName, action.id).toBeUndefined();
+      expect(action.risk, action.id).toBe("read");
+    }
   });
 
   it("keeps every MCP tool's description and input schema", () => {
@@ -207,9 +230,9 @@ describe("the existing agent tools as actions", () => {
         fixture.assistantOnly[name]?.description
       );
     }
-    const restricted = AGENT_ACTIONS.filter((a) => a.channels).map(
-      (a) => a.mcpName
-    );
+    const restricted = AGENT_ACTIONS.filter(
+      (a) => a.channels && !a.assistant?.modes?.includes("pinned")
+    ).map((a) => a.mcpName);
     expect(restricted.sort()).toEqual([...CHAT_ONLY].sort());
   });
 
@@ -324,7 +347,9 @@ describe("the classification of the 45 tools", () => {
 
   it("covers every action", () => {
     expect(Object.keys(CLASSIFICATION).sort()).toEqual(
-      AGENT_ACTIONS.map((a) => a.mcpName).sort()
+      AGENT_ACTIONS.filter((a) => a.mcpName)
+        .map((a) => a.mcpName)
+        .sort()
     );
   });
 });

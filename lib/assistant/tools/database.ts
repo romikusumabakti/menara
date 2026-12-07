@@ -86,20 +86,14 @@ export function databaseToolsOffered(viewer: AssistantViewer): boolean {
   return holdsEngineerAnywhere(viewer.orgRole);
 }
 
-/** The database tools offered to this viewer, with what the model sees. */
-export function databaseDefinitions(
-  viewer: AssistantViewer
-): Array<[DatabaseToolName, (typeof DEFINITIONS)[DatabaseToolName]]> {
-  return databaseToolsOffered(viewer)
-    ? (Object.entries(DEFINITIONS) as Array<
-        [DatabaseToolName, (typeof DEFINITIONS)[DatabaseToolName]]
-      >)
-    : [];
-}
-
 /** What the model is told a database tool does, whoever asks. */
 export function databaseToolDescription(name: DatabaseToolName): string {
   return DEFINITIONS[name].description;
+}
+
+/** The input schema the model is sent for a database tool. */
+export function databaseToolInputSchema(name: DatabaseToolName): z.ZodType {
+  return DEFINITIONS[name].inputSchema;
 }
 
 /** Validation, independent of the schemas the model sees. */

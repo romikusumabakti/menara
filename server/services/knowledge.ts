@@ -3,6 +3,7 @@ import { requireOrgPermissionIn } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import { bestEffort, openToAuditors } from "@/lib/activity-names";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
 import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
@@ -480,14 +481,7 @@ export type DocumentWriteOptions = {
 };
 
 // The flat keys a via client adds to an activity row's data.
-const viaData = (via?: WriteVia): Record<string, string> =>
-  via
-    ? {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-        ...(via.approvalId && { approvalId: via.approvalId }),
-      }
-    : {};
+const viaData = viaActivityData;
 
 // The slug is unique across every document, hidden ones included, so a title
 // that collides with a document the actor cannot see is suffixed like any

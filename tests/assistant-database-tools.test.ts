@@ -45,7 +45,27 @@ vi.mock("@/lib/environments", async (importOriginal) => ({
   environmentName: vi.fn(async () => "Acme Membership / QA"),
 }));
 
-const { buildTools, executeTool } = await import("@/lib/assistant/tool-defs");
+const { executeTool } = await import("@/lib/assistant/tool-defs");
+const { assistantActions, buildTools: buildAllTools } = await import(
+  "@/lib/assistant/action-tools"
+);
+/**
+ * The Assistant's own tools (its reads, sent with their model-facing
+ * schemas): the registry's other actions and find_actions are covered by
+ * tests/assistant-action-tools.test.ts.
+ */
+const buildTools = (...args: Parameters<typeof buildAllTools>) => {
+  const [context] = args;
+  const own = new Set(
+    assistantActions(context.viewer.scope, context.mode)
+      .filter((action) => action.strictReady)
+      .map((action) => action.name)
+  );
+  return Object.fromEntries(
+    Object.entries(buildAllTools(...args)).filter(([name]) => own.has(name))
+  ) as ReturnType<typeof buildAllTools>;
+};
+
 const { PROVIDERS, strictBudgetFor } = await import(
   "@/lib/assistant/providers"
 );

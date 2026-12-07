@@ -27,9 +27,9 @@ export async function recordActivity(input: {
 
 // The channel a write came through: the UI, an MCP client (OAuth client
 // name and id) or an Assistant conversation. Its activity row adds the flat
-// keys `viaClient` (name) and `viaClientId`, and the feed appends
-// "via {client}". Callers spread it inline (`...(via && {...})`) rather than
-// through a helper here: many tests mock this module wholesale.
+// keys of lib/activity-via (`viaClient`, the name the feed appends as
+// "via {client}", and the client or conversation id); the helper lives
+// apart because many tests mock this module wholesale.
 export type ActionVia = {
   channel: "ui" | "mcp" | "assistant";
   client?: string;
@@ -38,9 +38,13 @@ export type ActionVia = {
 };
 
 /**
- * The MCP shape of ActionVia the existing write paths pass, plus the agent
- * approval the call consumed (recorded as `approvalId` next to the client).
+ * The agent a write path records on its activity row: the name shown
+ * ("via {client}": the MCP client's, or "Assistant"), the MCP client id or
+ * the Assistant conversation id, and the agent approval the call consumed.
  */
-export type WriteVia = Required<Pick<ActionVia, "client" | "clientId">> & {
+export type WriteVia = {
+  client: string;
+  clientId?: string;
+  conversationId?: string;
   approvalId?: string;
 };

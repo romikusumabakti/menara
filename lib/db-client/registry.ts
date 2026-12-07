@@ -1,4 +1,5 @@
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import type { DbClientLoginKind } from "@/lib/db-client/access";
 import {
   createSessionRegistry,
@@ -54,11 +55,7 @@ export async function recordTransactionEnd(
       environment: session.info.environmentName,
       database: session.info.database,
       reason,
-      ...(via && {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-        ...(via.approvalId && { approvalId: via.approvalId }),
-      }),
+      ...viaActivityData(via),
     },
   });
 }
@@ -77,11 +74,7 @@ export async function recordTransactionCommit(
     data: {
       environment: session.info.environmentName,
       database: session.info.database,
-      ...(via && {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-        ...(via.approvalId && { approvalId: via.approvalId }),
-      }),
+      ...viaActivityData(via),
     },
   });
 }

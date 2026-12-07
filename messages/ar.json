@@ -2127,7 +2127,9 @@
     "approvalAlreadyUsed": "استُخدمت هذه الموافقة بالفعل في استدعاء سابق.",
     "approvalMismatch": "تخص هذه الموافقة استدعاءً آخر.",
     "approvalAlreadyDecided": "تم البت في هذه الموافقة بالفعل.",
-    "approvalImpersonation": "لا يمكن البت في الموافقات أثناء انتحال صفة مستخدم."
+    "approvalImpersonation": "لا يمكن البت في الموافقات أثناء انتحال صفة مستخدم.",
+    "assistantWriteLimited": "تغييرات كثيرة جدًا من هذه المحادثة. حاول مرة أخرى بعد {retryAfterSeconds} ثانية.",
+    "approvalNotNeeded": "لا يحتاج هذا التغيير إلى موافقة."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -4832,7 +4834,14 @@
       "get_server": "خادم",
       "recent_activity": "سجل النشاط",
       "list_tables": "جداول قاعدة البيانات",
-      "query_database": "استعلام قاعدة البيانات"
+      "query_database": "استعلام قاعدة البيانات",
+      "create_issue": "إنشاء مشكلة",
+      "update_issue": "تحديث مشكلة",
+      "add_issue_comment": "تعليق على مشكلة",
+      "deploy": "نشر",
+      "rollback": "تراجع",
+      "get_run": "تشغيل",
+      "find_actions": "البحث عن إجراءات"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -4917,7 +4926,9 @@
         "release": "الإصدار",
         "other": "التشغيل"
       }
-    }
+    },
+    "approvalRefused": "{tool}: تم رفض هذا التغيير.",
+    "awaitingApproval": "بانتظار موافقتك. يستمر الرد بعد أن توافق أو ترفض."
   },
   "oauthConsent": {
     "title": "هل تسمح لـ {client} باستخدام حسابك على {{APP_NAME}}؟",

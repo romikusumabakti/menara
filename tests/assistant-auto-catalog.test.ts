@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  assistantActions,
+  buildTools as buildAllTools,
+} from "@/lib/assistant/action-tools";
 import { createAutoToolContext } from "@/lib/assistant/auto-context";
-import { autoToolCatalog, buildTools } from "@/lib/assistant/tool-defs";
+import { autoToolCatalog } from "@/lib/assistant/tool-defs";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 
 vi.mock("@/lib/assistant/viewer", async (importOriginal) => ({
@@ -25,6 +29,23 @@ const viewerAs = (orgRole: AssistantViewer["orgRole"]): AssistantViewer => ({
     seesAllProjects: false,
   },
 });
+
+/**
+ * The Assistant's own tools (its reads, sent with their model-facing
+ * schemas): the registry's other actions and find_actions are covered by
+ * tests/assistant-action-tools.test.ts.
+ */
+const buildTools = (...args: Parameters<typeof buildAllTools>) => {
+  const [context] = args;
+  const own = new Set(
+    assistantActions(context.viewer.scope, context.mode)
+      .filter((action) => action.strictReady)
+      .map((action) => action.name)
+  );
+  return Object.fromEntries(
+    Object.entries(buildAllTools(...args)).filter(([name]) => own.has(name))
+  ) as ReturnType<typeof buildAllTools>;
+};
 
 const catalogNames = (viewer: AssistantViewer) =>
   autoToolCatalog(viewer).map((entry) => entry.name);

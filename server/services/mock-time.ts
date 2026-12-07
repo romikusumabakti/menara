@@ -4,6 +4,7 @@ import {
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { type EnvironmentWithServers, runs } from "@/lib/db/schema";
 import { loadEnvironmentWithServers } from "@/lib/environments";
@@ -198,11 +199,7 @@ async function recordClockActivity(
       environment: environment.name,
       ...data,
       ...(runId && { runId }),
-      ...(via && {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-        ...(via.approvalId && { approvalId: via.approvalId }),
-      }),
+      ...viaActivityData(via),
     },
   });
 }

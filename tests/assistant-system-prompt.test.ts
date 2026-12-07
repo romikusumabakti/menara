@@ -80,11 +80,28 @@ describe("buildSystemPrompt", () => {
       expect(section, tool).toContain(tool);
     }
     expect(section).toContain("read-only");
-    expect(section).toContain(
-      "cannot deploy, restart, lock or change anything"
-    );
     expect(section).toContain('"unknown"');
     expect(section).toContain('"checked": false');
+  });
+
+  it("has a Changes section: the user's permissions, only on request, approval cards, find_actions", () => {
+    const text = buildSystemPrompt(ctx());
+    const start = text.indexOf("# Changes");
+    expect(start).toBeGreaterThan(text.indexOf("# Menara data"));
+    const section = text.slice(start, text.indexOf("# Database"));
+    for (const tool of [
+      "create_issue",
+      "update_issue",
+      "add_issue_comment",
+      "deploy",
+      "rollback",
+      "find_actions",
+    ]) {
+      expect(section, tool).toContain(tool);
+    }
+    expect(section).toContain("only when the user asks");
+    expect(section).toContain("approval card");
+    expect(section).not.toContain("cannot deploy");
   });
 
   it("has a Database section: when to query, masked and capped results, the enable hint", () => {
@@ -147,7 +164,7 @@ describe("buildSystemPrompt", () => {
       `This Menara instance is called ${name}; call it that when talking to the user.`
     );
     expect(text).toContain(`You are the assistant built into ${name}`);
-    expect(text).toContain(`tell the user where in ${name} to do it`);
+    expect(text).toContain(`where in ${name} they could do it themselves`);
   });
 
   it("is byte-identical for the same appName and changes only where the name appears", () => {

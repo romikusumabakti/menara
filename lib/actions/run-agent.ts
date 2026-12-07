@@ -19,12 +19,18 @@ import { filterAgentOutput } from "@/lib/actions/output-filter";
 import { permissionFor, permissionVariants } from "@/lib/actions/permission";
 import { getAction } from "@/lib/actions/registry";
 import type {
+  ActionContext,
   ActionDefinition,
   ActionVia,
   AgentChannel,
+  ApprovalReason,
   EnvironmentKind,
 } from "@/lib/actions/types";
-import { consumeApproval, requestApproval } from "@/lib/approvals/store";
+import {
+  consumeApproval,
+  peekApproval,
+  requestApproval,
+} from "@/lib/approvals/store";
 import { canOrgAccess, canProject } from "@/lib/permissions";
 import { CodedHTTPException, refusalCode } from "@/server/errors";
 
@@ -73,9 +79,15 @@ export type AgentRunOptions = {
    * card: the call consumes that approval and never asks for another.
    */
   preApproved?: string;
+  /** The Assistant turn's tool context (ActionContext.toolContext). */
+  toolContext?: ActionContext["toolContext"];
+  /** Receives a read's audit metadata (ActionContext.reportMeta). */
+  reportMeta?: ActionContext["reportMeta"];
 };
 
-function refused(error: HTTPException): AgentRunResult {
+function refused(
+  error: HTTPException
+): Extract<AgentRunResult, { status: "refused" }> {
   return {
     status: "refused",
     code: refusalCode(error),
@@ -155,12 +167,38 @@ export async function runAgentAction(
   }
 }
 
-async function runChecked(
+/** A call that passed every check before its approval and its core. */
+type CheckedCall = {
+  def: ActionDefinition;
+  input: unknown;
+  env: { id: string; kind: EnvironmentKind | null } | null;
+  approval: { needed: boolean; reasons: ApprovalReason[] };
+};
+
+const invalidInput = (
+  error: z.ZodError
+): Extract<AgentRunResult, { status: "refused" }> => ({
+  status: "refused",
+  code: "invalidInput",
+  message: "The input does not match the tool's schema.",
+  params: {
+    issues: error.issues.map((issue) => ({
+      path: issue.path.map(String).join("."),
+      message: issue.message,
+    })),
+  },
+});
+
+/**
+ * The checks before a call's approval: the action and its channel, the
+ * input, the environment it targets, the person's permission and the
+ * environment and approval rules. Throws the HTTPException refusals.
+ */
+async function checkCall(
   caller: AgentCaller,
   actionId: string,
-  rawInput: unknown,
-  opts: AgentRunOptions
-): Promise<AgentRunResult> {
+  rawInput: unknown
+): Promise<CheckedCall | Extract<AgentRunResult, { status: "refused" }>> {
   const { scope, via } = caller;
   const def = getAction(actionId);
   // An action closed to this channel does not exist for it (never listed).
@@ -169,19 +207,7 @@ async function runChecked(
   }
 
   const parsed = await (def.input as z.ZodType).safeParseAsync(rawInput);
-  if (!parsed.success) {
-    return {
-      status: "refused",
-      code: "invalidInput",
-      message: "The input does not match the tool's schema.",
-      params: {
-        issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.map(String).join("."),
-          message: issue.message,
-        })),
-      },
-    };
-  }
+  if (!parsed.success) return invalidInput(parsed.error);
   const input = parsed.data;
 
   // An environment action's target must resolve: an unknown or invisible
@@ -201,16 +227,35 @@ async function runChecked(
 
   // Throws agentEnvironmentReadOnly when the environment rule refuses.
   const approval = needsApproval(def, input, env, scope);
+  return { def, input, env, approval };
+}
+
+function bindingOfCall(
+  caller: AgentCaller,
+  call: CheckedCall
+): Parameters<typeof consumeApproval>[0] {
+  return {
+    userId: caller.scope.userId,
+    channel: caller.via.channel,
+    bindingKey: caller.bindingKey,
+    actionId: call.def.id,
+    inputHash: canonicalInputHash(call.def.id, call.input),
+  };
+}
+
+async function runChecked(
+  caller: AgentCaller,
+  actionId: string,
+  rawInput: unknown,
+  opts: AgentRunOptions
+): Promise<AgentRunResult> {
+  const call = await checkCall(caller, actionId, rawInput);
+  if ("status" in call) return call;
+  const { def, input, env, approval } = call;
   let approvalId: string | undefined;
   if (approval.needed) {
-    const inputHash = canonicalInputHash(def.id, input);
-    const found = await consumeApproval({
-      userId: scope.userId,
-      channel: via.channel,
-      bindingKey: caller.bindingKey,
-      actionId: def.id,
-      inputHash,
-    });
+    const binding = bindingOfCall(caller, call);
+    const found = await consumeApproval(binding);
     const { preApproved } = opts;
     switch (found.status) {
       case "consumed":
@@ -226,39 +271,105 @@ async function runChecked(
       case "none":
         // A decided approval the continuation names is gone: used already.
         if (preApproved) throw approvalAlreadyUsed(preApproved);
-        return askFor(caller, def, input, inputHash, approval.reasons, env);
+        return askFor(caller, call, binding.inputHash);
       case "pending":
         // Reuses the open row: no second notification.
-        return askFor(caller, def, input, inputHash, approval.reasons, env);
+        return askFor(caller, call, binding.inputHash);
     }
   }
 
-  const output = await def.run(scope, input, {
-    via,
+  const output = await def.run(caller.scope, input, {
+    via: caller.via,
     approvalId,
     signal: opts.signal,
     ...(env && { environment: env }),
+    ...(opts.toolContext && { toolContext: opts.toolContext }),
+    ...(opts.reportMeta && { reportMeta: opts.reportMeta }),
   });
   return { status: "ok", output: filterAgentOutput(output, def.outputFilter) };
 }
 
+/**
+ * Whether a call would wait for the person, without side effects (the
+ * Assistant asks before its tool call runs): `approval` when it needs one
+ * that is neither approved nor recently denied or expired; `run` otherwise,
+ * including a call the checks refuse (running it answers the refusal).
+ */
+export async function previewAgentAction(
+  caller: AgentCaller,
+  actionId: string,
+  rawInput: unknown
+): Promise<"approval" | "run"> {
+  try {
+    const call = await checkCall(caller, actionId, rawInput);
+    if ("status" in call || !call.approval.needed) return "run";
+    const found = await peekApproval(bindingOfCall(caller, call));
+    return found === "pending" || found === "none" ? "approval" : "run";
+  } catch (error) {
+    if (error instanceof HTTPException) return "run";
+    throw error;
+  }
+}
+
+/**
+ * Opens (or reuses) the approval a call waits for, after the same checks as
+ * a run; never runs the core. `refused` when the checks refuse it, or when
+ * it turned out to need no approval (`approvalNotNeeded`).
+ */
+export async function requestAgentApproval(
+  caller: AgentCaller,
+  actionId: string,
+  rawInput: unknown
+): Promise<
+  | Extract<AgentRunResult, { status: "approvalRequired" }>
+  | Extract<AgentRunResult, { status: "refused" }>
+> {
+  if (bindingKeyOf(caller.via) !== caller.bindingKey) {
+    throw new Error("The agent caller's binding key is not its via's");
+  }
+  try {
+    const call = await checkCall(caller, actionId, rawInput);
+    if ("status" in call) return call;
+    if (!call.approval.needed) {
+      return {
+        status: "refused",
+        code: "approvalNotNeeded",
+        params: {},
+        message: "This call needs no approval.",
+      };
+    }
+    const asked = await askFor(
+      caller,
+      call,
+      bindingOfCall(caller, call).inputHash
+    );
+    if (asked.status !== "approvalRequired") {
+      throw new Error("askFor answered without an approval");
+    }
+    return asked;
+  } catch (error) {
+    if (error instanceof HTTPException) {
+      return refused(error);
+    }
+    throw error;
+  }
+}
+
 async function askFor(
   caller: AgentCaller,
-  def: ActionDefinition,
-  input: unknown,
-  inputHash: string,
-  reasons: string[],
-  env: { id: string } | null
+  call: CheckedCall,
+  inputHash: string
 ): Promise<AgentRunResult> {
+  const { reasons } = call.approval;
   const approval = await requestApproval({
     scope: caller.scope,
     via: caller.via,
-    action: def,
-    input,
+    action: call.def,
+    input: call.input,
     inputHash,
     reasons,
     strong: reasons.includes("strong"),
-    environmentId: env?.id,
+    environmentId: call.env?.id,
   });
   return {
     status: "approvalRequired",

@@ -2127,7 +2127,9 @@
     "approvalAlreadyUsed": "Esta aprobación ya la usó una llamada anterior.",
     "approvalMismatch": "Esta aprobación pertenece a otra llamada.",
     "approvalAlreadyDecided": "Esta aprobación ya se decidió.",
-    "approvalImpersonation": "Las aprobaciones no se pueden decidir mientras suplantas a un usuario."
+    "approvalImpersonation": "Las aprobaciones no se pueden decidir mientras suplantas a un usuario.",
+    "assistantWriteLimited": "Demasiados cambios desde este chat. Inténtalo de nuevo en {retryAfterSeconds} segundos.",
+    "approvalNotNeeded": "Este cambio no necesita aprobación."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -4832,7 +4834,14 @@
       "get_server": "Servidor",
       "recent_activity": "Registro de actividad",
       "list_tables": "Tablas de la base de datos",
-      "query_database": "Consulta a la base de datos"
+      "query_database": "Consulta a la base de datos",
+      "create_issue": "Crear incidencia",
+      "update_issue": "Actualizar incidencia",
+      "add_issue_comment": "Comentario de incidencia",
+      "deploy": "Despliegue",
+      "rollback": "Reversión",
+      "get_run": "Ejecución",
+      "find_actions": "Buscar acciones"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -4917,7 +4926,9 @@
         "release": "la publicación",
         "other": "la ejecución"
       }
-    }
+    },
+    "approvalRefused": "{tool}: este cambio fue rechazado.",
+    "awaitingApproval": "Esperando tu aprobación. La respuesta continúa cuando apruebes o rechaces."
   },
   "oauthConsent": {
     "title": "¿Permitir que {client} use tu cuenta de {{APP_NAME}}?",

@@ -25,8 +25,27 @@ vi.mock("@/lib/assistant/tools/context", () => ({
   readKnowledgeTool: vi.fn(record("readKnowledgeTool")),
 }));
 
+const { assistantActions, buildTools: buildAllTools } = await import(
+  "@/lib/assistant/action-tools"
+);
+/**
+ * The Assistant's own tools (its reads, sent with their model-facing
+ * schemas): the registry's other actions and find_actions are covered by
+ * tests/assistant-action-tools.test.ts.
+ */
+const buildTools = (...args: Parameters<typeof buildAllTools>) => {
+  const [context] = args;
+  const own = new Set(
+    assistantActions(context.viewer.scope, context.mode)
+      .filter((action) => action.strictReady)
+      .map((action) => action.name)
+  );
+  return Object.fromEntries(
+    Object.entries(buildAllTools(...args)).filter(([name]) => own.has(name))
+  ) as ReturnType<typeof buildAllTools>;
+};
+
 const {
-  buildTools,
   capabilityGaps,
   countSchemaParams,
   executeTool,
@@ -526,17 +545,19 @@ describe("buildTools", () => {
     }
   });
 
-  it("marks only the last tool with the given provider options", () => {
+  it("marks only the last always-on tool (find_actions) with the given provider options", () => {
     const cache = { acme: { cacheControl: { type: "ephemeral" } } };
     for (const context of [ctx, autoCtx, adminCtx]) {
-      const tools = Object.values(
-        buildTools(context, noRecord, { lastToolProviderOptions: cache })
-      );
-      expect(tools.at(-1)?.providerOptions).toEqual(cache);
-      expect(tools.slice(0, -1).some((t) => t.providerOptions)).toBe(false);
+      const tools = buildAllTools(context, noRecord, {
+        lastToolProviderOptions: cache,
+      });
+      expect(tools.find_actions?.providerOptions).toEqual(cache);
+      expect(
+        Object.entries(tools).filter(([, t]) => t.providerOptions)
+      ).toHaveLength(1);
     }
     expect(
-      Object.values(buildTools(ctx, noRecord)).some((t) => t.providerOptions)
+      Object.values(buildAllTools(ctx, noRecord)).some((t) => t.providerOptions)
     ).toBe(false);
   });
 

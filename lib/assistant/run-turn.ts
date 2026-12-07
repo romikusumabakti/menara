@@ -15,7 +15,11 @@ import {
   type UIMessageChunk,
   UnsupportedFunctionalityError,
 } from "ai";
+import { requestAgentApproval } from "@/lib/actions/run-agent";
+import { errorSummary } from "@/lib/error-summary";
 import { getBranding } from "@/lib/instance-branding";
+import { assistantCaller, buildAssistantTools } from "./action-tools";
+import { queueDecidedContinuation } from "./approval-turns";
 import { type AttachmentRef, parseAttachmentRefs } from "./attachment-refs";
 import { projectAccess, snapshotSources, storedSource } from "./auto-context";
 import { type AssistantRuntime, loadAssistantRuntime } from "./client";
@@ -48,13 +52,20 @@ import {
 } from "./system-prompt";
 import { generateConversationTitle } from "./title";
 import {
-  buildTools,
   capabilityGaps,
   type ToolContext,
   type ToolExecutor,
 } from "./tool-defs";
 import type { SnapshotRef } from "./tools/code";
 import { createDataTurn, type DataCores } from "./tools/data";
+import {
+  allDecided,
+  continuationMessages,
+  type PendingTurn,
+  REFUSED_APPROVAL_PREFIX,
+  type TurnApproval,
+  withApprovalIds,
+} from "./turn-approvals";
 import { type AnswerMetadata, TurnRecorder } from "./turn-parts";
 import {
   claimMessage,
@@ -351,7 +362,16 @@ export function buildHistory(
   const ticked = parseAttachmentRefs(turn.attachmentIds);
   turn.history.forEach((m, index) => {
     if (m.role === "assistant") {
-      if (m.status !== "done" && m.status !== "failed") return;
+      // A continuation replays what was said after the question from its
+      // own state (tool calls and results included), not from the rows.
+      if (turn.continuation && index > lastUserIndex) return;
+      if (
+        m.status !== "done" &&
+        m.status !== "failed" &&
+        m.status !== "awaiting_approval"
+      ) {
+        return;
+      }
       if (m.content.trim() === "") return;
       messages.push({
         role: "assistant",
@@ -386,6 +406,9 @@ export function buildHistory(
       ],
     });
   });
+  if (turn.continuation) {
+    messages.push(...continuationMessages(turn.continuation));
+  }
   return messages;
 }
 
@@ -550,6 +573,8 @@ const SAVED_PART_TYPES = new Set([
   "tool-call",
   "tool-result",
   "tool-error",
+  "tool-approval-request",
+  "tool-output-denied",
 ]);
 
 const DRAFT_AUDIT_FIELD = {
@@ -716,12 +741,25 @@ async function settleTurn(
   let outcome: AnswerMetadata | undefined;
   try {
     try {
-      await runClaimedTurn(turn, recorder, writer, emit, deps, now, stop);
+      const pending = await runClaimedTurn(
+        turn,
+        recorder,
+        writer,
+        emit,
+        deps,
+        now,
+        stop
+      );
       await writer.flush();
       // Deleted or stopped mid-turn: nothing left to finish.
       if (stop.gone) {
         outcome = { status: "failed", errorCode: STOPPED_CODE };
         await endGoneTurn(messageId, recorder, emit);
+        return false;
+      }
+      if (pending) {
+        await awaitApproval(messageId, recorder, emit, pending, now);
+        outcome = { status: "awaiting_approval", errorCode: null };
         return false;
       }
       emit(recorder.finalize());
@@ -767,6 +805,32 @@ async function settleTurn(
     outcome ??= { status: "failed", errorCode: "assistant.failed" };
     emit(recorder.finish(outcome));
   }
+}
+
+/**
+ * Ends the turn awaiting the person's approvals, keeping what the
+ * continuation replays. A turn whose every request was refused already
+ * (no card to decide) is continued at once.
+ */
+async function awaitApproval(
+  messageId: string,
+  recorder: TurnRecorder,
+  emit: (chunks: UIMessageChunk[]) => void,
+  pending: PendingTurn,
+  now: () => Date
+): Promise<void> {
+  emit(recorder.finalize());
+  await finishMessage(
+    messageId,
+    {
+      status: "awaiting_approval",
+      content: recorder.answerText(),
+      parts: recorder.parts,
+      pendingTurn: pending,
+    },
+    now()
+  );
+  if (allDecided(pending)) await queueDecidedContinuation(messageId);
 }
 
 async function loadRuntimeOrFail(deps: RunTurnDeps): Promise<AssistantRuntime> {
@@ -847,6 +911,40 @@ function isFilePart(
   );
 }
 
+/**
+ * Opens the approval a tool call waits for (the agent runner's checks
+ * first). A request the runner refuses has no card: it is denied at once
+ * with the refusal's code, and so is an unexpected failure (logged).
+ */
+async function askApproval(
+  caller: ReturnType<typeof assistantCaller>,
+  actionId: string | undefined,
+  call: { toolCallId: string; toolName: string; input: unknown }
+): Promise<TurnApproval> {
+  const base = {
+    toolCallId: call.toolCallId,
+    toolName: call.toolName,
+    input: call.input,
+  };
+  const refusedWith = (reason: string): TurnApproval => ({
+    ...base,
+    approvalId: `${REFUSED_APPROVAL_PREFIX}${call.toolCallId}`,
+    decision: { approved: false, reason },
+  });
+  if (!actionId) return refusedWith("actionNotFound");
+  try {
+    const asked = await requestAgentApproval(caller, actionId, call.input);
+    return asked.status === "approvalRequired"
+      ? { ...base, approvalId: asked.approvalId }
+      : refusedWith(asked.code);
+  } catch (error) {
+    console.error(
+      `[assistant] approval request of ${call.toolName} failed: ${errorSummary(error)}`
+    );
+    return refusedWith("unexpected");
+  }
+}
+
 async function runClaimedTurn(
   turn: TurnContext,
   recorder: TurnRecorder,
@@ -855,7 +953,7 @@ async function runClaimedTurn(
   deps: RunTurnDeps,
   now: () => Date,
   stop: TurnStop
-): Promise<void> {
+): Promise<PendingTurn | null> {
   const runtime = await loadRuntimeOrFail(deps);
   const spentToday = deps.spentToday ?? spentTodayUsd;
   // The cap is checked at send time too, but turns already queued (or a long
@@ -882,7 +980,7 @@ async function runClaimedTurn(
       await saveSources(turn.messageId, resolved.prompt.map(storedSource))
     )
   ) {
-    return;
+    return null;
   }
 
   // Prompt-cache breakpoints, for the providers that need them: the stable
@@ -962,7 +1060,16 @@ async function runClaimedTurn(
   ) =>
     recordToolCall(turn.messageId, tool, auditInput(tool, input), resultMeta);
 
-  const tools = buildTools(
+  const { continuation } = turn;
+  // The continuation's approved calls, which consume their approvals.
+  const approvedCalls = new Map(
+    (continuation?.approvals ?? [])
+      .filter((approval) => approval.decision?.approved)
+      .map((approval) => [approval.toolCallId, approval.approvalId])
+  );
+  // Tools find_actions activated: callable from the next step on.
+  const found = new Set<string>(continuation?.activeTools ?? []);
+  const built = buildAssistantTools(
     toolContext,
     async (call) => {
       let recorded: boolean;
@@ -983,10 +1090,21 @@ async function runClaimedTurn(
       execute: deps.executeTool,
       lastToolProviderOptions: cache,
       strictBudget: strictBudgetFor(runtime.provider),
+      approvedCalls,
+      onFound: (names) => {
+        for (const name of names) found.add(name);
+      },
     }
   );
+  const { tools } = built;
+  const activeTools = () => [
+    ...built.alwaysOn,
+    ...[...found].filter(
+      (name) => Object.hasOwn(tools, name) && !built.alwaysOn.includes(name)
+    ),
+  ];
   const toolsChars = JSON.stringify(
-    Object.entries(tools).map(([name, t]) => [name, t.description])
+    activeTools().map((name) => [name, tools[name]?.description])
   ).length;
   const instructionsChars = promptCharsOf(instructions);
 
@@ -1023,6 +1141,8 @@ async function runClaimedTurn(
       )
     ),
     tools,
+    activeTools: activeTools(),
+    toolApproval: built.toolApproval,
     toolChoice: "auto",
     maxOutputTokens: outputTokenLimitFor(runtime.provider),
     providerOptions: mergeProviderOptions(
@@ -1044,9 +1164,10 @@ async function runClaimedTurn(
       } else if (stepNumber === MAX_ITERATIONS - 1) {
         note = STEP_LIMIT_NOTE;
       }
-      if (!note) return {};
+      if (!note) return { activeTools: activeTools() };
       // The same tools keep the cached prefix; "none" makes it answer.
       return {
+        activeTools: activeTools(),
         toolChoice: "none",
         messages: [...messages, { role: "user", content: note }],
       };
@@ -1072,6 +1193,35 @@ async function runClaimedTurn(
     onError: () => {},
   });
 
+  // A continuation shows its decided calls first; their results (or
+  // denials) are the first parts the SDK streams.
+  const decided = new Map(
+    (continuation?.approvals ?? []).map((approval) => [
+      approval.toolCallId,
+      approval,
+    ])
+  );
+  for (const approval of decided.values()) {
+    emit(
+      recorder.seedDecidedCall({
+        toolCallId: approval.toolCallId,
+        toolName: approval.toolName,
+        input: approval.input,
+        approval: {
+          id: approval.approvalId,
+          approved: approval.decision?.approved === true,
+          ...(approval.decision?.reason !== undefined && {
+            reason: approval.decision.reason,
+          }),
+        },
+      })
+    );
+  }
+  // The approvals this turn asked for, and the SDK's ids mapped to theirs.
+  const requested: TurnApproval[] = [];
+  const approvalIds = new Map<string, string>();
+  const caller = assistantCaller(toolContext);
+
   let streamError: unknown;
   // Reasoning and text characters of the current step: what a request cut
   // off by the abort is estimated from.
@@ -1082,6 +1232,44 @@ async function runClaimedTurn(
     emit(recorder.push(part));
     if (SAVED_PART_TYPES.has(part.type)) writer.update();
     switch (part.type) {
+      case "tool-approval-request": {
+        const asked = await askApproval(
+          caller,
+          built.actionOf(part.toolCall.toolName)?.def.id,
+          part.toolCall
+        );
+        approvalIds.set(part.approvalId, asked.approvalId);
+        requested.push(asked);
+        emit(
+          asked.decision
+            ? recorder.respondApproval(part.toolCall.toolCallId, {
+                id: asked.approvalId,
+                approved: false,
+                ...(asked.decision.reason !== undefined && {
+                  reason: asked.decision.reason,
+                }),
+              })
+            : recorder.requestApproval(
+                part.toolCall.toolCallId,
+                asked.approvalId
+              )
+        );
+        stop.check(
+          await audit(part.toolCall.toolName, part.toolCall.input, {
+            approval: asked.decision?.reason ?? "requested",
+          })
+        );
+        break;
+      }
+      case "tool-output-denied": {
+        const call = decided.get(part.toolCallId);
+        stop.check(
+          await audit(part.toolName, call?.input ?? {}, {
+            denied: call?.decision?.reason ?? true,
+          })
+        );
+        break;
+      }
       case "text-delta":
         textChars += part.text.length;
         break;
@@ -1118,7 +1306,7 @@ async function runClaimedTurn(
       console.error("[assistant] could not meter a stopped request:", error);
     }
   }
-  if (stop.gone) return;
+  if (stop.gone) return null;
   if (auditError) throw auditError;
   if (ToolChoiceViolationError.isInstance(streamError)) {
     // Asked for tools on the final (tool choice none) step; the SDK runs none.
@@ -1128,10 +1316,25 @@ async function runClaimedTurn(
   }
   if (streamError) throw streamError;
 
+  if (requested.length > 0) {
+    // Stopped at calls that wait for the person: what the continuation
+    // replays is everything after the question, approval ids its own.
+    // Every step's messages (the continuation's own tool results first).
+    const messages = await result.responseMessages;
+    return {
+      messages: [
+        ...(continuation ? continuationMessages(continuation) : []),
+        ...withApprovalIds(messages, approvalIds),
+      ],
+      approvals: requested,
+      activeTools: [...found],
+    };
+  }
+
   const last = (await result.steps).at(-1);
   switch (last?.finishReason) {
     case "stop":
-      return;
+      return null;
     case "content-filter":
       throw new TurnError("assistant.refused");
     case "tool-calls":

@@ -8,6 +8,7 @@ import type {
   EnvironmentKind,
 } from "@/lib/actions/types";
 import { recordActivity } from "@/lib/activity";
+import type { SettledApproval } from "@/lib/assistant/approval-turns";
 import { instanceOrigin } from "@/lib/assistant/tools/links";
 import { db } from "@/lib/db";
 import {
@@ -279,6 +280,47 @@ export async function consumeApproval(
 }
 
 /**
+ * What consumeApproval would find for the call, without changing anything
+ * (no consume, no expiry sweep): the Assistant asks it before a tool call
+ * to know whether the call waits for the person. An open row past its
+ * lifetime reads as expired.
+ */
+export async function peekApproval(
+  binding: ApprovalBinding
+): Promise<"approved" | "pending" | "denied" | "expired" | "none"> {
+  const [latest] = await db
+    .select({
+      status: sql<ApprovalStatus>`case
+        when ${agentApprovals.status} in ('pending', 'approved')
+          and ${agentApprovals.expiresAt} <= now() then 'expired'
+        else ${agentApprovals.status} end`,
+      recent: sql<boolean>`case
+        when ${agentApprovals.status} = 'denied'
+          then ${agentApprovals.decidedAt} > now() - ${TTL}
+        when ${agentApprovals.status} = 'expired'
+          or (${agentApprovals.status} in ('pending', 'approved')
+            and ${agentApprovals.expiresAt} <= now())
+          then ${agentApprovals.expiresAt} > now() - ${TTL}
+        else true end`,
+    })
+    .from(agentApprovals)
+    .where(bindingWhere(binding))
+    .orderBy(desc(agentApprovals.createdAt), desc(agentApprovals.id))
+    .limit(1);
+  if (!latest) return "none";
+  switch (latest.status) {
+    case "approved":
+    case "pending":
+      return latest.status;
+    case "denied":
+    case "expired":
+      return latest.recent ? latest.status : "none";
+    case "consumed":
+      return "none";
+  }
+}
+
+/**
  * Marks every open approval past its lifetime `expired` and audits each
  * (`approval.expired`). Runs on every read and from the job runner; the
  * number of rows it ended.
@@ -299,6 +341,7 @@ export async function expireStaleApprovals(): Promise<number> {
       actionId: agentApprovals.actionId,
       channel: agentApprovals.channel,
       clientName: agentApprovals.clientName,
+      conversationId: agentApprovals.conversationId,
     });
   await Promise.all(
     ended.map((row) =>
@@ -315,7 +358,31 @@ export async function expireStaleApprovals(): Promise<number> {
       })
     )
   );
+  await continueAssistantTurns(
+    ended
+      .filter((row) => row.channel === "assistant")
+      .map((row) => ({
+        id: row.id,
+        conversationId: row.conversationId,
+        status: "expired" as const,
+      }))
+  );
   return ended.length;
+}
+
+/**
+ * An Assistant approval decided or expired: the chat answer awaiting it
+ * continues (lib/assistant/approval-turns). Never throws.
+ */
+export async function continueAssistantTurns(
+  approvals: SettledApproval[]
+): Promise<void> {
+  if (approvals.length === 0) return;
+  // Imported on use: the Assistant's modules import this store.
+  const { settleAssistantApprovals } = await import(
+    "@/lib/assistant/approval-turns"
+  );
+  await settleAssistantApprovals(approvals);
 }
 
 const viewFields = {

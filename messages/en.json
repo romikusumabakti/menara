@@ -2127,7 +2127,9 @@
     "approvalAlreadyUsed": "This approval was already used by an earlier call.",
     "approvalMismatch": "This approval belongs to a different call.",
     "approvalAlreadyDecided": "This approval was already decided.",
-    "approvalImpersonation": "Approvals can't be decided while impersonating a user."
+    "approvalImpersonation": "Approvals can't be decided while impersonating a user.",
+    "assistantWriteLimited": "Too many changes from this chat. Try again in {retryAfterSeconds} seconds.",
+    "approvalNotNeeded": "This change needs no approval."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -4832,7 +4834,14 @@
       "get_server": "Server",
       "recent_activity": "Activity log",
       "list_tables": "Database tables",
-      "query_database": "Database query"
+      "query_database": "Database query",
+      "create_issue": "Create issue",
+      "update_issue": "Update issue",
+      "add_issue_comment": "Issue comment",
+      "deploy": "Deploy",
+      "rollback": "Rollback",
+      "get_run": "Run",
+      "find_actions": "Find actions"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -4917,7 +4926,9 @@
         "release": "release",
         "other": "run"
       }
-    }
+    },
+    "approvalRefused": "{tool}: this change was refused.",
+    "awaitingApproval": "Waiting for your approval. The answer continues once you approve or deny."
   },
   "oauthConsent": {
     "title": "Allow {client} to use your {{APP_NAME}} account?",

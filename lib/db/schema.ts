@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AccentColor } from "@/lib/accents";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import type { PendingTurn } from "@/lib/assistant/turn-approvals";
 import type { AssistantPart } from "@/lib/assistant/turn-parts";
 import type { BuildSpec } from "@/lib/ci/build-spec";
 import type { PipelineFileCommits } from "@/lib/ci/types";
@@ -3602,11 +3603,15 @@ export const assistantMessageRoleEnum = pgEnum("assistant_message_role", [
   "assistant",
 ]);
 
+// awaiting_approval: the turn stopped at a tool call that needs the
+// person's approval (lib/assistant/approval-turns.ts); a continuation turn
+// (a new answer row) picks it up once every approval is decided.
 export const assistantMessageStatusEnum = pgEnum("assistant_message_status", [
   "queued",
   "streaming",
   "done",
   "failed",
+  "awaiting_approval",
 ]);
 
 export const assistantDraftKindEnum = pgEnum("assistant_draft_kind", [
@@ -3687,6 +3692,14 @@ export const assistantMessages = pgTable(
     // on user messages and on answers written before parts existed, which
     // render from content.
     parts: jsonb("parts").$type<AssistantPart[]>(),
+    // An answer awaiting approval: the model messages it produced after the
+    // question (tool inputs and results included) and its approvals, for
+    // the continuation. Server-only, never sent to the browser; cleared
+    // once the continuation is queued.
+    pendingTurn: jsonb("pending_turn").$type<PendingTurn>(),
+    // A continuation answer: what it continues from (the pending turn with
+    // every approval decided). Server-only; cleared when the turn ends.
+    continuation: jsonb("continuation").$type<PendingTurn>(),
     // The resumable UI stream of an answer being written (its message id),
     // cleared when the turn ends.
     activeStreamId: text("active_stream_id"),

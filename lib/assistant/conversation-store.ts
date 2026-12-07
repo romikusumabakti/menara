@@ -48,7 +48,12 @@ import type { AssistantPart } from "./turn-parts";
  * before calling any of it.
  */
 
-export type MessageStatus = "queued" | "streaming" | "done" | "failed";
+export type MessageStatus =
+  | "queued"
+  | "streaming"
+  | "done"
+  | "failed"
+  | "awaiting_approval";
 
 /** The longest conversation title, taken from the first message. */
 export const TITLE_MAX_CHARS = 80;

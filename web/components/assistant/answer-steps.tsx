@@ -1,4 +1,11 @@
-import { ChevronRight, Loader2, TriangleAlert } from "lucide-react";
+import {
+  ChevronRight,
+  Loader2,
+  ShieldCheck,
+  ShieldQuestion,
+  ShieldX,
+  TriangleAlert,
+} from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import {
@@ -6,38 +13,73 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import type { ToolPartOutput } from "@/lib/assistant/turn-parts";
 import { type AnswerStep, type ToolPart, toolSubject } from "./answer-layout";
-import { toolLabelKey } from "./message-sources";
+import { toolLabel } from "./tool-label";
+
+/** The refusal a call's output carries (code and params; the chat words it). */
+function refusalOf(
+  tool: ToolPart
+): { code: string; params: Record<string, string | number> } | null {
+  if (tool.state !== "output-available") return null;
+  const output = tool.output as Partial<ToolPartOutput> | undefined;
+  return output?.ok === false && typeof output.code === "string"
+    ? { code: output.code, params: output.params ?? {} }
+    : null;
+}
 
 /**
  * One tool call. Its spinner turns only while the answer runs (`pending`):
  * an answer that ended with the call unfinished (stopped, interrupted)
- * shows it as failed.
+ * shows it as failed. A call waiting for the person's approval, approved
+ * or denied shows a shield; a refused call names its refusal (worded from
+ * its code, never the server's text).
  */
 function ToolChip({ tool, pending }: { tool: ToolPart; pending: boolean }) {
   const t = useTranslations("assistant");
+  const tErrors = useTranslations("actionErrors");
   const input =
     typeof tool.input === "object" && tool.input !== null
       ? (tool.input as Record<string, unknown>)
       : {};
   const subject = toolSubject(input);
-  const label = t(toolLabelKey(tool.toolName));
+  const label = toolLabel(t, tool.toolName);
   const unfinished =
     tool.state === "input-streaming" || tool.state === "input-available";
   const running = unfinished && pending;
-  const failed = tool.state === "output-error" || (unfinished && !pending);
+  const refused = refusalOf(tool);
+  const denied =
+    tool.state === "output-denied" ||
+    (tool.state === "approval-responded" && tool.approval.approved === false);
+  const failed =
+    tool.state === "output-error" ||
+    refused !== null ||
+    (unfinished && !pending);
+  const refusal =
+    refused && tErrors.has(refused.code as never)
+      ? tErrors(refused.code as never, refused.params as never)
+      : null;
   return (
     <li
       data-tool-chip={tool.state}
+      title={refusal ?? undefined}
       className="flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs text-muted-foreground"
     >
       {running && <Loader2 className="size-3 animate-spin" aria-hidden />}
       {failed && (
         <TriangleAlert className="size-3 text-destructive" aria-hidden />
       )}
+      {tool.state === "approval-requested" && (
+        <ShieldQuestion className="size-3" aria-hidden />
+      )}
+      {denied && <ShieldX className="size-3 text-destructive" aria-hidden />}
+      {tool.approval?.approved === true && !failed && (
+        <ShieldCheck className="size-3" aria-hidden />
+      )}
       <span className="truncate">
         {subject ? `${label} · ${subject}` : label}
       </span>
+      {refusal && <span className="sr-only">{refusal}</span>}
     </li>
   );
 }

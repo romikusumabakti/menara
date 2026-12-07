@@ -29,6 +29,7 @@ import {
 import { listProjectsQuery } from "@/web/api/project-catalog";
 import { layoutAnswer } from "./answer-layout";
 import { AnswerSteps } from "./answer-steps";
+import { ApprovalPart, approvalPartsOf } from "./approval-part";
 import { shouldSend } from "./composer-keys";
 import { draftResultsOf } from "./draft-results";
 import { useAssistantErrorText } from "./error-text";
@@ -179,8 +180,11 @@ export function MessageView({
   onEdit,
   editDisabled = false,
   onOpenDraft,
+  conversationId,
 }: {
   message: ShownMessage;
+  /** The chat, read again when an approval card is decided. */
+  conversationId?: string;
   /** An answer to a question about project branches (not an environment). */
   projectBranches?: boolean;
   /** The thread's last message: its actions stay visible. */
@@ -310,6 +314,17 @@ export function MessageView({
           renderText={renderStepText}
         />
       )}
+      {!pending &&
+        conversationId &&
+        approvalPartsOf(
+          message.parts?.filter((part) => part.type === "dynamic-tool")
+        ).map((part) => (
+          <ApprovalPart
+            key={part.toolCallId}
+            conversationId={conversationId}
+            part={part}
+          />
+        ))}
       {answer && (
         <Markdown
           mode="streaming"
@@ -317,6 +332,11 @@ export function MessageView({
           className="text-sm"
           content={answer}
         />
+      )}
+      {message.status === "awaiting_approval" && (
+        <p data-awaiting-approval="" className="text-xs text-muted-foreground">
+          {t("awaitingApproval")}
+        </p>
       )}
       {pending && (
         <span className="flex items-center gap-2 text-sm text-muted-foreground">

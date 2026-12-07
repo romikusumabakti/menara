@@ -6,6 +6,7 @@ import {
 import { recordActivity } from "@/lib/activity";
 import {
   type ApprovalView,
+  continueAssistantTurns,
   expireStaleApprovals,
   findOwnedApproval,
   listOpenApprovals,
@@ -74,6 +75,12 @@ export async function decideApproval(
       client: decided.clientName ?? "",
     },
   });
+  // A chat's approval card: the answer waiting for it continues.
+  if (decided.channel === "assistant") {
+    await continueAssistantTurns([
+      { id, conversationId: decided.conversationId, status },
+    ]);
+  }
   return decided;
 }
 

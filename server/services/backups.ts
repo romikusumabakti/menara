@@ -5,6 +5,7 @@ import {
   scopeGrantRole,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
 import {
   orgGrantRole,
@@ -307,11 +308,7 @@ async function requestDatabaseBackup(
       database,
       compress: compress ? "true" : "false",
       runId,
-      ...(via && {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-        ...(via.approvalId && { approvalId: via.approvalId }),
-      }),
+      ...viaActivityData(via),
     },
   });
   return { runId };

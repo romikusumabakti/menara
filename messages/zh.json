@@ -2127,7 +2127,9 @@
     "approvalAlreadyUsed": "此批准已被之前的调用使用。",
     "approvalMismatch": "此批准属于另一个调用。",
     "approvalAlreadyDecided": "此批准已经处理过。",
-    "approvalImpersonation": "模拟其他用户时无法处理批准。"
+    "approvalImpersonation": "模拟其他用户时无法处理批准。",
+    "assistantWriteLimited": "此聊天的更改过多。请在 {retryAfterSeconds} 秒后重试。",
+    "approvalNotNeeded": "此更改无需批准。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -4832,7 +4834,14 @@
       "get_server": "服务器",
       "recent_activity": "动态日志",
       "list_tables": "数据库表",
-      "query_database": "数据库查询"
+      "query_database": "数据库查询",
+      "create_issue": "创建议题",
+      "update_issue": "更新议题",
+      "add_issue_comment": "议题评论",
+      "deploy": "部署",
+      "rollback": "回滚",
+      "get_run": "运行",
+      "find_actions": "查找操作"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -4917,7 +4926,9 @@
         "release": "发布",
         "other": "运行"
       }
-    }
+    },
+    "approvalRefused": "{tool}：此更改被拒绝。",
+    "awaitingApproval": "正在等待你的批准。你批准或拒绝后，回答会继续。"
   },
   "oauthConsent": {
     "title": "允许 {client} 使用你的 {{APP_NAME}} 账户？",

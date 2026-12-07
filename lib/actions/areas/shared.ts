@@ -90,20 +90,23 @@ export function toolRefused(tool: string, message: string): CodedHTTPException {
   });
 }
 
-/** How an Assistant conversation names itself on activity rows. */
+/** How the Assistant is named on activity rows ("via Assistant"). */
 const ASSISTANT_CLIENT = "Assistant";
 
 /**
- * The `via` a tool core records on its activity row: the MCP client, or the
- * Assistant conversation, plus the approval the call consumed. A UI call
- * records none.
+ * The `via` a tool core records on its activity row: the MCP client (name
+ * and id), or the Assistant and its conversation, plus the approval the
+ * call consumed. A UI call records none.
  */
 export function writeViaOf(ctx: ActionContext): WriteVia | undefined {
   const { via, approvalId } = ctx;
   if (via.channel === "ui") return undefined;
-  const base =
+  const base: WriteVia =
     via.channel === "assistant"
-      ? { client: ASSISTANT_CLIENT, clientId: via.conversationId ?? "" }
+      ? {
+          client: ASSISTANT_CLIENT,
+          ...(via.conversationId && { conversationId: via.conversationId }),
+        }
       : { client: via.client ?? "", clientId: via.clientId ?? "" };
   return approvalId ? { ...base, approvalId } : base;
 }

@@ -5,6 +5,7 @@ import {
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
 import { db } from "@/lib/db";
 import { issueLabels, type Label, labels } from "@/lib/db/schema";
@@ -70,11 +71,7 @@ export async function setIssueLabelsFor(
           number: issue.number,
           jiraKey: issue.jiraKey,
         }),
-        ...(via && {
-          viaClient: via.client,
-          viaClientId: via.clientId,
-          ...(via.approvalId && { approvalId: via.approvalId }),
-        }),
+        ...viaActivityData(via),
       },
     });
   }

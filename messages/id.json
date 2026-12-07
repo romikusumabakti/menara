@@ -2127,7 +2127,9 @@
     "approvalAlreadyUsed": "Persetujuan ini sudah dipakai oleh panggilan sebelumnya.",
     "approvalMismatch": "Persetujuan ini milik panggilan lain.",
     "approvalAlreadyDecided": "Persetujuan ini sudah diputuskan.",
-    "approvalImpersonation": "Persetujuan tidak dapat diputuskan saat menyamar sebagai pengguna lain."
+    "approvalImpersonation": "Persetujuan tidak dapat diputuskan saat menyamar sebagai pengguna lain.",
+    "assistantWriteLimited": "Terlalu banyak perubahan dari chat ini. Coba lagi dalam {retryAfterSeconds} detik.",
+    "approvalNotNeeded": "Perubahan ini tidak memerlukan persetujuan."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -4832,7 +4834,14 @@
       "get_server": "Server",
       "recent_activity": "Log aktivitas",
       "list_tables": "Tabel basis data",
-      "query_database": "Kueri basis data"
+      "query_database": "Kueri basis data",
+      "create_issue": "Buat issue",
+      "update_issue": "Ubah issue",
+      "add_issue_comment": "Komentar issue",
+      "deploy": "Deploy",
+      "rollback": "Rollback",
+      "get_run": "Run",
+      "find_actions": "Cari aksi"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -4917,7 +4926,9 @@
         "release": "rilis",
         "other": "proses"
       }
-    }
+    },
+    "approvalRefused": "{tool}: perubahan ini ditolak.",
+    "awaitingApproval": "Menunggu persetujuan Anda. Jawaban berlanjut setelah Anda menyetujui atau menolak."
   },
   "oauthConsent": {
     "title": "Izinkan {client} memakai akun {{APP_NAME}} Anda?",

@@ -5,6 +5,7 @@ import {
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireOrgPermission } from "@/lib/authz";
 import {
   canLock,
@@ -215,11 +216,7 @@ export async function lockEnvironmentFor(
       environment: environment.name,
       reason: lock.reason,
       expiresAt: lock.expiresAt.toISOString(),
-      ...(via && {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-        ...(via.approvalId && { approvalId: via.approvalId }),
-      }),
+      ...viaActivityData(via),
     },
   });
   return readState(environmentId, now);

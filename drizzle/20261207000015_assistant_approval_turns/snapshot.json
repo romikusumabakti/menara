@@ -1,0 +1,108 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c426e08a-72f0-408e-afe1-99bc44c57b37",
+  "prevIds": [
+    "8f4bd1b8-c09d-4936-b7a3-a596a1cf2b0d"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "assistant_message_status"
+      ],
+      "writes": [
+        "s|enum|public.assistant_message_status"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "assistant_messages",
+        "pending_turn"
+      ],
+      "writes": [
+        "s|col|public.assistant_messages.pending_turn",
+        "n|col|public.assistant_messages.pending_turn",
+        "e|col|public.assistant_messages.pending_turn"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_messages",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "assistant_messages",
+        "continuation"
+      ],
+      "writes": [
+        "s|col|public.assistant_messages.continuation",
+        "n|col|public.assistant_messages.continuation",
+        "e|col|public.assistant_messages.continuation"
+      ],
+      "reads": [
+        "n|tbl|public.assistant_messages",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_messages",
+        "name": "pending_turn",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "assistant_messages",
+        "name": "continuation",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"assistant_message_status\"]",
+      "set": {
+        "values": [
+          "queued",
+          "streaming",
+          "done",
+          "failed",
+          "awaiting_approval"
+        ]
+      }
+    }
+  ]
+}

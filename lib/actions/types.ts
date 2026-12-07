@@ -73,6 +73,26 @@ export type AgentOutputFilter = {
   pii?: readonly string[];
 };
 
+/** The Assistant's question contexts (lib/assistant/tool-defs ToolContext). */
+export type AssistantMode = "auto" | "pinned";
+
+/**
+ * The Assistant's view of an action (Ruling 13): the tool name, description
+ * and model-facing input schema its model has always been sent (strict,
+ * every property described and required, optional ones nullable), kept
+ * apart from `input`, which validates the call. Without one the Assistant
+ * shows the MCP tool name, `description` and `input` (not strict).
+ */
+export type AssistantToolSpec = {
+  /** The tool name, when not the MCP one (the pinned-context variants). */
+  name?: string;
+  description: string;
+  /** A zod schema or an AI SDK jsonSchema; strict-ready. */
+  input: unknown;
+  /** The question contexts the tool is offered in; absent = both. */
+  modes?: readonly AssistantMode[];
+};
+
 export type ActionContext = {
   via: ActionVia;
   /** The approval this call consumed, recorded on its activity row. */
@@ -90,6 +110,11 @@ export type ActionContext = {
    * for the call, and a chat-only action does not exist.
    */
   toolContext?: ToolContext;
+  /**
+   * Receives a read's audit metadata (what the Assistant records with the
+   * call and shows as its sources), success or refusal alike.
+   */
+  reportMeta?: (meta: Record<string, unknown>) => void;
 };
 
 // A per-input decision. Declared through a method so a definition with a
@@ -170,6 +195,8 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   }["resolve"];
   /** Free-text output fields the agent runner filters (spec Goal 1). */
   outputFilter?: AgentOutputFilter;
+  /** What the Assistant's model is shown, when not the defaults (Ruling 13). */
+  assistant?: AssistantToolSpec;
   summary: ByInput<z.infer<I>, ApprovalSummary>;
   run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;
 };

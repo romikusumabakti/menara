@@ -75,8 +75,28 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({
   db: {
     insert: () => ({
-      values: async (row: Record<string, unknown>) => {
+      values: (row: Record<string, unknown>) => {
         state.usage.push(row);
+        // Other inserts (better-auth's startup seeding, imported with the
+        // action registry) are dropped.
+        return {
+          onConflictDoNothing: async () => {},
+          onConflictDoUpdate: async () => {},
+          returning: async () => [],
+        };
+      },
+    }),
+    // better-auth's startup seeding reads too: nothing is stored here.
+    select: () => ({
+      from: () => {
+        const query = {
+          where: () => query,
+          limit: () => query,
+          // biome-ignore lint/suspicious/noThenProperty: a drizzle query is thenable.
+          then: (resolve: (v: unknown) => unknown) =>
+            Promise.resolve([]).then(resolve),
+        };
+        return query;
       },
     }),
   },
@@ -441,6 +461,7 @@ function baseTurn(): TurnContext {
     ],
     attachmentIds: [],
     uploads: [],
+    continuation: null,
   };
 }
 
@@ -1266,8 +1287,16 @@ describe("runTurn", () => {
     expect(String(volatile?.content)).not.toContain("Environment:");
     const tools = toolsOf(call);
     // The seven Stage 2 tools, the two commit tools, the two draft tools,
-    // read_upload, then the nine data tools every role gets.
-    expect(tools).toHaveLength(21);
+    // read_upload, then the nine data tools every role gets; then the
+    // always-on writes a QA may do, get_run and find_actions (the cache
+    // breakpoint). Nothing else is sent until find_actions finds it.
+    expect(tools.slice(21).map((t) => t.name)).toEqual([
+      "create_issue",
+      "update_issue",
+      "add_issue_comment",
+      "get_run",
+      "find_actions",
+    ]);
     expect(tools.at(-1)?.providerOptions).toEqual(CACHE);
     expect(tools.slice(0, -1).some((t) => t.providerOptions)).toBe(false);
     expect(conversationOf(call)).toEqual([

@@ -6,6 +6,7 @@ import {
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { getComponent } from "@/lib/apps";
 import { requireProjectPermission } from "@/lib/authz";
 import { type DbTransaction, db } from "@/lib/db";
@@ -655,11 +656,7 @@ async function recordDeployRequest(
       environment: environment?.name ?? target.environmentId,
       target: target.componentKey,
       tag,
-      ...(via && {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-        ...(via.approvalId && { approvalId: via.approvalId }),
-      }),
+      ...viaActivityData(via),
     },
   });
 }

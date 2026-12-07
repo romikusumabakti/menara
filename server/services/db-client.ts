@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AccessScope } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { redactLiterals } from "@/lib/assistant-db/redact";
 import type { ServiceWithServer } from "@/lib/db/schema";
 import {
@@ -732,11 +733,7 @@ async function auditRun(
       outcome: run.outcome,
       ...(run.errorCode && { errorCode: run.errorCode }),
       ...(run.confirmed && { confirmed: "true" }),
-      ...(run.via && {
-        viaClient: run.via.client,
-        viaClientId: run.via.clientId,
-        ...(run.via.approvalId && { approvalId: run.via.approvalId }),
-      }),
+      ...viaActivityData(run.via),
     },
   });
 }

@@ -1,18 +1,17 @@
 import type { ScopeChallengeHandler } from "@modelcontextprotocol/server";
-import type { AccessScope } from "@/lib/access-scope";
 import "@/lib/actions/index";
-import { permissionVariants } from "@/lib/actions/permission";
+import { mayWrite, offeredTo } from "@/lib/actions/offer";
 import {
   type AnyActionDefinition,
   actionByToolName,
   defaultToolName,
   listActions,
 } from "@/lib/actions/registry";
-import { permittedAnywhere } from "@/lib/actions/run-agent";
 import type { ActionArea } from "@/lib/actions/types";
-import { canProject, projectRoleForOrgRole } from "@/lib/permissions";
 import type { McpCaller } from "./gate";
 import { MCP_SCOPES, type McpScope } from "./scopes";
+
+export { mayWrite };
 
 // Which MCP tools a caller is offered and what a call needs, both derived
 // from the action registry (lib/actions). Two separate questions:
@@ -35,11 +34,6 @@ const WRITE_SCOPES: Partial<Record<ActionArea, McpScope>> = {
   clock: "clock:write",
   environments: "environments:write",
 };
-
-/** Whether the action may change something (a per-input risk counts as one). */
-export function mayWrite(def: AnyActionDefinition): boolean {
-  return typeof def.risk === "function" || def.risk !== "read";
-}
 
 /**
  * The scope a call of the action needs: `read` for a read, except a DB
@@ -97,31 +91,16 @@ export function missingScopes(
   return MCP_SCOPES.filter((scope) => needed.has(scope) && !granted.has(scope));
 }
 
-/**
- * Whether the action is offered to the scope: it holds one of the action's
- * statements in a visible project or on the org. A read is offered on the
- * org role alone too (Ruling 16): its core scopes itself, so a person
- * without a visible project gets its empty answer (Ruling 12).
- */
-function offered(scope: AccessScope, def: AnyActionDefinition): boolean {
-  if (permittedAnywhere(scope, def.permission)) return true;
-  if (mayWrite(def)) return false;
-  const role = projectRoleForOrgRole(scope.orgRole);
-  return permissionVariants(def).some(
-    (statement) => "project" in statement && canProject(role, statement.project)
-  );
-}
-
 /** The MCP actions listed for the caller: those its role may do. */
 export function listedActions(caller: McpCaller): AnyActionDefinition[] {
   const { scope } = caller.viewer;
-  return listActions().filter((def) => onMcp(def) && offered(scope, def));
+  return listActions().filter((def) => onMcp(def) && offeredTo(scope, def));
 }
 
 /** Whether the tool `name` is listed for the caller. Scope never decides. */
 export function mayList(caller: McpCaller, name: string): boolean {
   const def = mcpActionOf(name);
-  return def !== undefined && offered(caller.viewer.scope, def);
+  return def !== undefined && offeredTo(caller.viewer.scope, def);
 }
 
 /**

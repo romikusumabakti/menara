@@ -15,11 +15,15 @@ export const ANSWER_REFETCH_MS = 5_000;
  */
 export const RESUME_RETRY_MS = [1_000, 2_000, 5_000, 10_000] as const;
 
-type Settled = "done" | "failed" | null;
+type Settled = AnswerMetadata["status"] | null;
 
 function statusOf(metadata: unknown): Settled {
   const status = (metadata as Partial<AnswerMetadata> | undefined)?.status;
-  return status === "done" || status === "failed" ? status : null;
+  return status === "done" ||
+    status === "failed" ||
+    status === "awaiting_approval"
+    ? status
+    : null;
 }
 
 /**

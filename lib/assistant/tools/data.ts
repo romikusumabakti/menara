@@ -469,11 +469,6 @@ const GATED = {
   }
 >;
 
-type DataDefinition = {
-  description: string;
-  inputSchema: FlexibleSchema<unknown>;
-};
-
 export type DataToolName = keyof typeof ALWAYS | keyof typeof GATED;
 
 export const DATA_TOOL_NAMES = [
@@ -496,27 +491,20 @@ function orgAllows(scope: OrgScope, perms: OrgPermissions): boolean {
   }
 }
 
-/** The data tools offered to this viewer, with what the model sees. */
-export function dataDefinitions(
-  viewer: AssistantViewer
-): Array<[DataToolName, DataDefinition]> {
-  const gated = Object.entries(GATED)
-    .filter(([, d]) => orgAllows(viewer.scope, d.perms))
-    .map(([name, d]): [DataToolName, DataDefinition] => [
-      name as DataToolName,
-      { description: d.description, inputSchema: d.inputSchema },
-    ]);
-  return [
-    ...(Object.entries(ALWAYS) as Array<[DataToolName, DataDefinition]>),
-    ...gated,
-  ];
-}
-
 /** What the model is told a data tool does, whoever asks. */
 export function dataToolDescription(name: DataToolName): string {
   return Object.hasOwn(ALWAYS, name)
     ? ALWAYS[name as keyof typeof ALWAYS].description
     : GATED[name as keyof typeof GATED].description;
+}
+
+/** The input schema the model is sent for a data tool (strict, described). */
+export function dataToolInputSchema(
+  name: DataToolName
+): FlexibleSchema<unknown> {
+  return Object.hasOwn(ALWAYS, name)
+    ? ALWAYS[name as keyof typeof ALWAYS].inputSchema
+    : GATED[name as keyof typeof GATED].inputSchema;
 }
 
 /** The org permission a gated data tool needs (its page's); null: none. */

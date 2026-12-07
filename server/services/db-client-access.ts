@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import type { ServiceWithServer } from "@/lib/db/schema";
 import { databaseHosts, environmentServices } from "@/lib/db/schema";
 import { dbClientUnavailableReason } from "@/lib/db-client/availability";
+import { coLocatedDatabaseNames } from "@/lib/db-client/co-located";
 import {
   forgetGrants,
   type GrantKind,
@@ -28,7 +29,7 @@ import {
 } from "@/lib/db-client/provision";
 import { acquireSsh } from "@/lib/db-client/ssh-pool";
 import { type DbServiceRow, resolveTarget } from "@/lib/db-client/target";
-import { isRestoreArtifactName } from "@/lib/db-restore/names";
+import { isReservedFor, isRestoreArtifactName } from "@/lib/db-restore/names";
 import {
   environmentName,
   loadEnvironmentWithServers,
@@ -174,120 +175,170 @@ async function enable(
   if (reason) return refuse(409, "dbClientUnavailable", { reason });
   const database = stored.dbName as string;
   const shared = stored.dbKind === "shared";
+  // Logins this enable made that no committed row records yet: if the row
+  // write or the commit fails they are dropped again, else the next enable
+  // would find them and refuse (dbClientLoginExists).
+  let unrecorded: string[] = [];
+  // The passwords this enable generated, for redaction (not stored yet).
+  const generated: string[] = [];
+  const dropUnrecorded = async (why: string) => {
+    const logins = unrecorded;
+    unrecorded = [];
+    for (const login of logins) {
+      await disableDbClientLogin(stored, { environmentId, login }).catch(
+        (error: unknown) => {
+          console.error(
+            `Dropping the unrecorded DB client login ${login} of environment ${environmentId} failed: ${redactSecrets(messageOf(error), secretsOf(stored, ...generated))}`
+          );
+        }
+      );
+    }
+    if (logins.length > 0) {
+      console.error(
+        `DB client logins ${logins.join(", ")} of environment ${environmentId} dropped again: ${why}`
+      );
+    }
+  };
   // The row lock serializes toggles and grants of one environment; the
   // environment's shared lock keeps a teardown or a Menara-only delete out
   // while a login is made.
-  const result: EnableOutcome | null = await db.transaction(async (tx) => {
-    if (await tearingDownIn(tx, environmentId)) {
-      return { ok: false, tearingDown: true };
-    }
-    const [locked] = await tx
-      .select({
-        enabled: environmentServices.dbClientEnabled,
-        login: environmentServices.dbClientLogin,
-        dataLogin: environmentServices.dbClientDataLogin,
-      })
-      .from(environmentServices)
-      .where(serviceRow(stored.id))
-      .for("update");
-    if (!locked) return null;
-    let full: { login: string; password: string } | null = null;
-    let data: { login: string; password: string } | null = null;
-    // A first enable leaves nothing behind; the environment's own logins
-    // stay (they were working before).
-    const dropNew = async () => {
-      for (const [made, own] of [
-        [full, locked.login],
-        [data, locked.dataLogin],
-      ] as const) {
-        if (made && made.login !== own) {
-          await disableDbClientLogin(stored, {
+  let result: EnableOutcome | null;
+  try {
+    result = await enableInTransaction();
+  } catch (error) {
+    await dropUnrecorded(
+      `storing them failed: ${redactSecrets(messageOf(error), secretsOf(stored, ...generated))}`
+    );
+    throw error;
+  }
+  if (!result?.ok) await dropUnrecorded("the environment was not updated");
+  unrecorded = [];
+  async function enableInTransaction() {
+    return db.transaction(async (tx): Promise<EnableOutcome | null> => {
+      if (await tearingDownIn(tx, environmentId)) {
+        return { ok: false, tearingDown: true };
+      }
+      const [locked] = await tx
+        .select({
+          enabled: environmentServices.dbClientEnabled,
+          login: environmentServices.dbClientLogin,
+          dataLogin: environmentServices.dbClientDataLogin,
+        })
+        .from(environmentServices)
+        .where(serviceRow(stored.id))
+        .for("update");
+      if (!locked) return null;
+      let full: { login: string; password: string } | null = null;
+      let data: { login: string; password: string } | null = null;
+      // A first enable leaves nothing behind; the environment's own logins
+      // stay (they were working before).
+      const dropNew = async () => {
+        unrecorded = [];
+        for (const [made, own] of [
+          [full, locked.login],
+          [data, locked.dataLogin],
+        ] as const) {
+          if (made && made.login !== own) {
+            await disableDbClientLogin(stored, {
+              environmentId,
+              login: made.login,
+            }).catch(() => {});
+          }
+        }
+      };
+      const track = () => {
+        unrecorded = [
+          ...(full && full.login !== locked.login ? [full.login] : []),
+          ...(data && data.login !== locked.dataLogin ? [data.login] : []),
+        ];
+      };
+      if (!shared) {
+        try {
+          full = await enableDbClientLogin(stored, {
             environmentId,
-            login: made.login,
-          }).catch(() => {});
-        }
-      }
-    };
-    if (!shared) {
-      try {
-        full = await enableDbClientLogin(stored, {
-          environmentId,
-          ownLogin: locked.login,
-          password: stored.dbClientPassword,
-          kind: "full",
-        });
-        await grantDbClientDatabase(stored, {
-          environmentId,
-          login: full.login,
-          database,
-          readLogin: stored.assistantDbEnabled ? stored.assistantDbLogin : null,
-          kind: "full",
-        });
-        data = await enableDbClientLogin(stored, {
-          environmentId,
-          ownLogin: locked.dataLogin,
-          password: stored.dbClientDataPassword,
-          kind: "data",
-        });
-        await grantDbClientDatabase(stored, {
-          environmentId,
-          login: data.login,
-          database,
-          readLogin: null,
-          kind: "data",
-          fullLogin: full.login,
-        });
-      } catch (error) {
-        await dropNew();
-        if (error instanceof DbClientLoginRefused) {
-          return { ok: false, refused: error.login };
-        }
-        if (error instanceof CodedHTTPException) {
-          return {
-            ok: false,
-            preflight: {
+            ownLogin: locked.login,
+            password: stored.dbClientPassword,
+            kind: "full",
+          });
+          track();
+          generated.push(full.password);
+          await grantDbClientDatabase(stored, {
+            environmentId,
+            login: full.login,
+            database,
+            readLogin: stored.assistantDbEnabled
+              ? stored.assistantDbLogin
+              : null,
+            kind: "full",
+          });
+          data = await enableDbClientLogin(stored, {
+            environmentId,
+            ownLogin: locked.dataLogin,
+            password: stored.dbClientDataPassword,
+            kind: "data",
+          });
+          track();
+          generated.push(data.password);
+          await grantDbClientDatabase(stored, {
+            environmentId,
+            login: data.login,
+            database,
+            readLogin: null,
+            kind: "data",
+            fullLogin: full.login,
+          });
+        } catch (error) {
+          await dropNew();
+          if (error instanceof DbClientLoginRefused) {
+            return { ok: false, refused: error.login };
+          }
+          if (error instanceof CodedHTTPException) {
+            return {
               ok: false,
-              code: error.code,
-              params: error.params ?? {},
-            },
-          };
+              preflight: {
+                ok: false,
+                code: error.code,
+                params: error.params ?? {},
+              },
+            };
+          }
+          return { ok: false, error: messageOf(error) };
         }
-        return { ok: false, error: messageOf(error) };
       }
-    }
-    const fullCreds = full
-      ? { user: full.login, password: full.password }
-      : await bindingCredentials(stored);
-    let checked: PreflightResult = fullCreds
-      ? await preflight(stored, database, { creds: fullCreds })
-      : { ok: false, code: "dbClientBindingPasswordMissing", params: {} };
-    if (checked.ok && data) {
-      checked = await preflight(stored, database, {
-        creds: { user: data.login, password: data.password },
-      });
-    }
-    if (!checked.ok) {
-      await dropNew();
-      return { ok: false, preflight: checked };
-    }
-    const [row] = await tx
-      .update(environmentServices)
-      .set({
-        dbClientEnabled: true,
-        dbClientLogin: full?.login ?? null,
-        dbClientPassword: encryptNullable(full?.password ?? null),
-        dbClientDataLogin: data?.login ?? null,
-        dbClientDataPassword: encryptNullable(data?.password ?? null),
-        ...(locked.enabled
-          ? {}
-          : { dbClientEnabledAt: new Date(), dbClientEnabledBy: actorId }),
-      })
-      .where(serviceRow(stored.id))
-      .returning();
-    if (full) await recordDatabaseGrant(stored.id, database, "full", tx);
-    if (data) await recordDatabaseGrant(stored.id, database, "data", tx);
-    return row ? { ok: true, row, was: locked.enabled } : null;
-  });
+      const fullCreds = full
+        ? { user: full.login, password: full.password }
+        : await bindingCredentials(stored);
+      let checked: PreflightResult = fullCreds
+        ? await preflight(stored, database, { creds: fullCreds })
+        : { ok: false, code: "dbClientBindingPasswordMissing", params: {} };
+      if (checked.ok && data) {
+        checked = await preflight(stored, database, {
+          creds: { user: data.login, password: data.password },
+        });
+      }
+      if (!checked.ok) {
+        await dropNew();
+        return { ok: false, preflight: checked };
+      }
+      const [row] = await tx
+        .update(environmentServices)
+        .set({
+          dbClientEnabled: true,
+          dbClientLogin: full?.login ?? null,
+          dbClientPassword: encryptNullable(full?.password ?? null),
+          dbClientDataLogin: data?.login ?? null,
+          dbClientDataPassword: encryptNullable(data?.password ?? null),
+          ...(locked.enabled
+            ? {}
+            : { dbClientEnabledAt: new Date(), dbClientEnabledBy: actorId }),
+        })
+        .where(serviceRow(stored.id))
+        .returning();
+      if (full) await recordDatabaseGrant(stored.id, database, "full", tx);
+      if (data) await recordDatabaseGrant(stored.id, database, "data", tx);
+      return row ? { ok: true, row, was: locked.enabled } : null;
+    });
+  }
   if (!result) return refuse(409, "dbClientNoDatabase");
   if (!result.ok) {
     if ("tearingDown" in result) throw teardownRunningError();
@@ -417,17 +468,19 @@ async function disable(
 
 /**
  * Gives the login of `kind` its rights in `database` the first time the DB
- * client opens it there, and records it (db_client_grants); a recorded
- * database costs no server call. `full`: the DB client's full login (a
- * shared binding needs nothing: its role owns its database); `data`: its
+ * client opens it there, and records it (db_client_grants). The boundary
+ * (requireEnvironmentDatabase) runs first on every call, recorded or not —
+ * for a dedicated binding that lists the server's databases; only the grant
+ * itself is skipped for a recorded database. `full`: the DB client's full
+ * login (a shared binding needs nothing: its role owns its database);
+ * `data`: its
  * data (DML only) login, refused with dbClientDataLoginMissing when there is
  * none (a shared binding, or access enabled before it existed: turning
  * access off and on again makes it); `read`: the environment's read-only
  * (Assistant) login, refused with dbClientReadOnlyLoginMissing while that is
  * off. `full` and `data` are refused (dbClientDisabled) while DB client
  * access is off. Refuses (dbClientDatabaseNotAllowed) a database that is not
- * one of the environment's own (requireEnvironmentDatabase). Coded errors
- * only, never a password.
+ * one of the environment's own. Coded errors only, never a password.
  */
 export async function ensureDatabaseGrant(
   service: ServiceWithServer,
@@ -547,7 +600,11 @@ function storedPassword(encrypted: string | null): string | null {
  * own database only (the host holds other environments'); a dedicated one
  * the databases its server lists, as the Databases page shows them, never
  * a restore's own databases (previous copies, scratch, swapping, retiring),
- * recorded or not. The configured database is always the environment's.
+ * recorded or not, and never another environment's configured database at
+ * the same location or a restore name reserved for it (admin/infra may bind
+ * several environments to one server; compared as the engine compares
+ * names: case-insensitively on SQL Server and MySQL). The configured
+ * database is always the environment's.
  */
 async function requireEnvironmentDatabase(
   service: ServiceWithServer,
@@ -557,7 +614,19 @@ async function requireEnvironmentDatabase(
     refuse(409, "dbClientDatabaseNotAllowed", { database });
   if (database === service.dbName) return;
   if (service.dbKind === "shared" || !service.dbType) return notAllowed();
-  if (isRestoreArtifactName(service.dbType, database)) return notAllowed();
+  const engine = service.dbType;
+  if (isRestoreArtifactName(engine, database)) return notAllowed();
+  const norm =
+    engine === "postgres" ? (s: string) => s : (s: string) => s.toLowerCase();
+  const others = await coLocatedDatabaseNames(service);
+  if (
+    others.some(
+      (other) =>
+        norm(other) === norm(database) || isReservedFor(engine, other, database)
+    )
+  ) {
+    return notAllowed();
+  }
   const environment = await loadEnvironmentWithServers(service.environmentId);
   if (!environment) return refuse(409, "dbClientNoDatabase");
   let listed: { name: string }[];

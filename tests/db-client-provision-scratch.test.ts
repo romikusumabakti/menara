@@ -770,6 +770,25 @@ describe.skipIf(!enabled)("DB client grant records", () => {
     await expect(
       sql`insert into db_client_grants (service_id, database, login_kind) values (${SVC_A}, 'x', 'owner')`
     ).rejects.toThrow(/db_client_grants_login_kind_check/);
+    // Another environment's database at the same location (same server
+    // and container), never this service's own.
+    const { coLocatedDatabaseNames } = await import(
+      "@/lib/db-client/co-located"
+    );
+    expect(
+      await coLocatedDatabaseNames({
+        id: SVC_A,
+        serverId: SERVER,
+        serviceName: "kestrel-db",
+      })
+    ).toEqual(["kestrel_uat"]);
+    expect(
+      await coLocatedDatabaseNames({
+        id: SVC_A,
+        serverId: SERVER,
+        serviceName: "other-db",
+      })
+    ).toEqual([]);
     // The rows go with their service.
     await sql`delete from environment_services where id = ${SVC_A}`;
     const [left] =

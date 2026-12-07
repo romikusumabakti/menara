@@ -36,6 +36,10 @@ const state = vi.hoisted(() => ({
   // What the server lists for the environment's database location.
   listed: [] as string[],
   listings: 0,
+  // Other environments' databases bound to the same database location.
+  others: [] as string[],
+  // The final row write of an enable fails (a lost connection, say).
+  failUpdate: false,
 }));
 
 vi.mock("@/lib/authz", async () => {
@@ -77,6 +81,12 @@ function chain(kind: "select" | "update") {
     resolve: (v: unknown) => unknown,
     reject: (e: unknown) => unknown
   ) => {
+    if (kind === "update" && state.failUpdate && "dbClientEnabled" in set) {
+      return Promise.reject(new Error(`connection lost ${RW_PW}`)).then(
+        resolve,
+        reject
+      );
+    }
     if (kind === "update") Object.assign(state.locked, set);
     return Promise.resolve([{ ...state.locked, id: SVC_ID }]).then(
       resolve,
@@ -168,6 +178,9 @@ vi.mock("@/server/services/databases", () => ({
     return state.listed.map((name) => ({ name }));
   }),
 }));
+vi.mock("@/lib/db-client/co-located", () => ({
+  coLocatedDatabaseNames: vi.fn(async () => state.others),
+}));
 vi.mock("@/server/services/previous-copy-guards", () => ({
   // The bookkeeping records no previous copy here.
   withoutRestoreArtifacts: async (_env: unknown, entries: unknown[]) => entries,
@@ -219,6 +232,8 @@ beforeEach(() => {
   state.activity = [];
   state.granted = new Set();
   state.listings = 0;
+  state.others = [];
+  state.failUpdate = false;
   state.listed = [
     "kestrel_qa",
     "kestrel_reports",
@@ -524,6 +539,40 @@ describe("enableDbClient / disableDbClient", () => {
     expect(state.sets.some((s) => s.dbClientLogin === null)).toBe(false);
   });
 
+  it("a failed row write after making both logins drops them again, logged redacted", async () => {
+    state.failUpdate = true;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
+      expect(failed).toBeInstanceOf(Error);
+      expect(
+        provision.disableDbClientLogin.mock.calls
+          .map(([, o]) => (o as { login: string }).login)
+          .sort()
+      ).toEqual(["menara_dw_kestrel_qa", "menara_rw_kestrel_qa"]);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(RW_PW);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("a failed row write never drops the environment's own logins", async () => {
+    state.failUpdate = true;
+    state.locked = {
+      ...state.locked,
+      enabled: true,
+      login: "menara_rw_kestrel_qa",
+      dataLogin: "menara_dw_kestrel_qa",
+    };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await svc.enableDbClient(ENV_ID).catch(() => {});
+      expect(provision.disableDbClientLogin).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("refuses while a teardown runs", async () => {
     state.tearingDown = true;
     const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
@@ -595,6 +644,77 @@ describe("ensureDatabaseGrant", () => {
       });
     }
   }
+
+  describe("another environment's database at the same location", () => {
+    const locked = () => ({
+      environmentId: ENV_ID,
+      enabled: true,
+      login: "menara_rw_kestrel_qa",
+      dataLogin: "menara_dw_kestrel_qa",
+      readEnabled: true,
+      readLogin: "menara_ro_kestrel_qa",
+      readPassword: null,
+    });
+    const svcRow = (over: Record<string, unknown> = {}) =>
+      dbService({
+        dbClientEnabled: true,
+        dbClientLogin: "menara_rw_kestrel_qa",
+        dbClientDataLogin: "menara_dw_kestrel_qa",
+        assistantDbEnabled: true,
+        assistantDbLogin: "menara_ro_kestrel_qa",
+        ...over,
+      });
+
+    for (const kind of ["full", "data", "read"] as const) {
+      for (const database of [
+        "harrier_qa",
+        "harrier_qa__previous",
+        "harrier_qa__restoring_20261207093000",
+      ]) {
+        it(`refuses ${database} (${kind}), even though the server lists it, no SQL run`, async () => {
+          state.others = ["harrier_qa"];
+          state.listed.push(database);
+          state.locked = locked();
+          const failed = await svc
+            .ensureDatabaseGrant(svcRow() as never, database, kind)
+            .catch((e: unknown) => e);
+          expect(codeOf(failed)).toBe("dbClientDatabaseNotAllowed");
+          expect(provision.grantDbClientDatabase).not.toHaveBeenCalled();
+          expect(grantRead).not.toHaveBeenCalled();
+          expect(state.granted.size).toBe(0);
+        });
+      }
+    }
+
+    it("compares case-insensitively on SQL Server and MySQL, exactly on Postgres", async () => {
+      state.others = ["Harrier_QA"];
+      state.listed.push("HARRIER_QA");
+      state.locked = locked();
+      for (const dbType of ["mssql", "mysql"]) {
+        const failed = await svc
+          .ensureDatabaseGrant(
+            svcRow({ dbType, dbPassword: ADMIN_PW }) as never,
+            "HARRIER_QA",
+            "full"
+          )
+          .catch((e: unknown) => e);
+        expect(codeOf(failed), dbType).toBe("dbClientDatabaseNotAllowed");
+      }
+      await svc.ensureDatabaseGrant(svcRow() as never, "HARRIER_QA", "full");
+      expect(provision.grantDbClientDatabase).toHaveBeenCalledTimes(1);
+    });
+
+    it("the environment's own other databases stay allowed", async () => {
+      state.others = ["harrier_qa"];
+      state.locked = locked();
+      await svc.ensureDatabaseGrant(
+        svcRow() as never,
+        "kestrel_reports",
+        "data"
+      );
+      expect(provision.grantDbClientDatabase).toHaveBeenCalledTimes(1);
+    });
+  });
 
   it("a shared binding reaches only its own database, without listing the host", async () => {
     state.listed = ["kestrel_qa", "harrier_qa"];

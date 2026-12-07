@@ -751,6 +751,32 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
       }
     });
 
+    it("the job/listing sqlcmd (buildSqlcmdCommand) never expands $(…) either", async () => {
+      const { buildSqlcmdCommand } = await import("@/lib/services");
+      const name = "cnry$(HOME)y";
+      expect(await admin(`CREATE DATABASE [${name}];`)).toMatchObject({
+        code: 0,
+      });
+      // `docker` is the local podman shim; -P stays on argv (as today).
+      const listed = spawnSync(
+        "bash",
+        [
+          "-c",
+          buildSqlcmdCommand(
+            `SET NOCOUNT ON; SELECT name FROM sys.databases WHERE name = N'${name}';`,
+            "sa",
+            SA_PW,
+            "docker",
+            MSSQL,
+            ["-h", "-1", "-W"]
+          ),
+        ],
+        { encoding: "utf8" }
+      );
+      expect(listed.status).toBe(0);
+      expect(listed.stdout.trim()).toBe(name);
+    });
+
     it("dropping removes the logins and their users in every database; tables stay", async () => {
       for (const login of [RW, DW, RO]) {
         expect(

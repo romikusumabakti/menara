@@ -364,6 +364,17 @@ describe("buildSqlcmdCommand", () => {
     expect(cmd).toContain("p@ssword");
   });
 
+  it("turns sqlcmd's variable substitution off (-x): a $(…) in a name stays literal", () => {
+    const cmd = buildSqlcmdCommand(
+      "SELECT N'cnry$(HOME)x'",
+      "sa",
+      "pw",
+      "docker",
+      "sql"
+    );
+    expect(cmd).toMatch(/-r0[^a-z]+-x/);
+  });
+
   it("appends extraArgs to the sqlcmd argument list", () => {
     const base = buildSqlcmdCommand("SELECT 1", "sa", "pw", "docker", "sql");
     const withArgs = buildSqlcmdCommand(

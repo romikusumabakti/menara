@@ -304,6 +304,9 @@ export function buildSqlcmdCommand(
     "-C",
     "-b",
     "-r0",
+    // No scripting-variable substitution: a `$(…)` in a database name or a
+    // query stays literal (sqlcmd would expand environment variables).
+    "-x",
     ...extraArgs,
   ]
     .map(shq)

@@ -45,57 +45,104 @@ import { type DatabaseType, dbAdminUser } from "@/lib/services";
 import { sshTarget } from "@/lib/ssh-connect";
 import { CodedHTTPException } from "@/server/errors";
 
-// The DB client's full-access login per environment (spec Goal 2), created
-// through Menara's admin paths like the Assistant's read-only login
-// (lib/assistant-db/provision) and named alike, `menara_rw_<db name>`. It is
-// never a superuser, never a member of any role (owners are often
-// superusers in dedicated containers), and gets its rights per database when
-// the DB client first opens that database:
+// The DB client's two provisioned logins per environment (spec Goals 2-3,
+// ruling 9), created through Menara's admin paths like the Assistant's
+// read-only login (lib/assistant-db/provision) and named alike: the full
+// login `menara_rw_<db name>` (engineers, admin/infra) and the data login
+// `menara_dw_<db name>` (qa/ba/pm: DML only). One toggle makes and drops
+// both. Neither is ever a superuser or a member of any role (owners are
+// often superusers in dedicated containers); each gets its rights per
+// database when the DB client first opens that database at its level:
 //
-// - Postgres: a LOGIN role with a generated password (set as a SCRAM
-//   verifier, so the server never sees the plaintext), marked like every
-//   role Menara makes for the environment; per database CONNECT, CREATE and
-//   TEMP, USAGE + CREATE on its non-system schemas, ALL on its tables,
-//   sequences and functions, and default privileges both ways: what the
-//   owners create stays usable by the login, what the login creates stays
-//   usable by the database owner and readable by the read-only login. It
-//   cannot ALTER or DROP objects it does not own (that needs ownership or
-//   owner-role membership, which it never gets). Idle bounds as the
-//   read-only login (PG_DB_CLIENT_IDLE).
-// - SQL Server: a login (CHECK_POLICY on) with a user in each database,
-//   member of db_owner; refused in a TRUSTWORTHY database owned by a
-//   sysadmin (a db_owner there can act as that owner on the server).
-// - MySQL/MariaDB: `'menara_rw_<db>'@'%'` (the tunnel reaches the engine
-//   from the container network, not its loopback) with ALL on each `<db>.*`;
-//   no global privilege (no PROCESS: the DB client cancels with KILL QUERY on
+// - Postgres: LOGIN roles with generated passwords (set as SCRAM verifiers,
+//   so the server never sees the plaintext), marked like every role Menara
+//   makes for the environment, idle bounds as the read-only login
+//   (PG_DB_CLIENT_IDLE), connection limit 20.
+//   - full, per database: CONNECT, CREATE and TEMP, USAGE + CREATE on its
+//     non-system schemas, every table right but TRIGGER (a trigger runs as
+//     whoever writes the table, often the superuser app role), ALL on
+//     sequences and functions, and default privileges both ways: what the
+//     owners create stays usable by the login, what the login creates
+//     stays usable by the database owner and readable by the read-only
+//     login. It cannot ALTER or DROP objects it does not own (that needs
+//     ownership or owner-role membership, which it never gets).
+//   - data, per database: CONNECT and TEMP, USAGE on its non-system schemas
+//     (no CREATE), SELECT/INSERT/UPDATE/DELETE on tables, USAGE/SELECT/
+//     UPDATE on sequences, default privileges for what the owners, the app
+//     role and the full login create next.
+// - SQL Server: logins (CHECK_POLICY on) with a user in each database: the
+//   full login's in db_owner, refused in a TRUSTWORTHY database owned by a
+//   sysadmin (a db_owner there can act as that owner on the server); the
+//   data login's in db_datareader + db_datawriter only (no EXECUTE, no
+//   db_ddladmin).
+// - MySQL/MariaDB: `'menara_rw_<db>'@'%'` / `'menara_dw_<db>'@'%'` (the
+//   tunnel reaches the engine from the container network, not its
+//   loopback): full ALL on each `<db>.*`, data SELECT/INSERT/UPDATE/DELETE/
+//   CREATE TEMPORARY TABLES (no EXECUTE: routines run as their DEFINER); no
+//   global privilege (no PROCESS: the DB client cancels with KILL QUERY on
 //   its own thread from a second connection of the same user), no GRANT
 //   OPTION.
 //
-// MySQL residual: both logins have a `'%'` account (the read-only one next
+// Residuals, accepted for the full login only (engineers, already trusted
+// server operators):
+// - SQL Server: db_owner can still create DML triggers, and a trigger runs
+//   as whoever writes the table — often the app's `sa` login.
+// - Postgres: with CREATE on a schema the full login can create functions,
+//   operators or tables that shadow names other roles resolve through their
+//   search_path (the CVE-2018-1058 pattern), and triggers on tables it
+//   creates itself.
+// The data login has neither: no CREATE anywhere but its own temporary
+// schema. What it keeps from PUBLIC: EXECUTE on existing Postgres functions
+// (a SECURITY DEFINER one runs as its owner) and, before Postgres 15, CREATE
+// on the public schema unless the database revoked it.
+//
+// MySQL residual: every login has a `'%'` account (the read-only one next
 // to its loopback account), since the tunnel reaches the engine from the
 // container network, not its loopback: whatever reaches the engine's port
 // (the container network, or a port the stack publishes) can try their
 // generated 32-character passwords.
 //
 // Shared bindings provision nothing: their full sessions use the binding's
-// own role, the owner of its database. Passwords only travel on stdin
-// (sqlcmd/mysql: first stdin line) or as a verifier; errors never carry one.
+// own role, the owner of its database; they have no data login. Passwords
+// only travel on stdin (sqlcmd/mysql: first stdin line) or as a verifier;
+// errors never carry one.
 //
-// Lifecycle, as the read-only login's: the environment teardown drops it
-// (lib/teardown/db-client), a SQL Server restore swap drops its user from
-// the previous copy (lib/jobs/restore-swap#dropDbClientUser), a restore,
-// undo, rename or drop of a database forgets its grant record
-// (lib/jobs/processor), the environment and project deletes and a database
-// rebind are refused while it is recorded, and `menara remark`'s db-markers
-// step reads its cluster. It needs no remark rename: it never had a name
-// under the previous product.
+// Lifecycle, as the read-only login's, for both logins: the environment
+// teardown drops them (lib/teardown/db-client), a SQL Server restore swap
+// drops their users from the previous copy
+// (lib/jobs/restore-swap#dropDbClientUser), a restore, undo, rename or drop
+// of a database forgets its grant records (lib/jobs/processor), the
+// environment and project deletes and a database rebind are refused while
+// one is recorded, and `menara remark`'s db-markers step reads its cluster.
+// They need no remark rename: they never had a name under the previous
+// product.
 
 export const DB_CLIENT_LOGIN_PREFIX = "menara_rw_";
+export const DB_CLIENT_DATA_LOGIN_PREFIX = "menara_dw_";
 // Sessions are one per user per database, plus MySQL's cancel connection.
 export const DB_CLIENT_CONNECTION_LIMIT = 20;
 
-export function dbClientLoginName(engine: DatabaseType, dbName: string) {
-  return provisionedLoginName(DB_CLIENT_LOGIN_PREFIX, engine, dbName);
+/** Which of the two logins the toggle provisions: full (DDL) or data (DML). */
+export type DbClientLoginKind = "full" | "data";
+
+// Every table right but TRIGGER: a trigger runs as whoever writes the
+// table, often the app's superuser role in a dedicated container, so a
+// login that may create one could act as that role.
+const PG_FULL_TABLE_RIGHTS =
+  "SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES";
+const PG_DATA_TABLE_RIGHTS = "SELECT, INSERT, UPDATE, DELETE";
+const PG_DATA_SEQUENCE_RIGHTS = "USAGE, SELECT, UPDATE";
+
+export function dbClientLoginName(
+  engine: DatabaseType,
+  dbName: string,
+  kind: DbClientLoginKind = "full"
+) {
+  return provisionedLoginName(
+    kind === "data" ? DB_CLIENT_DATA_LOGIN_PREFIX : DB_CLIENT_LOGIN_PREFIX,
+    engine,
+    dbName
+  );
 }
 
 /**
@@ -228,23 +275,8 @@ export function pgGrantDbClientSql(input: {
   }
   const db = pgQuoteId(input.database);
   const role = pgQuoteId(input.role);
-  const dbLit = pgQuoteLiteral(input.database);
   const roleLit = pgQuoteLiteral(input.role);
-  const guard = [
-    "DECLARE role_oid oid;",
-    "BEGIN",
-    `  IF current_database() <> ${dbLit} THEN`,
-    `    RAISE EXCEPTION 'connected to % instead of %', current_database(), ${dbLit};`,
-    "  END IF;",
-    `  SELECT oid INTO role_oid FROM pg_roles WHERE rolname = ${roleLit};`,
-    "  IF role_oid IS NULL THEN",
-    `    RAISE EXCEPTION '${LOGIN_MISSING}: role % not found', ${roleLit};`,
-    "  END IF;",
-    `  IF ${pgIsNotMarked("shobj_description(role_oid, 'pg_authid')", input.environmentId)} THEN`,
-    `    RAISE EXCEPTION 'role % was not created by Menara for this environment', ${roleLit};`,
-    "  END IF;",
-    "END",
-  ].join("\n");
+  const guard = pgGrantGuard(input);
   const appRoles = input.appRoles.length
     ? `UNION SELECT oid FROM pg_roles WHERE ${input.appRoles
         .map((r) => `rolname = ${pgQuoteLiteral(r)}`)
@@ -257,7 +289,7 @@ export function pgGrantDbClientSql(input: {
     "BEGIN",
     `  FOR s IN SELECT nspname FROM pg_namespace WHERE ${NON_SYSTEM_SCHEMA} LOOP`,
     `    EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO %I', s.nspname, ${roleLit});`,
-    `    EXECUTE format('GRANT ALL ON ALL TABLES IN SCHEMA %I TO %I', s.nspname, ${roleLit});`,
+    `    EXECUTE format('GRANT ${PG_FULL_TABLE_RIGHTS} ON ALL TABLES IN SCHEMA %I TO %I', s.nspname, ${roleLit});`,
     `    EXECUTE format('GRANT ALL ON ALL SEQUENCES IN SCHEMA %I TO %I', s.nspname, ${roleLit});`,
     `    EXECUTE format('GRANT ALL ON ALL FUNCTIONS IN SCHEMA %I TO %I', s.nspname, ${roleLit});`,
     "  END LOOP;",
@@ -270,7 +302,7 @@ export function pgGrantDbClientSql(input: {
     `      ${appRoles}`,
     `    ) AND rolname <> ${roleLit}`,
     "  LOOP",
-    `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ALL ON TABLES TO %I', o.rolname, ${roleLit});`,
+    `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ${PG_FULL_TABLE_RIGHTS} ON TABLES TO %I', o.rolname, ${roleLit});`,
     `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ALL ON SEQUENCES TO %I', o.rolname, ${roleLit});`,
     `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ALL ON FUNCTIONS TO %I', o.rolname, ${roleLit});`,
     `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT USAGE, CREATE ON SCHEMAS TO %I', o.rolname, ${roleLit});`,
@@ -280,7 +312,7 @@ export function pgGrantDbClientSql(input: {
     "  SELECT r.rolname, r.rolsuper INTO owner_name, owner_super FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba",
     "    WHERE d.datname = current_database();",
     "  IF NOT owner_super THEN",
-    `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ALL ON TABLES TO %I', ${roleLit}, owner_name);`,
+    `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ${PG_FULL_TABLE_RIGHTS} ON TABLES TO %I', ${roleLit}, owner_name);`,
     `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ALL ON SEQUENCES TO %I', ${roleLit}, owner_name);`,
     `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT USAGE ON SCHEMAS TO %I', ${roleLit}, owner_name);`,
     "  END IF;",
@@ -301,6 +333,98 @@ export function pgGrantDbClientSql(input: {
     `DO ${pgQuoteLiteral(grants)};`,
     `DO ${pgQuoteLiteral(pgVerifyUnprivileged(roleLit))};`,
     "",
+  ].join("\n");
+}
+
+/**
+ * The data login's rights in `database` (DML only), as postgres connected to
+ * it in one transaction, with the same guard as pgGrantDbClientSql: CONNECT
+ * and TEMP on the database, USAGE (never CREATE) on its non-system schemas,
+ * SELECT/INSERT/UPDATE/DELETE on its tables, USAGE/SELECT/UPDATE on its
+ * sequences, and default privileges so what the owners, the app roles and
+ * the full login (`fullRole`) create next is writable too. No TRIGGER,
+ * TRUNCATE, REFERENCES, function right or ownership: it cannot change the
+ * schema or plant code that runs as another role.
+ */
+export function pgGrantDbClientDataSql(input: {
+  database: string;
+  role: string;
+  environmentId: string;
+  fullRole: string | null;
+  appRoles: string[];
+}): string {
+  if (!UUID.test(input.environmentId)) {
+    throw new Error("environmentId must be a uuid");
+  }
+  const db = pgQuoteId(input.database);
+  const role = pgQuoteId(input.role);
+  const roleLit = pgQuoteLiteral(input.role);
+  const creators = [
+    ...input.appRoles,
+    ...(input.fullRole ? [input.fullRole] : []),
+  ];
+  const creatorRoles = creators.length
+    ? `UNION SELECT oid FROM pg_roles WHERE ${creators
+        .map((r) => `rolname = ${pgQuoteLiteral(r)}`)
+        .join(" OR ")}`
+    : "";
+  const grants = [
+    "DECLARE s record; o record;",
+    "BEGIN",
+    `  FOR s IN SELECT nspname FROM pg_namespace WHERE ${NON_SYSTEM_SCHEMA} LOOP`,
+    `    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', s.nspname, ${roleLit});`,
+    `    EXECUTE format('GRANT ${PG_DATA_TABLE_RIGHTS} ON ALL TABLES IN SCHEMA %I TO %I', s.nspname, ${roleLit});`,
+    `    EXECUTE format('GRANT ${PG_DATA_SEQUENCE_RIGHTS} ON ALL SEQUENCES IN SCHEMA %I TO %I', s.nspname, ${roleLit});`,
+    "  END LOOP;",
+    "  FOR o IN SELECT rolname FROM pg_roles WHERE oid IN (",
+    "      SELECT datdba FROM pg_database WHERE datname = current_database()",
+    `      UNION SELECT nspowner FROM pg_namespace WHERE ${NON_SYSTEM_SCHEMA}`,
+    "      UNION SELECT c.relowner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace",
+    `        WHERE n.${NON_SYSTEM_SCHEMA} AND c.relkind IN ${TABLE_KINDS}`,
+    `      ${creatorRoles}`,
+    `    ) AND rolname <> ${roleLit}`,
+    "  LOOP",
+    `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ${PG_DATA_TABLE_RIGHTS} ON TABLES TO %I', o.rolname, ${roleLit});`,
+    `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ${PG_DATA_SEQUENCE_RIGHTS} ON SEQUENCES TO %I', o.rolname, ${roleLit});`,
+    `    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT USAGE ON SCHEMAS TO %I', o.rolname, ${roleLit});`,
+    "  END LOOP;",
+    "END",
+  ].join("\n");
+  return [
+    SEARCH_PATH,
+    `DO ${pgQuoteLiteral(pgGrantGuard(input))};`,
+    `GRANT CONNECT, TEMPORARY ON DATABASE ${db} TO ${role};`,
+    `DO ${pgQuoteLiteral(grants)};`,
+    `DO ${pgQuoteLiteral(pgVerifyUnprivileged(roleLit))};`,
+    "",
+  ].join("\n");
+}
+
+/**
+ * Raises unless connected to `database` and the role exists with this
+ * environment's marker.
+ */
+function pgGrantGuard(input: {
+  database: string;
+  role: string;
+  environmentId: string;
+}): string {
+  const dbLit = pgQuoteLiteral(input.database);
+  const roleLit = pgQuoteLiteral(input.role);
+  return [
+    "DECLARE role_oid oid;",
+    "BEGIN",
+    `  IF current_database() <> ${dbLit} THEN`,
+    `    RAISE EXCEPTION 'connected to % instead of %', current_database(), ${dbLit};`,
+    "  END IF;",
+    `  SELECT oid INTO role_oid FROM pg_roles WHERE rolname = ${roleLit};`,
+    "  IF role_oid IS NULL THEN",
+    `    RAISE EXCEPTION '${LOGIN_MISSING}: role % not found', ${roleLit};`,
+    "  END IF;",
+    `  IF ${pgIsNotMarked("shobj_description(role_oid, 'pg_authid')", input.environmentId)} THEN`,
+    `    RAISE EXCEPTION 'role % was not created by Menara for this environment', ${roleLit};`,
+    "  END IF;",
+    "END",
   ].join("\n");
 }
 
@@ -406,6 +530,17 @@ export function mysqlGrantDbClientSql(input: {
   return `GRANT ALL PRIVILEGES ON ${mysqlGrantDatabase(input.database)}.* TO ${mysqlAccount(input.user, "%")};`;
 }
 
+/**
+ * The data login on `database`: DML and temporary tables only (`_`/`%`
+ * escaped). No EXECUTE: MySQL routines run as their DEFINER by default.
+ */
+export function mysqlGrantDbClientDataSql(input: {
+  database: string;
+  user: string;
+}): string {
+  return `GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON ${mysqlGrantDatabase(input.database)}.* TO ${mysqlAccount(input.user, "%")};`;
+}
+
 export function mysqlDropDbClientLoginSql(input: { user: string }): string {
   return `DROP USER IF EXISTS ${mysqlAccount(input.user, "%")};`;
 }
@@ -422,22 +557,24 @@ export function mysqlDbClientSessionsSql(input: { user: string }): string {
 /**
  * MySQL keeps database rights by name, so they outlive a DROP DATABASE (and
  * the original of a rename, which copies and drops): a database created
- * later under that name would be open to the logins. Revokes the full
- * login's ALL and the read-only login's SELECT (both its accounts) on
+ * later under that name would be open to the logins. Revokes the full and
+ * data logins' rights and the read-only login's SELECT (both its accounts) on
  * `database`. Empty when there is no login.
  */
 export function mysqlRevokeDatabaseSql(input: {
   database: string;
   fullLogin: string | null;
+  dataLogin: string | null;
   readLogin: string | null;
 }): string {
   const target = `${mysqlGrantDatabase(input.database)}.*`;
   return [
-    ...(input.fullLogin
-      ? [
-          `REVOKE ALL PRIVILEGES ON ${target} FROM ${mysqlAccount(input.fullLogin, "%")};`,
-        ]
-      : []),
+    ...[input.fullLogin, input.dataLogin]
+      .filter((l): l is string => Boolean(l))
+      .map(
+        (login) =>
+          `REVOKE ALL PRIVILEGES ON ${target} FROM ${mysqlAccount(login, "%")};`
+      ),
     ...(input.readLogin
       ? [
           `REVOKE SELECT ON ${target} FROM ${mysqlAccount(input.readLogin)};`,
@@ -457,7 +594,12 @@ const MYSQL_NO_SUCH_GRANT = 1141;
  */
 export async function revokeMysqlDatabaseGrants(
   service: DbClientService,
-  opts: { database: string; fullLogin: string | null; readLogin: string | null }
+  opts: {
+    database: string;
+    fullLogin: string | null;
+    dataLogin: string | null;
+    readLogin: string | null;
+  }
 ): Promise<void> {
   const sql = mysqlRevokeDatabaseSql(opts);
   if (!sql || service.dbType !== "mysql" || !service.dbPassword) return;
@@ -534,8 +676,8 @@ function refusalOf(error: unknown, login: string, database?: string): unknown {
 }
 
 /**
- * Creates or refreshes the environment's full login (no database rights
- * yet: grantDbClientDatabase adds them). `ownLogin` is the login the
+ * Creates or refreshes the environment's full or data login (no database
+ * rights yet: grantDbClientDatabase adds them). `ownLogin` is the login the
  * environment records: only that one is refreshed (keeping `password`, the
  * stored one); any other login of that name is refused with
  * DbClientLoginRefused before anything changes. A first enable that fails
@@ -548,10 +690,13 @@ export async function enableDbClientLogin(
     environmentId: string;
     ownLogin: string | null;
     password: string | null;
+    // Which login: the full one (default) or the data one; both are made
+    // alike, their rights differ per database (grantDbClientDatabase).
+    kind?: DbClientLoginKind;
   }
 ): Promise<{ login: string; password: string }> {
   const service = ready(input);
-  const login = dbClientLoginName(service.dbType, service.dbName);
+  const login = dbClientLoginName(service.dbType, service.dbName, opts.kind);
   const adopt = opts.ownLogin === login;
   const password =
     (adopt ? opts.password : null) ?? generateAssistantDbPassword();
@@ -624,10 +769,12 @@ export async function enableDbClientLogin(
 }
 
 /**
- * Gives the full login its rights in `database` (idempotent): Postgres as
+ * Gives the login its rights in `database` (idempotent). Full: Postgres as
  * postgres in that database, SQL Server a db_owner user (dbClientTrustworthy
- * for a TRUSTWORTHY database owned by a sysadmin), MySQL ALL on it.
- * DbClientLoginMissing when the login is gone from the server.
+ * for a TRUSTWORTHY database owned by a sysadmin), MySQL ALL on it. Data:
+ * Postgres DML (pgGrantDbClientDataSql), SQL Server db_datareader +
+ * db_datawriter, MySQL DML + temporary tables. DbClientLoginMissing when
+ * the login is gone from the server.
  */
 export async function grantDbClientDatabase(
   input: DbClientService,
@@ -635,24 +782,38 @@ export async function grantDbClientDatabase(
     environmentId: string;
     login: string;
     database: string;
-    // The read-only login, when the environment has one (Postgres).
+    // The read-only login, when the environment has one (Postgres, full).
     readLogin: string | null;
+    kind?: DbClientLoginKind;
+    // The full login (Postgres, data): its new tables stay writable.
+    fullLogin?: string | null;
   }
 ): Promise<void> {
   const service = ready(input);
+  const kind = opts.kind ?? "full";
   const creds = sshTarget(service.server);
   const secrets = secretsOf(service, null);
   const failed = (error: unknown) => {
     throw refusalOf(error, opts.login, opts.database);
   };
   if (service.dbType === "postgres") {
-    const sql = pgGrantDbClientSql({
-      database: opts.database,
-      role: opts.login,
-      environmentId: opts.environmentId,
-      readRole: opts.readLogin,
-      appRoles: service.dbRole ? [service.dbRole] : [],
-    });
+    const appRoles = service.dbRole ? [service.dbRole] : [];
+    const sql =
+      kind === "data"
+        ? pgGrantDbClientDataSql({
+            database: opts.database,
+            role: opts.login,
+            environmentId: opts.environmentId,
+            fullRole: opts.fullLogin ?? null,
+            appRoles,
+          })
+        : pgGrantDbClientSql({
+            database: opts.database,
+            role: opts.login,
+            environmentId: opts.environmentId,
+            readRole: opts.readLogin,
+            appRoles,
+          });
     const admin = pgAdminWithStdin(service, opts.database, sql);
     await runProvisionCommand(creds, admin.command, secrets, admin.stdin).catch(
       failed
@@ -666,7 +827,7 @@ export async function grantDbClientDatabase(
       creds,
       sqlcmdStdinCommand(admin, service.serviceType, service.serviceName),
       secrets,
-      `${adminPassword}\n${mssqlGrantDatabaseSql({ database: opts.database, login: opts.login, role: "db_owner" })}`
+      `${adminPassword}\n${mssqlGrantDatabaseSql({ database: opts.database, login: opts.login, role: kind === "data" ? "db_datawriter" : "db_owner" })}`
     ).catch(failed);
     return;
   }
@@ -674,12 +835,12 @@ export async function grantDbClientDatabase(
     creds,
     mysqlStdinCommand(admin, service.serviceType, service.serviceName),
     secrets,
-    `${adminPassword}\n${mysqlGrantDbClientSql({ database: opts.database, user: opts.login })}\n`
+    `${adminPassword}\n${(kind === "data" ? mysqlGrantDbClientDataSql : mysqlGrantDbClientSql)({ database: opts.database, user: opts.login })}\n`
   ).catch(failed);
 }
 
 /**
- * Drops the full login with its rights in every database (its Postgres
+ * Drops the full or data login with its rights in every database (its Postgres
  * objects go to each database's owner; its SQL Server users' schemas to
  * dbo). Idempotent: a login already gone is fine. Postgres refuses a role
  * without this environment's marker.

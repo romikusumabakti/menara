@@ -346,6 +346,7 @@ describe("planTeardown", () => {
                 dbKind: "container",
                 assistantDbLogin: null,
                 dbClientLogin: null,
+                dbClientDataLogin: null,
               },
             ],
           })
@@ -364,6 +365,7 @@ describe("planTeardown", () => {
             dbKind: "shared",
             assistantDbLogin: null,
             dbClientLogin: null,
+            dbClientDataLogin: null,
           },
           {
             id: "svc-stack",
@@ -371,6 +373,7 @@ describe("planTeardown", () => {
             dbKind: "container",
             assistantDbLogin: null,
             dbClientLogin: null,
+            dbClientDataLogin: null,
           },
         ],
       })
@@ -396,6 +399,7 @@ describe("planTeardown", () => {
             dbKind: "container",
             assistantDbLogin: "menara_ro_dms",
             dbClientLogin: null,
+            dbClientDataLogin: null,
           },
           {
             id: "svc-plain",
@@ -403,6 +407,7 @@ describe("planTeardown", () => {
             dbKind: null,
             assistantDbLogin: null,
             dbClientLogin: null,
+            dbClientDataLogin: null,
           },
         ],
       })
@@ -431,6 +436,7 @@ describe("planTeardown", () => {
             dbKind: "container",
             assistantDbLogin: "menara_ro_dms",
             dbClientLogin: "menara_rw_dms",
+            dbClientDataLogin: null,
           },
           {
             id: "svc-plain",
@@ -438,6 +444,7 @@ describe("planTeardown", () => {
             dbKind: null,
             assistantDbLogin: null,
             dbClientLogin: null,
+            dbClientDataLogin: null,
           },
         ],
       })
@@ -455,6 +462,28 @@ describe("planTeardown", () => {
     );
   });
 
+  it("drops a leftover data login even when the full login is gone", () => {
+    const result = planTeardown(
+      env({
+        targets: [{ serverId: S1, deployDir: "/deployments/dms" }],
+        dbServices: [
+          {
+            id: "svc-stack",
+            dbType: "postgres",
+            dbKind: "container",
+            assistantDbLogin: null,
+            dbClientLogin: null,
+            dbClientDataLogin: "menara_dw_dms",
+          },
+        ],
+      })
+    );
+    const steps = "steps" in result ? result.steps : [];
+    expect(steps.filter((s) => s.kind === "drop_db_client_login")).toEqual([
+      { kind: "drop_db_client_login", params: { serviceId: "svc-stack" } },
+    ]);
+  });
+
   it("an external environment's plan is unchanged", () => {
     const result = planTeardown(
       env({
@@ -466,6 +495,7 @@ describe("planTeardown", () => {
             dbKind: "external",
             assistantDbLogin: "menara_ro_dms",
             dbClientLogin: null,
+            dbClientDataLogin: null,
           },
         ],
       })
@@ -486,6 +516,7 @@ describe("planTeardown", () => {
             dbKind: "external",
             assistantDbLogin: "menara_ro_dms",
             dbClientLogin: null,
+            dbClientDataLogin: null,
           },
         ],
       })
@@ -552,6 +583,7 @@ describe("planTeardown", () => {
             dbKind: "shared",
             assistantDbLogin: "menara_ro_dms",
             dbClientLogin: null,
+            dbClientDataLogin: null,
           },
         ],
         domain: {

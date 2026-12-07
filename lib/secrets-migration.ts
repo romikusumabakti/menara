@@ -27,6 +27,11 @@ export const SECRET_COLUMNS = [
     column: "db_client_password",
     idType: "uuid",
   },
+  {
+    table: "environment_services",
+    column: "db_client_data_password",
+    idType: "uuid",
+  },
   { table: "s3_connections", column: "secret_key", idType: "uuid" },
   {
     table: "environment_storage",

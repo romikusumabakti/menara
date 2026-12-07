@@ -563,6 +563,7 @@ describe("MySQL rights left on a name that is gone (DB client logins)", () => {
       services: [
         service("mysql", {
           dbClientLogin: "menara_rw_acme",
+          dbClientDataLogin: "menara_dw_acme",
           assistantDbLogin: "menara_ro_acme",
         }),
       ],
@@ -608,6 +609,9 @@ describe("MySQL rights left on a name that is gone (DB client logins)", () => {
     );
     expect(revokes()[0]?.stdin).toContain(
       "REVOKE SELECT ON `sales`.* FROM 'menara_ro_acme'@'%';"
+    );
+    expect(revokes()[0]?.stdin).toContain(
+      "REVOKE ALL PRIVILEGES ON `sales`.* FROM 'menara_dw_acme'@'%';"
     );
   });
 

@@ -200,9 +200,10 @@ export function planTeardown(env: TeardownEnvironment): TeardownPlan {
       params: { serviceId: service.id },
     });
   }
-  // The DB client's full login likewise (its objects stay, reassigned).
+  // The DB client's full and data logins likewise (one step drops both;
+  // their objects stay, reassigned).
   for (const service of env.dbServices) {
-    if (!service.dbClientLogin) continue;
+    if (!(service.dbClientLogin || service.dbClientDataLogin)) continue;
     steps.push({
       kind: "drop_db_client_login",
       params: { serviceId: service.id },

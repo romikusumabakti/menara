@@ -1060,6 +1060,7 @@ async function revokeDbClientRightsOn(
     await revokeMysqlDatabaseGrants(db, {
       database,
       fullLogin: db.dbClientLogin ?? null,
+      dataLogin: db.dbClientDataLogin ?? null,
       readLogin: db.assistantDbLogin ?? null,
     });
   } catch (err) {
@@ -1113,6 +1114,8 @@ function swapContext(
     assistantLogin:
       db.dbType === "mssql" ? (db.assistantDbLogin ?? null) : null,
     dbClientLogin: db.dbType === "mssql" ? (db.dbClientLogin ?? null) : null,
+    dbClientDataLogin:
+      db.dbType === "mssql" ? (db.dbClientDataLogin ?? null) : null,
     assertLockHeld: lock.assertHeld,
     log: runLog(runId),
     step: (label, fn) => tracked(runId, label, fn),

@@ -309,8 +309,10 @@ export async function undoBySwap(
   if (engine === "mssql" && ctx.assistantLogin) {
     await dropAssistantUser(ctx, previous, ctx.assistantLogin);
   }
-  if (engine === "mssql" && ctx.dbClientLogin) {
-    await dropDbClientUser(ctx, previous, ctx.dbClientLogin);
+  for (const login of [ctx.dbClientLogin, ctx.dbClientDataLogin]) {
+    if (engine === "mssql" && login) {
+      await dropDbClientUser(ctx, previous, login);
+    }
   }
   const sizeBytes = await databaseSize(ctx, engine, previous);
   const recorded = await bookkeep(ctx, `The previous copy ${previous}`, () =>

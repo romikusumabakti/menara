@@ -73,6 +73,12 @@ describe("secrets migration", () => {
         column: "db_client_password",
         idType: "uuid",
       },
+      // The DB client's data (DML-only) login.
+      {
+        table: "environment_services",
+        column: "db_client_data_password",
+        idType: "uuid",
+      },
       { table: "s3_connections", column: "secret_key", idType: "uuid" },
       // One storage per environment: keyed by its environment id.
       {

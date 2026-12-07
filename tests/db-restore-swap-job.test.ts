@@ -994,6 +994,26 @@ describe("restoreBySwap, SQL Server", () => {
     expect(drops[1]).toContain("DECLARE @login sysname = N'menara_rw_acme';");
   });
 
+  it("drops the DB client's data user from the previous copy too", async () => {
+    const server = fakeServer("mssql", [D]);
+    await restoreBySwap(
+      {
+        ...context(server),
+        dbClientLogin: "menara_rw_acme",
+        dbClientDataLogin: "menara_dw_acme",
+      },
+      msRestore
+    );
+    const drops = server.commands
+      .map((c) => (c.kind === "sqlcmd" ? c.query : ""))
+      .filter((q) => q.includes("DROP USER"));
+    expect(drops).toHaveLength(2);
+    expect(drops[1]).toContain("DECLARE @login sysname = N'menara_dw_acme';");
+    for (const q of drops) {
+      expect(q).toContain(`DECLARE @db sysname = N'${MS_PREVIOUS}';`);
+    }
+  });
+
   it("succeeds when the Assistant's user cannot be dropped, and says so", async () => {
     const server = fakeServer("mssql", [D]);
     const original = server.exec;

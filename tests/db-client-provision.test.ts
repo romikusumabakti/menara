@@ -199,7 +199,7 @@ describe("pgGrantDbClientSql", () => {
     );
     for (const grant of [
       "GRANT USAGE, CREATE ON SCHEMA %I TO %I",
-      "GRANT ALL ON ALL TABLES IN SCHEMA %I TO %I",
+      "GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON ALL TABLES IN SCHEMA %I TO %I",
       "GRANT ALL ON ALL SEQUENCES IN SCHEMA %I TO %I",
       "GRANT ALL ON ALL FUNCTIONS IN SCHEMA %I TO %I",
     ]) {
@@ -207,9 +207,14 @@ describe("pgGrantDbClientSql", () => {
     }
   });
 
+  it("never grants TRIGGER (a trigger fires as the writing role, often a superuser)", () => {
+    expect(sql).not.toMatch(/TRIGGER/);
+    expect(sql).not.toMatch(/GRANT ALL ON (ALL )?TABLES/);
+  });
+
   it("keeps new objects usable both ways and readable by the read-only login", () => {
     expect(sql).toContain(
-      "ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT ALL ON TABLES TO %I"
+      "ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON TABLES TO %I"
     );
     expect(sql).toContain(
       "ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT USAGE, CREATE ON SCHEMAS TO %I"
@@ -246,6 +251,166 @@ describe("pgGrantDbClientSql", () => {
       `IF current_database() <> ''x"; DROP DATABASE y; --'''''' THEN`
     );
     expect(hostile).not.toContain("GRANT SELECT ON TABLES TO %I'', ''r");
+  });
+});
+
+describe("data login (DML only, Ruling 9)", () => {
+  it("is menara_dw_<db>, hashed like the full login", () => {
+    expect(provision.dbClientLoginName("postgres", "kestrel_qa", "data")).toBe(
+      "menara_dw_kestrel_qa"
+    );
+    expect(provision.dbClientLoginName("postgres", "kestrel_qa")).toBe(
+      "menara_rw_kestrel_qa"
+    );
+    const hashed = provision.dbClientLoginName("mysql", "Kestrel-QA", "data");
+    expect(hashed).toMatch(/^menara_dw_kestrel_qa_[0-9a-f]{8}$/);
+    expect(hashed.slice(-8)).toBe(
+      provision.dbClientLoginName("mysql", "Kestrel-QA").slice(-8)
+    );
+  });
+
+  describe("Postgres", () => {
+    const sql = provision.pgGrantDbClientDataSql({
+      database: "kestrel_qa",
+      role: "menara_dw_kestrel_qa",
+      environmentId: ENV_ID,
+      fullRole: "menara_rw_kestrel_qa",
+      appRoles: ["kestrel_app"],
+    });
+
+    it("CONNECT + TEMP on the database, USAGE on schemas, DML on tables, sequences usable", () => {
+      expect(sql).toContain(
+        'GRANT CONNECT, TEMPORARY ON DATABASE "kestrel_qa" TO "menara_dw_kestrel_qa";'
+      );
+      for (const grant of [
+        "GRANT USAGE ON SCHEMA %I TO %I",
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I",
+        "GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %I TO %I",
+        "ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I",
+        "ALTER DEFAULT PRIVILEGES FOR ROLE %I GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I",
+      ]) {
+        expect(sql).toContain(grant);
+      }
+      // The full login's new tables stay writable for the data login.
+      expect(sql).toContain("rolname = ''menara_rw_kestrel_qa''");
+      expect(sql).toContain("rolname = ''kestrel_app''");
+    });
+
+    it("no CREATE, TRIGGER, TRUNCATE, REFERENCES, EXECUTE, ALL, role membership", () => {
+      expect(sql).not.toMatch(
+        /\b(CREATE|TRIGGER|TRUNCATE|REFERENCES|FUNCTIONS|ROUTINES)\b/
+      );
+      expect(sql).not.toMatch(/GRANT EXECUTE|GRANT ALL\b|ALL PRIVILEGES/);
+      expect(sql).not.toMatch(/GRANT\s+"?[a-z_]+"?\s+TO\s+"?menara/i);
+      expect(sql).toContain("rolsuper OR rolcreaterole OR rolcreatedb");
+      expect(sql).toContain("IF current_database() <> ''kestrel_qa'' THEN");
+      expect(sql).toContain(`menara:${ENV_ID}`);
+    });
+
+    it("quotes a hostile database name", () => {
+      const hostile = provision.pgGrantDbClientDataSql({
+        database: HOSTILE_PG,
+        role: `r"'`,
+        environmentId: ENV_ID,
+        fullRole: null,
+        appRoles: [],
+      });
+      expect(hostile).toContain(
+        `GRANT CONNECT, TEMPORARY ON DATABASE "x""; DROP DATABASE y; --'" TO "r""'";`
+      );
+    });
+  });
+
+  it("SQL Server: db_datareader + db_datawriter, refusing any other role or permission", () => {
+    const sql = assistant.mssqlGrantDatabaseSql({
+      database: HOSTILE_MSSQL,
+      login: "menara_dw_kestrel_qa",
+      role: "db_datawriter",
+    });
+    expect(sql).toContain("ALTER ROLE db_datareader ADD MEMBER");
+    expect(sql).toContain("ALTER ROLE db_datawriter ADD MEMBER");
+    expect(sql).toContain(
+      "r.name NOT IN (N''db_datareader'', N''db_datawriter'')"
+    );
+    expect(sql).toContain("holds permissions besides CONNECT");
+    expect(sql).not.toMatch(/db_owner|db_ddladmin|GRANT EXECUTE/);
+    expect(sql).toContain(`DECLARE @db sysname = N'a]b''c; DROP LOGIN sa--';`);
+  });
+
+  it("MySQL: DML and temporary tables on one database, nothing else", () => {
+    const sql = provision.mysqlGrantDbClientDataSql({
+      database: "kestrel_qa%`x",
+      user: "menara_dw_kestrel_qa",
+    });
+    expect(sql).toBe(
+      "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON `kestrel\\_qa\\%``x`.* TO 'menara_dw_kestrel_qa'@'%';"
+    );
+    expect(sql).not.toMatch(/EXECUTE|ALL|GRANT OPTION/);
+  });
+
+  it("runners: enable makes menara_dw_<db>; the grant runs the DML-only script", async () => {
+    const enabled = await provision.enableDbClientLogin(service(), {
+      environmentId: ENV_ID,
+      ownLogin: null,
+      password: null,
+      kind: "data",
+    });
+    expect(enabled.login).toBe("menara_dw_kestrel_qa");
+    expect(ssh.calls[0]?.stdin).toContain("CREATE ROLE %I LOGIN NOSUPERUSER");
+    ssh.calls = [];
+    await provision.grantDbClientDatabase(service(), {
+      environmentId: ENV_ID,
+      login: "menara_dw_kestrel_qa",
+      database: "kestrel_reports",
+      readLogin: null,
+      kind: "data",
+      fullLogin: "menara_rw_kestrel_qa",
+    });
+    expect(ssh.calls[0]?.stdin).toContain(
+      'GRANT CONNECT, TEMPORARY ON DATABASE "kestrel_reports"'
+    );
+    ssh.calls = [];
+    await provision.grantDbClientDatabase(
+      service({ dbType: "mssql", dbPassword: ADMIN_PW }),
+      {
+        environmentId: ENV_ID,
+        login: "menara_dw_kestrel_qa",
+        database: "kestrel_reports",
+        readLogin: null,
+        kind: "data",
+      }
+    );
+    expect(ssh.calls[0]?.stdin).toContain(
+      "ALTER ROLE db_datawriter ADD MEMBER"
+    );
+    expect(ssh.calls[0]?.stdin).not.toContain("db_owner");
+    ssh.calls = [];
+    await provision.grantDbClientDatabase(
+      service({ dbType: "mysql", dbPassword: ADMIN_PW }),
+      {
+        environmentId: ENV_ID,
+        login: "menara_dw_kestrel_qa",
+        database: "kestrel_reports",
+        readLogin: null,
+        kind: "data",
+      }
+    );
+    expect(ssh.calls[0]?.stdin).toContain(
+      "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON"
+    );
+  });
+
+  it("MySQL drop/rename revokes the data login's rights on the old name too", () => {
+    expect(
+      provision.mysqlRevokeDatabaseSql({
+        database: "kestrel_old",
+        fullLogin: null,
+        dataLogin: "menara_dw_kestrel_qa",
+        readLogin: null,
+      })
+    ).toBe(
+      "REVOKE ALL PRIVILEGES ON `kestrel\\_old`.* FROM 'menara_dw_kestrel_qa'@'%';"
+    );
   });
 });
 
@@ -740,6 +905,7 @@ describe("MySQL rights on a database name that is gone", () => {
       provision.mysqlRevokeDatabaseSql({
         database: "kestrel_old",
         fullLogin: "menara_rw_kestrel_qa",
+        dataLogin: null,
         readLogin: "menara_ro_kestrel_qa",
       })
     ).toBe(
@@ -753,6 +919,7 @@ describe("MySQL rights on a database name that is gone", () => {
       provision.mysqlRevokeDatabaseSql({
         database: "d",
         fullLogin: null,
+        dataLogin: null,
         readLogin: null,
       })
     ).toBe("");
@@ -771,6 +938,7 @@ describe("MySQL rights on a database name that is gone", () => {
     await provision.revokeMysqlDatabaseGrants(mysqlService, {
       database: "kestrel_old",
       fullLogin: "menara_rw_kestrel_qa",
+      dataLogin: null,
       readLogin: "menara_ro_kestrel_qa",
     });
     expect(ssh.calls[0]?.command).toContain("--force");
@@ -782,6 +950,7 @@ describe("MySQL rights on a database name that is gone", () => {
       .revokeMysqlDatabaseGrants(mysqlService, {
         database: "kestrel_old",
         fullLogin: "menara_rw_kestrel_qa",
+        dataLogin: null,
         readLogin: null,
       })
       .catch((e: Error) => e);
@@ -792,6 +961,7 @@ describe("MySQL rights on a database name that is gone", () => {
     await provision.revokeMysqlDatabaseGrants(mysqlService, {
       database: "kestrel_old",
       fullLogin: null,
+      dataLogin: null,
       readLogin: null,
     });
     expect(ssh.calls).toHaveLength(0);

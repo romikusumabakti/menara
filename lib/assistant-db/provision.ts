@@ -848,8 +848,10 @@ export function mssqlDisableAssistantDbSql(input: { login: string }): string {
 
 /**
  * Gives an existing login (Menara's own) a user in `database`, member of
- * `role`: db_datareader for the read-only login (refused when its user
- * there holds any other role or permission), db_owner for the DB client's
+ * `role`: db_datareader for the read-only login, db_datawriter (with
+ * db_datareader) for the DB client's data login — both refused when their
+ * user there holds any other role or a permission besides CONNECT —,
+ * db_owner for the DB client's
  * full login (refused, before any change, in a TRUSTWORTHY database whose
  * owner is a sysadmin: a db_owner there can act as that owner on the whole
  * server). The user is found by the login's SID, so one a remark renamed is
@@ -859,9 +861,15 @@ export function mssqlDisableAssistantDbSql(input: { login: string }): string {
 export function mssqlGrantDatabaseSql(input: {
   database: string;
   login: string;
-  role: "db_datareader" | "db_owner";
+  role: "db_datareader" | "db_datawriter" | "db_owner";
 }): string {
-  const readOnly = input.role === "db_datareader";
+  // The read-only and data logins hold exactly these roles, nothing else.
+  const fixedRoles =
+    input.role === "db_datareader"
+      ? ["db_datareader"]
+      : input.role === "db_datawriter"
+        ? ["db_datareader", "db_datawriter"]
+        : null;
   const inDatabase = [
     "DECLARE @q nvarchar(max), @user sysname, @m nvarchar(2048);",
     "SELECT @user = name FROM sys.database_principals WHERE sid = SUSER_SID(@login);",
@@ -874,18 +882,20 @@ export function mssqlGrantDatabaseSql(input: {
     "  EXEC (@q);",
     "  SET @user = @login;",
     "END",
-    ...(readOnly
+    ...(fixedRoles
       ? [
           "IF EXISTS (SELECT 1 FROM sys.database_role_members rm JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id",
-          "  WHERE rm.member_principal_id = DATABASE_PRINCIPAL_ID(@user) AND r.name <> N'db_datareader')",
-          "  THROW 50000, N'the database user holds roles besides db_datareader', 1;",
+          `  WHERE rm.member_principal_id = DATABASE_PRINCIPAL_ID(@user) AND r.name NOT IN (${fixedRoles.map((r) => `N'${r}'`).join(", ")}))`,
+          `  THROW 50000, N'the database user holds roles besides ${fixedRoles.join(" and ")}', 1;`,
           "IF EXISTS (SELECT 1 FROM sys.database_permissions WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(@user)",
           "  AND permission_name <> N'CONNECT' AND state IN ('G', 'W'))",
           "  THROW 50000, N'the database user holds permissions besides CONNECT', 1;",
         ]
       : []),
-    `SET @q = N'ALTER ROLE ${input.role} ADD MEMBER ' + QUOTENAME(@user);`,
-    "EXEC (@q);",
+    ...(fixedRoles ?? [input.role]).flatMap((role) => [
+      `SET @q = N'ALTER ROLE ${role} ADD MEMBER ' + QUOTENAME(@user);`,
+      "EXEC (@q);",
+    ]),
   ].join("\n");
   return [
     "SET NOCOUNT ON;",
@@ -895,7 +905,7 @@ export function mssqlGrantDatabaseSql(input: {
     "DECLARE @sql nvarchar(max);",
     "IF DB_ID(@db) IS NULL THROW 50000, N'database not found', 1;",
     `IF SUSER_SID(@login) IS NULL THROW 50000, N'${LOGIN_MISSING}: login not found', 1;`,
-    ...(readOnly
+    ...(fixedRoles
       ? []
       : [
           "IF EXISTS (SELECT 1 FROM sys.databases WHERE name = @db AND is_trustworthy_on = 1",

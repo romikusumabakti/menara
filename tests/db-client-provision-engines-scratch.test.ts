@@ -8,7 +8,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // writes in the database it was granted and nowhere else, holds no global
 // or server privilege, the grants quote hostile names, the read-only login
 // granted another database reads there but cannot INSERT, SQL Server
-// refuses a TRUSTWORTHY database owned by sa, and dropping removes every
+// refuses a TRUSTWORTHY database owned by sa, the data login (ruling 9)
+// reads and writes rows where granted but is refused DDL, triggers and
+// routines (EXEC/CALL) and reaches nothing else, and dropping removes every
 // trace. The admin SQL runs the way the admin path runs it (the engine's
 // own client in the container, script on stdin).
 //
@@ -23,6 +25,7 @@ const ROOT_PW = "ThrowawayRoot0123456789abcdefAB";
 const SA_PW = "Throwaway-Sa-0123456789abcdefAB";
 const RW_PW = "RwEngine0123456789abcdefABCDEFgh";
 const RO_PW = "RoEngine0123456789abcdefABCDEFgh";
+const DW_PW = "DwEngine0123456789abcdefABCDEFgh";
 
 const hasImage = (image: string) =>
   spawnSync("podman", ["image", "exists", image]).status === 0;
@@ -77,6 +80,7 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
     let assistant: typeof import("@/lib/assistant-db/provision");
     const RW = "menara_rw_cnry_rw_a";
     const RO = "menara_ro_cnry_rw_a";
+    const DW = "menara_dw_cnry_rw_a";
     const HOSTILE = "cnry_rw`q'x%";
     // As root over the container's own client (the admin path's way).
     const admin = (sql: string, extra: string[] = []) =>
@@ -208,6 +212,74 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
       await again.end();
     });
 
+    it("the data login: rows and temporary tables where granted; no DDL, trigger or routine; nothing elsewhere", async () => {
+      expect(
+        await admin(
+          [
+            "CREATE PROCEDURE cnry_rw_a.cnry_p() SQL SECURITY DEFINER SELECT 1;",
+            provision.mysqlEnableDbClientLoginSql({
+              user: DW,
+              password: DW_PW,
+              adopt: false,
+            }),
+            provision.mysqlGrantDbClientDataSql({
+              database: "cnry_rw_a",
+              user: DW,
+            }),
+            provision.mysqlGrantDbClientDataSql({
+              database: HOSTILE,
+              user: DW,
+            }),
+          ].join("\n")
+        )
+      ).toMatchObject({ code: 0 });
+      const conn = await as(DW, DW_PW, "cnry_rw_a");
+      try {
+        await conn.query("INSERT INTO notes VALUES (3, 'dw')");
+        await conn.query("UPDATE notes SET body = 'dw2' WHERE id = 3");
+        const [rows] = await conn.query("SELECT body FROM notes WHERE id = 3");
+        expect(rows).toEqual([{ body: "dw2" }]);
+        await conn.query("DELETE FROM notes WHERE id = 3");
+        await conn.query("INSERT INTO `cnry_rw``q'x%`.notes2 VALUES (2)");
+        await conn.query("CREATE TEMPORARY TABLE scratch (id int)");
+        await conn.query("INSERT INTO scratch VALUES (1)");
+        for (const statement of [
+          "CREATE TABLE intruder (id int)",
+          "ALTER TABLE notes ADD COLUMN x int",
+          "DROP TABLE notes",
+          "TRUNCATE TABLE notes",
+          "CREATE INDEX i ON notes (id)",
+          "CREATE VIEW cnry_v AS SELECT 1",
+          "CREATE TRIGGER cnry_t BEFORE INSERT ON notes FOR EACH ROW SET NEW.body = 'x'",
+          "CREATE PROCEDURE cnry_q() SELECT 1",
+          "CALL cnry_p()",
+          "SELECT * FROM cnry_rw_b.members",
+          "CREATE TABLE cnryXrwXa.t (id int)",
+        ]) {
+          await expect(conn.query(statement), statement).rejects.toThrow(
+            /denied/
+          );
+        }
+        const [grants] = await conn.query("SHOW GRANTS");
+        const lines = (grants as Record<string, string>[]).map(
+          (g) => Object.values(g)[0] ?? ""
+        );
+        expect(lines.find((l) => l.includes(" ON *.* "))).toMatch(
+          /^GRANT USAGE ON \*\.\* TO /
+        );
+        expect(lines.join("\n")).not.toMatch(
+          /PROCESS|SUPER|EXECUTE|ALL PRIVILEGES|WITH GRANT OPTION/
+        );
+      } finally {
+        await conn.end();
+      }
+      await expect(as(DW, DW_PW, "cnry_rw_b")).rejects.toThrow(/denied/);
+      expect(
+        (await admin("SELECT COUNT(*) FROM cnry_rw_a.notes;", ["-N", "-B"]))
+          .stdout
+      ).toBe("2");
+    });
+
     it("the read-only login granted another database reads there, cannot INSERT", async () => {
       expect(
         await admin(
@@ -255,6 +327,10 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
               user: RO,
               password: RO_PW,
             }),
+            provision.mysqlGrantDbClientDataSql({
+              database: "cnry_rw_gone",
+              user: DW,
+            }),
             "DROP DATABASE cnry_rw_gone;",
           ].join("\n")
         )
@@ -266,11 +342,13 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
             ["-N", "-B"]
           )
         ).stdout;
-      // MySQL kept them by name after the drop: full + 2 read accounts.
-      expect(await grantsOn()).toBe("3");
+      // MySQL kept them by name after the drop: full + data + 2 read
+      // accounts.
+      expect(await grantsOn()).toBe("4");
       const revoke = provision.mysqlRevokeDatabaseSql({
         database: "cnry_rw_gone",
         fullLogin: RW,
+        dataLogin: DW,
         readLogin: RO,
       });
       expect(await admin(revoke, ["--force"])).toMatchObject({ code: 0 });
@@ -279,18 +357,20 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
       // revokeMysqlDatabaseGrants accepts), whatever the client's exit code.
       const again = await admin(revoke, ["--force"]);
       const codes = [...again.stderr.matchAll(/ERROR (\d+)/g)].map((m) => m[1]);
-      expect(codes).toEqual(["1141", "1141", "1141"]);
+      expect(codes).toEqual(["1141", "1141", "1141", "1141"]);
     });
 
-    it("dropping removes both logins with their rights", async () => {
-      expect(
-        await admin(provision.mysqlDropDbClientLoginSql({ user: RW }))
-      ).toMatchObject({ code: 0 });
+    it("dropping removes the logins with their rights", async () => {
+      for (const user of [RW, DW]) {
+        expect(
+          await admin(provision.mysqlDropDbClientLoginSql({ user }))
+        ).toMatchObject({ code: 0 });
+      }
       expect(
         await admin(assistant.mysqlDisableAssistantDbSql({ user: RO }))
       ).toMatchObject({ code: 0 });
       const left = await admin(
-        `SELECT COUNT(*) FROM mysql.user WHERE User IN ('${RW}', '${RO}');`,
+        `SELECT COUNT(*) FROM mysql.user WHERE User IN ('${RW}', '${DW}', '${RO}');`,
         ["-N", "-B"]
       );
       expect(left.stdout).toBe("0");
@@ -310,6 +390,7 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
     let assistant: typeof import("@/lib/assistant-db/provision");
     const RW = "menara_rw_cnry_rw_a";
     const RO = "menara_ro_cnry_rw_a";
+    const DW = "menara_dw_cnry_rw_a";
     const HOSTILE = "cnry]rw'x";
     const sqlcmd = (
       user: string,
@@ -437,6 +518,100 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
       expect(
         (await sqlcmd(RW, `${RW_PW}x`, "SELECT 1", "cnry_rw_a")).code
       ).not.toBe(0);
+    });
+
+    it("the data login: reader + writer where granted; no DDL, trigger or EXEC; nothing elsewhere", async () => {
+      expect(
+        await admin(
+          "USE cnry_rw_a;\nGO\nCREATE PROCEDURE dbo.cnry_p AS SELECT 1;\nGO"
+        )
+      ).toMatchObject({ code: 0 });
+      expect(
+        await admin(
+          provision.mssqlEnableDbClientLoginSql({
+            login: DW,
+            password: DW_PW,
+            defaultDatabase: "cnry_rw_a",
+            adopt: false,
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      for (const database of ["cnry_rw_a", HOSTILE]) {
+        const granted = await admin(
+          assistant.mssqlGrantDatabaseSql({
+            database,
+            login: DW,
+            role: "db_datawriter",
+          })
+        );
+        expect(granted, database).toMatchObject({ code: 0 });
+      }
+      // Idempotent.
+      expect(
+        await admin(
+          assistant.mssqlGrantDatabaseSql({
+            database: "cnry_rw_a",
+            login: DW,
+            role: "db_datawriter",
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      const rows = await sqlcmd(
+        DW,
+        DW_PW,
+        [
+          "SET NOCOUNT ON;",
+          "INSERT INTO notes VALUES (3, N'dw');",
+          "UPDATE notes SET body = N'dw2' WHERE id = 3;",
+          "DELETE FROM notes WHERE id = 3;",
+          "CREATE TABLE #scratch (id int); INSERT INTO #scratch VALUES (1);",
+          "SELECT COUNT(*) FROM notes;",
+          "SELECT IS_SRVROLEMEMBER('sysadmin');",
+          "SELECT STRING_AGG(r.name, ',') WITHIN GROUP (ORDER BY r.name) FROM sys.database_role_members rm JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id WHERE rm.member_principal_id = USER_ID();",
+        ].join("\n"),
+        "cnry_rw_a"
+      );
+      expect(rows).toMatchObject({ code: 0 });
+      expect(rows.stdout.split("\n")).toEqual([
+        "1",
+        "0",
+        "db_datareader,db_datawriter",
+      ]);
+      expect(
+        await sqlcmd(
+          DW,
+          DW_PW,
+          "INSERT INTO members VALUES (3, N'Data')",
+          HOSTILE
+        )
+      ).toMatchObject({ code: 0 });
+      for (const statement of [
+        "CREATE TABLE intruder (id int)",
+        "ALTER TABLE notes ADD x int",
+        "DROP TABLE notes",
+        "TRUNCATE TABLE notes",
+        "CREATE INDEX i ON notes (body)",
+        "CREATE VIEW cnry_v AS SELECT 1 AS one",
+        "CREATE TRIGGER cnry_t ON notes AFTER INSERT AS SELECT 1",
+        "CREATE PROCEDURE cnry_q AS SELECT 1",
+        "EXEC dbo.cnry_p",
+        "SELECT * FROM cnry_rw_b.dbo.members",
+        "ALTER ROLE db_owner ADD MEMBER [menara_dw_cnry_rw_a]",
+      ]) {
+        const refused = await sqlcmd(DW, DW_PW, statement, "cnry_rw_a");
+        expect(refused.code, statement).not.toBe(0);
+      }
+      expect((await sqlcmd(DW, DW_PW, "SELECT 1", "cnry_rw_b")).code).not.toBe(
+        0
+      );
+      const left = await admin(
+        [
+          "SET NOCOUNT ON;",
+          "SELECT COUNT(*) FROM cnry_rw_a.sys.objects WHERE name IN (N'intruder', N'cnry_v', N'cnry_t', N'cnry_q');",
+          "SELECT COUNT(*) FROM cnry_rw_a.dbo.notes;",
+        ].join("\n")
+      );
+      expect(left.stdout.split("\n")).toEqual(["0", "1"]);
     });
 
     it("refuses db_owner in a TRUSTWORTHY database owned by sa", async () => {
@@ -577,7 +752,7 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
     });
 
     it("dropping removes the logins and their users in every database; tables stay", async () => {
-      for (const login of [RW, RO]) {
+      for (const login of [RW, DW, RO]) {
         expect(
           await admin(assistant.mssqlDropLoginSql({ login }))
         ).toMatchObject({ code: 0 });
@@ -585,10 +760,10 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
       const left = await admin(
         [
           "SET NOCOUNT ON;",
-          `SELECT COUNT(*) FROM sys.server_principals WHERE name IN (N'${RW}', N'${RO}');`,
-          `SELECT COUNT(*) FROM cnry_rw_a.sys.database_principals WHERE name IN (N'${RW}', N'${RO}');`,
-          `SELECT COUNT(*) FROM cnry_rw_b.sys.database_principals WHERE name IN (N'${RW}', N'${RO}');`,
-          `SELECT COUNT(*) FROM [cnry]]rw'x].sys.database_principals WHERE name IN (N'${RW}', N'${RO}');`,
+          `SELECT COUNT(*) FROM sys.server_principals WHERE name IN (N'${RW}', N'${DW}', N'${RO}');`,
+          `SELECT COUNT(*) FROM cnry_rw_a.sys.database_principals WHERE name IN (N'${RW}', N'${DW}', N'${RO}');`,
+          `SELECT COUNT(*) FROM cnry_rw_b.sys.database_principals WHERE name IN (N'${RW}', N'${DW}', N'${RO}');`,
+          `SELECT COUNT(*) FROM [cnry]]rw'x].sys.database_principals WHERE name IN (N'${RW}', N'${DW}', N'${RO}');`,
           "SELECT COUNT(*) FROM cnry_rw_a.dbo.notes;",
         ].join("\n")
       );

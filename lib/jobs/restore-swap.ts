@@ -104,6 +104,8 @@ export type SwapContext = {
    * and is dropped there too (D gets its rights again on the next open).
    */
   dbClientLogin?: string | null;
+  /** SQL Server: the DB client's data login, its user dropped likewise. */
+  dbClientDataLogin?: string | null;
 };
 
 export type SwapRestore = {
@@ -337,8 +339,10 @@ export async function restoreBySwap(
   if (engine === "mssql" && ctx.assistantLogin) {
     await dropAssistantUser(ctx, previous, ctx.assistantLogin);
   }
-  if (engine === "mssql" && ctx.dbClientLogin) {
-    await dropDbClientUser(ctx, previous, ctx.dbClientLogin);
+  for (const login of [ctx.dbClientLogin, ctx.dbClientDataLogin]) {
+    if (engine === "mssql" && login) {
+      await dropDbClientUser(ctx, previous, login);
+    }
   }
 
   const sizeBytes = await databaseSize(ctx, engine, previous);
@@ -431,8 +435,8 @@ export async function dropAssistantUser(
 }
 
 /**
- * Drop the DB client login's user from the previous copy (SQL Server), as
- * dropAssistantUser does: the login reaches no previous copy. A failure is
+ * Drop a DB client login's user (full or data) from the previous copy (SQL
+ * Server), as dropAssistantUser does: the login reaches no previous copy. A failure is
  * logged, never fails the restore.
  */
 export async function dropDbClientUser(

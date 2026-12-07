@@ -10,7 +10,7 @@ import { dbClientGrants, environmentServices } from "@/lib/db/schema";
 // restore, rename or drop of the database, an Assistant re-enable that
 // reset the read-only login.
 
-export type GrantKind = "full" | "read";
+export type GrantKind = "full" | "data" | "read";
 
 type Executor = Pick<typeof db, "select" | "insert" | "delete">;
 

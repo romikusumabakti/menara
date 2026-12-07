@@ -614,6 +614,11 @@ export const environmentServices = pgTable(
     // The login's generated password, encrypted with lib/secrets.ts like
     // db_password. Never leaves the server.
     dbClientPassword: text("db_client_password"),
+    // The data login (DML only, for qa/ba/pm), made and dropped with the
+    // full login by the same toggle; null while not enabled (or shared).
+    dbClientDataLogin: text("db_client_data_login"),
+    // Its generated password, encrypted like db_client_password.
+    dbClientDataPassword: text("db_client_data_password"),
     dbClientEnabledAt: timestamp("db_client_enabled_at"),
     dbClientEnabledBy: uuid("db_client_enabled_by").references(() => users.id, {
       name: "environment_services_db_client_enabled_by_fkey",
@@ -3135,7 +3140,11 @@ export type SafeServer = Omit<
 // requirements without ever receiving the secret.
 export type SafeServiceWithServer = Omit<
   EnvironmentService,
-  "dbPassword" | "mockTimeApiKey" | "assistantDbPassword" | "dbClientPassword"
+  | "dbPassword"
+  | "mockTimeApiKey"
+  | "assistantDbPassword"
+  | "dbClientPassword"
+  | "dbClientDataPassword"
 > & {
   server: SafeServer;
   hasDbPassword: boolean;
@@ -3929,8 +3938,9 @@ export const dbClientGrants = pgTable(
         onDelete: "cascade",
       }),
     database: text("database").notNull(),
-    // "full": the DB client login; "read": the Assistant's read-only login.
-    loginKind: text("login_kind", { enum: ["full", "read"] }).notNull(),
+    // "full": the DB client's full login; "data": its data (DML) login;
+    // "read": the Assistant's read-only login.
+    loginKind: text("login_kind", { enum: ["full", "data", "read"] }).notNull(),
     grantedAt: timestamp("granted_at").notNull().defaultNow(),
   },
   (t) => [
@@ -3942,7 +3952,7 @@ export const dbClientGrants = pgTable(
     ),
     check(
       "db_client_grants_login_kind_check",
-      sql`${t.loginKind} in ('full', 'read')`
+      sql`${t.loginKind} in ('full', 'data', 'read')`
     ),
   ]
 );

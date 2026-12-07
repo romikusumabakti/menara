@@ -1730,9 +1730,13 @@ async function requireAssistantDbUnbound(
   const assistant = Boolean(
     service?.assistantDbEnabled || service?.assistantDbLogin
   );
-  // The DB client's full login likewise (a shared binding has none, but
-  // its access would move with the binding unseen).
-  const dbClient = Boolean(service?.dbClientEnabled || service?.dbClientLogin);
+  // The DB client's logins likewise (a shared binding has none, but its
+  // access would move with the binding unseen).
+  const dbClient = Boolean(
+    service?.dbClientEnabled ||
+      service?.dbClientLogin ||
+      service?.dbClientDataLogin
+  );
   if (!(assistant || dbClient)) return;
   const moves =
     input.hasDatabase === false ||
@@ -1828,14 +1832,17 @@ export async function deleteEnvironment(
         )
         .limit(1);
       if (withLogin) return "assistantDbLoginRecorded" as const;
-      // The DB client's full login likewise: turning its access off drops it.
+      // The DB client's logins likewise: turning its access off drops them.
       const [withDbClientLogin] = await tx
         .select({ id: environmentServices.id })
         .from(environmentServices)
         .where(
           and(
             eq(environmentServices.environmentId, id),
-            isNotNull(environmentServices.dbClientLogin)
+            or(
+              isNotNull(environmentServices.dbClientLogin),
+              isNotNull(environmentServices.dbClientDataLogin)
+            )
           )
         )
         .limit(1);

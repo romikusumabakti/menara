@@ -24,8 +24,8 @@ import type { SettingsEnvironment } from "./settings-form";
 /**
  * "Let engineers and QA browse and edit this database" (DB client, spec
  * Goal 2), next to the Assistant's toggle. Saves on its own: switching it
- * creates (and proves) or drops the full-access login on the database
- * server. Only admin and infra (org server:manage) may switch it; a
+ * creates (and proves) or drops the full login and the data (DML only)
+ * login on the database server. Only admin and infra (org server:manage) may switch it; a
  * database the DB client can't serve shows the switch off and disabled with
  * the reason. A shared binding provisions nothing: its own role is used.
  */
@@ -51,6 +51,8 @@ export function DbClientAccess({
     hasAdminPassword: service.hasDbPassword,
   });
   const enabled = service.dbClientEnabled;
+  // A login a failed disable left on the server (full first, then data).
+  const leftover = service.dbClientLogin ?? service.dbClientDataLogin;
   const blocked = reason !== null && !enabled;
 
   async function onChange(next: boolean) {
@@ -94,11 +96,16 @@ export function DbClientAccess({
         </div>
         {service.dbKind === "shared" && <Hint>{t("sharedNote")}</Hint>}
         {enabled && service.dbClientLogin && (
-          <Hint>{t("enabledAs", { login: service.dbClientLogin })}</Hint>
+          <Hint>
+            {t("enabledAs", {
+              login: service.dbClientLogin,
+              dataLogin: service.dbClientDataLogin ?? "—",
+            })}
+          </Hint>
         )}
-        {!enabled && service.dbClientLogin && (
+        {!enabled && leftover && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Hint>{t("leftover", { login: service.dbClientLogin })}</Hint>
+            <Hint>{t("leftover", { login: leftover })}</Hint>
             {canManageServers && (
               <Button
                 type="button"

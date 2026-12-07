@@ -73,6 +73,8 @@ function makeDbService(
     dbClientEnabled: false,
     dbClientLogin: null,
     dbClientPassword: null,
+    dbClientDataLogin: null,
+    dbClientDataPassword: null,
     dbClientEnabledAt: null,
     dbClientEnabledBy: null,
     dbClientTrustServerCertificate: true,
@@ -110,6 +112,8 @@ function makeBackendService(
     dbClientEnabled: false,
     dbClientLogin: null,
     dbClientPassword: null,
+    dbClientDataLogin: null,
+    dbClientDataPassword: null,
     dbClientEnabledAt: null,
     dbClientEnabledBy: null,
     dbClientTrustServerCertificate: true,
@@ -147,6 +151,8 @@ function makeFrontendService(
     dbClientEnabled: false,
     dbClientLogin: null,
     dbClientPassword: null,
+    dbClientDataLogin: null,
+    dbClientDataPassword: null,
     dbClientEnabledAt: null,
     dbClientEnabledBy: null,
     dbClientTrustServerCertificate: true,
@@ -220,6 +226,8 @@ describe("sanitizeEnvironment", () => {
             dbClientEnabled: true,
             dbClientLogin: "menara_rw_appdb",
             dbClientPassword: "db-client-rw-secret",
+            dbClientDataLogin: "menara_dw_appdb",
+            dbClientDataPassword: "db-client-dw-secret",
           }),
         ],
       })
@@ -230,6 +238,11 @@ describe("sanitizeEnvironment", () => {
       dbClientLogin: "menara_rw_appdb",
     });
     expect(JSON.stringify(safe)).not.toContain("db-client-rw-secret");
+    expect(dbService(safe)).not.toHaveProperty("dbClientDataPassword");
+    expect(dbService(safe)).toMatchObject({
+      dbClientDataLogin: "menara_dw_appdb",
+    });
+    expect(JSON.stringify(safe)).not.toContain("db-client-dw-secret");
   });
 
   it("sets presence flags true when secrets are present", () => {

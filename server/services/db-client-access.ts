@@ -45,22 +45,24 @@ import { probeServerDatabases } from "@/server/services/databases";
 import { withoutRestoreArtifacts } from "@/server/services/previous-copy-guards";
 import { teardownRunningError } from "@/server/services/teardown-runs";
 
-// DB client access per environment (spec Goal 2): off by default; only admin
-// and infra (org server:manage, on top of editing the environment) turn it
-// on or off, since enabling creates a privileged login on the database
-// server. Enabling provisions the full login (lib/db-client/provision),
-// gives it the environment's database and proves it (preflight) before the
-// row says enabled; disabling turns the row off first, then drops the login
-// with its rights everywhere. A shared binding provisions nothing: its full
-// sessions use the binding's own role, which enabling only proves. Further
-// databases get their rights when the DB client first opens them
-// (ensureDatabaseGrant). Passwords never leave the server: not in a
-// response, an activity row, an error or a log line.
+// DB client access per environment (spec Goals 2-3): off by default; only
+// admin and infra (org server:manage, on top of editing the environment)
+// turn it on or off, since enabling creates privileged logins on the
+// database server. Enabling provisions the full login and the data (DML
+// only) login (lib/db-client/provision), gives both the environment's
+// database and proves them (preflight) before the row says enabled;
+// disabling turns the row off first, then drops both logins with their
+// rights everywhere. A shared binding provisions nothing: its full sessions
+// use the binding's own role, which enabling only proves, and it has no
+// data login. Further databases get their rights when the DB client first
+// opens them at a level (ensureDatabaseGrant). Passwords never leave the
+// server: not in a response, an activity row, an error or a log line.
 
 /** What the settings tab gets back: never a password. */
 export type DbClientAccess = {
   enabled: boolean;
   login: string | null;
+  dataLogin: string | null;
   enabledAt: string | null;
   // Shared binding: sessions use the binding's own role.
   shared: boolean;
@@ -80,12 +82,14 @@ async function refuse(
 function view(row: {
   dbClientEnabled: boolean;
   dbClientLogin: string | null;
+  dbClientDataLogin: string | null;
   dbClientEnabledAt: Date | null;
   dbKind: string | null;
 }): DbClientAccess {
   return {
     enabled: row.dbClientEnabled,
     login: row.dbClientLogin,
+    dataLogin: row.dbClientDataLogin,
     enabledAt: row.dbClientEnabledAt?.toISOString() ?? null,
     shared: row.dbKind === "shared",
   };
@@ -101,6 +105,7 @@ function secretsOf(service: ServiceWithServer, ...more: (string | null)[]) {
   return [
     service.dbPassword,
     service.dbClientPassword,
+    service.dbClientDataPassword,
     service.assistantDbPassword,
     service.server.password,
     ...more,
@@ -112,7 +117,7 @@ export function enableDbClient(environmentId: string) {
   return setDbClientAccess(environmentId, true);
 }
 
-/** Turns DB client access off and drops the login (admin/infra). */
+/** Turns DB client access off and drops both logins (admin/infra). */
 export function disableDbClient(environmentId: string) {
   return setDbClientAccess(environmentId, false);
 }
@@ -180,36 +185,62 @@ async function enable(
       .select({
         enabled: environmentServices.dbClientEnabled,
         login: environmentServices.dbClientLogin,
+        dataLogin: environmentServices.dbClientDataLogin,
       })
       .from(environmentServices)
       .where(serviceRow(stored.id))
       .for("update");
     if (!locked) return null;
-    let provisioned: { login: string; password: string } | null = null;
+    let full: { login: string; password: string } | null = null;
+    let data: { login: string; password: string } | null = null;
+    // A first enable leaves nothing behind; the environment's own logins
+    // stay (they were working before).
+    const dropNew = async () => {
+      for (const [made, own] of [
+        [full, locked.login],
+        [data, locked.dataLogin],
+      ] as const) {
+        if (made && made.login !== own) {
+          await disableDbClientLogin(stored, {
+            environmentId,
+            login: made.login,
+          }).catch(() => {});
+        }
+      }
+    };
     if (!shared) {
       try {
-        provisioned = await enableDbClientLogin(stored, {
+        full = await enableDbClientLogin(stored, {
           environmentId,
           ownLogin: locked.login,
           password: stored.dbClientPassword,
+          kind: "full",
         });
         await grantDbClientDatabase(stored, {
           environmentId,
-          login: provisioned.login,
+          login: full.login,
           database,
           readLogin: stored.assistantDbEnabled ? stored.assistantDbLogin : null,
+          kind: "full",
+        });
+        data = await enableDbClientLogin(stored, {
+          environmentId,
+          ownLogin: locked.dataLogin,
+          password: stored.dbClientDataPassword,
+          kind: "data",
+        });
+        await grantDbClientDatabase(stored, {
+          environmentId,
+          login: data.login,
+          database,
+          readLogin: null,
+          kind: "data",
+          fullLogin: full.login,
         });
       } catch (error) {
+        await dropNew();
         if (error instanceof DbClientLoginRefused) {
           return { ok: false, refused: error.login };
-        }
-        // The grant failed after a first enable made the login: it goes
-        // again (the environment's own login stays).
-        if (provisioned && locked.login !== provisioned.login) {
-          await disableDbClientLogin(stored, {
-            environmentId,
-            login: provisioned.login,
-          }).catch(() => {});
         }
         if (error instanceof CodedHTTPException) {
           return {
@@ -224,42 +255,37 @@ async function enable(
         return { ok: false, error: messageOf(error) };
       }
     }
-    const creds = provisioned
-      ? { user: provisioned.login, password: provisioned.password }
+    const fullCreds = full
+      ? { user: full.login, password: full.password }
       : await bindingCredentials(stored);
-    const checked = creds
-      ? await preflight(stored, database, { creds })
-      : ({
-          ok: false,
-          code: "dbClientBindingPasswordMissing",
-          params: {},
-        } as const);
+    let checked: PreflightResult = fullCreds
+      ? await preflight(stored, database, { creds: fullCreds })
+      : { ok: false, code: "dbClientBindingPasswordMissing", params: {} };
+    if (checked.ok && data) {
+      checked = await preflight(stored, database, {
+        creds: { user: data.login, password: data.password },
+      });
+    }
     if (!checked.ok) {
-      // A first enable leaves nothing behind; the environment's own
-      // login stays (it was working before).
-      if (provisioned && locked.login !== provisioned.login) {
-        await disableDbClientLogin(stored, {
-          environmentId,
-          login: provisioned.login,
-        }).catch(() => {});
-      }
+      await dropNew();
       return { ok: false, preflight: checked };
     }
     const [row] = await tx
       .update(environmentServices)
       .set({
         dbClientEnabled: true,
-        dbClientLogin: provisioned?.login ?? null,
-        dbClientPassword: encryptNullable(provisioned?.password ?? null),
+        dbClientLogin: full?.login ?? null,
+        dbClientPassword: encryptNullable(full?.password ?? null),
+        dbClientDataLogin: data?.login ?? null,
+        dbClientDataPassword: encryptNullable(data?.password ?? null),
         ...(locked.enabled
           ? {}
           : { dbClientEnabledAt: new Date(), dbClientEnabledBy: actorId }),
       })
       .where(serviceRow(stored.id))
       .returning();
-    if (provisioned) {
-      await recordDatabaseGrant(stored.id, database, "full", tx);
-    }
+    if (full) await recordDatabaseGrant(stored.id, database, "full", tx);
+    if (data) await recordDatabaseGrant(stored.id, database, "data", tx);
     return row ? { ok: true, row, was: locked.enabled } : null;
   });
   if (!result) return refuse(409, "dbClientNoDatabase");
@@ -324,32 +350,49 @@ async function disable(
   }
   const result = await db.transaction(async (tx) => {
     const [locked] = await tx
-      .select({ login: environmentServices.dbClientLogin })
+      .select({
+        login: environmentServices.dbClientLogin,
+        dataLogin: environmentServices.dbClientDataLogin,
+      })
       .from(environmentServices)
       .where(serviceRow(stored.id))
       .for("update");
     if (!locked) return null;
-    if (locked.login) {
-      try {
-        await disableDbClientLogin(stored, {
-          environmentId,
-          login: locked.login,
-        });
-      } catch (error) {
-        return {
-          ok: false as const,
-          error: redactSecrets(messageOf(error), secretsOf(stored)),
-          login: locked.login,
-        };
+    // Each login dropped is forgotten at once: a failure on the other one
+    // keeps only that one recorded (a retry drops it).
+    for (const [kind, login] of [
+      ["full", locked.login],
+      ["data", locked.dataLogin],
+    ] as const) {
+      if (login) {
+        try {
+          await disableDbClientLogin(stored, { environmentId, login });
+        } catch (error) {
+          return {
+            ok: false as const,
+            error: redactSecrets(messageOf(error), secretsOf(stored)),
+            login,
+          };
+        }
       }
+      await forgetGrants(stored.id, kind, tx);
+      await tx
+        .update(environmentServices)
+        .set(
+          kind === "full"
+            ? { dbClientLogin: null, dbClientPassword: null }
+            : { dbClientDataLogin: null, dbClientDataPassword: null }
+        )
+        .where(serviceRow(stored.id));
     }
-    await forgetGrants(stored.id, "full", tx);
     const [row] = await tx
       .update(environmentServices)
       .set({
         dbClientEnabled: false,
         dbClientLogin: null,
         dbClientPassword: null,
+        dbClientDataLogin: null,
+        dbClientDataPassword: null,
         dbClientEnabledAt: null,
         dbClientEnabledBy: null,
       })
@@ -375,13 +418,16 @@ async function disable(
 /**
  * Gives the login of `kind` its rights in `database` the first time the DB
  * client opens it there, and records it (db_client_grants); a recorded
- * database costs no server call. `full`: the DB client login (a shared
- * binding needs nothing: its role owns its database); `read`: the
- * environment's read-only (Assistant) login, refused with
- * dbClientReadOnlyLoginMissing while that is off. Refuses
- * (dbClientDisabled) while DB client access is off. The caller has checked
- * that `database` is one of the environment's databases (not a restore
- * artifact). Coded errors only, never a password.
+ * database costs no server call. `full`: the DB client's full login (a
+ * shared binding needs nothing: its role owns its database); `data`: its
+ * data (DML only) login, refused with dbClientDataLoginMissing when there is
+ * none (a shared binding, or access enabled before it existed: turning
+ * access off and on again makes it); `read`: the environment's read-only
+ * (Assistant) login, refused with dbClientReadOnlyLoginMissing while that is
+ * off. `full` and `data` are refused (dbClientDisabled) while DB client
+ * access is off. Refuses (dbClientDatabaseNotAllowed) a database that is not
+ * one of the environment's own (requireEnvironmentDatabase). Coded errors
+ * only, never a password.
  */
 export async function ensureDatabaseGrant(
   service: ServiceWithServer,
@@ -390,6 +436,9 @@ export async function ensureDatabaseGrant(
 ): Promise<void> {
   await requireEnvironmentDatabase(service, database);
   if (kind === "full" && service.dbKind === "shared") return;
+  if (kind === "data" && service.dbKind === "shared") {
+    return refuse(409, "dbClientDataLoginMissing");
+  }
   if (await isDatabaseGranted(service.id, database, kind)) return;
   const failure = await db.transaction(
     async (tx): Promise<GrantFailure | { teardown: true } | null> => {
@@ -398,6 +447,7 @@ export async function ensureDatabaseGrant(
           environmentId: environmentServices.environmentId,
           enabled: environmentServices.dbClientEnabled,
           login: environmentServices.dbClientLogin,
+          dataLogin: environmentServices.dbClientDataLogin,
           readEnabled: environmentServices.assistantDbEnabled,
           readLogin: environmentServices.assistantDbLogin,
           readPassword: environmentServices.assistantDbPassword,
@@ -420,6 +470,22 @@ export async function ensureDatabaseGrant(
             login: locked.login,
             database,
             readLogin: locked.readEnabled ? locked.readLogin : null,
+            kind: "full",
+          });
+        } catch (error) {
+          return grantFailure(error, service, database);
+        }
+      } else if (kind === "data") {
+        if (!locked.enabled) return { code: "dbClientDisabled" };
+        if (!locked.dataLogin) return { code: "dbClientDataLoginMissing" };
+        try {
+          await grantDbClientDatabase(service, {
+            environmentId: locked.environmentId,
+            login: locked.dataLogin,
+            database,
+            readLogin: null,
+            kind: "data",
+            fullLogin: locked.login,
           });
         } catch (error) {
           return grantFailure(error, service, database);
@@ -547,10 +613,11 @@ function grantFailure(
 
 /**
  * The credentials a DB client session of `kind` logs in with: `full` the
- * DB client login (a shared binding: its own role, password from its
- * variable), `read` the read-only login. Null when there is none (the
- * caller answers dbClientDisabled / dbClientReadOnlyLoginMissing).
- * Server-only.
+ * DB client's full login (a shared binding: its own role, password from its
+ * variable), `data` its data login (none on a shared binding), `read` the
+ * read-only login. Null when there is none (the caller answers
+ * dbClientDisabled / dbClientDataLoginMissing /
+ * dbClientReadOnlyLoginMissing). Server-only.
  */
 export async function dbClientCredentials(
   service: ServiceWithServer,
@@ -563,6 +630,17 @@ export async function dbClientCredentials(
       ? {
           user: service.assistantDbLogin,
           password: service.assistantDbPassword,
+        }
+      : null;
+  }
+  if (kind === "data") {
+    return service.dbKind !== "shared" &&
+      service.dbClientEnabled &&
+      service.dbClientDataLogin &&
+      service.dbClientDataPassword
+      ? {
+          user: service.dbClientDataLogin,
+          password: service.dbClientDataPassword,
         }
       : null;
   }
@@ -642,7 +720,9 @@ export async function preflight(
       code:
         opts.kind === "read"
           ? "dbClientReadOnlyLoginMissing"
-          : "dbClientDisabled",
+          : opts.kind === "data"
+            ? "dbClientDataLoginMissing"
+            : "dbClientDisabled",
       params: {},
     };
   }

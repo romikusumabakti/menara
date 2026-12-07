@@ -15,13 +15,14 @@ type ServiceParams = Extract<
 >["params"];
 
 /**
- * drop_db_client_login: drops the DB client's full login (any engine) that
- * the environment's db service records, with its rights in every database,
- * while the database still runs (before the stacks stop), as
- * drop_assistant_db_login does for the read-only login. Access is turned
- * off first, so no new session starts even when the drop fails; the step
- * then fails like any server step (serverCommandFailed, redacted) and a
- * retry drops it. Ok when no login is recorded any more.
+ * drop_db_client_login: drops the DB client's full and data logins (any
+ * engine) that the environment's db service records, with their rights in
+ * every database, while the database still runs (before the stacks stop),
+ * as drop_assistant_db_login does for the read-only login. Access is turned
+ * off first, so no new session starts even when a drop fails; the step then
+ * fails like any server step (serverCommandFailed, redacted) and a retry
+ * drops what is left (each login dropped is forgotten at once). Ok when no
+ * login is recorded any more.
  */
 export async function dropDbClientLogin(
   ctx: { environmentId: string; secrets: string[] },
@@ -36,16 +37,61 @@ export async function dropDbClientLogin(
     .update(environmentServices)
     .set({ dbClientEnabled: false })
     .where(eq(environmentServices.id, service.id))
-    .returning({ login: environmentServices.dbClientLogin });
-  const login = row?.login ?? null;
-  if (!login) return "No DB client login to drop";
+    .returning({
+      login: environmentServices.dbClientLogin,
+      dataLogin: environmentServices.dbClientDataLogin,
+    });
+  const logins = [
+    ["full", row?.login ?? null],
+    ["data", row?.dataLogin ?? null],
+  ] as const;
+  if (!logins.some(([, login]) => login)) return "No DB client login to drop";
   for (const secret of [
     service.dbPassword,
     service.dbClientPassword,
+    service.dbClientDataPassword,
     service.server.password,
   ]) {
     if (secret) ctx.secrets.push(secret);
   }
+  const dropped: string[] = [];
+  for (const [kind, login] of logins) {
+    if (!login) continue;
+    await dropOne(ctx, service, login);
+    await db.transaction(async (tx) => {
+      await forgetGrants(service.id, kind, tx);
+      await tx
+        .update(environmentServices)
+        .set(
+          kind === "full"
+            ? { dbClientLogin: null, dbClientPassword: null }
+            : { dbClientDataLogin: null, dbClientDataPassword: null }
+        )
+        .where(
+          and(
+            eq(environmentServices.id, service.id),
+            kind === "full"
+              ? eq(environmentServices.dbClientLogin, login)
+              : eq(environmentServices.dbClientDataLogin, login)
+          )
+        );
+    });
+    dropped.push(login);
+  }
+  await db
+    .update(environmentServices)
+    .set({ dbClientEnabledAt: null, dbClientEnabledBy: null })
+    .where(eq(environmentServices.id, service.id));
+  return `DB client logins ${dropped.join(", ")} dropped`;
+}
+
+async function dropOne(
+  ctx: { environmentId: string; secrets: string[] },
+  service: NonNullable<
+    Awaited<ReturnType<typeof loadEnvironmentWithServers>>
+  >["services"][number],
+  login: string
+): Promise<void> {
   try {
     await disableDbClientLogin(service, {
       environmentId: ctx.environmentId,
@@ -68,23 +114,4 @@ export async function dropDbClientLogin(
     }
     throw new StepFailed("serverCommandFailed", message);
   }
-  await db.transaction(async (tx) => {
-    await forgetGrants(service.id, "full", tx);
-    await tx
-      .update(environmentServices)
-      .set({
-        dbClientEnabled: false,
-        dbClientLogin: null,
-        dbClientPassword: null,
-        dbClientEnabledAt: null,
-        dbClientEnabledBy: null,
-      })
-      .where(
-        and(
-          eq(environmentServices.id, service.id),
-          eq(environmentServices.dbClientLogin, login)
-        )
-      );
-  });
-  return `DB client login ${login} dropped`;
 }

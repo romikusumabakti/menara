@@ -20,6 +20,7 @@ process.env.SECRETS_KEY ??= randomBytes(32).toString("base64");
 
 const RW_PW = "RwSecret0123456789abcdefABCDEFgh";
 const RO_PW = "RoSecret0123456789abcdefABCDEFgh";
+const DW_PW = "DwSecret0123456789abcdefABCDEFgh";
 const ADMIN_PW = "fictional-admin-Pw-31";
 const BINDING_PW = "fictional-binding-Pw-77";
 const ENV_ID = "0197f3a0-1b2c-7def-8000-00000000e0e1";
@@ -173,6 +174,7 @@ vi.mock("@/server/services/previous-copy-guards", () => ({
 }));
 
 const svc = await import("@/server/services/db-client-access");
+const provision_ = await import("@/lib/db-client/provision");
 const { decryptSecret } = await import("@/lib/secrets");
 
 const dbService = (over: Record<string, unknown> = {}) => ({
@@ -196,6 +198,8 @@ const dbService = (over: Record<string, unknown> = {}) => ({
   dbClientEnabled: false,
   dbClientLogin: null,
   dbClientPassword: null,
+  dbClientDataLogin: null,
+  dbClientDataPassword: null,
   dbClientEnabledAt: null,
   dbClientTrustServerCertificate: true,
   server: {
@@ -224,13 +228,20 @@ beforeEach(() => {
   ];
   state.tearingDown = false;
   environment.service = dbService();
-  state.locked = { ...environment.service, enabled: false, login: null };
+  state.locked = {
+    ...environment.service,
+    enabled: false,
+    login: null,
+    dataLogin: null,
+  };
   for (const fn of Object.values(provision)) fn.mockReset();
   grantRead.mockReset();
-  provision.enableDbClientLogin.mockResolvedValue({
-    login: "menara_rw_kestrel_qa",
-    password: RW_PW,
-  });
+  provision.enableDbClientLogin.mockImplementation(
+    async (_s: unknown, opts: { kind?: string }) =>
+      opts.kind === "data"
+        ? { login: "menara_dw_kestrel_qa", password: DW_PW }
+        : { login: "menara_rw_kestrel_qa", password: RW_PW }
+  );
   provision.grantDbClientDatabase.mockResolvedValue(undefined);
   provision.disableDbClientLogin.mockResolvedValue(undefined);
   provision.preflightLogin.mockResolvedValue({ ok: true, trustAuth: false });
@@ -239,7 +250,7 @@ beforeEach(() => {
 const codeOf = (e: unknown) => (e as { code?: string }).code;
 const noSecret = (value: unknown) => {
   const text = JSON.stringify(value);
-  for (const secret of [RW_PW, RO_PW, ADMIN_PW, BINDING_PW]) {
+  for (const secret of [RW_PW, DW_PW, RO_PW, ADMIN_PW, BINDING_PW]) {
     expect(text).not.toContain(secret);
   }
 };
@@ -264,6 +275,7 @@ describe("enableDbClient / disableDbClient", () => {
     expect(access).toEqual({
       enabled: true,
       login: "menara_rw_kestrel_qa",
+      dataLogin: "menara_dw_kestrel_qa",
       enabledAt: expect.any(String),
       shared: false,
     });
@@ -298,6 +310,97 @@ describe("enableDbClient / disableDbClient", () => {
     await expect(svc.enableDbClient(ENV_ID)).resolves.toMatchObject({
       enabled: true,
     });
+  });
+
+  it("the same toggle makes the data login too: granted, proved, stored encrypted", async () => {
+    await svc.enableDbClient(ENV_ID);
+    expect(provision.enableDbClientLogin).toHaveBeenCalledWith(
+      expect.objectContaining({ id: SVC_ID }),
+      expect.objectContaining({ kind: "data", ownLogin: null })
+    );
+    expect(provision.grantDbClientDatabase).toHaveBeenCalledWith(
+      expect.objectContaining({ id: SVC_ID }),
+      expect.objectContaining({
+        login: "menara_dw_kestrel_qa",
+        database: "kestrel_qa",
+        kind: "data",
+        fullLogin: "menara_rw_kestrel_qa",
+      })
+    );
+    expect(
+      provision.preflightLogin.mock.calls.map(
+        ([input]) => (input as { creds: { user: string } }).creds.user
+      )
+    ).toEqual(["menara_rw_kestrel_qa", "menara_dw_kestrel_qa"]);
+    const stored = state.sets.find((s) => "dbClientDataPassword" in s);
+    expect(stored?.dbClientDataLogin).toBe("menara_dw_kestrel_qa");
+    expect(stored?.dbClientDataPassword).not.toBe(DW_PW);
+    expect(decryptSecret(stored?.dbClientDataPassword as string)).toBe(DW_PW);
+    expect(state.granted.has(`${SVC_ID}|kestrel_qa|data`)).toBe(true);
+  });
+
+  it("re-enabling adopts both logins with their stored passwords", async () => {
+    state.locked = {
+      ...state.locked,
+      enabled: true,
+      login: "menara_rw_kestrel_qa",
+      dataLogin: "menara_dw_kestrel_qa",
+    };
+    environment.service = dbService({
+      dbClientEnabled: true,
+      dbClientLogin: "menara_rw_kestrel_qa",
+      dbClientPassword: RW_PW,
+      dbClientDataLogin: "menara_dw_kestrel_qa",
+      dbClientDataPassword: DW_PW,
+    });
+    await svc.enableDbClient(ENV_ID);
+    expect(provision.enableDbClientLogin.mock.calls.map(([, o]) => o)).toEqual([
+      expect.objectContaining({
+        kind: "full",
+        ownLogin: "menara_rw_kestrel_qa",
+        password: RW_PW,
+      }),
+      expect.objectContaining({
+        kind: "data",
+        ownLogin: "menara_dw_kestrel_qa",
+        password: DW_PW,
+      }),
+    ]);
+  });
+
+  it("a failed data-login preflight drops both new logins again", async () => {
+    provision.preflightLogin
+      .mockResolvedValueOnce({ ok: true, trustAuth: false })
+      .mockResolvedValueOnce({
+        ok: false,
+        code: "dbClientTrustAuth",
+        params: { database: "kestrel_qa" },
+      });
+    const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientTrustAuth");
+    expect(
+      provision.disableDbClientLogin.mock.calls
+        .map(([, o]) => (o as { login: string }).login)
+        .sort()
+    ).toEqual(["menara_dw_kestrel_qa", "menara_rw_kestrel_qa"]);
+    expect(state.sets).toEqual([]);
+  });
+
+  it("a refused data login (name taken) drops the new full login, refuses coded", async () => {
+    provision.enableDbClientLogin.mockImplementation(
+      async (_s: unknown, opts: { kind?: string }) => {
+        if (opts.kind === "data") {
+          throw new provision_.DbClientLoginRefused("menara_dw_kestrel_qa");
+        }
+        return { login: "menara_rw_kestrel_qa", password: RW_PW };
+      }
+    );
+    const failed = await svc.enableDbClient(ENV_ID).catch((e: unknown) => e);
+    expect(codeOf(failed)).toBe("dbClientLoginExists");
+    expect(provision.disableDbClientLogin.mock.calls.map(([, o]) => o)).toEqual(
+      [expect.objectContaining({ login: "menara_rw_kestrel_qa" })]
+    );
+    expect(state.sets).toEqual([]);
   });
 
   it("a failed preflight drops a new login again and refuses with its code", async () => {
@@ -353,7 +456,12 @@ describe("enableDbClient / disableDbClient", () => {
       dbPasswordVariable: "DB_PASSWORD",
       databaseHostId: null,
     });
-    state.locked = { ...environment.service, enabled: false, login: null };
+    state.locked = {
+      ...environment.service,
+      enabled: false,
+      login: null,
+      dataLogin: null,
+    };
     const access = await svc.enableDbClient(ENV_ID);
     expect(access).toMatchObject({ enabled: true, login: null, shared: true });
     expect(provision.enableDbClientLogin).not.toHaveBeenCalled();
@@ -363,25 +471,40 @@ describe("enableDbClient / disableDbClient", () => {
     noSecret(access);
   });
 
-  it("disable: off first, then the login and its grant records go", async () => {
+  it("disable: off first, then both logins and their grant records go", async () => {
     state.locked = {
       ...dbService({
         dbClientEnabled: true,
         dbClientLogin: "menara_rw_kestrel_qa",
+        dbClientDataLogin: "menara_dw_kestrel_qa",
       }),
       login: "menara_rw_kestrel_qa",
+      dataLogin: "menara_dw_kestrel_qa",
     };
     state.granted.add(`${SVC_ID}|kestrel_qa|full`);
     state.granted.add(`${SVC_ID}|kestrel_reports|full`);
+    state.granted.add(`${SVC_ID}|kestrel_reports|data`);
     state.granted.add(`${SVC_ID}|kestrel_qa|read`);
     const access = await svc.disableDbClient(ENV_ID);
     expect(state.sets[0]).toEqual({ dbClientEnabled: false });
-    expect(provision.disableDbClientLogin).toHaveBeenCalledWith(
-      expect.anything(),
-      { environmentId: ENV_ID, login: "menara_rw_kestrel_qa" }
+    expect(provision.disableDbClientLogin.mock.calls.map(([, o]) => o)).toEqual(
+      [
+        { environmentId: ENV_ID, login: "menara_rw_kestrel_qa" },
+        { environmentId: ENV_ID, login: "menara_dw_kestrel_qa" },
+      ]
     );
     expect([...state.granted]).toEqual([`${SVC_ID}|kestrel_qa|read`]);
-    expect(access).toMatchObject({ enabled: false, login: null });
+    expect(state.sets.at(-1)).toMatchObject({
+      dbClientLogin: null,
+      dbClientPassword: null,
+      dbClientDataLogin: null,
+      dbClientDataPassword: null,
+    });
+    expect(access).toMatchObject({
+      enabled: false,
+      login: null,
+      dataLogin: null,
+    });
     expect(state.activity).toEqual([
       expect.objectContaining({
         data: { environment: "Kestrel QA", enabled: "false" },
@@ -442,12 +565,13 @@ describe("ensureDatabaseGrant", () => {
     ["a restore's scratch database", "kestrel_qa__restoring_20261207093000"],
     ["a name the server doesn't list", "scratch_db"],
   ] as const) {
-    for (const kind of ["full", "read"] as const) {
+    for (const kind of ["full", "data", "read"] as const) {
       it(`refuses ${label} (${kind}) with dbClientDatabaseNotAllowed, no SQL run`, async () => {
         state.locked = {
           environmentId: ENV_ID,
           enabled: true,
           login: "menara_rw_kestrel_qa",
+          dataLogin: "menara_dw_kestrel_qa",
           readEnabled: true,
           readLogin: "menara_ro_kestrel_qa",
           readPassword: null,
@@ -529,6 +653,72 @@ describe("ensureDatabaseGrant", () => {
     expect(grantRead.mock.calls[1]?.[1]).toMatchObject({ password: RO_PW });
     // Same password: nothing to store again.
     expect(state.sets.some((s) => "assistantDbPassword" in s)).toBe(false);
+  });
+
+  it("data: grants the data login (DML only) once per database", async () => {
+    state.locked = {
+      environmentId: ENV_ID,
+      enabled: true,
+      login: "menara_rw_kestrel_qa",
+      dataLogin: "menara_dw_kestrel_qa",
+      readEnabled: false,
+      readLogin: null,
+    };
+    await svc.ensureDatabaseGrant(
+      enabled() as never,
+      "kestrel_reports",
+      "data"
+    );
+    await svc.ensureDatabaseGrant(
+      enabled() as never,
+      "kestrel_reports",
+      "data"
+    );
+    expect(provision.grantDbClientDatabase).toHaveBeenCalledTimes(1);
+    expect(provision.grantDbClientDatabase.mock.calls[0]?.[1]).toMatchObject({
+      database: "kestrel_reports",
+      login: "menara_dw_kestrel_qa",
+      kind: "data",
+      fullLogin: "menara_rw_kestrel_qa",
+    });
+    expect(state.granted.has(`${SVC_ID}|kestrel_reports|data`)).toBe(true);
+    expect(state.granted.has(`${SVC_ID}|kestrel_reports|full`)).toBe(false);
+  });
+
+  it("data: refused while access is off, without a data login, and on a shared binding", async () => {
+    state.locked = { environmentId: ENV_ID, enabled: false, dataLogin: null };
+    expect(
+      codeOf(
+        await svc
+          .ensureDatabaseGrant(dbService() as never, "kestrel_qa", "data")
+          .catch((e: unknown) => e)
+      )
+    ).toBe("dbClientDisabled");
+    state.locked = {
+      environmentId: ENV_ID,
+      enabled: true,
+      login: "menara_rw_kestrel_qa",
+      dataLogin: null,
+    };
+    expect(
+      codeOf(
+        await svc
+          .ensureDatabaseGrant(enabled() as never, "kestrel_qa", "data")
+          .catch((e: unknown) => e)
+      )
+    ).toBe("dbClientDataLoginMissing");
+    expect(
+      codeOf(
+        await svc
+          .ensureDatabaseGrant(
+            dbService({ dbKind: "shared", dbRole: "kestrel_app" }) as never,
+            "kestrel_qa",
+            "data"
+          )
+          .catch((e: unknown) => e)
+      )
+    ).toBe("dbClientDataLoginMissing");
+    expect(provision.grantDbClientDatabase).not.toHaveBeenCalled();
   });
 
   it("refuses while DB client access is off", async () => {
@@ -635,6 +825,34 @@ describe("dbClientCredentials and preflight", () => {
     ).toEqual({ user: "menara_ro_kestrel_qa", password: RO_PW });
   });
 
+  it("data: the data login; none while off or on a shared binding", async () => {
+    const on = {
+      dbClientEnabled: true,
+      dbClientLogin: "menara_rw_kestrel_qa",
+      dbClientPassword: RW_PW,
+      dbClientDataLogin: "menara_dw_kestrel_qa",
+      dbClientDataPassword: DW_PW,
+    };
+    expect(
+      await svc.dbClientCredentials(dbService(on) as never, "data")
+    ).toEqual({ user: "menara_dw_kestrel_qa", password: DW_PW });
+    expect(
+      await svc.dbClientCredentials(
+        dbService({ ...on, dbClientEnabled: false }) as never,
+        "data"
+      )
+    ).toBe(null);
+    expect(
+      await svc.dbClientCredentials(
+        dbService({ ...on, dbKind: "shared", dbRole: "kestrel_app" }) as never,
+        "data"
+      )
+    ).toBe(null);
+    expect(
+      await svc.preflight(dbService() as never, "kestrel_qa", { kind: "data" })
+    ).toEqual({ ok: false, code: "dbClientDataLoginMissing", params: {} });
+  });
+
   it("preflight without a login answers coded, no connection", async () => {
     expect(
       await svc.preflight(dbService() as never, "kestrel_qa", { kind: "read" })
@@ -673,6 +891,7 @@ const ERROR_KEYS = [
   "dbClientLoginMissing",
   "dbClientDisabled",
   "dbClientReadOnlyLoginMissing",
+  "dbClientDataLoginMissing",
   "dbClientGrantFailed",
   "dbClientTrustAuth",
   "dbClientTrustworthy",
@@ -730,6 +949,7 @@ describe("DB client access messages", () => {
         expect(select, branch).toContain(`${branch} {`);
       }
       expect(own.get("enabledAs")).toContain("{login}");
+      expect(own.get("enabledAs")).toContain("{dataLogin}");
       expect(own.get("leftover")).toContain("{login}");
       for (const token of ["{actor}", "{environment}", "{enabled, select"]) {
         expect(m.activity?.environmentDbClientAccess, token).toContain(token);
@@ -798,7 +1018,7 @@ describe("who names the db_client_* columns", () => {
     const offenders = [...sources("lib"), ...sources("server")].filter(
       (path) =>
         !allowed.has(path) &&
-        /dbClient(Enabled|Login|Password|EnabledAt|EnabledBy|TrustServerCertificate)\b/.test(
+        /dbClient(Enabled|Login|Password|DataLogin|DataPassword|EnabledAt|EnabledBy|TrustServerCertificate)\b/.test(
           readFileSync(path, "utf8")
         )
     );
@@ -832,5 +1052,19 @@ describe("the db_client migration", () => {
       '"db_client_trust_server_certificate" boolean DEFAULT true NOT NULL'
     );
     expect(sql).not.toMatch(/\b(DROP|RENAME)\b/);
+  });
+});
+
+describe("the db_client data login migration", () => {
+  it("adds the data login columns and the data grant kind, expand-only", () => {
+    const sql = readFileSync(
+      "drizzle/20261207000012_db_client_data_login/migration.sql",
+      "utf8"
+    );
+    expect(sql.startsWith("SET LOCAL lock_timeout = '5s';")).toBe(true);
+    expect(sql).toContain('ADD COLUMN "db_client_data_login" text');
+    expect(sql).toContain('ADD COLUMN "db_client_data_password" text');
+    expect(sql).toContain(`"login_kind" in ('full', 'data', 'read')`);
+    expect(sql).not.toMatch(/\b(RENAME|DROP (TABLE|COLUMN))\b/);
   });
 });

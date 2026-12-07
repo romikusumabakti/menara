@@ -80,7 +80,9 @@ async function pgPlaces(ctx: RemarkContext): Promise<PgPlace[]> {
       s.role === "db" &&
       s.dbType === "postgres" &&
       s.dbKind !== "shared" &&
-      (s.assistantDbLogin !== null || Boolean(s.dbClientLogin))
+      (s.assistantDbLogin !== null ||
+        Boolean(s.dbClientLogin) ||
+        Boolean(s.dbClientDataLogin))
     ) {
       add(`services/${s.id}`, s.serverId, s.serviceType, s.serviceName);
     }

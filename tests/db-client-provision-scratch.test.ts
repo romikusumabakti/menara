@@ -20,7 +20,13 @@ import { type ScratchSshd, startScratchSshd } from "./support/scratch-sshd";
 //
 //   DB_CLIENT_SCRATCH_DB=1 bun --bun vitest run tests/db-client-provision-scratch.test.ts
 //
-// Everything is named cnry_rw_* / menara_r?_cnry_rw_* and dropped by name.
+// The data login (ruling 9: DML only) given the same database by
+// pgGrantDbClientDataSql reads and writes rows (the app's tables, the full
+// login's, tables made later, sequences, temporary tables) and is refused
+// every DDL, TRIGGER, TRUNCATE and function creation; the full login is
+// refused CREATE TRIGGER on the app's table (no TRIGGER right).
+//
+// Everything is named cnry_rw_* / menara_[rd]?_cnry_rw_* and dropped by name.
 const enabled = process.env.DB_CLIENT_SCRATCH_DB === "1";
 const CONTAINER = "menara-postgres";
 const ENV_ID = "0197f3a0-1b2c-7def-8000-00000000d1c1";
@@ -31,6 +37,8 @@ const DB_HOSTILE = `cnry_rw "q'uo\\te`;
 const APP = "cnry_rw_app";
 const RW = "menara_rw_cnry_rw_a";
 const RO = "menara_ro_cnry_rw_a";
+const DW = "menara_dw_cnry_rw_a";
+const DW_PW = "DwScratch0123456789abcdefABCDEF3";
 const RW_PW = "RwScratch0123456789abcdefABCDEF1";
 const RO_PW = "RoScratch0123456789abcdefABCDEF2";
 const SSH_PASSWORD = "provision-scratch-pw";
@@ -151,7 +159,7 @@ async function cleanup() {
   for (const db of [DB_A, DB_B, DB_C, DB_HOSTILE]) {
     await superuser(`DROP DATABASE IF EXISTS ${quoteId(db)} WITH (FORCE)`);
   }
-  for (const role of [RW, RO, APP]) {
+  for (const role of [RW, RO, DW, APP]) {
     await superuser(`DROP ROLE IF EXISTS ${role}`);
   }
 }
@@ -290,6 +298,176 @@ describe.skipIf(!enabled)("DB client logins on Postgres", () => {
         })
       )
     ).toMatchObject({ code: 0 });
+  });
+
+  it("the full login cannot plant a trigger on the app's table (no TRIGGER right)", async () => {
+    expect(
+      (
+        await superuser(
+          `SET ROLE ${APP}; CREATE FUNCTION public.cnry_trg() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$`,
+          DB_A
+        )
+      ).code
+    ).toBe(0);
+    expect(
+      (
+        await superuser(
+          `SELECT has_table_privilege('${RW}', 'members', 'TRIGGER'), has_table_privilege('${RW}', 'members', 'TRUNCATE')`,
+          DB_A
+        )
+      ).stdout
+    ).toBe("f|t");
+    await asLogin(RW, RW_PW, DB_A, async (sql) => {
+      await expect(
+        sql`CREATE TRIGGER cnry_t BEFORE INSERT ON members FOR EACH ROW EXECUTE FUNCTION cnry_trg()`
+      ).rejects.toThrow(/permission denied|must be owner/);
+    });
+    expect(
+      (
+        await superuser(
+          "SELECT count(*) FROM pg_trigger WHERE tgname = 'cnry_t'",
+          DB_A
+        )
+      ).stdout
+    ).toBe("0");
+  });
+
+  it("the data login: created alike, granted DML, no superuser, member of no role", async () => {
+    expect(
+      await adminScript(
+        DB_A,
+        provision.pgEnableDbClientLoginSql({
+          role: DW,
+          environmentId: ENV_ID,
+          adopt: false,
+          passwordVerifier: await verifier(DW_PW),
+        })
+      )
+    ).toMatchObject({ code: 0 });
+    const grant = provision.pgGrantDbClientDataSql({
+      database: DB_A,
+      role: DW,
+      environmentId: ENV_ID,
+      fullRole: RW,
+      appRoles: [APP],
+    });
+    expect(await adminScript(DB_A, grant)).toMatchObject({ code: 0 });
+    // Idempotent.
+    expect(await adminScript(DB_A, grant)).toMatchObject({ code: 0 });
+    expect(
+      (
+        await superuser(
+          `SELECT rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = '${DW}'`
+        )
+      ).stdout
+    ).toBe("f|f|f|f|20");
+    expect(
+      (
+        await superuser(
+          `SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = '${DW}'`
+        )
+      ).stdout
+    ).toBe("0");
+    expect(
+      (
+        await superuser(
+          `SELECT has_database_privilege('${DW}', '${DB_A}', 'CREATE'), has_schema_privilege('${DW}', 'public', 'CREATE'), has_table_privilege('${DW}', 'members', 'TRIGGER'), has_table_privilege('${DW}', 'members', 'TRUNCATE'), has_table_privilege('${DW}', 'members', 'REFERENCES')`,
+          DB_A
+        )
+      ).stdout
+    ).toBe("f|f|f|f|f");
+  });
+
+  it("the data login reads and writes rows: the app's tables, the full login's, later ones, sequences, temp tables", async () => {
+    // Made after the grant, by the app and by the full login.
+    expect(
+      (
+        await superuser(
+          `SET ROLE ${APP}; CREATE TABLE app_later (id serial primary key, v text)`,
+          DB_A
+        )
+      ).code
+    ).toBe(0);
+    await asLogin(
+      RW,
+      RW_PW,
+      DB_A,
+      (sql) => sql`CREATE TABLE rw_later (id serial primary key, v text)`
+    );
+    await asLogin(DW, DW_PW, DB_A, async (sql) => {
+      const [me] =
+        await sql`SELECT rolsuper FROM pg_roles WHERE rolname = current_user`;
+      expect(me?.rolsuper).toBe(false);
+      await sql`INSERT INTO members VALUES (7, 'Tmp')`;
+      await sql`UPDATE members SET name = 'Tmp2' WHERE id = 7`;
+      const [row] = await sql`SELECT name FROM members WHERE id = 7`;
+      expect(row?.name).toBe("Tmp2");
+      await sql`DELETE FROM members WHERE id = 7`;
+      // notes (the full login's, serial): nextval needs the sequence right.
+      const [note] =
+        await sql`INSERT INTO notes (body) VALUES ('dw') RETURNING id`;
+      await sql`DELETE FROM notes WHERE id = ${note?.id as number}`;
+      await sql`INSERT INTO app_later (v) VALUES ('a')`;
+      await sql`INSERT INTO rw_later (v) VALUES ('b')`;
+      await sql`UPDATE rw_later SET v = 'c'`;
+      await sql`CREATE TEMP TABLE scratch (id int)`;
+      await sql`INSERT INTO scratch VALUES (1)`;
+    });
+    expect((await superuser("SELECT count(*) FROM members", DB_A)).stdout).toBe(
+      "2"
+    );
+  });
+
+  it("the data login is refused DDL, TRIGGER, TRUNCATE and function creation", async () => {
+    await asLogin(DW, DW_PW, DB_A, async (sql) => {
+      for (const statement of [
+        "CREATE TABLE intruder (id int)",
+        "ALTER TABLE members ADD COLUMN x int",
+        "DROP TABLE members",
+        "CREATE INDEX ON members (name)",
+        "TRUNCATE members",
+        "CREATE TRIGGER cnry_dw BEFORE INSERT ON members FOR EACH ROW EXECUTE FUNCTION cnry_trg()",
+        "CREATE FUNCTION public.cnry_f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        "CREATE SCHEMA cnry_s",
+        "CREATE VIEW cnry_v AS SELECT 1",
+      ]) {
+        await expect(sql.unsafe(statement), statement).rejects.toThrow(
+          /permission denied|must be owner/
+        );
+      }
+      // No grant option: Postgres only warns, and grants nothing.
+      await sql.unsafe("GRANT SELECT ON members TO PUBLIC");
+    });
+    expect(
+      (
+        await superuser(
+          "SELECT count(*) FROM information_schema.role_table_grants WHERE table_name = 'members' AND grantee = 'PUBLIC'",
+          DB_A
+        )
+      ).stdout
+    ).toBe("0");
+    expect(
+      (
+        await superuser(
+          "SELECT (SELECT count(*) FROM pg_trigger WHERE tgname = 'cnry_dw') + (SELECT count(*) FROM pg_proc WHERE proname = 'cnry_f') + (SELECT count(*) FROM pg_class WHERE relname IN ('intruder', 'cnry_v'))",
+          DB_A
+        )
+      ).stdout
+    ).toBe("0");
+  });
+
+  it("the data login reaches no database without a grant", async () => {
+    await expect(
+      asLogin(DW, DW_PW, DB_C, (sql) => sql`SELECT 1`)
+    ).rejects.toThrow(/permission denied for database/);
+    await asLogin(DW, DW_PW, DB_B, async (sql) => {
+      await expect(sql`SELECT * FROM members`).rejects.toThrow(
+        /permission denied/
+      );
+      await expect(sql`INSERT INTO members VALUES (9, 'x')`).rejects.toThrow(
+        /permission denied/
+      );
+    });
   });
 
   it("the full login cannot connect to a database without a grant (CONNECT revoked from PUBLIC)", async () => {
@@ -447,6 +625,21 @@ describe.skipIf(!enabled)("DB client logins on Postgres", () => {
     ).toBe("0");
   });
 
+  it("dropping the data login cleans its rights everywhere", async () => {
+    expect(
+      await shell(
+        provision.pgDropDbClientLoginPipeline({
+          role: DW,
+          environmentId: ENV_ID,
+        })
+      )
+    ).toMatchObject({ code: 0 });
+    expect(
+      (await superuser(`SELECT count(*) FROM pg_roles WHERE rolname = '${DW}'`))
+        .stdout
+    ).toBe("0");
+  });
+
   it("dropping the full login keeps its tables with the database owner", async () => {
     const drop = provision.pgDropDbClientLoginPipeline({
       role: RW,
@@ -546,7 +739,11 @@ describe.skipIf(!enabled)("DB client grant records", () => {
     await grants.recordDatabaseGrant(SVC_A, "kestrel_qa", "full");
     await grants.recordDatabaseGrant(SVC_A, `odd "name'`, "full");
     await grants.recordDatabaseGrant(SVC_A, "kestrel_qa", "read");
+    await grants.recordDatabaseGrant(SVC_A, "kestrel_qa", "data");
     await grants.recordDatabaseGrant(SVC_B, "kestrel_qa", "read");
+    expect(await grants.grantedDatabases(SVC_A, "data")).toEqual([
+      "kestrel_qa",
+    ]);
     expect(await grants.grantedDatabases(SVC_A, "full")).toEqual([
       "kestrel_qa",
       `odd "name'`,

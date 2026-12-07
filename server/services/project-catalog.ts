@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNotNull, notExists } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, notExists, or } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import { bestEffort, joinNames } from "@/lib/activity-names";
@@ -431,7 +431,7 @@ class DeleteRefused extends Error {}
  * database login, the delete is refused (409 `projectHasAssistantDbLogins`)
  * for everyone: the cascade would leave the login on the database server
  * with nothing tracking it. Turning the access off drops it first. The DB
- * client's full login likewise (409 `projectHasDbClientLogins`). The
+ * client's full and data logins likewise (409 `projectHasDbClientLogins`). The
  * delete holds every environment's lock exclusively (as a Menara-only
  * environment delete does), so an enable in flight finishes first, and its
  * WHERE re-checks for a recorded login.
@@ -464,9 +464,11 @@ export async function removeProject(
   if (release) await refuse("projectHasReleases");
 
   const withLogin = (
-    column:
+    ...columns: (
       | typeof environmentServices.assistantDbLogin
       | typeof environmentServices.dbClientLogin
+      | typeof environmentServices.dbClientDataLogin
+    )[]
   ) =>
     db
       .select({ id: environmentServices.id })
@@ -475,15 +477,22 @@ export async function removeProject(
         environments,
         eq(environments.id, environmentServices.environmentId)
       )
-      .where(and(eq(environments.projectId, id), isNotNull(column)));
+      .where(
+        and(
+          eq(environments.projectId, id),
+          or(...columns.map((column) => isNotNull(column)))
+        )
+      );
+  const dbClientLogins = [
+    environmentServices.dbClientLogin,
+    environmentServices.dbClientDataLogin,
+  ];
   const [login] = await withLogin(environmentServices.assistantDbLogin).limit(
     1
   );
   if (login) await refuse("projectHasAssistantDbLogins");
-  // The DB client's full login likewise: turning its access off drops it.
-  const [dbClientLogin] = await withLogin(
-    environmentServices.dbClientLogin
-  ).limit(1);
+  // The DB client's logins likewise: turning its access off drops them.
+  const [dbClientLogin] = await withLogin(...dbClientLogins).limit(1);
   if (dbClientLogin) await refuse("projectHasDbClientLogins");
 
   const variables = await db
@@ -564,7 +573,7 @@ export async function removeProject(
           and(
             eq(projects.id, id),
             notExists(withLogin(environmentServices.assistantDbLogin)),
-            notExists(withLogin(environmentServices.dbClientLogin)),
+            notExists(withLogin(...dbClientLogins)),
             confirmed ? undefined : notExists(escrowed())
           )
         )
@@ -589,9 +598,7 @@ export async function removeProject(
       environmentServices.assistantDbLogin
     ).limit(1);
     if (recorded) await refuse("projectHasAssistantDbLogins");
-    const [recordedDbClient] = await withLogin(
-      environmentServices.dbClientLogin
-    ).limit(1);
+    const [recordedDbClient] = await withLogin(...dbClientLogins).limit(1);
     if (recordedDbClient) await refuse("projectHasDbClientLogins");
     if (!confirmed && variables.length > 0) {
       await refuse("projectHasEscrowedVariables");

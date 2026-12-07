@@ -14,6 +14,15 @@ import { issueKey } from "@/lib/issue-key";
 /** All workspace labels, name-ordered — for chips and the label filter/picker. */
 export async function listLabels(): Promise<Label[]> {
   await requireSession();
+  return listAllLabels();
+}
+
+/** listLabels for a scope (an agent's): the labels are the workspace's. */
+export async function listLabelsFor(_scope: AccessScope): Promise<Label[]> {
+  return listAllLabels();
+}
+
+async function listAllLabels(): Promise<Label[]> {
   try {
     return await db.select().from(labels).orderBy(asc(labels.name));
   } catch (error) {

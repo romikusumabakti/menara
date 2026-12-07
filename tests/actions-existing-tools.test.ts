@@ -246,6 +246,25 @@ const NEW_ENVIRONMENT_TOOLS = [
   "adopt_environment_domain",
   "test_environment_storage",
 ];
+const NEW_ISSUE_AREA_TOOLS = [
+  "delete_issue",
+  "bulk_delete_issues",
+  "set_issue_status",
+  "list_saved_views",
+  "create_saved_view",
+  "delete_saved_view",
+  "list_labels",
+  "link_jira_project",
+  "unlink_jira_project",
+  "sync_jira_project",
+  "list_issue_attachments",
+  "read_issue_attachment",
+  "delete_issue_attachment",
+  "list_environment_runs",
+  "acknowledge_failed_runs",
+  "unacknowledge_runs",
+  "get_mock_time",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -268,14 +287,16 @@ describe("the existing agent tools as actions", () => {
     for (const name of names) {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
-    // The 45, the new DB client, database, deploy and environment tools, and the
-    // pinned-context variants of five Assistant reads.
+    // The 45, the new DB client, database, deploy, environment, issue, run
+    // and clock tools, and the pinned-context variants of five Assistant
+    // reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
         NEW_DB_CLIENT_TOOLS.length +
         NEW_DATABASE_TOOLS.length +
         NEW_DEPLOY_TOOLS.length +
         NEW_ENVIRONMENT_TOOLS.length +
+        NEW_ISSUE_AREA_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -441,7 +462,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_DB_CLIENT_TOOLS.includes(a.mcpName) &&
           !NEW_DATABASE_TOOLS.includes(a.mcpName) &&
           !NEW_DEPLOY_TOOLS.includes(a.mcpName) &&
-          !NEW_ENVIRONMENT_TOOLS.includes(a.mcpName)
+          !NEW_ENVIRONMENT_TOOLS.includes(a.mcpName) &&
+          !NEW_ISSUE_AREA_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

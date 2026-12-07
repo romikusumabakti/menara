@@ -5329,6 +5329,37 @@
     "assistantDb": {
       "enable": "开启助手数据库访问",
       "disable": "关闭助手数据库访问"
+    },
+    "issues": {
+      "delete": "删除问题",
+      "bulkDelete": "批量删除问题",
+      "setStatus": "设置问题状态"
+    },
+    "savedViews": {
+      "list": "列出已保存的视图",
+      "create": "保存问题视图",
+      "delete": "删除已保存的视图"
+    },
+    "labels": {
+      "list": "列出标签"
+    },
+    "jira": {
+      "link": "将项目关联到 Jira",
+      "unlink": "取消项目与 Jira 的关联",
+      "sync": "与 Jira 同步项目"
+    },
+    "attachments": {
+      "list": "列出问题附件",
+      "readText": "读取问题附件",
+      "delete": "删除问题附件"
+    },
+    "runs": {
+      "listForEnvironment": "列出环境的运行记录",
+      "acknowledge": "确认失败的运行",
+      "unacknowledge": "撤销运行确认"
+    },
+    "clock": {
+      "get": "查看模拟时间"
     }
   }
 }

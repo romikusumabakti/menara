@@ -51,6 +51,20 @@ vi.mock("@/lib/authz", async (importOriginal) => ({
     projectId: PROJECT_ID,
   }),
 }));
+// The project link cores take the session's scope (…For variants).
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: USER_ID,
+    orgRole: "admin",
+    projectRoles: {},
+    seesAllProjects: true,
+  }),
+  requireProjectPermissionIn: async () => ({
+    role: "engineer",
+    projectId: PROJECT_ID,
+  }),
+}));
 vi.mock("@/lib/queue", () => ({
   enqueue: async (...args: unknown[]) => {
     state.enqueued.push(args);

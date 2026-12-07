@@ -791,6 +791,32 @@ export async function setMockTimeFor(
   return { mode: "native", clock: result.data };
 }
 
+/**
+ * An environment's mock clock for a scope (an agent's), as the mock-time
+ * page reads it: through the clock API when the environment has one
+ * (native), else from the backend server's own clock (legacy, over SSH).
+ * Needs project:read; a failed read is coded as a change's is.
+ */
+export async function getMockTimeFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<{ mode: "native" | "legacy"; clock: ClockState }> {
+  const ctx = await requireEnvironment(scope, environmentId);
+  if (!ctx.ok) {
+    if (ctx.error === "Environment not found") notFound();
+    throw mockTimeFailure(ctx.error, {
+      kind: "invalid",
+      field: "environmentId",
+    });
+  }
+  const legacy = clockUrl(ctx.environment) === null;
+  const result = legacy
+    ? await getClockStateLegacyIn(scope, environmentId)
+    : await getClockStateIn(scope, environmentId);
+  if (!result.success) throw mockTimeFailure(result.error, result.failure);
+  return { mode: legacy ? "legacy" : "native", clock: result.data };
+}
+
 // A refused input is a 400 and an unreachable or refusing clock a 502, each
 // with its code; an internal fault (run, queue, database) is not the caller's
 // or the clock's and propagates as it was thrown.

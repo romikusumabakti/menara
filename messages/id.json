@@ -5329,6 +5329,37 @@
     "assistantDb": {
       "enable": "Aktifkan akses database Assistant",
       "disable": "Nonaktifkan akses database Assistant"
+    },
+    "issues": {
+      "delete": "Hapus issue",
+      "bulkDelete": "Hapus beberapa issue",
+      "setStatus": "Ubah status issue"
+    },
+    "savedViews": {
+      "list": "Daftar tampilan tersimpan",
+      "create": "Simpan tampilan issue",
+      "delete": "Hapus tampilan tersimpan"
+    },
+    "labels": {
+      "list": "Daftar label"
+    },
+    "jira": {
+      "link": "Tautkan proyek ke Jira",
+      "unlink": "Lepas tautan proyek dari Jira",
+      "sync": "Sinkronkan proyek dengan Jira"
+    },
+    "attachments": {
+      "list": "Daftar lampiran issue",
+      "readText": "Baca lampiran issue",
+      "delete": "Hapus lampiran issue"
+    },
+    "runs": {
+      "listForEnvironment": "Daftar run environment",
+      "acknowledge": "Tandai run gagal sudah ditangani",
+      "unacknowledge": "Urungkan penandaan run"
+    },
+    "clock": {
+      "get": "Lihat waktu tiruan"
     }
   }
 }

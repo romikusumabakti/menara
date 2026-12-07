@@ -33,6 +33,9 @@ const WRITE_SCOPES: Partial<Record<ActionArea, McpScope>> = {
   services: "services:write",
   clock: "clock:write",
   environments: "environments:write",
+  // Acknowledging a failed run is triage (run:acknowledge, held by the same
+  // QA and engineer roles as issue:write); it changes no running system.
+  runs: "issues:write",
 };
 
 /**

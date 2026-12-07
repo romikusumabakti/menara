@@ -575,6 +575,52 @@ function environmentListing(scope: AccessScope): string[] {
   ];
 }
 
+// Task 12's issue, run and clock tools: "signedIn" for what the UI asks
+// only a session for (saved views, labels).
+const ISSUE_AREA_READS: Record<string, ProjectPermissions | "signedIn"> = {
+  list_saved_views: "signedIn",
+  list_labels: "signedIn",
+  list_issue_attachments: { project: ["read"] },
+  read_issue_attachment: { project: ["read"] },
+  list_environment_runs: { project: ["read"] },
+  get_mock_time: { project: ["read"] },
+};
+const ISSUE_AREA_WRITES: Record<string, ProjectPermissions | "signedIn"> = {
+  delete_issue: { issue: ["delete"] },
+  bulk_delete_issues: { issue: ["delete"] },
+  set_issue_status: { issue: ["write"] },
+  create_saved_view: "signedIn",
+  delete_saved_view: "signedIn",
+  link_jira_project: { environment: ["update"] },
+  unlink_jira_project: { environment: ["update"] },
+  sync_jira_project: { environment: ["update"] },
+  delete_issue_attachment: { issue: ["write"] },
+  acknowledge_failed_runs: { run: ["acknowledge"] },
+  unacknowledge_runs: { run: ["acknowledge"] },
+};
+
+function issueAreaListing(scope: AccessScope): string[] {
+  const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
+    Object.values(scope.projectRoles).some((role) =>
+      canProject(role, statement)
+    ) ||
+    (orgRoleToo && canProject(projectRoleForOrgRole(scope.orgRole), statement));
+  const listed = (
+    tools: Record<string, ProjectPermissions | "signedIn">,
+    orgRoleToo: boolean
+  ) =>
+    Object.entries(tools)
+      .filter(
+        ([, statement]) =>
+          statement === "signedIn" || held(statement, orgRoleToo)
+      )
+      .map(([name]) => name);
+  return [
+    ...listed(ISSUE_AREA_READS, true),
+    ...listed(ISSUE_AREA_WRITES, false),
+  ];
+}
+
 function previousListing(scope: AccessScope): string[] {
   const reads = [
     ...autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name),
@@ -582,16 +628,21 @@ function previousListing(scope: AccessScope): string[] {
     ...databaseListing(scope),
     ...deployListing(scope),
     ...environmentListing(scope),
+    ...issueAreaListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
-    .filter(([, permission]) =>
-      "project" in permission
-        ? Object.values(scope.projectRoles).some((role) =>
-            canProject(role, permission.project)
-          )
-        : canOrgAccess(scope.orgRole, permission.org) &&
-          !requiresStrongSignIn(permission.org)
-    )
+    .filter(([, permission]) => {
+      if ("project" in permission) {
+        return Object.values(scope.projectRoles).some((role) =>
+          canProject(role, permission.project)
+        );
+      }
+      return (
+        "org" in permission &&
+        canOrgAccess(scope.orgRole, permission.org) &&
+        !requiresStrongSignIn(permission.org)
+      );
+    })
     .map(([name]) => name);
   return [...reads, "get_run", ...writes].sort();
 }

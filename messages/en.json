@@ -5329,6 +5329,37 @@
     "assistantDb": {
       "enable": "Turn on Assistant database access",
       "disable": "Turn off Assistant database access"
+    },
+    "issues": {
+      "delete": "Delete an issue",
+      "bulkDelete": "Delete issues",
+      "setStatus": "Set an issue status"
+    },
+    "savedViews": {
+      "list": "List saved views",
+      "create": "Save an issue view",
+      "delete": "Delete a saved view"
+    },
+    "labels": {
+      "list": "List labels"
+    },
+    "jira": {
+      "link": "Link a project to Jira",
+      "unlink": "Unlink a project from Jira",
+      "sync": "Sync a project with Jira"
+    },
+    "attachments": {
+      "list": "List issue attachments",
+      "readText": "Read an issue attachment",
+      "delete": "Delete an issue attachment"
+    },
+    "runs": {
+      "listForEnvironment": "List environment runs",
+      "acknowledge": "Acknowledge failed runs",
+      "unacknowledge": "Undo a run acknowledgement"
+    },
+    "clock": {
+      "get": "Get the mock time"
     }
   }
 }

@@ -5329,6 +5329,37 @@
     "assistantDb": {
       "enable": "Activar el acceso del Asistente a la base de datos",
       "disable": "Desactivar el acceso del Asistente a la base de datos"
+    },
+    "issues": {
+      "delete": "Eliminar una incidencia",
+      "bulkDelete": "Eliminar incidencias",
+      "setStatus": "Cambiar el estado de una incidencia"
+    },
+    "savedViews": {
+      "list": "Listar vistas guardadas",
+      "create": "Guardar una vista de incidencias",
+      "delete": "Eliminar una vista guardada"
+    },
+    "labels": {
+      "list": "Listar etiquetas"
+    },
+    "jira": {
+      "link": "Vincular un proyecto con Jira",
+      "unlink": "Desvincular un proyecto de Jira",
+      "sync": "Sincronizar un proyecto con Jira"
+    },
+    "attachments": {
+      "list": "Listar adjuntos de una incidencia",
+      "readText": "Leer un adjunto de una incidencia",
+      "delete": "Eliminar un adjunto de una incidencia"
+    },
+    "runs": {
+      "listForEnvironment": "Listar ejecuciones del entorno",
+      "acknowledge": "Reconocer ejecuciones fallidas",
+      "unacknowledge": "Deshacer el reconocimiento de ejecuciones"
+    },
+    "clock": {
+      "get": "Consultar la hora simulada"
     }
   }
 }

@@ -350,8 +350,14 @@ describe("cross-project reads are scoped", () => {
 // Every project-scoped mutation must state the permission it needs.
 const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   "server/services/home.ts": {
-    acknowledgeAttentionGroup: /run: \["acknowledge"\]/,
-    unacknowledgeRuns: /run: \["acknowledge"\]/,
+    acknowledgeAttentionGroup:
+      /return acknowledgeAttentionGroupFor\(\s*await accessScopeFromSession\(\)/,
+    unacknowledgeRuns:
+      /return unacknowledgeRunsFor\(\s*await accessScopeFromSession\(\)/,
+    acknowledgeAttentionGroupFor:
+      /requireProjectPermissionIn\([\s\S]*run: \["acknowledge"\]/,
+    unacknowledgeRunsFor:
+      /requireProjectPermissionIn\([\s\S]*run: \["acknowledge"\]/,
   },
   "server/services/issues.ts": {
     // The session wrappers hand the caller's scope to the scope-taking cores
@@ -372,13 +378,25 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     bulkSetAssigneeFor:
       /requireProjectPermissionForAllIn\([\s\S]*issue: \["write"\]/,
     bulkDeleteIssues:
-      /requireProjectPermissionForAll\([\s\S]*issue: \["delete"\]/,
-    deleteIssue: /issue: \["delete"\]/,
+      /return bulkDeleteIssuesFor\(await accessScopeFromSession\(\)/,
+    deleteIssue: /return deleteIssueFor\(await accessScopeFromSession\(\)/,
+    bulkDeleteIssuesFor:
+      /requireProjectPermissionForAllIn\([\s\S]*issue: \["delete"\]/,
+    deleteIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["delete"\]/,
+    setIssueStatusFor: /return updateIssueFor\(scope,/,
     getIssueFormOptions: /issue: \["write"\]/,
   },
   "server/services/issue-attachments.ts": {
-    listIssueAttachments: /project: \["read"\]/,
-    deleteIssueAttachment: /issue: \["write"\]/,
+    listIssueAttachments:
+      /return listIssueAttachmentsFor\(await accessScopeFromSession\(\)/,
+    deleteIssueAttachment:
+      /return deleteIssueAttachmentFor\(await accessScopeFromSession\(\)/,
+    listIssueAttachmentsFor:
+      /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
+    deleteIssueAttachmentFor:
+      /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
+    readIssueAttachmentTextFor:
+      /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
   },
   "server/services/labels.ts": {
     setIssueLabels:
@@ -595,10 +613,18 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   },
   "server/services/jira.ts": {
     getJiraLink: /project: \["read"\]/,
-    saveJiraLink: /environment: \["update"\]/,
-    unlinkJiraProject: /environment: \["update"\]/,
+    saveJiraLink: /return saveJiraLinkFor\(await accessScopeFromSession\(\)/,
+    unlinkJiraProject:
+      /return unlinkJiraProjectFor\(await accessScopeFromSession\(\)/,
     refreshJiraStatusMap: /environment: \["update"\]/,
-    syncJiraProjectNow: /environment: \["update"\]/,
+    syncJiraProjectNow:
+      /return syncJiraProjectNowFor\(await accessScopeFromSession\(\)/,
+    saveJiraLinkFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
+    unlinkJiraProjectFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
+    syncJiraProjectNowFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
   },
 };
 
@@ -802,14 +828,14 @@ describe("lookups by client-supplied id check the caller first", () => {
     );
   });
   it("deleteIssueAttachment requires a session before its lookup", () => {
-    const fn = body(
-      readFileSync("server/services/issue-attachments.ts", "utf8"),
-      "deleteIssueAttachment"
+    const source = readFileSync("server/services/issue-attachments.ts", "utf8");
+    // The session's scope (accessScopeFromSession requires the session) is
+    // built before the scope core looks the id up.
+    expect(body(source, "deleteIssueAttachment")).toMatch(
+      /return deleteIssueAttachmentFor\(await accessScopeFromSession\(\)/
     );
-    expect(fn.indexOf("requireSession()")).toBeGreaterThan(-1);
-    expect(fn.indexOf("requireSession()")).toBeLessThan(
-      fn.indexOf("findFirst(")
-    );
+    const core = body(source, "deleteIssueAttachmentFor");
+    expect(core.indexOf("findFirst(")).toBeGreaterThan(-1);
   });
 });
 
@@ -1055,18 +1081,18 @@ describe("old role module is gone", () => {
 
 describe("home acknowledgement actions", () => {
   const source = readFileSync("server/services/home.ts", "utf8");
-  for (const fn of ["acknowledgeAttentionGroup", "unacknowledgeRuns"]) {
+  for (const fn of ["acknowledgeAttentionGroupFor", "unacknowledgeRunsFor"]) {
     it(`${fn} validates input before the permission lookup`, () => {
       const b = body(source, fn);
       expect(b.indexOf("safeParse")).toBeGreaterThan(-1);
       expect(b.indexOf("safeParse")).toBeLessThan(
-        b.indexOf("requireProjectPermission(")
+        b.indexOf("requireProjectPermissionIn(")
       );
     });
   }
   it("undo only clears acknowledgements the caller made", () => {
-    expect(body(source, "unacknowledgeRuns")).toMatch(
-      /eq\(runs\.acknowledgedById, session\.user\.id\)/
+    expect(body(source, "unacknowledgeRunsFor")).toMatch(
+      /eq\(runs\.acknowledgedById, scope\.userId\)/
     );
   });
 });

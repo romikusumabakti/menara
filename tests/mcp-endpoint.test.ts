@@ -453,7 +453,20 @@ const WRITE_TOOLS = [
   "set_environment_storage",
   "remove_environment_storage",
   "test_environment_storage",
+  "delete_issue",
+  "bulk_delete_issues",
+  "set_issue_status",
+  "create_saved_view",
+  "delete_saved_view",
+  "link_jira_project",
+  "unlink_jira_project",
+  "sync_jira_project",
+  "delete_issue_attachment",
+  "acknowledge_failed_runs",
+  "unacknowledge_runs",
 ];
+// What the UI asks only a session for (the person's own saved views).
+const SIGNED_IN_WRITE_TOOLS = ["create_saved_view", "delete_saved_view"];
 // The org admins' strong writes: not in WRITE_TOOLS, which the
 // default engineer must be listed (they need integration:manage or
 // server:manage); checked for an admin below.
@@ -1165,7 +1178,14 @@ describe("MCP step-up", () => {
     };
     const names = await toolNames(await token({ scope: "read" }));
     expect(names).toContain("list_issues");
-    for (const write of WRITE_TOOLS) expect(names).not.toContain(write);
+    // The person's own saved views need only a session: listed to anyone.
+    for (const write of WRITE_TOOLS) {
+      if (SIGNED_IN_WRITE_TOOLS.includes(write)) {
+        expect(names).toContain(write);
+      } else {
+        expect(names).not.toContain(write);
+      }
+    }
 
     for (const scope of ["read", "read issues:write"]) {
       const response = await callTool(await token({ scope }), "create_issue");

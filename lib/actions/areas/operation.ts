@@ -2,7 +2,13 @@ import type { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
 import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
-import type { ActionArea, ActionContext } from "@/lib/actions/types";
+import type {
+  ActionArea,
+  ActionContext,
+  ActionPermission,
+  ActionRisk,
+  AgentOutputFilter,
+} from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
 import type { ToolSpec } from "@/lib/mcp/tool-kit";
 import {
@@ -133,4 +139,76 @@ export async function environmentOfCall(
     project: where.project.trim().toUpperCase(),
     slug: where.environment.trim().toLowerCase(),
   };
+}
+
+// An action on one environment named by project key and slug (an agent's
+// run, clock or similar call), under the agent environment rule: the runner
+// resolves and rule-checks the environment, the action acts on that one.
+
+type Where = { project: string; environment: string };
+
+export type EnvironmentActionSpec<I extends z.ZodType<Where>, O> = {
+  id: `${string}.${string}`;
+  area: ActionArea;
+  mcpName: string;
+  mcpTitle: string;
+  description: string;
+  input: I;
+  permission: ActionPermission;
+  risk: ActionRisk;
+  idempotent?: boolean;
+  outputFilter?: AgentOutputFilter;
+  /** Display params besides project and environment. */
+  params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
+  run(
+    scope: AccessScope,
+    env: OperationEnvironment,
+    input: z.infer<I>,
+    via: WriteVia | undefined
+  ): Promise<O>;
+};
+
+/** An action on one environment, under the agent environment rule. */
+export function environmentAction<I extends z.ZodType<Where>, O>(
+  spec: EnvironmentActionSpec<I, O>
+): AnyActionDefinition {
+  type In = z.infer<I>;
+  return defineAction({
+    id: spec.id,
+    area: spec.area,
+    titleKey: `actions.${spec.id}`,
+    description: spec.description,
+    input: spec.input,
+    permission: spec.permission,
+    strong: false,
+    environment: "agentRule",
+    risk: spec.risk,
+    mcpName: spec.mcpName,
+    mcpTitle: spec.mcpTitle,
+    ...(spec.idempotent && { idempotent: true }),
+    ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
+    environmentOf: async (input: In, scope: AccessScope) => {
+      const env = await refusingCoded(() => byProjectAndSlug(scope, input));
+      return { id: env.id, kind: await environmentKindOf(env.id) };
+    },
+    summary: (input: In) => ({
+      titleKey: `actions.${spec.id}`,
+      params: definedParams({
+        project: input.project,
+        environment: input.environment,
+        ...spec.params?.(input),
+      }),
+      target: `${input.project}/${input.environment}`,
+      environment: input.environment,
+    }),
+    run: (scope: AccessScope, input: In, ctx: ActionContext) =>
+      refusingCoded(async () =>
+        spec.run(
+          scope,
+          await environmentOfCall(scope, input, ctx),
+          input,
+          writeViaOf(ctx)
+        )
+      ),
+  });
 }

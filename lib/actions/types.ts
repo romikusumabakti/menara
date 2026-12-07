@@ -162,10 +162,15 @@ type StrongByInput<I> = {
   decide(input: I, env?: Pick<TargetEnvironment, "kind">): boolean;
 }["decide"];
 
-/** One UI permission statement, on a project (the target's) or the org. */
+/**
+ * One UI permission statement, on a project (the target's) or the org; or
+ * `signedIn`, what the UI asks only a session for (the person's own saved
+ * views, the workspace labels): every signed-in person, no project.
+ */
 export type ActionPermission =
   | { project: ProjectPermissions }
-  | { org: OrgPermissions };
+  | { org: OrgPermissions }
+  | { signedIn: true };
 
 /**
  * A statement per input: `of` picks the one a call needs (by the input, and

@@ -7,6 +7,7 @@ import { ENVIRONMENT_ACTIONS } from "./areas/environments";
 import { ISSUE_ACTIONS } from "./areas/issues";
 import { KNOWLEDGE_ACTIONS } from "./areas/knowledge";
 import { READ_ACTIONS } from "./areas/read";
+import { RUN_ACTIONS } from "./areas/runs";
 import { SERVICE_ACTIONS } from "./areas/services";
 import { type AnyActionDefinition, registerActions } from "./registry";
 
@@ -24,6 +25,7 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...ENVIRONMENT_ACTIONS,
   ...SERVICE_ACTIONS,
   ...CLOCK_ACTIONS,
+  ...RUN_ACTIONS,
 ];
 
 registerActions([...AGENT_ACTIONS]);

@@ -109,13 +109,14 @@ export function permittedAnywhere(
   scope: AccessScope,
   permission: ActionDefinition["permission"]
 ): boolean {
-  return permissionVariants({ permission }).some((statement) =>
-    "org" in statement
+  return permissionVariants({ permission }).some((statement) => {
+    if ("signedIn" in statement) return true;
+    return "org" in statement
       ? canOrgAccess(scope.orgRole, statement.org)
       : Object.values(scope.projectRoles).some((role) =>
           canProject(role, statement.project)
-        )
-  );
+        );
+  });
 }
 
 /**
@@ -132,6 +133,8 @@ async function assertPermitted(
   env: TargetEnvironment | null
 ): Promise<void> {
   const permission = permissionFor(def, input, env);
+  // A session is all the UI asks: the scope is that person's.
+  if ("signedIn" in permission) return;
   if ("org" in permission) {
     if (!canOrgAccess(scope.orgRole, permission.org)) {
       throw new ForbiddenError();

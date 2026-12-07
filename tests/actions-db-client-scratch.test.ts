@@ -41,6 +41,7 @@ const state = vi.hoisted(() => ({
     key: string;
     status: "pending" | "approved" | "consumed";
     reasons: string[];
+    summary: unknown;
   }[],
 }));
 
@@ -140,7 +141,8 @@ vi.mock("@/lib/approvals/store", () => {
     requestApproval: async (input: {
       scope: { userId: string };
       via: { channel: string; clientId?: string; conversationId?: string };
-      action: { id: string };
+      action: { id: string; summary(input: unknown): unknown };
+      input: unknown;
       inputHash: string;
       reasons: string[];
     }) => {
@@ -159,6 +161,7 @@ vi.mock("@/lib/approvals/store", () => {
         }),
         status: "pending",
         reasons: input.reasons,
+        summary: input.action.summary(input.input),
       });
       return {
         id,
@@ -305,6 +308,12 @@ describe.skipIf(!enabled)("DB client actions on a real Postgres", () => {
       DB,
       `create table items (id int primary key, label text);
        insert into items values (1, 'a'), (2, 'b');
+       create sequence items_seq;
+       create table "Archive2024" (id int);
+       create function purge_items() returns int language sql
+         as 'delete from items where id = 2 returning 1';
+       grant usage, select, update on sequence items_seq to ${LOGINS.full.user};
+       alter table "Archive2024" owner to ${LOGINS.full.user};
        grant connect, create, temp on database ${DB} to ${LOGINS.full.user};
        grant usage, create on schema public to ${LOGINS.full.user};
        grant select, insert, update, delete, truncate, references on all tables in schema public to ${LOGINS.full.user};
@@ -455,6 +464,65 @@ describe.skipIf(!enabled)("DB client actions on a real Postgres", () => {
       viaChannel: "mcp",
       approvalId: row?.id,
     });
+  }, 30_000);
+
+  it("keeps query_database read-only in the engine: a writing function or setval is refused", async () => {
+    state.kind = "dev";
+    const engineer = scope("engineer");
+    // Both classify as reads; the full login could run them.
+    for (const sql of [
+      "select setval('items_seq', 100)",
+      "select purge_items()",
+    ]) {
+      const result = output(await run(engineer, "dbClient.query", { sql }));
+      expect(result.results[0]?.error?.code, sql).toBe(
+        "dbClientPermissionDenied"
+      );
+      expect(result.inTransaction, sql).toBe(false);
+    }
+    expect(psql(DB, "select last_value from items_seq")).toBe("1");
+    expect(psql(DB, "select count(*) from items where id = 2")).toBe("1");
+  }, 30_000);
+
+  it("refuses query_database while the agent's transaction is open", async () => {
+    state.kind = "dev";
+    const engineer = scope("engineer");
+    output(await run(engineer, "dbClient.execute", { sql: "begin" }));
+    expect(
+      await run(engineer, "dbClient.query", { sql: "select 1" })
+    ).toMatchObject({ status: "refused", code: "dbClientTransactionOpen" });
+    output(await run(engineer, "dbClient.rollback", {}));
+    expect(
+      output(await run(engineer, "dbClient.query", { sql: "select 1" }))
+        .results[0]?.rows
+    ).toEqual([[1]]);
+  }, 30_000);
+
+  it("approves the exact SQL; the activity row redacts literals in Postgres' dialect", async () => {
+    state.kind = "dev";
+    const engineer = scope("engineer");
+    const sql = `drop table "Archive2024"`;
+    expect(await run(engineer, "dbClient.execute", { sql })).toMatchObject({
+      status: "approvalRequired",
+    });
+    const row = state.approvals.at(-1);
+    expect(row?.summary).toMatchObject({ params: { sql } });
+    if (row) row.status = "approved";
+    state.activity = [];
+    output(await run(engineer, "dbClient.execute", { sql }));
+    expect(psql(DB, `select to_regclass('public."Archive2024"') is null`)).toBe(
+      "t"
+    );
+    // Postgres quotes identifiers with ": the name stays, nothing else.
+    expect(state.activity[0]?.data.statements).toBe(sql);
+    output(
+      await run(engineer, "dbClient.execute", {
+        sql: "update items set label = 'secret-ish' where id = 1",
+      })
+    );
+    expect(state.activity.at(-1)?.data.statements).toBe(
+      "update items set label = ? where id = ?"
+    );
   }, 30_000);
 
   it("records an Assistant conversation on its rows", async () => {

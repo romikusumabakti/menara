@@ -3,6 +3,7 @@ import type { AccessScope, ProjectTarget } from "@/lib/access-scope";
 import type { ActionVia } from "@/lib/activity";
 import type { ToolContext } from "@/lib/assistant/tool-defs";
 import type { environmentKindEnum } from "@/lib/db/schema";
+import type { DbClientLoginKind } from "@/lib/db-client/access";
 import type { OrgPermissions, ProjectPermissions } from "@/lib/permissions";
 import type { DatabaseType } from "@/lib/services";
 
@@ -125,12 +126,15 @@ type ByInput<I, R> = { decide(input: I): R }["decide"];
 
 /**
  * The environment an agent call targets, as `environmentOf` resolves it.
- * `engine`: its database engine, for a DB client action (null: none).
+ * For a DB client action also `engine`, its database engine, and
+ * `dbLogin`, the login the call would run on (null: none, the core
+ * refuses).
  */
 export type TargetEnvironment = {
   id: string;
   kind: EnvironmentKind | null;
   engine?: DatabaseType | null;
+  dbLogin?: DbClientLoginKind | null;
 };
 
 // A per-input risk; a DB client action also reads the target's engine

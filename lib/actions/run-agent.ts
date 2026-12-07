@@ -156,8 +156,10 @@ export async function runAgentAction(
 ): Promise<AgentRunResult> {
   // An adapter bug, not a refusal: an approval keyed to another client or
   // conversation than the call's would be one nobody can consume.
-  if (bindingKeyOf(caller.via) !== caller.bindingKey) {
-    throw new Error("The agent caller's binding key is not its via's");
+  if (!caller.bindingKey || bindingKeyOf(caller.via) !== caller.bindingKey) {
+    throw new Error(
+      "The agent caller's binding key is missing or not its via's"
+    );
   }
   try {
     return await runChecked(caller, actionId, rawInput, opts);
@@ -324,8 +326,10 @@ export async function requestAgentApproval(
   | Extract<AgentRunResult, { status: "approvalRequired" }>
   | Extract<AgentRunResult, { status: "refused" }>
 > {
-  if (bindingKeyOf(caller.via) !== caller.bindingKey) {
-    throw new Error("The agent caller's binding key is not its via's");
+  if (!caller.bindingKey || bindingKeyOf(caller.via) !== caller.bindingKey) {
+    throw new Error(
+      "The agent caller's binding key is missing or not its via's"
+    );
   }
   try {
     const call = await checkCall(caller, actionId, rawInput);

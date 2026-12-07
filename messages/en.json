@@ -2097,6 +2097,7 @@
     "dbClientInvalidRead": "{table} can't be read this way: {reason, select, unknownTable {the table or view doesn't exist or this login can't see it} unknownColumn {it has no column {column}} sort {the sort is malformed} filterOp {that filter operator isn't available} filterValue {the filter on {column} needs a value of at most 4,096 characters} count {use at most 20 filters} cursor {the page position no longer matches, reload the table} limit {ask for 1 to 1,000 rows per page} other {the request is malformed}}.",
     "dbClientReadOnlyAccess": "Your access to this database is read-only.",
     "dbClientWriteNeedsExecute": "This tool only reads: {count, plural, one {# statement would} other {# statements would}} change data. Run them with execute_sql.",
+    "dbClientTransactionOpen": "A transaction is open in this session. query_database runs on its own read-only transaction: end the open one first, or use execute_sql inside it.",
     "dbClientScriptTooLarge": "The script is too long (more than {max} characters).",
     "dbClientPermissionDenied": "The database refused this for your login ({engineCode}): {message}",
     "dbClientStatementFailed": "The statement failed ({engineCode}): {message}",

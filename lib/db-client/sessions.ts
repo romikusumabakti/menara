@@ -133,7 +133,9 @@ export function sessionKey(key: SessionKey): string {
  */
 export function agentSessionTag(via: WriteVia): string {
   const id = via.channel === "mcp" ? via.clientId : via.conversationId;
-  return `agent:${via.channel}:${id ?? ""}`;
+  // Never one session for every client or chat without an id.
+  if (!id) throw new Error("An agent's DB client session needs its binding");
+  return `agent:${via.channel}:${id}`;
 }
 
 // --- Engine statements for the session's transaction --------------------------------

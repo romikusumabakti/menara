@@ -80,7 +80,10 @@ type Case = [
   name: string,
   action: Def,
   input: unknown,
-  environment: { kind: EnvironmentKind | null } | null,
+  environment: {
+    kind: EnvironmentKind | null;
+    dbLogin?: "full" | "data" | "read";
+  } | null,
   role: OrgRole,
   reasons: ApprovalReason[],
 ];
@@ -129,6 +132,10 @@ const cases: Case[] = [
   ["db write on prod as engineer", dbQuery, { risk: "write" }, env("prod"), "engineer", []],
   ["db destructive on release as qa", dbQuery, { risk: "destructive" }, env("release"), "qa", []],
   ["db write on unset as engineer", dbQuery, { risk: "write" }, env(null), "engineer", []],
+  // The call runs on the read-only login (Ruling 25): nothing to confirm.
+  ["db destructive on prod as admin, full login off", dbQuery, { risk: "destructive" }, { kind: "prod", dbLogin: "read" }, "admin", []],
+  ["db write on demo, shared binding (read login)", dbQuery, { risk: "write" }, { kind: "demo", dbLogin: "read" }, "qa", []],
+  ["db destructive on demo, data login", dbQuery, { risk: "destructive" }, { kind: "demo", dbLogin: "data" }, "qa", ["demo", "statement"]],
   ["environment-free action ignores a kind", createIssue, {}, env("prod"), "engineer", []],
 ];
 

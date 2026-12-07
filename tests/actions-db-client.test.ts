@@ -1,7 +1,11 @@
 import { HTTPException } from "hono/http-exception";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
-import type { ActionDefinition, ActionVia } from "@/lib/actions/types";
+import type {
+  ActionDefinition,
+  ActionVia,
+  EnvironmentKind,
+} from "@/lib/actions/types";
 import {
   type OrgRole,
   type ProjectPermissions,
@@ -34,6 +38,8 @@ type Row = {
 
 const state = vi.hoisted(() => ({
   kind: "dev" as string | null,
+  // The login the call would run on; undefined: the level's (no fallback).
+  login: undefined as "full" | "data" | "read" | null | undefined,
   rows: [] as Row[],
 }));
 
@@ -150,6 +156,7 @@ vi.mock("@/lib/access-scope", async (importOriginal) => {
 });
 
 const cores = vi.hoisted(() => ({
+  dbClientTargetFor: vi.fn(),
   dbClientAccessFor: vi.fn(),
   listObjectsFor: vi.fn(),
   runQueryFor: vi.fn(),
@@ -166,6 +173,9 @@ const { runAgentAction } = await import("@/lib/actions/run-agent");
 const { actionByToolName } = await import("@/lib/actions/registry");
 const { requiredScope } = await import("@/lib/mcp/tool-access");
 const { scriptRisk } = await import("@/lib/actions/areas/db-client");
+const { writeViaOf } = await import("@/lib/activity-via");
+const { assistantCaller } = await import("@/lib/assistant/action-tools");
+const { dbClientAccess, loginKindFor } = await import("@/lib/db-client/access");
 const { agentSessionTag, sessionKey } = await import(
   "@/lib/db-client/sessions"
 );
@@ -230,7 +240,23 @@ const approve = (id: string) => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.kind = "dev";
+  state.login = undefined;
   state.rows = [];
+  cores.dbClientTargetFor.mockImplementation(
+    async (s: AccessScope, id: string) => {
+      const level = dbClientAccess(s, {
+        projectId: PROJECT,
+        kind: state.kind as EnvironmentKind | null,
+      });
+      return {
+        id,
+        kind: state.kind,
+        engine: "postgres",
+        login:
+          state.login !== undefined ? state.login : loginKindFor(level, false),
+      };
+    }
+  );
   cores.dbClientAccessFor.mockResolvedValue({ database: DB });
   cores.runQueryFor.mockResolvedValue(runResult());
   cores.listObjectsFor.mockResolvedValue({ schemas: [], truncated: false });
@@ -254,6 +280,7 @@ describe("the DB client tools", () => {
     expect(requiredScope("execute_sql")).toBe("databases:write");
     expect(requiredScope("apply_table_edits")).toBe("databases:write");
     expect(requiredScope("commit_transaction")).toBe("databases:write");
+    expect(requiredScope("rollback_transaction")).toBe("database:read");
   });
 
   it("classifies a script by its highest statement in any dialect", () => {
@@ -351,6 +378,28 @@ describe("query_database", () => {
     });
   });
 
+  it("never runs an Assistant call without its conversation", async () => {
+    // Its DB client session and approvals would be every chat's.
+    await expect(
+      runAgentAction(
+        {
+          scope: scope("engineer"),
+          via: { channel: "assistant" },
+          bindingKey: "",
+        },
+        "dbClient.query",
+        { environment: ENV_ID, sql: "select 1" }
+      )
+    ).rejects.toThrow(/binding key/);
+    expect(() => writeViaOf({ via: { channel: "assistant" } })).toThrow(
+      /conversationId/
+    );
+    expect(() =>
+      assistantCaller({ conversationId: undefined } as never)
+    ).toThrow(/conversationId/);
+    expect(cores.runQueryFor).not.toHaveBeenCalled();
+  });
+
   it("is not offered to a role without database:query (viewer)", async () => {
     const result = await runAgentAction(
       mcp(scope("engineer", "viewer")),
@@ -421,18 +470,47 @@ describe("execute_sql", () => {
     expect(state.rows[0]?.reasons).toEqual(["elevated"]);
   });
 
-  it("shows the approval the SQL without its literals", async () => {
+  it("shows the approval the exact SQL, only credential lines redacted (Ruling 23)", async () => {
+    const sql = [
+      'DROP TABLE "Archive2024";',
+      "DELETE FROM orders WHERE status = 'void';",
+      "-- password=hunter2",
+    ].join("\n");
     await runAgentAction(mcp(scope("engineer")), "dbClient.execute", {
       environment: ENV_ID,
-      sql: "UPDATE accounts SET pin = 'hunter2'",
+      sql,
     });
     const summary = state.rows[0]?.summary as {
       titleKey: string;
       params: Record<string, string>;
     };
     expect(summary.titleKey).toBe("actions.dbClient.execute");
-    expect(summary.params.sql).toContain("UPDATE accounts SET pin = ?");
+    expect(summary.params.sql).toContain('DROP TABLE "Archive2024";');
+    expect(summary.params.sql).toContain(
+      "DELETE FROM orders WHERE status = 'void';"
+    );
     expect(JSON.stringify(summary)).not.toContain("hunter2");
+  });
+
+  it("asks nothing when the call runs on the read-only login (Ruling 25)", async () => {
+    // An admin on prod whose full login is off reads with the read login.
+    state.kind = "prod";
+    state.login = "read";
+    expect(
+      await runAgentAction(mcp(scope("admin")), "dbClient.execute", {
+        environment: ENV_ID,
+        sql: "DELETE FROM t",
+      })
+    ).toMatchObject({ status: "ok" });
+    // QA on a shared binding: data access falls back to the read login.
+    state.kind = "demo";
+    expect(
+      await runAgentAction(mcp(scope("qa")), "dbClient.execute", {
+        environment: ENV_ID,
+        sql: "DELETE FROM t",
+      })
+    ).toMatchObject({ status: "ok" });
+    expect(requestApproval).not.toHaveBeenCalled();
   });
 });
 
@@ -455,6 +533,19 @@ describe("edits and transactions", () => {
         via: MCP_VIA,
       }
     );
+    expect(requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("never asks for a rollback, even on demo or elevated (Ruling 25)", async () => {
+    for (const [kind, role] of [
+      ["demo", "engineer"],
+      ["prod", "admin"],
+    ] as const) {
+      state.kind = kind;
+      expect(
+        await runAgentAction(mcp(scope(role)), "dbClient.rollback", target)
+      ).toMatchObject({ status: "ok" });
+    }
     expect(requestApproval).not.toHaveBeenCalled();
   });
 

@@ -430,7 +430,6 @@ const WRITE_TOOLS = [
   "execute_sql",
   "apply_table_edits",
   "commit_transaction",
-  "rollback_transaction",
 ];
 
 const callBody = (name: string, id = 1) => ({

@@ -390,12 +390,13 @@ const DB_CLIENT_READS = [
   "read_table",
   "fetch_more_rows",
   "cancel_query",
+  // A cleanup of the agent's own session (Ruling 25).
+  "rollback_transaction",
 ];
 const DB_CLIENT_WRITES = [
   "execute_sql",
   "apply_table_edits",
   "commit_transaction",
-  "rollback_transaction",
 ];
 
 function dbClientListing(scope: AccessScope): string[] {

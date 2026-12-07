@@ -222,7 +222,12 @@ const findActionsInput = z.strictObject({
 
 /** The caller of the turn's actions: the person, as this conversation. */
 export function assistantCaller(ctx: ToolContext): AgentCaller {
-  const conversationId = ctx.conversationId ?? "";
+  const { conversationId } = ctx;
+  // Approvals and DB client sessions are bound to the conversation: a turn
+  // without one would share them with every other chat.
+  if (!conversationId) {
+    throw new Error("An Assistant turn's tools need its conversationId");
+  }
   return {
     scope: ctx.viewer.scope,
     via: { channel: "assistant", conversationId },

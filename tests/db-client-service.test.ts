@@ -2170,3 +2170,153 @@ describe("readTableFor (Data tab)", () => {
     expect(sqls).toContain("release savepoint menara_db_client_read");
   });
 });
+
+describe("agent calls (batch 12a Rulings 22, 24)", () => {
+  const via = { channel: "mcp" as const, client: "ACME CLI", clientId: "c1" };
+  const rows = (n: number) =>
+    Array.from({ length: n }, (_, i) => [i, "x".repeat(10)]);
+
+  it("hands an agent 100 rows a page and 32 KiB a cell; a person keeps 1,000 and 64 KiB", async () => {
+    const big = "y".repeat(40 * 1024);
+    state.respond = (sql) =>
+      sql.startsWith("select")
+        ? {
+            columns: [
+              { name: "id", type: "int" },
+              { name: "label", type: "text" },
+            ],
+            rows: [[0, big], ...rows(149).map(([i]) => [Number(i) + 1, "z"])],
+          }
+        : undefined;
+    const agent = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select * from items",
+      { via }
+    );
+    const first = agent.results[0] as {
+      rows: unknown[][];
+      rowCount: number;
+      cursorId: string | null;
+      truncatedCells: [number, number][];
+    };
+    expect(first.rows).toHaveLength(100);
+    expect(first.rowCount).toBe(150);
+    expect(String(first.rows[0]?.[1])).toHaveLength(32 * 1024);
+    expect(first.truncatedCells).toEqual([[0, 1]]);
+    const more = await svc.fetchMoreFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      first.cursorId as string,
+      { via }
+    );
+    expect(more).toMatchObject({ offset: 100, cursorId: null });
+    expect(more.rows).toHaveLength(50);
+
+    const person = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select * from items"
+    );
+    const page = person.results[0] as {
+      rows: unknown[][];
+      truncatedCells: unknown[];
+    };
+    expect(page.rows).toHaveLength(150);
+    expect(String(page.rows[0]?.[1])).toHaveLength(40 * 1024);
+    expect(page.truncatedCells).toEqual([]);
+  });
+
+  it("runs a read-only call in a READ ONLY transaction on Postgres and MySQL", async () => {
+    for (const [engine, begin] of [
+      ["postgres", "begin transaction read only"],
+      ["mysql", "START TRANSACTION READ ONLY"],
+    ] as const) {
+      await svc.resetDbClientSessionsForTests();
+      state.engine = engine;
+      const run = await svc.runQueryFor(
+        scope("engineer"),
+        ENV_ID,
+        DB,
+        "select 1",
+        {
+          via,
+          readsOnly: true,
+        }
+      );
+      const ran = lastHandle().fake.ran.map((r) => r.sql);
+      const at = ran.indexOf(begin);
+      expect(at, engine).toBeGreaterThanOrEqual(0);
+      expect(ran.indexOf("select 1"), engine).toBeGreaterThan(at);
+      expect(ran.slice(ran.indexOf("select 1")), engine).toContain(
+        engine === "postgres" ? "rollback" : "ROLLBACK"
+      );
+      expect(run.inTransaction, engine).toBe(false);
+      // Still on the level's login (the transaction is the barrier).
+      expect(state.opened.at(-1)?.user, engine).toBe("menara_rw_acme_qa");
+    }
+  });
+
+  it("refuses a read-only call while the agent's session holds a transaction", async () => {
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "begin", { via });
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1", {
+        via,
+        readsOnly: true,
+      })
+    ).rejects.toMatchObject({ code: "dbClientTransactionOpen" });
+    // The person's own session is another one: not affected.
+    const person = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select 1"
+    );
+    expect(person.inTransaction).toBe(false);
+  });
+
+  it("routes a read-only call on SQL Server to the read-only login, in its own session", async () => {
+    state.engine = "mssql";
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1", { via });
+    expect(state.opened.at(-1)?.user).toBe("menara_rw_acme_qa");
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 2", {
+      via,
+      readsOnly: true,
+    });
+    expect(state.opened.at(-1)?.user).toBe("menara_ro_acme_qa");
+    // Both stay open: the full session was not replaced.
+    expect(state.handles).toHaveLength(2);
+    expect((state.handles[0] as { fake: Fake }).fake.closed).toBe(0);
+
+    state.logins = { ...LOGINS_ON, assistantDbEnabled: false };
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 3", {
+        via,
+        readsOnly: true,
+      })
+    ).rejects.toMatchObject({ code: "dbClientReadOnlyLoginMissing" });
+  });
+
+  it("names the login an agent call would run on (dbClientTargetFor)", async () => {
+    state.kind = "prod";
+    expect(await svc.dbClientTargetFor(scope("admin"), ENV_ID)).toMatchObject({
+      kind: "prod",
+      engine: "postgres",
+      login: "full",
+    });
+    // The elevation's full login is off: it would read.
+    state.logins = { ...LOGINS_ON, dbClientEnabled: false };
+    expect(await svc.dbClientTargetFor(scope("admin"), ENV_ID)).toMatchObject({
+      login: "read",
+    });
+    state.kind = "demo";
+    state.dbKind = "shared";
+    expect(await svc.dbClientTargetFor(scope("qa"), ENV_ID)).toMatchObject({
+      login: "read",
+    });
+    expect(await svc.dbClientTargetFor(scope("staff"), ENV_ID)).toBeNull();
+  });
+});

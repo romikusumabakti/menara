@@ -90,6 +90,8 @@ const ctx = {
   data: dataFor(viewer),
   uploads: [],
   nativeFiles: true,
+  // Every Assistant turn belongs to a conversation (its tools need it).
+  conversationId: "conversation-1",
 };
 const viewerAs = (orgRole: AssistantViewer["orgRole"]): AssistantViewer => ({
   ...viewer,
@@ -121,6 +123,7 @@ const autoCtx = {
   data: dataFor(viewer),
   uploads: [],
   nativeFiles: true,
+  conversationId: "conversation-1",
   snapshotsFor,
   sourcesFor: async () => [],
   listProjects,

@@ -56,7 +56,9 @@ describe("autoToolCatalog", () => {
     async (role) => {
       const viewer = viewerAs(role);
       const ctx = await createAutoToolContext(viewer, { timeZone: "UTC" });
-      const offered = Object.keys(buildTools(ctx, async () => {})).filter(
+      const offered = Object.keys(
+        buildTools({ ...ctx, conversationId: "conversation-1" }, async () => {})
+      ).filter(
         (name) =>
           ![
             "read_upload",

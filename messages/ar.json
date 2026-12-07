@@ -2097,6 +2097,7 @@
     "dbClientInvalidRead": "تعذّرت قراءة {table} بهذه الطريقة: {reason, select, unknownTable {الجدول أو العرض غير موجود أو لا يراه تسجيل الدخول هذا} unknownColumn {لا يحتوي على العمود {column}} sort {صيغة الترتيب غير صالحة} filterOp {عامل التصفية هذا غير متاح} filterValue {تحتاج التصفية على {column} إلى قيمة لا تتجاوز 4096 حرفًا} count {استخدم 20 عامل تصفية على الأكثر} cursor {لم يعد موضع الصفحة مطابقًا، أعد تحميل الجدول} limit {اطلب من 1 إلى 1000 صف في كل صفحة} other {صيغة الطلب غير صالحة}}.",
     "dbClientReadOnlyAccess": "وصولك إلى قاعدة البيانات هذه للقراءة فقط.",
     "dbClientWriteNeedsExecute": "هذه الأداة للقراءة فقط: {count, plural, one {عبارة واحدة ستغيّر} two {عبارتان ستغيّران} few {# عبارات ستغيّر} many {# عبارة ستغيّر} other {# عبارة ستغيّر}} البيانات. شغّلها باستخدام execute_sql.",
+    "dbClientTransactionOpen": "توجد معاملة مفتوحة في هذه الجلسة. يعمل query_database ضمن معاملة خاصة به للقراءة فقط: أنهِ المعاملة المفتوحة أولًا، أو استخدم execute_sql داخلها.",
     "dbClientScriptTooLarge": "النص البرمجي طويل جدًا (أكثر من {max} حرف).",
     "dbClientPermissionDenied": "رفضت قاعدة البيانات هذا الإجراء لتسجيل دخولك ({engineCode}): {message}",
     "dbClientStatementFailed": "فشلت العبارة ({engineCode}): {message}",

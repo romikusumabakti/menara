@@ -24,6 +24,7 @@ export type DbClientErrorCode =
   | "dbClientInvalidRead"
   | "dbClientReadOnlyAccess"
   | "dbClientWriteNeedsExecute"
+  | "dbClientTransactionOpen"
   | "dbClientScriptTooLarge"
   | "dbClientPermissionDenied"
   | "dbClientStatementFailed"
@@ -241,6 +242,19 @@ export function dbClientWriteNeedsExecute(
     "dbClientWriteNeedsExecute",
     `query_database runs reads only: ${statements.length} statement(s) would change data, run them with execute_sql`,
     { count: statements.length, statements: statements.join(",") }
+  );
+}
+
+/**
+ * An agent's read-only query (query_database) can't run while its session
+ * holds an open transaction (it runs as its own READ ONLY transaction,
+ * batch 12a Ruling 24): end it, or query inside it with execute_sql.
+ */
+export function dbClientTransactionOpen(): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientTransactionOpen",
+    "A transaction is open in this session: query_database can't run inside it, use execute_sql or end the transaction first"
   );
 }
 

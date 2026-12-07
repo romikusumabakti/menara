@@ -5,7 +5,6 @@ import type {
   ActionDefinition,
   ActionRisk,
   ApprovalReason,
-  EnvironmentKind,
   TargetEnvironment,
 } from "@/lib/actions/types";
 import { isAdminInfra, isDisposableKind } from "@/lib/db-client/access";
@@ -29,7 +28,8 @@ import { isAdminInfra, isDisposableKind } from "@/lib/db-client/access";
 // (`statement`), and demo asks for every non-read call (`demo`); on
 // release/prod/unset admin/infra are elevated (`elevated`: every non-read
 // call), everyone else reads with the read-only login, which needs no
-// confirm (the engine refuses a write).
+// confirm (the engine refuses a write). The login the call will run on,
+// when the target names it, decides first: the read-only login never asks.
 
 const ORDER: readonly ApprovalReason[] = [
   "irreversible",
@@ -73,7 +73,7 @@ export function riskOf(
 export function needsApproval(
   def: ActionDefinition,
   input: unknown,
-  env: Pick<TargetEnvironment, "kind" | "engine"> | null,
+  env: Pick<TargetEnvironment, "kind" | "engine" | "dbLogin"> | null,
   scope: Pick<AccessScope, "orgRole">
 ): { needed: boolean; reasons: ApprovalReason[] } {
   const risk = riskOf(def, input, env);
@@ -88,7 +88,7 @@ export function needsApproval(
   }
   if (byInput(def.strong, input)) reasons.add("strong");
   if (def.environment === "dbClient") {
-    for (const reason of dbClientReasons(env?.kind ?? null, risk, scope)) {
+    for (const reason of dbClientReasons(env, risk, scope)) {
       reasons.add(reason);
     }
   } else if (def.environment !== "none") {
@@ -106,12 +106,19 @@ export function needsApproval(
   return { needed: ordered.length > 0, reasons: ordered };
 }
 
-/** The DB client's typed-confirm rule as approval reasons (non-read calls). */
+/**
+ * The DB client's typed-confirm rule as approval reasons (non-read calls).
+ * A call that runs on the read-only login asks nothing (Ruling 25): the
+ * engine refuses its writes (an admin whose full login is off, a data
+ * session on a shared binding, a read level).
+ */
 function dbClientReasons(
-  kind: EnvironmentKind | null,
+  env: Pick<TargetEnvironment, "kind" | "dbLogin"> | null,
   risk: Exclude<ActionRisk, "read">,
   scope: Pick<AccessScope, "orgRole">
 ): ApprovalReason[] {
+  if (env?.dbLogin === "read") return [];
+  const kind = env?.kind ?? null;
   if (isDisposableKind(kind)) {
     return [
       ...(risk === "destructive" ? (["statement"] as const) : []),

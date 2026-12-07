@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AccessScope } from "@/lib/access-scope";
+import type { EnvironmentKind } from "@/lib/actions/types";
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
 import { redactLiterals } from "@/lib/assistant-db/redact";
@@ -45,6 +46,7 @@ import {
   dbClientReadOnlyAccess,
   dbClientScriptTooLarge,
   dbClientTransactionAborted,
+  dbClientTransactionOpen,
   dbClientWriteNeedsExecute,
   errorKindForLog,
   isCodedDbClientError,
@@ -55,6 +57,8 @@ import {
   openDbHandle,
 } from "@/lib/db-client/handle";
 import {
+  AGENT_CELL_LIMIT,
+  AGENT_PAGE_ROWS,
   CELL_LIMIT,
   PAGE_ROWS,
   RESULT_ROWS,
@@ -193,9 +197,11 @@ export const DB_CLIENT_ACTIONS = {
     changes: "always",
   },
   "dbClient.commit": { permission: { database: ["query"] }, changes: "always" },
+  // Discards only what the caller's own session changed and never
+  // committed: a cleanup, which never asks (Ruling 25).
   "dbClient.rollback": {
     permission: { database: ["query"] },
-    changes: "always",
+    changes: "never",
   },
 } as const satisfies Record<
   string,
@@ -248,6 +254,15 @@ type Context = {
   epoch: number;
   // An agent's call: its own session (SessionInfo.agent).
   agent?: SessionInfo["agent"];
+  // Rows per page and the cell cut: an agent's are smaller (Ruling 22).
+  bounds: Bounds;
+};
+
+type Bounds = { pageRows: number; cellLimit: number };
+const PERSON_BOUNDS: Bounds = { pageRows: PAGE_ROWS, cellLimit: CELL_LIMIT };
+const AGENT_BOUNDS: Bounds = {
+  pageRows: AGENT_PAGE_ROWS,
+  cellLimit: AGENT_CELL_LIMIT,
 };
 
 const ALL_LOGINS: readonly DbClientLoginKind[] = ["full", "data", "read"];
@@ -261,18 +276,119 @@ function coded(
   return new CodedHTTPException(status, code, message, params);
 }
 
+/**
+ * How a call reaches the cores: the agent it comes from (its own sessions,
+ * its via on the rows; none for the person's UI calls), and whether it may
+ * only read (an agent's query_database, batch 12a Ruling 24).
+ */
+type CallOptions = { via?: WriteVia; readsOnly?: boolean };
+
+// An agent's read-only SQL Server session (Ruling 24): on the read-only
+// login, apart from its session on its own level's login.
+const READ_ONLY_TAG = "|readOnly";
+
 /** An agent call's session binding; none for the person's UI calls. */
-function agentOf(via: WriteVia | undefined): SessionInfo["agent"] {
+function agentOf(
+  via: WriteVia | undefined,
+  readOnlySession: boolean
+): SessionInfo["agent"] {
   if (!via) return undefined;
   const { approvalId: _approval, ...standing } = via;
-  return { tag: agentSessionTag(via), via: standing };
+  const tag = agentSessionTag(via);
+  return {
+    tag: readOnlySession ? `${tag}${READ_ONLY_TAG}` : tag,
+    via: standing as WriteVia,
+  };
+}
+
+/**
+ * The login a session of the scope uses on the environment's database:
+ * the level's (a shared binding's data access reads), the read-only login
+ * for an admin/infra elevation whose full login is off, and the read-only
+ * login for a read-only call on SQL Server (it has no read-only
+ * transaction). `loginUser` is null when that login is off.
+ */
+async function sessionLoginOf(
+  scope: AccessScope,
+  environment: Parameters<typeof isElevated>[1],
+  service: ServiceWithServer,
+  level: Exclude<DbClientLevel, "none">,
+  readsOnly: boolean
+): Promise<{
+  login: DbClientLoginKind;
+  elevated: boolean;
+  loginUser: string | null;
+}> {
+  if (readsOnly && service.dbType === "mssql") {
+    return {
+      login: "read",
+      elevated: false,
+      loginUser: (await dbClientLoginName(service, "read")) ?? null,
+    };
+  }
+  const login = loginKindFor(
+    level,
+    service.dbKind === "shared"
+  ) as DbClientLoginKind;
+  const elevated = isElevated(scope, environment);
+  const loginUser = await dbClientLoginName(service, login);
+  // Admin/infra on release, prod or no kind while the full login is off:
+  // they read with the read-only login (level stays `full`, the session's
+  // login is `read`) rather than being refused.
+  if (!loginUser && elevated) {
+    const readUser = await dbClientLoginName(service, "read");
+    if (readUser)
+      return { login: "read", elevated: false, loginUser: readUser };
+  }
+  return { login, elevated, loginUser: loginUser ?? null };
+}
+
+/**
+ * What the agent runner needs to know about a DB client call's target
+ * before it runs (lib/actions/areas/db-client): the environment's kind, its
+ * database engine and the login the call would run on (null: none, the
+ * core refuses). Null when the scope can't see the environment.
+ */
+export async function dbClientTargetFor(
+  scope: AccessScope,
+  environmentId: string,
+  opts: { readsOnly?: boolean } = {}
+): Promise<{
+  id: string;
+  kind: EnvironmentKind | null;
+  engine: DatabaseType | null;
+  login: DbClientLoginKind | null;
+} | null> {
+  if (!uuidSchema.safeParse(environmentId).success) return null;
+  const environment = await loadEnvironmentWithServers(environmentId);
+  if (!environment || !scope.projectRoles[environment.projectId]) return null;
+  const service = findService(environment, "db");
+  const level = dbClientAccess(scope, environment);
+  const login =
+    level === "none" || !service?.dbType
+      ? null
+      : (
+          await sessionLoginOf(
+            scope,
+            environment,
+            service,
+            level,
+            opts.readsOnly ?? false
+          )
+        ).login;
+  return {
+    id: environment.id,
+    kind: environment.kind,
+    engine: service?.dbType ?? null,
+    login,
+  };
 }
 
 async function contextFor(
   scope: AccessScope,
   environmentId: string,
   database: string,
-  via?: WriteVia
+  call: CallOptions = {}
 ): Promise<Context> {
   if (!uuidSchema.safeParse(environmentId).success) notFound();
   // Before anything is read: a close of the environment's sessions from now
@@ -306,23 +422,14 @@ async function contextFor(
       { database: String(database).slice(0, 256) }
     );
   }
-  let login = loginKindFor(
+  const readsOnly = call.readsOnly ?? false;
+  const { login, elevated, loginUser } = await sessionLoginOf(
+    scope,
+    environment,
+    service,
     level,
-    service.dbKind === "shared"
-  ) as DbClientLoginKind;
-  let elevated = isElevated(scope, environment);
-  let loginUser = await dbClientLoginName(service, login);
-  // Admin/infra on release, prod or no kind while the full login is off:
-  // they read with the read-only login (level stays `full`, the session's
-  // login is `read`) rather than being refused.
-  if (!loginUser && elevated) {
-    const readUser = await dbClientLoginName(service, "read");
-    if (readUser) {
-      login = "read";
-      elevated = false;
-      loginUser = readUser;
-    }
-  }
+    readsOnly
+  );
   const ctx: Context = {
     scope,
     environmentId,
@@ -336,7 +443,10 @@ async function contextFor(
     loginUser: loginUser ?? "",
     elevated,
     epoch: epochs[login],
-    ...(via && { agent: agentOf(via) }),
+    ...(call.via && {
+      agent: agentOf(call.via, readsOnly && service.dbType === "mssql"),
+    }),
+    bounds: call.via ? AGENT_BOUNDS : PERSON_BOUNDS,
   };
   // The login must still be on (access may have been turned off since the
   // session opened; dropping a role doesn't end its connections): else the
@@ -362,6 +472,24 @@ async function ownSession(ctx: Context): Promise<DbClientSession | undefined> {
   if (sameLogin(session.info, infoOf(ctx))) return session;
   await forceCloseSession(session);
   return undefined;
+}
+
+/**
+ * An agent's read-only SQL Server session (query_database's), next to the
+ * one `ctx` names: its results are fetched and its statement cancelled with
+ * the same tools.
+ */
+function agentReadOnlySession(ctx: Context): DbClientSession | undefined {
+  const { agent } = ctx;
+  if (!agent || ctx.engine !== "mssql" || agent.tag.endsWith(READ_ONLY_TAG)) {
+    return undefined;
+  }
+  return sessions().get({
+    userId: ctx.scope.userId,
+    environmentId: ctx.environmentId,
+    database: ctx.database,
+    agent: { ...agent, tag: `${agent.tag}${READ_ONLY_TAG}` },
+  });
 }
 
 function infoOf(ctx: Context): SessionInfo {
@@ -477,15 +605,19 @@ async function sessionFor(ctx: Context): Promise<DbClientSession> {
     );
   } catch (error) {
     if (!(error instanceof SessionClosedWhileOpening)) throw error;
-    await contextFor(
-      ctx.scope,
-      ctx.environmentId,
-      ctx.database,
-      ctx.agent?.via
-    );
+    await contextFor(ctx.scope, ctx.environmentId, ctx.database, {
+      via: ctx.agent?.via,
+      readsOnly: ctx.agent?.tag.endsWith(READ_ONLY_TAG),
+    });
     throw dbClientConnectionLost();
   }
 }
+
+/** Begins the READ ONLY transaction an agent's read-only run is (Ruling 24). */
+const READ_ONLY_BEGIN: Record<"postgres" | "mysql", string> = {
+  postgres: "begin transaction read only",
+  mysql: "START TRANSACTION READ ONLY",
+};
 
 /** A running call stops before its next statement (see runQueryFor). */
 const stopped = (session: DbClientSession) =>
@@ -610,18 +742,18 @@ const jsonText = (value: unknown): string =>
  * jsonb, arrays, MySQL JSON) as its JSON text, so its size is known and
  * bounded like text.
  */
-function limitCell(value: unknown): Cell {
+function limitCell(value: unknown, limit = CELL_LIMIT): Cell {
   if (value instanceof Uint8Array) {
-    return value.byteLength > CELL_LIMIT
-      ? { value: value.subarray(0, CELL_LIMIT), cut: true, size: CELL_LIMIT }
+    return value.byteLength > limit
+      ? { value: value.subarray(0, limit), cut: true, size: limit }
       : { value, cut: false, size: value.byteLength };
   }
   if (value !== null && typeof value === "object" && !(value instanceof Date)) {
-    return limitCell(jsonText(value));
+    return limitCell(jsonText(value), limit);
   }
   if (typeof value === "string") {
-    return value.length > CELL_LIMIT
-      ? { value: value.slice(0, CELL_LIMIT), cut: true, size: CELL_LIMIT * 2 }
+    return value.length > limit
+      ? { value: value.slice(0, limit), cut: true, size: limit * 2 }
       : { value, cut: false, size: value.length * 2 };
   }
   return { value, cut: false, size: 16 };
@@ -649,8 +781,10 @@ async function runUnit(
   session: DbClientSession,
   unit: RunUnit,
   index: number,
-  run: { usedBytes: number }
+  run: { usedBytes: number },
+  bounds: Bounds
 ): Promise<RunStatementResult> {
+  const { pageRows, cellLimit } = bounds;
   const rows: unknown[][] = [];
   const truncatedCells: [number, number][] = [];
   const budget =
@@ -669,7 +803,7 @@ async function runUnit(
         let rowBytes = 32;
         const cut: [number, number][] = [];
         const values = row.map((value, c) => {
-          const cell = limitCell(value);
+          const cell = limitCell(value, cellLimit);
           if (cell.cut) cut.push([r, c]);
           rowBytes += cell.size;
           return cell.value;
@@ -687,12 +821,12 @@ async function runUnit(
     { pageSize: STREAM_BATCH_ROWS, maxRows: RESULT_ROWS }
   );
   let cursorId: string | null = null;
-  if (rows.length > PAGE_ROWS) {
+  if (rows.length > pageRows) {
     cursorId = randomUUID();
     session.cursors.set(cursorId, {
       id: cursorId,
       rows,
-      next: PAGE_ROWS,
+      next: pageRows,
       truncatedCells,
       bytes,
     });
@@ -706,7 +840,7 @@ async function runUnit(
     end: unit.end,
     batch: unit.batch,
     columns: summary.columns,
-    rows: rows.slice(0, PAGE_ROWS),
+    rows: rows.slice(0, pageRows),
     rowCount: rows.length,
     rowsAffected: summary.rowsAffected,
     truncated: summary.truncated || overBudget,
@@ -714,7 +848,7 @@ async function runUnit(
     moreResultSets: summary.moreResultSets,
     durationMs: summary.durationMs,
     cursorId,
-    truncatedCells: truncatedCells.filter(([r]) => r < PAGE_ROWS),
+    truncatedCells: truncatedCells.filter(([r]) => r < pageRows),
   };
 }
 
@@ -801,7 +935,7 @@ export async function dbClientAccessFor(
     scope,
     environmentId,
     service?.dbName ?? "",
-    opts.via
+    opts
   );
   const database = ctx.service.dbName as string;
   return {
@@ -824,7 +958,7 @@ export async function listObjectsFor(
   database: string,
   opts: { via?: WriteVia } = {}
 ): Promise<DbCatalog> {
-  const ctx = await contextFor(scope, environmentId, database, opts.via);
+  const ctx = await contextFor(scope, environmentId, database, opts);
   const session = await sessionFor(ctx);
   return sessions().exclusive(session, async () => {
     const sql = catalogSql(ctx.engine);
@@ -881,7 +1015,7 @@ export async function readTableFor(
   request: TableReadRequest,
   opts: { via?: WriteVia } = {}
 ): Promise<TablePage> {
-  const ctx = await contextFor(scope, environmentId, database, opts.via);
+  const ctx = await contextFor(scope, environmentId, database, opts);
   const label = `${request.schema}.${request.table}`;
   const session = await sessionFor(ctx);
   return sessions().exclusive(session, async () => {
@@ -941,7 +1075,7 @@ export async function readTableFor(
       let rowBytes = 32;
       const cut: [number, number][] = [];
       const values = row.map((value, c) => {
-        const cell = limitCell(value);
+        const cell = limitCell(value, ctx.bounds.cellLimit);
         if (cell.cut) cut.push([rows.length, c]);
         rowBytes += cell.size;
         return cell.value;
@@ -995,7 +1129,7 @@ export async function runQueryFor(
   if (typeof script !== "string" || script.length > MAX_SCRIPT_LENGTH) {
     throw dbClientScriptTooLarge(MAX_SCRIPT_LENGTH);
   }
-  const ctx = await contextFor(scope, environmentId, database, opts.via);
+  const ctx = await contextFor(scope, environmentId, database, opts);
   const plan = planRun(ctx.engine, script, {
     login: ctx.login,
     elevated: ctx.elevated,
@@ -1020,6 +1154,14 @@ export async function runQueryFor(
     };
   }
   const session = await sessionFor(ctx);
+  // Postgres and MySQL/MariaDB enforce a read-only call in the engine: the
+  // run is one READ ONLY transaction (Ruling 24), which can't nest in an
+  // open one. SQL Server has none: its read-only calls run on the read-only
+  // login (contextFor).
+  const readOnlyTransaction = opts.readsOnly === true && ctx.engine !== "mssql";
+  if (readOnlyTransaction && session.inTransaction) {
+    throw dbClientTransactionOpen();
+  }
   const results: (RunStatementResult | RunStatementError)[] = [];
   const ran: RunUnit[] = [];
   let failure: StatementFailure | null = null;
@@ -1029,6 +1171,16 @@ export async function runQueryFor(
     // A new run's results replace the last run's kept rows.
     session.cursors.clear();
     const usage = { usedBytes: 0 };
+    if (readOnlyTransaction && ctx.engine !== "mssql") {
+      try {
+        await session.handle.run(READ_ONLY_BEGIN[ctx.engine], [], {
+          maxRows: 1,
+        });
+      } catch (error) {
+        if (isCodedDbClientError(error)) throw error;
+        throw statementException(failureOf(session, error));
+      }
+    }
     for (const [index, unit] of plan.units.entries()) {
       // Cancelled or closed (a forced close rolls back on this connection):
       // no further statement runs, it would autocommit.
@@ -1046,7 +1198,7 @@ export async function runQueryFor(
       }
       ran.push(unit);
       try {
-        const result = await runUnit(session, unit, index, usage);
+        const result = await runUnit(session, unit, index, usage, ctx.bounds);
         // MySQL's KILL QUERY makes SLEEP() return 1 instead of failing: a
         // read the user cancelled counts as cancelled either way. A write
         // that completed did change data: reported as it is.
@@ -1079,6 +1231,11 @@ export async function runQueryFor(
     ) {
       await sessions().close(session, "connectionLost");
       return;
+    }
+    // Nothing to keep: a read-only transaction ends with a rollback (not
+    // recorded: no transaction of the caller's ended).
+    if (readOnlyTransaction && !session.closed) {
+      await rollbackTransaction(session).catch(() => {});
     }
     // A `USE` moved the connection to another database (SQL Server,
     // MySQL): the session closes, rolling back what it held (recorded),
@@ -1151,9 +1308,11 @@ export async function cancelQueryFor(
   database: string,
   opts: { via?: WriteVia } = {}
 ): Promise<{ cancelled: boolean }> {
-  const ctx = await contextFor(scope, environmentId, database, opts.via);
-  const session = await ownSession(ctx);
-  if (!session?.busy) return { cancelled: false };
+  const ctx = await contextFor(scope, environmentId, database, opts);
+  const session = [await ownSession(ctx), agentReadOnlySession(ctx)].find(
+    (s) => s?.busy
+  );
+  if (!session) return { cancelled: false };
   session.cancelRequested = true;
   try {
     await session.handle.cancel();
@@ -1177,12 +1336,14 @@ export async function fetchMoreFor(
   truncatedCells: [number, number][];
   cursorId: string | null;
 }> {
-  const ctx = await contextFor(scope, environmentId, database, opts.via);
-  const session = await ownSession(ctx);
+  const ctx = await contextFor(scope, environmentId, database, opts);
+  const session = [await ownSession(ctx), agentReadOnlySession(ctx)].find((s) =>
+    s?.cursors.has(cursorId)
+  );
   const cursor = session?.cursors.get(cursorId);
   if (!(session && cursor)) throw dbClientCursorExpired();
   const offset = cursor.next;
-  const rows = cursor.rows.slice(offset, offset + PAGE_ROWS);
+  const rows = cursor.rows.slice(offset, offset + ctx.bounds.pageRows);
   cursor.next += rows.length;
   const truncatedCells = cursor.truncatedCells
     .filter(([r]) => r >= offset && r < cursor.next)
@@ -1256,7 +1417,7 @@ export async function applyEditsFor(
   opts: { confirmDatabase?: string; via?: WriteVia } = {}
 ): Promise<{ runId: string; results: AppliedEdit[]; inTransaction: boolean }> {
   const list = validEdits(edits);
-  const ctx = await contextFor(scope, environmentId, database, opts.via);
+  const ctx = await contextFor(scope, environmentId, database, opts);
   if (ctx.login === "read") throw dbClientReadOnlyAccess();
   if (ctx.elevated && opts.confirmDatabase !== database) {
     throw dbClientConfirmRequired(
@@ -1363,7 +1524,7 @@ async function endTransaction(
   commit: boolean,
   via?: WriteVia
 ): Promise<{ inTransaction: boolean }> {
-  const ctx = await contextFor(scope, environmentId, database, via);
+  const ctx = await contextFor(scope, environmentId, database, { via });
   const session = await ownSession(ctx);
   if (!session?.inTransaction) throw dbClientNoTransaction();
   let failure: StatementFailure | null = null;

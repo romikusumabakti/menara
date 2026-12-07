@@ -42,11 +42,20 @@ export type ActionVia = {
  * ("via {client}": the MCP client's, or "Assistant"), the MCP client id or
  * the Assistant conversation id, and the agent approval the call consumed.
  */
-export type WriteVia = {
-  /** The agent channel ("via {client}" names it on the feed). */
-  channel: "mcp" | "assistant";
-  client: string;
-  clientId?: string;
-  conversationId?: string;
-  approvalId?: string;
-};
+export type WriteVia =
+  | {
+      /** The agent channel ("via {client}" names it on the feed). */
+      channel: "mcp";
+      client: string;
+      clientId: string;
+      conversationId?: undefined;
+      approvalId?: string;
+    }
+  | {
+      channel: "assistant";
+      client: string;
+      /** Every Assistant call belongs to one conversation. */
+      conversationId: string;
+      clientId?: undefined;
+      approvalId?: string;
+    };

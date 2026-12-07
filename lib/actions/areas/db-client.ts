@@ -1,4 +1,3 @@
-import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
 import { defineAction } from "@/lib/actions/define";
@@ -10,12 +9,11 @@ import type {
   AgentOutputFilter,
   TargetEnvironment,
 } from "@/lib/actions/types";
-import { redactLiterals } from "@/lib/assistant-db/redact";
-import { db } from "@/lib/db";
-import { environmentServices, environments } from "@/lib/db/schema";
+import { redactSecretLines } from "@/lib/assistant/secret-filter";
 import { planRun } from "@/lib/db-client/access";
 import type { StatementKind } from "@/lib/db-client/classify";
 import type { GridEdit } from "@/lib/db-client/edits";
+import { AGENT_CELL_LIMIT, AGENT_PAGE_ROWS } from "@/lib/db-client/limits";
 import {
   MAX_FILTER_VALUE,
   MAX_TABLE_FILTERS,
@@ -32,6 +30,7 @@ import {
   commitFor,
   DB_CLIENT_ACTIONS,
   dbClientAccessFor,
+  dbClientTargetFor,
   fetchMoreFor,
   listObjectsFor,
   MAX_EDITS,
@@ -51,12 +50,18 @@ import { definedParams, refusingCoded, viewerRef, writeViaOf } from "./shared";
 // the approval, and a consumed approval is the confirm (confirmDatabase =
 // the database).
 //
-// - query_database reads only (scope database:read): a statement that is
-//   not a read is refused with dbClientWriteNeedsExecute;
+// - query_database reads only (scope database:read), enforced by the
+//   engine (Ruling 24): a READ ONLY transaction on Postgres and MySQL, the
+//   read-only login on SQL Server; a statement the classifier sees as a
+//   change is refused first (dbClientWriteNeedsExecute);
 // - execute_sql runs any statement (scope databases:write): it asks for
 //   an approval when the classifier finds a destructive statement, for
-//   every non-read script under the admin elevation, and on demo;
-// - grid edits, commit and rollback ask only under the elevation or on demo.
+//   every non-read script under the admin elevation, and on demo; never
+//   when the call runs on the read-only login (the engine refuses writes);
+// - grid edits and commit ask only under the elevation or on demo;
+//   rollback (a cleanup of the agent's own session) never asks.
+// Results come back in agent bounds (Ruling 22): 100 rows a page, cells
+// cut at 32 KiB.
 //
 // list_tables and query_database keep their names (they read through the
 // Assistant's read-only path before). Results are not masked; result rows
@@ -120,46 +125,43 @@ export function scriptRisk(
   return highest;
 }
 
+/** The id of the environment an input names ("KEY/slug", an old slug, or an id). */
+async function environmentIdOfRef(
+  scope: AccessScope,
+  ref: string
+): Promise<string | null> {
+  const needle = ref.trim();
+  if (uuidSchema.safeParse(needle).success) return needle;
+  const slash = needle.indexOf("/");
+  if (slash < 0) return null;
+  const resolved = await refusingCoded(() =>
+    resolveOperationEnvironment(viewerRef(scope), {
+      project: needle.slice(0, slash),
+      environment: needle.slice(slash + 1),
+    })
+  );
+  return resolved.id;
+}
+
 /**
- * The environment an input names ("KEY/slug", an old slug included, or an
- * id) among those the person sees, with its database engine; null when none.
+ * The environment an input names, among those the person sees, with its
+ * database engine and the login the call would run on (the approval rule
+ * reads both); null when none.
  */
 async function environmentOfRef(
   scope: AccessScope,
-  ref: string
+  ref: string,
+  readsOnly: boolean
 ): Promise<TargetEnvironment | null> {
-  const needle = ref.trim();
-  let id = needle;
-  if (!uuidSchema.safeParse(needle).success) {
-    const slash = needle.indexOf("/");
-    if (slash < 0) return null;
-    const resolved = await refusingCoded(() =>
-      resolveOperationEnvironment(viewerRef(scope), {
-        project: needle.slice(0, slash),
-        environment: needle.slice(slash + 1),
-      })
-    );
-    id = resolved.id;
-  }
-  const [row] = await db
-    .select({
-      id: environments.id,
-      projectId: environments.projectId,
-      kind: environments.kind,
-      engine: environmentServices.dbType,
-    })
-    .from(environments)
-    .leftJoin(
-      environmentServices,
-      and(
-        eq(environmentServices.environmentId, environments.id),
-        eq(environmentServices.role, "db")
-      )
-    )
-    .where(eq(environments.id, id))
-    .limit(1);
-  if (!(row && scope.projectRoles[row.projectId])) return null;
-  return { id: row.id, kind: row.kind, engine: row.engine };
+  const id = await environmentIdOfRef(scope, ref);
+  const target = id ? await dbClientTargetFor(scope, id, { readsOnly }) : null;
+  if (!target) return null;
+  return {
+    id: target.id,
+    kind: target.kind,
+    engine: target.engine,
+    dbLogin: target.login,
+  };
 }
 
 /**
@@ -173,7 +175,7 @@ async function environmentIdOf(
 ): Promise<string> {
   const id =
     ctx.environment?.id ??
-    (await environmentOfRef(scope, input.environment))?.id;
+    (await environmentOfRef(scope, input.environment, false))?.id;
   if (!id) throw targetNotFound();
   return id;
 }
@@ -193,16 +195,13 @@ async function targetOf(
 }
 
 /**
- * The SQL as the approval page shows it: literals replaced by `?` in every
- * engine's quoting (the engine is not known yet), cut at 2,000 characters.
+ * The SQL as the approval page shows it (Ruling 23): exactly what will run,
+ * as the typed confirm showed it, only lines holding a credential redacted.
+ * The page and the chat card are the person's own; the activity rows keep
+ * the statements redacted of literals in the engine's dialect.
  */
-function sqlForApproval(script: string): string {
-  const redacted = ENGINES.reduce(
-    (text, engine) => redactLiterals(text, engine),
-    script
-  );
-  return redacted.length > 2000 ? `${redacted.slice(0, 2000)}…` : redacted;
-}
+const sqlForApproval = (script: string): string =>
+  redactSecretLines(script).text;
 
 type Spec<S extends z.ZodRawShape, O> = {
   id: DbClientActionId;
@@ -217,6 +216,8 @@ type Spec<S extends z.ZodRawShape, O> = {
         env?: Pick<TargetEnvironment, "engine">
       ) => ActionRisk);
   idempotent?: boolean;
+  /** Runs reads only: the target is resolved for a read-only session. */
+  readsOnly?: boolean;
   outputFilter?: AgentOutputFilter;
   params?: (
     input: z.infer<z.ZodObject<S>>
@@ -254,7 +255,11 @@ function dbClientAction<S extends z.ZodRawShape, O>(
     ...(spec.idempotent && { idempotent: true }),
     ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
     environmentOf: (input: I, scope: AccessScope) =>
-      environmentOfRef(scope, (input as { environment: string }).environment),
+      environmentOfRef(
+        scope,
+        (input as { environment: string }).environment,
+        spec.readsOnly ?? false
+      ),
     summary: (input: I) => {
       const { environment, database } = input as {
         environment: string;
@@ -309,6 +314,8 @@ const gridEdit = z.object({
     .describe("Column → new value (update, insert)."),
 });
 
+const RESULT_BOUNDS = `Each result returns its first ${AGENT_PAGE_ROWS} rows (cells cut at ${AGENT_CELL_LIMIT / 1024} KiB, marked in truncatedCells); fetch_more_rows reads further rows by cursorId.`;
+
 const READ_SESSION_NOTE =
   "Runs in your own DB client session for this database (not the user's), with the user's DB client access: full, data (rows only) or read, by their role and the environment's kind; the database login refuses what that access may not do.";
 
@@ -343,8 +350,9 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
     id: "dbClient.query",
     mcpName: "query_database",
     mcpTitle: "Query database",
-    description: `Run read-only SQL (SELECT, SHOW, EXPLAIN …) on an environment's database; a statement that changes anything is refused (use execute_sql). Each result returns its first 1,000 rows (cells cut at 64 KiB, marked in truncatedCells); fetch_more_rows reads further rows by cursorId. ${READ_SESSION_NOTE}`,
+    description: `Run read-only SQL (SELECT, SHOW, EXPLAIN …) on an environment's database. The database enforces it: the run is one read-only transaction (SQL Server: on the read-only login), refused while your session has a transaction open; a statement the classifier sees as a change is refused up front (use execute_sql). ${RESULT_BOUNDS} ${READ_SESSION_NOTE}`,
     shape: { ...target, sql: sqlArg },
+    readsOnly: true,
     outputFilter: ROW_TEXT,
     run: async (scope, input, ctx) => {
       const { environmentId, database } = await targetOf(scope, input, ctx);
@@ -360,7 +368,7 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
     id: "dbClient.execute",
     mcpName: "execute_sql",
     mcpTitle: "Execute SQL",
-    description: `Run any SQL on an environment's database: writes, schema changes, transactions (BEGIN … COMMIT stays open across calls until you end it, or 5 minutes idle). Destructive statements (DROP, TRUNCATE, ALTER, UPDATE or DELETE without WHERE, …) wait for the user's approval, every non-read statement does on demo and on release/prod for admins; read-only access runs nothing that writes. ${READ_SESSION_NOTE}`,
+    description: `Run any SQL on an environment's database: writes, schema changes, transactions (BEGIN … COMMIT stays open across calls until you end it, or 5 minutes idle). Destructive statements (DROP, TRUNCATE, ALTER, UPDATE or DELETE without WHERE, …) wait for the user's approval, every non-read statement does on demo and on release/prod for admins; read-only access runs nothing that writes. ${RESULT_BOUNDS} ${READ_SESSION_NOTE}`,
     shape: { ...target, sql: sqlArg },
     risk: (input, env) => scriptRisk(input.sql, env?.engine),
     outputFilter: ROW_TEXT,
@@ -380,12 +388,12 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
     id: "dbClient.readTable",
     mcpName: "read_table",
     mcpTitle: "Read table",
-    description: `Read one page (up to 1,000 rows) of a table or view, with optional sort and filters (ops: ${TABLE_FILTER_OPS.join(", ")}). Pass the returned "next" as "after" for the following page. ${READ_SESSION_NOTE}`,
+    description: `Read one page (up to ${AGENT_PAGE_ROWS} rows, the default) of a table or view, with optional sort and filters (ops: ${TABLE_FILTER_OPS.join(", ")}). Pass the returned "next" as "after" for the following page. ${READ_SESSION_NOTE}`,
     shape: {
       ...target,
       schema: z.string().max(256),
       table: z.string().max(256),
-      limit: z.number().int().min(1).max(1000).optional(),
+      limit: z.number().int().min(1).max(AGENT_PAGE_ROWS).optional(),
       after: z
         .union([
           z.object({ key: z.array(keyCell).max(256) }),
@@ -420,7 +428,10 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
         scope,
         environmentId,
         database,
-        request as TableReadRequest,
+        {
+          ...request,
+          limit: request.limit ?? AGENT_PAGE_ROWS,
+        } as TableReadRequest,
         { via: writeViaOf(ctx) }
       );
       return { ...page, rows: toWireRows(page.rows) };
@@ -430,8 +441,7 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
     id: "dbClient.fetchMore",
     mcpName: "fetch_more_rows",
     mcpTitle: "Fetch more rows",
-    description:
-      "Read the next 1,000 rows of an earlier query_database or execute_sql result by its cursorId (gone after the next run in the session).",
+    description: `Read the next ${AGENT_PAGE_ROWS} rows of an earlier query_database or execute_sql result by its cursorId (gone after the next run in the session).`,
     shape: { ...target, cursorId: uuidSchema },
     outputFilter: ROW_TEXT,
     run: async (scope, input, ctx) => {

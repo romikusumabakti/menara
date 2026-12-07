@@ -35,17 +35,24 @@ export function writeViaOf(
 ): WriteVia | undefined {
   const { via, approvalId } = ctx;
   if (via.channel === "ui") return undefined;
-  const base: WriteVia =
-    via.channel === "assistant"
-      ? {
-          channel: "assistant",
-          client: ASSISTANT_CLIENT,
-          ...(via.conversationId && { conversationId: via.conversationId }),
-        }
-      : {
-          channel: "mcp",
-          client: via.client ?? "",
-          clientId: via.clientId ?? "",
-        };
+  // An agent call without its client or conversation would share one
+  // binding (DB client session, approvals) with others: an adapter bug.
+  if (via.channel === "assistant") {
+    if (!via.conversationId) {
+      throw new Error("An Assistant call needs its conversationId");
+    }
+    const base: WriteVia = {
+      channel: "assistant",
+      client: ASSISTANT_CLIENT,
+      conversationId: via.conversationId,
+    };
+    return approvalId ? { ...base, approvalId } : base;
+  }
+  if (!via.clientId) throw new Error("An MCP call needs its clientId");
+  const base: WriteVia = {
+    channel: "mcp",
+    client: via.client ?? "",
+    clientId: via.clientId,
+  };
   return approvalId ? { ...base, approvalId } : base;
 }

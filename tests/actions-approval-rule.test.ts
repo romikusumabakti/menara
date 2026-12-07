@@ -9,6 +9,7 @@ import type {
   EnvironmentKind,
 } from "@/lib/actions/types";
 import type { OrgRole } from "@/lib/permissions";
+import { CodedHTTPException } from "@/server/errors";
 
 // The approval rule (spec Goal 1, Romi 2026-12-07: irreversible only): an
 // agent call asks the person only for (a) irreversible loss, (b) a stop,
@@ -97,8 +98,6 @@ const cases: Case[] = [
   ["deploy on prod as admin", deploy, {}, env("prod"), "admin", ["elevated"]],
   ["deploy on release as infra", deploy, {}, env("release"), "infra", ["elevated"]],
   ["deploy on unset as admin", deploy, {}, env(null), "admin", ["elevated"]],
-  // Fail closed: the environment rule refuses an engineer here first.
-  ["deploy on prod as engineer", deploy, {}, env("prod"), "engineer", ["elevated"]],
   ["read logs on prod", readLogs, {}, env("prod"), "engineer", []],
   ["read logs on demo", readLogs, {}, env("demo"), "engineer", []],
   ["read logs on unset", readLogs, {}, env(null), "qa", []],
@@ -140,5 +139,46 @@ describe("needsApproval", () => {
       needed: true,
       reasons: ["elevated"],
     });
+  });
+
+  // A read-only environment is a refusal, never an approval the person could
+  // grant themselves (spec Goal 5).
+  it.each([
+    ["deploy on prod as engineer", deploy, {}, env("prod"), "prod"],
+    ["deploy on release as engineer", deploy, {}, env("release"), "release"],
+    ["deploy on unset as engineer", deploy, {}, env(null), "unset"],
+    ["unknown environment as engineer", deploy, {}, null, "unset"],
+    [
+      "stop on prod as engineer",
+      controlService,
+      { action: "stop" },
+      env("prod"),
+      "prod",
+    ],
+    [
+      "db write on prod as engineer",
+      dbQuery,
+      { risk: "write" },
+      env("prod"),
+      "prod",
+    ],
+  ] as const)("refuses %s", (_name, action, input, environment, kind) => {
+    let thrown: unknown;
+    try {
+      needsApproval(action, input, environment, scope("engineer"));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(CodedHTTPException);
+    expect((thrown as CodedHTTPException).code).toBe(
+      "agentEnvironmentReadOnly"
+    );
+    expect((thrown as CodedHTTPException).params).toEqual({ kind });
+  });
+
+  it("still lets an engineer read a read-only environment", () => {
+    expect(needsApproval(readLogs, {}, env("prod"), scope("engineer"))).toEqual(
+      { needed: false, reasons: [] }
+    );
   });
 });

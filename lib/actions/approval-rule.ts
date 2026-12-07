@@ -1,5 +1,6 @@
 import type { AccessScope } from "@/lib/access-scope";
 import { agentEnvironmentDecision } from "@/lib/actions/environment-rule";
+import { agentEnvironmentReadOnly } from "@/lib/actions/errors";
 import type {
   ActionDefinition,
   ActionRisk,
@@ -42,9 +43,11 @@ export function riskOf(def: ActionDefinition, input: unknown): ActionRisk {
 /**
  * `env` is the environment the input targets; null when none was resolved.
  * For an agentRule/dbClient action that counts as unset (fail closed); an
- * action with `environment: "none"` ignores it. An engineer on
- * release/prod/unset also gets `elevated`: the environment rule refuses
- * that call first, and an approval is the safe answer if it is skipped.
+ * action with `environment: "none"` ignores it.
+ *
+ * Throws `agentEnvironmentReadOnly` (409) when the environment rule refuses
+ * the call (a non-admin's non-read call on release/prod/unset): that is a
+ * refusal, never an approval the person could grant themselves.
  */
 export function needsApproval(
   def: ActionDefinition,
@@ -69,8 +72,9 @@ export function needsApproval(
       env ?? { kind: null },
       risk
     );
-    if (!decision.allowed || decision.elevated) reasons.add("elevated");
-    if (decision.allowed && decision.demo) reasons.add("demo");
+    if (!decision.allowed) throw agentEnvironmentReadOnly(env?.kind ?? null);
+    if (decision.elevated) reasons.add("elevated");
+    if (decision.demo) reasons.add("demo");
   }
 
   const ordered = ORDER.filter((reason) => reasons.has(reason));

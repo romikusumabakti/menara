@@ -238,4 +238,38 @@ describe("canonicalInputHash", () => {
       canonicalInputHash("clock.set", { at: "2026-12-07T10:00:00.000Z" })
     );
   });
+
+  it("keeps an own __proto__ key", () => {
+    expect(
+      canonicalInputHash(
+        "issue.create",
+        JSON.parse('{"__proto__":{"x":1},"a":1}')
+      )
+    ).not.toBe(canonicalInputHash("issue.create", { a: 1 }));
+  });
+
+  it("accepts objects without a prototype", () => {
+    const bare = Object.assign(Object.create(null), { a: 1 });
+    expect(canonicalInputHash("issue.create", bare)).toBe(
+      canonicalInputHash("issue.create", { a: 1 })
+    );
+  });
+
+  class Point {
+    x = 1;
+  }
+
+  it.each([
+    ["a Map", new Map([["a", 1]])],
+    ["a Set", new Set([1])],
+    ["a class instance", new Point()],
+    ["a bigint", 1n],
+    ["a nested bigint", { list: [{ n: 2n }] }],
+    ["a function", { f: () => 1 }],
+    ["a symbol", Symbol("s")],
+  ])("refuses %s with a clear error", (_name, input) => {
+    expect(() => canonicalInputHash("issue.create", input)).toThrow(
+      /cannot hash/i
+    );
+  });
 });

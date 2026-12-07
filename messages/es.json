@@ -760,7 +760,7 @@
       "reasonFull": "Tu rol puede cambiar el esquema y los datos.",
       "reasonData": "Tu rol puede cambiar filas, no el esquema: la base de datos rechaza DDL y llamadas a procedimientos.",
       "reasonReadShared": "Esta base de datos está en un host de bases de datos compartido, que no tiene login de datos, así que tu acceso es de solo lectura.",
-      "reasonReadFullOff": "El acceso del cliente de base de datos está desactivado en este entorno, así que tu acceso de administrador es de solo lectura.",
+      "reasonReadFullOff": "Tu acceso de administrador aquí es de solo lectura: el acceso del cliente de base de datos está desactivado en este entorno, o falta la variable de contraseña de su base de datos compartida.",
       "reasonRead": "Solo lectura para tu rol en un entorno {kind, select, release {de release} prod {de producción} other {sin tipo}}.",
       "confirmTitle": "Confirmar las sentencias",
       "confirmDescription": "{count, plural, one {Esta sentencia puede} other {Estas # sentencias pueden}} cambiar o eliminar datos o el esquema de {database}. Escribe el nombre de la base de datos para ejecutar el script.",

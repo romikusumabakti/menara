@@ -760,7 +760,7 @@
       "reasonFull": "你的角色可以更改架构和数据。",
       "reasonData": "你的角色可以更改行，但不能更改架构：数据库会拒绝 DDL 和过程调用。",
       "reasonReadShared": "此数据库位于共享数据库主机上，该主机没有数据登录，因此你的访问为只读。",
-      "reasonReadFullOff": "此环境的数据库客户端访问已关闭，因此你的管理员访问为只读。",
+      "reasonReadFullOff": "你在此处的管理员访问为只读：此环境的数据库客户端访问已关闭，或其共享数据库的密码变量缺失。",
       "reasonRead": "在{kind, select, release {发布} prod {生产} other {未分类}}环境中，你的角色为只读。",
       "confirmTitle": "确认语句",
       "confirmDescription": "{count, plural, other {这 # 条语句}}可能更改或删除 {database} 的数据或架构。输入数据库名称以运行脚本。",

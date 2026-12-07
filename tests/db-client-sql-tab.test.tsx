@@ -379,6 +379,7 @@ describe("access badge", () => {
       document.querySelector('[data-slot="db-access-badge"]')?.textContent
     ).toBe("Read-only");
     expect(text()).toContain("DB client access is off");
+    expect(text()).toContain("password variable is missing");
   });
 
   it("shows Data for the data login and says schema changes are refused", async () => {

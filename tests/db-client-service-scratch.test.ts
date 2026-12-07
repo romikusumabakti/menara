@@ -615,6 +615,25 @@ describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
     expect(state.raw.maxBatch).toBeGreaterThan(0);
   }, 60_000);
 
+  it("reads character(n) back exactly, trailing blanks kept (never cut), and cuts varchar(n) only past the limit", async () => {
+    state.kind = "dev";
+    psql(
+      DB,
+      `create table padded (id int primary key, code character(10), note character varying(70000), short character varying(20));
+       insert into padded values (1, 'ab', repeat('n', 70000), 'kept  ');
+       grant select on padded to ${LOGINS.full.user};`
+    );
+    const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "public",
+      table: "padded",
+    });
+    const row = page.rows[0];
+    expect(row?.[1]).toBe("ab        ");
+    expect(String(row?.[2]).length).toBe(64 * 1024);
+    expect(row?.[3]).toBe("kept  ");
+    expect(page.truncatedCells).toEqual([[0, 2]]);
+  }, 30_000);
+
   it("closing the environment's sessions ends their connections and rolls back", async () => {
     state.kind = "dev";
     state.activity = [];

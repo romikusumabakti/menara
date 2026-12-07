@@ -285,8 +285,9 @@ runs.
 | Saved queries | 500 per user and project; text up to 100,000 characters |
 
 On the Data tab the engine itself cuts unbounded columns (PostgreSQL
-`text`, `varchar`, `json`, `jsonb`, `xml`, `bytea`; SQL Server
-`(n)varchar(max)`, `(n)text`, `xml`, `varbinary(max)`, `image`; MySQL
+`text`, `varchar` without a length or longer than 64 KiB, `json`, `jsonb`,
+`xml`, `bytea`; SQL Server `(n)varchar(max)`, `varbinary(max)`, and
+`text`, `ntext`, `image` and `xml` cast to their max types first; MySQL
 `mediumtext`, `longtext`, `json`, `mediumblob`, `longblob`) to 64 KiB and
 one more character (text) or byte (binary), so a multi-megabyte value never
 reaches Menara whole; key columns are never cut. On PostgreSQL the Data tab
@@ -377,3 +378,17 @@ characters; SQL Server duplicate-key messages lose their key values.
   decimals as text and keeps them exact).
 - **Shared bindings** through the DB client are covered by unit tests
   only, not end to end.
+- **Engine-side cut**: the Data tab's cut covers the types listed under
+  Values and limits only. PostgreSQL arrays, `hstore` and `tsvector`, and
+  SQL Server spatial and CLR types, reach Menara whole and are cut after.
+  PostgreSQL `character(n)` is never cut (a text cast would drop its
+  trailing blanks).
+- **Same-server restore across environments**: restoring environment A's
+  SQL Server database into environment B's on the same server keeps a user
+  of A's live `menara_rw_<A>` login in B's database (it is not an orphan).
+  The DB client's boundary never opens B's database as A, but the user stays
+  until A's access is turned off or the user is dropped by hand.
+- **Assistant enable after an outside restore**: turning the Assistant on
+  still refuses an orphaned `menara_ro_*` user in the environment's
+  database. Restores made by Menara remove these; a restore done outside
+  Menara does not (drop the user by hand).

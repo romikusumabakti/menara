@@ -922,8 +922,9 @@ export function mssqlDisableAssistantDbSql(input: { login: string }): string {
  * reused; a new one is named after the login, default schema dbo. A user of
  * that name whose SID matches no login (restored from another server, or
  * left by an earlier off/on) or another of Menara's own logins is remapped
- * to this login (`ALTER USER … WITH LOGIN`) before the role checks; one that
- * belongs to any other existing login is refused. Idempotent.
+ * to this login (`ALTER USER … WITH LOGIN`) before the role checks, all in
+ * one transaction, so a refused check leaves no remap; one that belongs to
+ * any other existing login is refused. Idempotent.
  */
 export function mssqlGrantDatabaseSql(input: {
   database: string;
@@ -992,7 +993,11 @@ export function mssqlGrantDatabaseSql(input: {
           `  THROW 50000, N'${DATABASE_TRUSTWORTHY}: the database is TRUSTWORTHY and owned by a sysadmin', 1;`,
         ]),
     `SET @sql = N'USE ' + QUOTENAME(@db) + N';' + NCHAR(10) + N'${sqlQuoteString(inDatabase)}';`,
+    // One transaction: a refusal after a remap or a new user (a role or
+    // permission check) undoes them (XACT_ABORT rolls back on THROW).
+    "BEGIN TRANSACTION;",
     "EXEC sp_executesql @sql, N'@login sysname', @login = @login;",
+    "COMMIT TRANSACTION;",
     "",
   ].join("\n");
 }

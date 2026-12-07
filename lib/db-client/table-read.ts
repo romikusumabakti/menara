@@ -160,12 +160,22 @@ const MSSQL_DECIMAL = /^(decimal|numeric)\b/i;
 // them: format_type, the SQL Server full type, MySQL COLUMN_TYPE). Bounded
 // types under the limit (varchar(n) on SQL Server, MySQL TEXT/BLOB at 64 KiB
 // less one byte) need no cut.
+//
+// PG: unbounded text-like types, and character varying(n) only past the
+// limit. character(n)/bpchar is never cut: CAST to text drops its trailing
+// blanks, and the value would not read back exactly.
 const PG_LARGE_TEXT =
-  /^(text|character varying|character|bpchar|json|jsonb|xml|citext)\b(?!.*\[\]$)/i;
+  /^(text|character varying|json|jsonb|xml|citext)(\((\d+)\))?$/i;
 const PG_LARGE_BYTES = /^bytea$/i;
-const MSSQL_LARGE_TEXT = /^(n?varchar\(max\)|n?text)$/i;
-const MSSQL_XML = /^xml$/i;
-const MSSQL_LARGE_BYTES = /^(varbinary\(max\)|image)$/i;
+const MSSQL_LARGE = /^(n?varchar\(max\)|varbinary\(max\))$/i;
+// The legacy LOB types: SUBSTRING on them returns a non-max type, at most
+// 8,000 bytes, so they are cast to their max type first (as xml is).
+const MSSQL_CAST_FIRST: Record<string, string> = {
+  text: "varchar(max)",
+  ntext: "nvarchar(max)",
+  image: "varbinary(max)",
+  xml: "nvarchar(max)",
+};
 const MYSQL_LARGE = /^(mediumtext|longtext|json|mediumblob|longblob)\b/i;
 
 /**
@@ -182,17 +192,16 @@ export function largeColumnExpr(
   const n = CELL_LIMIT + 1;
   if (engine === "postgres") {
     if (PG_LARGE_BYTES.test(t)) return `substring(${ref} from 1 for ${n})`;
-    if (PG_LARGE_TEXT.test(t)) return `substr(CAST(${ref} AS text), 1, ${n})`;
+    const text = PG_LARGE_TEXT.exec(t);
+    if (text && (text[3] === undefined || Number(text[3]) > CELL_LIMIT)) {
+      return `substr(CAST(${ref} AS text), 1, ${n})`;
+    }
     return null;
   }
   if (engine === "mssql") {
-    if (MSSQL_LARGE_TEXT.test(t) || MSSQL_LARGE_BYTES.test(t)) {
-      return `SUBSTRING(${ref}, 1, ${n})`;
-    }
-    if (MSSQL_XML.test(t)) {
-      return `SUBSTRING(CAST(${ref} AS nvarchar(max)), 1, ${n})`;
-    }
-    return null;
+    if (MSSQL_LARGE.test(t)) return `SUBSTRING(${ref}, 1, ${n})`;
+    const max = MSSQL_CAST_FIRST[t.toLowerCase()];
+    return max ? `SUBSTRING(CAST(${ref} AS ${max}), 1, ${n})` : null;
   }
   return MYSQL_LARGE.test(t) ? `SUBSTRING(${ref}, 1, ${n})` : null;
 }

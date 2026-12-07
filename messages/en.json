@@ -760,7 +760,7 @@
       "reasonFull": "Your role may change the schema and the data.",
       "reasonData": "Your role may change rows, not the schema: the database refuses DDL and procedure calls.",
       "reasonReadShared": "This database is on a shared database host, which has no data login, so your access is read-only.",
-      "reasonReadFullOff": "DB client access is off for this environment, so your admin access is read-only.",
+      "reasonReadFullOff": "Your admin access is read-only here: DB client access is off for this environment, or its shared database's password variable is missing.",
       "reasonRead": "Read-only for your role on {kind, select, release {a release environment} prod {a production environment} other {an environment without a kind}}.",
       "confirmTitle": "Confirm the statements",
       "confirmDescription": "{count, plural, one {This statement} other {These # statements}} can change or remove data or the schema of {database}. Type the database name to run the script.",

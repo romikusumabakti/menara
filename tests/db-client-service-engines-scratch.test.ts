@@ -974,6 +974,40 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
       expect(seen).toEqual(ordered);
     }, 60_000);
 
+    it("cuts ~100 KB text, ntext and image cells at CELL_LIMIT + 1 inside the engine (cast to their max types first) and marks them cut", async () => {
+      const svc = await import("@/server/services/db-client");
+      expect(
+        await sqlcmd(
+          [
+            `USE ${DB};`,
+            "CREATE TABLE dbo.legacy_cells (id int primary key, t text, n ntext, i image);",
+            "INSERT INTO dbo.legacy_cells VALUES (1, REPLICATE(CAST('a' AS varchar(max)), 100000), REPLICATE(CAST(NCHAR(233) AS nvarchar(max)), 100000), CAST(REPLICATE(CAST('c' AS varchar(max)), 100000) AS varbinary(max))), (2, 'short', N'short', 0x0102);",
+            "GO",
+          ].join("\n")
+        )
+      ).toMatchObject({ code: 0 });
+      state.raw.maxCell = 0;
+      const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: "dbo",
+        table: "legacy_cells",
+      });
+      // Without the cast SUBSTRING stops at 8,000 bytes, unmarked.
+      expect(state.raw.maxCell).toBe(64 * 1024 + 1);
+      const [first, second] = page.rows;
+      expect(String(first?.[1]).length).toBe(64 * 1024);
+      expect(String(first?.[2]).length).toBe(64 * 1024);
+      expect(String(first?.[2]).slice(0, 2)).toBe("\u00e9\u00e9");
+      expect((first?.[3] as Uint8Array | undefined)?.byteLength).toBe(
+        64 * 1024
+      );
+      expect(page.truncatedCells).toEqual([
+        [0, 1],
+        [0, 2],
+        [0, 3],
+      ]);
+      expect(second?.slice(1, 3)).toEqual(["short", "short"]);
+    }, 60_000);
+
     it("returns decimal(38,10) as exact text", async () => {
       const svc = await import("@/server/services/db-client");
       const setup = await sqlcmd(

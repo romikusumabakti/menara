@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  largeColumnExpr,
   likePattern,
   nextCursor,
   planTableRead,
@@ -70,7 +71,7 @@ describe("planTableRead: large columns cut inside the engine", () => {
       req()
     ).sql;
     expect(pg).toBe(
-      'SELECT "t"."id", substr(CAST("t"."c0" AS text), 1, 65537) AS "c0", substring("t"."c1" from 1 for 65537) AS "c1", substr(CAST("t"."c2" AS text), 1, 65537) AS "c2", "t"."c3", "t"."c4" FROM "app"."items" AS "t" ORDER BY "t"."id" ASC LIMIT 1001'
+      'SELECT "t"."id", substr(CAST("t"."c0" AS text), 1, 65537) AS "c0", substring("t"."c1" from 1 for 65537) AS "c1", "t"."c2", "t"."c3", "t"."c4" FROM "app"."items" AS "t" ORDER BY "t"."id" ASC LIMIT 1001'
     );
     const ms = planTableRead(
       "mssql",
@@ -117,6 +118,29 @@ describe("planTableRead: large columns cut inside the engine", () => {
     expect(my).toBe(
       "SELECT `t`.`id`, SUBSTRING(`t`.`c0`, 1, 65537) AS `c0`, SUBSTRING(`t`.`c1`, 1, 65537) AS `c1`, SUBSTRING(`t`.`c2`, 1, 65537) AS `c2`, `t`.`c3`, `t`.`c4` FROM `app`.`items` AS `t` ORDER BY `t`.`id` ASC LIMIT 1001"
     );
+    // PG: character(n) is never cut (CAST to text drops trailing blanks);
+    // character varying(n) only past the limit.
+    for (const [type, cut] of [
+      ["character(10)", false],
+      ["bpchar", false],
+      ["character varying(65536)", false],
+      ["character varying(70000)", true],
+      ["character varying", true],
+    ] as const) {
+      expect(largeColumnExpr("postgres", type, '"c"') !== null, type).toBe(cut);
+    }
+    // SQL Server's legacy LOB types: SUBSTRING on them stops at 8,000
+    // bytes, so they are cast to their max type first.
+    expect(largeColumnExpr("mssql", "text", "[c]")).toBe(
+      "SUBSTRING(CAST([c] AS varchar(max)), 1, 65537)"
+    );
+    expect(largeColumnExpr("mssql", "ntext", "[c]")).toBe(
+      "SUBSTRING(CAST([c] AS nvarchar(max)), 1, 65537)"
+    );
+    expect(largeColumnExpr("mssql", "image", "[c]")).toBe(
+      "SUBSTRING(CAST([c] AS varbinary(max)), 1, 65537)"
+    );
+    expect(largeColumnExpr("mssql", "nvarchar(4000)", "[c]")).toBeNull();
     // A text key stays whole (paging and edits need it exact).
     const keyed = planTableRead(
       "postgres",
@@ -169,7 +193,7 @@ describe("planTableRead: paging", () => {
     );
     expect(plan.paging).toBe("keyset");
     expect(plan.sql).toBe(
-      "SELECT [t].[at], [t].[seq], SUBSTRING([t].[note], 1, 65537) AS [note] FROM [app].[items] AS [t] WHERE (([t].[at] < @p1) OR ([t].[at] = @p2 AND [t].[seq] > @p3)) ORDER BY [t].[at] DESC, [t].[seq] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+      "SELECT [t].[at], [t].[seq], SUBSTRING(CAST([t].[note] AS varchar(max)), 1, 65537) AS [note] FROM [app].[items] AS [t] WHERE (([t].[at] < @p1) OR ([t].[at] = @p2 AND [t].[seq] > @p3)) ORDER BY [t].[at] DESC, [t].[seq] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
     );
     expect(plan.params).toEqual([
       "2026-01-02 03:04:05.123456",
@@ -195,7 +219,7 @@ describe("planTableRead: paging", () => {
       'SELECT substr(CAST("t"."line" AS text), 1, 65537) AS "line", "t"."n" FROM "app"."items" AS "t" LIMIT 1001 OFFSET 0'
     );
     expect(planTableRead("mssql", NO_KEY, req()).sql).toBe(
-      "SELECT SUBSTRING([t].[line], 1, 65537) AS [line], [t].[n] FROM [app].[items] AS [t] ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+      "SELECT SUBSTRING(CAST([t].[line] AS varchar(max)), 1, 65537) AS [line], [t].[n] FROM [app].[items] AS [t] ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
     );
     expect(planTableRead("mssql", NO_KEY, req()).paging).toBe("offset");
   });

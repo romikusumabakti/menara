@@ -201,5 +201,8 @@ describe("dbClientOffersDatabase", () => {
     expect(dbClientOffersDatabase("postgres", "acme_reports", scope)).toBe(
       false
     );
+    expect(dbClientOffersDatabase("postgres", "ACME_QA", scope)).toBe(false);
+    expect(dbClientOffersDatabase("mssql", "ACME_QA", scope)).toBe(true);
+    expect(dbClientOffersDatabase("mysql", "Acme_Qa", scope)).toBe(true);
   });
 });

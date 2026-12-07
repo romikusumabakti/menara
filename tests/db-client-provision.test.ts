@@ -517,6 +517,14 @@ describe("SQL Server", () => {
     expect(sql.indexOf("WITH LOGIN")).toBeLessThan(
       sql.indexOf("holds roles besides")
     );
+    // A refused role check rolls the remap back.
+    expect(sql).toContain("SET XACT_ABORT ON;");
+    expect(sql.indexOf("BEGIN TRANSACTION;")).toBeLessThan(
+      sql.indexOf("EXEC sp_executesql @sql")
+    );
+    expect(sql.indexOf("COMMIT TRANSACTION;")).toBeGreaterThan(
+      sql.indexOf("EXEC sp_executesql @sql")
+    );
     expect(assistant.MENARA_LOGIN_PREFIXES).toEqual(
       expect.arrayContaining([
         assistant.ASSISTANT_DB_LOGIN_PREFIX,

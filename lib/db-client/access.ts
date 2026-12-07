@@ -197,7 +197,7 @@ export function dbClientOffersDatabase(
   name: string,
   scope: DbClientDatabaseScope
 ): boolean {
-  if (scope.only !== null) return name === scope.only;
   const norm = (s: string) => (engine === "postgres" ? s : s.toLowerCase());
+  if (scope.only !== null) return norm(name) === norm(scope.only);
   return !scope.others.some((other) => norm(other) === norm(name));
 }

@@ -760,7 +760,7 @@
       "reasonFull": "Peran Anda boleh mengubah skema dan data.",
       "reasonData": "Peran Anda boleh mengubah baris, bukan skema: database menolak DDL dan pemanggilan prosedur.",
       "reasonReadShared": "Database ini berada di host database bersama yang tidak punya login data, jadi akses Anda hanya baca.",
-      "reasonReadFullOff": "Akses klien DB nonaktif untuk lingkungan ini, jadi akses admin Anda hanya baca.",
+      "reasonReadFullOff": "Akses admin Anda di sini hanya baca: akses klien DB nonaktif untuk lingkungan ini, atau variabel kata sandi basis data bersamanya tidak ada.",
       "reasonRead": "Hanya baca untuk peran Anda di environment {kind, select, release {release} prod {produksi} other {tanpa jenis}}.",
       "confirmTitle": "Konfirmasi pernyataan",
       "confirmDescription": "{count, plural, other {# pernyataan ini}} dapat mengubah atau menghapus data atau skema {database}. Ketik nama database untuk menjalankan skrip.",

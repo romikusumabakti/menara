@@ -991,6 +991,28 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
       ).toMatchObject({ code: 0 });
       // All three restored users carry the old SIDs: orphans here.
       expect(await orphans("orph_dst2")).toBe("3");
+      // A restored orphan holding a role the read-only login may not hold
+      // is refused, and the refusal leaves it unmapped (one transaction).
+      expect(
+        await sqlcmd(
+          "sa",
+          SA_PW,
+          `ALTER ROLE db_datawriter ADD MEMBER [${ORO}];`,
+          "orph_dst2"
+        )
+      ).toMatchObject({ code: 0 });
+      const refused = await admin(
+        assistant.mssqlGrantDatabaseSql({
+          database: "orph_dst2",
+          login: ORO,
+          role: "db_datareader",
+        })
+      );
+      expect(refused.code).not.toBe(0);
+      expect(`${refused.stdout}${refused.stderr}`).toContain(
+        "holds roles besides db_datareader"
+      );
+      expect(await orphans("orph_dst2")).toBe("3");
       expect(
         await admin(
           assistant.mssqlDropOrphanedMenaraUsersSql({ database: "orph_dst2" })

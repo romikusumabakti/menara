@@ -28,7 +28,8 @@ export function AccessBadge({
         : t("reasonFull")
       : access.login === "data"
         ? t("reasonData")
-        : // Admin/infra on release/prod while the full login is off.
+        : // Admin/infra on release/prod while the full login is off (or a
+          // shared binding's password variable is missing).
           access.level === "full"
           ? t("reasonReadFullOff")
           : // A data-level role on a shared host, which has no data login.

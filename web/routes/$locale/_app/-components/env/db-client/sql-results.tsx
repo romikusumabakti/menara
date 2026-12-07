@@ -12,12 +12,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CELL_LIMIT, RESULT_ROWS } from "@/lib/db-client/limits";
 import { isBytesCell, type WireCell } from "@/lib/db-client/wire";
+import type { DatabaseType } from "@/lib/services";
 import {
   type DbRun,
   type DbRunResult,
   fetchMoreDbRows,
 } from "@/web/api/db-client";
+import { DbClientAlert } from "./db-client-alert";
+import { unitCount } from "./sql-script";
 import {
   type DbClientFailure,
   failureOf,
@@ -32,8 +36,7 @@ import {
 // binary is hex, and a cell cut at 64 KiB says so — the full value never
 // left the server, so "show" shows the kept 64 KiB, labelled as such.
 
-const CELL_LIMIT_KIB = 64;
-const MAX_RESULT_ROWS = 50_000;
+const CELL_LIMIT_KIB = CELL_LIMIT / 1024;
 
 type Target = { environmentId: string; database: string };
 type OkResult = Exclude<DbRunResult, { error: unknown }>;
@@ -51,17 +54,24 @@ export function SqlResults({
   script,
   run,
   login,
+  engine,
 }: {
   target: Target;
   script: string;
   run: DbRun;
   login: "full" | "data" | "read";
+  engine: DatabaseType;
 }) {
   const t = useTranslations("databases.sql");
   const results = run.results;
   // The failed statement's tab opens first: that is what the user looks for.
   const failed = results.findIndex((r) => "error" in r);
   const [tab, setTab] = React.useState(String(Math.max(failed, 0)));
+  // A run stops at the failed statement: did any come after it?
+  const skipped = React.useMemo(
+    () => failed >= 0 && failed < unitCount(engine, script) - 1,
+    [failed, engine, script]
+  );
 
   if (results.length === 0) {
     return <p className="text-sm text-muted-foreground">{t("noStatements")}</p>;
@@ -95,7 +105,7 @@ export function SqlResults({
           className="flex flex-col gap-2"
         >
           {"error" in result ? (
-            <StatementError result={result} login={login} />
+            <StatementError result={result} login={login} skipped={skipped} />
           ) : (
             <ResultTable target={target} result={result} />
           )}
@@ -108,29 +118,25 @@ export function SqlResults({
 function StatementError({
   result,
   login,
+  skipped,
 }: {
   result: ErrorResult;
   login: "full" | "data" | "read";
+  skipped: boolean;
 }) {
   const t = useTranslations("databases.sql");
   const errorText = useDbClientErrorText();
   const failure = result.error as DbClientFailure;
   const denied = failure.code === "dbClientPermissionDenied";
   return (
-    <div
-      role="alert"
-      className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-    >
-      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-      <div className="flex min-w-0 flex-col gap-1">
-        <p className="break-words">{errorText(failure)}</p>
-        {denied && login === "data" ? <p>{t("dataOnly")}</p> : null}
-        {denied && login === "read" ? <p>{t("readOnlyRefused")}</p> : null}
-        {failure.code !== "dbClientCancelled" ? (
-          <p className="text-muted-foreground">{t("runStopped")}</p>
-        ) : null}
-      </div>
-    </div>
+    <DbClientAlert>
+      <p>{errorText(failure)}</p>
+      {denied && login === "data" ? <p>{t("dataOnly")}</p> : null}
+      {denied && login === "read" ? <p>{t("readOnlyRefused")}</p> : null}
+      {skipped ? (
+        <p className="text-muted-foreground">{t("runStopped")}</p>
+      ) : null}
+    </DbClientAlert>
   );
 }
 
@@ -248,7 +254,7 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
         <p className="text-xs text-muted-foreground">
           {result.truncatedBy === "memory"
             ? t("truncatedMemory")
-            : t("truncatedRows", { max: MAX_RESULT_ROWS })}
+            : t("truncatedRows", { max: RESULT_ROWS })}
         </p>
       ) : null}
       {result.moreResultSets ? (

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   DatabaseZap,
   FolderClock,
   Play,
@@ -35,6 +34,7 @@ import {
   runDbQuery,
 } from "@/web/api/db-client";
 import { AccessBadge, type DbClientAccessView } from "./access-badge";
+import { DbClientAlert } from "./db-client-alert";
 import { SaveQueryDialog } from "./save-query-dialog";
 import { SqlConfirmDialog } from "./sql-confirm-dialog";
 import { SqlEditor, type SqlEditorHandle } from "./sql-editor";
@@ -42,6 +42,7 @@ import { SqlLibrary } from "./sql-library";
 import { SqlResults } from "./sql-results";
 import {
   catalogNamespace,
+  changesSchema,
   confirmIndexes,
   statementAt,
   statementTexts,
@@ -61,9 +62,6 @@ import {
 // everything that matters (the login, the typed confirm, the audit); the
 // tab only words its answers. A refusal that needs the typed confirm opens
 // the dialog and the run goes again with the database name.
-
-// Statements that can change what completion offers.
-const SCHEMA_CHANGE = /^\s*(create|alter|drop|rename|truncate|comment)\b/i;
 
 type Outcome = { script: string; run: DbRun };
 
@@ -173,6 +171,9 @@ function SqlWorkspace({
   );
   const editor = React.useRef<SqlEditorHandle>(null);
   const [script, setScript] = React.useState("");
+  // The text last run, opened or saved: Open asks before replacing
+  // anything else.
+  const [baseline, setBaseline] = React.useState("");
   const [running, setRunning] = React.useState(false);
   const [cancelling, setCancelling] = React.useState(false);
   const [outcome, setOutcome] = React.useState<Outcome | null>(null);
@@ -212,10 +213,11 @@ function SqlWorkspace({
       try {
         const run = await runDbQuery(target, text, confirmDatabase);
         setOutcome({ script: text, run });
+        setBaseline(script);
         changedSchema = run.results.some(
           (result) =>
             !("error" in result) &&
-            SCHEMA_CHANGE.test(text.slice(result.start, result.end))
+            changesSchema(engine, text.slice(result.start, result.end))
         );
       } catch (error) {
         const failure = failureOf(error);
@@ -240,7 +242,7 @@ function SqlWorkspace({
       }
       if (changedSchema || objectsFailed) void refetchObjects();
     },
-    [running, target, engine, errorText, objectsFailed, refetchObjects]
+    [running, target, engine, errorText, objectsFailed, refetchObjects, script]
   );
 
   const runAll = () => void execute(script);
@@ -375,13 +377,9 @@ function SqlWorkspace({
       </div>
 
       {refusal ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-        >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <p className="break-words">{refusal}</p>
-        </div>
+        <DbClientAlert>
+          <p>{refusal}</p>
+        </DbClientAlert>
       ) : null}
 
       {outcome?.run.inTransaction ? (
@@ -397,6 +395,7 @@ function SqlWorkspace({
           script={outcome.script}
           run={outcome.run}
           login={access.login}
+          engine={engine}
         />
       ) : (
         <p className="text-sm text-muted-foreground">{t("noResults")}</p>
@@ -406,6 +405,7 @@ function SqlWorkspace({
         database={database}
         statements={confirm?.statements ?? null}
         onCancel={() => setConfirm(null)}
+        returnFocusTo={() => editor.current?.element() ?? null}
         onConfirm={(typed) => {
           const pending = confirm;
           setConfirm(null);
@@ -417,6 +417,7 @@ function SqlWorkspace({
         onOpenChange={setLibraryOpen}
         target={target}
         editorText={script}
+        editorDirty={script.trim() !== "" && script !== baseline}
         onInsert={(text) => {
           setLibraryOpen(false);
           editor.current?.insert(text);
@@ -424,6 +425,7 @@ function SqlWorkspace({
         onOpen={(text) => {
           setLibraryOpen(false);
           setScript(text);
+          setBaseline(text);
         }}
       />
       <SaveQueryDialog
@@ -432,6 +434,7 @@ function SqlWorkspace({
         environmentId={environmentId}
         database={database}
         text={script}
+        onSaved={() => setBaseline(script)}
       />
     </div>
   );

@@ -828,7 +828,12 @@
       "running": "Ejecutando…",
       "shortcutHint": "Ctrl+Enter o ⌘+Enter ejecuta todo",
       "transactionOpen": "Hay una transacción abierta en esta sesión. Termínala con COMMIT o ROLLBACK; tras 5 minutos de inactividad se revierte.",
-      "noResults": "Ejecuta una consulta para ver aquí sus resultados."
+      "noResults": "Ejecuta una consulta para ver aquí sus resultados.",
+      "openOverTitle": "¿Reemplazar el texto del editor?",
+      "openOverDescription": "Abrir {name} reemplaza el texto del editor, que no se ha ejecutado ni guardado.",
+      "replaceSharedTitle": "¿Reemplazar una consulta compartida?",
+      "replaceSharedDescription": "{name} está compartida con el proyecto: desde ahora, todas las personas que la abran obtendrán el texto del editor.",
+      "replace": "Reemplazar"
     }
   },
   "mockTime": {

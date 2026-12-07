@@ -45,6 +45,7 @@ export function SqlLibrary({
   onOpenChange,
   target,
   editorText,
+  editorDirty,
   onInsert,
   onOpen,
 }: {
@@ -52,6 +53,8 @@ export function SqlLibrary({
   onOpenChange: (open: boolean) => void;
   target: Target;
   editorText: string;
+  // The editor holds text not run, opened or saved since: Open asks first.
+  editorDirty: boolean;
   onInsert: (text: string) => void;
   onOpen: (text: string) => void;
 }) {
@@ -89,6 +92,7 @@ export function SqlLibrary({
               <SavedList
                 target={target}
                 editorText={editorText}
+                editorDirty={editorDirty}
                 onOpen={onOpen}
               />
             ) : null}
@@ -193,17 +197,24 @@ function HistoryList({
 function SavedList({
   target,
   editorText,
+  editorDirty,
   onOpen,
 }: {
   target: Target;
   editorText: string;
+  editorDirty: boolean;
   onOpen: (text: string) => void;
 }) {
   const t = useTranslations("databases.sql");
   const tCommon = useTranslations("common");
   const errorText = useDbClientErrorText();
   const saved = useQuery(savedQueriesQuery(target.environmentId));
-  const [deleting, setDeleting] = React.useState<SavedQuery | null>(null);
+  // An action waiting for the user's yes: deleting a query, opening one over
+  // unsaved editor text, replacing a shared query's text.
+  const [pending, setPending] = React.useState<{
+    action: "delete" | "open" | "replace";
+    query: SavedQuery;
+  } | null>(null);
 
   if (saved.isPending) {
     return <p className="text-sm text-muted-foreground">{t("loading")}</p>;
@@ -233,7 +244,6 @@ function SavedList({
   }
 
   async function remove(query: SavedQuery) {
-    setDeleting(null);
     try {
       await deleteSavedQuery(query.id);
       toast.success(t("savedDeleted", { name: query.name }));
@@ -271,7 +281,7 @@ function SavedList({
                     type="button"
                     variant="ghost"
                     size="xs"
-                    onClick={() => setDeleting(query)}
+                    onClick={() => setPending({ action: "delete", query })}
                   >
                     {tCommon("delete")}
                   </Button>
@@ -282,7 +292,11 @@ function SavedList({
                     variant="ghost"
                     size="xs"
                     disabled={editorText.trim() === ""}
-                    onClick={() => void replaceText(query)}
+                    onClick={() =>
+                      query.shared
+                        ? setPending({ action: "replace", query })
+                        : void replaceText(query)
+                    }
                   >
                     {t("savedReplace")}
                   </Button>
@@ -291,7 +305,11 @@ function SavedList({
                   type="button"
                   variant="outline"
                   size="xs"
-                  onClick={() => onOpen(query.text)}
+                  onClick={() =>
+                    editorDirty
+                      ? setPending({ action: "open", query })
+                      : onOpen(query.text)
+                  }
                 >
                   {t("open")}
                 </Button>
@@ -301,28 +319,45 @@ function SavedList({
         ))}
       </ul>
       <AlertDialog
-        open={deleting !== null}
+        open={pending !== null}
         onOpenChange={(next) => {
-          if (!next) setDeleting(null);
+          if (!next) setPending(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("savedDeleteTitle")}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {pending?.action === "delete"
+                ? t("savedDeleteTitle")
+                : pending?.action === "open"
+                  ? t("openOverTitle")
+                  : t("replaceSharedTitle")}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {t("savedDeleteDescription", { name: deleting?.name ?? "" })}
+              {pending?.action === "delete"
+                ? t("savedDeleteDescription", { name: pending.query.name })
+                : pending?.action === "open"
+                  ? t("openOverDescription", { name: pending.query.name })
+                  : t("replaceSharedDescription", {
+                      name: pending?.query.name ?? "",
+                    })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{tCommon("cancel")}</AlertDialogCancel>
             <Button
               type="button"
-              variant="destructive"
+              variant={pending?.action === "delete" ? "destructive" : "default"}
               onClick={() => {
-                if (deleting) void remove(deleting);
+                const current = pending;
+                setPending(null);
+                if (!current) return;
+                if (current.action === "delete") void remove(current.query);
+                else if (current.action === "open") onOpen(current.query.text);
+                else void replaceText(current.query);
               }}
             >
-              {tCommon("delete")}
+              {pending?.action === "delete" ? tCommon("delete") : t("replace")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -828,7 +828,12 @@
       "running": "Sedang berjalan…",
       "shortcutHint": "Ctrl+Enter atau ⌘+Enter menjalankan semua",
       "transactionOpen": "Ada transaksi terbuka di sesi ini. Akhiri dengan COMMIT atau ROLLBACK; setelah 5 menit tanpa aktivitas transaksi di-rollback.",
-      "noResults": "Jalankan kueri untuk melihat hasilnya di sini."
+      "noResults": "Jalankan kueri untuk melihat hasilnya di sini.",
+      "openOverTitle": "Ganti teks editor?",
+      "openOverDescription": "Membuka {name} mengganti teks di editor, yang belum dijalankan atau disimpan.",
+      "replaceSharedTitle": "Ganti kueri yang dibagikan?",
+      "replaceSharedDescription": "{name} dibagikan ke proyek: semua orang yang membukanya akan mendapat teks editor ini mulai sekarang.",
+      "replace": "Ganti"
     }
   },
   "mockTime": {

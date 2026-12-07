@@ -24,11 +24,14 @@ export function SqlConfirmDialog({
   statements,
   onConfirm,
   onCancel,
+  returnFocusTo,
 }: {
   database: string;
   statements: { index: number; text: string }[] | null;
   onConfirm: (typed: string) => void;
   onCancel: () => void;
+  // Where the focus goes when the dialog closes (the editor).
+  returnFocusTo?: () => HTMLElement | null;
 }) {
   const t = useTranslations("databases.sql");
   const tCommon = useTranslations("common");
@@ -46,7 +49,10 @@ export function SqlConfirmDialog({
         }
       }}
     >
-      <AlertDialogContent className="sm:max-w-lg">
+      <AlertDialogContent
+        className="sm:max-w-lg"
+        finalFocus={() => returnFocusTo?.() ?? true}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -68,36 +74,38 @@ export function SqlConfirmDialog({
             </li>
           ))}
         </ol>
-        <Field>
-          <FieldLabel htmlFor="db-client-confirm">
-            {t("confirmLabel", { database })}
-          </FieldLabel>
-          <Input
-            id="db-client-confirm"
-            autoFocus
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            className="font-mono"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            aria-invalid={typed.length > 0 && !matches}
-          />
-        </Field>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{tCommon("cancel")}</AlertDialogCancel>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={!matches}
-            onClick={() => {
-              setTyped("");
-              onConfirm(typed);
-            }}
-          >
-            {t("confirmRun")}
-          </Button>
-        </AlertDialogFooter>
+        <form
+          className="flex flex-col gap-6"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!matches) return;
+            setTyped("");
+            onConfirm(typed);
+          }}
+        >
+          <Field>
+            <FieldLabel htmlFor="db-client-confirm">
+              {t("confirmLabel", { database })}
+            </FieldLabel>
+            <Input
+              id="db-client-confirm"
+              autoFocus
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              className="font-mono"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              aria-invalid={typed.length > 0 && !matches}
+            />
+          </Field>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tCommon("cancel")}</AlertDialogCancel>
+            <Button type="submit" variant="destructive" disabled={!matches}>
+              {t("confirmRun")}
+            </Button>
+          </AlertDialogFooter>
+        </form>
       </AlertDialogContent>
     </AlertDialog>
   );

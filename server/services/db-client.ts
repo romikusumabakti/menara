@@ -44,6 +44,7 @@ import {
   type DbHandle,
   openDbHandle,
 } from "@/lib/db-client/handle";
+import { CELL_LIMIT, PAGE_ROWS, RESULT_ROWS } from "@/lib/db-client/limits";
 import {
   closeDbClientSessions,
   dbClientEpoch,
@@ -117,9 +118,7 @@ import { teardownRunningError } from "@/server/services/teardown-runs";
 // session closing, a failed edit, a lost connection) for transactions. No
 // literal, password or engine detail line is ever written.
 
-export const PAGE_ROWS = 1_000;
-export const RESULT_ROWS = 50_000;
-export const CELL_LIMIT = 64 * 1024;
+export { CELL_LIMIT, PAGE_ROWS, RESULT_ROWS };
 // Rows a session holds for a run (the pages returned and the rows kept for
 // "load more"), roughly; past it a result is cut (`truncatedBy: "memory"`).
 export const BUFFER_BUDGET_BYTES = 64 * 1024 * 1024;

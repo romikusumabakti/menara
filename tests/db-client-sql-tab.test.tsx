@@ -100,6 +100,7 @@ vi.mock(
       cursor: () => number;
       insert: (text: string) => void;
       focus: () => void;
+      element: () => HTMLElement | null;
       dismiss: () => void;
     };
     return {
@@ -129,6 +130,7 @@ vi.mock(
           },
           focus: () => area.current?.focus(),
           dismiss: () => {},
+          element: () => area.current,
         }));
         return (
           <textarea
@@ -524,6 +526,8 @@ describe("running", () => {
     await click(button("Run all"));
     expect(text()).toContain("permission denied");
     expect(text()).toContain("Your access allows data changes only");
+    // The failed statement was the last one: nothing was skipped.
+    expect(text()).not.toContain("didn't run");
   });
 
   it("shows a busy refusal inline, not as a toast", async () => {
@@ -668,5 +672,160 @@ describe("history and saved queries", () => {
     expect(text()).toContain("Ada");
     await click(button("Open"));
     expect(editor().value).toBe("SELECT * FROM users WHERE active");
+  });
+});
+
+const SHARED_QUERY = {
+  id: "0197f3a0-1b2c-7def-8000-0123456789b2",
+  name: "Mine shared",
+  text: "SELECT 1",
+  environmentId: ENV,
+  database: null,
+  shared: true,
+  authorName: "E2E",
+  mine: true,
+  canEdit: true,
+  canDelete: true,
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+};
+
+async function key(target: Element, name: string) {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, bubbles: true })
+    );
+  });
+  await settle();
+}
+
+async function openConfirm() {
+  api.run.mockRejectedValueOnce(
+    new ApiError(409, "confirm", "dbClientConfirmRequired", {
+      database: "app",
+      count: 1,
+      statements: "0",
+    })
+  );
+  await render();
+  await type(editor(), "DROP TABLE t");
+  await click(button("Run all"));
+  return document.querySelector<HTMLInputElement>(
+    "#db-client-confirm"
+  ) as HTMLInputElement;
+}
+
+async function submit(input: HTMLInputElement) {
+  await act(async () => {
+    input.form?.requestSubmit();
+  });
+  await settle();
+}
+
+describe("fix round 1", () => {
+  it("Enter in the confirm with a wrong name doesn't run", async () => {
+    const input = await openConfirm();
+    await type(input, "ap");
+    await submit(input);
+    expect(api.run).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+  });
+
+  it("Enter in the confirm with the database name runs", async () => {
+    const input = await openConfirm();
+    api.run.mockResolvedValueOnce({
+      runId: "r2",
+      inTransaction: false,
+      results: [],
+    });
+    await type(input, "app");
+    await submit(input);
+    expect(api.run).toHaveBeenLastCalledWith(TARGET, "DROP TABLE t", "app");
+  });
+
+  it("Escape closes the confirm and gives the focus back to the editor", async () => {
+    const input = await openConfirm();
+    await key(input, "Escape");
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(api.run).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(editor());
+  });
+
+  it("says later statements didn't run only when there were some", async () => {
+    api.run.mockResolvedValue({
+      runId: "r",
+      inTransaction: false,
+      results: [
+        {
+          index: 0,
+          kind: "read",
+          start: 0,
+          end: 8,
+          batch: 0,
+          error: {
+            code: "dbClientStatementFailed",
+            params: { engineCode: "42P01", message: "no such table" },
+          },
+        },
+      ],
+    });
+    await render();
+    await type(editor(), "SELECT x; SELECT 2");
+    await click(button("Run all"));
+    expect(text()).toContain("didn't run");
+  });
+
+  it("refreshes completion after DDL behind a leading comment", async () => {
+    api.run.mockResolvedValue({
+      runId: "r",
+      inTransaction: false,
+      results: [
+        result({
+          kind: "write",
+          end: 30,
+          columns: [],
+          rows: [],
+          rowCount: 0,
+          rowsAffected: 0,
+        }),
+      ],
+    });
+    await render();
+    expect(api.objects).toHaveBeenCalledTimes(1);
+    await type(editor(), "-- note\nCREATE TABLE x (a int)");
+    await click(button("Run all"));
+    expect(api.objects).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks before Open replaces unsaved editor text", async () => {
+    api.saved.mockResolvedValue([SHARED_QUERY]);
+    await render();
+    await type(editor(), "SELECT unsaved");
+    await click(button("History and saved queries"));
+    await click(button(/^\s*Saved\s*$/));
+    await click(button("Open"));
+    expect(editor().value).toBe("SELECT unsaved");
+    const dialog = document.querySelector('[role="alertdialog"]');
+    expect(dialog?.textContent).toContain("Replace the editor's text?");
+    await click(button(/^\s*Replace\s*$/));
+    expect(editor().value).toBe("SELECT 1");
+  });
+
+  it("asks before replacing a shared query's text", async () => {
+    api.saved.mockResolvedValue([SHARED_QUERY]);
+    api.updateSaved.mockResolvedValue({});
+    await render();
+    await type(editor(), "SELECT 2");
+    await click(button("History and saved queries"));
+    await click(button(/^\s*Saved\s*$/));
+    await click(button("Replace with editor text"));
+    expect(api.updateSaved).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('[role="alertdialog"]')?.textContent
+    ).toContain("shared");
+    await click(button(/^\s*Replace\s*$/));
+    expect(api.updateSaved).toHaveBeenCalledWith(SHARED_QUERY.id, {
+      text: "SELECT 2",
+    });
   });
 });

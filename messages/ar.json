@@ -828,7 +828,12 @@
       "running": "قيد التشغيل…",
       "shortcutHint": "Ctrl+Enter أو ⌘+Enter لتشغيل الكل",
       "transactionOpen": "توجد معاملة مفتوحة في هذه الجلسة. أنهِها بـ COMMIT أو ROLLBACK؛ بعد 5 دقائق من الخمول يُتراجع عنها.",
-      "noResults": "شغّل استعلامًا لترى نتائجه هنا."
+      "noResults": "شغّل استعلامًا لترى نتائجه هنا.",
+      "openOverTitle": "استبدال نص المحرر؟",
+      "openOverDescription": "فتح {name} يستبدل النص الموجود في المحرر، والذي لم يُشغَّل ولم يُحفظ.",
+      "replaceSharedTitle": "استبدال استعلام مشترك؟",
+      "replaceSharedDescription": "{name} مشترك مع المشروع: كل من يفتحه سيحصل على نص المحرر من الآن فصاعدًا.",
+      "replace": "استبدال"
     }
   },
   "mockTime": {

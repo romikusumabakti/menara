@@ -27,12 +27,14 @@ export function SaveQueryDialog({
   environmentId,
   database,
   text,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   environmentId: string;
   database: string;
   text: string;
+  onSaved?: () => void;
 }) {
   const t = useTranslations("databases.sql");
   const tCommon = useTranslations("common");
@@ -65,6 +67,7 @@ export function SaveQueryDialog({
         shared,
       });
       toast.success(t("savedCreated", { name: name.trim() }));
+      onSaved?.();
       close(false);
     } catch (failure) {
       setError(errorText(failureOf(failure)));

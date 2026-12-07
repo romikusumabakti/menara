@@ -828,7 +828,12 @@
       "running": "正在运行…",
       "shortcutHint": "Ctrl+Enter 或 ⌘+Enter 运行全部",
       "transactionOpen": "此会话中有一个未结束的事务。请用 COMMIT 或 ROLLBACK 结束它；空闲 5 分钟后会自动回滚。",
-      "noResults": "运行查询后，结果会显示在这里。"
+      "noResults": "运行查询后，结果会显示在这里。",
+      "openOverTitle": "替换编辑器中的文本？",
+      "openOverDescription": "打开 {name} 会替换编辑器中尚未运行或保存的文本。",
+      "replaceSharedTitle": "替换共享的查询？",
+      "replaceSharedDescription": "{name} 已与项目共享：从现在起，所有打开它的人都会看到编辑器中的文本。",
+      "replace": "替换"
     }
   },
   "mockTime": {

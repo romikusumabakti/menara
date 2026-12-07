@@ -1,5 +1,9 @@
 import type { DbCatalog } from "@/lib/db-client/catalog";
-import { type ScriptStatement, splitScript } from "@/lib/db-client/split";
+import {
+  lexSql,
+  type ScriptStatement,
+  splitScript,
+} from "@/lib/db-client/split";
 import type { DatabaseType } from "@/lib/services";
 
 // The SQL tab's view of a script, through the same splitter the server runs
@@ -37,6 +41,44 @@ export function statementTexts(
     index,
     text: statements[index]?.text ?? "",
   }));
+}
+
+/**
+ * How many driver calls (results) a script makes: one per statement, on
+ * SQL Server one per batch (as the server's run plan groups them).
+ */
+export function unitCount(engine: DatabaseType, script: string): number {
+  const statements = splitScript(engine, script);
+  if (engine !== "mssql") return statements.length;
+  let count = 0;
+  let batch = -1;
+  for (const statement of statements) {
+    if (statement.batch !== batch) {
+      count += 1;
+      batch = statement.batch;
+    }
+  }
+  return count;
+}
+
+const SCHEMA_WORDS = new Set([
+  "create",
+  "alter",
+  "drop",
+  "rename",
+  "truncate",
+  "comment",
+]);
+
+/**
+ * Whether a statement can change what completion offers: its first word
+ * (past comments, by the server's lexer) starts DDL.
+ */
+export function changesSchema(engine: DatabaseType, text: string): boolean {
+  const first = lexSql(engine, text).find(
+    (token) => token.kind !== "space" && token.kind !== "comment"
+  );
+  return first?.kind === "word" && SCHEMA_WORDS.has(first.text.toLowerCase());
 }
 
 /** The refusal's `statements` param ("0,3") as indexes. */

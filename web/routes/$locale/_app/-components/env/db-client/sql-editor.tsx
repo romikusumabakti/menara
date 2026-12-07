@@ -34,6 +34,8 @@ export type SqlEditorHandle = {
   /** Replaces the selection (or inserts at the cursor) with `text`. */
   insert: (text: string) => void;
   focus: () => void;
+  /** The element that takes the focus (CodeMirror's content). */
+  element: () => HTMLElement | null;
   /** Closes the completion list (it floats above dialogs). */
   dismiss: () => void;
 };
@@ -78,6 +80,7 @@ export function SqlEditor({
         instance.focus();
       },
       focus: () => view.current?.focus(),
+      element: () => view.current?.contentDOM ?? null,
       dismiss: () => {
         if (view.current) closeCompletion(view.current);
       },

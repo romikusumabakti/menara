@@ -828,7 +828,12 @@
       "running": "Running…",
       "shortcutHint": "Ctrl+Enter or ⌘+Enter runs all",
       "transactionOpen": "A transaction is open in this session. End it with COMMIT or ROLLBACK; after 5 minutes idle it is rolled back.",
-      "noResults": "Run a query to see its results here."
+      "noResults": "Run a query to see its results here.",
+      "openOverTitle": "Replace the editor's text?",
+      "openOverDescription": "Opening {name} replaces the text in the editor, which hasn't been run or saved.",
+      "replaceSharedTitle": "Replace a shared query?",
+      "replaceSharedDescription": "{name} is shared with the project: everyone who opens it gets the editor's text from now on.",
+      "replace": "Replace"
     }
   },
   "mockTime": {

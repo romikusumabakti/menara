@@ -247,6 +247,9 @@ test("the SQL tab runs a query and asks for the database name before a destructi
   await expect(confirm).toBeDisabled();
   await dialog.getByLabel("Database name (app)").fill("app");
   if (SHOTS) {
+    // After the open animation, so the screenshot shows the settled dialog.
+    await expect(dialog).toHaveCSS("opacity", "1");
+    await expect(confirm).toBeEnabled();
     await page.screenshot({
       path: `${SHOTS}/${testInfo.project.name}-sql-confirm.png`,
     });

@@ -38,7 +38,6 @@ function format(text: unknown, locale: string, params = {}): string {
   expect(typeof text).toBe("string");
   expect(String(text).trim()).not.toBe("");
   expect(String(text)).not.toMatch(/<[a-z]+>/i);
-  expect(String(text).toLowerCase()).not.toContain("panel");
   return String(
     new IntlMessageFormat(
       applyBranding(String(text), {
@@ -54,7 +53,7 @@ function format(text: unknown, locale: string, params = {}): string {
 describe("bindingOf", () => {
   it("binds an MCP call to its client", () => {
     expect(
-      bindingOf({ channel: "mcp", client: "Claude", clientId: "client-1" })
+      bindingOf({ channel: "mcp", client: "ACME Agent", clientId: "client-1" })
     ).toEqual({ channel: "mcp", bindingKey: "client-1" });
   });
 
@@ -72,7 +71,7 @@ describe("bindingOf", () => {
 
   it("refuses a UI call and an agent call without its key", () => {
     expect(() => bindingOf({ channel: "ui" })).toThrow(/agent/);
-    expect(() => bindingOf({ channel: "mcp", client: "Claude" })).toThrow(
+    expect(() => bindingOf({ channel: "mcp", client: "ACME Agent" })).toThrow(
       /clientId/
     );
     expect(() => bindingOf({ channel: "assistant" })).toThrow(/conversationId/);

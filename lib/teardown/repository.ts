@@ -61,6 +61,10 @@ export type TeardownEnvironment = {
     dbKind: "shared" | "container" | "external" | null;
     /** The Assistant's read-only login still on the database server. */
     assistantDbLogin: string | null;
+    /** The DB client's full login still on the database server. */
+    dbClientLogin: string | null;
+    /** The DB client's data login still on the database server. */
+    dbClientDataLogin: string | null;
   }[];
   /** Row ids (cloudflare_zones, remote_tunnels) and Cloudflare object ids. */
   domain: {
@@ -115,6 +119,8 @@ export async function loadTeardownEnvironment(
       dbType: environmentServices.dbType,
       dbKind: environmentServices.dbKind,
       assistantDbLogin: environmentServices.assistantDbLogin,
+      dbClientLogin: environmentServices.dbClientLogin,
+      dbClientDataLogin: environmentServices.dbClientDataLogin,
     })
     .from(environmentServices)
     .where(

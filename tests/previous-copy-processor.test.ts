@@ -1,5 +1,5 @@
 import type { Job } from "bullmq";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   DatabasePreviousCopy,
   EnvironmentWithServers,
@@ -552,5 +552,113 @@ describe("the drop job", () => {
       )
     ).rejects.toMatchObject({ code: "databaseIsPreviousCopy" });
     expect(server.commands).toEqual([]);
+  });
+});
+
+describe("MySQL rights left on a name that is gone (DB client logins)", () => {
+  const withLogins = () => {
+    environments[MY_ENV] = {
+      id: MY_ENV,
+      name: "mysql",
+      services: [
+        service("mysql", {
+          dbClientLogin: "menara_rw_acme",
+          dbClientDataLogin: "menara_dw_acme",
+          assistantDbLogin: "menara_ro_acme",
+        }),
+      ],
+    } as unknown as EnvironmentWithServers;
+  };
+  const calls: { command: string; stdin: string }[] = [];
+  beforeEach(() => {
+    calls.length = 0;
+    withLogins();
+    ssh.executeRemoteCommand.mockImplementation(
+      async (_c: unknown, command: string, opts?: { stdin?: string }) => {
+        calls.push({ command, stdin: opts?.stdin ?? "" });
+        if ((opts?.stdin ?? "").includes("REVOKE") && failRevoke.on) {
+          throw new Error("ERROR 2013: Lost connection");
+        }
+        return "";
+      }
+    );
+  });
+  const failRevoke = { on: false };
+  afterEach(() => {
+    failRevoke.on = false;
+    environments[MY_ENV] = {
+      id: MY_ENV,
+      name: "mysql",
+      services: [service("mysql")],
+    } as unknown as EnvironmentWithServers;
+  });
+  const revokes = () => calls.filter((c) => c.stdin.includes("REVOKE"));
+
+  it("a drop revokes both logins' rights on the dropped name", async () => {
+    await processJob(
+      job("db/database.drop.requested", {
+        environmentId: MY_ENV,
+        database: "sales",
+        runId: RUN,
+      })
+    );
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    expect(revokes()).toHaveLength(1);
+    expect(revokes()[0]?.stdin).toContain(
+      "REVOKE ALL PRIVILEGES ON `sales`.* FROM 'menara_rw_acme'@'%';"
+    );
+    expect(revokes()[0]?.stdin).toContain(
+      "REVOKE SELECT ON `sales`.* FROM 'menara_ro_acme'@'%';"
+    );
+    expect(revokes()[0]?.stdin).toContain(
+      "REVOKE ALL PRIVILEGES ON `sales`.* FROM 'menara_dw_acme'@'%';"
+    );
+  });
+
+  it("a rename revokes them on the old name", async () => {
+    await processJob(
+      job("db/database.rename.requested", {
+        environmentId: MY_ENV,
+        from: "sales",
+        to: "sales_2025",
+        runId: RUN,
+      })
+    );
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    expect(revokes()).toHaveLength(1);
+    expect(revokes()[0]?.stdin).toContain("ON `sales`.*");
+    expect(revokes()[0]?.stdin).not.toContain("sales\\_2025");
+  });
+
+  it("a failed revoke is logged, never fails the job", async () => {
+    failRevoke.on = true;
+    await processJob(
+      job("db/database.drop.requested", {
+        environmentId: MY_ENV,
+        database: "sales",
+        runId: RUN,
+      })
+    );
+    expect(progress.failRun).not.toHaveBeenCalled();
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    expect(progress.output.join("\n")).toContain(
+      "could not be revoked on sales"
+    );
+  });
+
+  it("Postgres and logins-free MySQL services revoke nothing", async () => {
+    environments[MY_ENV] = {
+      id: MY_ENV,
+      name: "mysql",
+      services: [service("mysql")],
+    } as unknown as EnvironmentWithServers;
+    await processJob(
+      job("db/database.drop.requested", {
+        environmentId: MY_ENV,
+        database: "sales",
+        runId: RUN,
+      })
+    );
+    expect(revokes()).toHaveLength(0);
   });
 });

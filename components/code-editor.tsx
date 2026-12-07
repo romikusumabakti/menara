@@ -5,7 +5,7 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
@@ -124,13 +124,19 @@ type Props = {
   // what the editor already holds, so typing never fights the prop.
   value: string;
   // Used to pick the language mode; the content itself is never inspected.
-  filename: string;
+  // Leave unset when `extensions` brings the language (the SQL editor).
+  filename?: string;
   onChange: (value: string) => void;
   // Fired on Mod-s. Returning nothing is fine — the browser's Save dialog is
   // always suppressed while the editor has focus.
   onSave?: () => void;
   readOnly?: boolean;
   className?: string;
+  // Caller-owned extensions (a configured language, keymaps), swapped in
+  // through their own Compartment when the value changes: memoize it.
+  extensions?: Extension;
+  // The live view, for callers that read the selection or insert text.
+  viewRef?: React.RefObject<EditorView | null>;
 };
 
 export function CodeEditor({
@@ -140,12 +146,15 @@ export function CodeEditor({
   onSave,
   readOnly = false,
   className,
+  extensions,
+  viewRef,
 }: Props) {
   const host = React.useRef<HTMLDivElement>(null);
   const view = React.useRef<EditorView | null>(null);
   const language = React.useRef(new Compartment()).current;
   const editable = React.useRef(new Compartment()).current;
   const darkness = React.useRef(new Compartment()).current;
+  const extra = React.useRef(new Compartment()).current;
   const { resolvedTheme } = useTheme();
 
   // Callbacks live in refs so the view is built exactly once — rebuilding it on
@@ -177,6 +186,7 @@ export function CodeEditor({
               },
             },
           ]),
+          extra.of([]),
           language.of([]),
           editable.of(EditorState.readOnly.of(readOnly)),
           darkness.of([]),
@@ -192,11 +202,17 @@ export function CodeEditor({
       }),
     });
     view.current = instance;
+    if (viewRef) viewRef.current = instance;
     return () => {
       instance.destroy();
       view.current = null;
+      if (viewRef) viewRef.current = null;
     };
-  }, [language, editable, darkness]);
+  }, [language, editable, darkness, extra]);
+
+  React.useEffect(() => {
+    view.current?.dispatch({ effects: extra.reconfigure(extensions ?? []) });
+  }, [extensions, extra]);
 
   // Adopt an externally replaced document (a reload, or a different file in the
   // same mounted editor). Skipped while the text matches to avoid clobbering
@@ -214,7 +230,10 @@ export function CodeEditor({
   // the browser.
   React.useEffect(() => {
     let cancelled = false;
-    const description = LanguageDescription.matchFilename(languages, filename);
+    const description =
+      filename === undefined
+        ? null
+        : LanguageDescription.matchFilename(languages, filename);
     if (!description) {
       view.current?.dispatch({ effects: language.reconfigure([]) });
       return;

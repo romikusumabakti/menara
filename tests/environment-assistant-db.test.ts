@@ -162,6 +162,9 @@ describe("who writes the assistant_db_* columns", () => {
       "lib/environments.ts",
       "lib/assistant-db/login.ts",
       "server/services/environment-assistant-db.ts",
+      // The DB client's read-only sessions use the login: it gives it more
+      // databases and stores the password a container role then gets.
+      "server/services/db-client-access.ts",
       // The teardown step that drops the login.
       "lib/teardown/assistant-db.ts",
       "lib/teardown/repository.ts",

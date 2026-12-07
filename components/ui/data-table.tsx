@@ -273,6 +273,13 @@ type DataTableProps<TData extends RowData> = {
    * `${urlKey}_f_<columnId>=a,b`.
    */
   facets?: DataTableFacet[];
+  /**
+   * Controlled sort (server mode without `urlKey`): the caller owns the
+   * state, so it can send it with its own request. Leave unset to let the
+   * table (and the URL with `urlKey`) hold it.
+   */
+  sorting?: SortingState;
+  onSortingChange?: (sorting: SortingState) => void;
 };
 
 export function DataTable<TData extends RowData>({
@@ -301,6 +308,8 @@ export function DataTable<TData extends RowData>({
   tableClassName,
   initialColumnVisibility,
   facets,
+  sorting: controlledSorting,
+  onSortingChange,
 }: DataTableProps<TData>) {
   const isServer = infinite != null;
   // A stable key, so a caller passing a fresh `facets` array each render does
@@ -323,9 +332,20 @@ export function DataTable<TData extends RowData>({
   // Lazy initializers read once from the URL on mount when urlKey is set so
   // the table mirrors a shared/reloaded link. After mount the two effects below
   // keep state and URL in step in both directions.
-  const [sorting, setSorting] = React.useState<SortingState>(
+  const [ownSorting, setOwnSorting] = React.useState<SortingState>(
     () => readSortingFromParams(searchParams, urlKey) ?? initialSorting ?? []
   );
+  const sorting = controlledSorting ?? ownSorting;
+  const setSorting: React.Dispatch<React.SetStateAction<SortingState>> =
+    React.useCallback(
+      (next) => {
+        if (!controlledSorting) return setOwnSorting(next);
+        onSortingChange?.(
+          typeof next === "function" ? next(controlledSorting) : next
+        );
+      },
+      [controlledSorting, onSortingChange]
+    );
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     () => readFiltersFromParams(searchParams, urlKey, filterColumn, facetIds)
   );

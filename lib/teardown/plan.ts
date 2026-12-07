@@ -31,6 +31,7 @@ export type TeardownStepSpec =
   | { kind: "stack_down"; params: DirParams }
   | { kind: "drop_database"; params: { serviceId: string } }
   | { kind: "drop_assistant_db_login"; params: { serviceId: string } }
+  | { kind: "drop_db_client_login"; params: { serviceId: string } }
   | {
       kind: "remove_tunnel_route";
       params: { remoteTunnelId: string; hostname: string };
@@ -76,6 +77,10 @@ export const teardownStepSpecSchema: z.ZodType<TeardownStepSpec> =
     z.object({ kind: z.literal("drop_database"), params: serviceParams }),
     z.object({
       kind: z.literal("drop_assistant_db_login"),
+      params: serviceParams,
+    }),
+    z.object({
+      kind: z.literal("drop_db_client_login"),
       params: serviceParams,
     }),
     z.object({
@@ -192,6 +197,15 @@ export function planTeardown(env: TeardownEnvironment): TeardownPlan {
     if (!service.assistantDbLogin) continue;
     steps.push({
       kind: "drop_assistant_db_login",
+      params: { serviceId: service.id },
+    });
+  }
+  // The DB client's full and data logins likewise (one step drops both;
+  // their objects stay, reassigned).
+  for (const service of env.dbServices) {
+    if (!(service.dbClientLogin || service.dbClientDataLogin)) continue;
+    steps.push({
+      kind: "drop_db_client_login",
       params: { serviceId: service.id },
     });
   }

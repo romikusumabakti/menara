@@ -10,6 +10,8 @@ import { requireOrgGrant, requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import type { ServiceWithServer } from "@/lib/db/schema";
 import { environmentServices } from "@/lib/db/schema";
+import { forgetGrants, grantedDatabases } from "@/lib/db-client/grants";
+import { closeDbClientSessions } from "@/lib/db-client/registry";
 import { recordedCopyNamesOf } from "@/lib/db-restore/copies";
 import {
   environmentName,
@@ -111,6 +113,10 @@ async function enable(
   // swap drops it) and are never queried, so they never refuse the login.
   const previousCopies =
     stored.dbType === "mssql" ? await recordedCopyNamesOf(stored) : [];
+  // SQL Server: the databases the DB client gave the login (its users there
+  // are the environment's own, not a reach into another database).
+  const granted =
+    stored.dbType === "mssql" ? await grantedDatabases(stored.id, "read") : [];
   // The row lock serializes toggles of one environment for the whole run.
   // The environment's shared lock, held until commit, keeps a teardown start
   // or a Menara-only delete (both exclusive) from passing a login being made;
@@ -137,6 +143,7 @@ async function enable(
         ownLogin: locked.login,
         password: stored.assistantDbPassword,
         previousCopies,
+        grantedDatabases: granted,
       });
     } catch (error) {
       if (error instanceof AssistantDbLoginRefused) {
@@ -159,6 +166,10 @@ async function enable(
       })
       .where(serviceRow(stored.id))
       .returning();
+    // Postgres (the password reset) and MySQL (the privileges stripped)
+    // re-enables undo the DB client's grants in other databases: the next
+    // read-only open grants them again. SQL Server's stay.
+    if (stored.dbType !== "mssql") await forgetGrants(stored.id, "read", tx);
     return row ? { ok: true as const, row, wasEnabled: locked.enabled } : null;
   });
   if (!result) return refuse(409, "assistantDbNoDatabase");
@@ -219,6 +230,9 @@ async function disable(
       data: { environment: name, enabled: "false" },
     });
   }
+  // The DB client's read sessions use this login: close them (dropping
+  // the role doesn't end their connections).
+  await closeDbClientSessions(environmentId, ["read"]);
   const result = await db.transaction(async (tx) => {
     const [locked] = await tx
       .select({
@@ -243,6 +257,7 @@ async function disable(
         };
       }
     }
+    await forgetGrants(stored.id, "read", tx);
     const [row] = await tx
       .update(environmentServices)
       .set({

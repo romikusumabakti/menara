@@ -164,6 +164,75 @@ describe("activity page database, service and mock-time events", () => {
     expect(text).toContain("reset the mock time of ACME Staging to real time");
     expect(text).not.toMatch(/unknown/i);
   });
+  it("renders the DB client's runs and transactions", async () => {
+    const long = `select ${"a, ".repeat(200)}b from t`;
+    const text = await renderEvents([
+      row("1", "database.queryRun", {
+        environment: "ACME / QA",
+        database: "acme_qa",
+        access: "full",
+        source: "sql",
+        count: 2,
+        kinds: "write,read",
+        statements: "update t set a = ? where id = ?;\nselect 1",
+        durationMs: 12,
+        rowsAffected: 1,
+        outcome: "ok",
+      }),
+      row("2", "database.queryRun", {
+        environment: "ACME / QA",
+        database: "acme_qa",
+        source: "grid",
+        count: 1,
+        statements: 'DELETE FROM "app"."items" WHERE "id" = $1',
+        outcome: "error",
+      }),
+      row("3", "database.queryRun", {
+        environment: "ACME / QA",
+        database: "acme_qa",
+        source: "sql",
+        count: 1,
+        statements: long,
+        outcome: "cancelled",
+      }),
+      row("4", "database.transactionCommitted", {
+        environment: "ACME / QA",
+        database: "acme_qa",
+      }),
+      row("5", "database.transactionRolledBack", {
+        environment: "ACME / QA",
+        database: "acme_qa",
+        reason: "idle",
+      }),
+      row("6", "database.transactionRolledBack", {
+        environment: "ACME / QA",
+        database: "acme_qa",
+        reason: "user",
+      }),
+    ]);
+    expect(text).toContain(
+      "Rina ran 2 statements on database acme_qa of ACME / QA: update t set a = ? where id = ?; select 1"
+    );
+    expect(text).toContain(
+      "Rina applied 1 row change on database acme_qa of ACME / QA (failed)"
+    );
+    expect(text).toContain(
+      "ran 1 statement on database acme_qa of ACME / QA (cancelled)"
+    );
+    // A long run shows its start only.
+    expect(text).not.toContain(long);
+    expect(text).toContain(
+      "Rina committed a transaction on database acme_qa of ACME / QA"
+    );
+    expect(text).toContain(
+      "A transaction of Rina on database acme_qa of ACME / QA was rolled back after 5 minutes without activity"
+    );
+    expect(text).toContain(
+      "Rina rolled back a transaction on database acme_qa of ACME / QA"
+    );
+    expect(text).not.toMatch(/unknown/i);
+  });
+
   it("names the deleted backups, with the rest as a count", async () => {
     const names = Array.from({ length: 20 }, (_, i) => `acme_${i}.sql.gz`);
     const text = await renderEvents([

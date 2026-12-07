@@ -507,7 +507,7 @@ describe.skipIf(!enabled)("assistant database access on Postgres", () => {
     const retry = await post(ENV_MY, false);
     expect(retry.status).toBe(200);
     expect(ssh.calls[0]?.stdin).toBe(
-      `${ADMIN_DB_PW}\nDROP USER IF EXISTS 'menara_ro_kestrel_uat'@'127.0.0.1';\n`
+      `${ADMIN_DB_PW}\nDROP USER IF EXISTS 'menara_ro_kestrel_uat'@'127.0.0.1', 'menara_ro_kestrel_uat'@'%';\n`
     );
     expect(await row(SVC_MY)).toMatchObject({
       assistant_db_enabled: false,

@@ -1,0 +1,106 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "3ba9078e-c128-44b0-a945-c38e91731caf",
+  "prevIds": [
+    "237e0218-2751-4f7d-acb3-f6b4edf776fa"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "environment_services",
+        "db_client_data_login"
+      ],
+      "writes": [
+        "s|col|public.environment_services.db_client_data_login",
+        "n|col|public.environment_services.db_client_data_login",
+        "e|col|public.environment_services.db_client_data_login"
+      ],
+      "reads": [
+        "n|tbl|public.environment_services",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "environment_services",
+        "db_client_data_password"
+      ],
+      "writes": [
+        "s|col|public.environment_services.db_client_data_password",
+        "n|col|public.environment_services.db_client_data_password",
+        "e|col|public.environment_services.db_client_data_password"
+      ],
+      "reads": [
+        "n|tbl|public.environment_services",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_grants"
+      ],
+      "writes": [
+        "s|ck|public.db_client_grants.db_client_grants_login_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_grants",
+        "n|sch|public",
+        "n|col|public.db_client_grants.login_kind",
+        "e|col|public.db_client_grants.login_kind"
+      ],
+      "sqlHash": "552baf1607480109"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "environment_services",
+        "name": "db_client_data_login",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "environment_services",
+        "name": "db_client_data_password",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"db_client_grants\",\"db_client_grants_login_kind_check\"]",
+      "set": {
+        "value": "\"login_kind\" in ('full', 'data', 'read')"
+      }
+    }
+  ]
+}

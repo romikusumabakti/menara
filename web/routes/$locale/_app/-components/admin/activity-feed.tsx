@@ -112,6 +112,18 @@ function changesSummary(
   return parts.join(", ");
 }
 
+// A DB client run's statements (already redacted of literals when
+// recorded) on one line, cut to a readable length.
+const STATEMENTS_PREVIEW = 300;
+function statementsPreview(value: string | number | undefined): string {
+  const line = String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return line.length > STATEMENTS_PREVIEW
+    ? `${line.slice(0, STATEMENTS_PREVIEW)}…`
+    : line;
+}
+
 function authMethod(
   t: ReturnType<typeof useTranslations<"activity">>,
   method: string | number | undefined
@@ -638,6 +650,12 @@ function message(
         environment: String(d.environment),
         enabled: String(d.enabled),
       });
+    case "environment.dbClientAccess":
+      return t("environmentDbClientAccess", {
+        actor,
+        environment: String(d.environment),
+        enabled: String(d.enabled),
+      });
     case "environment.slugChanged":
       return t("environmentSlugChanged", {
         actor,
@@ -1152,6 +1170,29 @@ function message(
         environment: String(d.environment),
         from: String(d.from),
         to: String(d.to),
+      });
+    case "database.queryRun":
+      return t("databaseQueryRun", {
+        actor,
+        source: d.source === "grid" ? "grid" : "sql",
+        count: Number(d.count) || 0,
+        database: String(d.database),
+        environment: String(d.environment),
+        outcome: String(d.outcome ?? "ok"),
+        statements: statementsPreview(d.statements),
+      });
+    case "database.transactionCommitted":
+      return t("databaseTransactionCommitted", {
+        actor,
+        database: String(d.database),
+        environment: String(d.environment),
+      });
+    case "database.transactionRolledBack":
+      return t("databaseTransactionRolledBack", {
+        actor,
+        reason: String(d.reason ?? "other"),
+        database: String(d.database),
+        environment: String(d.environment),
       });
     case "service.started":
     case "service.stopped":

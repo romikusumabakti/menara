@@ -1,4 +1,7 @@
-import { mssqlDropAssistantDbUserSql } from "@/lib/assistant-db/provision";
+import {
+  mssqlDropAssistantDbUserSql,
+  mssqlDropOrphanedMenaraUsersSql,
+} from "@/lib/assistant-db/provision";
 import {
   type DbLocation,
   getPreviousCopy,
@@ -100,6 +103,14 @@ export type SwapContext = {
    * swap; it is dropped there, so the login reaches no previous copy.
    */
   assistantLogin?: string | null;
+  /**
+   * SQL Server: the DB client's full login of the environment, when it has
+   * one; its db_owner user goes along to D__previous like the Assistant's
+   * and is dropped there too (D gets its rights again on the next open).
+   */
+  dbClientLogin?: string | null;
+  /** SQL Server: the DB client's data login, its user dropped likewise. */
+  dbClientDataLogin?: string | null;
 };
 
 export type SwapRestore = {
@@ -327,11 +338,18 @@ export async function restoreBySwap(
     }
   });
 
+  if (engine === "mssql") await dropOrphanedMenaraUsers(ctx, d);
+
   // D did not exist: there is no previous version to keep.
   if (!dExists) return { previous: null, replacedCopy: null };
 
   if (engine === "mssql" && ctx.assistantLogin) {
     await dropAssistantUser(ctx, previous, ctx.assistantLogin);
+  }
+  for (const login of [ctx.dbClientLogin, ctx.dbClientDataLogin]) {
+    if (engine === "mssql" && login) {
+      await dropDbClientUser(ctx, previous, login);
+    }
   }
 
   const sizeBytes = await databaseSize(ctx, engine, previous);
@@ -417,6 +435,60 @@ export async function dropAssistantUser(
       } catch (err) {
         await ctx.log(
           `⚠ The Assistant's database user for ${login} could not be removed from ${previous}: ${message(err)}`
+        );
+      }
+    }
+  );
+}
+
+/**
+ * Drop the restored database's orphaned Menara users (SQL Server): users
+ * named like Menara's logins whose SID matches no login here, brought along
+ * from the backup's server. A failure is logged, never fails the restore
+ * (the grant remaps such a user anyway).
+ */
+export async function dropOrphanedMenaraUsers(
+  ctx: Pick<SwapContext, "exec" | "log" | "step">,
+  database: string
+): Promise<void> {
+  await ctx.step(
+    `Removing orphaned Menara users from ${database}`,
+    async () => {
+      try {
+        await ctx.exec({
+          kind: "sqlcmd",
+          query: mssqlDropOrphanedMenaraUsersSql({ database }),
+        });
+      } catch (err) {
+        await ctx.log(
+          `⚠ Orphaned Menara database users could not be removed from ${database}: ${message(err)}`
+        );
+      }
+    }
+  );
+}
+
+/**
+ * Drop a DB client login's user (full or data) from the previous copy (SQL
+ * Server), as dropAssistantUser does: the login reaches no previous copy. A failure is
+ * logged, never fails the restore.
+ */
+export async function dropDbClientUser(
+  ctx: Pick<SwapContext, "exec" | "log" | "step">,
+  previous: string,
+  login: string
+): Promise<void> {
+  await ctx.step(
+    `Removing the DB client's database user from ${previous}`,
+    async () => {
+      try {
+        await ctx.exec({
+          kind: "sqlcmd",
+          query: mssqlDropAssistantDbUserSql({ database: previous, login }),
+        });
+      } catch (err) {
+        await ctx.log(
+          `⚠ The DB client's database user for ${login} could not be removed from ${previous}: ${message(err)}`
         );
       }
     }

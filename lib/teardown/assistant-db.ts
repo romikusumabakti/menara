@@ -3,6 +3,7 @@ import {
   turnOffAssistantDbAccess,
 } from "@/lib/assistant-db/login";
 import { disableAssistantDbLogin } from "@/lib/assistant-db/provision";
+import { closeDbClientSessions } from "@/lib/db-client/registry";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { redactSecrets } from "@/lib/ssh";
 import { HostKeyMismatchError } from "@/lib/ssh-connect";
@@ -35,6 +36,8 @@ export async function dropAssistantDbLogin(
     throw new StepFailed("databaseNotRegistered");
   }
   const login = await turnOffAssistantDbAccess(service.id);
+  // The DB client's read sessions in this process end with the access.
+  await closeDbClientSessions(ctx.environmentId, ["read"]);
   if (!login) return "No Assistant database login to drop";
   for (const secret of [
     service.dbPassword,

@@ -600,6 +600,36 @@ export const environmentServices = pgTable(
         onDelete: "set null",
       }
     ),
+
+    // --- db-role: the DB client's full-access login (opt-in, off by default) ---
+    // An admin or infra user let the project's engineers and QA browse,
+    // query and edit this database through a dedicated login with full
+    // rights per database (never a superuser, never an owner-role member);
+    // see lib/db-client/provision. Read-only sessions use the Assistant's
+    // read-only login above. Shared bindings provision nothing: full
+    // sessions use the binding's own role.
+    dbClientEnabled: boolean("db_client_enabled").notNull().default(false),
+    // The full-access login/role; null while not enabled (or shared).
+    dbClientLogin: text("db_client_login"),
+    // The login's generated password, encrypted with lib/secrets.ts like
+    // db_password. Never leaves the server.
+    dbClientPassword: text("db_client_password"),
+    // The data login (DML only, for qa/ba/pm), made and dropped with the
+    // full login by the same toggle; null while not enabled (or shared).
+    dbClientDataLogin: text("db_client_data_login"),
+    // Its generated password, encrypted like db_client_password.
+    dbClientDataPassword: text("db_client_data_password"),
+    dbClientEnabledAt: timestamp("db_client_enabled_at"),
+    dbClientEnabledBy: uuid("db_client_enabled_by").references(() => users.id, {
+      name: "environment_services_db_client_enabled_by_fkey",
+      onDelete: "set null",
+    }),
+    // SQL Server: accept the server's self-signed TLS certificate.
+    dbClientTrustServerCertificate: boolean(
+      "db_client_trust_server_certificate"
+    )
+      .notNull()
+      .default(true),
   },
   (t) => [
     // Exactly one service per role today (getServiceConfig resolves by role).
@@ -1070,6 +1100,8 @@ export const teardownStepKindEnum = pgEnum("teardown_step_kind", [
   "drop_database",
   // Drops the Assistant's read-only database login (lib/assistant-db).
   "drop_assistant_db_login",
+  // Drops the DB client's full-access login (lib/db-client/provision).
+  "drop_db_client_login",
   "remove_tunnel_route",
   "remove_access_app",
   "remove_dns_record",
@@ -3108,7 +3140,11 @@ export type SafeServer = Omit<
 // requirements without ever receiving the secret.
 export type SafeServiceWithServer = Omit<
   EnvironmentService,
-  "dbPassword" | "mockTimeApiKey" | "assistantDbPassword"
+  | "dbPassword"
+  | "mockTimeApiKey"
+  | "assistantDbPassword"
+  | "dbClientPassword"
+  | "dbClientDataPassword"
 > & {
   server: SafeServer;
   hasDbPassword: boolean;
@@ -3886,5 +3922,135 @@ export const databasePreviousCopies = pgTable(
     ),
   ]
 );
+
+// The databases the DB client's logins hold rights on, per db service and
+// login: rights are added when a database is first opened in the DB client
+// (lib/db-client/provision) and the rows go when the login is dropped or the
+// database is restored, renamed or dropped (the next open grants again).
+export const dbClientGrants = pgTable(
+  "db_client_grants",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    serviceId: uuid("service_id")
+      .notNull()
+      .references(() => environmentServices.id, {
+        name: "db_client_grants_service_id_fkey",
+        onDelete: "cascade",
+      }),
+    database: text("database").notNull(),
+    // "full": the DB client's full login; "data": its data (DML) login;
+    // "read": the Assistant's read-only login.
+    loginKind: text("login_kind", { enum: ["full", "data", "read"] }).notNull(),
+    grantedAt: timestamp("granted_at").notNull().defaultNow(),
+  },
+  (t) => [
+    // Also serves the FK's service_id lookups via the leading column.
+    uniqueIndex("db_client_grants_service_database_kind_idx").on(
+      t.serviceId,
+      t.database,
+      t.loginKind
+    ),
+    check(
+      "db_client_grants_login_kind_check",
+      sql`${t.loginKind} in ('full', 'data', 'read')`
+    ),
+  ]
+);
+
+// The DB client's run history (spec Goal 5): one row per executed run of a
+// user on an environment database, private to its author. The statement
+// text is the user's own, unredacted (the audit keeps only the redacted
+// form); results are never stored. Pruned on write to 90 days and to the
+// newest 500 runs per user per database (server/services/db-client-queries).
+export const dbClientHistory = pgTable(
+  "db_client_history",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "db_client_history_user_id_fkey",
+        onDelete: "cascade",
+      }),
+    environmentId: uuid("environment_id")
+      .notNull()
+      .references(() => environments.id, {
+        name: "db_client_history_environment_id_fkey",
+        onDelete: "cascade",
+      }),
+    database: text("database").notNull(),
+    text: text("text").notNull(),
+    // The script was longer than what is kept (its start is).
+    textTruncated: boolean("text_truncated").notNull().default(false),
+    // The kinds of the statements that ran (read, write, destructive).
+    kinds: text("kinds").array().notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    outcome: text("outcome", { enum: ["ok", "error", "cancelled"] }).notNull(),
+    errorCode: text("error_code"),
+    rowsAffected: bigint("rows_affected", { mode: "number" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("db_client_history_user_database_idx").on(
+      t.userId,
+      t.environmentId,
+      t.database,
+      t.id
+    ),
+    index("db_client_history_created_at_idx").on(t.createdAt),
+    // The environment's cascade on delete.
+    index("db_client_history_environment_idx").on(t.environmentId),
+    check(
+      "db_client_history_outcome_check",
+      sql`${t.outcome} in ('ok', 'error', 'cancelled')`
+    ),
+  ]
+);
+
+// Saved SQL of the DB client (spec Goal 5): its author's, and visible to
+// the project's members holding database:query when `shared`. Only the
+// author changes one; an org admin may delete a shared one. The environment
+// it was saved from is kept as a hint (set null when it goes, the query
+// stays the project's); `database` null = whichever database is open.
+export const dbClientSavedQueries = pgTable(
+  "db_client_saved_queries",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "db_client_saved_queries_user_id_fkey",
+        onDelete: "cascade",
+      }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, {
+        name: "db_client_saved_queries_project_id_fkey",
+        onDelete: "cascade",
+      }),
+    environmentId: uuid("environment_id").references(() => environments.id, {
+      name: "db_client_saved_queries_environment_id_fkey",
+      onDelete: "set null",
+    }),
+    database: text("database"),
+    name: text("name").notNull(),
+    text: text("text").notNull(),
+    shared: boolean("shared").notNull().default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("db_client_saved_queries_project_user_idx").on(t.projectId, t.userId),
+    index("db_client_saved_queries_project_shared_idx")
+      .on(t.projectId)
+      .where(sql`${t.shared}`),
+    index("db_client_saved_queries_environment_idx").on(t.environmentId),
+    // The user's cascade on delete.
+    index("db_client_saved_queries_user_idx").on(t.userId),
+  ]
+);
+
+export type DbClientHistoryEntry = typeof dbClientHistory.$inferSelect;
+export type DbClientSavedQuery = typeof dbClientSavedQueries.$inferSelect;
 
 export type DatabasePreviousCopy = typeof databasePreviousCopies.$inferSelect;

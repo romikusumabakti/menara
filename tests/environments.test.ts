@@ -70,6 +70,14 @@ function makeDbService(
     assistantDbPassword: null,
     assistantDbEnabledAt: null,
     assistantDbEnabledBy: null,
+    dbClientEnabled: false,
+    dbClientLogin: null,
+    dbClientPassword: null,
+    dbClientDataLogin: null,
+    dbClientDataPassword: null,
+    dbClientEnabledAt: null,
+    dbClientEnabledBy: null,
+    dbClientTrustServerCertificate: true,
     server: makeServer("11"),
     ...overrides,
   };
@@ -101,6 +109,14 @@ function makeBackendService(
     assistantDbPassword: null,
     assistantDbEnabledAt: null,
     assistantDbEnabledBy: null,
+    dbClientEnabled: false,
+    dbClientLogin: null,
+    dbClientPassword: null,
+    dbClientDataLogin: null,
+    dbClientDataPassword: null,
+    dbClientEnabledAt: null,
+    dbClientEnabledBy: null,
+    dbClientTrustServerCertificate: true,
     server: makeServer("22"),
     ...overrides,
   };
@@ -132,6 +148,14 @@ function makeFrontendService(
     assistantDbPassword: null,
     assistantDbEnabledAt: null,
     assistantDbEnabledBy: null,
+    dbClientEnabled: false,
+    dbClientLogin: null,
+    dbClientPassword: null,
+    dbClientDataLogin: null,
+    dbClientDataPassword: null,
+    dbClientEnabledAt: null,
+    dbClientEnabledBy: null,
+    dbClientTrustServerCertificate: true,
     server: makeServer("33"),
     ...overrides,
   };
@@ -192,6 +216,33 @@ describe("sanitizeEnvironment", () => {
       assistantDbLogin: "menara_ro_appdb",
     });
     expect(JSON.stringify(safe)).not.toContain("assistant-ro-secret");
+  });
+
+  it("strips the DB client login's password, keeping the opt-in", () => {
+    const safe = sanitizeEnvironment(
+      makeProject({
+        services: [
+          makeDbService({
+            dbClientEnabled: true,
+            dbClientLogin: "menara_rw_appdb",
+            dbClientPassword: "db-client-rw-secret",
+            dbClientDataLogin: "menara_dw_appdb",
+            dbClientDataPassword: "db-client-dw-secret",
+          }),
+        ],
+      })
+    );
+    expect(dbService(safe)).not.toHaveProperty("dbClientPassword");
+    expect(dbService(safe)).toMatchObject({
+      dbClientEnabled: true,
+      dbClientLogin: "menara_rw_appdb",
+    });
+    expect(JSON.stringify(safe)).not.toContain("db-client-rw-secret");
+    expect(dbService(safe)).not.toHaveProperty("dbClientDataPassword");
+    expect(dbService(safe)).toMatchObject({
+      dbClientDataLogin: "menara_dw_appdb",
+    });
+    expect(JSON.stringify(safe)).not.toContain("db-client-dw-secret");
   });
 
   it("sets presence flags true when secrets are present", () => {

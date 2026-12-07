@@ -57,6 +57,9 @@ Work is organised as **projects**, each with **environments** (Dev, QA, Demo,
 - Services with their logs and actions, variables (secrets encrypted at rest),
   and databases with backup, restore (keeping the previous version, with Undo,
   see [`docs/database-restore.md`](docs/database-restore.md)) and provisioning.
+- A DB client to browse, edit and query an environment's databases with
+  logins made only for it, read-only on release and production except for
+  admin and infra (see [`docs/db-client.md`](docs/db-client.md)).
 - Mail capture through Mailpit, mock time, and a history of everything done to
   the environment.
 
@@ -230,6 +233,8 @@ If the plan looks right, run it again without `--dry-run`.
   and what CI has to send
 - [`docs/database-restore.md`](docs/database-restore.md): how a restore keeps
   the previous version, Undo, disk needs and the restore errors
+- [`docs/db-client.md`](docs/db-client.md): DB client access levels, logins,
+  typed confirm, sessions, audit, limits and errors
 - [`docs/time-mocking-api.md`](docs/time-mocking-api.md): the clock contract
   and how to implement it
 - [`docs/jira.md`](docs/jira.md): Jira sync

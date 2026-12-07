@@ -2,6 +2,7 @@ import { createHash, randomInt } from "node:crypto";
 import { assistantDbUnavailableReason } from "@/lib/assistant-db/availability";
 import { scramSha256Verifier } from "@/lib/assistant-db/scram";
 import {
+  dbStdinShellCommand,
   mysqlQuoteId,
   mysqlStdinCommand,
   pgQuoteId,
@@ -59,7 +60,27 @@ import {
 // (lib/jobs/commands#sqlcmdStdinCommand).
 
 export const ASSISTANT_DB_LOGIN_PREFIX = "menara_ro_";
+/**
+ * Every login name prefix Menara provisions: the read-only login here and
+ * the DB client's full and data logins (lib/db-client/provision). A SQL
+ * Server user carrying one of them is Menara's own, so a restored copy's
+ * stale one may be remapped or dropped.
+ */
+export const MENARA_LOGIN_PREFIXES = [
+  "menara_ro_",
+  "menara_rw_",
+  "menara_dw_",
+] as const;
+/** T-SQL: `column` starts with one of MENARA_LOGIN_PREFIXES (`_` escaped). */
+function mssqlMenaraName(column: string): string {
+  return `(${MENARA_LOGIN_PREFIXES.map(
+    (prefix) => `${column} LIKE N'${prefix.replaceAll("_", "[_]")}%'`
+  ).join(" OR ")})`;
+}
 export const ASSISTANT_DB_STATEMENT_TIMEOUT = "10s";
+// Shared by the Assistant's queries and the DB client's read sessions (each
+// holds one connection while open).
+export const ASSISTANT_DB_CONNECTION_LIMIT = 10;
 // Postgres identifiers are 63 bytes; SQL Server allows 128, kept at 63 too;
 // MySQL user names are 32 characters.
 const NAME_LIMITS: Record<DatabaseType, number> = {
@@ -77,13 +98,26 @@ export function assistantDbLoginName(
   engine: DatabaseType,
   dbName: string
 ): string {
+  return provisionedLoginName(ASSISTANT_DB_LOGIN_PREFIX, engine, dbName);
+}
+
+/**
+ * `<prefix><db name>` under the rules of assistantDbLoginName: the
+ * Assistant's read-only login and the DB client's full login
+ * (lib/db-client/provision) are named alike.
+ */
+export function provisionedLoginName(
+  prefix: string,
+  engine: DatabaseType,
+  dbName: string
+): string {
   const limit = NAME_LIMITS[engine];
   const clean = dbName.toLowerCase().replace(/[^a-z0-9_]/g, "_");
-  const plain = `${ASSISTANT_DB_LOGIN_PREFIX}${clean}`;
+  const plain = `${prefix}${clean}`;
   if (clean === dbName && plain.length <= limit) return plain;
   const hash = createHash("sha256").update(dbName).digest("hex").slice(0, 8);
-  const room = limit - ASSISTANT_DB_LOGIN_PREFIX.length - hash.length - 1;
-  return `${ASSISTANT_DB_LOGIN_PREFIX}${clean.slice(0, room)}_${hash}`;
+  const room = limit - prefix.length - hash.length - 1;
+  return `${prefix}${clean.slice(0, room)}_${hash}`;
 }
 
 const ALPHABET =
@@ -102,9 +136,12 @@ export function generateAssistantDbPassword(): string {
 }
 
 // Raised inside the provisioning scripts, recognised in their error output.
-const LOGIN_EXISTS = "menara-assistant-login-exists";
+export const LOGIN_EXISTS = "menara-assistant-login-exists";
 const LOGIN_MAPPED = "menara-assistant-login-mapped";
-const LOGIN_MISSING = "menara-assistant-login-missing";
+export const LOGIN_MISSING = "menara-assistant-login-missing";
+// SQL Server: a database whose owner is a sysadmin and that is TRUSTWORTHY
+// ON lets a db_owner member act as that owner on the server.
+export const DATABASE_TRUSTWORTHY = "menara-db-client-trustworthy";
 
 /** A rename found neither the old nor the new login on the server. */
 export class AssistantDbLoginMissing extends Error {
@@ -134,13 +171,14 @@ export class AssistantDbLoginRefused extends Error {
   }
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const NON_SYSTEM_SCHEMA =
+export const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const NON_SYSTEM_SCHEMA =
   "nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema'";
-const TABLE_KINDS = "('r', 'v', 'm', 'p', 'f')";
-const SEARCH_PATH = "SET search_path = pg_catalog, pg_temp;";
+export const TABLE_KINDS = "('r', 'v', 'm', 'p', 'f')";
+export const SEARCH_PATH = "SET search_path = pg_catalog, pg_temp;";
 // What lib/assistant-db/scram produces: nothing a literal must escape.
-const SCRAM_VERIFIER =
+export const SCRAM_VERIFIER =
   /^SCRAM-SHA-256\$[0-9]+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
 
 // --- Postgres ------------------------------------------------------------------
@@ -186,11 +224,6 @@ export function pgEnableAssistantDbSql(input: {
   const dbLit = pgQuoteLiteral(input.database);
   const roleLit = pgQuoteLiteral(input.role);
   const markerLit = pgQuoteLiteral(provisionedRoleMarker(input.environmentId));
-  const appRoles = input.appRoles.length
-    ? `UNION SELECT oid FROM pg_roles WHERE ${input.appRoles
-        .map((r) => `rolname = ${pgQuoteLiteral(r)}`)
-        .join(" OR ")}`
-    : "";
   // DO bodies are ordinary string literals (pgQuoteLiteral), as in
   // lib/provisioning/database: a quoted name inside can never end one early.
   const guard = [
@@ -219,6 +252,37 @@ export function pgEnableAssistantDbSql(input: {
     "  END IF;",
     "END",
   ].join("\n");
+  const { grants, verify } = pgReadGrantBlocks(input);
+  return [
+    SEARCH_PATH,
+    `DO ${pgQuoteLiteral(guard)};`,
+    `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT ${ASSISTANT_DB_CONNECTION_LIMIT} PASSWORD ${verifierLit ?? "NULL"};`,
+    `ALTER ROLE ${role} SET default_transaction_read_only = on;`,
+    `ALTER ROLE ${role} SET statement_timeout = ${pgQuoteLiteral(ASSISTANT_DB_STATEMENT_TIMEOUT)};`,
+    `GRANT CONNECT ON DATABASE ${db} TO ${role};`,
+    `DO ${pgQuoteLiteral(grants)};`,
+    `DO ${pgQuoteLiteral(verify)};`,
+    "",
+  ].join("\n");
+}
+
+/**
+ * The two DO bodies that give the read-only role its rights in the
+ * connected database and then prove it can't write there (see
+ * pgEnableAssistantDbSql): USAGE + SELECT on every non-system schema and
+ * table, default privileges for the owners and `appRoles`, then the
+ * refusals.
+ */
+function pgReadGrantBlocks(input: { role: string; appRoles: string[] }): {
+  grants: string;
+  verify: string;
+} {
+  const roleLit = pgQuoteLiteral(input.role);
+  const appRoles = input.appRoles.length
+    ? `UNION SELECT oid FROM pg_roles WHERE ${input.appRoles
+        .map((r) => `rolname = ${pgQuoteLiteral(r)}`)
+        .join(" OR ")}`
+    : "";
   const grants = [
     "DECLARE s record; o record;",
     "BEGIN",
@@ -264,12 +328,87 @@ export function pgEnableAssistantDbSql(input: {
     "  END IF;",
     "END",
   ].join("\n");
+  return { grants, verify };
+}
+
+/**
+ * The role-level settings every login the DB client holds sessions with
+ * gets, so a connection an exec bridge or a crashed app left open cannot
+ * hold a backend forever: an open transaction ends after 10 minutes idle
+ * (the DB client rolls back after 5), a session after 30 (it closes after
+ * 15). `idle_session_timeout` exists from Postgres 14; older servers keep
+ * only the transaction bound. A login can lift its own settings; the DB
+ * client never does.
+ */
+export const PG_DB_CLIENT_IDLE = {
+  idleInTransaction: "10min",
+  idleSession: "30min",
+} as const;
+
+/** The DO body that sets PG_DB_CLIENT_IDLE on the role `roleLit` names. */
+export function pgIdleSettingsBlock(roleLit: string): string {
+  return [
+    "BEGIN",
+    `  EXECUTE format('ALTER ROLE %I SET idle_in_transaction_session_timeout = %L', ${roleLit}, ${pgQuoteLiteral(PG_DB_CLIENT_IDLE.idleInTransaction)});`,
+    "  IF current_setting('server_version_num')::int >= 140000 THEN",
+    `    EXECUTE format('ALTER ROLE %I SET idle_session_timeout = %L', ${roleLit}, ${pgQuoteLiteral(PG_DB_CLIENT_IDLE.idleSession)});`,
+    "  END IF;",
+    "END",
+  ].join("\n");
+}
+
+/**
+ * Gives the existing read-only role its rights in one more database of the
+ * environment (the DB client opens it read-only): CONNECT, then the same
+ * grants, default privileges and refusals as pgEnableAssistantDbSql, run as
+ * postgres connected to `database` in one transaction. The role must exist
+ * and carry this environment's marker (else LOGIN_MISSING / refused); it is
+ * never created here. `passwordVerifier` sets its password (a container
+ * role has none until the DB client needs one: it logs in over TCP).
+ * `appRoles`: the binding's role and the DB client's full login, whose new
+ * tables stay readable.
+ */
+export function pgGrantAssistantDbSql(input: {
+  database: string;
+  role: string;
+  environmentId: string;
+  appRoles: string[];
+  passwordVerifier?: string;
+}): string {
+  if (!UUID.test(input.environmentId)) {
+    throw new Error("environmentId must be a uuid");
+  }
+  const verifier = input.passwordVerifier;
+  if (verifier !== undefined && !SCRAM_VERIFIER.test(verifier)) {
+    throw new Error("passwordVerifier must be a SCRAM-SHA-256 verifier");
+  }
+  const db = pgQuoteId(input.database);
+  const role = pgQuoteId(input.role);
+  const dbLit = pgQuoteLiteral(input.database);
+  const roleLit = pgQuoteLiteral(input.role);
+  const guard = [
+    "DECLARE role_oid oid;",
+    "BEGIN",
+    `  IF current_database() <> ${dbLit} THEN`,
+    `    RAISE EXCEPTION 'connected to % instead of %', current_database(), ${dbLit};`,
+    "  END IF;",
+    `  SELECT oid INTO role_oid FROM pg_roles WHERE rolname = ${roleLit};`,
+    "  IF role_oid IS NULL THEN",
+    `    RAISE EXCEPTION '${LOGIN_MISSING}: role % not found', ${roleLit};`,
+    "  END IF;",
+    `  IF ${pgIsNotMarked("shobj_description(role_oid, 'pg_authid')", input.environmentId)} THEN`,
+    `    RAISE EXCEPTION 'role % was not created by Menara for this environment', ${roleLit};`,
+    "  END IF;",
+    "END",
+  ].join("\n");
+  const { grants, verify } = pgReadGrantBlocks(input);
   return [
     SEARCH_PATH,
     `DO ${pgQuoteLiteral(guard)};`,
-    `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 5 PASSWORD ${verifierLit ?? "NULL"};`,
-    `ALTER ROLE ${role} SET default_transaction_read_only = on;`,
-    `ALTER ROLE ${role} SET statement_timeout = ${pgQuoteLiteral(ASSISTANT_DB_STATEMENT_TIMEOUT)};`,
+    ...(verifier === undefined
+      ? []
+      : [`ALTER ROLE ${role} PASSWORD ${pgQuoteLiteral(verifier)};`]),
+    `DO ${pgQuoteLiteral(pgIdleSettingsBlock(roleLit))};`,
     `GRANT CONNECT ON DATABASE ${db} TO ${role};`,
     `DO ${pgQuoteLiteral(grants)};`,
     `DO ${pgQuoteLiteral(verify)};`,
@@ -277,33 +416,127 @@ export function pgEnableAssistantDbSql(input: {
   ].join("\n");
 }
 
+// conninfo `dbname='…'` (\ and ' escaped) as base64 without line breaks: a
+// database name reaches neither the shell nor psql's option parser as is.
+const PG_CONNINFO_BASE64 = [
+  "translate(encode(convert_to(",
+  `    'dbname=''' || replace(replace(d.datname, '\\', '\\\\'), '''', '\\''') || '''',`,
+  "    'UTF8'), 'base64'), E'\\n', '')",
+].join("\n");
+
 /**
- * Drops the role: its privileges and default privileges in the connected
- * database first (DROP OWNED also revokes CONNECT, a shared object), then the
- * role. A role that is already gone is fine; one without this environment's
- * marker is refused.
+ * Drops a role Menara made for the environment from the whole cluster, as
+ * postgres: one shell pipeline on the database host. Postgres keeps a role's
+ * privileges, default privileges and owned objects per database, and DROP
+ * ROLE refuses while any database holds one, so:
+ *   1. in `postgres`: refuse a role without this environment's marker, stop
+ *      its logins (NOLOGIN, end its sessions) and list the databases that
+ *      hold anything of it (pg_shdepend);
+ *   2. in each of them: with `reassignOwned`, its objects go to the
+ *      database's owner (tables the DB client's full login made stay); then
+ *      DROP OWNED revokes its privileges and default privileges (and drops
+ *      what it still owns: nothing, after reassigning);
+ *   3. in `postgres`: the same there, then DROP ROLE.
+ * A role that is already gone is fine. A previous copy a restore kept
+ * (D__previous) is covered like any database.
  */
-export function pgDisableAssistantDbSql(input: {
+export function pgDropRolePipeline(input: {
   role: string;
   environmentId: string;
+  reassignOwned: boolean;
+}): string {
+  if (!UUID.test(input.environmentId)) {
+    throw new Error("environmentId must be a uuid");
+  }
+  const roleLit = pgQuoteLiteral(input.role);
+  const refuse = [
+    `  IF ${pgIsNotMarked("shobj_description(role_oid, 'pg_authid')", input.environmentId)} THEN`,
+    `    RAISE EXCEPTION 'role % was not created by Menara for this environment', ${roleLit};`,
+    "  END IF;",
+  ];
+  const stop = [
+    "DECLARE role_oid oid;",
+    "BEGIN",
+    `  SELECT oid INTO role_oid FROM pg_roles WHERE rolname = ${roleLit};`,
+    "  IF role_oid IS NULL THEN RETURN; END IF;",
+    ...refuse,
+    `  EXECUTE format('ALTER ROLE %I NOLOGIN', ${roleLit});`,
+    "  PERFORM pg_terminate_backend(pid) FROM pg_stat_activity WHERE usesysid = role_oid;",
+    "END",
+  ].join("\n");
+  const list = [
+    `SELECT ${PG_CONNINFO_BASE64}`,
+    "  FROM pg_database d",
+    "  WHERE d.datallowconn AND d.datname <> 'postgres' AND d.oid IN (",
+    "    SELECT s.dbid FROM pg_shdepend s JOIN pg_roles r ON r.oid = s.refobjid",
+    `    WHERE s.refclassid = 'pg_authid'::regclass AND r.rolname = ${roleLit})`,
+    "  ORDER BY d.datname;",
+  ].join("\n");
+  const cleanup = (dropRole: boolean) => pgDropOwnedSql({ ...input, dropRole });
+  const prepare = [SEARCH_PATH, `DO ${pgQuoteLiteral(stop)};`, list, ""].join(
+    "\n"
+  );
+  const psql = "psql -X -q -v ON_ERROR_STOP=on -U postgres";
+  return [
+    `list=$(printf '%s\\n' ${shq(prepare)} | ${psql} -At -d postgres) || exit 1`,
+    `for b in $list; do c=$(printf '%s' "$b" | base64 -d) || exit 1; printf '%s\\n' ${shq(cleanup(false))} | ${psql} -1 -d "$c" || exit 1; done`,
+    `printf '%s\\n' ${shq(cleanup(true))} | ${psql} -1 -d postgres`,
+  ].join("; ");
+}
+
+/**
+ * In the connected database: refuses a role without this environment's
+ * marker; with `reassignOwned`, gives what it owns to the database's owner;
+ * revokes its privileges and default privileges there and on shared
+ * objects (DROP OWNED; it drops what the role still owns); with `dropRole`,
+ * drops the role (which Postgres refuses while another database still
+ * holds anything of it: see pgDropRolePipeline). A role already gone is
+ * fine.
+ */
+export function pgDropOwnedSql(input: {
+  role: string;
+  environmentId: string;
+  reassignOwned: boolean;
+  dropRole: boolean;
 }): string {
   if (!UUID.test(input.environmentId)) {
     throw new Error("environmentId must be a uuid");
   }
   const roleLit = pgQuoteLiteral(input.role);
   const drop = [
-    "DECLARE role_oid oid;",
+    "DECLARE role_oid oid; owner name;",
     "BEGIN",
     `  SELECT oid INTO role_oid FROM pg_roles WHERE rolname = ${roleLit};`,
     "  IF role_oid IS NULL THEN RETURN; END IF;",
     `  IF ${pgIsNotMarked("shobj_description(role_oid, 'pg_authid')", input.environmentId)} THEN`,
     `    RAISE EXCEPTION 'role % was not created by Menara for this environment', ${roleLit};`,
     "  END IF;",
+    ...(input.reassignOwned
+      ? [
+          "  SELECT r.rolname INTO owner FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba",
+          "    WHERE d.datname = current_database();",
+          `  EXECUTE format('REASSIGN OWNED BY %I TO %I', ${roleLit}, owner);`,
+        ]
+      : []),
     `  EXECUTE format('DROP OWNED BY %I', ${roleLit});`,
-    `  EXECUTE format('DROP ROLE %I', ${roleLit});`,
+    ...(input.dropRole
+      ? [`  EXECUTE format('DROP ROLE %I', ${roleLit});`]
+      : []),
     "END",
   ].join("\n");
   return [SEARCH_PATH, `DO ${pgQuoteLiteral(drop)};`, ""].join("\n");
+}
+
+/**
+ * Drops the read-only role in the connected database (pgDropOwnedSql: its
+ * privileges first, then the role); the last step of
+ * pgDisableAssistantDbPipeline.
+ */
+export function pgDisableAssistantDbSql(input: {
+  role: string;
+  environmentId: string;
+}): string {
+  return pgDropOwnedSql({ ...input, reassignOwned: false, dropRole: true });
 }
 
 /**
@@ -396,24 +629,16 @@ export function pgAssistantDbCheckCommand(
 }
 
 /**
- * The inner shell command that runs pgDisableAssistantDbSql against the
- * environment's database when it still exists (its grants live there),
- * else against `postgres`.
+ * The inner shell command that drops the read-only role from every database
+ * of the cluster that holds a grant of it (the environment's own, those the
+ * DB client opened read-only, a restore's previous copies), then the role
+ * (pgDropRolePipeline; it owns nothing to keep).
  */
 export function pgDisableAssistantDbPipeline(input: {
-  database: string;
   role: string;
   environmentId: string;
 }): string {
-  const { database } = input;
-  const sql = pgDisableAssistantDbSql(input);
-  const exists =
-    `exists=$(psql -X -At -v ON_ERROR_STOP=on -U postgres -d postgres ` +
-    `-c ${shq(`SELECT 1 FROM pg_database WHERE datname = ${pgQuoteLiteral(database)}`)}) || exit 1`;
-  return (
-    `${exists}; if [ "$exists" = 1 ]; then target=${shq(database)}; else target=postgres; fi; ` +
-    `printf '%s\\n' ${shq(sql)} | ${PSQL_ADMIN} -d "$target"`
-  );
+  return pgDropRolePipeline({ ...input, reassignOwned: false });
 }
 
 // --- SQL Server ----------------------------------------------------------------
@@ -454,10 +679,20 @@ export function mssqlEnableAssistantDbSql(input: {
    * so a user left in one does not refuse the login.
    */
   previousCopies?: string[];
+  /**
+   * The environment's other databases the DB client gave this login read
+   * rights on (db_client_grants): its users there are the environment's
+   * own, not a reach into another database.
+   */
+  grantedDatabases?: string[];
 }): string {
+  const skipped = [
+    ...(input.previousCopies ?? []),
+    ...(input.grantedDatabases ?? []),
+  ];
   const skipCopies =
-    input.previousCopies && input.previousCopies.length > 0
-      ? ` AND name NOT IN (${input.previousCopies
+    skipped.length > 0
+      ? ` AND name NOT IN (${skipped
           .map((name) => `N'${sqlQuoteString(name)}'`)
           .join(", ")})`
       : "";
@@ -577,34 +812,192 @@ export function mssqlDropAssistantDbUserSql(input: {
   ].join("\n");
 }
 
-/** Drops the user (when the database exists), ends the login's sessions, drops the login. */
-export function mssqlDisableAssistantDbSql(input: {
+/**
+ * Drops, from `database`, the users carrying one of Menara's login prefixes
+ * whose SID matches no login on this server: after a restore, the source
+ * server's (or an earlier off/on's) users came along. Schemas they own go to
+ * dbo first, so the user can go and the objects stay. Users of an existing
+ * login, Menara's or not, are left alone. Idempotent.
+ */
+export function mssqlDropOrphanedMenaraUsersSql(input: {
   database: string;
-  login: string;
 }): string {
   const inDatabase = [
-    "DECLARE @q nvarchar(max);",
-    "IF DATABASE_PRINCIPAL_ID(@login) IS NOT NULL",
+    "DECLARE @user sysname, @q nvarchar(max);",
+    "DECLARE orphans CURSOR LOCAL FAST_FORWARD FOR",
+    "  SELECT dp.name FROM sys.database_principals dp",
+    "  WHERE dp.type = 'S' AND dp.authentication_type = 1",
+    `    AND ${mssqlMenaraName("dp.name")}`,
+    "    AND NOT EXISTS (SELECT 1 FROM sys.server_principals sp WHERE sp.sid = dp.sid);",
+    "OPEN orphans;",
+    "FETCH NEXT FROM orphans INTO @user;",
+    "WHILE @@FETCH_STATUS = 0",
     "BEGIN",
-    "  SET @q = N'DROP USER ' + QUOTENAME(@login);",
+    "  SET @q = N'';",
+    "  SELECT @q = @q + N'ALTER AUTHORIZATION ON SCHEMA::' + QUOTENAME(s.name) + N' TO dbo;'",
+    "    FROM sys.schemas s WHERE s.principal_id = DATABASE_PRINCIPAL_ID(@user);",
+    "  IF @q <> N'' EXEC (@q);",
+    "  SET @q = N'DROP USER ' + QUOTENAME(@user);",
+    "  EXEC (@q);",
+    "  FETCH NEXT FROM orphans INTO @user;",
+    "END",
+    "CLOSE orphans;",
+    "DEALLOCATE orphans;",
+  ].join("\n");
+  return [
+    "SET NOCOUNT ON;",
+    "SET XACT_ABORT ON;",
+    `DECLARE @db sysname = N'${sqlQuoteString(input.database)}';`,
+    "DECLARE @sql nvarchar(max);",
+    "IF DB_ID(@db) IS NULL THROW 50000, N'database not found', 1;",
+    `SET @sql = N'USE ' + QUOTENAME(@db) + N';' + NCHAR(10) + N'${sqlQuoteString(inDatabase)}';`,
+    "EXEC sp_executesql @sql;",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Drops a login Menara made from the whole server: its user in every online
+ * user database (found by the login's SID, whatever the user's name; schemas
+ * it owns go to dbo first, so the user can go and their objects stay), then
+ * its sessions, then the login. A login that is already gone is fine.
+ * Users in an offline database are left behind as orphans (no login).
+ */
+export function mssqlDropLoginSql(input: { login: string }): string {
+  const inDatabase = [
+    "DECLARE @user sysname, @q nvarchar(max) = N'';",
+    "SELECT @user = name FROM sys.database_principals WHERE sid = @sid AND name <> N'dbo';",
+    "IF @user IS NOT NULL",
+    "BEGIN",
+    "  SELECT @q = @q + N'ALTER AUTHORIZATION ON SCHEMA::' + QUOTENAME(s.name) + N' TO dbo;'",
+    "    FROM sys.schemas s WHERE s.principal_id = DATABASE_PRINCIPAL_ID(@user);",
+    "  IF @q <> N'' EXEC (@q);",
+    "  SET @q = N'DROP USER ' + QUOTENAME(@user);",
     "  EXEC (@q);",
     "END",
   ].join("\n");
   return [
-    ...mssqlDeclares(input),
-    "IF DB_ID(@db) IS NOT NULL",
+    "SET NOCOUNT ON;",
+    "SET XACT_ABORT ON;",
+    `DECLARE @login sysname = N'${sqlQuoteString(input.login)}';`,
+    "DECLARE @sql nvarchar(max), @sid varbinary(85) = SUSER_SID(@login), @db sysname;",
+    "IF @sid IS NOT NULL",
     "BEGIN",
-    `  SET @sql = N'USE ' + QUOTENAME(@db) + N';' + NCHAR(10) + N'${sqlQuoteString(inDatabase)}';`,
-    "  EXEC sp_executesql @sql, N'@login sysname', @login = @login;",
-    "END",
-    "IF SUSER_ID(@login) IS NOT NULL",
-    "BEGIN",
+    "  DECLARE dbs CURSOR LOCAL FAST_FORWARD FOR",
+    "    SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0;",
+    "  OPEN dbs;",
+    "  FETCH NEXT FROM dbs INTO @db;",
+    "  WHILE @@FETCH_STATUS = 0",
+    "  BEGIN",
+    `    SET @sql = N'USE ' + QUOTENAME(@db) + N';' + NCHAR(10) + N'${sqlQuoteString(inDatabase)}';`,
+    "    EXEC sp_executesql @sql, N'@sid varbinary(85)', @sid = @sid;",
+    "    FETCH NEXT FROM dbs INTO @db;",
+    "  END",
+    "  CLOSE dbs;",
+    "  DEALLOCATE dbs;",
     "  SET @sql = N'';",
     "  SELECT @sql = @sql + N'KILL ' + CAST(session_id AS nvarchar(10)) + N';' FROM sys.dm_exec_sessions WHERE login_name = @login;",
     "  EXEC (@sql);",
     "  SET @sql = N'DROP LOGIN ' + QUOTENAME(@login);",
     "  EXEC (@sql);",
     "END",
+    "",
+  ].join("\n");
+}
+
+/** Drops the read-only login with its users in every database (mssqlDropLoginSql). */
+export function mssqlDisableAssistantDbSql(input: { login: string }): string {
+  return mssqlDropLoginSql(input);
+}
+
+/**
+ * Gives an existing login (Menara's own) a user in `database`, member of
+ * `role`: db_datareader for the read-only login, db_datawriter (with
+ * db_datareader) for the DB client's data login — both refused when their
+ * user there holds any other role or a permission besides CONNECT —,
+ * db_owner for the DB client's
+ * full login (refused, before any change, in a TRUSTWORTHY database whose
+ * owner is a sysadmin: a db_owner there can act as that owner on the whole
+ * server). The user is found by the login's SID, so one a remark renamed is
+ * reused; a new one is named after the login, default schema dbo. A user of
+ * that name whose SID matches no login (restored from another server, or
+ * left by an earlier off/on) or another of Menara's own logins is remapped
+ * to this login (`ALTER USER … WITH LOGIN`) before the role checks, all in
+ * one transaction, so a refused check leaves no remap; one that belongs to
+ * any other existing login is refused. Idempotent.
+ */
+export function mssqlGrantDatabaseSql(input: {
+  database: string;
+  login: string;
+  role: "db_datareader" | "db_datawriter" | "db_owner";
+}): string {
+  // The read-only and data logins hold exactly these roles, nothing else.
+  const fixedRoles =
+    input.role === "db_datareader"
+      ? ["db_datareader"]
+      : input.role === "db_datawriter"
+        ? ["db_datareader", "db_datawriter"]
+        : null;
+  const inDatabase = [
+    "DECLARE @q nvarchar(max), @user sysname, @m nvarchar(2048);",
+    "SELECT @user = name FROM sys.database_principals WHERE sid = SUSER_SID(@login);",
+    "IF @user = N'dbo' THROW 50000, N'the login owns this database', 1;",
+    "IF @user IS NULL",
+    "BEGIN",
+    // A user of the login's name but another SID: a restored copy's (its
+    // login lives on the source server, or an earlier off/on made a new
+    // SID). An orphan, or one mapped to another of Menara's own logins, is
+    // remapped to this login; one of another existing login, a user without
+    // a login or a contained user stays refused.
+    "  DECLARE @named varbinary(85), @owner sysname;",
+    "  SELECT @named = sid FROM sys.database_principals WHERE name = @login AND type = 'S' AND authentication_type = 1;",
+    "  IF @named IS NOT NULL SELECT @owner = name FROM sys.server_principals WHERE sid = @named;",
+    "  IF DATABASE_PRINCIPAL_ID(@login) IS NOT NULL",
+    `    AND (@named IS NULL OR (@owner IS NOT NULL AND NOT ${mssqlMenaraName("@owner")}))`,
+    `    THROW 50000, N'${LOGIN_EXISTS}: a database user with that name belongs to another login', 1;`,
+    "  IF @named IS NOT NULL",
+    "    SET @q = N'ALTER USER ' + QUOTENAME(@login) + N' WITH LOGIN = ' + QUOTENAME(@login);",
+    "  ELSE",
+    "    SET @q = N'CREATE USER ' + QUOTENAME(@login) + N' FOR LOGIN ' + QUOTENAME(@login) + N' WITH DEFAULT_SCHEMA = dbo';",
+    "  EXEC (@q);",
+    "  SET @user = @login;",
+    "END",
+    ...(fixedRoles
+      ? [
+          "IF EXISTS (SELECT 1 FROM sys.database_role_members rm JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id",
+          `  WHERE rm.member_principal_id = DATABASE_PRINCIPAL_ID(@user) AND r.name NOT IN (${fixedRoles.map((r) => `N'${r}'`).join(", ")}))`,
+          `  THROW 50000, N'the database user holds roles besides ${fixedRoles.join(" and ")}', 1;`,
+          "IF EXISTS (SELECT 1 FROM sys.database_permissions WHERE grantee_principal_id = DATABASE_PRINCIPAL_ID(@user)",
+          "  AND permission_name <> N'CONNECT' AND state IN ('G', 'W'))",
+          "  THROW 50000, N'the database user holds permissions besides CONNECT', 1;",
+        ]
+      : []),
+    ...(fixedRoles ?? [input.role]).flatMap((role) => [
+      `SET @q = N'ALTER ROLE ${role} ADD MEMBER ' + QUOTENAME(@user);`,
+      "EXEC (@q);",
+    ]),
+  ].join("\n");
+  return [
+    "SET NOCOUNT ON;",
+    "SET XACT_ABORT ON;",
+    `DECLARE @db sysname = N'${sqlQuoteString(input.database)}';`,
+    `DECLARE @login sysname = N'${sqlQuoteString(input.login)}';`,
+    "DECLARE @sql nvarchar(max);",
+    "IF DB_ID(@db) IS NULL THROW 50000, N'database not found', 1;",
+    `IF SUSER_SID(@login) IS NULL THROW 50000, N'${LOGIN_MISSING}: login not found', 1;`,
+    ...(fixedRoles
+      ? []
+      : [
+          "IF EXISTS (SELECT 1 FROM sys.databases WHERE name = @db AND is_trustworthy_on = 1",
+          "  AND (owner_sid = 0x01 OR IS_SRVROLEMEMBER(N'sysadmin', SUSER_SNAME(owner_sid)) = 1))",
+          `  THROW 50000, N'${DATABASE_TRUSTWORTHY}: the database is TRUSTWORTHY and owned by a sysadmin', 1;`,
+        ]),
+    `SET @sql = N'USE ' + QUOTENAME(@db) + N';' + NCHAR(10) + N'${sqlQuoteString(inDatabase)}';`,
+    // One transaction: a refusal after a remap or a new user (a role or
+    // permission check) undoes them (XACT_ABORT rolls back on THROW).
+    "BEGIN TRANSACTION;",
+    "EXEC sp_executesql @sql, N'@login sysname', @login = @login;",
+    "COMMIT TRANSACTION;",
     "",
   ].join("\n");
 }
@@ -660,9 +1053,17 @@ export function mssqlRenameAssistantDbSql(input: {
 // whatever the server's NO_BACKSLASH_ESCAPES setting.
 const MYSQL_SAFE = /^[A-Za-z0-9_]+$/;
 
-function mysqlAccount(user: string): string {
+/**
+ * `'user'@'host'`: 127.0.0.1 is the Assistant's (it connects over the
+ * container's loopback); `%` is for the DB client, whose tunnel reaches the
+ * engine from the server's side of the container network.
+ */
+export function mysqlAccount(
+  user: string,
+  host: "127.0.0.1" | "%" = "127.0.0.1"
+): string {
   if (!MYSQL_SAFE.test(user)) throw new Error("unexpected MySQL user name");
-  return `'${user}'@'127.0.0.1'`;
+  return `'${user}'@'${host}'`;
 }
 
 /**
@@ -670,7 +1071,7 @@ function mysqlAccount(user: string): string {
  * backquoted), so they are escaped, else `kestrel_qa` would also match
  * `kestrelXqa`.
  */
-function mysqlGrantDatabase(database: string): string {
+export function mysqlGrantDatabase(database: string): string {
   return mysqlQuoteId(database.replace(/[\\_%]/g, (c) => `\\${c}`));
 }
 
@@ -695,11 +1096,11 @@ export function mysqlEnableAssistantDbSql(input: {
   return [
     ...(input.adopt
       ? [
-          `CREATE USER IF NOT EXISTS ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS 5;`,
-          `ALTER USER ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS 5;`,
+          `CREATE USER IF NOT EXISTS ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
+          `ALTER USER ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
         ]
       : [
-          `CREATE USER ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS 5;`,
+          `CREATE USER ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
         ]),
     `REVOKE ALL PRIVILEGES, GRANT OPTION FROM ${account};`,
     `GRANT SELECT ON ${mysqlGrantDatabase(input.database)}.* TO ${account};`,
@@ -720,16 +1121,55 @@ export function mysqlAssistantDbUsersSql(users: string[]): string {
     .join(", ")});`;
 }
 
-/** Renames the account (its privileges move with it). */
+/**
+ * Renames the account (its privileges move with it). The DB client's `%`
+ * account of the old name goes: the next read-only open in the DB client
+ * makes it again under the new name.
+ */
 export function mysqlRenameAssistantDbSql(input: {
   from: string;
   to: string;
 }): string {
-  return `RENAME USER ${mysqlAccount(input.from)} TO ${mysqlAccount(input.to)};`;
+  return [
+    `RENAME USER ${mysqlAccount(input.from)} TO ${mysqlAccount(input.to)};`,
+    `DROP USER IF EXISTS ${mysqlAccount(input.from, "%")};`,
+  ].join("\n");
 }
 
+/** Drops both accounts of the read-only user (the DB client's `%` one too). */
 export function mysqlDisableAssistantDbSql(input: { user: string }): string {
-  return `DROP USER IF EXISTS ${mysqlAccount(input.user)};`;
+  return `DROP USER IF EXISTS ${mysqlAccount(input.user)}, ${mysqlAccount(input.user, "%")};`;
+}
+
+/**
+ * Gives the read-only user SELECT on one more database of the environment
+ * (the DB client opens it read-only). The DB client connects through the
+ * container network, not the loopback, so the user gets a `%` account too,
+ * with the same password and the same rights. Run as the admin; the
+ * password is generated (nothing to escape) and travels on stdin.
+ */
+export function mysqlGrantReadDatabaseSql(input: {
+  database: string;
+  user: string;
+  password: string;
+}): string {
+  const local = mysqlAccount(input.user);
+  const any = mysqlAccount(input.user, "%");
+  if (!MYSQL_SAFE.test(input.password)) {
+    throw new Error("unexpected MySQL password characters");
+  }
+  const pw = `'${input.password}'`;
+  const target = `${mysqlGrantDatabase(input.database)}.*`;
+  return [
+    `CREATE USER IF NOT EXISTS ${any} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
+    `ALTER USER ${any} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
+    // Global level only (database rights stay); two statements: MariaDB
+    // refuses ALL with GRANT OPTION outside the all-levels form.
+    `REVOKE ALL PRIVILEGES ON *.* FROM ${any};`,
+    `REVOKE GRANT OPTION ON *.* FROM ${any};`,
+    `GRANT SELECT ON ${target} TO ${local};`,
+    `GRANT SELECT ON ${target} TO ${any};`,
+  ].join("\n");
 }
 
 // --- Runners -------------------------------------------------------------------
@@ -837,6 +1277,8 @@ export async function enableAssistantDbLogin(
     password: string | null;
     /** SQL Server: the restore's previous copies on the server (see mssqlEnableAssistantDbSql). */
     previousCopies?: string[];
+    /** SQL Server: the databases the DB client granted the login (see mssqlEnableAssistantDbSql). */
+    grantedDatabases?: string[];
   }
 ): Promise<{ login: string; password: string | null }> {
   const service = ready(input);
@@ -919,6 +1361,7 @@ export async function enableAssistantDbLogin(
         password,
         adopt,
         previousCopies: opts.previousCopies,
+        grantedDatabases: opts.grantedDatabases,
       });
       await run(
         creds,
@@ -1049,7 +1492,6 @@ export async function disableAssistantDbLogin(
   const creds = sshTarget(service.server);
   if (service.dbType === "postgres") {
     const pipeline = pgDisableAssistantDbPipeline({
-      database: service.dbName,
       role: opts.login,
       environmentId: opts.environmentId,
     });
@@ -1063,7 +1505,7 @@ export async function disableAssistantDbLogin(
       creds,
       sqlcmdStdinCommand(admin, service.serviceType, service.serviceName),
       secrets,
-      `${service.dbPassword}\n${mssqlDisableAssistantDbSql({ database: service.dbName, login: opts.login })}`
+      `${service.dbPassword}\n${mssqlDisableAssistantDbSql({ login: opts.login })}`
     );
     return;
   }
@@ -1150,8 +1592,8 @@ export async function renameAssistantDbLogin(
 // Postgres admin work runs as its OS user on systemd (peer auth); inside a
 // container the exec already lands on the trusted local socket. `asSshUser`:
 // no user switch (systemd's login check over 127.0.0.1 with a password).
-function pgShell(
-  service: Ready,
+export function pgShell(
+  service: Pick<Ready, "serviceType" | "serviceName" | "server">,
   inner: string,
   opts: { asSshUser?: boolean } = {}
 ): string {
@@ -1162,6 +1604,124 @@ function pgShell(
     opts.asSshUser ? {} : { runAsUser: "postgres", server: service.server }
   );
 }
+
+/**
+ * psql as postgres in `database` (one transaction), its script on stdin:
+ * through sudo on systemd (peer auth), `<runtime> exec -i` into a container.
+ * For scripts that carry a secret (a SCRAM verifier), which must stay out
+ * of argv.
+ */
+export function pgAdminWithStdin(
+  service: Pick<Ready, "serviceType" | "serviceName" | "server">,
+  database: string,
+  sql: string
+): { command: string; stdin: string } {
+  const psql = pgAssistantDbAdminPsql(database);
+  if (service.serviceType === "systemd") {
+    return privilegedWithStdin(psql, service.server, {
+      runAsUser: "postgres",
+      stdin: sql,
+    });
+  }
+  return {
+    command: dbStdinShellCommand(
+      service.serviceType,
+      service.serviceName,
+      psql
+    ),
+    stdin: sql,
+  };
+}
+
+/**
+ * Gives the environment's read-only login its rights in `database` too, so
+ * the DB client can open that database read-only with it (Goal 2). The
+ * login must be the one the environment records (`login`); it is never
+ * created here (AssistantDbLoginMissing when it is gone). Postgres: also
+ * sets its password from `password`, or a new one when there is none
+ * (container roles have none: the Assistant uses the trusted socket, the
+ * DB client logs in over TCP). SQL Server: a db_datareader user there.
+ * MySQL: SELECT there, for its loopback and its `%` account. Returns the
+ * password the login now has (the caller stores it encrypted). Errors
+ * never carry a password.
+ */
+export async function grantAssistantDbDatabase(
+  input: AssistantDbService,
+  opts: {
+    environmentId: string;
+    login: string;
+    password: string | null;
+    database: string;
+    /** Roles whose new tables stay readable: the binding role, the DB client's full login. */
+    appRoles: string[];
+  }
+): Promise<{ password: string | null }> {
+  const service = ready(input);
+  const creds = sshTarget(service.server);
+  const missing = (error: unknown) => {
+    const refused = refusalOf(error, opts.login);
+    const message = error instanceof Error ? error.message : String(error);
+    return message.includes(LOGIN_MISSING)
+      ? new AssistantDbLoginMissing(opts.login)
+      : refused;
+  };
+  if (service.dbType === "postgres") {
+    const password = opts.password ?? generateAssistantDbPassword();
+    const verifier = await scramSha256Verifier(password);
+    const sql = pgGrantAssistantDbSql({
+      database: opts.database,
+      role: opts.login,
+      environmentId: opts.environmentId,
+      appRoles: opts.appRoles,
+      passwordVerifier: verifier,
+    });
+    const admin = pgAdminWithStdin(service, opts.database, sql);
+    await run(
+      creds,
+      admin.command,
+      [...secretsOf(service, password), verifier],
+      admin.stdin
+    ).catch((error: unknown) => {
+      throw missing(error);
+    });
+    return { password };
+  }
+  const password = opts.password;
+  if (!password) throw new AssistantDbLoginMissing(opts.login);
+  const admin = dbAdminUser(service.dbType, service.dbUser);
+  const secrets = secretsOf(service, password);
+  const sql =
+    service.dbType === "mssql"
+      ? mssqlGrantDatabaseSql({
+          database: opts.database,
+          login: opts.login,
+          role: "db_datareader",
+        })
+      : mysqlGrantReadDatabaseSql({
+          database: opts.database,
+          user: opts.login,
+          password,
+        });
+  const command =
+    service.dbType === "mssql"
+      ? sqlcmdStdinCommand(admin, service.serviceType, service.serviceName)
+      : mysqlStdinCommand(admin, service.serviceType, service.serviceName);
+  await run(
+    creds,
+    command,
+    secrets,
+    `${service.dbPassword as string}\n${sql}\n`
+  ).catch((error: unknown) => {
+    throw missing(error);
+  });
+  return { password };
+}
+
+/**
+ * The provisioning runner (timeout, secrets redacted from what it throws),
+ * for lib/db-client/provision.
+ */
+export const runProvisionCommand = run;
 
 /**
  * Connection options for the query path's psql (`PGOPTIONS`): they take

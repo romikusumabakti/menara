@@ -230,6 +230,61 @@ it("infinite mode leaves sorting and filtering to the server", async () => {
   expect(dataRows().map((r) => r.textContent)).toEqual(data.map((r) => r.name));
 });
 
+it("a controlled sort is the caller's: a header click asks, the URL stays as it is", async () => {
+  regionHeight = 2000;
+  const onSortingChange = vi.fn();
+  const { DataTableColumnHeader } = await import("@/components/ui/data-table");
+  const sortable: DataTableColumnDef<Row>[] = [
+    {
+      accessorKey: "name",
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="Name" />
+      ),
+    },
+  ];
+  const data = rowsOf(3).reverse();
+  await render({
+    urlKey: undefined,
+    columns: sortable,
+    fillHeight: true,
+    data,
+    sorting: [],
+    onSortingChange,
+    infinite: {
+      total: 3,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      isError: false,
+      fetchNextPage: vi.fn(),
+    },
+  });
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>("thead button")?.click();
+  });
+  expect(onSortingChange).toHaveBeenCalledWith([{ id: "name", desc: false }]);
+  expect(replace).not.toHaveBeenCalled();
+  // The caller's state shows in the header and the rows stay as sent.
+  await render({
+    urlKey: undefined,
+    columns: sortable,
+    fillHeight: true,
+    data,
+    sorting: [{ id: "name", desc: true }],
+    onSortingChange,
+    infinite: {
+      total: 3,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      isError: false,
+      fetchNextPage: vi.fn(),
+    },
+  });
+  expect(container.querySelector("th")?.getAttribute("aria-sort")).toBe(
+    "descending"
+  );
+  expect(dataRows().map((r) => r.textContent)).toEqual(data.map((r) => r.name));
+});
+
 it("a new query scrolls the list region back to the top", async () => {
   regionHeight = 10 * ROW_HEIGHT;
   const infinite = {

@@ -163,9 +163,12 @@ export function DeleteEnvironmentCard({
         result = await deleteEnvironment(environment.id, true);
       }
       if (!result.success) {
-        // The server words this refusal (turn the Assistant's access off).
+        // The server words these refusals (turn the Assistant's or the DB
+        // client's access off).
         const message =
-          result.code === "assistantDbLoginRecorded" && result.message
+          (result.code === "assistantDbLoginRecorded" ||
+            result.code === "dbClientLoginRecorded") &&
+          result.message
             ? result.message
             : errorText(result.code, t("deleteFailed"));
         if (closed) toast.error(message);

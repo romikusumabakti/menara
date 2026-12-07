@@ -95,6 +95,8 @@ vi.mock("@/lib/queue", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/activity", () => ({ recordActivity: async () => {} }));
+const closeDbClientSessions = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/db-client/registry", () => ({ closeDbClientSessions }));
 
 // The row-only delete reads the variables and deletes the row.
 // No teardown under way (lib/teardown/guard has its own tests).
@@ -231,6 +233,11 @@ describe("POST /api/environments/:id/teardown", () => {
         data: { environmentId: ENV_ID, runId: RUN_ID },
       },
     ]);
+    // The environment's DB client sessions close once the run is won.
+    expect(closeDbClientSessions).toHaveBeenCalledWith(ENV_ID);
+    expect(repo.startTeardownRun.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
+      closeDbClientSessions.mock.invocationCallOrder.at(-1) ?? 0
+    );
     // The steps are saved only after the run is won.
     expect(repo.startTeardownRun.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
       repo.saveTeardownSteps.mock.invocationCallOrder[0] ?? 0
@@ -432,6 +439,7 @@ describe("POST /api/environments/:id/teardown/retry", () => {
     expect(await res.json()).toEqual({ runId: RUN_ID });
     expect(plan.buildTeardownPlan).not.toHaveBeenCalled();
     expect(repo.saveTeardownSteps).not.toHaveBeenCalled();
+    expect(closeDbClientSessions).toHaveBeenCalledWith(ENV_ID);
     expect(state.enqueued).toEqual([
       {
         name: "environment/teardown.requested",

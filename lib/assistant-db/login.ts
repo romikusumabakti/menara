@@ -1,6 +1,7 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { environmentServices } from "@/lib/db/schema";
+import { forgetGrants } from "@/lib/db-client/grants";
 import { decryptNullable } from "@/lib/secrets";
 import type { DatabaseType } from "@/lib/services";
 
@@ -79,11 +80,15 @@ export async function turnOffAssistantDbAccess(
   return row?.login ?? null;
 }
 
-/** Forgets a login once it is dropped (only while it is still the recorded one). */
+/**
+ * Forgets a login once it is dropped (only while it is still the recorded
+ * one), with the databases the DB client had given it (db_client_grants).
+ */
 export async function forgetAssistantDbLogin(
   serviceId: string,
   login: string
 ): Promise<void> {
+  await forgetGrants(serviceId, "read");
   await db
     .update(environmentServices)
     .set({

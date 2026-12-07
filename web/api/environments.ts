@@ -218,6 +218,24 @@ export async function setAssistantDbAccess(
   );
 }
 
+/**
+ * Turns DB client access (the full-access login) on or off (admin/infra).
+ * Rejects with an ApiError (409 dbClientUnavailable / dbClientLoginExists /
+ * a preflight code such as dbClientTrustAuth, 502 dbClientProvisionFailed /
+ * dbClientDropFailed) when refused.
+ */
+export async function setDbClientAccess(
+  environmentId: string,
+  enabled: boolean
+) {
+  return parseResponse(
+    routes[":id"]["db-client-access"].$post({
+      param: { id: environmentId },
+      json: { enabled },
+    })
+  );
+}
+
 /** Cancels a teardown that has only checked and archived so far. */
 export async function cancelTeardown(environmentId: string) {
   return parseResponse(

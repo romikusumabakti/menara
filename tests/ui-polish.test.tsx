@@ -97,9 +97,19 @@ describe("users table", () => {
 });
 
 describe("databases page width", () => {
+  it("lets the Data and SQL tabs use the page's width", () => {
+    const page = src(`${APP}/$projectKey.$envSlug.databases.tsx`);
+    expect(page).toMatch(
+      /<Card\s+className="[^"]*data-wide:max-w-none[^"]*"\s+data-wide=\{wide/
+    );
+    expect(page).toContain(
+      'const wide = currentTab === "sql" || currentTab === "data";'
+    );
+  });
+
   it("matches Mock time and Settings (max-w-4xl), skeleton included", () => {
     expect(src(`${APP}/$projectKey.$envSlug.databases.tsx`)).toMatch(
-      /<Card className="[^"]*max-w-4xl/
+      /<Card\s+className="[^"]*max-w-4xl/
     );
     expect(src(`${APP}/-components/env/skeletons.tsx`)).toMatch(
       /DatabasesPending[\s\S]*?max-w-4xl/

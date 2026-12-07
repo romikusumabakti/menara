@@ -6,6 +6,7 @@ import {
   renameAssistantDbLogin,
 } from "@/lib/assistant-db/provision";
 import { environmentServices } from "@/lib/db/schema";
+import { forgetGrants, grantedDatabases } from "@/lib/db-client/grants";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import type { RemarkContext, RemarkItem } from "@/lib/remark/types";
 import { messageOf } from "@/lib/remark/types";
@@ -104,12 +105,20 @@ export async function apply(
       .update(environmentServices)
       .set({ assistantDbLogin: item.to })
       .where(and(row, eq(environmentServices.assistantDbLogin, item.from)));
+    // The DB client's grants: Postgres' re-proving resets a container
+    // role's password, MySQL's `%` account went with the old name; the next
+    // read-only open grants again. SQL Server's users stay (found by SID).
+    if (service.dbType !== "mssql") await forgetGrants(serviceId, "read", tx);
     if (!locked.enabled) return null;
     try {
       const proven = await enableAssistantDbLogin(service, {
         environmentId: locked.environmentId,
         ownLogin: item.to,
         password: service.assistantDbPassword,
+        grantedDatabases:
+          service.dbType === "mssql"
+            ? await grantedDatabases(serviceId, "read", tx)
+            : [],
       });
       if (proven.password !== service.assistantDbPassword) {
         await tx

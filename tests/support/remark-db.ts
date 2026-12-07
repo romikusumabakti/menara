@@ -1,7 +1,7 @@
 // An in-memory stand-in for the drizzle `db` the remark steps take on their
 // context: tables are arrays of rows keyed by SQL table name; select (with or
 // without a projection), where, limit, for, update … set … where … returning
-// and transaction behave like the real chain for the conditions faked by
+// delete … where and transaction behave like the real chain for the conditions faked by
 // fakeDrizzleOperators (eq, ne, and, or, isNull, isNotNull).
 
 export type Row = Record<string, unknown>;
@@ -117,6 +117,15 @@ export function fakeDb(tables: Record<string, Row[]>) {
             return hit.map((r) => ({ ...r }));
           }),
       }),
+    }),
+    delete: (table: unknown) => ({
+      where: (cond: Cond) =>
+        query(() => {
+          const rows = rowsOf(table);
+          const gone = rows.filter((r) => matches(r, cond));
+          tables[tableName(table)] = rows.filter((r) => !matches(r, cond));
+          return gone.map((r) => ({ ...r }));
+        }),
     }),
     transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
   };

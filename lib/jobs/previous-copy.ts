@@ -40,6 +40,7 @@ import {
   databaseSize,
   dropAssistantUser,
   dropCommand,
+  dropDbClientUser,
   listDatabases,
   lockStillHeld,
   type Present,
@@ -307,6 +308,11 @@ export async function undoBySwap(
   // (as in the restore's swap); the login reaches no previous copy.
   if (engine === "mssql" && ctx.assistantLogin) {
     await dropAssistantUser(ctx, previous, ctx.assistantLogin);
+  }
+  for (const login of [ctx.dbClientLogin, ctx.dbClientDataLogin]) {
+    if (engine === "mssql" && login) {
+      await dropDbClientUser(ctx, previous, login);
+    }
   }
   const sizeBytes = await databaseSize(ctx, engine, previous);
   const recorded = await bookkeep(ctx, `The previous copy ${previous}`, () =>

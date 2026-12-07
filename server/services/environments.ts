@@ -1727,17 +1727,26 @@ async function requireAssistantDbUnbound(
   changedInfra: readonly string[]
 ): Promise<void> {
   const service = findService(stored, "db");
-  if (!(service?.assistantDbEnabled || service?.assistantDbLogin)) return;
+  const assistant = Boolean(
+    service?.assistantDbEnabled || service?.assistantDbLogin
+  );
+  // The DB client's logins likewise (a shared binding has none, but its
+  // access would move with the binding unseen).
+  const dbClient = Boolean(
+    service?.dbClientEnabled ||
+      service?.dbClientLogin ||
+      service?.dbClientDataLogin
+  );
+  if (!(assistant || dbClient)) return;
   const moves =
     input.hasDatabase === false ||
     changedInfra.some((field) => ASSISTANT_DB_BINDING_FIELDS.has(field));
   if (!moves) return;
+  const code = assistant
+    ? "assistantDbAccessBlocksRebind"
+    : "dbClientAccessBlocksRebind";
   const t = await getServerTranslator("actionErrors");
-  throw new CodedHTTPException(
-    409,
-    "assistantDbAccessBlocksRebind",
-    t("assistantDbAccessBlocksRebind")
-  );
+  throw new CodedHTTPException(409, code, t(code));
 }
 
 // Thrown inside deleteEnvironment's transaction when the conditional DELETE
@@ -1799,6 +1808,7 @@ export async function deleteEnvironment(
     | { name: string }
     | "teardownRunning"
     | "assistantDbLoginRecorded"
+    | "dbClientLoginRecorded"
     | undefined;
   try {
     deleted = await db.transaction(async (tx) => {
@@ -1822,6 +1832,21 @@ export async function deleteEnvironment(
         )
         .limit(1);
       if (withLogin) return "assistantDbLoginRecorded" as const;
+      // The DB client's logins likewise: turning its access off drops them.
+      const [withDbClientLogin] = await tx
+        .select({ id: environmentServices.id })
+        .from(environmentServices)
+        .where(
+          and(
+            eq(environmentServices.environmentId, id),
+            or(
+              isNotNull(environmentServices.dbClientLogin),
+              isNotNull(environmentServices.dbClientDataLogin)
+            )
+          )
+        )
+        .limit(1);
+      if (withDbClientLogin) return "dbClientLoginRecorded" as const;
       // Before the row goes: its FK would only null environment_id.
       await drainLegacyConnections(tx, id);
       const [row] = await tx
@@ -1856,13 +1881,12 @@ export async function deleteEnvironment(
     }
   }
   if (deleted === "teardownRunning") throw teardownRunningError();
-  if (deleted === "assistantDbLoginRecorded") {
+  if (
+    deleted === "assistantDbLoginRecorded" ||
+    deleted === "dbClientLoginRecorded"
+  ) {
     const t = await getServerTranslator("actionErrors");
-    throw new CodedHTTPException(
-      409,
-      "assistantDbLoginRecorded",
-      t("assistantDbLoginRecorded")
-    );
+    throw new CodedHTTPException(409, deleted, t(deleted));
   }
   // The environment exists (the guard found it): nothing deleted means a
   // variable was escrowed since the check.

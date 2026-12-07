@@ -87,6 +87,8 @@ function decryptService(service: ServiceWithServer): ServiceWithServer {
     dbPassword: decryptNullable(service.dbPassword),
     mockTimeApiKey: decryptNullable(service.mockTimeApiKey),
     assistantDbPassword: decryptNullable(service.assistantDbPassword),
+    dbClientPassword: decryptNullable(service.dbClientPassword),
+    dbClientDataPassword: decryptNullable(service.dbClientDataPassword),
     server: decryptServer(service.server),
   };
 }
@@ -103,6 +105,9 @@ function stripService(service: ServiceWithServer): SafeServiceWithServer {
     mockTimeApiKey,
     // The Assistant login's password never leaves the server.
     assistantDbPassword: _assistantDbPassword,
+    // Nor do the DB client logins'.
+    dbClientPassword: _dbClientPassword,
+    dbClientDataPassword: _dbClientDataPassword,
     server,
     ...rest
   } = service;

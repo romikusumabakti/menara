@@ -959,7 +959,7 @@ describe("audit", () => {
       ENV_ID,
       DB,
       "update people set name = 'Jane Roe', nik = 3171234567890001 where id = 42;\nselect * from people where email = N'jane@example.com'",
-      { via: { client: "ACME CLI", clientId: "c1" } }
+      { via: { channel: "mcp" as const, client: "ACME CLI", clientId: "c1" } }
     );
     expect(state.activity).toHaveLength(1);
     const row = state.activity[0] as {
@@ -1172,7 +1172,7 @@ describe("grid edits", () => {
       { table: { schema: "app", name: "items" }, op: "delete", key: { id: 8 } },
     ]);
     await svc.rollbackFor(scope("engineer"), ENV_ID, DB, {
-      via: { client: "ACME CLI", clientId: "c1" },
+      via: { channel: "mcp" as const, client: "ACME CLI", clientId: "c1" },
     });
     expect(state.activity.at(-1)).toMatchObject({
       action: "database.transactionRolledBack",

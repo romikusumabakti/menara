@@ -38,11 +38,13 @@ export type ActionVia = {
 };
 
 /**
- * The agent a write path records on its activity row: the name shown
+ * The agent a write path records on its activity row: its channel, the name shown
  * ("via {client}": the MCP client's, or "Assistant"), the MCP client id or
  * the Assistant conversation id, and the agent approval the call consumed.
  */
 export type WriteVia = {
+  /** The agent channel ("via {client}" names it on the feed). */
+  channel: "mcp" | "assistant";
   client: string;
   clientId?: string;
   conversationId?: string;

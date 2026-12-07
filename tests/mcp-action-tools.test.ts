@@ -348,6 +348,7 @@ const textOf = (result: { content?: unknown }) =>
   (result.content as { type: string; text: string }[])[0]?.text ?? "";
 
 const deployVia = (approvalId?: string) => ({
+  channel: "mcp",
   client: "Acme Agent",
   clientId: CLIENT_ID,
   ...(approvalId && { approvalId }),

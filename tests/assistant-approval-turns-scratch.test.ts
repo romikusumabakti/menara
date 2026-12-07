@@ -41,9 +41,10 @@ vi.mock("@/lib/queue", async (importOriginal) => ({
 vi.mock("@/lib/notifications/bus", () => ({
   publishNotification: async () => {},
 }));
-const turns = vi.hoisted(() => ({ queued: [] as string[] }));
+const turns = vi.hoisted(() => ({ queued: [] as string[], fail: false }));
 vi.mock("@/lib/assistant/queue", () => ({
   enqueueAssistantTurn: async (messageId: string) => {
+    if (turns.fail) throw new Error("valkey down");
     turns.queued.push(messageId);
   },
 }));
@@ -131,6 +132,10 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
       status: "done",
       content: "Shred the widgets.",
     });
+    return awaitingAnswer(approvalIds);
+  };
+  /** An answer awaiting the given approvals, after the last message. */
+  const awaitingAnswer = async (approvalIds: string[]) => {
     const pendingTurn: PendingTurn = {
       messages: [
         {
@@ -248,6 +253,8 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
     await d.delete(schema.notifications);
     await d.delete(schema.activityLog);
     turns.queued.length = 0;
+    turns.fail = false;
+    vi.restoreAllMocks();
   });
 
   it("continues after an approval: the answer ends and a queued continuation holds the decision", async () => {
@@ -355,6 +362,165 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
       pendingTurn: null,
     });
     expect(turns.queued).toEqual([]);
+  });
+
+  it("continues an answer whose approval was decided while it still streamed", async () => {
+    const approval = await ask("w0");
+    // Decided before the answer was awaiting: the decision found no row.
+    await d.insert(schema.assistantMessages).values({
+      conversationId: CONVERSATION,
+      role: "user",
+      status: "done",
+      content: "Shred it.",
+    });
+    const [streaming] = await d
+      .insert(schema.assistantMessages)
+      .values({
+        conversationId: CONVERSATION,
+        role: "assistant",
+        status: "streaming",
+      })
+      .returning({ id: schema.assistantMessages.id });
+    await decisions.decideApproval(session, approval.id, "approve");
+    expect(turns.queued).toEqual([]);
+    // The turn ends awaiting it, then settles what is decided already.
+    const { finishMessage } = await import("@/lib/assistant/turn-store");
+    const { settleDecidedApprovals } = await import(
+      "@/lib/assistant/approval-turns"
+    );
+    await finishMessage(streaming?.id ?? "", {
+      status: "awaiting_approval",
+      content: "",
+      parts: [],
+      pendingTurn: {
+        messages: [],
+        approvals: [
+          {
+            approvalId: approval.id,
+            toolCallId: "call-0",
+            toolName: "shred_widget",
+            input: { name: "w0" },
+          },
+        ],
+        activeTools: [],
+      },
+    });
+    await settleDecidedApprovals(streaming?.id ?? "");
+    const [ended, continuation] = await answers();
+    expect(ended?.status).toBe("done");
+    expect(continuation?.continuation?.approvals[0]?.decision).toEqual({
+      approved: true,
+    });
+    expect(turns.queued).toEqual([continuation?.id]);
+    // Settling again changes nothing: one continuation.
+    await settleDecidedApprovals(streaming?.id ?? "");
+    await store.continueAssistantTurns([
+      { id: approval.id, conversationId: CONVERSATION, status: "approved" },
+    ]);
+    expect(await answers()).toHaveLength(2);
+    expect(turns.queued).toHaveLength(1);
+  });
+
+  it("applies a decision to every answer awaiting the same approval; only the latest continues", async () => {
+    const approval = await ask("w0");
+    const older = await awaiting([approval.id]);
+    // A new question, and the model asks the same call again (same row).
+    const newer = await awaiting([approval.id]);
+    await decisions.decideApproval(session, approval.id, "approve");
+    const rows = await answers();
+    expect(rows.map((r) => [r.id, r.status, r.pendingTurn])).toEqual([
+      [older, "done", null],
+      [newer, "done", null],
+      [rows[2]?.id, "queued", null],
+    ]);
+    expect(rows[2]?.continuation?.approvals[0]?.decision).toEqual({
+      approved: true,
+    });
+    expect(turns.queued).toEqual([rows[2]?.id]);
+  });
+
+  it("ends the awaiting answer failed when its continuation cannot be settled", async () => {
+    const approval = await ask("w0");
+    const answerId = await awaiting([approval.id]);
+    // Parts that are not a list make the settle throw midway.
+    await d
+      .update(schema.assistantMessages)
+      .set({ parts: {} as never })
+      .where(eq(schema.assistantMessages.id, answerId));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await store.continueAssistantTurns([
+      { id: approval.id, conversationId: CONVERSATION, status: "approved" },
+    ]);
+    const [ended] = await answers();
+    expect(ended).toMatchObject({
+      id: answerId,
+      status: "failed",
+      errorCode: "assistant.failed",
+      pendingTurn: null,
+    });
+    expect(logged).toHaveBeenCalled();
+    expect(turns.queued).toEqual([]);
+  });
+
+  it("fails a continuation that cannot be queued, so the chat takes a new question", async () => {
+    const approval = await ask("w0");
+    await awaiting([approval.id]);
+    turns.fail = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await decisions.decideApproval(session, approval.id, "approve");
+    const [, continuation] = await answers();
+    expect(continuation).toMatchObject({
+      status: "failed",
+      errorCode: "assistant.unavailable",
+      continuation: null,
+    });
+    const { insertTurn } = await import("@/lib/assistant/conversation-store");
+    const next = await insertTurn({
+      conversationId: CONVERSATION,
+      text: "Try again.",
+      attachmentIds: [],
+      context: { kind: "auto" },
+    });
+    expect(next).toHaveProperty("assistantMessageId");
+  });
+
+  it("clears the turn state when an answer is stopped, fails to queue or is swept", async () => {
+    const state: PendingTurn = { messages: [], approvals: [], activeTools: [] };
+    const queuedWith = async (createdAt?: Date) => {
+      const [row] = await d
+        .insert(schema.assistantMessages)
+        .values({
+          conversationId: CONVERSATION,
+          role: "assistant",
+          status: "queued",
+          continuation: state,
+          pendingTurn: state,
+          ...(createdAt && { createdAt }),
+        })
+        .returning({ id: schema.assistantMessages.id });
+      return row?.id ?? "";
+    };
+    const stateOf = async (id: string) => {
+      const [row] = await d
+        .select()
+        .from(schema.assistantMessages)
+        .where(eq(schema.assistantMessages.id, id));
+      return [row?.status, row?.continuation, row?.pendingTurn];
+    };
+    const conversations = await import("@/lib/assistant/conversation-store");
+    const turnStore = await import("@/lib/assistant/turn-store");
+
+    const stopped = await queuedWith();
+    await conversations.stopPendingAnswer(CONVERSATION);
+    expect(await stateOf(stopped)).toEqual(["failed", null, null]);
+
+    const unqueued = await queuedWith();
+    await conversations.failQueuedMessage(unqueued, "assistant.unavailable");
+    expect(await stateOf(unqueued)).toEqual(["failed", null, null]);
+
+    const stale = await queuedWith(new Date(Date.now() - 60 * 60 * 1000));
+    await turnStore.failStaleAssistantMessages();
+    expect(await stateOf(stale)).toEqual(["failed", null, null]);
   });
 
   it("leaves an answer that did not ask for the approval alone", async () => {

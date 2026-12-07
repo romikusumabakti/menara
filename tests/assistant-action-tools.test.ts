@@ -83,6 +83,19 @@ registerActions([
     run: writeRuns,
   }),
   defineAction({
+    id: "widget.poke",
+    area: "knowledge",
+    titleKey: "actions.widget.poke",
+    description: "Look at a widget, or poke it so it moves.",
+    input: z.strictObject({ name: z.string(), look: z.boolean() }),
+    permission: { org: { knowledge: ["read"] } },
+    strong: false,
+    environment: "none",
+    risk: (input: { look: boolean }) => (input.look ? "read" : "write"),
+    summary: () => ({ titleKey: "actions.widget.poke", params: {} }),
+    run: writeRuns,
+  }),
+  defineAction({
     id: "widget.shred",
     area: "databases",
     titleKey: "actions.widget.shred",
@@ -294,19 +307,28 @@ describe("the write quota", () => {
     expect((await callAssistantAction(other, touch, { name: "a" })).ok).toBe(
       true
     );
-    // A continuation's approved call does not count.
+    // A continuation's approved call counts too (Ruling 19).
     expect(
-      (
-        await callAssistantAction(
-          ctx,
-          touch,
-          { name: "a" },
-          {
-            preApproved: "approval-1",
-          }
-        )
-      ).ok
-    ).toBe(true);
+      await callAssistantAction(
+        ctx,
+        touch,
+        { name: "a" },
+        { preApproved: "approval-1" }
+      )
+    ).toMatchObject({ ok: false, code: "assistantWriteLimited" });
+  });
+
+  it("counts a per-input action only for an input that writes", async () => {
+    const ctx = ctxFor("qa");
+    const poke = actionNamed("qa", "poke_widget");
+    for (let i = 0; i <= ASSISTANT_WRITE_LIMIT; i++) {
+      expect(
+        (await callAssistantAction(ctx, poke, { name: "a", look: true })).ok
+      ).toBe(true);
+    }
+    expect([...counts.values()]).toEqual([]);
+    await callAssistantAction(ctx, poke, { name: "a", look: false });
+    expect([...counts.values()]).toEqual([1]);
   });
 
   it("never counts reads", async () => {
@@ -413,11 +435,13 @@ describe("the activity row of an Assistant write", () => {
       approvalId: "approval-1",
     });
     expect(via).toEqual({
+      channel: "assistant",
       client: "Assistant",
       conversationId: "conv-1",
       approvalId: "approval-1",
     });
     expect(viaActivityData(via)).toEqual({
+      viaChannel: "assistant",
       viaClient: "Assistant",
       viaConversationId: "conv-1",
       approvalId: "approval-1",
@@ -429,7 +453,11 @@ describe("the activity row of an Assistant write", () => {
           via: { channel: "mcp", client: "ACME Agent", clientId: "client-1" },
         })
       )
-    ).toEqual({ viaClient: "ACME Agent", viaClientId: "client-1" });
+    ).toEqual({
+      viaChannel: "mcp",
+      viaClient: "ACME Agent",
+      viaClientId: "client-1",
+    });
     expect(viaActivityData(writeViaOf({ via: { channel: "ui" } }))).toEqual({});
   });
 });

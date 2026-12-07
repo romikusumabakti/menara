@@ -9,7 +9,11 @@ const PROJECT_ID = "0197f3a0-1b2c-7def-8000-0123456789f1";
 const USER_ID = "0197f3a0-1b2c-7def-8000-0123456789a9";
 const RUN_ID = "0197f3a0-1b2c-7def-8000-0123456789c1";
 const FILE = "acme_2026-12-01T01-00-00-000Z.sql.gz";
-const VIA = { client: "Test Agent", clientId: "client-1" };
+const VIA = {
+  channel: "mcp" as const,
+  client: "Test Agent",
+  clientId: "client-1",
+};
 
 const recorded = vi.hoisted(() => ({ calls: [] as Record<string, unknown>[] }));
 vi.mock("@/lib/activity", () => ({

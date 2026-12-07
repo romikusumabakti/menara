@@ -1,12 +1,18 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { assistantConversations, assistantMessages } from "@/lib/db/schema";
+import {
+  agentApprovals,
+  assistantConversations,
+  assistantMessages,
+} from "@/lib/db/schema";
 import { errorSummary } from "@/lib/error-summary";
+import { failQueuedMessage } from "./conversation-store";
 import {
   allDecided,
   DENIED_REASON,
   EXPIRED_REASON,
   type PendingTurn,
+  REFUSED_APPROVAL_PREFIX,
   type TurnApproval,
 } from "./turn-approvals";
 import type { AssistantPart } from "./turn-parts";
@@ -110,13 +116,30 @@ async function lockAwaiting(tx: Tx, conversationId: string) {
         eq(assistantMessages.conversationId, conversationId),
         eq(assistantMessages.status, "awaiting_approval")
       )
-    );
+    )
+    .orderBy(asc(assistantMessages.id));
+}
+
+/** The chat's latest message (uuidv7 ids sort by creation). */
+async function latestMessageId(
+  tx: Tx,
+  conversationId: string
+): Promise<string | undefined> {
+  const [latest] = await tx
+    .select({ id: assistantMessages.id })
+    .from(assistantMessages)
+    .where(eq(assistantMessages.conversationId, conversationId))
+    .orderBy(desc(assistantMessages.id))
+    .limit(1);
+  return latest?.id;
 }
 
 /**
- * Writes the awaiting answer's state; once every approval is decided it
- * ends and, unless the chat moved past it, a continuation is inserted
- * after it. The continuation's id, or null.
+ * Writes an awaiting answer's state. An answer the chat moved past (any
+ * later message) ends done at once, its cards showing what is decided,
+ * without a continuation. The latest one, once every approval is decided,
+ * ends done and a continuation is inserted after it. The continuation's
+ * id, or null.
  */
 async function advance(
   tx: Tx,
@@ -125,7 +148,8 @@ async function advance(
   turn: PendingTurn
 ): Promise<string | null> {
   const parts = partsWithDecisions(row.parts, turn);
-  if (!allDecided(turn)) {
+  const superseded = (await latestMessageId(tx, conversationId)) !== row.id;
+  if (!superseded && !allDecided(turn)) {
     await tx
       .update(assistantMessages)
       .set({ pendingTurn: turn, parts })
@@ -137,13 +161,7 @@ async function advance(
     .update(assistantMessages)
     .set({ status: "done", pendingTurn: null, parts, finishedAt: now })
     .where(eq(assistantMessages.id, row.id));
-  const [latest] = await tx
-    .select({ id: assistantMessages.id })
-    .from(assistantMessages)
-    .where(eq(assistantMessages.conversationId, conversationId))
-    .orderBy(desc(assistantMessages.id))
-    .limit(1);
-  if (latest?.id !== row.id) return null;
+  if (superseded) return null;
   const [continuation] = await tx
     .insert(assistantMessages)
     .values({
@@ -161,7 +179,10 @@ async function advance(
   return continuation.id;
 }
 
-/** Queues the continuation turn; a failure is logged (the boot sweep ends it). */
+/**
+ * Queues the continuation turn. When it cannot be queued it fails
+ * (assistant.unavailable), as a send does, so the chat takes a new question.
+ */
 async function enqueue(messageId: string | null): Promise<void> {
   if (!messageId) return;
   try {
@@ -172,13 +193,42 @@ async function enqueue(messageId: string | null): Promise<void> {
     console.error(
       `[assistant] could not queue the continuation ${messageId}: ${errorSummary(error)}`
     );
+    await failQueuedMessage(messageId, "assistant.unavailable");
   }
 }
 
 /**
- * The person decided an Assistant approval (or it expired): its awaiting
- * answer records the decision, and continues once all are decided. A no-op
- * for an approval no awaiting answer asked for.
+ * Ends answers still awaiting approval failed (assistant.failed), their
+ * pending turn dropped: what a settle that failed leaves behind would
+ * otherwise wait forever.
+ */
+async function abandon(where: SQL | undefined): Promise<void> {
+  await db
+    .update(assistantMessages)
+    .set({
+      status: "failed",
+      errorCode: "assistant.failed",
+      pendingTurn: null,
+      finishedAt: new Date(),
+    })
+    .where(and(eq(assistantMessages.status, "awaiting_approval"), where));
+}
+
+/** The awaiting answers of the chat that asked for this approval. */
+const holding = (approval: SettledApproval & { conversationId: string }) =>
+  and(
+    eq(assistantMessages.conversationId, approval.conversationId),
+    sql`${assistantMessages.pendingTurn} -> 'approvals' @> ${JSON.stringify([
+      { approvalId: approval.id },
+    ])}::text::jsonb`
+  );
+
+/**
+ * The person decided an Assistant approval (or it expired): every awaiting
+ * answer that asked for it records the decision, oldest first (a repeated
+ * call reuses the open approval, so two may hold it). Only the chat's
+ * latest answer continues, once all its approvals are decided. A no-op for
+ * an approval no awaiting answer asked for.
  */
 export async function settleAssistantApproval(
   approval: SettledApproval
@@ -186,45 +236,80 @@ export async function settleAssistantApproval(
   const { conversationId } = approval;
   if (!conversationId) return;
   const queued = await db.transaction(async (tx) => {
-    const rows = await lockAwaiting(tx, conversationId);
-    const row = rows.find((r) =>
-      r.pendingTurn?.approvals.some((a) => a.approvalId === approval.id)
-    );
-    if (!row?.pendingTurn) return null;
-    return advance(
-      tx,
-      conversationId,
-      row,
-      withDecision(row.pendingTurn, approval.id, approval.status)
-    );
+    let continuation: string | null = null;
+    for (const row of await lockAwaiting(tx, conversationId)) {
+      if (!row.pendingTurn?.approvals.some((a) => a.approvalId === approval.id))
+        continue;
+      continuation ??= await advance(
+        tx,
+        conversationId,
+        row,
+        withDecision(row.pendingTurn, approval.id, approval.status)
+      );
+    }
+    return continuation;
   });
   await enqueue(queued);
+}
+
+const SETTLED_STATUSES: ReadonlySet<string> = new Set([
+  "approved",
+  "denied",
+  "expired",
+]);
+
+/**
+ * An answer that just ended awaiting approval: the approvals decided while
+ * it still streamed (that decision found no awaiting answer), and requests
+ * refused at once, are applied now; it continues if all are decided. Never
+ * throws: a failure ends the answer failed (logged).
+ */
+export async function settleDecidedApprovals(messageId: string): Promise<void> {
+  try {
+    const [message] = await db
+      .select({ conversationId: assistantMessages.conversationId })
+      .from(assistantMessages)
+      .where(eq(assistantMessages.id, messageId))
+      .limit(1);
+    if (!message) return;
+    const { conversationId } = message;
+    const queued = await db.transaction(async (tx) => {
+      const row = (await lockAwaiting(tx, conversationId)).find(
+        (r) => r.id === messageId
+      );
+      if (!row?.pendingTurn) return null;
+      const ids = row.pendingTurn.approvals
+        .map((a) => a.approvalId)
+        .filter((id) => !id.startsWith(REFUSED_APPROVAL_PREFIX));
+      const decided =
+        ids.length === 0
+          ? []
+          : await tx
+              .select({ id: agentApprovals.id, status: agentApprovals.status })
+              .from(agentApprovals)
+              .where(inArray(agentApprovals.id, ids));
+      let turn = row.pendingTurn;
+      for (const { id, status } of decided) {
+        if (SETTLED_STATUSES.has(status)) {
+          turn = withDecision(turn, id, status as SettledApproval["status"]);
+        }
+      }
+      if (turn === row.pendingTurn && !allDecided(turn)) return null;
+      return advance(tx, conversationId, row, turn);
+    });
+    await enqueue(queued);
+  } catch (error) {
+    console.error(
+      `[assistant] could not settle the approvals of ${messageId}: ${errorSummary(error)}`
+    );
+    await abandon(eq(assistantMessages.id, messageId)).catch(() => {});
+  }
 }
 
 /**
- * An answer that ended awaiting approvals already all decided (every
- * request was refused): continued at once.
+ * Settles each approval (never throws): a decision stands alone. A settle
+ * that fails ends the answers awaiting it failed (logged).
  */
-export async function queueDecidedContinuation(
-  messageId: string
-): Promise<void> {
-  const [message] = await db
-    .select({ conversationId: assistantMessages.conversationId })
-    .from(assistantMessages)
-    .where(eq(assistantMessages.id, messageId))
-    .limit(1);
-  if (!message) return;
-  const { conversationId } = message;
-  const queued = await db.transaction(async (tx) => {
-    const rows = await lockAwaiting(tx, conversationId);
-    const row = rows.find((r) => r.id === messageId);
-    if (!row?.pendingTurn || !allDecided(row.pendingTurn)) return null;
-    return advance(tx, conversationId, row, row.pendingTurn);
-  });
-  await enqueue(queued);
-}
-
-/** Settles each approval and logs (never throws): a decision stands alone. */
 export async function settleAssistantApprovals(
   approvals: readonly SettledApproval[]
 ): Promise<void> {
@@ -234,6 +319,15 @@ export async function settleAssistantApprovals(
     } catch (error) {
       console.error(
         `[assistant] could not continue after approval ${approval.id}: ${errorSummary(error)}`
+      );
+      const { conversationId } = approval;
+      if (!conversationId) continue;
+      await abandon(holding({ ...approval, conversationId })).catch(
+        (cleanup: unknown) => {
+          console.error(
+            `[assistant] could not end the answers awaiting ${approval.id}: ${errorSummary(cleanup)}`
+          );
+        }
       );
     }
   }

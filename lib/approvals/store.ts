@@ -16,6 +16,7 @@ import {
   agentApprovals,
   environments,
 } from "@/lib/db/schema";
+import { errorSummary } from "@/lib/error-summary";
 import { createNotification } from "@/lib/notifications";
 import { ORG_ROLES } from "@/lib/permissions";
 
@@ -378,11 +379,17 @@ export async function continueAssistantTurns(
   approvals: SettledApproval[]
 ): Promise<void> {
   if (approvals.length === 0) return;
-  // Imported on use: the Assistant's modules import this store.
-  const { settleAssistantApprovals } = await import(
-    "@/lib/assistant/approval-turns"
-  );
-  await settleAssistantApprovals(approvals);
+  try {
+    // Imported on use: the Assistant's modules import this store.
+    const { settleAssistantApprovals } = await import(
+      "@/lib/assistant/approval-turns"
+    );
+    await settleAssistantApprovals(approvals);
+  } catch (error) {
+    console.error(
+      `[approvals] could not continue the Assistant turns: ${errorSummary(error)}`
+    );
+  }
 }
 
 const viewFields = {

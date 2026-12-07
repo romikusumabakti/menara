@@ -104,10 +104,15 @@ export function writeViaOf(ctx: ActionContext): WriteVia | undefined {
   const base: WriteVia =
     via.channel === "assistant"
       ? {
+          channel: "assistant",
           client: ASSISTANT_CLIENT,
           ...(via.conversationId && { conversationId: via.conversationId }),
         }
-      : { client: via.client ?? "", clientId: via.clientId ?? "" };
+      : {
+          channel: "mcp",
+          client: via.client ?? "",
+          clientId: via.clientId ?? "",
+        };
   return approvalId ? { ...base, approvalId } : base;
 }
 

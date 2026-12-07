@@ -299,7 +299,11 @@ async function call(
 const textOf = (result: ToolResult) =>
   result.content.map((c) => c.text ?? "").join("\n");
 
-const VIA = { client: "Test Agent", clientId: CLIENT_ID };
+const VIA = {
+  channel: "mcp" as const,
+  client: "Test Agent",
+  clientId: CLIENT_ID,
+};
 const ACTOR = { userId: USER_ID, role: "engineer" };
 
 describe("MCP knowledge write tools", () => {

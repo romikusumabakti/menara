@@ -106,7 +106,7 @@ vi.mock("@/lib/assistant/title", () => ({
 const continuations = vi.hoisted(() => ({ queued: [] as string[] }));
 vi.mock("@/lib/assistant/approval-turns", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/assistant/approval-turns")>()),
-  queueDecidedContinuation: vi.fn(async (id: string) => {
+  settleDecidedApprovals: vi.fn(async (id: string) => {
     continuations.queued.push(id);
   }),
 }));
@@ -200,6 +200,37 @@ const { registerActions } = await import("@/lib/actions/registry");
 const { runTurn } = await import("@/lib/assistant/run-turn");
 const { PROVIDERS } = await import("@/lib/assistant/providers");
 const { withDecision } = await import("@/lib/assistant/approval-turns");
+const { ASSISTANT_WRITE_LIMIT } = await import("@/lib/assistant/action-tools");
+const { setRateLimitConnectionForTests } = await import("@/lib/rate-limit");
+
+/** Counts per quota (one minute window), as Valkey's INCRBY would keep them. */
+const limits = { counts: new Map<string, number>() };
+setRateLimitConnectionForTests({
+  multi() {
+    let key = "";
+    let by = 0;
+    const chain = {
+      incrby(k: string, n: number) {
+        // Per quota, whatever minute window the key names.
+        key = k.replace(/:\d+$/, "");
+        by = n;
+        return chain;
+      },
+      expire() {
+        return chain;
+      },
+      async exec() {
+        const next = (limits.counts.get(key) ?? 0) + by;
+        limits.counts.set(key, next);
+        return [
+          [null, next],
+          [null, 1],
+        ] as [Error | null, unknown][];
+      },
+    };
+    return chain;
+  },
+});
 
 const shredRuns = vi.fn(async (..._args: unknown[]) => ({ shredded: true }));
 registerActions([
@@ -396,6 +427,7 @@ beforeEach(() => {
   state.toolCalls.length = 0;
   store.rows.length = 0;
   continuations.queued.length = 0;
+  limits.counts.clear();
   shredRuns.mockClear();
 });
 afterEach(() => {
@@ -455,8 +487,8 @@ describe("a call that needs the person's approval", () => {
       input: { name: "acme" },
       resultMeta: { approval: "requested" },
     });
-    // A card waits for the person: nothing is continued yet.
-    expect(continuations.queued).toEqual([]);
+    // Once awaiting, the decisions made meanwhile are applied (none here).
+    expect(continuations.queued).toEqual([MESSAGE_ID]);
   });
 
   it("runs the core once after an approval, consuming it, as the conversation", async () => {
@@ -540,6 +572,22 @@ describe("a call that needs the person's approval", () => {
         .filter((part) => part.type === "tool-result")
         .map((part) => part.toolCallId)
     ).toEqual(["call-find", "call-shred", "call-shred-2"]);
+  });
+
+  it("counts the request toward the chat's write quota: over it, no approval is asked", async () => {
+    limits.counts.set(
+      `assistant:rl:write:${CONVERSATION_ID}`,
+      ASSISTANT_WRITE_LIMIT
+    );
+    const { pending } = await askToShred();
+    expect(store.rows).toEqual([]);
+    expect(pending.approvals).toEqual([
+      expect.objectContaining({
+        toolCallId: "call-shred",
+        decision: { approved: false, reason: "assistantWriteLimited" },
+      }),
+    ]);
+    expect(shredRuns).not.toHaveBeenCalled();
   });
 
   it("sends the model a denied result after a denial, never running the core", async () => {

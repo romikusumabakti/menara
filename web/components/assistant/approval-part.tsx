@@ -9,6 +9,8 @@ import { ApprovalCard } from "@/web/routes/$locale/_app/-components/approvals/ap
 import type { ToolPart } from "./answer-layout";
 import { toolLabel } from "./tool-label";
 
+/** How often a pending card reads its approval again. */
+const PENDING_POLL_MS = 5_000;
 /** How long after an approval lapses its card reads it again (the sweep). */
 const LAPSE_RECHECK_MS = 2_000;
 
@@ -80,7 +82,13 @@ function ApprovalRecord({
   approvalId: string;
 }) {
   const queryClient = useQueryClient();
-  const approval = useQuery(getApprovalQuery(approvalId)).data;
+  // Read again while pending: a decision made elsewhere (the approval page,
+  // another tab) shows here too.
+  const approval = useQuery({
+    ...getApprovalQuery(approvalId),
+    refetchInterval: (query) =>
+      query.state.data?.status === "pending" ? PENDING_POLL_MS : false,
+  }).data;
   const refresh = React.useCallback(() => {
     void queryClient.invalidateQueries({
       queryKey: getApprovalQuery(approvalId).queryKey,
@@ -104,6 +112,20 @@ function ApprovalRecord({
     );
     return () => clearTimeout(timer);
   }, [pendingUntil, refresh]);
+
+  // Once decided (here or elsewhere) the chat is read again: the server
+  // queued the continuation, which the thread then follows.
+  const status = approval?.status;
+  const wasPending = React.useRef(status === "pending");
+  React.useEffect(() => {
+    if (status === undefined) return;
+    if (wasPending.current && status !== "pending") {
+      void queryClient.invalidateQueries({
+        queryKey: getConversationQuery(conversationId).queryKey,
+      });
+    }
+    wasPending.current = status === "pending";
+  }, [status, queryClient, conversationId]);
 
   if (!approval) return null;
   return (

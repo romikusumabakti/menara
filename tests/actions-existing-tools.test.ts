@@ -407,7 +407,12 @@ describe("running the actions", () => {
       ENV_ID,
       "backend",
       "stop",
-      { client: "Acme Agent", clientId: "client-1", approvalId: "approval-1" }
+      {
+        channel: "mcp" as const,
+        client: "Acme Agent",
+        clientId: "client-1",
+        approvalId: "approval-1",
+      }
     );
   });
 
@@ -540,7 +545,7 @@ describe("through the agent runner (fix round 1)", () => {
       ENV_ID,
       "backend",
       "restart",
-      { client: "Acme Agent", clientId: "client-1" }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: "client-1" }
     );
   });
 
@@ -559,7 +564,7 @@ describe("through the agent runner (fix round 1)", () => {
       checked,
       "db",
       "start",
-      { client: "Acme Agent", clientId: "client-1" }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: "client-1" }
     );
     expect(output).toEqual({
       runId: "run-2",

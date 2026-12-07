@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
 import "@/lib/actions/index";
+import { riskOf } from "@/lib/actions/approval-rule";
 import { mayWrite, offeredTo } from "@/lib/actions/offer";
 import {
   type AnyActionDefinition,
@@ -229,6 +230,33 @@ export function assistantCaller(ctx: ToolContext): AgentCaller {
   };
 }
 
+/**
+ * Counts one write against the conversation's minute quota: every call
+ * that may change something, approved ones and approval requests included
+ * (Ruling 19).
+ */
+export function consumeAssistantWrite(
+  conversationId: string
+): Promise<{ ok: true } | { ok: false; retryAfterSeconds: number }> {
+  return consumeMinuteQuota(
+    `assistant:rl:write:${conversationId}`,
+    ASSISTANT_WRITE_LIMIT
+  );
+}
+
+/**
+ * Whether this input of the action writes: its risk for the input, read
+ * only when the input is valid (an invalid one is refused, never run).
+ */
+export async function writesWith(
+  def: AnyActionDefinition,
+  input: unknown
+): Promise<boolean> {
+  if (!mayWrite(def)) return false;
+  const parsed = await (def.input as z.ZodType).safeParseAsync(input);
+  return parsed.success && riskOf(def, parsed.data) !== "read";
+}
+
 /** A runner refusal in words for the model (never shown in the chat UI). */
 function refusalText(
   refusal: Extract<AgentRunResult, { status: "refused" }>
@@ -279,7 +307,7 @@ type CallOptions = {
 
 /**
  * Runs one call of an action through the agent runner as the conversation.
- * An approval-free write counts against the conversation's minute quota.
+ * A call whose input writes counts against the conversation's minute quota.
  * Unexpected failures are logged (summary only) and answered generically.
  */
 export async function callAssistantAction(
@@ -289,11 +317,8 @@ export async function callAssistantAction(
   opts: CallOptions = {}
 ): Promise<ActionToolResult> {
   const caller = assistantCaller(ctx);
-  if (!opts.preApproved && mayWrite(action.def)) {
-    const quota = await consumeMinuteQuota(
-      `assistant:rl:write:${caller.bindingKey}`,
-      ASSISTANT_WRITE_LIMIT
-    );
+  if (await writesWith(action.def, input)) {
+    const quota = await consumeAssistantWrite(caller.bindingKey);
     if (!quota.ok) {
       return failed(
         `assistantWriteLimited: too many changes in this chat; try again in ${quota.retryAfterSeconds} seconds.`,

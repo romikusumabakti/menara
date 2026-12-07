@@ -769,7 +769,11 @@ describe.skipIf(!enabled)("knowledge write cores on Postgres", () => {
   it("stamps the client on the activity rows of create, update and move", async () => {
     const { createDocumentFor, updateDocumentFor, moveDocumentFor } =
       await import("@/server/services/knowledge");
-    const via = { client: "Test Agent", clientId: "https://example.com/agent" };
+    const via = {
+      channel: "mcp" as const,
+      client: "Test Agent",
+      clientId: "https://example.com/agent",
+    };
     const rows = async (action: string) =>
       d
         .select()

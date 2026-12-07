@@ -107,8 +107,16 @@ function conversation() {
 
 /** Stubs the chat and its approval; returns what the page sent and read. */
 async function stubChat(page: Page) {
-  const seen = { decisions: [] as unknown[], conversationReads: 0 };
+  const seen = {
+    decisions: [] as unknown[],
+    conversationReads: 0,
+    /** Decide the approval elsewhere (the approval page, another tab). */
+    decideElsewhere: () => {},
+  };
   let current = approval("pending");
+  seen.decideElsewhere = () => {
+    current = approval("approved");
+  };
   await page.route("**/api/assistant/allowance", (route) =>
     route.fulfill({
       json: {
@@ -180,4 +188,21 @@ test("an answer awaiting approval shows the card in the chat, and Approve decide
   expect(seen.decisions).toEqual([{ decision: "approve" }]);
   // The chat is read again, to follow the continuation the server queued.
   await expect.poll(() => seen.conversationReads).toBeGreaterThan(readsBefore);
+});
+
+test("a decision made elsewhere shows on the chat's card, and the chat is read again", async ({
+  page,
+}) => {
+  const seen = await stubChat(page);
+  await page.goto(`/en/assistant?c=${CHAT}`);
+  const card = page.locator("[data-approval-part]");
+  await expect(card).toHaveAttribute("data-approval-part", "pending");
+  const readsBefore = seen.conversationReads;
+  seen.decideElsewhere();
+  // The pending card polls its approval every 5 s.
+  await expect(card).toHaveAttribute("data-approval-part", "approved", {
+    timeout: 10_000,
+  });
+  await expect.poll(() => seen.conversationReads).toBeGreaterThan(readsBefore);
+  expect(seen.decisions).toEqual([]);
 });

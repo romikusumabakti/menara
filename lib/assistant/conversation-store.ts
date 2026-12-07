@@ -968,7 +968,13 @@ export async function failQueuedMessage(
 ): Promise<void> {
   await db
     .update(assistantMessages)
-    .set({ status: "failed", errorCode, finishedAt: now })
+    .set({
+      status: "failed",
+      errorCode,
+      finishedAt: now,
+      continuation: null,
+      pendingTurn: null,
+    })
     .where(
       and(
         eq(assistantMessages.id, messageId),
@@ -989,7 +995,14 @@ export async function stopPendingAnswer(
 ): Promise<string | null> {
   const [stopped] = await db
     .update(assistantMessages)
-    .set({ status: "failed", errorCode: "assistant.stopped", finishedAt: now })
+    .set({
+      status: "failed",
+      errorCode: "assistant.stopped",
+      finishedAt: now,
+      // An unfinished turn's approval state goes with it.
+      continuation: null,
+      pendingTurn: null,
+    })
     .where(
       and(
         eq(assistantMessages.conversationId, conversationId),

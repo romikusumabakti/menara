@@ -104,6 +104,14 @@ describe("buildSystemPrompt", () => {
     expect(section).not.toContain("cannot deploy");
   });
 
+  it("keeps Jira drafts draft-only and says Menara issues are writable", () => {
+    const text = buildSystemPrompt(ctx());
+    const drafts = text.slice(text.indexOf("# Drafts"));
+    expect(drafts).toContain("A Jira ticket draft stays a draft");
+    expect(drafts).toContain("never create or edit Jira tickets");
+    expect(drafts).toContain("Menara issues are different");
+  });
+
   it("has a Database section: when to query, masked and capped results, the enable hint", () => {
     const text = buildSystemPrompt(ctx());
     const start = text.indexOf("# Database");

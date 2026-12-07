@@ -10,7 +10,11 @@ const ISSUE_ID = "0197f3a0-1b2c-7def-8000-0123456789b1";
 const USER_ID = "0197f3a0-1b2c-7def-8000-0123456789a9";
 const OTHER_ID = "0197f3a0-1b2c-7def-8000-0123456789a8";
 const RUN_ID = "0197f3a0-1b2c-7def-8000-0123456789c1";
-const VIA = { client: "Test Agent", clientId: "client-1" };
+const VIA = {
+  channel: "mcp" as const,
+  client: "Test Agent",
+  clientId: "client-1",
+};
 
 const recorded = vi.hoisted(() => ({ calls: [] as Record<string, unknown>[] }));
 vi.mock("@/lib/activity", () => ({

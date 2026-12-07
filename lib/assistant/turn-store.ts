@@ -371,6 +371,8 @@ export async function failStaleAssistantMessages(): Promise<number> {
       // Its worker is gone, and the stream with it.
       activeStreamId: null,
       finishedAt: sql`now()`,
+      continuation: null,
+      pendingTurn: null,
     })
     .where(
       and(

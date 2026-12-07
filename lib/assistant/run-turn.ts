@@ -18,8 +18,12 @@ import {
 import { requestAgentApproval } from "@/lib/actions/run-agent";
 import { errorSummary } from "@/lib/error-summary";
 import { getBranding } from "@/lib/instance-branding";
-import { assistantCaller, buildAssistantTools } from "./action-tools";
-import { queueDecidedContinuation } from "./approval-turns";
+import {
+  assistantCaller,
+  buildAssistantTools,
+  consumeAssistantWrite,
+} from "./action-tools";
+import { settleDecidedApprovals } from "./approval-turns";
 import { type AttachmentRef, parseAttachmentRefs } from "./attachment-refs";
 import { projectAccess, snapshotSources, storedSource } from "./auto-context";
 import { type AssistantRuntime, loadAssistantRuntime } from "./client";
@@ -59,7 +63,6 @@ import {
 import type { SnapshotRef } from "./tools/code";
 import { createDataTurn, type DataCores } from "./tools/data";
 import {
-  allDecided,
   continuationMessages,
   type PendingTurn,
   REFUSED_APPROVAL_PREFIX,
@@ -809,8 +812,7 @@ async function settleTurn(
 
 /**
  * Ends the turn awaiting the person's approvals, keeping what the
- * continuation replays. A turn whose every request was refused already
- * (no card to decide) is continued at once.
+ * continuation replays, then applies the decisions made meanwhile.
  */
 async function awaitApproval(
   messageId: string,
@@ -830,7 +832,10 @@ async function awaitApproval(
     },
     now()
   );
-  if (allDecided(pending)) await queueDecidedContinuation(messageId);
+  // A decision made while the turn still streamed found no awaiting answer,
+  // and a refused request is decided already: applied now (continued when
+  // every approval is decided).
+  await settleDecidedApprovals(messageId);
 }
 
 async function loadRuntimeOrFail(deps: RunTurnDeps): Promise<AssistantRuntime> {
@@ -933,6 +938,11 @@ async function askApproval(
   });
   if (!actionId) return refusedWith("actionNotFound");
   try {
+    // An approval request counts as a write (Ruling 19): over the chat's
+    // quota no approval is opened, so no notification either.
+    if (!(await consumeAssistantWrite(caller.bindingKey)).ok) {
+      return refusedWith("assistantWriteLimited");
+    }
     const asked = await requestAgentApproval(caller, actionId, call.input);
     return asked.status === "approvalRequired"
       ? { ...base, approvalId: asked.approvalId }

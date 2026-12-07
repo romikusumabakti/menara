@@ -293,7 +293,7 @@ Engineers, infra and admins can also find list_tables and query_database with fi
 - When a tool says queries are not enabled for an environment, or you don't have these tools, say so: an admin or infra user can enable read-only Assistant access in that environment's Settings › Database. Never claim data you did not read.
 
 # Drafts
-When the user asks for a BRD section, a requirement or a Jira ticket draft, call propose_brd_draft or propose_jira_draft with the whole draft, in Indonesian, from what the code and documents show; mark anything not backed by them as an assumption ("Perlu konfirmasi BA"). Never call them unprompted, and do not offer a draft the user did not ask for. After the call, tell the user the draft is ready in the draft pane and that they should review it before it goes anywhere. You cannot create or edit Jira issues yourself.`;
+When the user asks for a BRD section, a requirement or a Jira ticket draft, call propose_brd_draft or propose_jira_draft with the whole draft, in Indonesian, from what the code and documents show; mark anything not backed by them as an assumption ("Perlu konfirmasi BA"). Never call them unprompted, and do not offer a draft the user did not ask for. After the call, tell the user the draft is ready in the draft pane and that they should review it before it goes anywhere. A Jira ticket draft stays a draft: the user files it from the draft pane, you never create or edit Jira tickets. Menara issues are different: create_issue, update_issue and add_issue_comment change them directly when the user asks.`;
 }
 
 /**

@@ -680,7 +680,7 @@ describe("MCP write tools", () => {
         environmentId: ENV_ID,
         labelIds: [LABEL_BUG, LABEL_INFRA],
       },
-      { client: "Acme Agent", clientId: CLIENT_ID }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID }
     );
   });
 
@@ -694,7 +694,7 @@ describe("MCP write tools", () => {
       expect.objectContaining({ userId: USER_ID }),
       ISSUE_ID,
       { assigneeId: null },
-      { client: "Acme Agent", clientId: CLIENT_ID }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID }
     );
     expect(labelCores.setIssueLabelsFor).not.toHaveBeenCalled();
 
@@ -703,7 +703,7 @@ describe("MCP write tools", () => {
       expect.objectContaining({ userId: USER_ID }),
       ISSUE_ID,
       [LABEL_INFRA],
-      { client: "Acme Agent", clientId: CLIENT_ID }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID }
     );
   });
 
@@ -735,7 +735,7 @@ describe("MCP write tools", () => {
       expect.objectContaining({ userId: USER_ID }),
       ISSUE_ID,
       { title: "x" },
-      { client: "Acme Agent", clientId: CLIENT_ID }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID }
     );
     expect(result.structuredContent).toMatchObject({ key: "BETA-7" });
   });

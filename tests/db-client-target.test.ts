@@ -37,11 +37,14 @@ type ForwardAnswer =
 function fakeSsh(opts: {
   inspect?: string[];
   inspectCode?: number;
+  inspectHang?: boolean;
+  execRefused?: boolean;
   forward?: ForwardAnswer;
 }) {
   const execs: string[] = [];
   const forwards: { host: string; port: number; channel: FakeChannel }[] = [];
   let inspectCall = 0;
+  const channels: FakeChannel[] = [];
   const ssh = {
     exec(
       command: string,
@@ -49,8 +52,18 @@ function fakeSsh(opts: {
     ) {
       execs.push(command);
       const ch = channel();
+      channels.push(ch);
+      if (opts.execRefused) {
+        cb(
+          Object.assign(new Error("(SSH) Channel open failure: open failed"), {
+            reason: 1,
+          }),
+          ch
+        );
+        return ssh;
+      }
       cb(undefined, ch);
-      if (command.includes(" inspect ")) {
+      if (command.includes(" inspect ") && !opts.inspectHang) {
         const out =
           opts.inspect?.[
             Math.min(inspectCall, (opts.inspect?.length ?? 1) - 1)
@@ -92,7 +105,7 @@ function fakeSsh(opts: {
       return ssh;
     },
   };
-  return { ssh: ssh as unknown as Client, execs, forwards };
+  return { ssh: ssh as unknown as Client, execs, forwards, channels };
 }
 
 const NETWORKS = JSON.stringify({
@@ -179,7 +192,7 @@ describe("resolveTarget", () => {
         target.via as Extract<typeof target.via, { kind: "bridge" }>
       )
     ).toBe(
-      "podman exec -i 'acme-db' bash -c 'exec 3<>/dev/tcp/127.0.0.1/5432; cat <&3 & cat >&3'"
+      "podman exec -i 'acme-db' bash -c 'trap '\\'''\\'' PIPE TERM HUP INT; exec 3<>/dev/tcp/127.0.0.1/5432; cat <&3 & r=$!; cat <&0 >&3 & w=$!; exec 3>&-; wait -n; kill -KILL $r $w 2>/dev/null; wait'"
     );
   });
 
@@ -291,6 +304,42 @@ describe("resolveTarget", () => {
   });
 });
 
+describe("session channels", () => {
+  it("closes an inspect channel that does not answer in time", async () => {
+    vi.useFakeTimers();
+    try {
+      const { ssh, channels } = fakeSsh({ inspectHang: true });
+      const pending = resolveTarget(dockerService(), "acme", ssh).catch(
+        (error: unknown) => error
+      );
+      await vi.advanceTimersByTimeAsync(15_001);
+      expect(await pending).toMatchObject({ code: "dbClientUnreachable" });
+      expect(channels[0]?.close).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("maps a refused inspect channel to dbClientTooManySessions", async () => {
+    const { ssh } = fakeSsh({ execRefused: true });
+    await expect(
+      resolveTarget(dockerService(), "acme", ssh)
+    ).rejects.toMatchObject({ code: "dbClientTooManySessions" });
+  });
+
+  it("maps a refused bridge channel to dbClientTooManySessions", async () => {
+    const { ssh } = fakeSsh({ execRefused: true });
+    await expect(
+      openTargetSocket(ssh, {
+        kind: "bridge",
+        container: "acme-db",
+        runtime: "docker",
+        port: 5432,
+      })
+    ).rejects.toMatchObject({ code: "dbClientTooManySessions" });
+  });
+});
+
 describe("openTargetSocket", () => {
   it("opens a direct-tcpip channel and gives it the socket methods drivers call", async () => {
     const { ssh, forwards } = fakeSsh({});
@@ -326,7 +375,7 @@ describe("openTargetSocket", () => {
       port: 3306,
     });
     expect(execs).toEqual([
-      "docker exec -i 'it'\\''s-db' bash -c 'exec 3<>/dev/tcp/127.0.0.1/3306; cat <&3 & cat >&3'",
+      "docker exec -i 'it'\\''s-db' bash -c 'trap '\\'''\\'' PIPE TERM HUP INT; exec 3<>/dev/tcp/127.0.0.1/3306; cat <&3 & r=$!; cat <&0 >&3 & w=$!; exec 3>&-; wait -n; kill -KILL $r $w 2>/dev/null; wait'",
     ]);
   });
 });

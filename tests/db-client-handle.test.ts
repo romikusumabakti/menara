@@ -16,7 +16,10 @@ import type { DbTarget } from "@/lib/db-client/target";
 // --- SSH ---------------------------------------------------------------------
 
 type Opened = { kind: "forward" | "exec"; detail: string };
-const ssh = vi.hoisted(() => ({ opened: [] as Opened[] }));
+const ssh = vi.hoisted(() => ({
+  opened: [] as Opened[],
+  channels: [] as import("node:events").EventEmitter[],
+}));
 
 function fakeChannel() {
   const ch = new EventEmitter() as EventEmitter & Record<string, unknown>;
@@ -24,6 +27,7 @@ function fakeChannel() {
   ch.write = () => true;
   ch.end = () => {};
   ch.destroy = () => {};
+  ssh.channels.push(ch);
   return ch;
 }
 
@@ -238,6 +242,12 @@ vi.mock("mssql", async () => {
           this.emit("done", { rowsAffected: [4] });
           return;
         }
+        const second = () => {
+          this.emit("recordset", [
+            { index: 0, name: "total", type: { declaration: "int" } },
+          ]);
+          this.emit("row", [99]);
+        };
         this.emit("recordset", [
           {
             index: 0,
@@ -256,6 +266,7 @@ vi.mock("mssql", async () => {
           if (this.cancelled) return;
           this.emit("row", row);
         }
+        if (text.startsWith("select two")) second();
         this.emit("rowsaffected", ms.rows.length);
         this.emit("done", { rowsAffected: [ms.rows.length] });
       });
@@ -355,6 +366,11 @@ vi.mock("mysql2", async () => {
           },
         ]);
         for (const row of my.rows) q.emit("result", row);
+        if (text.startsWith("CALL")) {
+          q.emit("fields", [{ name: "total", columnType: 3, flags: 0 }]);
+          q.emit("result", [99]);
+          q.emit("result", { affectedRows: 0 });
+        }
         q.emit("end");
       });
       return q;
@@ -380,6 +396,7 @@ vi.mock("mysql2", async () => {
 });
 
 const { openDbHandle } = await import("@/lib/db-client/handle");
+const { bridgeCommand } = await import("@/lib/db-client/target");
 
 const creds = { user: "menara_rw_acme", password: "s3cret-pw" };
 
@@ -395,6 +412,7 @@ function target(engine: DbTarget["engine"], via?: DbTarget["via"]): DbTarget {
 
 beforeEach(() => {
   ssh.opened.length = 0;
+  ssh.channels.length = 0;
   for (const list of [pg.options, pg.texts, pg.queries, pg.rows, pg.columns])
     list.length = 0;
   pg.failConnect = null;
@@ -453,8 +471,13 @@ describe("postgres handle", () => {
     expect(ssh.opened).toEqual([
       {
         kind: "exec",
-        detail:
-          "podman exec -i 'acme-db' bash -c 'exec 3<>/dev/tcp/127.0.0.1/5432; cat <&3 & cat >&3'",
+        // The exact string is pinned in db-client-target.test.ts.
+        detail: bridgeCommand({
+          kind: "bridge",
+          container: "acme-db",
+          runtime: "podman",
+          port: 5432,
+        }),
       },
     ]);
   });
@@ -797,5 +820,83 @@ describe("secrets", () => {
     );
     expect(String(error.message)).not.toContain("s3cret-pw");
     expect(JSON.stringify(error.params ?? {})).not.toContain("s3cret-pw");
+  });
+});
+
+describe("result sets", () => {
+  it("returns only the first SQL Server result set and says more were produced", async () => {
+    ms.rows.push([1, "a"], [2, "b"]);
+    const handle = await openDbHandle(target("mssql"), creds, client);
+    const result = await handle.run("select two result sets");
+    expect(result).toMatchObject({
+      columns: [{ name: "id" }, { name: "label" }],
+      rows: [
+        [1, "a"],
+        [2, "b"],
+      ],
+      truncated: false,
+      moreResultSets: true,
+    });
+  });
+
+  it("reports a truncation that stopped a SQL Server batch honestly", async () => {
+    ms.rows.push([1, "a"], [2, "b"], [3, "c"]);
+    const handle = await openDbHandle(target("mssql"), creds, client);
+    const result = await handle.run("select two result sets", [], {
+      maxRows: 1,
+    });
+    expect(result).toMatchObject({
+      rows: [[1, "a"]],
+      truncated: true,
+      // The attention ended the batch before the second set was sent.
+      moreResultSets: false,
+    });
+    expect(ms.requests[0]?.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns only the first result set of a MySQL CALL", async () => {
+    my.rows.push([1, "2026-01-01 10:00:00"]);
+    const handle = await openDbHandle(target("mysql"), creds, client);
+    const result = await handle.run("CALL report_items()");
+    expect(result).toMatchObject({
+      columns: [{ name: "id" }, { name: "made" }],
+      rows: [[1, "2026-01-01 10:00:00"]],
+      rowsAffected: null,
+      truncated: false,
+      moreResultSets: true,
+    });
+  });
+
+  it("reports no further result sets for a single statement", async () => {
+    pg.columns.push({ name: "id", type: 23 });
+    pg.rows.push([1]);
+    const handle = await openDbHandle(target("postgres"), creds, client);
+    expect((await handle.run("select id from items")).moreResultSets).toBe(
+      false
+    );
+    my.rows.push([1, "2026-01-01 10:00:00"]);
+    const mysqlHandle = await openDbHandle(target("mysql"), creds, client);
+    expect(
+      (await mysqlHandle.run("select id, made from items")).moreResultSets
+    ).toBe(false);
+  });
+});
+
+describe("a connection that ended", () => {
+  it("refuses every later call with dbClientConnectionLost", async () => {
+    for (const engine of ["postgres", "mssql", "mysql"] as const) {
+      ssh.channels.length = 0;
+      const handle = await openDbHandle(target(engine), creds, client);
+      await handle.begin();
+      // The session's own socket closes (backend terminated, SSH link gone).
+      ssh.channels[0]?.emit("close");
+      await expect(handle.run("select 1")).rejects.toMatchObject({
+        code: "dbClientConnectionLost",
+      });
+      await expect(handle.commit()).rejects.toMatchObject({
+        code: "dbClientConnectionLost",
+      });
+      expect(handle.inTransaction).toBe(false);
+    }
   });
 });

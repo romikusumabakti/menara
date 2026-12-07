@@ -11,7 +11,9 @@ export type DbClientErrorCode =
   | "dbClientAuthFailed"
   | "dbClientTls"
   | "dbClientTimeout"
-  | "dbClientUnsupportedRuntime";
+  | "dbClientUnsupportedRuntime"
+  | "dbClientTooManySessions"
+  | "dbClientConnectionLost";
 
 /** The SSH server refused the direct-tcpip channel (`open failed`, reason 1). */
 export function dbClientForwardingDisabled(): CodedHTTPException {
@@ -68,6 +70,40 @@ export function dbClientUnsupportedRuntime(
     "dbClientUnsupportedRuntime",
     `The DB client cannot connect to a database run by ${runtime}`,
     { runtime }
+  );
+}
+
+/**
+ * The SSH server refused another session channel (OpenSSH MaxSessions,
+ * default 10): too many bridged connections or commands at once.
+ */
+export function dbClientTooManySessions(): CodedHTTPException {
+  return new CodedHTTPException(
+    503,
+    "dbClientTooManySessions",
+    "The SSH server refused another session (MaxSessions); try again when other database sessions have closed"
+  );
+}
+
+/** An open connection ended: the database or the SSH link closed it. */
+export function dbClientConnectionLost(): CodedHTTPException {
+  return new CodedHTTPException(
+    502,
+    "dbClientConnectionLost",
+    "The connection to the database was closed; open the database again"
+  );
+}
+
+/**
+ * The coded error for a failed session channel (exec): a channel-open
+ * refusal (it carries a reason) is the server's session limit; anything
+ * else is `fallback`, or the error itself.
+ */
+export function sessionError(error: unknown, fallback?: Error): Error {
+  const reason = (error as { reason?: unknown } | null)?.reason;
+  if (typeof reason === "number") return dbClientTooManySessions();
+  return (
+    fallback ?? (error instanceof Error ? error : new Error(String(error)))
   );
 }
 

@@ -1,17 +1,13 @@
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import type { AddressInfo } from "node:net";
-import net from "node:net";
-import { Server, utils } from "ssh2";
+import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { type ScratchSshd, startScratchSshd } from "./support/scratch-sshd";
 
-// The connection layer end to end against a real Postgres: an in-process
-// sshd (ssh2's Server) stands in for the environment's server. It forwards
-// direct-tcpip channels with net.connect, like sshd's AllowTcpForwarding, and
-// runs the two container commands the layer sends (inspect and the exec
-// bridge) on this machine's Podman, so the bridge splices into the local
-// menara-postgres container for real. The container's own address is not
-// reachable from this host (rootless Podman), which is exactly the case the
-// bridge exists for.
+// The connection layer end to end against a real Postgres over the tunnel:
+// an in-process sshd (tests/support/scratch-sshd.ts) stands in for the
+// environment's server and forwards direct-tcpip channels to the local
+// menara-postgres container's published 127.0.0.1:5432 (a systemd-style
+// target). No exec bridge here: its cases run against a throwaway container
+// in db-client-bridge-scratch.test.ts.
 //
 //   DB_CLIENT_SCRATCH_DB=1 bun --bun vitest run tests/db-client-tunnel-scratch.test.ts
 //
@@ -53,24 +49,10 @@ function psql(db: string, sql: string): string {
   ).trim();
 }
 
-// Only the commands the connection layer sends for this container run.
-function allowed(command: string): boolean {
-  return (
-    command ===
-      `podman inspect -f '{{json .NetworkSettings.Networks}}' '${CONTAINER}'` ||
-    command.startsWith(
-      `podman exec -i '${CONTAINER}' bash -c 'exec 3<>/dev/tcp/127.0.0.1/`
-    )
-  );
-}
-
 describe.skipIf(!enabled)(
   "DB client connection layer over SSH (local Postgres)",
   () => {
-    let server: Server;
-    const children = new Set<ChildProcess>();
-    const sockets = new Set<net.Socket>();
-    const forwards: string[] = [];
+    let sshdHandle: ScratchSshd;
     let creds: { user: string; password: string };
     let mod: {
       pool: typeof import("@/lib/db-client/ssh-pool");
@@ -96,74 +78,11 @@ describe.skipIf(!enabled)(
       psql("postgres", `drop database if exists ${DB_NAME}`);
       psql("postgres", `create database ${DB_NAME}`);
 
-      const hostKey = utils.generateKeyPairSync("ed25519").private;
-      server = new Server({ hostKeys: [hostKey] }, (client) => {
-        client.on("error", () => {});
-        client.on("authentication", (ctx) => {
-          if (ctx.method === "password" && ctx.password === SSH_PASSWORD)
-            ctx.accept();
-          else ctx.reject(["password"]);
-        });
-        client.on("tcpip", (accept, reject, info) => {
-          forwards.push(`${info.destIP}:${info.destPort}`);
-          const socket = net.connect(info.destPort, info.destIP);
-          sockets.add(socket);
-          socket.once("error", () => {
-            sockets.delete(socket);
-            reject?.();
-          });
-          socket.once("connect", () => {
-            const channel = accept?.();
-            if (!channel) {
-              socket.destroy();
-              return;
-            }
-            socket.pipe(channel).pipe(socket);
-            channel.on("close", () => socket.destroy());
-            socket.on("close", () => {
-              sockets.delete(socket);
-              channel.close();
-            });
-          });
-        });
-        client.on("session", (acceptSession) => {
-          const session = acceptSession();
-          session.on("exec", (acceptExec, rejectExec, info) => {
-            if (!allowed(info.command)) {
-              rejectExec?.();
-              return;
-            }
-            const channel = acceptExec();
-            const child = spawn("sh", ["-c", info.command], {
-              stdio: ["pipe", "pipe", "pipe"],
-            });
-            children.add(child);
-            channel.pipe(child.stdin);
-            child.stdout.pipe(channel, { end: false });
-            child.stderr.pipe(channel.stderr, { end: false });
-            child.stdin.on("error", () => {});
-            child.on("close", (code) => {
-              children.delete(child);
-              channel.exit(code ?? 1);
-              channel.end();
-            });
-            // Like OpenSSH for a session without a pty: closing the channel
-            // closes the command's pipes and sends no signal. (A signal would
-            // reach the bridge's processes inside the container, whose
-            // orphans the container's PID 1 — postgres — reaps; one that died
-            // by a signal makes postgres restart every session.)
-            channel.on("close", () => {
-              child.stdin.end();
-              child.stdout.unpipe(channel);
-              child.stderr.unpipe(channel.stderr);
-            });
-          });
-        });
+      sshdHandle = await startScratchSshd({
+        password: SSH_PASSWORD,
+        allowed: () => false,
       });
-      await new Promise<void>((resolve) =>
-        server.listen(0, "127.0.0.1", () => resolve())
-      );
-      sshd.port = (server.address() as AddressInfo).port;
+      sshd.port = sshdHandle.port;
 
       mod = {
         pool: await import("@/lib/db-client/ssh-pool"),
@@ -174,11 +93,7 @@ describe.skipIf(!enabled)(
 
     afterAll(async () => {
       mod?.pool.resetSshPoolForTests();
-      for (const child of children) child.stdin?.end();
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve) =>
-        server ? server.close(() => resolve()) : resolve()
-      );
+      await sshdHandle?.close();
       psql("postgres", `drop database if exists ${DB_NAME} with (force)`);
     }, 60_000);
 
@@ -222,7 +137,7 @@ describe.skipIf(!enabled)(
         ["u", "uuid"],
       ]);
       expect(result).toMatchObject({ rowsAffected: null, truncated: false });
-      expect(forwards).toContain("127.0.0.1:5432");
+      expect(sshdHandle.forwards).toContain("127.0.0.1:5432");
 
       // A type outside the built-in table is named by the server.
       const lsn = await handle.run("select '0/0'::pg_lsn as l");
@@ -334,50 +249,5 @@ describe.skipIf(!enabled)(
       ).rejects.toMatchObject({ code: "dbClientAuthFailed" });
       lease.release();
     });
-
-    it("falls back to the exec bridge when the container address does not answer, and works through it", async () => {
-      const lease = await mod.pool.acquireSsh("srv-1");
-      const target = await mod.target.resolveTarget(
-        {
-          serviceType: "docker",
-          serviceName: CONTAINER,
-          dbType: "postgres",
-          databaseHost: null,
-          runtime: { docker: null, podman: "5" },
-        },
-        DB_NAME,
-        lease.client,
-        { probeTimeoutMs: 1500 }
-      );
-      expect(target.via).toEqual({
-        kind: "bridge",
-        container: CONTAINER,
-        runtime: "podman",
-        port: 5432,
-      });
-      const handle = await mod.handle.openDbHandle(target, creds, lease.client);
-      const who = await handle.run(
-        "select current_database(), host(inet_client_addr())"
-      );
-      // Inside the container the bridge connects over its loopback.
-      expect(who.rows).toEqual([[DB_NAME, "127.0.0.1"]]);
-      const summary = await handle.stream(
-        "select g from generate_series(1, 10000) g",
-        () => {},
-        { pageSize: 1000, maxRows: 50_000 }
-      );
-      expect(summary.rowCount).toBe(10000);
-      // The cancel request travels over a second bridge channel.
-      // Settled at once: the rejection may land before cancel() resolves.
-      const running = handle.run("select pg_sleep(5)").then(
-        () => null,
-        (error: unknown) => error
-      );
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      await handle.cancel();
-      expect(await running).toMatchObject({ code: "57014" });
-      await handle.close();
-      lease.release();
-    }, 30_000);
   }
 );

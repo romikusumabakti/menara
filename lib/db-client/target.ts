@@ -4,6 +4,8 @@ import {
   dbClientUnreachable,
   dbClientUnsupportedRuntime,
   forwardError,
+  isCodedDbClientError,
+  sessionError,
 } from "@/lib/db-client/errors";
 import type { DatabaseType, ServiceType } from "@/lib/services";
 import { shq } from "@/lib/sh";
@@ -79,9 +81,26 @@ export function containerRuntime(
   return runtime?.podman && !runtime.docker ? "podman" : "docker";
 }
 
-/** The exec bridge: the container's 127.0.0.1:<port> on stdin/stdout. */
+/**
+ * The exec bridge: the container's 127.0.0.1:<port> on stdin/stdout (bash
+ * 4.3 or later for `wait -n`).
+ *
+ * The engine is often the container's PID 1 and reaps whatever the exec
+ * leaves orphaned; Postgres restarts every session when such a child died
+ * by a signal. So the shell and both copies ignore the usual signals, the
+ * shell stays the parent of both until they are gone, and whichever side
+ * ends first (the client's stdin, or the database closing the socket) ends
+ * the other: `wait -n`, then SIGKILL to both (reaped by this shell, never
+ * by the engine). The shell's own copy of fd 3 is closed so the socket
+ * closes as soon as both copies are gone. Its "Killed" notice goes to the
+ * ignored stderr. The writer's `<&0` is required: without job control bash
+ * gives a background command /dev/null as stdin unless it redirects it.
+ */
 export function bridgeCommand(via: BridgeVia): string {
-  const splice = `exec 3<>/dev/tcp/127.0.0.1/${via.port}; cat <&3 & cat >&3`;
+  const splice =
+    `trap '' PIPE TERM HUP INT; exec 3<>/dev/tcp/127.0.0.1/${via.port}; ` +
+    "cat <&3 & r=$!; cat <&0 >&3 & w=$!; exec 3>&-; wait -n; " +
+    "kill -KILL $r $w 2>/dev/null; wait";
   return `${via.runtime} exec -i ${shq(via.container)} bash -c ${shq(splice)}`;
 }
 
@@ -152,7 +171,8 @@ async function containerAddress(
     const { code, stdout } = await execOnce(ssh, command, INSPECT_TIMEOUT_MS);
     if (code !== 0) throw new Error(`exit ${code}`);
     networks = JSON.parse(stdout) as Inspected;
-  } catch {
+  } catch (error) {
+    if (isCodedDbClientError(error)) throw error;
     throw dbClientUnreachable(container, port);
   }
   const entries = Object.entries(networks ?? {});
@@ -169,16 +189,25 @@ function execOnce(
   timeoutMs: number
 ): Promise<{ code: number | null; stdout: string }> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error("command timed out")),
-      timeoutMs
-    );
+    let opened: ClientChannel | null = null;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      // A command that never ends must not keep its session channel open.
+      opened?.close();
+      reject(new Error("command timed out"));
+    }, timeoutMs);
     ssh.exec(command, (err, channel) => {
       if (err) {
         clearTimeout(timer);
-        reject(err);
+        reject(sessionError(err));
         return;
       }
+      if (timedOut) {
+        channel.close();
+        return;
+      }
+      opened = channel;
       const out: Buffer[] = [];
       let code: number | null = null;
       channel.on("data", (chunk: Buffer) => out.push(chunk));
@@ -281,7 +310,11 @@ export async function openTargetSocket(
   }
   const channel = await new Promise<ClientChannel>((resolve, reject) => {
     ssh.exec(bridgeCommand(via), (err, ch) =>
-      err ? reject(dbClientUnreachable(via.container, via.port)) : resolve(ch)
+      err
+        ? reject(
+            sessionError(err, dbClientUnreachable(via.container, via.port))
+          )
+        : resolve(ch)
     );
   });
   // The bridge's own diagnostics (no bash, nothing listening) end up here;

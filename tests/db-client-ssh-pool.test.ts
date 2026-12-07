@@ -4,8 +4,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // 60 s after the last release, reconnected when it died. openSsh (the only
 // place sessions connect, with connectConfig's host key verifier) is mocked.
 
+type FakeChannel = {
+  handlers: (() => void)[];
+  once(event: "close", cb: () => void): void;
+  close(): void;
+};
+type FakeClient = {
+  id: number;
+  exec(
+    command: string,
+    cb: (err: Error | undefined, ch: FakeChannel) => void
+  ): void;
+};
 type FakeSession = {
-  client: { id: number };
+  client: FakeClient;
   connected: boolean;
   disposed: boolean;
   isConnected(): boolean;
@@ -17,6 +29,7 @@ const state = vi.hoisted(() => ({
   targets: [] as unknown[],
   tuning: [] as unknown[],
   fail: false,
+  refuseExec: false,
 }));
 
 vi.mock("@/lib/environments", () => ({
@@ -39,7 +52,28 @@ vi.mock("@/lib/ssh-session", () => ({
     await Promise.resolve();
     if (state.fail) throw new Error("connect refused");
     const session: FakeSession = {
-      client: { id: state.sessions.length + 1 },
+      client: {
+        id: state.sessions.length + 1,
+        exec(_command, cb) {
+          if (state.refuseExec) {
+            cb(
+              Object.assign(new Error("open failed"), { reason: 1 }),
+              {} as FakeChannel
+            );
+            return;
+          }
+          const ch: FakeChannel = {
+            handlers: [],
+            once(_event, handler) {
+              ch.handlers.push(handler);
+            },
+            close() {
+              for (const handler of ch.handlers.splice(0)) handler();
+            },
+          };
+          queueMicrotask(() => cb(undefined, ch));
+        },
+      },
       connected: true,
       disposed: false,
       isConnected() {
@@ -54,9 +88,12 @@ vi.mock("@/lib/ssh-session", () => ({
   },
 }));
 
-const { acquireSsh, SSH_IDLE_CLOSE_MS, resetSshPoolForTests } = await import(
-  "@/lib/db-client/ssh-pool"
-);
+const {
+  acquireSsh,
+  SESSIONS_PER_CONNECTION,
+  SSH_IDLE_CLOSE_MS,
+  resetSshPoolForTests,
+} = await import("@/lib/db-client/ssh-pool");
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -64,7 +101,16 @@ beforeEach(() => {
   state.targets.length = 0;
   state.tuning.length = 0;
   state.fail = false;
+  state.refuseExec = false;
 });
+
+function openExec(client: unknown): Promise<FakeChannel> {
+  return new Promise((resolve, reject) =>
+    (client as FakeClient).exec("bridge", (err, ch) =>
+      err ? reject(err) : resolve(ch)
+    )
+  );
+}
 
 afterEach(() => {
   resetSshPoolForTests();
@@ -151,5 +197,35 @@ describe("acquireSsh", () => {
 
   it("refuses an unknown server", async () => {
     await expect(acquireSsh("missing")).rejects.toThrow(/not found/);
+  });
+
+  it("opens another connection to the server once one has 8 session channels open", async () => {
+    expect(SESSIONS_PER_CONNECTION).toBe(8);
+    const a = await acquireSsh("s1");
+    const channels: FakeChannel[] = [];
+    for (let i = 0; i < 8; i += 1) channels.push(await openExec(a.client));
+    const b = await acquireSsh("s1");
+    expect(state.sessions).toHaveLength(2);
+    expect(b.client).not.toBe(a.client);
+    // A closed session channel frees a slot on the first connection again.
+    channels[0]?.close();
+    const c = await acquireSsh("s1");
+    expect(c.client).toBe(a.client);
+    expect(state.sessions).toHaveLength(2);
+    a.release();
+    b.release();
+    c.release();
+  });
+
+  it("does not count a refused session channel", async () => {
+    const a = await acquireSsh("s1");
+    state.refuseExec = true;
+    for (let i = 0; i < 10; i += 1) {
+      await expect(openExec(a.client)).rejects.toThrow("open failed");
+    }
+    const b = await acquireSsh("s1");
+    expect(b.client).toBe(a.client);
+    a.release();
+    b.release();
   });
 });

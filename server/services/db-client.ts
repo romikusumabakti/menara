@@ -735,6 +735,7 @@ async function auditRun(
       ...(run.via && {
         viaClient: run.via.client,
         viaClientId: run.via.clientId,
+        ...(run.via.approvalId && { approvalId: run.via.approvalId }),
       }),
     },
   });

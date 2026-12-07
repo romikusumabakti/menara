@@ -70,7 +70,11 @@ export async function setIssueLabelsFor(
           number: issue.number,
           jiraKey: issue.jiraKey,
         }),
-        ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+        ...(via && {
+          viaClient: via.client,
+          viaClientId: via.clientId,
+          ...(via.approvalId && { approvalId: via.approvalId }),
+        }),
       },
     });
   }

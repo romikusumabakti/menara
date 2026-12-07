@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { AccessScope, ProjectTarget } from "@/lib/access-scope";
 import type { ActionVia } from "@/lib/activity";
+import type { ToolContext } from "@/lib/assistant/tool-defs";
 import type { environmentKindEnum } from "@/lib/db/schema";
 import type { OrgPermissions, ProjectPermissions } from "@/lib/permissions";
 
@@ -77,6 +78,12 @@ export type ActionContext = {
   /** The approval this call consumed, recorded on its activity row. */
   approvalId?: string;
   signal?: AbortSignal;
+  /**
+   * The Assistant turn's tool context (the chat's attachments and uploads,
+   * per-turn limits). Absent outside a chat: a read action then builds one
+   * for the call, and a chat-only action does not exist.
+   */
+  toolContext?: ToolContext;
 };
 
 // A per-input decision. Declared through a method so a definition with a

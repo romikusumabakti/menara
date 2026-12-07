@@ -198,7 +198,11 @@ async function recordClockActivity(
       environment: environment.name,
       ...data,
       ...(runId && { runId }),
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
 }

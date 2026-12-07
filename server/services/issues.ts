@@ -652,7 +652,11 @@ export async function addCommentFor(
             number: issue.number,
             jiraKey: issue.jiraKey,
           }),
-          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+          ...(via && {
+            viaClient: via.client,
+            viaClientId: via.clientId,
+            ...(via.approvalId && { approvalId: via.approvalId }),
+          }),
         },
       });
     }
@@ -1251,7 +1255,11 @@ export async function createIssueFor(
           jiraKey: created.jiraKey,
         }),
         title: created.title,
-        ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+        ...(via && {
+          viaClient: via.client,
+          viaClientId: via.clientId,
+          ...(via.approvalId && { approvalId: via.approvalId }),
+        }),
       },
     });
     return { success: true, data: created };
@@ -1504,6 +1512,7 @@ export async function updateIssueFor(
       const viaData = via && {
         viaClient: via.client,
         viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
       };
       if (edit) {
         await recordActivity({
@@ -1619,7 +1628,11 @@ export async function bulkSetStatusFor(
           keys: joinNames(await issueKeysOf(touched)),
           count: touched.length,
           status: parsed.data,
-          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+          ...(via && {
+            viaClient: via.client,
+            viaClientId: via.clientId,
+            ...(via.approvalId && { approvalId: via.approvalId }),
+          }),
         },
       });
     }
@@ -1717,7 +1730,11 @@ export async function bulkSetAssigneeFor(
           // empty when it could not be read.
           assignee: await userNameOf(assigneeId),
           ...(assigneeId ? { assigneeId } : {}),
-          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+          ...(via && {
+            viaClient: via.client,
+            viaClientId: via.clientId,
+            ...(via.approvalId && { approvalId: via.approvalId }),
+          }),
         },
       });
     }

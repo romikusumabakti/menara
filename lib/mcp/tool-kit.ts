@@ -1,8 +1,17 @@
-import type { CallToolResult } from "@modelcontextprotocol/server";
+import type {
+  CallToolResult,
+  McpServer,
+  ToolAnnotations,
+} from "@modelcontextprotocol/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
+import type { z } from "zod";
 import { assignableUsersWhere } from "@/lib/assignees";
-import { loadProjectEntries, visibleProjects } from "@/lib/assistant/viewer";
+import {
+  type AssistantViewer,
+  loadProjectEntries,
+  visibleProjects,
+} from "@/lib/assistant/viewer";
 import { db } from "@/lib/db";
 import { environments, issues, projectMembers, users } from "@/lib/db/schema";
 import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
@@ -12,10 +21,17 @@ import { CodedHTTPException, refusalCode } from "@/server/errors";
 import { resolveIssueKeyFor } from "@/server/services/issues";
 import type { McpCaller } from "./gate";
 import { logCall } from "./read-tools";
+import { describeWithScope, scopeChallengeFor } from "./tool-access";
 
 // What every MCP write tool shares: the refusal type, the result shapes, the
 // per-call runner with its error mapping, and the name resolvers that work
 // inside the viewer's scope.
+
+/**
+ * Whom a tool core resolves names for: the MCP caller, or the viewer of an
+ * agent action (lib/actions/areas).
+ */
+export type ViewerRef = { viewer: AssistantViewer };
 
 /** How many valid names an "unknown name" error lists. */
 const MAX_VALID_NAMES = 20;
@@ -100,7 +116,7 @@ export type IssueTarget = { projectKey: string; number: number };
 
 /** The project key and number a key names ("ACME-12", or a mirrored Jira key), else a refusal. */
 export async function issueTargetOf(
-  caller: McpCaller,
+  caller: ViewerRef,
   key: string
 ): Promise<IssueTarget> {
   const match = ISSUE_KEY.exec(key.trim().toUpperCase());
@@ -125,7 +141,7 @@ export async function issueTargetOf(
  * mirrored one ("BETA-7"). `key` is the key to show: the Jira key when mirrored.
  */
 export async function resolveIssue(
-  caller: McpCaller,
+  caller: ViewerRef,
   key: string
 ): Promise<{ id: string; projectId: string; key: string }> {
   const target = await issueTargetOf(caller, key);
@@ -160,7 +176,7 @@ export type Project = { id: string; key: string };
 
 /** A project the viewer sees, by key (any case). */
 export async function resolveProject(
-  caller: McpCaller,
+  caller: ViewerRef,
   projectKey: string
 ): Promise<Project> {
   const visible = visibleProjects(caller.viewer, await loadProjectEntries());
@@ -242,3 +258,41 @@ export const runnerFor =
     logCall(name, caller, startedAt, result.isError ? "error" : "ok");
     return result;
   };
+
+/**
+ * A tool as agents see it: its name, title, description, input and MCP
+ * annotations. The MCP server registers it (registerSpecTool); the action
+ * registry (lib/actions/areas) defines the same tool from it.
+ */
+export type ToolSpec<I extends z.ZodType> = {
+  name: string;
+  title: string;
+  description: string;
+  input: I;
+  annotations: ToolAnnotations;
+};
+
+/** Registers `spec` on `server`, answering with what `body` returns. */
+export function registerSpecTool<I extends z.ZodType>(
+  server: McpServer,
+  caller: McpCaller,
+  run: ReturnType<typeof runnerFor>,
+  spec: ToolSpec<I>,
+  body: (input: z.infer<I>) => Promise<Record<string, unknown>>
+): void {
+  server.registerTool(
+    spec.name,
+    {
+      title: spec.title,
+      description: describeWithScope(spec.name, spec.description),
+      // Widened for the SDK's overloads; the SDK validates with it before
+      // the handler, so the handler's input is the schema's output.
+      inputSchema: spec.input as z.ZodType,
+      scopeChallenge: scopeChallengeFor(caller, spec.name),
+      annotations: spec.annotations,
+    },
+    run(spec.name, async (input: unknown) =>
+      toolOk(await body(input as z.infer<I>))
+    )
+  );
+}

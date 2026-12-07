@@ -41,9 +41,11 @@ import {
 } from "./tools/context";
 import {
   DATA_INPUTS,
+  DATA_TOOL_NAMES,
   type DataToolName,
   type DataTurn,
   dataDefinitions,
+  dataToolDescription,
   dataToolOffered,
   isDataTool,
   runDataTool,
@@ -51,8 +53,10 @@ import {
 import { unknownProjectError } from "./tools/data-shared";
 import {
   DATABASE_INPUTS,
+  DATABASE_TOOL_NAMES,
   type DatabaseToolName,
   databaseDefinitions,
+  databaseToolDescription,
   databaseToolsOffered,
   isDatabaseTool,
   runDatabaseTool,
@@ -400,6 +404,19 @@ const MCP_EXCLUDED = new Set<string>([
  * draft tools (they write to a chat).
  */
 export function autoToolCatalog(viewer: AssistantViewer): CatalogEntry[] {
+  return agentReadToolCatalog().filter(({ name }) => {
+    if (isDataTool(name)) return dataToolOffered(viewer, name);
+    if (isDatabaseTool(name)) return databaseToolsOffered(viewer);
+    return true;
+  });
+}
+
+/**
+ * Every read tool of the automatic context agents are offered outside a
+ * chat, whoever asks (autoToolCatalog narrows it to a viewer): the action
+ * registry defines one read action per entry (lib/actions/areas/read).
+ */
+export function agentReadToolCatalog(): CatalogEntry[] {
   const own = Object.entries(AUTO_DEFINITIONS)
     .filter(([name]) => !MCP_EXCLUDED.has(name))
     .map(
@@ -409,21 +426,41 @@ export function autoToolCatalog(viewer: AssistantViewer): CatalogEntry[] {
         input: AUTO_INPUTS[name as keyof typeof AUTO_INPUTS],
       })
     );
-  const data = dataDefinitions(viewer).map(
-    ([name, definition]): CatalogEntry => ({
+  const data = DATA_TOOL_NAMES.map(
+    (name): CatalogEntry => ({
       name,
-      description: definition.description,
+      description: dataToolDescription(name),
       input: DATA_INPUTS[name] as z.ZodType,
     })
   );
-  const database = databaseDefinitions(viewer).map(
-    ([name, definition]): CatalogEntry => ({
+  const database = DATABASE_TOOL_NAMES.map(
+    (name): CatalogEntry => ({
       name,
-      description: definition.description,
+      description: databaseToolDescription(name),
       input: DATABASE_INPUTS[name],
     })
   );
   return [...own, ...data, ...database];
+}
+
+/**
+ * The chat-only tools (they act on a chat's attachments, uploads and
+ * drafts), with executeTool's validation schemas as inputs.
+ */
+export function chatToolCatalog(): CatalogEntry[] {
+  const chat = {
+    read_attachment: AUTO_DEFINITIONS.read_attachment,
+    read_upload: UPLOAD_DEFINITIONS.read_upload,
+    propose_brd_draft: AUTO_DEFINITIONS.propose_brd_draft,
+    propose_jira_draft: AUTO_DEFINITIONS.propose_jira_draft,
+  };
+  return Object.entries(chat).map(
+    ([name, definition]): CatalogEntry => ({
+      name: name as ToolName,
+      description: definition.description,
+      input: AUTO_INPUTS[name as keyof typeof AUTO_INPUTS],
+    })
+  );
 }
 
 /**
@@ -723,13 +760,37 @@ function isToolName(
 const orUndefined = <T>(value: T | null | undefined): T | undefined =>
   value ?? undefined;
 
+/**
+ * Runs one tool call for the context: unknown or unoffered tools and invalid
+ * input come back as a failed result. Unexpected failures (DB down, corrupt
+ * snapshot) are caught: the message stays generic so an internal error text
+ * never reaches the model.
+ */
 export async function executeTool(
   name: string,
   input: unknown,
   ctx: ToolContext
 ): Promise<ToolResult<unknown>> {
-  if (isDataTool(name)) return executeDataTool(name, input, ctx);
-  if (isDatabaseTool(name)) return executeDatabaseTool(name, input, ctx);
+  try {
+    return await runTool(name, input, ctx);
+  } catch (error) {
+    // Never the error object: a failed query carries its parameters.
+    console.error(`[assistant] tool ${name} failed: ${errorSummary(error)}`);
+    return { ok: false, error: `${name} failed unexpectedly`, meta: {} };
+  }
+}
+
+/**
+ * executeTool without the catch: an unexpected failure is thrown to the
+ * caller (the agent action runner, lib/actions/areas/read), which logs it.
+ */
+export async function runTool(
+  name: string,
+  input: unknown,
+  ctx: ToolContext
+): Promise<ToolResult<unknown>> {
+  if (isDataTool(name)) return runOfferedDataTool(name, input, ctx);
+  if (isDatabaseTool(name)) return runOfferedDatabaseTool(name, input, ctx);
   const inputs = inputsOf(ctx);
   if (!isToolName(name, inputs)) {
     return { ok: false, error: `unknown tool: ${name}`, meta: {} };
@@ -742,19 +803,11 @@ export async function executeTool(
       meta: {},
     };
   }
-  try {
-    return await run(name, parsed.data, ctx);
-  } catch (error) {
-    // Unexpected failures (DB down, corrupt snapshot): the message stays generic
-    // so an internal error text never reaches the model.
-    // Never the error object: a failed query carries its parameters.
-    console.error(`[assistant] tool ${name} failed: ${errorSummary(error)}`);
-    return { ok: false, error: `${name} failed unexpectedly`, meta: {} };
-  }
+  return run(name, parsed.data, ctx);
 }
 
 /** A data tool: only those offered to the viewer (tools/data) run. */
-async function executeDataTool(
+async function runOfferedDataTool(
   name: DataToolName,
   input: unknown,
   ctx: ToolContext
@@ -770,21 +823,15 @@ async function executeDataTool(
       meta: {},
     };
   }
-  try {
-    return await runDataTool(name, parsed.data, {
-      viewer: ctx.viewer,
-      data: ctx.data,
-      mode: ctx.mode,
-    });
-  } catch (error) {
-    // Never the error object: a failed query carries its parameters.
-    console.error(`[assistant] tool ${name} failed: ${errorSummary(error)}`);
-    return { ok: false, error: `${name} failed unexpectedly`, meta: {} };
-  }
+  return runDataTool(name, parsed.data, {
+    viewer: ctx.viewer,
+    data: ctx.data,
+    mode: ctx.mode,
+  });
 }
 
 /** A database tool: only engineer, infra and admin get to run one. */
-async function executeDatabaseTool(
+async function runOfferedDatabaseTool(
   name: DatabaseToolName,
   input: unknown,
   ctx: ToolContext
@@ -800,17 +847,11 @@ async function executeDatabaseTool(
       meta: {},
     };
   }
-  try {
-    return await runDatabaseTool(name, parsed.data, {
-      viewer: ctx.viewer,
-      data: ctx.data,
-      mode: ctx.mode,
-    });
-  } catch (error) {
-    // Never the error object: a failed query carries its parameters.
-    console.error(`[assistant] tool ${name} failed: ${errorSummary(error)}`);
-    return { ok: false, error: `${name} failed unexpectedly`, meta: {} };
-  }
+  return runDatabaseTool(name, parsed.data, {
+    viewer: ctx.viewer,
+    data: ctx.data,
+    mode: ctx.mode,
+  });
 }
 
 type CodeToolName = "list_files" | "search_code" | "read_file";

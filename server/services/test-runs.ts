@@ -105,7 +105,11 @@ export async function recordTestRunFor(
           jiraKey: issue.jiraKey,
         }),
         result: input.passed ? "pass" : "fail",
-        ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+        ...(via && {
+          viaClient: via.client,
+          viaClientId: via.clientId,
+          ...(via.approvalId && { approvalId: via.approvalId }),
+        }),
       },
     });
     return { success: true };

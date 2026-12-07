@@ -512,6 +512,20 @@ export function dataDefinitions(
   ];
 }
 
+/** What the model is told a data tool does, whoever asks. */
+export function dataToolDescription(name: DataToolName): string {
+  return Object.hasOwn(ALWAYS, name)
+    ? ALWAYS[name as keyof typeof ALWAYS].description
+    : GATED[name as keyof typeof GATED].description;
+}
+
+/** The org permission a gated data tool needs (its page's); null: none. */
+export function dataToolPermission(name: DataToolName): OrgPermissions | null {
+  return Object.hasOwn(GATED, name)
+    ? GATED[name as keyof typeof GATED].perms
+    : null;
+}
+
 export function dataToolOffered(
   viewer: AssistantViewer,
   name: DataToolName

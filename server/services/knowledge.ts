@@ -481,7 +481,13 @@ export type DocumentWriteOptions = {
 
 // The flat keys a via client adds to an activity row's data.
 const viaData = (via?: WriteVia): Record<string, string> =>
-  via ? { viaClient: via.client, viaClientId: via.clientId } : {};
+  via
+    ? {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }
+    : {};
 
 // The slug is unique across every document, hidden ones included, so a title
 // that collides with a document the actor cannot see is suffixed like any

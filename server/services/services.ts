@@ -235,7 +235,11 @@ async function requestServiceControl(
       role: parsedRole.data,
       serviceName: cfg.serviceName,
       runId,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
   return { runId };

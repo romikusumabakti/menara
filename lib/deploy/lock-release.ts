@@ -108,7 +108,11 @@ export async function announceRelease(
         ? { reason: reason ?? "", lockReason: released.lock.reason }
         : { reason: released.lock.reason }),
       count: released.queued.length,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
   return released.queued.map((job) => job.deploymentId);

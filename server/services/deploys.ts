@@ -655,7 +655,11 @@ async function recordDeployRequest(
       environment: environment?.name ?? target.environmentId,
       target: target.componentKey,
       tag,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
 }

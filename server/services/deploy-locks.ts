@@ -215,7 +215,11 @@ export async function lockEnvironmentFor(
       environment: environment.name,
       reason: lock.reason,
       expiresAt: lock.expiresAt.toISOString(),
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
   return readState(environmentId, now);

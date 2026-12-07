@@ -360,7 +360,11 @@ async function requestDatabaseCreate(
       environment: environment.name,
       database,
       runId,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
   return { runId };

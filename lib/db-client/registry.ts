@@ -54,7 +54,11 @@ export async function recordTransactionEnd(
       environment: session.info.environmentName,
       database: session.info.database,
       reason,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
 }
@@ -73,7 +77,11 @@ export async function recordTransactionCommit(
     data: {
       environment: session.info.environmentName,
       database: session.info.database,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
 }

@@ -307,7 +307,11 @@ async function requestDatabaseBackup(
       database,
       compress: compress ? "true" : "false",
       runId,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...(via && {
+        viaClient: via.client,
+        viaClientId: via.clientId,
+        ...(via.approvalId && { approvalId: via.approvalId }),
+      }),
     },
   });
   return { runId };

@@ -1,0 +1,438 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import type { AccessScope } from "@/lib/access-scope";
+import type { ActionContext, EnvironmentKind } from "@/lib/actions/types";
+import { CodedHTTPException } from "@/server/errors";
+
+// The agent tools that exist today (41 MCP tools, of which 23 reads are the
+// Assistant's automatic-context catalog, plus the Assistant's 4 chat-only
+// tools) registered as actions (lib/actions/index): every tool name resolves
+// to one action, the descriptions and input schemas are exactly the ones
+// clients were given before (tests/fixtures/agent-tools-2026-12-07.json,
+// dumped from the MCP server and the Assistant tool set before the
+// migration), and the classification follows the approval rule: only a
+// service stop asks on dev/qa/sandbox. The cores the actions call are the
+// MCP tools' (their own suites cover them); here they are stubbed where a
+// call runs.
+
+type Row = Record<string, unknown>;
+
+const state = vi.hoisted(() => ({
+  tables: new Map<unknown, Row[]>(),
+}));
+
+// A table-keyed stand-in for the database: a select resolves to the rows the
+// test put under its table, filters ignored.
+vi.mock("@/lib/db", () => {
+  const selectFrom = (table: unknown) => {
+    const query = {
+      innerJoin: () => query,
+      leftJoin: () => query,
+      where: () => query,
+      orderBy: () => query,
+      limit: () => query,
+      // biome-ignore lint/suspicious/noThenProperty: a drizzle query is thenable.
+      then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => void) =>
+        Promise.resolve(state.tables.get(table) ?? []).then(resolve, reject),
+    };
+    return query;
+  };
+  // Writes are only better-auth's startup seeding (lib/auth, imported on the
+  // way): accepted and dropped.
+  const insert = () => ({
+    values: () => ({
+      onConflictDoNothing: async () => {},
+      onConflictDoUpdate: async () => {},
+      returning: async () => [],
+    }),
+  });
+  return {
+    db: { select: () => ({ from: selectFrom }), insert },
+    pgClient: vi.fn(),
+  };
+});
+
+const ACME_ID = "01900000-0000-7000-8000-000000000001";
+const ENV_ID = "01900000-0000-7000-8000-000000001001";
+const USER_ID = "01900000-0000-7000-8000-0000000000a1";
+
+vi.mock("@/lib/assistant/viewer", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/assistant/viewer")>();
+  return {
+    ...actual,
+    loadProjectEntries: vi.fn(async () => [
+      {
+        id: ACME_ID,
+        key: "ACME",
+        name: "Acme",
+        group: null,
+        description: null,
+      },
+    ]),
+  };
+});
+
+vi.mock("@/lib/environment-slug", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/environment-slug")>()),
+  resolveEnvironmentBySlug: vi.fn(async (projectId: string, slug: string) =>
+    projectId === ACME_ID && slug === "qa"
+      ? {
+          environment: { id: ENV_ID, projectId: ACME_ID, slug: "qa" },
+          canonicalSlug: "qa",
+          viaAlias: false,
+        }
+      : null
+  ),
+}));
+
+// The MCP-only environment rule must not run for an action: the runner
+// applies the agent rule instead.
+const mcpRule = vi.hoisted(() => ({
+  assertAgentWritableEnvironment: vi.fn(async () => {
+    throw new Error("the MCP environment rule ran for an action");
+  }),
+}));
+vi.mock("@/lib/mcp/environment-rule", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mcp/environment-rule")>()),
+  ...mcpRule,
+}));
+
+const serviceCores = vi.hoisted(() => ({ controlServiceFor: vi.fn() }));
+vi.mock("@/server/services/services", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/services")>()),
+  ...serviceCores,
+}));
+
+const runCores = vi.hoisted(() => ({ getRunSnapshotFor: vi.fn() }));
+vi.mock("@/server/services/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/runs")>()),
+  ...runCores,
+}));
+
+const schema = await import("@/lib/db/schema");
+const { AGENT_ACTIONS } = await import("@/lib/actions/index");
+const { actionByToolName, toolNamesOf } = await import(
+  "@/lib/actions/registry"
+);
+const { needsApproval } = await import("@/lib/actions/approval-rule");
+const { WRITE_TOOL_SCOPES } = await import("@/lib/mcp/tool-access");
+
+type Fixture = {
+  mcp: Record<string, { description: string; inputSchema: unknown }>;
+  assistantOnly: Record<string, { description: string }>;
+  assistantNames: string[];
+};
+const fixture = JSON.parse(
+  readFileSync("tests/fixtures/agent-tools-2026-12-07.json", "utf8")
+) as Fixture;
+
+const CHAT_ONLY = [
+  "read_attachment",
+  "read_upload",
+  "propose_brd_draft",
+  "propose_jira_draft",
+];
+
+const jsonSchemaOf = (schema: z.ZodType) =>
+  z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
+
+function actionFor(name: string) {
+  const action = actionByToolName(name);
+  if (!action) throw new Error(`no action answers to ${name}`);
+  return action;
+}
+
+const engineer: AccessScope = {
+  userId: USER_ID,
+  orgRole: "engineer",
+  projectRoles: { [ACME_ID]: "engineer" },
+  seesAllProjects: false,
+};
+
+const ctx: ActionContext = {
+  via: { channel: "mcp", client: "Acme Agent", clientId: "client-1" },
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.tables = new Map<unknown, Row[]>([
+    [schema.environments, [{ kind: "qa" }]],
+  ]);
+});
+
+describe("the existing agent tools as actions", () => {
+  it("answers every MCP tool name and every Assistant tool name", () => {
+    const names = new Set([
+      ...Object.keys(fixture.mcp),
+      ...fixture.assistantNames,
+    ]);
+    expect(names.size).toBe(45);
+    for (const name of names) {
+      expect(actionFor(name).mcpName, name).toBe(name);
+    }
+    expect(AGENT_ACTIONS).toHaveLength(45);
+  });
+
+  it("keeps every MCP tool's description and input schema", () => {
+    for (const [name, tool] of Object.entries(fixture.mcp)) {
+      const action = actionFor(name);
+      expect(action.description, name).toBe(tool.description);
+      expect(jsonSchemaOf(action.input), name).toEqual(tool.inputSchema);
+    }
+  });
+
+  it("keeps the chat-only tools to the Assistant, each with a reason", () => {
+    for (const name of CHAT_ONLY) {
+      const action = actionFor(name);
+      expect(action.channels, name).toEqual(["assistant"]);
+      expect(action.channelReason, name).toMatch(/\S/);
+      expect(action.description, name).toBe(
+        fixture.assistantOnly[name]?.description
+      );
+    }
+    const restricted = AGENT_ACTIONS.filter((a) => a.channels).map(
+      (a) => a.mcpName
+    );
+    expect(restricted.sort()).toEqual([...CHAT_ONLY].sort());
+  });
+
+  it("gives every action exactly the tool names it had (deploy and rollback keep theirs)", () => {
+    expect(toolNamesOf(actionFor("deploy"))).toEqual(["deploy", "run_deploy"]);
+    expect(toolNamesOf(actionFor("rollback"))).toEqual([
+      "rollback",
+      "rollback_deploy",
+    ]);
+  });
+
+  it("keeps the MCP permission of every write tool", async () => {
+    const { TOOL_REQUIREMENTS } = await import("@/lib/mcp/tool-access");
+    for (const name of Object.keys(WRITE_TOOL_SCOPES)) {
+      expect(actionFor(name).permission, name).toEqual(
+        TOOL_REQUIREMENTS[name as keyof typeof TOOL_REQUIREMENTS]
+      );
+    }
+  });
+});
+
+// risk, environment rule, interrupts — per tool name.
+const CLASSIFICATION: Record<
+  string,
+  { risk: "read" | "write"; environment: "none" | "agentRule" }
+> = {
+  ...Object.fromEntries(
+    [
+      "list_projects",
+      "list_files",
+      "search_code",
+      "read_file",
+      "get_issue",
+      "search_knowledge",
+      "read_knowledge",
+      "list_commits",
+      "get_commit",
+      "list_environments",
+      "get_environment_status",
+      "get_service_logs",
+      "list_deploys",
+      "get_deploy",
+      "list_builds",
+      "list_issues",
+      "list_people",
+      "get_overview",
+      "list_servers",
+      "get_server",
+      "recent_activity",
+      "list_tables",
+      "query_database",
+      "get_run",
+      ...CHAT_ONLY,
+    ].map((name) => [name, { risk: "read", environment: "none" }])
+  ),
+  ...Object.fromEntries(
+    [
+      "create_issue",
+      "update_issue",
+      "add_issue_comment",
+      "bulk_update_issues",
+      "record_test_run",
+      "create_document",
+      "update_document",
+      "move_document",
+    ].map((name) => [name, { risk: "write", environment: "none" }])
+  ),
+  ...Object.fromEntries(
+    [
+      "deploy",
+      "rollback",
+      "lock_deploys",
+      "unlock_deploys",
+      "create_backup",
+      "set_backup_note",
+      "create_database",
+      "control_service",
+      "set_mock_time",
+    ].map((name) => [name, { risk: "write", environment: "agentRule" }])
+  ),
+};
+
+/** A valid-enough input per tool for the rule (it reads `action` only). */
+const inputFor = (name: string, action = "restart") =>
+  name === "control_service" ? { action } : {};
+
+describe("the classification of the 45 tools", () => {
+  it.each(Object.entries(CLASSIFICATION))("%s", (name, expected) => {
+    const action = actionFor(name);
+    expect(action.risk).toBe(expected.risk);
+    expect(action.environment).toBe(expected.environment);
+    expect(action.strong).toBe(false);
+    for (const kind of ["dev", "qa", "sandbox"] satisfies EnvironmentKind[]) {
+      expect(
+        needsApproval(action, inputFor(name), { kind }, engineer),
+        `${name} on ${kind}`
+      ).toEqual({ needed: false, reasons: [] });
+    }
+    // Every environment write waits for the person on a demo environment.
+    expect(
+      needsApproval(action, inputFor(name), { kind: "demo" }, engineer).needed
+    ).toBe(expected.environment === "agentRule");
+  });
+
+  it("asks before a service stop, on any environment", () => {
+    const action = actionFor("control_service");
+    expect(
+      needsApproval(action, { action: "stop" }, { kind: "dev" }, engineer)
+    ).toEqual({ needed: true, reasons: ["stop"] });
+    expect(
+      needsApproval(action, { action: "start" }, { kind: "dev" }, engineer)
+        .needed
+    ).toBe(false);
+  });
+
+  it("covers every action", () => {
+    expect(Object.keys(CLASSIFICATION).sort()).toEqual(
+      AGENT_ACTIONS.map((a) => a.mcpName).sort()
+    );
+  });
+});
+
+describe("running the actions", () => {
+  it("resolves an environment action's target and kind", async () => {
+    const action = actionFor("control_service");
+    state.tables.set(schema.environments, [{ kind: "demo" }]);
+    await expect(
+      action.environmentOf?.(
+        {
+          project: "acme",
+          environment: "qa",
+          service: "backend",
+          action: "stop",
+        },
+        engineer
+      )
+    ).resolves.toEqual({ id: ENV_ID, kind: "demo" });
+  });
+
+  it("refuses an unknown environment with the valid names, coded", async () => {
+    const action = actionFor("deploy");
+    const refusal = await action
+      .environmentOf?.(
+        {
+          projectKey: "ACME",
+          environmentSlug: "nope",
+          component: "acme-api",
+          tag: "t",
+        },
+        engineer
+      )
+      .catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(CodedHTTPException);
+    expect(refusal).toMatchObject({ code: "unknownEnvironment" });
+  });
+
+  it("runs the core with the via and the consumed approval, without the MCP rule", async () => {
+    serviceCores.controlServiceFor.mockResolvedValue({ runId: "run-1" });
+    const action = actionFor("control_service");
+    const output = await action.run(
+      engineer,
+      {
+        project: "ACME",
+        environment: "qa",
+        service: "backend",
+        action: "stop",
+      },
+      { ...ctx, approvalId: "approval-1" }
+    );
+    expect(output).toEqual({ runId: "run-1", runUrl: expect.any(String) });
+    expect(serviceCores.controlServiceFor).toHaveBeenCalledWith(
+      engineer,
+      ENV_ID,
+      "backend",
+      "stop",
+      { client: "Acme Agent", clientId: "client-1", approvalId: "approval-1" }
+    );
+    expect(mcpRule.assertAgentWritableEnvironment).not.toHaveBeenCalled();
+  });
+
+  it("names a project action's target, refusing an unknown project coded", async () => {
+    const action = actionFor("create_issue");
+    await expect(
+      action.projectOf?.({ projectKey: "acme", title: "T" }, engineer)
+    ).resolves.toEqual({ projectId: ACME_ID });
+    await expect(
+      action.projectOf?.({ projectKey: "NOPE", title: "T" }, engineer)
+    ).rejects.toMatchObject({
+      code: "unknownProject",
+      params: { name: "NOPE", valid: ["ACME"] },
+    });
+  });
+
+  it("answers a read core's refusal as a coded refusal", async () => {
+    runCores.getRunSnapshotFor.mockResolvedValue(null);
+    await expect(
+      actionFor("get_run").run(engineer, { runId: "run-9" }, ctx)
+    ).rejects.toMatchObject({
+      code: "runNotFound",
+      params: { runId: "run-9" },
+    });
+  });
+
+  it("runs a catalog read with the Assistant turn's context", async () => {
+    const projects = [{ key: "ACME", name: "Acme" }];
+    const toolContext = {
+      mode: "auto",
+      listProjects: vi.fn(async () => projects),
+    } as unknown as NonNullable<ActionContext["toolContext"]>;
+    await expect(
+      actionFor("list_projects").run(engineer, {}, { ...ctx, toolContext })
+    ).resolves.toEqual({ projects });
+  });
+
+  it("answers a catalog read's failed result as toolRefused with its guidance", async () => {
+    const toolContext = {
+      mode: "auto",
+      viewer: { scope: engineer },
+      snapshotsFor: vi.fn(async () => ({ error: "unknown_project" })),
+    } as unknown as NonNullable<ActionContext["toolContext"]>;
+    await expect(
+      actionFor("list_files").run(
+        engineer,
+        { project: "NOPE", glob: "**/*" },
+        { ...ctx, toolContext }
+      )
+    ).rejects.toMatchObject({
+      code: "toolRefused",
+      params: {
+        tool: "list_files",
+        message: "Unknown project NOPE. Call list_projects.",
+      },
+    });
+  });
+
+  it("has no chat-only action outside a chat turn", async () => {
+    await expect(
+      actionFor("read_upload").run(engineer, { file_id: "f" }, ctx)
+    ).rejects.toMatchObject({ code: "actionNotFound" });
+  });
+});

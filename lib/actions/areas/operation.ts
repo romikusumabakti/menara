@@ -1,0 +1,88 @@
+import type { z } from "zod";
+import type { AccessScope } from "@/lib/access-scope";
+import { defineAction } from "@/lib/actions/define";
+import type { AnyActionDefinition } from "@/lib/actions/registry";
+import type { ActionArea, ActionContext } from "@/lib/actions/types";
+import type { WriteVia } from "@/lib/activity";
+import { TOOL_REQUIREMENTS, type WriteToolName } from "@/lib/mcp/tool-access";
+import type { ToolSpec } from "@/lib/mcp/tool-kit";
+import {
+  type OperationEnvironment,
+  resolveOperationEnvironment,
+} from "@/lib/mcp/tools/operations";
+import {
+  definedParams,
+  environmentKindOf,
+  refusingCoded,
+  viewerRef,
+  writeViaOf,
+} from "./shared";
+
+// One environment write tool as an action: the agent environment rule
+// (lib/actions/environment-rule, applied by the runner on the environment
+// `environmentOf` resolves) replaces the MCP-only rule the tool registers
+// with, so dev/qa/sandbox run without an approval and demo (or an admin's
+// release/prod call) waits for one. The core is the MCP tool's, after the
+// same name resolution.
+
+export type OperationActionDef<I extends z.ZodType> = {
+  id: `${string}.${string}`;
+  area: ActionArea;
+  spec: ToolSpec<I> & { name: WriteToolName };
+  /** The environment the input names, by project key and slug. */
+  resolve(scope: AccessScope, input: z.infer<I>): Promise<OperationEnvironment>;
+  core(
+    scope: AccessScope,
+    env: OperationEnvironment,
+    input: z.infer<I>,
+    via: WriteVia | undefined
+  ): Promise<Record<string, unknown>>;
+  /** The approval page's display params (the environment is added). */
+  params(input: z.infer<I>): Record<string, string | number | undefined>;
+  /** Where the input names the environment (shown on the approval page). */
+  where(input: z.infer<I>): { project: string; environment: string };
+  interrupts?: (input: z.infer<I>) => boolean;
+};
+
+export function operationAction<I extends z.ZodType>(
+  def: OperationActionDef<I>
+): AnyActionDefinition {
+  return defineAction({
+    id: def.id,
+    area: def.area,
+    titleKey: `actions.${def.id}`,
+    description: def.spec.description,
+    input: def.spec.input,
+    permission: TOOL_REQUIREMENTS[def.spec.name],
+    strong: false,
+    environment: "agentRule",
+    risk: "write",
+    ...(def.interrupts && { interrupts: def.interrupts }),
+    mcpName: def.spec.name,
+    ...(def.spec.annotations.idempotentHint && { idempotent: true }),
+    environmentOf: async (input: z.infer<I>, scope: AccessScope) => {
+      const env = await refusingCoded(() => def.resolve(scope, input));
+      return { id: env.id, kind: await environmentKindOf(env.id) };
+    },
+    summary: (input: z.infer<I>) => {
+      const where = def.where(input);
+      return {
+        titleKey: `actions.${def.id}`,
+        params: definedParams({ ...where, ...def.params(input) }),
+        target: `${where.project}/${where.environment}`,
+        environment: where.environment,
+      };
+    },
+    run: (scope: AccessScope, input: z.infer<I>, ctx: ActionContext) =>
+      refusingCoded(async () =>
+        def.core(scope, await def.resolve(scope, input), input, writeViaOf(ctx))
+      ),
+  });
+}
+
+/** The environment an operation tool's input names (project + slug). */
+export const byProjectAndSlug = (
+  scope: AccessScope,
+  input: { project: string; environment: string }
+): Promise<OperationEnvironment> =>
+  resolveOperationEnvironment(viewerRef(scope), input);

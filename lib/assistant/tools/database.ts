@@ -97,6 +97,11 @@ export function databaseDefinitions(
     : [];
 }
 
+/** What the model is told a database tool does, whoever asks. */
+export function databaseToolDescription(name: DatabaseToolName): string {
+  return DEFINITIONS[name].description;
+}
+
 /** Validation, independent of the schemas the model sees. */
 export const DATABASE_INPUTS = {
   list_tables: z.strictObject({ environment: z.string() }),

@@ -37,5 +37,10 @@ export type ActionVia = {
   conversationId?: string;
 };
 
-/** The MCP shape of ActionVia the existing write paths pass. */
-export type WriteVia = Required<Pick<ActionVia, "client" | "clientId">>;
+/**
+ * The MCP shape of ActionVia the existing write paths pass, plus the agent
+ * approval the call consumed (recorded as `approvalId` next to the client).
+ */
+export type WriteVia = Required<Pick<ActionVia, "client" | "clientId">> & {
+  approvalId?: string;
+};

@@ -394,6 +394,23 @@ describe("deploy write cores", () => {
     expect(session.calls).toBe(0);
   });
 
+  it("records the agent approval the deploy consumed next to the client", async () => {
+    await deployTagFor(engineerScope, TARGET_ID, TAG, {
+      ...via,
+      approvalId: "approval-1",
+    });
+    expect(activity.rows).toEqual([
+      expect.objectContaining({
+        action: "deploy.requested",
+        data: expect.objectContaining({
+          viaClient: "Acme Agent",
+          viaClientId: "https://example.com/client",
+          approvalId: "approval-1",
+        }),
+      }),
+    ]);
+  });
+
   it("deploy.requested is recorded for a UI deploy too", async () => {
     await deployTag(TARGET_ID, TAG);
     expect(session.calls).toBeGreaterThan(0);

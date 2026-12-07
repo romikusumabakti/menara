@@ -25,6 +25,8 @@ export function SqlConfirmDialog({
   onConfirm,
   onCancel,
   returnFocusTo,
+  description,
+  confirmText,
 }: {
   database: string;
   statements: { index: number; text: string }[] | null;
@@ -32,6 +34,9 @@ export function SqlConfirmDialog({
   onCancel: () => void;
   // Where the focus goes when the dialog closes (the editor).
   returnFocusTo?: () => HTMLElement | null;
+  // The Data tab's wording (applying grid edits instead of a script).
+  description?: string;
+  confirmText?: string;
 }) {
   const t = useTranslations("databases.sql");
   const tCommon = useTranslations("common");
@@ -56,10 +61,11 @@ export function SqlConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("confirmDescription", {
-              count: statements?.length ?? 0,
-              database,
-            })}
+            {description ??
+              t("confirmDescription", {
+                count: statements?.length ?? 0,
+                database,
+              })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ol className="flex max-h-60 flex-col gap-2 overflow-y-auto text-sm">
@@ -102,7 +108,7 @@ export function SqlConfirmDialog({
           <AlertDialogFooter>
             <AlertDialogCancel>{tCommon("cancel")}</AlertDialogCancel>
             <Button type="submit" variant="destructive" disabled={!matches}>
-              {t("confirmRun")}
+              {confirmText ?? t("confirmRun")}
             </Button>
           </AlertDialogFooter>
         </form>

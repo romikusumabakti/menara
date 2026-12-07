@@ -97,9 +97,13 @@ describe("users table", () => {
 });
 
 describe("databases page width", () => {
-  it("lets the SQL tab use the page's width", () => {
-    expect(src(`${APP}/$projectKey.$envSlug.databases.tsx`)).toMatch(
+  it("lets the Data and SQL tabs use the page's width", () => {
+    const page = src(`${APP}/$projectKey.$envSlug.databases.tsx`);
+    expect(page).toMatch(
       /<Card\s+className="[^"]*data-wide:max-w-none[^"]*"\s+data-wide=\{wide/
+    );
+    expect(page).toContain(
+      'const wide = currentTab === "sql" || currentTab === "data";'
     );
   });
 

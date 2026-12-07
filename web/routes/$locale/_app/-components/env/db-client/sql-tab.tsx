@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  DatabaseZap,
   FolderClock,
   Play,
   Save,
@@ -12,16 +11,7 @@ import * as React from "react";
 import { useTranslations } from "use-intl";
 import { DatabasePicker } from "@/components/database-picker";
 import { Button } from "@/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Link } from "@/i18n/navigation";
 import type { EnvironmentKind } from "@/lib/mcp/environment-rule";
 import type { DatabaseType } from "@/lib/services";
 import { ApiError } from "@/web/api/client";
@@ -35,6 +25,7 @@ import {
 } from "@/web/api/db-client";
 import { AccessBadge, type DbClientAccessView } from "./access-badge";
 import { DbClientAlert } from "./db-client-alert";
+import { DbClientUnavailable } from "./db-client-unavailable";
 import { SaveQueryDialog } from "./save-query-dialog";
 import { SqlConfirmDialog } from "./sql-confirm-dialog";
 import { SqlEditor, type SqlEditorHandle } from "./sql-editor";
@@ -47,12 +38,7 @@ import {
   statementAt,
   statementTexts,
 } from "./sql-script";
-import {
-  type DbClientFailure,
-  failureOf,
-  SETTINGS_FIXABLE,
-  useDbClientErrorText,
-} from "./use-db-client-error-text";
+import { failureOf, useDbClientErrorText } from "./use-db-client-error-text";
 
 // The SQL tab of an environment's Databases page (DB client, spec Goal 5):
 // the database picker, the caller's access (badge + reason), the editor
@@ -82,6 +68,7 @@ export function SqlTab({
   // null hides the link.
   settingsHref: string | null;
 }) {
+  const t = useTranslations("databases.sql");
   const access = useQuery(dbClientAccessQuery(environmentId));
   if (access.isPending) {
     return (
@@ -94,6 +81,7 @@ export function SqlTab({
   if (access.isError) {
     return (
       <DbClientUnavailable
+        title={t("unavailableTitle")}
         failure={failureOf(access.error)}
         settingsHref={settingsHref}
       />
@@ -108,42 +96,6 @@ export function SqlTab({
       onDatabaseChange={onDatabaseChange}
       access={access.data}
     />
-  );
-}
-
-/** Why the DB client can't open this environment's database, and where to fix it. */
-function DbClientUnavailable({
-  failure,
-  settingsHref,
-}: {
-  failure: DbClientFailure;
-  settingsHref: string | null;
-}) {
-  const t = useTranslations("databases.sql");
-  const errorText = useDbClientErrorText();
-  const fixable =
-    failure.code !== undefined && SETTINGS_FIXABLE.has(failure.code);
-  return (
-    <Empty className="border border-dashed">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <DatabaseZap />
-        </EmptyMedia>
-        <EmptyTitle>{t("unavailableTitle")}</EmptyTitle>
-        <EmptyDescription>{errorText(failure)}</EmptyDescription>
-      </EmptyHeader>
-      {fixable && settingsHref ? (
-        <EmptyContent>
-          <Button
-            render={<Link href={settingsHref} />}
-            nativeButton={false}
-            variant="outline"
-          >
-            {t("openSettings")}
-          </Button>
-        </EmptyContent>
-      ) : null}
-    </Empty>
   );
 }
 

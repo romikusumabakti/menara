@@ -90,9 +90,33 @@ const RESULT = {
   truncatedCells: [],
 };
 
-/** Answers the DB client's routes; returns the run bodies it got. */
+const TABLE_PAGE = {
+  columns: [
+    { name: "id", type: "integer", nullable: false },
+    { name: "email", type: "text", nullable: true },
+    { name: "avatar", type: "bytea", nullable: true },
+    {
+      name: "created_at",
+      type: "timestamp(6) without time zone",
+      nullable: true,
+    },
+  ],
+  primaryKey: ["id"],
+  paging: "keyset",
+  rows: [
+    [1, "ada@example.com", { bytes: "89504e47" }, "2026-12-07 08:15:00.123456"],
+    [2, null, null, "2026-12-07 09:00:00"],
+  ],
+  truncatedCells: [],
+  next: null,
+  inTransaction: false,
+};
+
+/** Answers the DB client's routes; returns the bodies it got. */
 async function stubDbClient(page: Page) {
   const runs: { script: string; confirmDatabase?: string }[] = [];
+  const calls: { path: string; body: unknown }[] = [];
+  let inTransaction = false;
   await page.route("**/api/databases/get-database-list**", (route) =>
     route.fulfill({
       json: {
@@ -151,6 +175,32 @@ async function stubDbClient(page: Page) {
         },
       });
     }
+    if (path.endsWith("/table")) {
+      calls.push({ path: "table", body: request.postDataJSON() });
+      return route.fulfill({ json: { ...TABLE_PAGE, inTransaction } });
+    }
+    if (path.endsWith("/edits/apply")) {
+      calls.push({ path: "apply", body: request.postDataJSON() });
+      inTransaction = true;
+      return route.fulfill({
+        json: {
+          runId: "run-edits",
+          inTransaction,
+          results: [
+            {
+              index: 0,
+              sql: 'UPDATE "public"."users" SET "email" = $1 WHERE "id" = $2',
+              rowsAffected: 1,
+            },
+          ],
+        },
+      });
+    }
+    if (path.endsWith("/edits/commit")) {
+      calls.push({ path: "commit", body: request.postDataJSON() });
+      inTransaction = false;
+      return route.fulfill({ json: { inTransaction } });
+    }
     if (path.endsWith("/history")) {
       return route.fulfill({ json: { entries: [], nextBefore: null } });
     }
@@ -194,7 +244,7 @@ async function stubDbClient(page: Page) {
     }
     return route.abort("failed");
   });
-  return runs;
+  return Object.assign(runs, { calls });
 }
 
 async function typeSql(page: Page, text: string) {
@@ -261,4 +311,81 @@ test("the SQL tab runs a query and asks for the database name before a destructi
     confirmDatabase: "app",
   });
   await expect(page.getByText("7 ms")).toBeVisible();
+});
+
+test("the Data tab browses a table and commits a grid edit", async ({
+  page,
+}, testInfo) => {
+  const data = await seed(page);
+  const stub = await stubDbClient(page);
+
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
+  await expect(page.getByRole("tab", { name: "Data" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  const tree = page.getByRole("navigation", { name: "Tables and views" });
+  await tree.getByRole("button", { name: /users/ }).click();
+  await expect(page.getByText("ada@example.com")).toBeVisible();
+  // Engine text, as sent; binary as hex.
+  await expect(page.getByText("2026-12-07 08:15:00.123456")).toBeVisible();
+  await expect(page.getByText("0x89504e47")).toBeVisible();
+  expect(stub.calls[0]).toEqual({
+    path: "table",
+    body: {
+      environmentId: expect.any(String),
+      database: "app",
+      schema: "public",
+      table: "users",
+      sort: [],
+      filters: [],
+    },
+  });
+  if (SHOTS) {
+    await page.screenshot({
+      path: `${SHOTS}/${testInfo.project.name}-data-grid.png`,
+    });
+  }
+
+  await page.getByRole("button", { name: "ada@example.com" }).dblclick();
+  const editor = page.getByLabel("New value for email");
+  await editor.fill("grace@example.com");
+  await editor.press("Enter");
+  await page.getByRole("button", { name: "Review changes (1)" }).click();
+  const review = page.getByRole("dialog");
+  await expect(review).toContainText(
+    'UPDATE "public"."users" SET "email" = $1 WHERE "id" = $2'
+  );
+  await expect(review).toContainText("1 = 'grace@example.com', 2 = 1");
+  if (SHOTS) {
+    await expect(review).toHaveCSS("opacity", "1");
+    await page.screenshot({
+      path: `${SHOTS}/${testInfo.project.name}-data-review.png`,
+    });
+  }
+  await review.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(review).toBeHidden();
+  const banner = page.locator('[data-slot="db-transaction-banner"]');
+  await expect(banner).toContainText("Changes applied in an open transaction.");
+  await expect(banner).toContainText(/in [45]:\d\d without activity/);
+  expect(stub.calls.find((c) => c.path === "apply")?.body).toEqual({
+    environmentId: expect.any(String),
+    database: "app",
+    edits: [
+      {
+        table: { schema: "public", name: "users" },
+        op: "update",
+        key: { id: 1 },
+        values: { email: "grace@example.com" },
+      },
+    ],
+  });
+  if (SHOTS) {
+    await page.screenshot({
+      path: `${SHOTS}/${testInfo.project.name}-data-banner.png`,
+    });
+  }
+  await banner.getByRole("button", { name: "Commit" }).click();
+  await expect(banner).toBeHidden();
+  expect(stub.calls.some((c) => c.path === "commit")).toBe(true);
 });

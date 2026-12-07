@@ -4,6 +4,7 @@ import {
   DatabaseBackup,
   DatabaseZap,
   SquareTerminal,
+  Table2,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -22,13 +23,14 @@ import type {
   EnvironmentListItem,
   EnvironmentWithServers,
 } from "@/web/api/environments";
+import { DataTab } from "../db-client/data-tab";
 import { SqlTab } from "../db-client/sql-tab";
 import { RestoreDatabase } from "../restore-database";
 import { BackupList } from "./backup-list";
 import { ManageDatabases } from "./manage-databases";
 import { PreviousVersionNote } from "./previous-copy";
 
-export type DatabasesTab = "manage" | "backup" | "restore" | "sql";
+export type DatabasesTab = "manage" | "backup" | "restore" | "data" | "sql";
 
 export function DatabasesTabs({
   environment,
@@ -64,7 +66,7 @@ export function DatabasesTabs({
   // database:backup and the Restore tab / row action database:restore.
   canBackup: boolean;
   canRestore: boolean;
-  // The SQL tab: database:query.
+  // The Data and SQL tabs: database:query.
   canQuery: boolean;
   // The environment's Database settings, for users who may turn the DB
   // client's logins on; null hides the link.
@@ -93,10 +95,12 @@ export function DatabasesTabs({
     onTabChange("restore");
   }
 
-  // The SQL tab mounts the first time it opens (its access and object
-  // reads open a database session over SSH), then stays mounted.
+  // The Data and SQL tabs mount the first time they open (their access
+  // and object reads open a database session over SSH), then stay mounted.
   const [sqlOpened, setSqlOpened] = React.useState(tab === "sql");
   if (tab === "sql" && !sqlOpened) setSqlOpened(true);
+  const [dataOpened, setDataOpened] = React.useState(tab === "data");
+  if (tab === "data" && !dataOpened) setDataOpened(true);
 
   // The DB client opens the database the URL names when it is one of the
   // environment's, else the environment's default one.
@@ -132,6 +136,12 @@ export function DatabasesTabs({
           <DatabaseZap className="size-4" />
           {t("manageTab")}
         </TabsTrigger>
+        {canQuery ? (
+          <TabsTrigger value="data">
+            <Table2 className="size-4" />
+            {t("dataTab")}
+          </TabsTrigger>
+        ) : null}
         {canQuery ? (
           <TabsTrigger value="sql">
             <SquareTerminal className="size-4" />
@@ -223,6 +233,25 @@ export function DatabasesTabs({
           orphanedCopies={orphanedCopies}
         />
       </TabsContent>
+
+      {canQuery && dataOpened ? (
+        // Kept mounted: switching tabs keeps the picked table, its staged
+        // changes and the transaction banner.
+        <TabsContent
+          value="data"
+          keepMounted
+          className="flex flex-1 min-h-0 flex-col gap-4 overflow-y-auto"
+        >
+          <DataTab
+            environmentId={environment.id}
+            environmentKind={environment.kind ?? null}
+            databases={databases}
+            database={dbClientDatabase}
+            onDatabaseChange={onDatabaseChange}
+            settingsHref={settingsHref}
+          />
+        </TabsContent>
+      ) : null}
 
       {canQuery && sqlOpened ? (
         // Kept mounted: switching tabs keeps the editor's text and results.

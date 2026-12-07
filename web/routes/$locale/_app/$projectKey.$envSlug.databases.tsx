@@ -29,10 +29,10 @@ const NO_BACKUPS = queryOptions({
   staleTime: Number.POSITIVE_INFINITY,
 });
 
-// The DB client's tabs (SQL now, Data with Task 7) take the database from
-// `db`; the others ignore it.
-type Tab = "manage" | "backup" | "restore" | "sql";
-const TABS: readonly Tab[] = ["manage", "backup", "restore", "sql"];
+// The DB client's tabs (Data and SQL) take the database from `db`; the
+// others ignore it.
+type Tab = "manage" | "backup" | "restore" | "data" | "sql";
+const TABS: readonly Tab[] = ["manage", "backup", "restore", "data", "sql"];
 
 type DatabasesSearch = { tab?: Tab; db?: string };
 
@@ -77,7 +77,8 @@ function DatabasesPage() {
   const canBackup = canProject(role, { database: ["backup"] });
   const canRestore = canProject(role, { database: ["restore"] });
   const canListBackups = canBackup || canRestore;
-  // The DB client: database:query (engineers and the qa set).
+  // The DB client's Data and SQL tabs: database:query (engineers and the
+  // qa set).
   const canQuery = canProject(role, { database: ["query"] });
   // Turning its logins on takes org server:manage, on the Settings page
   // (environment:update).
@@ -99,13 +100,13 @@ function DatabasesPage() {
     ...(canListBackups ? (["backup"] as const) : []),
     ...(canRestore ? (["restore"] as const) : []),
     "manage" as const,
-    ...(canQuery ? (["sql"] as const) : []),
+    ...(canQuery ? (["data", "sql"] as const) : []),
   ];
   const currentTab =
     allowedTabs.find((allowed) => allowed === tab) ??
     allowedTabs[0] ??
     "manage";
-  const wide = currentTab === "sql";
+  const wide = currentTab === "sql" || currentTab === "data";
 
   return (
     <>
@@ -120,7 +121,7 @@ function DatabasesPage() {
           tabs stay compact. It still carries `min-h-0` + `overflow-hidden` so
           the tall Manage tab shrinks to the available height and scrolls its
           list internally instead of pushing the page into a scroll. */}
-      {/* The SQL tab takes the page's width: an editor and result grids. */}
+      {/* The Data and SQL tabs take the page's width: grids and an editor. */}
       <Card
         className="w-full max-w-4xl flex min-h-0 flex-col overflow-hidden data-wide:max-w-none"
         data-wide={wide || undefined}

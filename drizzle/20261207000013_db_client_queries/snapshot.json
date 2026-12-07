@@ -1,0 +1,968 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "204fdbb4-80e9-4ea6-9d69-f66ce64b107f",
+  "prevIds": [
+    "3ba9078e-c128-44b0-a945-c38e91731caf"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_history"
+      ],
+      "writes": [
+        "s|tbl|public.db_client_history",
+        "n|tbl|public.db_client_history",
+        "e|tbl|public.db_client_history",
+        "n|rel|public.db_client_history",
+        "n|type|public.db_client_history",
+        "n|rel|public.db_client_history_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_saved_queries"
+      ],
+      "writes": [
+        "s|tbl|public.db_client_saved_queries",
+        "n|tbl|public.db_client_saved_queries",
+        "e|tbl|public.db_client_saved_queries",
+        "n|rel|public.db_client_saved_queries",
+        "n|type|public.db_client_saved_queries",
+        "n|rel|public.db_client_saved_queries_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "db_client_history",
+        "db_client_history_user_database_idx"
+      ],
+      "writes": [
+        "s|idx|public.db_client_history_user_database_idx",
+        "n|idx|public.db_client_history_user_database_idx",
+        "e|idx|public.db_client_history_user_database_idx",
+        "n|rel|public.db_client_history_user_database_idx"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_history",
+        "n|sch|public",
+        "n|col|public.db_client_history.user_id",
+        "n|col|public.db_client_history.environment_id",
+        "n|col|public.db_client_history.database",
+        "n|col|public.db_client_history.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "db_client_history",
+        "db_client_history_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.db_client_history_created_at_idx",
+        "n|idx|public.db_client_history_created_at_idx",
+        "e|idx|public.db_client_history_created_at_idx",
+        "n|rel|public.db_client_history_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_history",
+        "n|sch|public",
+        "n|col|public.db_client_history.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "db_client_history",
+        "db_client_history_environment_idx"
+      ],
+      "writes": [
+        "s|idx|public.db_client_history_environment_idx",
+        "n|idx|public.db_client_history_environment_idx",
+        "e|idx|public.db_client_history_environment_idx",
+        "n|rel|public.db_client_history_environment_idx"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_history",
+        "n|sch|public",
+        "n|col|public.db_client_history.environment_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "db_client_saved_queries",
+        "db_client_saved_queries_project_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.db_client_saved_queries_project_user_idx",
+        "n|idx|public.db_client_saved_queries_project_user_idx",
+        "e|idx|public.db_client_saved_queries_project_user_idx",
+        "n|rel|public.db_client_saved_queries_project_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_saved_queries",
+        "n|sch|public",
+        "n|col|public.db_client_saved_queries.project_id",
+        "n|col|public.db_client_saved_queries.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "db_client_saved_queries",
+        "db_client_saved_queries_project_shared_idx"
+      ],
+      "writes": [
+        "s|idx|public.db_client_saved_queries_project_shared_idx",
+        "n|idx|public.db_client_saved_queries_project_shared_idx",
+        "e|idx|public.db_client_saved_queries_project_shared_idx",
+        "n|rel|public.db_client_saved_queries_project_shared_idx"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_saved_queries",
+        "n|sch|public",
+        "n|col|public.db_client_saved_queries.project_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "db_client_saved_queries",
+        "db_client_saved_queries_environment_idx"
+      ],
+      "writes": [
+        "s|idx|public.db_client_saved_queries_environment_idx",
+        "n|idx|public.db_client_saved_queries_environment_idx",
+        "e|idx|public.db_client_saved_queries_environment_idx",
+        "n|rel|public.db_client_saved_queries_environment_idx"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_saved_queries",
+        "n|sch|public",
+        "n|col|public.db_client_saved_queries.environment_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_history"
+      ],
+      "writes": [
+        "s|fk|public.db_client_history.db_client_history_user_id_fkey",
+        "n|fk|public.db_client_history.db_client_history_user_id_fkey",
+        "e|fk|public.db_client_history.db_client_history_user_id_fkey",
+        "n|con|public.db_client_history.db_client_history_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_history",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.db_client_history.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_history"
+      ],
+      "writes": [
+        "s|fk|public.db_client_history.db_client_history_environment_id_fkey",
+        "n|fk|public.db_client_history.db_client_history_environment_id_fkey",
+        "e|fk|public.db_client_history.db_client_history_environment_id_fkey",
+        "n|con|public.db_client_history.db_client_history_environment_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_history",
+        "n|sch|public",
+        "n|tbl|public.environments",
+        "n|sch|public",
+        "n|col|public.db_client_history.environment_id",
+        "n|col|public.environments.id",
+        "e|uniqueness|public.environments.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_saved_queries"
+      ],
+      "writes": [
+        "s|fk|public.db_client_saved_queries.db_client_saved_queries_user_id_fkey",
+        "n|fk|public.db_client_saved_queries.db_client_saved_queries_user_id_fkey",
+        "e|fk|public.db_client_saved_queries.db_client_saved_queries_user_id_fkey",
+        "n|con|public.db_client_saved_queries.db_client_saved_queries_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_saved_queries",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.db_client_saved_queries.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_saved_queries"
+      ],
+      "writes": [
+        "s|fk|public.db_client_saved_queries.db_client_saved_queries_project_id_fkey",
+        "n|fk|public.db_client_saved_queries.db_client_saved_queries_project_id_fkey",
+        "e|fk|public.db_client_saved_queries.db_client_saved_queries_project_id_fkey",
+        "n|con|public.db_client_saved_queries.db_client_saved_queries_project_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_saved_queries",
+        "n|sch|public",
+        "n|tbl|public.projects",
+        "n|sch|public",
+        "n|col|public.db_client_saved_queries.project_id",
+        "n|col|public.projects.id",
+        "e|uniqueness|public.projects.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_saved_queries"
+      ],
+      "writes": [
+        "s|fk|public.db_client_saved_queries.db_client_saved_queries_environment_id_fkey",
+        "n|fk|public.db_client_saved_queries.db_client_saved_queries_environment_id_fkey",
+        "e|fk|public.db_client_saved_queries.db_client_saved_queries_environment_id_fkey",
+        "n|con|public.db_client_saved_queries.db_client_saved_queries_environment_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_saved_queries",
+        "n|sch|public",
+        "n|tbl|public.environments",
+        "n|sch|public",
+        "n|col|public.db_client_saved_queries.environment_id",
+        "n|col|public.environments.id",
+        "e|uniqueness|public.environments.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "db_client_history",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "db_client_saved_queries",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "environment_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "database",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "text_truncated",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "kinds",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "duration_ms",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "outcome",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "error_code",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "rows_affected",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "created_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "project_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "environment_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "database",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "shared",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "created_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "updated_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "db_client_history_user_database_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "environment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "database",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "db_client_history_created_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "db_client_history_environment_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "environment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "db_client_saved_queries_project_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "project_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "db_client_saved_queries_project_shared_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "project_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"shared\"",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "db_client_saved_queries_environment_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "environment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "db_client_history_user_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "db_client_history_environment_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "environment_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "environments",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "db_client_saved_queries_user_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "db_client_saved_queries_project_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "project_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "projects",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "db_client_saved_queries_environment_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "environment_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "environments",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "db_client_history_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_saved_queries",
+        "name": "db_client_saved_queries_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "db_client_history",
+        "name": "db_client_history_outcome_check",
+        "value": "\"outcome\" in ('ok', 'error', 'cancelled')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

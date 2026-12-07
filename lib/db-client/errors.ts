@@ -26,7 +26,11 @@ export type DbClientErrorCode =
   | "dbClientPermissionDenied"
   | "dbClientStatementFailed"
   | "dbClientCancelled"
-  | "dbClientStatementTimeout";
+  | "dbClientStatementTimeout"
+  | "dbClientRequestTooLarge"
+  | "dbClientSavedQueryInvalid"
+  | "dbClientSavedQueryReadOnly"
+  | "dbClientSavedQueryLimit";
 
 /** The SSH server refused the direct-tcpip channel (`open failed`, reason 1). */
 export function dbClientForwardingDisabled(): CodedHTTPException {
@@ -199,6 +203,50 @@ export function dbClientScriptTooLarge(max: number): CodedHTTPException {
     413,
     "dbClientScriptTooLarge",
     `The script is longer than ${max} characters`,
+    { max }
+  );
+}
+
+/** A request body past the route's limit (`max` in MiB), before it is parsed. */
+export function dbClientRequestTooLarge(maxBytes: number): CodedHTTPException {
+  const max = Math.floor(maxBytes / (1024 * 1024));
+  return new CodedHTTPException(
+    413,
+    "dbClientRequestTooLarge",
+    `The request is larger than ${max} MiB`,
+    { max }
+  );
+}
+
+// --- History and saved queries (server/services/db-client-queries) -------------
+
+/** A saved query's name, text or database is empty or too long. */
+export function dbClientSavedQueryInvalid(
+  reason: "name" | "text" | "database",
+  max: number
+): CodedHTTPException {
+  return new CodedHTTPException(
+    422,
+    "dbClientSavedQueryInvalid",
+    `The saved query's ${reason} is empty or longer than ${max} characters`,
+    { reason, max }
+  );
+}
+
+/** Someone else's shared query: only its author changes it. */
+export function dbClientSavedQueryReadOnly(): CodedHTTPException {
+  return new CodedHTTPException(
+    403,
+    "dbClientSavedQueryReadOnly",
+    "Only the author of this saved query can change it"
+  );
+}
+
+export function dbClientSavedQueryLimit(max: number): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientSavedQueryLimit",
+    `You already have ${max} saved queries in this project; delete some first`,
     { max }
   );
 }

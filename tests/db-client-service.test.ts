@@ -758,6 +758,38 @@ describe("runs", () => {
       })
     );
   });
+
+  it("hands over executed runs only: a failed statement is, a refused run isn't", async () => {
+    const onRecorded = vi.fn();
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "drop table items", {
+        onRecorded,
+      })
+    ).rejects.toMatchObject({ code: "dbClientConfirmRequired" });
+    expect(onRecorded).not.toHaveBeenCalled();
+
+    state.respond = (sql) =>
+      sql.startsWith("update")
+        ? Object.assign(new Error("permission denied for table items"), {
+            code: "42501",
+          })
+        : undefined;
+    await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "update items set a = 1 where id = 2",
+      { onRecorded }
+    );
+    expect(onRecorded).toHaveBeenCalledOnce();
+    expect(onRecorded).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "error",
+        errorCode: "dbClientPermissionDenied",
+        kinds: ["write"],
+      })
+    );
+  });
 });
 
 describe("audit", () => {

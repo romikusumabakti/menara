@@ -3957,4 +3957,98 @@ export const dbClientGrants = pgTable(
   ]
 );
 
+// The DB client's run history (spec Goal 5): one row per executed run of a
+// user on an environment database, private to its author. The statement
+// text is the user's own, unredacted (the audit keeps only the redacted
+// form); results are never stored. Pruned on write to 90 days and to the
+// newest 500 runs per user per database (server/services/db-client-queries).
+export const dbClientHistory = pgTable(
+  "db_client_history",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "db_client_history_user_id_fkey",
+        onDelete: "cascade",
+      }),
+    environmentId: uuid("environment_id")
+      .notNull()
+      .references(() => environments.id, {
+        name: "db_client_history_environment_id_fkey",
+        onDelete: "cascade",
+      }),
+    database: text("database").notNull(),
+    text: text("text").notNull(),
+    // The script was longer than what is kept (its start is).
+    textTruncated: boolean("text_truncated").notNull().default(false),
+    // The kinds of the statements that ran (read, write, destructive).
+    kinds: text("kinds").array().notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    outcome: text("outcome", { enum: ["ok", "error", "cancelled"] }).notNull(),
+    errorCode: text("error_code"),
+    rowsAffected: bigint("rows_affected", { mode: "number" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("db_client_history_user_database_idx").on(
+      t.userId,
+      t.environmentId,
+      t.database,
+      t.id
+    ),
+    index("db_client_history_created_at_idx").on(t.createdAt),
+    // The environment's cascade on delete.
+    index("db_client_history_environment_idx").on(t.environmentId),
+    check(
+      "db_client_history_outcome_check",
+      sql`${t.outcome} in ('ok', 'error', 'cancelled')`
+    ),
+  ]
+);
+
+// Saved SQL of the DB client (spec Goal 5): its author's, and visible to
+// the project's members holding database:query when `shared`. Only the
+// author changes one; an org admin may delete a shared one. The environment
+// it was saved from is kept as a hint (set null when it goes, the query
+// stays the project's); `database` null = whichever database is open.
+export const dbClientSavedQueries = pgTable(
+  "db_client_saved_queries",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "db_client_saved_queries_user_id_fkey",
+        onDelete: "cascade",
+      }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, {
+        name: "db_client_saved_queries_project_id_fkey",
+        onDelete: "cascade",
+      }),
+    environmentId: uuid("environment_id").references(() => environments.id, {
+      name: "db_client_saved_queries_environment_id_fkey",
+      onDelete: "set null",
+    }),
+    database: text("database"),
+    name: text("name").notNull(),
+    text: text("text").notNull(),
+    shared: boolean("shared").notNull().default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("db_client_saved_queries_project_user_idx").on(t.projectId, t.userId),
+    index("db_client_saved_queries_project_shared_idx")
+      .on(t.projectId)
+      .where(sql`${t.shared}`),
+    index("db_client_saved_queries_environment_idx").on(t.environmentId),
+  ]
+);
+
+export type DbClientHistoryEntry = typeof dbClientHistory.$inferSelect;
+export type DbClientSavedQuery = typeof dbClientSavedQueries.$inferSelect;
+
 export type DatabasePreviousCopy = typeof databasePreviousCopies.$inferSelect;

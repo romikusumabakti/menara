@@ -21,6 +21,7 @@ import {
   databasesRouter,
   previousCopiesRouter,
 } from "@/server/routes/databases";
+import { dbClientRouter } from "@/server/routes/db-client";
 import { deployHooksRouter } from "@/server/routes/deploy-hooks";
 import { deployLocksRouter } from "@/server/routes/deploy-locks";
 import { deploysRouter } from "@/server/routes/deploys";
@@ -156,6 +157,7 @@ export const app = createBaseApp()
   .route("/api/runs", runsRouter)
   .route("/api/backups", backupsRouter)
   .route("/api/databases", databasesRouter)
+  .route("/api/db-client", dbClientRouter)
   .route("/api/database-hosts", databaseHostsRouter)
   .route("/api/mail", mailRouter)
   .route("/api/mailpit-settings", mailpitSettingsRouter)

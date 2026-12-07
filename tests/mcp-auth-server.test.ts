@@ -185,6 +185,7 @@ describe("MCP authorization server", () => {
         "databases:write",
         "services:write",
         "clock:write",
+        "environments:write",
       ]);
       expect(body).not.toHaveProperty("dpop_signing_alg_values_supported");
       const head = await app.request(path, { method: "HEAD" });

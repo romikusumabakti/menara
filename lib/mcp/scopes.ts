@@ -16,6 +16,7 @@ export const MCP_SCOPES = [
   "databases:write",
   "services:write",
   "clock:write",
+  "environments:write",
 ] as const;
 export type McpScope = (typeof MCP_SCOPES)[number];
 
@@ -29,6 +30,7 @@ export const MCP_SCOPE_MESSAGES = {
   "databases:write": "scopeDatabasesWrite",
   "services:write": "scopeServicesWrite",
   "clock:write": "scopeClockWrite",
+  "environments:write": "scopeEnvironmentsWrite",
 } as const satisfies Record<McpScope, string>;
 
 /** Whether `scope` is one of MCP_SCOPES. */

@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
 import { knowledgeViewHidden } from "@/lib/assistant/tools/context";
@@ -18,12 +17,8 @@ import {
   moveDocumentFor,
   updateDocumentFor,
 } from "@/server/services/knowledge";
-import type { McpCaller } from "../gate";
-import type { WriteToolName } from "../tool-access";
 import {
   refuseAction,
-  registerSpecTool,
-  type runnerFor,
   ToolRefusal,
   type ToolSpec,
   unknownName,
@@ -200,7 +195,6 @@ function actorOf(who: ViewerRef): KnowledgeActor {
 
 export const createDocumentSpec = {
   name: "create_document",
-  title: "Create document",
   description:
     "Create a knowledge document in a collection (by name, slug or id). It is a draft only you see unless publish is true. An unknown collection is refused with the valid names.",
   input: createDocumentInput,
@@ -230,7 +224,6 @@ export async function createDocumentCore(
 
 export const updateDocumentSpec = {
   name: "update_document",
-  title: "Update document",
   description:
     "Change a knowledge document's title or publish state, or edit its text by exact replacement (edits: oldText must occur once). Give the version you read; a newer one is refused (versionConflict). Text edits are refused on a document whose read_knowledge view hides text, redacted lines or a cut tail (documentHasHiddenText); edit those in the web UI. Nothing is written when any edit fails.",
   input: updateDocumentInput,
@@ -306,7 +299,6 @@ export async function updateDocumentCore(
 
 export const moveDocumentSpec = {
   name: "move_document",
-  title: "Move document",
   description:
     "Move a knowledge document, with its sub-documents, to the top level of another collection (by name, slug or id).",
   input: moveDocumentInput,
@@ -337,37 +329,6 @@ export async function moveDocumentCore(
     collection: collection.name,
     moved: true,
   };
-}
-
-/** Registers the knowledge write tools the caller's role could use. */
-export function registerKnowledgeTools(
-  server: McpServer,
-  caller: McpCaller,
-  run: ReturnType<typeof runnerFor>,
-  allowed: (name: WriteToolName) => boolean
-): void {
-  const via: WriteVia = {
-    client: caller.clientName,
-    clientId: caller.clientId,
-  };
-
-  if (allowed("create_document")) {
-    registerSpecTool(server, caller, run, createDocumentSpec, (input) =>
-      createDocumentCore(caller, input, via)
-    );
-  }
-
-  if (allowed("update_document")) {
-    registerSpecTool(server, caller, run, updateDocumentSpec, (input) =>
-      updateDocumentCore(caller, input, via)
-    );
-  }
-
-  if (allowed("move_document")) {
-    registerSpecTool(server, caller, run, moveDocumentSpec, (input) =>
-      moveDocumentCore(caller, input, via)
-    );
-  }
 }
 
 const EDIT_FAILURES = {

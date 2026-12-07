@@ -348,6 +348,7 @@ describe("runAgentAction: before the core", () => {
         status: "refused",
         code: "actionNotFound",
         params: { name: "nope.nothing" },
+        message: "Unknown action",
       }
     );
   });
@@ -359,6 +360,7 @@ describe("runAgentAction: before the core", () => {
       status: "refused",
       code: "actionNotFound",
       params: { name: "assistant.readUpload" },
+      message: expect.any(String),
     });
     expect(
       await run(assistantCaller(scope("engineer")), "assistant.readUpload", {})
@@ -389,6 +391,7 @@ describe("runAgentAction: before the core", () => {
       status: "refused",
       code: "agentEnvironmentReadOnly",
       params: { kind: "prod" },
+      message: expect.any(String),
     });
     expect(deployRun).not.toHaveBeenCalled();
     expect(requestApproval).not.toHaveBeenCalled();
@@ -402,7 +405,12 @@ describe("runAgentAction: before the core", () => {
         await run(mcpCaller(scope(role)), "deploy.start", {
           environment: "env-missing",
         })
-      ).toEqual({ status: "refused", code: "notFound", params: {} });
+      ).toEqual({
+        status: "refused",
+        code: "notFound",
+        params: {},
+        message: "Not Found",
+      });
       expect(consumeApproval).not.toHaveBeenCalled();
       expect(requestApproval).not.toHaveBeenCalled();
       expect(deployRun).not.toHaveBeenCalled();
@@ -439,7 +447,12 @@ describe("runAgentAction: before the core", () => {
       await run(mcpCaller(scope("admin")), "issue.delete", {
         projectId: "missing",
       })
-    ).toEqual({ status: "refused", code: "notFound", params: {} });
+    ).toEqual({
+      status: "refused",
+      code: "notFound",
+      params: {},
+      message: "Not Found",
+    });
     expect(requestApproval).not.toHaveBeenCalled();
     expect(deployRun).not.toHaveBeenCalled();
   });
@@ -580,6 +593,7 @@ describe("runAgentAction: approvals", () => {
       status: "refused",
       code: "approvalDenied",
       params: { approvalId: "approval-1" },
+      message: expect.any(String),
     });
     (rows[0] as Row).status = "expired";
     expect(
@@ -588,6 +602,7 @@ describe("runAgentAction: approvals", () => {
       status: "refused",
       code: "approvalExpired",
       params: { approvalId: "approval-1" },
+      message: expect.any(String),
     });
     expect(requestApproval).toHaveBeenCalledTimes(1);
     expect(deployRun).not.toHaveBeenCalled();
@@ -628,6 +643,7 @@ describe("runAgentAction: approvals", () => {
       status: "refused",
       code: "approvalAlreadyUsed",
       params: { approvalId: "approval-1" },
+      message: expect.any(String),
     });
     expect(requestApproval).toHaveBeenCalledTimes(1);
     expect(deployRun).toHaveBeenCalledTimes(1);
@@ -648,6 +664,7 @@ describe("runAgentAction: approvals", () => {
       status: "refused",
       code: "approvalMismatch",
       params: { approvalId: "approval-9" },
+      message: expect.any(String),
     });
     expect(deployRun).not.toHaveBeenCalled();
   });
@@ -689,6 +706,7 @@ describe("runAgentAction: the core's answer", () => {
       status: "refused",
       code: "deployLocked",
       params: { lockedBy: "user-2" },
+      message: expect.any(String),
     });
     expect(
       await run(mcpCaller(scope("engineer")), "deploy.failing", {
@@ -698,6 +716,7 @@ describe("runAgentAction: the core's answer", () => {
       status: "refused",
       code: "forbidden",
       params: {},
+      message: expect.any(String),
     });
   });
 

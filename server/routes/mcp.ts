@@ -14,7 +14,7 @@ import {
 import { consumeMcpQuota, type McpCallKind } from "@/lib/mcp/rate-limit";
 import { createMenaraMcpServer } from "@/lib/mcp/server";
 import {
-  isWriteTool,
+  isWriteCall,
   mayList,
   missingScopes,
   requiredScope,
@@ -128,13 +128,15 @@ function messagesOf(body: unknown): unknown[] {
  * What the request costs against the quota, read from the body and never
  * from `Mcp-Name`: the SDK compares that header with the body only on
  * 2026-07-28 traffic and accepts it Base64-encoded, so it cannot decide
- * alone. Every message of a 2025-era batch counts: one write per write call,
- * one read per other message; a single request costs one unit.
+ * alone. Every message of a 2025-era batch counts: one write per call of a
+ * tool that may change something (its action's risk; a call that waits for
+ * an approval is one), one read per other message; a single request costs
+ * one unit.
  */
 function quotaCostOf(messages: unknown[]): Record<McpCallKind, number> {
   const write = messages.filter((message) => {
     const name = calledToolOf(message);
-    return name !== undefined && isWriteTool(name);
+    return name !== undefined && isWriteCall(name);
   }).length;
   const read = messages.length - write;
   return { write, read: write > 0 ? read : Math.max(1, read) };

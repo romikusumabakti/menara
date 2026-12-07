@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
@@ -18,37 +17,29 @@ import {
   updateIssueFor,
 } from "@/server/services/issues";
 import { setIssueLabelsFor } from "@/server/services/labels";
-import { assertAgentWritableEnvironment } from "./environment-rule";
-import type { McpCaller } from "./gate";
-import { mayList, type WriteToolName } from "./tool-access";
 import {
+  AGENT_ENVIRONMENT_RULE,
   type Project,
   refuseAction,
-  registerSpecTool,
   resolveAssignee,
   resolveEnvironment,
   resolveIssue,
   resolveProject,
-  runnerFor,
   ToolRefusal,
   type ToolSpec,
   unknownName,
   type ViewerRef,
 } from "./tool-kit";
-import { registerIssueTools } from "./tools/issues";
-import { registerKnowledgeTools } from "./tools/knowledge";
-import { registerOperationTools } from "./tools/operations";
 
-// Menara's write tools over MCP. Each one resolves the names an agent knows
+// Menara's agent write tools. Each one resolves the names an agent knows
 // (project key, issue key, environment slug, component, label, email) inside
 // the viewer's scope, then calls the same scope-taking core the UI's routes
 // call, so permissions, validation and the activity row are the UI's; the
-// row also names the MCP client (`via`). Deploy and rollback first pass the
-// agent environment rule (lib/mcp/environment-rule). A tool is registered
-// when the caller's role could use it (lib/mcp/tool-access#mayList); its
-// scope is checked before the call reaches it (server/routes/mcp). Each
-// tool's spec and core are exported: the action registry (lib/actions/areas)
-// defines the same tools from them.
+// row also names the agent client (`via`). The agent runner (lib/actions)
+// applies the agent environment rule to deploy and rollback before their
+// cores. Each tool's spec and core are exported: the action registry
+// (lib/actions/areas) defines the tools from them, and the MCP adapter
+// (lib/mcp/action-tools) lists them from there.
 
 // --- Name resolution, inside the viewer's scope -----------------------------
 
@@ -202,7 +193,6 @@ const WRITE = {
 
 export const createIssueSpec = {
   name: "create_issue",
-  title: "Create issue",
   description:
     "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names.",
   input: createIssueInput,
@@ -248,7 +238,6 @@ export async function createIssueCore(
 
 export const updateIssueSpec = {
   name: "update_issue",
-  title: "Update issue",
   description:
     "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set.",
   input: updateIssueInput,
@@ -301,7 +290,6 @@ export async function updateIssueCore(
 
 export const addCommentSpec = {
   name: "add_issue_comment",
-  title: "Comment on issue",
   description: "Add a comment (Markdown) to an issue.",
   input: addCommentInput,
   annotations: WRITE,
@@ -340,9 +328,9 @@ export async function resolveDeployEnvironment(
 
 export const deploySpec = {
   name: "deploy",
-  title: "Deploy build",
   description:
-    "Deploy a CI build tag of the target's branch to a component of a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly); use the web UI for them.",
+    "Deploy a CI build tag of the target's branch to a component of an environment. " +
+    AGENT_ENVIRONMENT_RULE,
   input: deployInput,
   annotations: { ...WRITE, destructiveHint: true },
 } as const satisfies ToolSpec<typeof deployInput>;
@@ -370,9 +358,9 @@ export async function deployCore(
 
 export const rollbackSpec = {
   name: "rollback",
-  title: "Roll back",
   description:
-    "Deploy the component's previous successful tag again, on a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly).",
+    "Deploy the component's previous successful tag again. " +
+    AGENT_ENVIRONMENT_RULE,
   input: rollbackInput,
   annotations: { ...WRITE, destructiveHint: true },
 } as const satisfies ToolSpec<typeof rollbackInput>;
@@ -390,56 +378,4 @@ export async function rollbackCore(
     input.component
   );
   return rollbackTargetFor(who.viewer.scope, target.id, via);
-}
-
-/** Registers the write tools the caller's role could use on `server`. */
-export function registerWriteTools(server: McpServer, caller: McpCaller): void {
-  const via: WriteVia = {
-    client: caller.clientName,
-    clientId: caller.clientId,
-  };
-  const allowed = (name: WriteToolName) => mayList(caller, name);
-
-  const run = runnerFor(caller);
-
-  if (allowed("create_issue")) {
-    registerSpecTool(server, caller, run, createIssueSpec, (input) =>
-      createIssueCore(caller, input, via)
-    );
-  }
-
-  if (allowed("update_issue")) {
-    registerSpecTool(server, caller, run, updateIssueSpec, (input) =>
-      updateIssueCore(caller, input, via)
-    );
-  }
-
-  if (allowed("add_issue_comment")) {
-    registerSpecTool(server, caller, run, addCommentSpec, (input) =>
-      addCommentCore(caller, input, via)
-    );
-  }
-
-  /** The environment of a deploy or rollback, after the agent environment rule. */
-  const writable = async (input: z.infer<typeof rollbackInput>) => {
-    const env = await resolveDeployEnvironment(caller, input);
-    await assertAgentWritableEnvironment(env.id);
-    return env;
-  };
-
-  if (allowed("deploy")) {
-    registerSpecTool(server, caller, run, deploySpec, async (input) =>
-      deployCore(caller, await writable(input), input, via)
-    );
-  }
-
-  if (allowed("rollback")) {
-    registerSpecTool(server, caller, run, rollbackSpec, async (input) =>
-      rollbackCore(caller, await writable(input), input, via)
-    );
-  }
-
-  registerIssueTools(server, caller, run, allowed);
-  registerKnowledgeTools(server, caller, run, allowed);
-  registerOperationTools(server, caller, run, allowed);
 }

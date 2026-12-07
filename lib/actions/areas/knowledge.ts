@@ -4,7 +4,6 @@ import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
 import type { ActionContext } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
-import { TOOL_REQUIREMENTS } from "@/lib/mcp/tool-access";
 import type { ToolSpec, ViewerRef } from "@/lib/mcp/tool-kit";
 import {
   createDocumentCore,
@@ -15,6 +14,7 @@ import {
   updateDocumentSpec,
 } from "@/lib/mcp/tools/knowledge";
 import { definedParams, refusingCoded, viewerRef, writeViaOf } from "./shared";
+import { WRITE_PERMISSIONS } from "./write-permissions";
 
 // The knowledge write tools as actions: org-wide (knowledge:write), never
 // irreversible, so approval-free. Edits stay exact replacements of text the
@@ -38,7 +38,7 @@ function knowledgeAction<I extends z.ZodType>(def: {
     titleKey: `actions.${def.id}`,
     description: def.spec.description,
     input: def.spec.input,
-    permission: TOOL_REQUIREMENTS[def.spec.name],
+    permission: WRITE_PERMISSIONS[def.spec.name],
     strong: false,
     environment: "none",
     risk: "write",

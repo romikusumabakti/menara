@@ -4,7 +4,6 @@ import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
 import type { ActionArea, ActionContext } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
-import { TOOL_REQUIREMENTS, type WriteToolName } from "@/lib/mcp/tool-access";
 import type { ToolSpec } from "@/lib/mcp/tool-kit";
 import {
   type OperationEnvironment,
@@ -17,6 +16,7 @@ import {
   viewerRef,
   writeViaOf,
 } from "./shared";
+import { WRITE_PERMISSIONS, type WriteToolName } from "./write-permissions";
 
 // One environment write tool as an action: the agent environment rule
 // (lib/actions/environment-rule, applied by the runner on the environment
@@ -53,7 +53,7 @@ export function operationAction<I extends z.ZodType>(
     titleKey: `actions.${def.id}`,
     description: def.spec.description,
     input: def.spec.input,
-    permission: TOOL_REQUIREMENTS[def.spec.name],
+    permission: WRITE_PERMISSIONS[def.spec.name],
     strong: false,
     environment: "agentRule",
     risk: "write",

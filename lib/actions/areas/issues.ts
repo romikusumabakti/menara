@@ -4,7 +4,6 @@ import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
 import type { ActionContext } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
-import { TOOL_REQUIREMENTS } from "@/lib/mcp/tool-access";
 import {
   resolveIssue,
   resolveProject,
@@ -27,6 +26,7 @@ import {
   updateIssueSpec,
 } from "@/lib/mcp/write-tools";
 import { definedParams, refusingCoded, viewerRef, writeViaOf } from "./shared";
+import { WRITE_PERMISSIONS } from "./write-permissions";
 
 // The issue write tools as actions: approval-free (nothing irreversible, no
 // environment rule), checked on the project or issue the input names before
@@ -61,7 +61,7 @@ function issueAction<I extends z.ZodType>(def: {
     titleKey: `actions.${def.id}`,
     description: def.spec.description,
     input: def.spec.input,
-    permission: TOOL_REQUIREMENTS[def.spec.name],
+    permission: WRITE_PERMISSIONS[def.spec.name],
     strong: false,
     environment: "none",
     risk: "write",

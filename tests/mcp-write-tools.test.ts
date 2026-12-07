@@ -246,7 +246,8 @@ beforeEach(() => {
       ],
     ],
     [schema.users, [{ id: ASSIGNEE_ID, email: "dev@example.com" }]],
-    [schema.issues, [{ id: ISSUE_ID, number: 12 }]],
+    // projectId: the agent runner checks the issue's project first.
+    [schema.issues, [{ id: ISSUE_ID, number: 12, projectId: ACME_ID }]],
   ]);
   invalidateMcpEnabled();
   resetGrantUsageThrottle();
@@ -524,21 +525,21 @@ describe("MCP write tools", () => {
     expect(issueCores.createIssueFor).not.toHaveBeenCalled();
   });
 
-  it("refuses deploy on a release/prod/demo/unset environment with mcpEnvironmentReadOnly", async () => {
+  // Demo waits for an approval instead (tests/mcp-action-tools).
+  it("refuses deploy on a release/prod/unset environment with agentEnvironmentReadOnly", async () => {
     for (const [kind, param] of [
       ["release", "release"],
       ["prod", "prod"],
-      ["demo", "demo"],
       [null, "unset"],
     ] as const) {
       state.tables.set(schema.environments, [environmentRow(kind)]);
       const deploy = await call("deploy", deployArgs);
       expect(deploy.isError).toBe(true);
       expect(deploy.structuredContent).toEqual({
-        code: "mcpEnvironmentReadOnly",
+        code: "agentEnvironmentReadOnly",
         params: { kind: param },
       });
-      expect(textOf(deploy)).toMatch(/^mcpEnvironmentReadOnly: /);
+      expect(textOf(deploy)).toMatch(/^agentEnvironmentReadOnly: /);
 
       const rollback = await call("rollback", {
         projectKey: "ACME",
@@ -547,7 +548,7 @@ describe("MCP write tools", () => {
       });
       expect(rollback.isError).toBe(true);
       expect(rollback.structuredContent).toMatchObject({
-        code: "mcpEnvironmentReadOnly",
+        code: "agentEnvironmentReadOnly",
       });
     }
     expect(deployments.requestDeployment).not.toHaveBeenCalled();
@@ -722,7 +723,7 @@ describe("MCP write tools", () => {
       projectRoles: { [BETA_ID]: "engineer" },
     };
     state.tables.set(schema.issues, [
-      { id: ISSUE_ID, number: 7, jiraKey: "BETA-7" },
+      { id: ISSUE_ID, number: 7, jiraKey: "BETA-7", projectId: BETA_ID },
     ]);
     const result = await call("update_issue", { key: "BETA-7", title: "x" });
     expect(result.isError).toBeFalsy();
@@ -840,13 +841,14 @@ describe("MCP write tools", () => {
     expect(params.valid).toHaveLength(20);
   });
 
-  it("annotates deploy and rollback destructive", async () => {
+  it("annotates the write tools from their action's risk", async () => {
     const client = await connect();
     try {
       const { tools } = await client.listTools();
       const byName = new Map(tools.map((t) => [t.name, t.annotations]));
-      expect(byName.get("deploy")).toMatchObject({ destructiveHint: true });
-      expect(byName.get("rollback")).toMatchObject({ destructiveHint: true });
+      // Deploys replace a build reversibly: risk "write", not destructive.
+      expect(byName.get("deploy")).toMatchObject({ destructiveHint: false });
+      expect(byName.get("rollback")).toMatchObject({ destructiveHint: false });
       expect(byName.get("create_issue")).toMatchObject({
         readOnlyHint: false,
         destructiveHint: false,

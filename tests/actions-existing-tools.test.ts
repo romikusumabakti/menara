@@ -105,18 +105,6 @@ vi.mock("@/lib/environment-slug", async (importOriginal) => ({
   ),
 }));
 
-// The MCP-only environment rule must not run for an action: the runner
-// applies the agent rule instead.
-const mcpRule = vi.hoisted(() => ({
-  assertAgentWritableEnvironment: vi.fn(async () => {
-    throw new Error("the MCP environment rule ran for an action");
-  }),
-}));
-vi.mock("@/lib/mcp/environment-rule", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/mcp/environment-rule")>()),
-  ...mcpRule,
-}));
-
 const serviceCores = vi.hoisted(() => ({ controlServiceFor: vi.fn() }));
 vi.mock("@/server/services/services", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/services/services")>()),
@@ -141,7 +129,9 @@ const { actionByToolName, toolNamesOf } = await import(
   "@/lib/actions/registry"
 );
 const { needsApproval } = await import("@/lib/actions/approval-rule");
-const { WRITE_TOOL_SCOPES } = await import("@/lib/mcp/tool-access");
+const { WRITE_PERMISSIONS } = await import(
+  "@/lib/actions/areas/write-permissions"
+);
 
 type Fixture = {
   mcp: Record<string, { description: string; inputSchema: unknown }>;
@@ -231,12 +221,9 @@ describe("the existing agent tools as actions", () => {
     ]);
   });
 
-  it("keeps the MCP permission of every write tool", async () => {
-    const { TOOL_REQUIREMENTS } = await import("@/lib/mcp/tool-access");
-    for (const name of Object.keys(WRITE_TOOL_SCOPES)) {
-      expect(actionFor(name).permission, name).toEqual(
-        TOOL_REQUIREMENTS[name as keyof typeof TOOL_REQUIREMENTS]
-      );
+  it("keeps the MCP permission of every write tool", () => {
+    for (const [name, permission] of Object.entries(WRITE_PERMISSIONS)) {
+      expect(actionFor(name).permission, name).toEqual(permission);
     }
   });
 });
@@ -397,7 +384,6 @@ describe("running the actions", () => {
       "stop",
       { client: "Acme Agent", clientId: "client-1", approvalId: "approval-1" }
     );
-    expect(mcpRule.assertAgentWritableEnvironment).not.toHaveBeenCalled();
   });
 
   it("names a project action's target, refusing an unknown project coded", async () => {
@@ -571,6 +557,7 @@ describe("through the agent runner (fix round 1)", () => {
       status: "refused",
       code: "invalidRequest",
       params: { message: "Title too long" },
+      message: expect.any(String),
     });
   });
 

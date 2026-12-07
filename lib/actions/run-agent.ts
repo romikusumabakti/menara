@@ -54,7 +54,16 @@ export type AgentRunResult =
       url: string;
       expiresAt: Date;
     }
-  | { status: "refused"; code: string; params: Record<string, unknown> };
+  | {
+      status: "refused";
+      code: string;
+      params: Record<string, unknown>;
+      /**
+       * The refusal's English text, for an agent adapter that answers the
+       * model in words (MCP). Display text is localized from code + params.
+       */
+      message: string;
+    };
 
 export type AgentRunOptions = {
   signal?: AbortSignal;
@@ -70,6 +79,7 @@ function refused(error: HTTPException): AgentRunResult {
     status: "refused",
     code: refusalCode(error),
     params: error instanceof CodedHTTPException ? { ...error.params } : {},
+    message: error.message || refusalCode(error),
   };
 }
 
@@ -158,6 +168,7 @@ async function runChecked(
     return {
       status: "refused",
       code: "invalidInput",
+      message: "The input does not match the tool's schema.",
       params: {
         issues: parsed.error.issues.map((issue) => ({
           path: issue.path.map(String).join("."),

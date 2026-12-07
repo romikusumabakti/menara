@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { deployLogTail } from "@/lib/assistant/tools/data";
@@ -7,14 +6,7 @@ import { runUrl } from "@/lib/assistant/tools/links";
 import { db } from "@/lib/db";
 import { environments, projects, runs } from "@/lib/db/schema";
 import { getRunSnapshotFor } from "@/server/services/runs";
-import type { McpCaller } from "../gate";
-import {
-  registerSpecTool,
-  runnerFor,
-  ToolRefusal,
-  type ToolSpec,
-  type ViewerRef,
-} from "../tool-kit";
+import { ToolRefusal, type ToolSpec, type ViewerRef } from "../tool-kit";
 
 // get_run: the status of a run a write tool queued (backup, database, service,
 // mock time), as the run view of the web UI shows it: only runs of projects
@@ -33,7 +25,6 @@ export const runInput = z.object({
 
 export const getRunSpec = {
   name: "get_run",
-  title: "Get run",
   description:
     "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, and the tail of its log (secrets redacted). Only runs of projects you can see.",
   input: runInput,
@@ -82,11 +73,4 @@ export async function getRunCore(
     logTruncated: tail.truncated,
     runUrl: where ? runUrl(where.projectKey, where.slug) : null,
   };
-}
-
-/** Registers get_run: a `read` tool, listed for every caller. */
-export function registerRunTools(server: McpServer, caller: McpCaller): void {
-  registerSpecTool(server, caller, runnerFor(caller), getRunSpec, (input) =>
-    getRunCore(caller, input)
-  );
 }

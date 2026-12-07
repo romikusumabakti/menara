@@ -450,16 +450,17 @@ describe("MCP operations tools", () => {
       { database: "scratch" },
       VIA
     );
+    // A stop waits for the person's approval (tests/mcp-action-tools).
     const control = await call("control_service", {
       ...BASE,
       service: "db",
-      action: "stop",
+      action: "restart",
     });
     expect(cores.controlServiceFor).toHaveBeenCalledWith(
       expect.anything(),
       ENV_ID,
       "db",
-      "stop",
+      "restart",
       VIA
     );
     for (const result of [backup, created, control]) {
@@ -525,15 +526,16 @@ describe("MCP operations tools", () => {
     });
   });
 
-  it("refuses every environment-acting tool on release, prod, demo and unset, queuing nothing", async () => {
-    for (const kind of ["release", "prod", "demo", null]) {
+  // Demo waits for an approval instead (tests/mcp-action-tools).
+  it("refuses every environment-acting tool on release, prod and unset, queuing nothing", async () => {
+    for (const kind of ["release", "prod", null]) {
       state.tables.set(schema.environments, [environmentRow(kind)]);
       for (const [name, args] of ENV_TOOLS) {
         const result = await call(name, args);
         expect(result.isError, `${name} on ${kind}`).toBe(true);
-        expect(textOf(result)).toMatch(/^mcpEnvironmentReadOnly: /);
+        expect(textOf(result)).toMatch(/^agentEnvironmentReadOnly: /);
         expect(result.structuredContent).toMatchObject({
-          code: "mcpEnvironmentReadOnly",
+          code: "agentEnvironmentReadOnly",
           params: { kind: kind ?? "unset" },
         });
       }
@@ -554,19 +556,19 @@ describe("MCP operations tools", () => {
     expect(cores.createDatabaseBackupFor).not.toHaveBeenCalled();
   });
 
-  it("a QA user's control_service stop gets the core's coded 403, not a challenge", async () => {
+  it("a QA user's control_service start gets the core's coded 403, not a challenge", async () => {
     state.scope = scopeAs("qa");
     const actual = await vi.importActual<
       typeof import("@/server/services/services")
     >("@/server/services/services");
     cores.controlServiceFor.mockImplementation(actual.controlServiceFor);
-    const stop = await call("control_service", {
+    const start = await call("control_service", {
       ...BASE,
       service: "backend",
-      action: "stop",
+      action: "start",
     });
-    expect(stop.isError).toBe(true);
-    expect(textOf(stop)).toMatch(/^forbidden: /);
+    expect(start.isError).toBe(true);
+    expect(textOf(start)).toMatch(/^forbidden: /);
     expect(jobs.enqueue).not.toHaveBeenCalled();
     // The same QA user restarts.
     const restart = await call("control_service", {
@@ -674,9 +676,9 @@ describe("MCP operations tools", () => {
           readOnlyHint: false,
           openWorldHint: false,
         });
-        expect(tool?.annotations?.destructiveHint).toBe(
-          name === "control_service"
-        );
+        // From the action's risk: none of them is destructive (a stop
+        // waits for an approval instead).
+        expect(tool?.annotations?.destructiveHint).toBe(false);
         expect(tool?.annotations?.idempotentHint === true).toBe(
           idempotent.includes(name)
         );

@@ -1,10 +1,8 @@
 import type {
   CallToolResult,
-  McpServer,
   ToolAnnotations,
 } from "@modelcontextprotocol/server";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { assignableUsersWhere } from "@/lib/assignees";
 import {
@@ -15,17 +13,11 @@ import {
 import { db } from "@/lib/db";
 import { environments, issues, projectMembers, users } from "@/lib/db/schema";
 import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
-import { errorSummary } from "@/lib/error-summary";
 import { issueKey } from "@/lib/issue-key";
-import { CodedHTTPException, refusalCode } from "@/server/errors";
 import { resolveIssueKeyFor } from "@/server/services/issues";
-import type { McpCaller } from "./gate";
-import { logCall } from "./read-tools";
-import { describeWithScope, scopeChallengeFor } from "./tool-access";
 
-// What every MCP write tool shares: the refusal type, the result shapes, the
-// per-call runner with its error mapping, and the name resolvers that work
-// inside the viewer's scope.
+// What the agent tool cores share: the refusal type, the result shapes, and
+// the name resolvers that work inside the viewer's scope.
 
 /**
  * Whom a tool core resolves names for: the MCP caller, or the viewer of an
@@ -77,37 +69,12 @@ export function toolError(
   };
 }
 
-export function toolOk(data: Record<string, unknown>): CallToolResult {
-  return {
-    structuredContent: data,
-    content: [{ type: "text", text: JSON.stringify(data) }],
-  };
-}
-
 /** A core's ActionResponse failure: its code, or a generic one. */
 export function refuseAction(response: {
   message: string;
   code?: string;
 }): never {
   throw new ToolRefusal(response.code ?? "invalidRequest", response.message);
-}
-
-/** Maps what a tool body threw to its MCP result; anything unknown is logged. */
-export function errorResult(tool: string, error: unknown): CallToolResult {
-  if (error instanceof ToolRefusal) {
-    return toolError(error.code, error.message, error.params);
-  }
-  if (error instanceof HTTPException) {
-    const code = refusalCode(error);
-    const params =
-      error instanceof CodedHTTPException ? (error.params ?? {}) : {};
-    return toolError(code, error.message || code, params);
-  }
-  console.error(`[mcp] tool ${tool} failed: ${errorSummary(error)}`);
-  return {
-    isError: true,
-    content: [{ type: "text", text: `${tool} failed unexpectedly` }],
-  };
 }
 
 const ISSUE_KEY = /^([A-Z][A-Z0-9_]*)-([1-9][0-9]{0,8})$/;
@@ -243,56 +210,21 @@ export async function resolveAssignee(
   return user.id;
 }
 
-/** Runs a tool body with the per-call log line and the error mapping. */
-export const runnerFor =
-  (caller: McpCaller) =>
-  <I>(name: string, body: (input: I) => Promise<CallToolResult>) =>
-  async (input: I): Promise<CallToolResult> => {
-    const startedAt = performance.now();
-    let result: CallToolResult;
-    try {
-      result = await body(input);
-    } catch (error) {
-      result = errorResult(name, error);
-    }
-    logCall(name, caller, startedAt, result.isError ? "error" : "ok");
-    return result;
-  };
-
 /**
- * A tool as agents see it: its name, title, description, input and MCP
- * annotations. The MCP server registers it (registerSpecTool); the action
- * registry (lib/actions/areas) defines the same tool from it.
+ * A tool as agents see it: its name, description, input and MCP
+ * annotations. The action registry (lib/actions/areas) defines each tool
+ * from its spec; the MCP adapter (lib/mcp/action-tools) lists it from there.
  */
 export type ToolSpec<I extends z.ZodType> = {
   name: string;
-  title: string;
   description: string;
   input: I;
   annotations: ToolAnnotations;
 };
 
-/** Registers `spec` on `server`, answering with what `body` returns. */
-export function registerSpecTool<I extends z.ZodType>(
-  server: McpServer,
-  caller: McpCaller,
-  run: ReturnType<typeof runnerFor>,
-  spec: ToolSpec<I>,
-  body: (input: z.infer<I>) => Promise<Record<string, unknown>>
-): void {
-  server.registerTool(
-    spec.name,
-    {
-      title: spec.title,
-      description: describeWithScope(spec.name, spec.description),
-      // Widened for the SDK's overloads; the SDK validates with it before
-      // the handler, so the handler's input is the schema's output.
-      inputSchema: spec.input as z.ZodType,
-      scopeChallenge: scopeChallengeFor(caller, spec.name),
-      annotations: spec.annotations,
-    },
-    run(spec.name, async (input: unknown) =>
-      toolOk(await body(input as z.infer<I>))
-    )
-  );
-}
+/**
+ * The agent environment rule (lib/actions/environment-rule) as the
+ * description of every tool that acts on an environment states it.
+ */
+export const AGENT_ENVIRONMENT_RULE =
+  "On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.";

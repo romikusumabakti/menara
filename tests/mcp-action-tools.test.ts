@@ -1,0 +1,627 @@
+import {
+  Client,
+  type ElicitRequestURLParams,
+  ProtocolError,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { type CryptoKey, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccessScope } from "@/lib/access-scope";
+import { MCP_RESOURCE } from "@/lib/mcp/config";
+
+// The MCP tools generated from the action registry (lib/mcp/action-tools),
+// through /api/mcp with the in-process SDK client: the listing by role, every
+// call through the agent runner, and a call that needs the person's approval
+// answered per client kind — a 2026-07-28 client with URL elicitation (an
+// input-required result, then the retry runs it), a 2025-11-25 client (the
+// -32042 error) and a client without URL elicitation (a tool error with the
+// URL). The approval store is an in-memory fake with the real store's answers
+// (tests/approvals-scratch covers its SQL); the deploy core is a spy.
+
+const RESOURCE = MCP_RESOURCE;
+const HOST = new URL(RESOURCE).host;
+const ORIGIN = new URL(RESOURCE).origin;
+const ISSUER = `${RESOURCE.replace(/\/api\/mcp$/, "")}/api/auth`;
+const CLIENT_ID = "https://agent.example.com/oauth/client.json";
+const USER_ID = "01900000-0000-7000-8000-0000000000a1";
+const ACME_ID = "01900000-0000-7000-8000-000000000001";
+const ENV_ID = "01900000-0000-7000-8000-000000001001";
+const TARGET_ID = "01900000-0000-7000-8000-000000002001";
+
+type Row = Record<string, unknown>;
+
+const state = vi.hoisted(() => ({
+  jwks: { keys: [] as unknown[] },
+  grantScopes: [] as string[],
+  scope: null as AccessScope | null,
+  tables: new Map<unknown, Row[]>(),
+}));
+
+vi.mock("@/lib/auth", () => {
+  const jwtPlugin = {
+    id: "jwt",
+    options: {},
+    endpoints: { getJwks: async () => state.jwks },
+  };
+  const context = {
+    baseURL: ISSUER,
+    getPlugin: (id: string) => (id === "jwt" ? jwtPlugin : undefined),
+    adapter: {},
+    internalAdapter: { reserveVerificationValue: vi.fn() },
+    options: {},
+  };
+  return {
+    auth: {
+      options: {},
+      $context: Promise.resolve(context),
+      api: { getSession: vi.fn() },
+    },
+  };
+});
+
+// A table-keyed stand-in for the database: a select resolves to the rows the
+// test put under its table, filters ignored.
+vi.mock("@/lib/db", async () => {
+  const schema = await import("@/lib/db/schema");
+  const rowsOf = (table: unknown): unknown[] => {
+    if (table === schema.instanceSettings) return [{ enabled: true }];
+    if (table === schema.oauthConsents) {
+      return [
+        {
+          scopes: state.grantScopes,
+          clientName: "Acme Agent",
+          disabled: false,
+          approvedAt: new Date("2026-01-01T00:00:00Z"),
+        },
+      ];
+    }
+    return state.tables.get(table) ?? [];
+  };
+  const selectFrom = (table: unknown) => {
+    const query = {
+      innerJoin: () => query,
+      leftJoin: () => query,
+      where: () => query,
+      orderBy: () => query,
+      limit: () => query,
+      // biome-ignore lint/suspicious/noThenProperty: a drizzle query is thenable.
+      then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => void) =>
+        Promise.resolve(rowsOf(table)).then(resolve, reject),
+    };
+    return query;
+  };
+  const insert = () => ({
+    values: () => ({ onConflictDoUpdate: async () => {} }),
+  });
+  return {
+    db: { select: () => ({ from: selectFrom }), insert },
+    pgClient: vi.fn(),
+  };
+});
+
+vi.mock("@/lib/assistant/viewer", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/assistant/viewer")>();
+  return {
+    ...actual,
+    loadAssistantViewer: vi.fn(async () =>
+      actual.buildAssistantViewer(state.scope as AccessScope)
+    ),
+    loadProjectEntries: vi.fn(async () => [
+      {
+        id: ACME_ID,
+        key: "ACME",
+        name: "ACME",
+        group: null,
+        description: null,
+      },
+    ]),
+  };
+});
+
+vi.mock("@/lib/environment-slug", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/environment-slug")>();
+  const { environments } = await import("@/lib/db/schema");
+  return {
+    ...actual,
+    resolveEnvironmentBySlug: vi.fn(async (projectId: string, slug: string) => {
+      const row = (state.tables.get(environments) ?? []).find(
+        (e) => e.projectId === projectId && e.slug === slug.toLowerCase()
+      );
+      if (!row) return null;
+      const environment = {
+        id: row.id as string,
+        projectId: row.projectId as string,
+        slug: row.slug as string,
+      };
+      return { environment, canonicalSlug: environment.slug, viaAlias: false };
+    }),
+  };
+});
+
+const deploys = vi.hoisted(() => ({ deployTagFor: vi.fn() }));
+vi.mock("@/server/services/deploys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/deploys")>()),
+  deployTagFor: deploys.deployTagFor,
+}));
+
+// The approval store: one row per binding, as the real store keeps them.
+type Approval = {
+  id: string;
+  binding: string;
+  status: "pending" | "approved" | "denied" | "consumed";
+};
+const approvals = vi.hoisted(() => ({ rows: [] as Approval[], next: 1 }));
+vi.mock("@/lib/approvals/store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/approvals/store")>();
+  const key = (b: {
+    userId: string;
+    channel: string;
+    bindingKey: string;
+    actionId: string;
+    inputHash: string;
+  }) => [b.userId, b.channel, b.bindingKey, b.actionId, b.inputHash].join("|");
+  return {
+    ...actual,
+    consumeApproval: vi.fn(async (b: Parameters<typeof key>[0]) => {
+      const mine = approvals.rows.filter((row) => row.binding === key(b));
+      const approved = mine.find((row) => row.status === "approved");
+      if (approved) {
+        approved.status = "consumed";
+        return { status: "consumed", id: approved.id };
+      }
+      const latest = mine.at(-1);
+      if (!latest || latest.status === "consumed") return { status: "none" };
+      return { status: latest.status, id: latest.id };
+    }),
+    requestApproval: vi.fn(
+      async (input: {
+        scope: AccessScope;
+        via: { channel: string; clientId?: string };
+        action: { id: string };
+        inputHash: string;
+      }) => {
+        const binding = key({
+          userId: input.scope.userId,
+          channel: input.via.channel,
+          bindingKey: input.via.clientId ?? "",
+          actionId: input.action.id,
+          inputHash: input.inputHash,
+        });
+        const open = approvals.rows.find(
+          (row) => row.binding === binding && row.status === "pending"
+        );
+        const id = open?.id ?? `approval-${approvals.next++}`;
+        if (!open) approvals.rows.push({ id, binding, status: "pending" });
+        return {
+          id,
+          url: actual.approvalUrl(id),
+          expiresAt: new Date("2026-12-07T10:10:00Z"),
+          reused: open !== undefined,
+        };
+      }
+    ),
+  };
+});
+
+const schema = await import("@/lib/db/schema");
+const { createBaseApp } = await import("@/server/app");
+const { mcpRouter } = await import("@/server/routes/mcp");
+const { invalidateMcpEnabled } = await import("@/lib/mcp/config");
+const { resetGrantUsageThrottle } = await import("@/lib/mcp/gate");
+const { setRateLimitConnectionForTests } = await import("@/lib/mcp/rate-limit");
+const { AGENT_ACTIONS } = await import("@/lib/actions/index");
+const { permittedAnywhere } = await import("@/lib/actions/run-agent");
+
+const app = createBaseApp().route("/api/mcp", mcpRouter);
+
+let signingKey: CryptoKey;
+const KID = "test-key";
+
+beforeAll(async () => {
+  const pair = await generateKeyPair("ES256");
+  signingKey = pair.privateKey;
+  const jwk = await exportJWK(pair.publicKey);
+  state.jwks = { keys: [{ ...jwk, kid: KID, alg: "ES256", use: "sig" }] };
+});
+
+function scopeAs(
+  orgRole: "engineer" | "qa" | "admin",
+  projectRole: "engineer" | "qa" = orgRole === "qa" ? "qa" : "engineer"
+): AccessScope {
+  return {
+    userId: USER_ID,
+    orgRole,
+    projectRoles: { [ACME_ID]: projectRole },
+    seesAllProjects: orgRole === "admin",
+  };
+}
+
+const ALL_SCOPES = "read issues:write deploys:write";
+
+function useEnvironment(kind: string | null) {
+  state.tables.set(schema.environments, [
+    { id: ENV_ID, projectId: ACME_ID, slug: "web", kind },
+  ]);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("REDIS_URL", "");
+  setRateLimitConnectionForTests(undefined);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  state.scope = scopeAs("engineer");
+  state.grantScopes = ALL_SCOPES.split(" ");
+  state.tables = new Map<unknown, Row[]>([
+    [schema.deployTargets, [{ id: TARGET_ID, componentKey: "acme-api" }]],
+  ]);
+  useEnvironment("qa");
+  approvals.rows = [];
+  approvals.next = 1;
+  invalidateMcpEnabled();
+  resetGrantUsageThrottle();
+  deploys.deployTagFor.mockResolvedValue({ deployId: "deploy-1" });
+});
+
+async function token(scope = ALL_SCOPES): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  return new SignJWT({ azp: CLIENT_ID, scope })
+    .setProtectedHeader({ alg: "ES256", kid: KID, typ: "at+jwt" })
+    .setSubject(USER_ID)
+    .setIssuer(ISSUER)
+    .setAudience(RESOURCE)
+    .setIssuedAt(now)
+    .setExpirationTime(now + 3600)
+    .setJti(crypto.randomUUID())
+    .sign(signingKey);
+}
+
+type Kind = "modern-url" | "modern-plain" | "legacy-url";
+
+/**
+ * The SDK client of `kind`. A URL-elicitation client hands each elicitation
+ * to `onElicit` (the person, opening the page) and answers what it returns.
+ */
+async function connect(
+  kind: Kind,
+  onElicit: (
+    params: ElicitRequestURLParams
+  ) => Promise<"accept" | "decline"> = async () => "accept",
+  scope = ALL_SCOPES
+): Promise<Client> {
+  const bearer = await token(scope);
+  const transport = new StreamableHTTPClientTransport(new URL(RESOURCE), {
+    fetch: async (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("host", HOST);
+      headers.set("authorization", `Bearer ${bearer}`);
+      return app.request(String(input), { ...init, headers });
+    },
+  });
+  const withUrl = kind !== "modern-plain";
+  const client = new Client(
+    { name: "acme-test-agent", version: "1.0.0" },
+    {
+      capabilities: withUrl ? { elicitation: { url: {} } } : {},
+      ...(kind !== "legacy-url" && {
+        versionNegotiation: { mode: { pin: "2026-07-28" } },
+      }),
+    }
+  );
+  if (withUrl) {
+    client.setRequestHandler("elicitation/create", async (request) => ({
+      action: await onElicit(request.params as ElicitRequestURLParams),
+    }));
+  }
+  await client.connect(transport);
+  return client;
+}
+
+const DEPLOY = {
+  name: "deploy",
+  arguments: {
+    projectKey: "ACME",
+    environmentSlug: "web",
+    component: "acme-api",
+    tag: "origin-acme-development-abc1234",
+  },
+};
+
+/** What the person does on the approval page: approve the open approval. */
+function approveOpen(): string {
+  const open = approvals.rows.find((row) => row.status === "pending");
+  if (!open) throw new Error("no open approval");
+  open.status = "approved";
+  return open.id;
+}
+
+const textOf = (result: { content?: unknown }) =>
+  (result.content as { type: string; text: string }[])[0]?.text ?? "";
+
+const deployVia = (approvalId?: string) => ({
+  client: "Acme Agent",
+  clientId: CLIENT_ID,
+  ...(approvalId && { approvalId }),
+});
+
+describe("MCP tools from the action registry", () => {
+  it("lists the registry's MCP actions the role may do, by their tool names", async () => {
+    for (const role of ["engineer", "qa"] as const) {
+      state.scope = scopeAs(role);
+      const client = await connect("modern-plain");
+      const listed = (await client.listTools()).tools.map((t) => t.name);
+      await client.close();
+      const expected = AGENT_ACTIONS.filter(
+        (def) =>
+          !def.channels?.length &&
+          permittedAnywhere(state.scope as AccessScope, def.permission)
+      ).map((def) => def.mcpName);
+      expect(listed.sort(), role).toEqual([...expected].sort());
+    }
+    // QA may not deploy; the chat-only tools never reach MCP.
+    state.scope = scopeAs("qa");
+    const client = await connect("modern-plain");
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    await client.close();
+    expect(names).toContain("create_issue");
+    expect(names).not.toContain("deploy");
+    expect(names).not.toContain("read_upload");
+  });
+
+  it("annotates each tool from its action's risk and names the scope", async () => {
+    const client = await connect("modern-plain");
+    const tools = (await client.listTools()).tools;
+    await client.close();
+    const byName = (name: string) => tools.find((t) => t.name === name);
+    expect(byName("list_issues")?.annotations).toEqual({
+      readOnlyHint: true,
+      openWorldHint: false,
+    });
+    expect(byName("deploy")?.annotations).toEqual({
+      readOnlyHint: false,
+      openWorldHint: false,
+      destructiveHint: false,
+    });
+    expect(byName("update_issue")?.annotations).toMatchObject({
+      idempotentHint: true,
+    });
+    expect(byName("deploy")?.description).toMatch(
+      /demo environment it waits for the person's approval.*agentEnvironmentReadOnly.*Needs scope `deploys:write`\.$/
+    );
+  });
+
+  it("deploys on a qa environment at once, asking nothing", async () => {
+    const onElicit = vi.fn(async () => "accept" as const);
+    const client = await connect("modern-url", onElicit);
+    const result = await client.callTool(DEPLOY);
+    await client.close();
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual({
+      deployId: "deploy-1",
+      tag: DEPLOY.arguments.tag,
+    });
+    expect(onElicit).not.toHaveBeenCalled();
+    expect(approvals.rows).toEqual([]);
+    expect(deploys.deployTagFor).toHaveBeenCalledOnce();
+    expect(deploys.deployTagFor).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID }),
+      TARGET_ID,
+      DEPLOY.arguments.tag,
+      deployVia()
+    );
+  });
+
+  it("asks a 2026-07-28 client by URL elicitation on demo, and its retry runs once", async () => {
+    useEnvironment("demo");
+    const asked: ElicitRequestURLParams[] = [];
+    const client = await connect("modern-url", async (params) => {
+      asked.push(params);
+      // Nothing ran while the person looks at the page.
+      expect(deploys.deployTagFor).not.toHaveBeenCalled();
+      approveOpen();
+      return "accept";
+    });
+    const result = await client.callTool(DEPLOY);
+    await client.close();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({
+      mode: "url",
+      url: `${ORIGIN}/approvals/approval-1`,
+    });
+    expect(result.isError).toBeFalsy();
+    expect(deploys.deployTagFor).toHaveBeenCalledOnce();
+    expect(deploys.deployTagFor).toHaveBeenCalledWith(
+      expect.anything(),
+      TARGET_ID,
+      DEPLOY.arguments.tag,
+      deployVia("approval-1")
+    );
+    expect(approvals.rows).toEqual([
+      expect.objectContaining({ id: "approval-1", status: "consumed" }),
+    ]);
+  });
+
+  it("answers a 2026-07-28 retry whose approval is still open with the text, not another elicitation", async () => {
+    useEnvironment("demo");
+    const onElicit = vi.fn(async () => "decline" as const);
+    const client = await connect("modern-url", onElicit);
+    const result = await client.callTool(DEPLOY);
+    await client.close();
+    expect(onElicit).toHaveBeenCalledOnce();
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/^approvalRequired: /);
+    expect(textOf(result)).toContain(`${ORIGIN}/approvals/approval-1`);
+    expect(deploys.deployTagFor).not.toHaveBeenCalled();
+  });
+
+  it("answers a 2025-11-25 client with the -32042 error, then runs the repeated call", async () => {
+    useEnvironment("demo");
+    const client = await connect("legacy-url");
+    const error = await client.callTool(DEPLOY).then(
+      () => null,
+      (e: unknown) => e
+    );
+    expect(error).toBeInstanceOf(ProtocolError);
+    expect(error).toMatchObject({
+      code: -32042,
+      data: {
+        elicitations: [
+          {
+            mode: "url",
+            url: `${ORIGIN}/approvals/approval-1`,
+            elicitationId: "approval-1",
+          },
+        ],
+      },
+    });
+    expect((error as Error).message).toContain(
+      "call this tool again with the same arguments"
+    );
+    expect(deploys.deployTagFor).not.toHaveBeenCalled();
+
+    approveOpen();
+    const result = await client.callTool(DEPLOY);
+    await client.close();
+    expect(result.isError).toBeFalsy();
+    expect(deploys.deployTagFor).toHaveBeenCalledOnce();
+    expect(deploys.deployTagFor).toHaveBeenCalledWith(
+      expect.anything(),
+      TARGET_ID,
+      DEPLOY.arguments.tag,
+      deployVia("approval-1")
+    );
+  });
+
+  it("tells a client without URL elicitation the URL and to call again", async () => {
+    useEnvironment("demo");
+    const client = await connect("modern-plain");
+    const asked = await client.callTool(DEPLOY);
+    expect(asked.isError).toBe(true);
+    expect(textOf(asked)).toBe(
+      `approvalRequired: This call needs the person's approval. Open ${ORIGIN}/approvals/approval-1 to approve it, then call this tool again with the same arguments. Approval approval-1, open until 2026-12-07T10:10:00.000Z.`
+    );
+    expect(asked.structuredContent).toEqual({
+      code: "approvalRequired",
+      params: {
+        approvalId: "approval-1",
+        url: `${ORIGIN}/approvals/approval-1`,
+        expiresAt: "2026-12-07T10:10:00.000Z",
+      },
+    });
+    // Asking again before the decision reuses the open approval.
+    const again = await client.callTool(DEPLOY);
+    expect(textOf(again)).toContain("approval-1");
+    expect(approvals.rows).toHaveLength(1);
+    expect(deploys.deployTagFor).not.toHaveBeenCalled();
+
+    approveOpen();
+    const result = await client.callTool(DEPLOY);
+    // The approval is spent: the next identical call asks anew.
+    const next = await client.callTool(DEPLOY);
+    await client.close();
+    expect(result.isError).toBeFalsy();
+    expect(deploys.deployTagFor).toHaveBeenCalledOnce();
+    expect(textOf(next)).toContain("approval-2");
+  });
+
+  it("words the runner's refusals as code and message, with the params", async () => {
+    useEnvironment("prod");
+    const client = await connect("modern-plain");
+    const prod = await client.callTool(DEPLOY);
+    useEnvironment("qa");
+    const unknown = await client.callTool({
+      ...DEPLOY,
+      arguments: { ...DEPLOY.arguments, projectKey: "NOPE" },
+    });
+    await client.close();
+    expect(textOf(prod)).toMatch(/^agentEnvironmentReadOnly: Agents may /);
+    expect(prod.structuredContent).toEqual({
+      code: "agentEnvironmentReadOnly",
+      params: { kind: "prod" },
+    });
+    expect(textOf(unknown)).toBe(
+      'unknownProject: No project "NOPE". Valid: ACME'
+    );
+    expect(unknown.structuredContent).toEqual({
+      code: "unknownProject",
+      params: { name: "NOPE", valid: ["ACME"] },
+    });
+    expect(approvals.rows).toEqual([]);
+    expect(deploys.deployTagFor).not.toHaveBeenCalled();
+  });
+
+  it("logs an unexpected failure by its summary, never the error object", async () => {
+    deploys.deployTagFor.mockRejectedValue(new TypeError("boom"));
+    const client = await connect("modern-plain");
+    const result = await client.callTool(DEPLOY);
+    await client.close();
+    expect(textOf(result)).toBe("deploy failed unexpectedly");
+    expect(console.error).toHaveBeenCalledWith(
+      "[mcp] tool deploy failed: TypeError: boom"
+    );
+  });
+
+  it("keeps the scope step-up: a deploy without deploys:write is challenged, not run", async () => {
+    state.grantScopes = ["read"];
+    const response = await app.request(RESOURCE, {
+      method: "POST",
+      headers: {
+        host: HOST,
+        authorization: `Bearer ${await token("read")}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: DEPLOY,
+      }),
+    });
+    expect(response.status).toBe(403);
+    const challenge = response.headers.get("www-authenticate") ?? "";
+    expect(challenge).toContain('error="insufficient_scope"');
+    expect(challenge).toMatch(/scope="read deploys:write"/);
+    expect(deploys.deployTagFor).not.toHaveBeenCalled();
+    expect(approvals.rows).toEqual([]);
+  });
+
+  it("counts a call that waits for an approval as a write", async () => {
+    useEnvironment("demo");
+    const counts = new Map<string, number>();
+    setRateLimitConnectionForTests({
+      multi: () => {
+        let key = "";
+        let by = 0;
+        const chain = {
+          incrby: (k: string, n: number) => {
+            key = k;
+            by = n;
+            return chain;
+          },
+          expire: () => chain,
+          exec: async () => {
+            const next = (counts.get(key) ?? 0) + by;
+            counts.set(key, next);
+            return [
+              [null, next],
+              [null, 1],
+            ] as [null, number][];
+          },
+        };
+        return chain;
+      },
+    });
+    const client = await connect("modern-plain");
+    const asked = await client.callTool(DEPLOY);
+    await client.close();
+    expect(textOf(asked)).toMatch(/^approvalRequired: /);
+    const counted = (kind: string) =>
+      [...counts]
+        .filter(([key]) => key.startsWith(`mcp:rl:${kind}:${USER_ID}:`))
+        .reduce((sum, [, value]) => sum + value, 0);
+    expect(counted("write")).toBe(1);
+  });
+});

@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { and, eq, or } from "drizzle-orm";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
@@ -10,15 +9,11 @@ import { issueKey } from "@/lib/issue-key";
 import { issueStatusSchema } from "@/lib/validation";
 import { bulkSetAssigneeFor, bulkSetStatusFor } from "@/server/services/issues";
 import { recordTestRunFor } from "@/server/services/test-runs";
-import type { McpCaller } from "../gate";
-import type { WriteToolName } from "../tool-access";
 import {
   issueTargetOf,
   refuseAction,
-  registerSpecTool,
   resolveAssignee,
   resolveIssue,
-  type runnerFor,
   ToolRefusal,
   type ToolSpec,
   type ViewerRef,
@@ -152,7 +147,6 @@ const WRITE = {
 
 export const bulkUpdateSpec = {
   name: "bulk_update_issues",
-  title: "Update issues in bulk",
   description:
     "Set one status, or one assignee, on up to 100 issues at once. Give exactly one of status and assignee (an email, or none to unassign). All or nothing: an unknown key or an issue you may not change refuses the whole call.",
   input: bulkInput,
@@ -208,7 +202,6 @@ export async function bulkUpdateCore(
 
 export const recordTestRunSpec = {
   name: "record_test_run",
-  title: "Record test run",
   description:
     "Record a QA test result (passed or failed, with an optional note) against an issue. The issue must be pinned to an environment (issueHasNoEnvironment otherwise).",
   input: testRunInput,
@@ -248,29 +241,4 @@ export async function recordTestRunCore(
     passed: input.passed,
     recorded: true,
   };
-}
-
-/** Registers the bulk and test-run tools the caller's role could use. */
-export function registerIssueTools(
-  server: McpServer,
-  caller: McpCaller,
-  run: ReturnType<typeof runnerFor>,
-  allowed: (name: WriteToolName) => boolean
-): void {
-  const via: WriteVia = {
-    client: caller.clientName,
-    clientId: caller.clientId,
-  };
-
-  if (allowed("bulk_update_issues")) {
-    registerSpecTool(server, caller, run, bulkUpdateSpec, (input) =>
-      bulkUpdateCore(caller, input, via)
-    );
-  }
-
-  if (allowed("record_test_run")) {
-    registerSpecTool(server, caller, run, recordTestRunSpec, (input) =>
-      recordTestRunCore(caller, input, via)
-    );
-  }
 }

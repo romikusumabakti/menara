@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
+import type { AnyActionDefinition } from "@/lib/actions/registry";
 import { buildAssistantViewer } from "@/lib/assistant/viewer";
 import type { McpCaller } from "@/lib/mcp/gate";
 import {
+  actionScope,
+  isWriteCall,
   mayList,
   missingScopes,
   requiredScope,
-  TOOL_REQUIREMENTS,
-  TOOL_SCOPES,
-  WRITE_TOOL_SCOPES,
 } from "@/lib/mcp/tool-access";
 
 // Which tools a caller is offered (by role) and which scope each call needs
-// (lib/mcp/tool-access). Pure: no database is reached.
+// (lib/mcp/tool-access), both from the action registry. Pure: no database
+// is reached.
 
 vi.mock("@/lib/db", () => ({ db: {}, pgClient: vi.fn() }));
 
@@ -47,13 +48,53 @@ describe("MCP tool access", () => {
     expect(requiredScope("no_such_tool")).toBe("read");
   });
 
-  it("keeps the write scopes and the requirements on the same tools", () => {
-    for (const [name, scope] of Object.entries(WRITE_TOOL_SCOPES)) {
-      expect(TOOL_SCOPES[name]).toBe(scope);
+  it("gives every write tool its area's scope", () => {
+    const expected = {
+      create_issue: "issues:write",
+      update_issue: "issues:write",
+      add_issue_comment: "issues:write",
+      bulk_update_issues: "issues:write",
+      record_test_run: "issues:write",
+      create_document: "knowledge:write",
+      update_document: "knowledge:write",
+      move_document: "knowledge:write",
+      deploy: "deploys:write",
+      rollback: "deploys:write",
+      lock_deploys: "deploys:write",
+      unlock_deploys: "deploys:write",
+      create_backup: "databases:write",
+      set_backup_note: "databases:write",
+      create_database: "databases:write",
+      control_service: "services:write",
+      set_mock_time: "clock:write",
+    };
+    for (const [name, scope] of Object.entries(expected)) {
+      expect(requiredScope(name), name).toBe(scope);
+      expect(isWriteCall(name), name).toBe(true);
     }
-    expect(Object.keys(TOOL_REQUIREMENTS).sort()).toEqual(
-      Object.keys(WRITE_TOOL_SCOPES).sort()
+    expect(isWriteCall("list_issues")).toBe(false);
+    expect(isWriteCall("query_database")).toBe(false);
+    expect(isWriteCall("no_such_tool")).toBe(false);
+    // Assistant-only tools do not exist over MCP.
+    expect(requiredScope("read_upload")).toBe("read");
+    expect(
+      mayList(callerAs("admin", { [ACME_ID]: "engineer" }), "read_upload")
+    ).toBe(false);
+  });
+
+  it("maps a DB client action by level and an environment action to environments:write", () => {
+    const def = (
+      area: AnyActionDefinition["area"],
+      risk: AnyActionDefinition["risk"]
+    ) => ({ id: "x.y", area, risk }) as unknown as AnyActionDefinition;
+    expect(actionScope(def("dbClient", "read"))).toBe("database:read");
+    expect(actionScope(def("dbClient", "write"))).toBe("databases:write");
+    expect(actionScope(def("dbClient", () => "read"))).toBe("databases:write");
+    expect(actionScope(def("environments", "destructive"))).toBe(
+      "environments:write"
     );
+    expect(actionScope(def("environments", "read"))).toBe("read");
+    expect(() => actionScope(def("people", "write"))).toThrow(/no scope/);
   });
 
   it("lists the missing scopes once each", () => {
@@ -87,7 +128,7 @@ describe("MCP tool access", () => {
     expect(mayList(callerAs("engineer", {}), "create_issue")).toBe(false);
   });
 
-  it("lists read tools by the Assistant catalog's role filter", () => {
+  it("lists read tools by their action's permission", () => {
     const engineer = callerAs("engineer", { [ACME_ID]: "engineer" });
     const qa = callerAs("qa", { [ACME_ID]: "qa" });
     expect(mayList(engineer, "list_issues")).toBe(true);

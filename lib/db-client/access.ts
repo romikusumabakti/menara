@@ -1,4 +1,5 @@
 import type { AccessScope } from "@/lib/access-scope";
+import type { EnvironmentKind } from "@/lib/actions/types";
 import {
   classify,
   type DbClientAccessLevel,
@@ -6,7 +7,6 @@ import {
   statementRequiresConfirm,
 } from "@/lib/db-client/classify";
 import { splitScript } from "@/lib/db-client/split";
-import type { EnvironmentKind } from "@/lib/mcp/environment-rule";
 import { canProject } from "@/lib/permissions";
 import type { DatabaseType } from "@/lib/services";
 

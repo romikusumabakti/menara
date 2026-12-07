@@ -1,7 +1,7 @@
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
+import type { EnvironmentKind } from "@/lib/actions/types";
 import { isDisposableKind } from "@/lib/db-client/access";
-import type { EnvironmentKind } from "@/lib/mcp/environment-rule";
 import type { getDbClientAccess } from "@/web/api/db-client";
 
 export type DbClientAccessView = Awaited<ReturnType<typeof getDbClientAccess>>;

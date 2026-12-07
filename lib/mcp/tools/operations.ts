@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
 import type { WriteVia } from "@/lib/activity";
@@ -21,14 +20,10 @@ import {
 } from "@/server/services/deploy-locks";
 import { setMockTimeFor } from "@/server/services/mock-time";
 import { controlServiceFor } from "@/server/services/services";
-import { assertAgentWritableEnvironment } from "../environment-rule";
-import type { McpCaller } from "../gate";
-import type { WriteToolName } from "../tool-access";
 import {
-  registerSpecTool,
+  AGENT_ENVIRONMENT_RULE,
   resolveEnvironment,
   resolveProject,
-  type runnerFor,
   ToolRefusal,
   type ToolSpec,
   type ViewerRef,
@@ -36,12 +31,13 @@ import {
 
 // Operations tools: deploy locks, backups, databases, services and the mock
 // clock of an environment. Each names the environment as project key + slug,
-// resolves it inside the viewer's scope, passes the agent environment rule
-// BEFORE the core (the cores do not check it; nothing is queued or written
-// when it refuses), then calls the UI's core with the caller's scope and
-// `via`. Permission checks, confinement of shared databases and the activity
-// row are the cores'. Specs and cores are exported for the action registry
-// (lib/actions/areas), whose runner applies its own environment rule.
+// resolved inside the viewer's scope; the agent runner (lib/actions) applies
+// the agent environment rule and the approval rule on it BEFORE the core
+// (the cores do not check them; nothing is queued or written when they
+// refuse), then the UI's core runs with the caller's scope and `via`.
+// Permission checks, confinement of shared databases and the activity row
+// are the cores'. The action registry (lib/actions/areas) defines the tools
+// from these specs and cores.
 
 const target = {
   project: z.string().trim().min(1).max(40).describe("Project key, e.g. ACME"),
@@ -150,9 +146,9 @@ type OperationCore<I extends z.ZodType> = (
 
 export const lockDeploysSpec = {
   name: "lock_deploys",
-  title: "Lock deploys",
   description:
-    "Hold deploys of a dev, qa or sandbox environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its reason and expiry. Other environments are refused (mcpEnvironmentReadOnly).",
+    "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its reason and expiry. " +
+    AGENT_ENVIRONMENT_RULE,
   input: lockInput,
   annotations: { ...WRITE, idempotentHint: true },
 } as const satisfies ToolSpec<typeof lockInput>;
@@ -184,9 +180,9 @@ export const lockDeploysCore: OperationCore<typeof lockInput> = async (
 
 export const unlockDeploysSpec = {
   name: "unlock_deploys",
-  title: "Unlock deploys",
   description:
-    "Release the deploy lock of a dev, qa or sandbox environment; the newest held build of each target is queued. Only whoever set the lock, or the environment's owner, may. No lock: nothing happens. Other environments are refused (mcpEnvironmentReadOnly).",
+    "Release the deploy lock of an environment; the newest held build of each target is queued. Only whoever set the lock, or the environment's owner, may. No lock: nothing happens. " +
+    AGENT_ENVIRONMENT_RULE,
   input: unlockInput,
   annotations: { ...WRITE, idempotentHint: true },
 } as const satisfies ToolSpec<typeof unlockInput>;
@@ -203,9 +199,9 @@ export const unlockDeploysCore: OperationCore<typeof unlockInput> = async (
 
 export const createBackupSpec = {
   name: "create_backup",
-  title: "Back up database",
   description:
-    "Queue a database backup on a dev, qa or sandbox environment. Returns the run to follow with get_run. Other environments are refused (mcpEnvironmentReadOnly).",
+    "Queue a database backup on an environment. Returns the run to follow with get_run. " +
+    AGENT_ENVIRONMENT_RULE,
   input: backupInput,
   annotations: WRITE,
 } as const satisfies ToolSpec<typeof backupInput>;
@@ -231,9 +227,9 @@ export const createBackupCore: OperationCore<typeof backupInput> = async (
 
 export const setBackupNoteSpec = {
   name: "set_backup_note",
-  title: "Set backup note",
   description:
-    "Set or clear (empty string) the note of an existing backup file on a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly).",
+    "Set or clear (empty string) the note of an existing backup file on an environment. " +
+    AGENT_ENVIRONMENT_RULE,
   input: backupNoteInput,
   annotations: { ...WRITE, idempotentHint: true },
 } as const satisfies ToolSpec<typeof backupNoteInput>;
@@ -250,9 +246,9 @@ export const setBackupNoteCore: OperationCore<typeof backupNoteInput> = async (
 
 export const createDatabaseSpec = {
   name: "create_database",
-  title: "Create database",
   description:
-    "Queue the creation of an empty database on a dev, qa or sandbox environment's database server. Returns the run to follow with get_run. Other environments are refused (mcpEnvironmentReadOnly).",
+    "Queue the creation of an empty database on an environment's database server. Returns the run to follow with get_run. " +
+    AGENT_ENVIRONMENT_RULE,
   input: createDatabaseInput,
   annotations: WRITE,
 } as const satisfies ToolSpec<typeof createDatabaseInput>;
@@ -271,9 +267,9 @@ export const createDatabaseCore: OperationCore<
 
 export const controlServiceSpec = {
   name: "control_service",
-  title: "Control service",
   description:
-    "Restart, start or stop the backend, frontend or db service of a dev, qa or sandbox environment. Stop takes the service down until someone starts it again. Restart is open to QA; start and stop need an engineer (a coded 403 otherwise). Returns the run to follow with get_run. Other environments are refused (mcpEnvironmentReadOnly).",
+    "Restart, start or stop the backend, frontend or db service of an environment. Stop takes the service down until someone starts it again, so a stop always waits for the person's approval. Restart is open to QA; start and stop need an engineer (a coded 403 otherwise). Returns the run to follow with get_run. " +
+    AGENT_ENVIRONMENT_RULE,
   input: controlServiceInput,
   annotations: { ...WRITE, destructiveHint: true },
 } as const satisfies ToolSpec<typeof controlServiceInput>;
@@ -293,9 +289,9 @@ export const controlServiceCore: OperationCore<
 
 export const setMockTimeSpec = {
   name: "set_mock_time",
-  title: "Set mock time",
   description:
-    "Change the mock clock of a dev, qa or sandbox environment: travel (needs to, an ISO-8601 date-time), freeze, advance (needs by) or reset to real time. Durations are ISO-8601 and support only D, H, M and S units (e.g. PT90M, P3D); weeks, months and years are refused. An environment without a clock API cannot freeze. Returns the new clock state, or a run for an environment without a clock API. Other environments are refused (mcpEnvironmentReadOnly).",
+    "Change the mock clock of an environment: travel (needs to, an ISO-8601 date-time), freeze, advance (needs by) or reset to real time. Durations are ISO-8601 and support only D, H, M and S units (e.g. PT90M, P3D); weeks, months and years are refused. An environment without a clock API cannot freeze. Returns the new clock state, or a run for an environment without a clock API. " +
+    AGENT_ENVIRONMENT_RULE,
   input: mockTimeInput,
   annotations: WRITE,
 } as const satisfies ToolSpec<typeof mockTimeInput>;
@@ -332,40 +328,3 @@ export const setMockTimeCore: OperationCore<typeof mockTimeInput> = async (
       }
     : { mode: "native", clock: outcome.clock };
 };
-
-/** Registers the operations tools the caller's role could use. */
-export function registerOperationTools(
-  server: McpServer,
-  caller: McpCaller,
-  run: ReturnType<typeof runnerFor>,
-  allowed: (name: WriteToolName) => boolean
-): void {
-  const scope = caller.viewer.scope;
-  const via: WriteVia = {
-    client: caller.clientName,
-    clientId: caller.clientId,
-  };
-
-  /** Registers `spec`: its environment passes the agent environment rule first. */
-  const register = <
-    I extends z.ZodType<{ project: string; environment: string }>,
-  >(
-    spec: ToolSpec<I> & { name: WriteToolName },
-    core: OperationCore<I>
-  ) => {
-    if (!allowed(spec.name)) return;
-    registerSpecTool(server, caller, run, spec, async (input) => {
-      const env = await resolveOperationEnvironment(caller, input);
-      await assertAgentWritableEnvironment(env.id);
-      return core(scope, env, input, via);
-    });
-  };
-
-  register(lockDeploysSpec, lockDeploysCore);
-  register(unlockDeploysSpec, unlockDeploysCore);
-  register(createBackupSpec, createBackupCore);
-  register(setBackupNoteSpec, setBackupNoteCore);
-  register(createDatabaseSpec, createDatabaseCore);
-  register(controlServiceSpec, controlServiceCore);
-  register(setMockTimeSpec, setMockTimeCore);
-}

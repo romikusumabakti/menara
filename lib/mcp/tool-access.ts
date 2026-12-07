@@ -1,65 +1,88 @@
 import type { ScopeChallengeHandler } from "@modelcontextprotocol/server";
-import { autoToolCatalog } from "@/lib/assistant/tool-defs";
+import "@/lib/actions/index";
 import {
-  canOrgAccess,
-  canProject,
-  type OrgPermissions,
-  type ProjectPermissions,
-  requiresStrongSignIn,
-} from "@/lib/permissions";
+  type AnyActionDefinition,
+  actionByToolName,
+  defaultToolName,
+  listActions,
+} from "@/lib/actions/registry";
+import { permittedAnywhere } from "@/lib/actions/run-agent";
+import type { ActionArea } from "@/lib/actions/types";
 import type { McpCaller } from "./gate";
 import { MCP_SCOPES, type McpScope } from "./scopes";
 
-// Which MCP tools a caller is offered and what a call needs. Two separate
-// questions:
+// Which MCP tools a caller is offered and what a call needs, both derived
+// from the action registry (lib/actions). Two separate questions:
 //
-//   - listing goes by role: a tool is listed when the caller's role could use
-//     it somewhere (mayList), whatever the grant's scopes, so an agent learns
-//     what its person can do;
+//   - listing goes by role: a tool is listed when the caller's role holds its
+//     action's permission in some visible project (or on the org), whatever
+//     the grant's scopes, so an agent learns what its person can do;
 //   - calling goes by scope: a listed tool whose scope the grant lacks is
 //     refused at the HTTP layer with a step-up challenge (server/routes/mcp),
-//     and within its scope every tool still runs the UI's permission check.
+//     and the agent runner still checks the permission on the call's target.
 
-/** The write tools and the scope each needs (the route counts them as writes). */
-export const WRITE_TOOL_SCOPES = {
-  create_issue: "issues:write",
-  update_issue: "issues:write",
-  add_issue_comment: "issues:write",
-  bulk_update_issues: "issues:write",
-  record_test_run: "issues:write",
-  create_document: "knowledge:write",
-  update_document: "knowledge:write",
-  move_document: "knowledge:write",
-  deploy: "deploys:write",
-  rollback: "deploys:write",
-  lock_deploys: "deploys:write",
-  unlock_deploys: "deploys:write",
-  create_backup: "databases:write",
-  set_backup_note: "databases:write",
-  create_database: "databases:write",
-  control_service: "services:write",
-  set_mock_time: "clock:write",
-} as const satisfies Record<string, McpScope>;
-
-export type WriteToolName = keyof typeof WRITE_TOOL_SCOPES;
-
-/** Whether `name` is one of the write tools. */
-export function isWriteTool(name: string): name is WriteToolName {
-  return Object.hasOwn(WRITE_TOOL_SCOPES, name);
-}
-
-/** Every tool that needs more than `read`; a tool not named here needs `read`. */
-export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
-  ...WRITE_TOOL_SCOPES,
-  list_tables: "database:read",
-  query_database: "database:read",
+/** The scope a non-read action of each area needs. */
+const WRITE_SCOPES: Partial<Record<ActionArea, McpScope>> = {
+  issues: "issues:write",
+  knowledge: "knowledge:write",
+  deploys: "deploys:write",
+  databases: "databases:write",
+  dbClient: "databases:write",
+  services: "services:write",
+  clock: "clock:write",
+  environments: "environments:write",
 };
 
-/** The scope a call of `name` needs. */
+/** Whether the action may change something (a per-input risk counts as one). */
+export function mayWrite(def: AnyActionDefinition): boolean {
+  return typeof def.risk === "function" || def.risk !== "read";
+}
+
+/**
+ * The scope a call of the action needs: `read` for a read, except a DB
+ * client read (`database:read`); its area's write scope otherwise.
+ */
+export function actionScope(def: AnyActionDefinition): McpScope {
+  if (!mayWrite(def)) {
+    return def.area === "dbClient" ? "database:read" : "read";
+  }
+  const scope = WRITE_SCOPES[def.area];
+  if (!scope) {
+    throw new Error(`Action ${def.id} writes in area ${def.area}: no scope`);
+  }
+  return scope;
+}
+
+/** Whether the action exists for MCP (no channel restriction, or mcp). */
+function onMcp(def: AnyActionDefinition): boolean {
+  return !def.channels || def.channels.includes("mcp");
+}
+
+/** The tool name an action is listed under: its mcpName, else the derived one. */
+export function mcpToolName(def: AnyActionDefinition): string {
+  return def.mcpName ?? defaultToolName(def.id);
+}
+
+/** The action listed over MCP under the tool name `name`, if any. */
+export function mcpActionOf(name: string): AnyActionDefinition | undefined {
+  const def = actionByToolName(name);
+  return def && onMcp(def) && mcpToolName(def) === name ? def : undefined;
+}
+
+// Every MCP action resolves its scope at startup: an unmapped write area
+// fails the boot, not a call.
+for (const def of listActions()) if (onMcp(def)) actionScope(def);
+
+/** The scope a call of `name` needs; an unknown name needs `read`. */
 export function requiredScope(name: string): McpScope {
-  return Object.hasOwn(TOOL_SCOPES, name)
-    ? (TOOL_SCOPES[name] as McpScope)
-    : "read";
+  const def = mcpActionOf(name);
+  return def ? actionScope(def) : "read";
+}
+
+/** Whether a call of `name` counts against the write quota. */
+export function isWriteCall(name: string): boolean {
+  const def = mcpActionOf(name);
+  return def !== undefined && mayWrite(def);
 }
 
 /** The scopes the calls of `names` need that `granted` lacks, in MCP_SCOPES order. */
@@ -71,62 +94,20 @@ export function missingScopes(
   return MCP_SCOPES.filter((scope) => needed.has(scope) && !granted.has(scope));
 }
 
-/**
- * The UI permission a write tool runs under: one statement, on a project
- * (held in at least one visible project to be listed) or on the org.
- */
-export type ToolRequirement =
-  | { project: ProjectPermissions }
-  | { org: OrgPermissions };
-
-export const TOOL_REQUIREMENTS: Readonly<
-  Record<WriteToolName, ToolRequirement>
-> = {
-  create_issue: { project: { issue: ["write"] } },
-  update_issue: { project: { issue: ["write"] } },
-  add_issue_comment: { project: { issue: ["write"] } },
-  bulk_update_issues: { project: { issue: ["write"] } },
-  record_test_run: { project: { issue: ["write"] } },
-  create_document: { org: { knowledge: ["write"] } },
-  update_document: { org: { knowledge: ["write"] } },
-  move_document: { org: { knowledge: ["write"] } },
-  deploy: { project: { deploy: ["run"] } },
-  rollback: { project: { deploy: ["rollback"] } },
-  // Locking is for the environment's owner and engineers (canLock); every
-  // engineer holds deploy:run, so that is the statement that lists it.
-  lock_deploys: { project: { deploy: ["run"] } },
-  unlock_deploys: { project: { deploy: ["run"] } },
-  create_backup: { project: { database: ["backup"] } },
-  set_backup_note: { project: { database: ["backup"] } },
-  create_database: { project: { database: ["create"] } },
-  // QA restarts; start and stop get the core's coded 403 for them.
-  control_service: { project: { service: ["restart"] } },
-  set_mock_time: { project: { clock: ["control"] } },
-};
-
-/** Whether the caller's role meets `requirement` anywhere it could act. */
-function roleMeets(caller: McpCaller, requirement: ToolRequirement): boolean {
+/** The MCP actions listed for the caller: those its role may do somewhere. */
+export function listedActions(caller: McpCaller): AnyActionDefinition[] {
   const { scope } = caller.viewer;
-  if ("project" in requirement) {
-    return Object.values(scope.projectRoles).some((role) =>
-      canProject(role, requirement.project)
-    );
-  }
-  // An MCP caller never counts as a strong sign-in (requireOrgPermissionIn).
-  return (
-    canOrgAccess(scope.orgRole, requirement.org) &&
-    !requiresStrongSignIn(requirement.org)
+  return listActions().filter(
+    (def) => onMcp(def) && permittedAnywhere(scope, def.permission)
   );
 }
 
-/**
- * Whether `name` is listed for the caller: a write tool when its role could
- * use it in some visible project (or on the org), any other tool when the
- * Assistant's catalog offers it to the role. Scope never decides.
- */
+/** Whether the tool `name` is listed for the caller. Scope never decides. */
 export function mayList(caller: McpCaller, name: string): boolean {
-  if (isWriteTool(name)) return roleMeets(caller, TOOL_REQUIREMENTS[name]);
-  return autoToolCatalog(caller.viewer).some((entry) => entry.name === name);
+  const def = mcpActionOf(name);
+  return (
+    def !== undefined && permittedAnywhere(caller.viewer.scope, def.permission)
+  );
 }
 
 /**

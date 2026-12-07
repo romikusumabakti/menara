@@ -803,6 +803,67 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
       expect(doc?.createdById).toBe(ADMIN);
     });
 
+    it("waits for the person's approval on a demo environment, then runs the repeated call once", async () => {
+      const qa = eq(schema.environments.slug, "qa");
+      await d.update(schema.environments).set({ kind: "demo" }).where(qa);
+      const backups = async () =>
+        d
+          .select()
+          .from(schema.activityLog)
+          .where(eq(schema.activityLog.action, "database.backupRequested"));
+      try {
+        const before = (await backups()).length;
+        const args = { project: "ACME", environment: "qa" };
+        // This client declares no URL elicitation: the answer is text.
+        const asked = await mcp.callTool({
+          name: "create_backup",
+          arguments: args,
+        });
+        expect(asked.isError).toBe(true);
+        type Asked = { params: { approvalId: string; url: string } };
+        const { approvalId, url } = (asked.structuredContent as Asked).params;
+        expect(url).toBe(`${base}/approvals/${approvalId}`);
+        expect(payload(asked).text).toContain(
+          "call this tool again with the same arguments"
+        );
+        expect(await backups()).toHaveLength(before);
+
+        const { decideApproval } = await import("@/lib/approvals/decide");
+        await decideApproval(
+          {
+            user: { id: ADMIN },
+            session: { impersonatedBy: null },
+          } as unknown as Parameters<typeof decideApproval>[0],
+          approvalId,
+          "approve"
+        );
+        const ran = await mcp.callTool({
+          name: "create_backup",
+          arguments: args,
+        });
+        expect(ran.isError ?? false).toBe(false);
+        const rows = await backups();
+        expect(rows).toHaveLength(before + 1);
+        expect(rows.at(-1)?.data).toMatchObject({
+          viaClientId: CLIENT_ID,
+          approvalId,
+        });
+        // The approval was spent: the same call asks anew.
+        const again = await mcp.callTool({
+          name: "create_backup",
+          arguments: args,
+        });
+        expect(again.structuredContent).toMatchObject({
+          code: "approvalRequired",
+        });
+        expect((again.structuredContent as Asked).params.approvalId).not.toBe(
+          approvalId
+        );
+      } finally {
+        await d.update(schema.environments).set({ kind: "qa" }).where(qa);
+      }
+    });
+
     it("resolves real issue keys in a visible project for bulk_update_issues", async () => {
       const { result, body } = await callTool(mcp, "bulk_update_issues", {
         keys: ["ACME-1", "acme-2"],

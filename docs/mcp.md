@@ -41,6 +41,7 @@ servers and service logs, code (list, read, search), commit history
 | `databases:write` | `create_backup`, `set_backup_note`, `create_database` |
 | `services:write` | `control_service` (restart, start or stop a service; start and stop need an engineer) |
 | `clock:write` | `set_mock_time` (travel, freeze, advance or reset the mock clock; durations are ISO-8601 with D, H, M and S units only, such as `PT90M` or `P3D` (weeks, months and years are refused); an environment on the legacy clock refuses freeze) |
+| `environments:write` | environment changes as agent tools arrive for them |
 
 Clients may also ask for `offline_access` (refresh tokens). Every write runs
 the same permission check as the matching UI action, respects deploy locks,
@@ -50,15 +51,32 @@ Tools are listed by the person's role, whatever scopes the grant holds, so an
 agent learns what its person can do. The scope is checked when a tool is
 called (see Scopes and step-up below).
 
-### The environment rule
+### The environment rule and approvals
 
 Every tool that acts on an environment (`deploy`, `rollback`, `lock_deploys`,
 `unlock_deploys`, `create_backup`, `set_backup_note`, `create_database`,
-`control_service` and `set_mock_time`) runs only on environments whose kind is
-`dev`, `qa` or `sandbox`.
-Any other kind (`release`, `prod`, `demo`, or no kind set) is refused with the
-code `mcpEnvironmentReadOnly`, before anything is queued or written; use the
-UI for those. Reads work wherever the person's role allows.
+`control_service` and `set_mock_time`) runs at once on environments whose kind
+is `dev`, `qa` or `sandbox`. On a `demo` environment the call waits for the
+person's approval. On `release`, `prod` or an environment with no kind set it
+is refused with the code `agentEnvironmentReadOnly`, before anything is queued
+or written; for an org admin or infra it waits for an approval instead.
+Stopping a service always waits for an approval. Reads work wherever the
+person's role allows.
+
+A call that waits for an approval creates an approval page
+(`/approvals/<id>`) and a notification for the person; nothing runs until
+they approve it there. The client is told in the form it understands:
+
+- 2026-07-28 clients that support URL elicitation get an input-required
+  result with the page's URL; once the person is done, the client repeats the
+  call and it runs.
+- 2025-11-25 clients get the URL elicitation error (`-32042`) with the URL.
+- Any other client gets a tool error `approvalRequired` with the URL and the
+  approval id: approve it, then call the tool again with the same arguments.
+
+An approval is good for one call with exactly the same arguments, from the
+same client, and expires after 10 minutes. A denied or expired approval
+answers `approvalDenied` or `approvalExpired`.
 
 ### Knowledge edits
 

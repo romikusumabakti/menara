@@ -24,10 +24,10 @@ import {
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { EnvironmentKind } from "@/lib/actions/types";
 import { dbClientOffersDatabase } from "@/lib/db-client/access";
 import type { DbObject } from "@/lib/db-client/catalog";
 import { TX_IDLE_MS } from "@/lib/db-client/limits";
-import type { EnvironmentKind } from "@/lib/mcp/environment-rule";
 import type { DatabaseType } from "@/lib/services";
 import type { DatabaseEntry } from "@/web/api/databases";
 import {

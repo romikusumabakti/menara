@@ -1,0 +1,111 @@
+import type { z } from "zod";
+import type { AccessScope } from "@/lib/access-scope";
+import type { ActionVia } from "@/lib/activity";
+import type { environmentKindEnum } from "@/lib/db/schema";
+import type { OrgPermissions, ProjectPermissions } from "@/lib/permissions";
+
+// The action registry's shapes (spec Goal 1): every capability a person has
+// in the UI is one definition, which the MCP and Assistant adapters expose
+// to agents. A definition carries what the adapters need to decide before
+// `run` (permission, strong sign-in, environment rule, risk) and the
+// scope-taking core the UI routes call too.
+
+export type { ActionVia } from "@/lib/activity";
+
+export type EnvironmentKind = (typeof environmentKindEnum.enumValues)[number];
+
+export type ActionArea =
+  | "issues"
+  | "knowledge"
+  | "deploys"
+  | "databases"
+  | "dbClient"
+  | "environments"
+  | "services"
+  | "clock"
+  | "runs"
+  | "projects"
+  | "people"
+  | "servers"
+  | "assistant"
+  | "read";
+
+/**
+ * `destructive` = irreversible data loss or removal (spec Goal 1 a); for
+ * a DB client action, a statement the classifier marks destructive.
+ */
+export type ActionRisk = "read" | "write" | "destructive";
+
+/**
+ * Which environment rule applies to an agent call: none, the agent rule
+ * (lib/actions/environment-rule), or the DB client's own level rule.
+ */
+export type ActionEnvironment = "none" | "agentRule" | "dbClient";
+
+export type AgentChannel = "mcp" | "assistant";
+
+/** Why an agent call waits for the person (spec Goal 1 a–f). */
+export type ApprovalReason =
+  | "irreversible"
+  | "stop"
+  | "strong"
+  | "elevated"
+  | "demo"
+  | "statement";
+
+/** What the approval page shows: a localized title with display params. */
+export type ApprovalSummary = {
+  titleKey: string;
+  params: Record<string, string | number>;
+  target?: string;
+  environment?: string;
+};
+
+export type ActionContext = {
+  via: ActionVia;
+  /** The approval this call consumed, recorded on its activity row. */
+  approvalId?: string;
+  signal?: AbortSignal;
+};
+
+// A per-input decision. Declared through a method so a definition with a
+// narrow input still assigns to the registry's wide one (method parameters
+// are bivariant; plain function properties are not under strictFunctionTypes).
+type ByInput<I, R> = { decide(input: I): R }["decide"];
+
+export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
+  /** `area.verb` in camelCase segments, e.g. `database.drop`. */
+  id: `${string}.${string}`;
+  area: ActionArea;
+  titleKey: string;
+  /** The LLM-facing description (English). */
+  description: string;
+  input: I;
+  /** The same statement the UI checks. */
+  permission: { project: ProjectPermissions } | { org: OrgPermissions };
+  /** The UI requires a strong sign-in. */
+  strong: boolean | ByInput<z.infer<I>, boolean>;
+  environment: ActionEnvironment;
+  risk: ActionRisk | ByInput<z.infer<I>, ActionRisk>;
+  /** The call interrupts a running service (a stop; spec Goal 1 b). */
+  interrupts?: boolean | ByInput<z.infer<I>, boolean>;
+  /** Restricts the agent channels; needs `channelReason`. Absent = both. */
+  channels?: AgentChannel[];
+  channelReason?: string;
+  /** The MCP tool name when it differs from the id-derived one. */
+  mcpName?: string;
+  /** Further tool names the action answers to (earlier names). */
+  aliases?: string[];
+  idempotent?: boolean;
+  /** `writeOnly`: may set a secret; its output never contains a value. */
+  secrets?: "none" | "writeOnly";
+  /** The environment the input targets (agentRule/dbClient actions). */
+  environmentOf?: {
+    resolve(
+      input: z.infer<I>,
+      scope: AccessScope
+    ): Promise<{ id: string; kind: EnvironmentKind | null } | null>;
+  }["resolve"];
+  summary: ByInput<z.infer<I>, ApprovalSummary>;
+  run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;
+};

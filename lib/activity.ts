@@ -25,8 +25,17 @@ export async function recordActivity(input: {
   }
 }
 
-// The OAuth client a write came through (an MCP tool call). Its activity row
-// adds the flat keys `viaClient` (name) and `viaClientId`, and the feed
-// appends "via {client}". Callers spread it inline (`...(via && {...})`)
-// rather than through a helper here: many tests mock this module wholesale.
-export type WriteVia = { client: string; clientId: string };
+// The channel a write came through: the UI, an MCP client (OAuth client
+// name and id) or an Assistant conversation. Its activity row adds the flat
+// keys `viaClient` (name) and `viaClientId`, and the feed appends
+// "via {client}". Callers spread it inline (`...(via && {...})`) rather than
+// through a helper here: many tests mock this module wholesale.
+export type ActionVia = {
+  channel: "ui" | "mcp" | "assistant";
+  client?: string;
+  clientId?: string;
+  conversationId?: string;
+};
+
+/** The MCP shape of ActionVia the existing write paths pass. */
+export type WriteVia = Required<Pick<ActionVia, "client" | "clientId">>;

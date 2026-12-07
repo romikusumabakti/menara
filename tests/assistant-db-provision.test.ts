@@ -24,6 +24,7 @@ vi.mock("@/lib/ssh-session", () => ({
 }));
 
 const {
+  ASSISTANT_DB_CONNECTION_LIMIT,
   AssistantDbLoginRefused,
   assistantDbLoginName,
   disableAssistantDbLogin,
@@ -507,6 +508,27 @@ describe("mysqlEnableAssistantDbSql", () => {
     expect(sql).not.toMatch(/GRANT (ALL|INSERT|UPDATE|DELETE)/);
   });
 
+  it("allows 10 connections: the Assistant and the DB client's read sessions share the login", () => {
+    expect(ASSISTANT_DB_CONNECTION_LIMIT).toBe(10);
+    const mysqlSql = mysqlEnableAssistantDbSql({
+      database: "kestrel_qa",
+      user: "menara_ro_kestrel_qa",
+      password: "x".repeat(32),
+      adopt: true,
+    });
+    expect(mysqlSql).toContain("MAX_USER_CONNECTIONS 10;");
+    expect(mysqlSql).not.toContain("MAX_USER_CONNECTIONS 5;");
+    const pgSql = pgEnableAssistantDbSql({
+      database: "kestrel_qa",
+      role: "menara_ro_kestrel_qa",
+      environmentId: ENV_ID,
+      appRoles: ["kestrel_app"],
+      adopt: false,
+    });
+    expect(pgSql).toContain("CONNECTION LIMIT 10 ");
+    expect(pgSql).not.toContain("CONNECTION LIMIT 5 ");
+  });
+
   it("a login the environment doesn't record gets a plain CREATE USER, which fails if one appeared since the probe", () => {
     const sql = mysqlEnableAssistantDbSql({
       database: "kestrel_qa",
@@ -738,9 +760,17 @@ describe("enableAssistantDbLogin / disableAssistantDbLogin", () => {
     });
     expect(ssh.calls).toHaveLength(3);
     const [provision, check, drop] = ssh.calls;
-    expect(sha(provision?.command ?? "")).toBe(
-      "4ae19ee09b3913a4d9f0419d451c56099cf56a4c011ef351841d183ee9bb52a8"
-    );
+    // The one change since: the connection limit went from 5 to 10 (the DB
+    // client's read sessions share the login).
+    expect(provision?.command).toContain("CONNECTION LIMIT 10 ");
+    expect(
+      sha(
+        (provision?.command ?? "").replace(
+          "CONNECTION LIMIT 10 ",
+          "CONNECTION LIMIT 5 "
+        )
+      )
+    ).toBe("4ae19ee09b3913a4d9f0419d451c56099cf56a4c011ef351841d183ee9bb52a8");
     expect(check?.command).toBe(
       "docker exec 'kestrel-db' bash -c 'psql -X -q -v ON_ERROR_STOP=on -U '\\''menara_ro_kestrel_qa'\\'' -d '\\''kestrel_qa'\\'' -Atc '\\''select 1'\\'''"
     );

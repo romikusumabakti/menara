@@ -121,7 +121,18 @@ const projectStatements = {
   issue: ["write", "delete"],
   mail: ["read", "delete"],
   clock: ["control"],
-  database: ["backup", "restore", "create", "drop", "rename"],
+  // `query` opens environment databases in the DB client (data level on
+  // disposable environments, read-only elsewhere); `queryFull` makes it the
+  // full login there (schema changes). lib/db-client/access decides.
+  database: [
+    "backup",
+    "restore",
+    "create",
+    "drop",
+    "rename",
+    "query",
+    "queryFull",
+  ],
   // `restart` alone is the QA subset; `control` adds start and stop.
   service: ["logs", "restart", "control"],
   environment: ["create", "update", "delete"],
@@ -154,7 +165,7 @@ const qaStatements = {
   issue: ["write"],
   mail: ["read", "delete"],
   clock: ["control"],
-  database: ["backup", "restore"],
+  database: ["backup", "restore", "query"],
   // QA restarts services to retest; start and stop stay with engineers.
   service: ["logs", "restart"],
   run: ["acknowledge"],
@@ -168,7 +179,15 @@ export const projectRoles = {
     issue: ["write", "delete"],
     mail: ["read", "delete"],
     clock: ["control"],
-    database: ["backup", "restore", "create", "drop", "rename"],
+    database: [
+      "backup",
+      "restore",
+      "create",
+      "drop",
+      "rename",
+      "query",
+      "queryFull",
+    ],
     service: ["logs", "restart", "control"],
     environment: ["create", "update", "delete"],
     member: ["manage"],

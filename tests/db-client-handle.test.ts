@@ -678,6 +678,23 @@ describe("mssql handle", () => {
     expect(ms.closed).toBe(1);
   });
 
+  it("validates pooled connections by socket and takes the statement timeout as the request timeout", async () => {
+    const plain = await openDbHandle(target("mssql"), creds, client);
+    const timed = await openDbHandle(target("mssql"), creds, client, {
+      statementTimeoutMs: 300_000,
+    });
+    expect(ms.config[0]).toMatchObject({
+      validateConnection: "socket",
+      requestTimeout: 0,
+    });
+    expect(ms.config[1]).toMatchObject({
+      validateConnection: "socket",
+      requestTimeout: 300_000,
+    });
+    await plain.close();
+    await timed.close();
+  });
+
   it("keeps the session usable after mssql's connect probe closed", async () => {
     const handle = await openDbHandle(target("mssql"), creds, client);
     // The probe channel closed during connect; that is not the session.

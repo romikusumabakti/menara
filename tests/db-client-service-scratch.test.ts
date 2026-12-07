@@ -1,0 +1,468 @@
+import { execFileSync } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { AccessScope } from "@/lib/access-scope";
+import { type OrgRole, projectRoleForOrgRole } from "@/lib/permissions";
+import { type ScratchSshd, startScratchSshd } from "./support/scratch-sshd";
+
+// The DB client's cores end to end against a real Postgres: an in-process
+// sshd (tests/support/scratch-sshd.ts) forwards to the local menara-postgres
+// container's published 127.0.0.1:5432 (a systemd-style target), and three
+// scratch logins stand in for the provisioned ones (their grants mirror
+// lib/db-client/provision and the Assistant's read-only login; the
+// provisioning SQL itself runs in tests/db-client-provision-scratch).
+// Proven here: a read session's INSERT is refused by the engine (coded),
+// a data session can UPDATE but not CREATE TABLE (coded), a full session
+// can CREATE TABLE, an idle grid transaction is rolled back (with its
+// activity row), cancel ends pg_sleep, one statement at a time, and the
+// audit row holds no literal.
+//
+//   DB_CLIENT_SCRATCH_DB=1 bun --bun vitest run tests/db-client-service-scratch.test.ts
+//
+// The scratch database and the menara_t4_* roles are created and dropped by
+// name; nothing else is touched.
+const enabled = process.env.DB_CLIENT_SCRATCH_DB === "1";
+const CONTAINER = "menara-postgres";
+const DB = "db_client_service_scratch";
+const SSH_PASSWORD = "service-scratch-pw";
+const ENV_ID = "0197f3a0-1b2c-7def-8000-00000000e0e1";
+const PROJECT = "0197f3a0-1b2c-7def-8000-0000000000a1";
+// Fictional local passwords.
+const LOGINS = {
+  full: { user: "menara_t4_rw", password: "T4RwScratch0123456789abcdefABCD" },
+  data: { user: "menara_t4_dw", password: "T4DwScratch0123456789abcdefABCD" },
+  read: { user: "menara_t4_ro", password: "T4RoScratch0123456789abcdefABCD" },
+};
+
+const state = vi.hoisted(() => ({
+  sshPort: 0,
+  kind: "dev" as string | null,
+  activity: [] as { action: string; data: Record<string, unknown> }[],
+}));
+
+vi.mock("@/lib/ssh-connect", () => ({
+  connectConfig: async () => ({
+    host: "127.0.0.1",
+    port: state.sshPort,
+    username: "ops",
+    password: "service-scratch-pw",
+    hostVerifier: () => true,
+  }),
+  connectError: (_config: unknown, error: unknown) => error,
+  connectSucceeded: () => {},
+  HostKeyMismatchError: class extends Error {},
+}));
+vi.mock("@/lib/environments", () => ({
+  loadServerCredentials: async (serverId: string) => ({
+    serverId,
+    host: "127.0.0.1",
+    username: "ops",
+    password: "service-scratch-pw",
+    auth: "password",
+  }),
+  loadEnvironmentWithServers: async (id: string) => ({
+    id,
+    name: "QA",
+    projectId: "0197f3a0-1b2c-7def-8000-0000000000a1",
+    kind: state.kind,
+    services: [
+      {
+        id: "svc-1",
+        role: "db",
+        serverId: "srv-1",
+        environmentId: id,
+        dbType: "postgres",
+        dbName: "db_client_service_scratch",
+        dbKind: "dedicated",
+      },
+    ],
+  }),
+  environmentName: async () => "ACME / QA",
+}));
+vi.mock("@/server/services/db-client-access", () => ({
+  ensureDatabaseGrant: async () => {},
+  dbClientCredentials: async (
+    _service: unknown,
+    kind: "full" | "data" | "read"
+  ) =>
+    ({
+      full: {
+        user: "menara_t4_rw",
+        password: "T4RwScratch0123456789abcdefABCD",
+      },
+      data: {
+        user: "menara_t4_dw",
+        password: "T4DwScratch0123456789abcdefABCD",
+      },
+      read: {
+        user: "menara_t4_ro",
+        password: "T4RoScratch0123456789abcdefABCD",
+      },
+    })[kind],
+  dbServiceRowOf: async () => ({
+    serviceType: "systemd",
+    serviceName: "postgresql",
+    dbType: "postgres",
+    databaseHost: null,
+    runtime: null,
+  }),
+}));
+vi.mock("@/lib/activity", () => ({
+  recordActivity: async (input: {
+    action: string;
+    data: Record<string, unknown>;
+  }) => {
+    state.activity.push({ action: input.action, data: input.data });
+  },
+}));
+
+function psql(db: string, sql: string): string {
+  return execFileSync(
+    "podman",
+    ["exec", CONTAINER, "psql", "-U", "postgres", "-d", db, "-Atqc", sql],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+  ).trim();
+}
+
+function scope(orgRole: OrgRole): AccessScope {
+  return {
+    userId: `user-${orgRole}`,
+    orgRole,
+    projectRoles: { [PROJECT]: projectRoleForOrgRole(orgRole) },
+    seesAllProjects: false,
+  };
+}
+
+const dropRoles = () => {
+  for (const { user } of Object.values(LOGINS)) {
+    const exists = psql(
+      "postgres",
+      `select 1 from pg_roles where rolname = '${user}'`
+    );
+    if (!exists) continue;
+    try {
+      psql(DB, `drop owned by ${user}`);
+    } catch {
+      // The scratch database is already gone.
+    }
+    psql("postgres", `drop role ${user}`);
+  }
+};
+
+describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
+  let sshd: ScratchSshd;
+  let svc: typeof import("@/server/services/db-client");
+  let pool: typeof import("@/lib/db-client/ssh-pool");
+
+  beforeAll(async () => {
+    psql("postgres", `drop database if exists ${DB} with (force)`);
+    dropRoles();
+    psql("postgres", `create database ${DB}`);
+    psql("postgres", `revoke connect, temp on database ${DB} from public`);
+    for (const { user, password } of Object.values(LOGINS)) {
+      psql(
+        "postgres",
+        `create role ${user} login nosuperuser noinherit password '${password}'`
+      );
+    }
+    psql(
+      DB,
+      `create table items (id int primary key, label text);
+       insert into items values (1, 'a'), (2, 'b');
+       grant connect, create, temp on database ${DB} to ${LOGINS.full.user};
+       grant usage, create on schema public to ${LOGINS.full.user};
+       grant select, insert, update, delete, truncate, references on all tables in schema public to ${LOGINS.full.user};
+       grant connect, temp on database ${DB} to ${LOGINS.data.user};
+       grant usage on schema public to ${LOGINS.data.user};
+       grant select, insert, update, delete on all tables in schema public to ${LOGINS.data.user};
+       grant connect on database ${DB} to ${LOGINS.read.user};
+       grant usage on schema public to ${LOGINS.read.user};
+       grant select on all tables in schema public to ${LOGINS.read.user};
+       alter role ${LOGINS.read.user} set default_transaction_read_only = on;
+       alter role ${LOGINS.read.user} set statement_timeout = '10s';`
+    );
+    sshd = await startScratchSshd({
+      password: SSH_PASSWORD,
+      allowed: () => false,
+    });
+    state.sshPort = sshd.port;
+    svc = await import("@/server/services/db-client");
+    pool = await import("@/lib/db-client/ssh-pool");
+  }, 60_000);
+
+  afterAll(async () => {
+    await svc?.resetDbClientSessionsForTests();
+    pool?.resetSshPoolForTests();
+    await sshd?.close();
+    psql("postgres", `drop database if exists ${DB} with (force)`);
+    dropRoles();
+  }, 60_000);
+
+  it("a read session can't INSERT: the engine refuses, coded, and nothing is written", async () => {
+    state.kind = "prod";
+    state.activity = [];
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select count(*) from items; insert into items values (99, 'Jane Roe'); select 2"
+    );
+    expect(run.results).toHaveLength(2);
+    expect(String((run.results[0] as { rows: unknown[][] }).rows[0]?.[0])).toBe(
+      "2"
+    );
+    expect(run.results[1]).toMatchObject({
+      kind: "write",
+      error: {
+        code: "dbClientPermissionDenied",
+        params: { engineCode: "25006" },
+      },
+    });
+    expect(psql(DB, "select count(*) from items where id = 99")).toBe("0");
+    expect(state.activity[0]?.data).toMatchObject({
+      access: "read",
+      outcome: "error",
+      errorCode: "dbClientPermissionDenied",
+    });
+    expect(JSON.stringify(state.activity)).not.toContain("Jane Roe");
+
+    // The DB client's statement timeout, not the Assistant's 10 s.
+    const shown = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "show statement_timeout"
+    );
+    expect(shown.results[0]).toMatchObject({ rows: [["5min"]] });
+  }, 30_000);
+
+  it("a data session can UPDATE but not CREATE TABLE (coded permission error)", async () => {
+    state.kind = "dev";
+    const updated = await svc.runQueryFor(
+      scope("qa"),
+      ENV_ID,
+      DB,
+      "update items set label = 'b2' where id = 2"
+    );
+    expect(updated.results[0]).toMatchObject({ rowsAffected: 1 });
+    expect(psql(DB, "select label from items where id = 2")).toBe("b2");
+    const created = await svc.runQueryFor(
+      scope("qa"),
+      ENV_ID,
+      DB,
+      "create table qa_made (id int)"
+    );
+    expect(created.results[0]).toMatchObject({
+      error: {
+        code: "dbClientPermissionDenied",
+        params: {
+          engineCode: "42501",
+          message: "permission denied for schema public",
+        },
+      },
+    });
+    expect(psql(DB, "select to_regclass('public.qa_made') is null")).toBe("t");
+  }, 30_000);
+
+  it("a full session can CREATE TABLE", async () => {
+    state.kind = "dev";
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "create table engineer_made (id int primary key)"
+    );
+    expect(run.results[0]).not.toHaveProperty("error");
+    expect(
+      psql(DB, "select to_regclass('public.engineer_made') is not null")
+    ).toBe("t");
+  }, 30_000);
+
+  it("lists the objects with their primary keys", async () => {
+    state.kind = "dev";
+    const catalog = await svc.listObjectsFor(scope("qa"), ENV_ID, DB);
+    const items = catalog.schemas
+      .find((s) => s.name === "public")
+      ?.objects.find((o) => o.name === "items");
+    expect(items).toMatchObject({
+      type: "table",
+      primaryKey: ["id"],
+      columns: [
+        { name: "id", type: "integer", nullable: false },
+        { name: "label", type: "text", nullable: true },
+      ],
+    });
+  }, 30_000);
+
+  it("applies grid edits in a held transaction and commits them", async () => {
+    state.kind = "dev";
+    state.activity = [];
+    const applied = await svc.applyEditsFor(scope("qa"), ENV_ID, DB, [
+      {
+        table: { schema: "public", name: "items" },
+        op: "update",
+        key: { id: "1" },
+        values: { label: "Edited Label" },
+      },
+      {
+        table: { schema: "public", name: "items" },
+        op: "insert",
+        values: { id: "3", label: "c" },
+      },
+    ]);
+    expect(applied.inTransaction).toBe(true);
+    expect(
+      applied.results.map((r) => ("rowsAffected" in r ? r.rowsAffected : r))
+    ).toEqual([1, 1]);
+    // Not visible to others before the commit.
+    expect(psql(DB, "select label from items where id = 1")).toBe("a");
+    await svc.commitFor(scope("qa"), ENV_ID, DB);
+    expect(psql(DB, "select label from items where id = 1")).toBe(
+      "Edited Label"
+    );
+    expect(psql(DB, "select count(*) from items where id = 3")).toBe("1");
+    expect(state.activity.map((a) => a.action)).toEqual([
+      "database.queryRun",
+      "database.transactionCommitted",
+    ]);
+    expect(JSON.stringify(state.activity)).not.toContain("Edited Label");
+  }, 30_000);
+
+  it("rolls an idle transaction back after the (shortened) idle time and records it", async () => {
+    await svc.resetDbClientSessionsForTests({ txIdleMs: 700 });
+    state.kind = "dev";
+    state.activity = [];
+    const applied = await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      {
+        table: { schema: "public", name: "items" },
+        op: "update",
+        key: { id: "2" },
+        values: { label: "Never Committed" },
+      },
+    ]);
+    expect(applied.inTransaction).toBe(true);
+    expect(
+      psql(
+        "postgres",
+        `select count(*) from pg_stat_activity where usename = '${LOGINS.full.user}' and state = 'idle in transaction'`
+      )
+    ).toBe("1");
+    await vi.waitFor(
+      () =>
+        expect(state.activity.at(-1)).toMatchObject({
+          action: "database.transactionRolledBack",
+          data: { reason: "idle", database: DB },
+        }),
+      { timeout: 5_000, interval: 100 }
+    );
+    expect(
+      psql(
+        "postgres",
+        `select count(*) from pg_stat_activity where usename = '${LOGINS.full.user}' and state = 'idle in transaction'`
+      )
+    ).toBe("0");
+    expect(psql(DB, "select label from items where id = 2")).toBe("b2");
+    await svc.resetDbClientSessionsForTests();
+  }, 30_000);
+
+  it("a SQL BEGIN left open is rolled back too", async () => {
+    await svc.resetDbClientSessionsForTests({ txIdleMs: 700 });
+    state.kind = "dev";
+    state.activity = [];
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "begin; update items set label = 'Typed Begin' where id = 2"
+    );
+    expect(run.inTransaction).toBe(true);
+    await vi.waitFor(
+      () =>
+        expect(state.activity.at(-1)).toMatchObject({
+          action: "database.transactionRolledBack",
+          data: { reason: "idle" },
+        }),
+      { timeout: 5_000, interval: 100 }
+    );
+    expect(psql(DB, "select label from items where id = 2")).toBe("b2");
+    await svc.resetDbClientSessionsForTests();
+  }, 30_000);
+
+  it("cancels pg_sleep, and refuses a second statement while it runs", async () => {
+    state.kind = "dev";
+    state.activity = [];
+    const started = Date.now();
+    const running = svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select pg_sleep(30)"
+    );
+    await vi.waitFor(
+      () =>
+        expect(
+          psql(
+            "postgres",
+            `select count(*) from pg_stat_activity where usename = '${LOGINS.full.user}' and state = 'active' and query like '%pg_sleep%'`
+          )
+        ).toBe("1"),
+      { timeout: 10_000, interval: 200 }
+    );
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ code: "dbClientBusy" });
+    await expect(
+      svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
+    ).resolves.toEqual({ cancelled: true });
+    const run = await running;
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(run.results[0]).toMatchObject({
+      error: { code: "dbClientCancelled" },
+    });
+    expect(state.activity.at(-1)?.data).toMatchObject({ outcome: "cancelled" });
+    // The session is usable afterwards.
+    const after = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select 1"
+    );
+    expect(after.results[0]).toMatchObject({ rows: [[1]] });
+  }, 30_000);
+
+  it("writes no literal into the audit row and pages a big result", async () => {
+    state.kind = "dev";
+    state.activity = [];
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select g, 'Secret Text ' || g from generate_series(1, 2500) g where g > 0 and 'Jane Roe' <> $$Dollar Secret$$"
+    );
+    const first = run.results[0] as {
+      rows: unknown[][];
+      cursorId: string;
+      rowCount: number;
+    };
+    expect(first.rows).toHaveLength(1000);
+    expect(first.rowCount).toBe(2500);
+    const more = await svc.fetchMoreFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      first.cursorId
+    );
+    expect(more.rows[0]?.[0]).toBe(1001);
+    const text = JSON.stringify(state.activity);
+    for (const literal of [
+      "Secret Text",
+      "Jane Roe",
+      "Dollar Secret",
+      "2500",
+    ]) {
+      expect(text, literal).not.toContain(literal);
+    }
+    expect(state.activity[0]?.data.statements).toBe(
+      "select g, ? || g from generate_series(?, ?) g where g > ? and ? <> ?"
+    );
+  }, 30_000);
+});

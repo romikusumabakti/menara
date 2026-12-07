@@ -180,7 +180,7 @@ describe.skipIf(!enabled)("assistant read-only role on Postgres", () => {
     const role = await superuser(
       `SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolbypassrls, rolpassword IS NULL, rolconnlimit, shobj_description(oid, 'pg_authid') FROM pg_authid WHERE rolname = '${RO_A}'`
     );
-    expect(role.stdout).toBe(`t|f|f|f|f|f|f|t|5|menara:${ENV_A}`);
+    expect(role.stdout).toBe(`t|f|f|f|f|f|f|t|10|menara:${ENV_A}`);
     expect(
       (
         await superuser(

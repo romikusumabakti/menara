@@ -16,7 +16,8 @@ import { openSsh, type SshSession } from "@/lib/ssh-session";
 // connection to the same server (an existing one with room, else a new one).
 // So leases acquired together, or one holder opening several channels, never
 // push a connection past the cap. A lease only prefers a connection with room
-// as its own, which keeps routing rare.
+// as its own; in a burst (many bridged sessions opening at once) routing to
+// another connection is common, which costs nothing but a second SSH login.
 //
 // Each connection is reference-counted (its leases plus its open session
 // channels) and closes SSH_IDLE_CLOSE_MS after the last one went. One that

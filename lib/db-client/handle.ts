@@ -81,17 +81,19 @@ export async function openDbHandle(
   target: DbTarget,
   creds: DbCredentials,
   ssh: Client,
-  opts: { connectTimeoutMs?: number } = {}
+  // statementTimeoutMs: SQL Server's request timeout (the other engines get
+  // theirs as a session setting from the DB client session).
+  opts: { connectTimeoutMs?: number; statementTimeoutMs?: number } = {}
 ): Promise<DbHandle> {
   const timeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
-  const open =
-    target.engine === "postgres"
-      ? openPostgres
-      : target.engine === "mssql"
-        ? openMssql
-        : openMysql;
   const connection = await withTimeout(
-    open(target, creds, ssh, timeoutMs),
+    target.engine === "postgres"
+      ? openPostgres(target, creds, ssh, timeoutMs)
+      : target.engine === "mssql"
+        ? openMssql(target, creds, ssh, timeoutMs, {
+            requestTimeoutMs: opts.statementTimeoutMs ?? 0,
+          })
+        : openMysql(target, creds, ssh, timeoutMs),
     timeoutMs
   ).catch((error: unknown) => {
     throw connectFailure(error, target, creds.user, timeoutMs);

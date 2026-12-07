@@ -1,0 +1,516 @@
+import { spawn, spawnSync } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { AccessScope } from "@/lib/access-scope";
+import { type OrgRole, projectRoleForOrgRole } from "@/lib/permissions";
+import { type ScratchSshd, startScratchSshd } from "./support/scratch-sshd";
+
+// The DB client's cores on real MariaDB and SQL Server engines, in
+// throwaway containers this suite starts from images already on the
+// machine (never pulled), memory-capped and removed by name. An in-process
+// sshd forwards to each container's published 127.0.0.1 port (a
+// systemd-style target). Three scratch logins mirror the provisioned ones
+// (full: ALL / db_owner; data: DML / db_datareader + db_datawriter; read:
+// SELECT / db_datareader). Proven per engine: the read login's INSERT and
+// the data login's CREATE TABLE are refused by the engine and reported as
+// dbClientPermissionDenied, the data login can UPDATE, the full login can
+// CREATE TABLE, a transaction begun in SQL is seen (@@in_transaction /
+// @@TRANCOUNT) and rolled back when idle, grid edits commit, and the
+// catalog lists the primary key.
+//
+//   DB_CLIENT_SCRATCH_DB=1 bun --bun vitest run tests/db-client-service-engines-scratch.test.ts
+const enabled = process.env.DB_CLIENT_SCRATCH_DB === "1";
+const MARIADB_IMAGE = "docker.io/library/mariadb:11";
+const MSSQL_IMAGE = "mcr.microsoft.com/mssql/server:2022-latest";
+const MARIADB = "menara-dbc-t4-mariadb";
+const MSSQL = "menara-dbc-t4-mssql";
+const SSH_PASSWORD = "engines-scratch-pw";
+const ENV_ID = "0197f3a0-1b2c-7def-8000-00000000e0e1";
+const PROJECT = "0197f3a0-1b2c-7def-8000-0000000000a1";
+const DB = "t4db";
+// Fictional, local throwaway credentials.
+const ROOT_PW = "ThrowawayRoot0123456789abcdefAB";
+const SA_PW = "Throwaway-Sa-0123456789abcdefAB";
+const LOGINS = {
+  full: { user: "menara_t4_rw", password: "T4Rw-Scratch0123456789abcdefABCD" },
+  data: { user: "menara_t4_dw", password: "T4Dw-Scratch0123456789abcdefABCD" },
+  read: { user: "menara_t4_ro", password: "T4Ro-Scratch0123456789abcdefABCD" },
+};
+
+const state = vi.hoisted(() => ({
+  sshPort: 0,
+  engine: "mysql" as "mysql" | "mssql",
+  port: 0,
+  kind: "dev",
+  activity: [] as { action: string; data: Record<string, unknown> }[],
+}));
+
+vi.mock("@/lib/ssh-connect", () => ({
+  connectConfig: async () => ({
+    host: "127.0.0.1",
+    port: state.sshPort,
+    username: "ops",
+    password: "engines-scratch-pw",
+    hostVerifier: () => true,
+  }),
+  connectError: (_config: unknown, error: unknown) => error,
+  connectSucceeded: () => {},
+  HostKeyMismatchError: class extends Error {},
+}));
+vi.mock("@/lib/environments", () => ({
+  loadServerCredentials: async (serverId: string) => ({
+    serverId,
+    host: "127.0.0.1",
+    username: "ops",
+    password: "engines-scratch-pw",
+    auth: "password",
+  }),
+  loadEnvironmentWithServers: async (id: string) => ({
+    id,
+    name: "QA",
+    projectId: "0197f3a0-1b2c-7def-8000-0000000000a1",
+    kind: state.kind,
+    services: [
+      {
+        id: "svc-1",
+        role: "db",
+        serverId: "srv-1",
+        environmentId: id,
+        dbType: state.engine,
+        dbName: "t4db",
+        dbKind: "dedicated",
+      },
+    ],
+  }),
+  environmentName: async () => "ACME / QA",
+}));
+vi.mock("@/server/services/db-client-access", () => ({
+  ensureDatabaseGrant: async () => {},
+  dbClientCredentials: async (_s: unknown, kind: "full" | "data" | "read") =>
+    ({
+      full: {
+        user: "menara_t4_rw",
+        password: "T4Rw-Scratch0123456789abcdefABCD",
+      },
+      data: {
+        user: "menara_t4_dw",
+        password: "T4Dw-Scratch0123456789abcdefABCD",
+      },
+      read: {
+        user: "menara_t4_ro",
+        password: "T4Ro-Scratch0123456789abcdefABCD",
+      },
+    })[kind],
+  dbServiceRowOf: async () => ({
+    serviceType: "systemd",
+    serviceName: "db",
+    dbType: state.engine,
+    databaseHost: null,
+    runtime: null,
+    dbPort: state.port,
+    trustServerCertificate: true,
+  }),
+}));
+vi.mock("@/lib/activity", () => ({
+  recordActivity: async (input: {
+    action: string;
+    data: Record<string, unknown>;
+  }) => {
+    state.activity.push({ action: input.action, data: input.data });
+  },
+}));
+
+type Result = { code: number; stdout: string; stderr: string };
+
+function podman(args: string[], stdin?: string): Promise<Result> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("podman", args, {
+      stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    proc.stdout?.on("data", (d) => {
+      stdout += d;
+    });
+    proc.stderr?.on("data", (d) => {
+      stderr += d;
+    });
+    proc.on("error", reject);
+    proc.on("close", (code) =>
+      resolve({ code: code ?? 1, stdout: stdout.trim(), stderr: stderr.trim() })
+    );
+    if (stdin !== undefined) proc.stdin?.end(stdin);
+  });
+}
+
+const hasImage = (image: string) =>
+  spawnSync("podman", ["image", "exists", image]).status === 0;
+const remove = (name: string) =>
+  spawnSync("podman", ["rm", "-f", "-t", "0", name], { stdio: "ignore" });
+const mappedPort = (name: string, port: number) =>
+  Number(
+    spawnSync("podman", ["port", name, String(port)], { encoding: "utf8" })
+      .stdout.trim()
+      .split(":")
+      .pop()
+  );
+
+async function waitFor(check: () => Promise<boolean>, seconds: number) {
+  for (let i = 0; i < seconds; i++) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error("engine did not come up");
+}
+
+function scope(orgRole: OrgRole): AccessScope {
+  return {
+    userId: `user-${orgRole}`,
+    orgRole,
+    projectRoles: { [PROJECT]: projectRoleForOrgRole(orgRole) },
+    seesAllProjects: false,
+  };
+}
+
+let sshd: ScratchSshd | null = null;
+async function sshdPort(): Promise<number> {
+  sshd ??= await startScratchSshd({
+    password: SSH_PASSWORD,
+    allowed: () => false,
+  });
+  return sshd.port;
+}
+
+/** The common checks, run once per engine. */
+function engineChecks(opts: {
+  createTable: string;
+  denied: { read: string; data: string };
+  beginSql: string;
+  updateTwo: string;
+  label: (id: number) => Promise<string>;
+  schema: string;
+}) {
+  let svc: typeof import("@/server/services/db-client");
+
+  beforeAll(async () => {
+    svc = await import("@/server/services/db-client");
+  });
+
+  it("the read login's INSERT is refused by the engine, coded", async () => {
+    await svc.resetDbClientSessionsForTests();
+    // A read session: the qa set on prod.
+    state.kind = "prod";
+    try {
+      const run = await svc.runQueryFor(
+        scope("qa"),
+        ENV_ID,
+        DB,
+        "SELECT COUNT(*) FROM items; INSERT INTO items VALUES (99, 'Jane Roe')"
+      );
+      const last = run.results.at(-1) as {
+        error?: { code: string; params: Record<string, unknown> };
+      };
+      expect(last.error).toMatchObject({
+        code: "dbClientPermissionDenied",
+        params: { engineCode: opts.denied.read },
+      });
+      expect(JSON.stringify(state.activity)).not.toContain("Jane Roe");
+    } finally {
+      state.kind = "dev";
+      await svc.resetDbClientSessionsForTests();
+    }
+  }, 60_000);
+
+  it("the data login can UPDATE but not CREATE TABLE (coded)", async () => {
+    const updated = await svc.runQueryFor(
+      scope("qa"),
+      ENV_ID,
+      DB,
+      opts.updateTwo
+    );
+    expect(updated.results.at(-1)).toMatchObject({ rowsAffected: 1 });
+    expect(await opts.label(2)).toBe("b2");
+    const created = await svc.runQueryFor(
+      scope("qa"),
+      ENV_ID,
+      DB,
+      opts.createTable.replace("{name}", "qa_made")
+    );
+    expect(created.results.at(-1)).toMatchObject({
+      error: {
+        code: "dbClientPermissionDenied",
+        params: { engineCode: opts.denied.data },
+      },
+    });
+  }, 60_000);
+
+  it("the full login can CREATE TABLE", async () => {
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      opts.createTable.replace("{name}", "engineer_made")
+    );
+    expect(run.results.at(-1)).not.toHaveProperty("error");
+  }, 60_000);
+
+  it("lists the table with its primary key", async () => {
+    const catalog = await svc.listObjectsFor(scope("qa"), ENV_ID, DB);
+    const items = catalog.schemas
+      .find((s) => s.name === opts.schema)
+      ?.objects.find((o) => o.name === "items");
+    expect(items).toMatchObject({ type: "table", primaryKey: ["id"] });
+    expect(items?.columns.map((c) => c.name)).toEqual(["id", "label"]);
+  }, 60_000);
+
+  it("commits grid edits made by primary key", async () => {
+    state.activity = [];
+    const applied = await svc.applyEditsFor(scope("qa"), ENV_ID, DB, [
+      {
+        table: { schema: opts.schema, name: "items" },
+        op: "update",
+        key: { id: 1 },
+        values: { label: "Edited Label" },
+      },
+    ]);
+    expect(applied).toMatchObject({ inTransaction: true });
+    expect(applied.results[0]).toMatchObject({ rowsAffected: 1 });
+    await svc.commitFor(scope("qa"), ENV_ID, DB);
+    expect(await opts.label(1)).toBe("Edited Label");
+    expect(state.activity.map((a) => a.action)).toEqual([
+      "database.queryRun",
+      "database.transactionCommitted",
+    ]);
+    expect(JSON.stringify(state.activity)).not.toContain("Edited Label");
+  }, 60_000);
+
+  it("sees a transaction begun in SQL and rolls it back when idle", async () => {
+    await svc.resetDbClientSessionsForTests({ txIdleMs: 700 });
+    state.activity = [];
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      opts.beginSql
+    );
+    expect(run.results.every((r) => !("error" in r))).toBe(true);
+    expect(run.inTransaction).toBe(true);
+    await vi.waitFor(
+      () =>
+        expect(state.activity.at(-1)).toMatchObject({
+          action: "database.transactionRolledBack",
+          data: { reason: "idle" },
+        }),
+      { timeout: 5_000, interval: 100 }
+    );
+    expect(await opts.label(2)).toBe("b2");
+    await svc.resetDbClientSessionsForTests();
+  }, 60_000);
+}
+
+describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
+  "DB client cores on MariaDB",
+  () => {
+    const admin = (sql: string) =>
+      podman(
+        [
+          "exec",
+          "-i",
+          "-e",
+          `MYSQL_PWD=${ROOT_PW}`,
+          MARIADB,
+          "mariadb",
+          "-h",
+          "127.0.0.1",
+          "-u",
+          "root",
+          "-N",
+          "-B",
+          DB,
+        ],
+        sql
+      );
+
+    beforeAll(async () => {
+      remove(MARIADB);
+      const started = spawnSync("podman", [
+        "run",
+        "-d",
+        "--name",
+        MARIADB,
+        "--memory",
+        "768m",
+        "-e",
+        `MARIADB_ROOT_PASSWORD=${ROOT_PW}`,
+        "-e",
+        `MARIADB_DATABASE=${DB}`,
+        "-p",
+        "127.0.0.1::3306",
+        MARIADB_IMAGE,
+      ]);
+      expect(started.status).toBe(0);
+      await waitFor(async () => (await admin("SELECT 1;")).code === 0, 90);
+      const { full, data, read } = LOGINS;
+      const setup = await admin(
+        [
+          "CREATE TABLE items (id int primary key, label varchar(50));",
+          "INSERT INTO items VALUES (1, 'a'), (2, 'b');",
+          `CREATE USER '${full.user}'@'%' IDENTIFIED BY '${full.password}';`,
+          `GRANT ALL ON ${DB}.* TO '${full.user}'@'%';`,
+          `CREATE USER '${data.user}'@'%' IDENTIFIED BY '${data.password}';`,
+          `GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON ${DB}.* TO '${data.user}'@'%';`,
+          `CREATE USER '${read.user}'@'%' IDENTIFIED BY '${read.password}';`,
+          `GRANT SELECT ON ${DB}.* TO '${read.user}'@'%';`,
+        ].join("\n")
+      );
+      expect(setup).toMatchObject({ code: 0 });
+      state.engine = "mysql";
+      state.port = mappedPort(MARIADB, 3306);
+      state.sshPort = await sshdPort();
+    }, 180_000);
+
+    afterAll(async () => {
+      const svc = await import("@/server/services/db-client");
+      await svc.resetDbClientSessionsForTests();
+      (await import("@/lib/db-client/ssh-pool")).resetSshPoolForTests();
+      remove(MARIADB);
+    });
+
+    engineChecks({
+      createTable: "CREATE TABLE {name} (id int)",
+      denied: {
+        read: "ER_TABLEACCESS_DENIED_ERROR",
+        data: "ER_TABLEACCESS_DENIED_ERROR",
+      },
+      beginSql:
+        "START TRANSACTION; UPDATE items SET label = 'Typed Begin' WHERE id = 2",
+      updateTwo: "UPDATE items SET label = 'b2' WHERE id = 2",
+      label: async (id) =>
+        (await admin(`SELECT label FROM items WHERE id = ${id};`)).stdout,
+      schema: DB,
+    });
+
+    it("sets the session timeouts on connect", async () => {
+      const svc = await import("@/server/services/db-client");
+      const run = await svc.runQueryFor(
+        scope("engineer"),
+        ENV_ID,
+        DB,
+        "SELECT @@session.wait_timeout"
+      );
+      expect(
+        String((run.results[0] as { rows: unknown[][] }).rows[0]?.[0])
+      ).toBe("1800");
+    }, 60_000);
+  }
+);
+
+describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
+  "DB client cores on SQL Server",
+  () => {
+    const sqlcmd = (sql: string) =>
+      podman(
+        [
+          "exec",
+          "-i",
+          "-e",
+          `SQLCMDPASSWORD=${SA_PW}`,
+          MSSQL,
+          "/opt/mssql-tools18/bin/sqlcmd",
+          "-S",
+          "localhost",
+          "-U",
+          "sa",
+          "-C",
+          "-b",
+          "-r0",
+          "-x",
+          "-h",
+          "-1",
+          "-W",
+          "-d",
+          "master",
+        ],
+        sql
+      );
+
+    beforeAll(async () => {
+      remove(MSSQL);
+      const started = spawnSync("podman", [
+        "run",
+        "-d",
+        "--name",
+        MSSQL,
+        "--memory",
+        "2g",
+        "-e",
+        "ACCEPT_EULA=Y",
+        "-e",
+        `MSSQL_SA_PASSWORD=${SA_PW}`,
+        "-p",
+        "127.0.0.1::1433",
+        MSSQL_IMAGE,
+      ]);
+      expect(started.status).toBe(0);
+      await waitFor(async () => (await sqlcmd("SELECT 1")).code === 0, 150);
+      const { full, data, read } = LOGINS;
+      const login = (l: { user: string; password: string }) =>
+        `CREATE LOGIN ${l.user} WITH PASSWORD = '${l.password}', CHECK_POLICY = OFF; CREATE USER ${l.user} FOR LOGIN ${l.user};`;
+      const setup = await sqlcmd(
+        [
+          `CREATE DATABASE ${DB};`,
+          "GO",
+          `USE ${DB};`,
+          "CREATE TABLE dbo.items (id int primary key, label nvarchar(50));",
+          "INSERT INTO dbo.items VALUES (1, N'a'), (2, N'b');",
+          login(full),
+          `ALTER ROLE db_owner ADD MEMBER ${full.user};`,
+          login(data),
+          `ALTER ROLE db_datareader ADD MEMBER ${data.user}; ALTER ROLE db_datawriter ADD MEMBER ${data.user};`,
+          login(read),
+          `ALTER ROLE db_datareader ADD MEMBER ${read.user};`,
+          "GO",
+        ].join("\n")
+      );
+      expect(setup).toMatchObject({ code: 0 });
+      state.engine = "mssql";
+      state.port = mappedPort(MSSQL, 1433);
+      state.sshPort = await sshdPort();
+    }, 240_000);
+
+    afterAll(async () => {
+      const svc = await import("@/server/services/db-client");
+      await svc.resetDbClientSessionsForTests();
+      (await import("@/lib/db-client/ssh-pool")).resetSshPoolForTests();
+      await sshd?.close();
+      remove(MSSQL);
+    });
+
+    engineChecks({
+      createTable: "CREATE TABLE dbo.{name} (id int)",
+      denied: { read: "229", data: "262" },
+      beginSql:
+        "BEGIN TRANSACTION; UPDATE dbo.items SET label = N'Typed Begin' WHERE id = 2",
+      updateTwo: "UPDATE dbo.items SET label = N'b2' WHERE id = 2",
+      label: async (id) =>
+        (
+          await sqlcmd(
+            `SET NOCOUNT ON; SELECT label FROM ${DB}.dbo.items WHERE id = ${id};`
+          )
+        ).stdout,
+      schema: "dbo",
+    });
+
+    it("runs GO batches as one request each, variables shared inside one", async () => {
+      const svc = await import("@/server/services/db-client");
+      const run = await svc.runQueryFor(
+        scope("engineer"),
+        ENV_ID,
+        DB,
+        "DECLARE @n int = 41\nSELECT @n + 1 AS n\nGO\nSELECT 2 AS m"
+      );
+      expect(run.results).toHaveLength(2);
+      expect(run.results[0]).toMatchObject({ rows: [[42]] });
+      expect(run.results[1]).toMatchObject({ rows: [[2]] });
+    }, 60_000);
+  }
+);

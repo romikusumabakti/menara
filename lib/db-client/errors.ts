@@ -13,7 +13,20 @@ export type DbClientErrorCode =
   | "dbClientTimeout"
   | "dbClientUnsupportedRuntime"
   | "dbClientTooManySessions"
-  | "dbClientConnectionLost";
+  | "dbClientConnectionLost"
+  | "dbClientBusy"
+  | "dbClientConfirmRequired"
+  | "dbClientNoTransaction"
+  | "dbClientTransactionAborted"
+  | "dbClientCursorExpired"
+  | "dbClientNoPrimaryKey"
+  | "dbClientInvalidEdit"
+  | "dbClientReadOnlyAccess"
+  | "dbClientScriptTooLarge"
+  | "dbClientPermissionDenied"
+  | "dbClientStatementFailed"
+  | "dbClientCancelled"
+  | "dbClientStatementTimeout";
 
 /** The SSH server refused the direct-tcpip channel (`open failed`, reason 1). */
 export function dbClientForwardingDisabled(): CodedHTTPException {
@@ -91,6 +104,102 @@ export function dbClientConnectionLost(): CodedHTTPException {
     502,
     "dbClientConnectionLost",
     "The connection to the database was closed; open the database again"
+  );
+}
+
+// --- Sessions and runs (server/services/db-client) ------------------------------
+
+/** The session already runs a statement (one at a time, spec Goal 8). */
+export function dbClientBusy(): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientBusy",
+    "A statement is still running in this database session; wait for it or cancel it"
+  );
+}
+
+/**
+ * The run holds statements that need the typed confirm: `statements` lists
+ * their indexes (comma-separated) in the split script; never their text.
+ */
+export function dbClientConfirmRequired(
+  database: string,
+  statements: number[]
+): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientConfirmRequired",
+    `Type the database name ${database} to run ${statements.length} statement(s) that need confirmation`,
+    { database, count: statements.length, statements: statements.join(",") }
+  );
+}
+
+export function dbClientNoTransaction(): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientNoTransaction",
+    "No transaction is open in this database session"
+  );
+}
+
+/**
+ * COMMIT of a Postgres transaction an earlier statement failed in: the
+ * engine rolls it back instead (recorded as a rollback).
+ */
+export function dbClientTransactionAborted(): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientTransactionAborted",
+    "A statement in this transaction failed, so it was rolled back instead of committed"
+  );
+}
+
+/** The rows behind a "load more" are gone (a later run, or the session closed). */
+export function dbClientCursorExpired(): CodedHTTPException {
+  return new CodedHTTPException(
+    410,
+    "dbClientCursorExpired",
+    "These results are no longer available; run the query again"
+  );
+}
+
+export function dbClientNoPrimaryKey(table: string): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientNoPrimaryKey",
+    `The table ${table} has no primary key, so its rows can't be edited`,
+    { table }
+  );
+}
+
+export function dbClientInvalidEdit(
+  table: string,
+  reason: string,
+  column?: string
+): CodedHTTPException {
+  return new CodedHTTPException(
+    422,
+    "dbClientInvalidEdit",
+    `The edit of ${table} was refused (${reason})`,
+    { table, reason, ...(column === undefined ? {} : { column }) }
+  );
+}
+
+/** Grid edits on a read-only session: the grid doesn't offer them. */
+export function dbClientReadOnlyAccess(): CodedHTTPException {
+  return new CodedHTTPException(
+    403,
+    "dbClientReadOnlyAccess",
+    "Your access to this database is read-only"
+  );
+}
+
+export function dbClientScriptTooLarge(max: number): CodedHTTPException {
+  return new CodedHTTPException(
+    413,
+    "dbClientScriptTooLarge",
+    `The script is longer than ${max} characters`,
+    { max }
   );
 }
 

@@ -37,7 +37,9 @@ export async function openMssql(
   target: DbTarget,
   creds: DbCredentials,
   ssh: Client,
-  timeoutMs: number
+  timeoutMs: number,
+  // 0: a statement runs until it ends or is cancelled.
+  opts: { requestTimeoutMs?: number } = {}
 ): Promise<EngineConnection> {
   const via = target.via;
   const main = watchMainSocket();
@@ -61,8 +63,11 @@ export async function openMssql(
     password: creds.password,
     database: target.database,
     connectionTimeout: timeoutMs,
-    // No request timeout: a long statement runs until it ends or is cancelled.
-    requestTimeout: 0,
+    requestTimeout: opts.requestTimeoutMs ?? 0,
+    // Check a pooled connection by its socket, not with a SELECT 1 per
+    // acquire (an extra round trip over SSH per statement); a dead session
+    // socket is caught by the close watch below anyway.
+    validateConnection: "socket",
     // One connection for the session's whole life (temp tables, SET
     // options, the held transaction).
     pool: { max: 1, min: 1, idleTimeoutMillis: 2_147_483_647 },

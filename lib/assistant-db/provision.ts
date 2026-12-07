@@ -61,6 +61,9 @@ import {
 
 export const ASSISTANT_DB_LOGIN_PREFIX = "menara_ro_";
 export const ASSISTANT_DB_STATEMENT_TIMEOUT = "10s";
+// Shared by the Assistant's queries and the DB client's read sessions (each
+// holds one connection while open).
+export const ASSISTANT_DB_CONNECTION_LIMIT = 10;
 // Postgres identifiers are 63 bytes; SQL Server allows 128, kept at 63 too;
 // MySQL user names are 32 characters.
 const NAME_LIMITS: Record<DatabaseType, number> = {
@@ -236,7 +239,7 @@ export function pgEnableAssistantDbSql(input: {
   return [
     SEARCH_PATH,
     `DO ${pgQuoteLiteral(guard)};`,
-    `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 5 PASSWORD ${verifierLit ?? "NULL"};`,
+    `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT ${ASSISTANT_DB_CONNECTION_LIMIT} PASSWORD ${verifierLit ?? "NULL"};`,
     `ALTER ROLE ${role} SET default_transaction_read_only = on;`,
     `ALTER ROLE ${role} SET statement_timeout = ${pgQuoteLiteral(ASSISTANT_DB_STATEMENT_TIMEOUT)};`,
     `GRANT CONNECT ON DATABASE ${db} TO ${role};`,
@@ -1012,11 +1015,11 @@ export function mysqlEnableAssistantDbSql(input: {
   return [
     ...(input.adopt
       ? [
-          `CREATE USER IF NOT EXISTS ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS 5;`,
-          `ALTER USER ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS 5;`,
+          `CREATE USER IF NOT EXISTS ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
+          `ALTER USER ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
         ]
       : [
-          `CREATE USER ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS 5;`,
+          `CREATE USER ${account} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
         ]),
     `REVOKE ALL PRIVILEGES, GRANT OPTION FROM ${account};`,
     `GRANT SELECT ON ${mysqlGrantDatabase(input.database)}.* TO ${account};`,
@@ -1077,8 +1080,8 @@ export function mysqlGrantReadDatabaseSql(input: {
   const pw = `'${input.password}'`;
   const target = `${mysqlGrantDatabase(input.database)}.*`;
   return [
-    `CREATE USER IF NOT EXISTS ${any} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS 5;`,
-    `ALTER USER ${any} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS 5;`,
+    `CREATE USER IF NOT EXISTS ${any} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
+    `ALTER USER ${any} IDENTIFIED BY ${pw} WITH MAX_USER_CONNECTIONS ${ASSISTANT_DB_CONNECTION_LIMIT};`,
     // Global level only (database rights stay); two statements: MariaDB
     // refuses ALL with GRANT OPTION outside the all-levels form.
     `REVOKE ALL PRIVILEGES ON *.* FROM ${any};`,

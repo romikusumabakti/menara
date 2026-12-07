@@ -257,6 +257,8 @@ const PROJECT_MATRIX: [string, string, Record<ProjectRole, boolean>][] = [
   ["database", "create", { viewer: false, qa: false, engineer: true }],
   ["database", "drop", { viewer: false, qa: false, engineer: true }],
   ["database", "rename", { viewer: false, qa: false, engineer: true }],
+  ["database", "query", { viewer: false, qa: true, engineer: true }],
+  ["database", "queryFull", { viewer: false, qa: false, engineer: true }],
   ["service", "restart", { viewer: false, qa: true, engineer: true }],
   ["service", "control", { viewer: false, qa: false, engineer: true }],
   ["environment", "create", { viewer: false, qa: false, engineer: true }],

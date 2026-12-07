@@ -1,0 +1,1076 @@
+import { readFileSync } from "node:fs";
+import { IntlMessageFormat } from "intl-messageformat";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { locales } from "@/i18n/locales";
+import type { AccessScope } from "@/lib/access-scope";
+import {
+  type OrgRole,
+  projectRoleForOrgRole,
+  seesAllProjects,
+} from "@/lib/permissions";
+
+// The DB client's cores (spec Goals 3, 5, 7-10) with the database server
+// faked at the handle: permission and access level per role and
+// environment kind, the login each level uses (the boundary and grant
+// before the credentials), the typed confirm, one statement at a time,
+// cancel, paging, grid edits by primary key in a held transaction,
+// commit/rollback and the idle rollback, and the audit rows (no literal,
+// no password). The engines themselves run in
+// tests/db-client-service-scratch.test.ts.
+
+const ENV_ID = "0197f3a0-1b2c-7def-8000-00000000e0e1";
+const PROJECT = "0197f3a0-1b2c-7def-8000-0000000000a1";
+const DB = "acme_qa";
+const RW_PW = "RwSecret0123456789abcdefABCDEFgh";
+const DW_PW = "DwSecret0123456789abcdefABCDEFgh";
+const RO_PW = "RoSecret0123456789abcdefABCDEFgh";
+
+type Response = {
+  columns?: { name: string; type: string }[];
+  rows?: unknown[][];
+  rowsAffected?: number | null;
+};
+
+const state = vi.hoisted(() => ({
+  kind: "dev" as string | null,
+  engine: "postgres" as "postgres" | "mssql" | "mysql",
+  dbKind: "dedicated" as string,
+  calls: [] as string[],
+  activity: [] as { action: string; data: Record<string, unknown> }[],
+  handles: [] as unknown[],
+  opened: [] as { user: string; password: string; opts: unknown }[],
+  respond: null as null | ((sql: string, params: unknown[]) => unknown),
+  grantError: null as Error | null,
+  released: 0,
+}));
+
+vi.mock("@/lib/environments", () => ({
+  loadEnvironmentWithServers: vi.fn(async (id: string) =>
+    id === "0197f3a0-1b2c-7def-8000-00000000e0e1"
+      ? {
+          id,
+          name: "QA",
+          projectId: "0197f3a0-1b2c-7def-8000-0000000000a1",
+          kind: state.kind,
+          services: [
+            {
+              id: "svc-1",
+              role: "db",
+              serverId: "srv-1",
+              environmentId: id,
+              dbType: state.engine,
+              dbName: "acme_qa",
+              dbKind: state.dbKind,
+            },
+          ],
+        }
+      : null
+  ),
+  environmentName: vi.fn(async () => "ACME / QA"),
+}));
+
+vi.mock("@/server/services/db-client-access", () => ({
+  ensureDatabaseGrant: vi.fn(async (_s: unknown, db: string, kind: string) => {
+    state.calls.push(`grant ${db} ${kind}`);
+    if (state.grantError) throw state.grantError;
+  }),
+  dbClientCredentials: vi.fn(async (_s: unknown, kind: string) => {
+    state.calls.push(`credentials ${kind}`);
+    return kind === "full"
+      ? {
+          user: "menara_rw_acme_qa",
+          password: "RwSecret0123456789abcdefABCDEFgh",
+        }
+      : kind === "data"
+        ? {
+            user: "menara_dw_acme_qa",
+            password: "DwSecret0123456789abcdefABCDEFgh",
+          }
+        : {
+            user: "menara_ro_acme_qa",
+            password: "RoSecret0123456789abcdefABCDEFgh",
+          };
+  }),
+  dbServiceRowOf: vi.fn(async () => ({})),
+}));
+
+vi.mock("@/lib/db-client/ssh-pool", () => ({
+  acquireSsh: vi.fn(async () => ({
+    client: {},
+    release: () => {
+      state.released += 1;
+    },
+  })),
+}));
+
+vi.mock("@/lib/db-client/target", () => ({
+  resolveTarget: vi.fn(async (_row: unknown, database: string) => ({
+    engine: state.engine,
+    database,
+    via: { kind: "tunnel", host: "10.0.4.2", port: 5432 },
+  })),
+}));
+
+vi.mock("@/lib/activity", () => ({
+  recordActivity: vi.fn(
+    async (input: { action: string; data: Record<string, unknown> }) => {
+      state.activity.push({ action: input.action, data: input.data });
+    }
+  ),
+}));
+
+type Fake = {
+  tx: boolean;
+  // A transaction begun by a statement (not the handle's begin()).
+  engineTx: boolean;
+  ran: { sql: string; params: unknown[] }[];
+  cancels: number;
+  closed: number;
+  hang: null | ((error: unknown) => void);
+};
+
+vi.mock("@/lib/db-client/handle", () => ({
+  openDbHandle: vi.fn(
+    async (
+      _target: unknown,
+      creds: { user: string; password: string },
+      _ssh: unknown,
+      opts: unknown
+    ) => {
+      state.calls.push(`open ${creds.user}`);
+      state.opened.push({ ...creds, opts });
+      const fake: Fake = {
+        tx: false,
+        engineTx: false,
+        ran: [],
+        cancels: 0,
+        closed: 0,
+        hang: null,
+      };
+      const answer = async (sql: string, params: unknown[]) => {
+        fake.ran.push({ sql, params });
+        if (sql.startsWith("savepoint menara_db_client_probe")) {
+          if (!(fake.tx || fake.engineTx)) {
+            throw Object.assign(new Error("no transaction block"), {
+              code: "25P01",
+            });
+          }
+          return { columns: [], rows: [], rowsAffected: null };
+        }
+        if (/@@TRANCOUNT|@@in_transaction/.test(sql)) {
+          return {
+            columns: [],
+            rows: [[fake.tx || fake.engineTx]],
+            rowsAffected: null,
+          };
+        }
+        if (sql === "begin") fake.engineTx = true;
+        if (sql === "rollback" || sql === "commit") fake.engineTx = false;
+        if (sql === "select pg_sleep(60)") {
+          return new Promise((_resolve, reject) => {
+            fake.hang = reject;
+          });
+        }
+        const custom = state.respond?.(sql, params);
+        if (custom instanceof Error) throw custom;
+        const r = (custom ?? {}) as Response;
+        return {
+          columns: r.columns ?? [],
+          rows: r.rows ?? [],
+          rowsAffected:
+            r.rowsAffected === undefined
+              ? /^(update|delete|insert)/i.test(sql)
+                ? 1
+                : null
+              : r.rowsAffected,
+        };
+      };
+      const handle = {
+        fake,
+        async run(sql: string, params: unknown[] = []) {
+          const r = (await answer(sql, params)) as Required<Response>;
+          return {
+            ...r,
+            truncated: false,
+            moreResultSets: false,
+            durationMs: 1,
+          };
+        },
+        async stream(
+          sql: string,
+          onRows: (rows: unknown[][], columns: unknown[]) => void,
+          opts: { pageSize: number; maxRows: number }
+        ) {
+          const r = (await answer(sql, [])) as Required<Response>;
+          const rows = r.rows.slice(0, opts.maxRows);
+          for (let i = 0; i < rows.length; i += opts.pageSize) {
+            onRows(rows.slice(i, i + opts.pageSize), r.columns);
+          }
+          return {
+            columns: r.columns,
+            rowCount: rows.length,
+            rowsAffected: r.rowsAffected,
+            truncated: r.rows.length > opts.maxRows,
+            moreResultSets: false,
+            durationMs: 1,
+          };
+        },
+        async cancel() {
+          fake.cancels += 1;
+          fake.hang?.(
+            Object.assign(
+              new Error("canceling statement due to user request"),
+              {
+                code: "57014",
+              }
+            )
+          );
+        },
+        async begin() {
+          fake.tx = true;
+        },
+        async commit() {
+          fake.tx = false;
+        },
+        async rollback() {
+          fake.ran.push({ sql: "<rollback>", params: [] });
+          fake.tx = false;
+        },
+        get inTransaction() {
+          return fake.tx;
+        },
+        async close() {
+          fake.closed += 1;
+        },
+      };
+      state.handles.push(handle);
+      return handle;
+    }
+  ),
+}));
+
+const svc = await import("@/server/services/db-client");
+
+function scope(orgRole: OrgRole, member = true): AccessScope {
+  const all = seesAllProjects(orgRole);
+  return {
+    userId: `user-${orgRole}`,
+    orgRole,
+    projectRoles:
+      orgRole === "staff" || !(all || member)
+        ? {}
+        : { [PROJECT]: projectRoleForOrgRole(orgRole) },
+    seesAllProjects: all,
+  };
+}
+
+const lastHandle = () =>
+  state.handles.at(-1) as { fake: Fake; inTransaction: boolean };
+
+const allText = () => JSON.stringify(state.activity);
+
+beforeEach(async () => {
+  await svc.resetDbClientSessionsForTests();
+  state.kind = "dev";
+  state.engine = "postgres";
+  state.dbKind = "dedicated";
+  state.calls = [];
+  state.activity = [];
+  state.handles = [];
+  state.opened = [];
+  state.respond = null;
+  state.grantError = null;
+  state.released = 0;
+});
+
+describe("permission and access level", () => {
+  it("hides the environment from a user who can't see the project (404)", async () => {
+    await expect(
+      svc.runQueryFor(scope("engineer", false), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      svc.runQueryFor(scope("engineer"), "not-a-uuid", DB, "select 1")
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("refuses observers (403) without opening anything", async () => {
+    await expect(
+      svc.runQueryFor(scope("observer"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ status: 403 });
+    expect(state.calls).toEqual([]);
+  });
+
+  it("opens engineers on dev with the full login, the grant before the credentials", async () => {
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    expect(state.calls).toEqual([
+      "grant acme_qa full",
+      "credentials full",
+      "open menara_rw_acme_qa",
+    ]);
+  });
+
+  it("opens qa, ba and pm on dev with the data login", async () => {
+    for (const role of ["qa", "ba", "pm"] as const) {
+      await svc.resetDbClientSessionsForTests();
+      state.calls = [];
+      await svc.runQueryFor(scope(role), ENV_ID, DB, "select 1");
+      expect(state.calls, role).toEqual([
+        "grant acme_qa data",
+        "credentials data",
+        "open menara_dw_acme_qa",
+      ]);
+    }
+  });
+
+  it("falls back to the read-only login for qa on a shared binding", async () => {
+    state.dbKind = "shared";
+    await svc.runQueryFor(scope("qa"), ENV_ID, DB, "select 1");
+    expect(state.calls.at(-1)).toBe("open menara_ro_acme_qa");
+  });
+
+  it("opens engineers and qa on prod/release/unset with the read-only login, with the read statement timeout", async () => {
+    for (const kind of ["prod", "release", null]) {
+      for (const role of ["engineer", "qa"] as const) {
+        await svc.resetDbClientSessionsForTests();
+        state.kind = kind;
+        state.calls = [];
+        state.opened = [];
+        await svc.runQueryFor(scope(role), ENV_ID, DB, "select 1");
+        expect(state.calls, `${role} ${kind}`).toEqual([
+          "grant acme_qa read",
+          "credentials read",
+          "open menara_ro_acme_qa",
+        ]);
+        expect(state.opened[0]?.opts).toEqual({ statementTimeoutMs: 300_000 });
+        expect(lastHandle().fake.ran[0]?.sql).toBe(
+          "set statement_timeout = 300000"
+        );
+      }
+    }
+  });
+
+  it("opens admin and infra on prod with the full login", async () => {
+    state.kind = "prod";
+    for (const role of ["admin", "infra"] as const) {
+      await svc.resetDbClientSessionsForTests();
+      state.calls = [];
+      await svc.runQueryFor(scope(role), ENV_ID, DB, "select 1");
+      expect(state.calls.at(-1)).toBe("open menara_rw_acme_qa");
+    }
+  });
+
+  it("passes the boundary's refusal through and opens nothing", async () => {
+    const { CodedHTTPException } = await import("@/server/errors");
+    state.grantError = new CodedHTTPException(
+      409,
+      "dbClientDatabaseNotAllowed",
+      "no",
+      { database: "other_env" }
+    );
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, "other_env", "select 1")
+    ).rejects.toMatchObject({ code: "dbClientDatabaseNotAllowed" });
+    expect(state.opened).toEqual([]);
+    expect(state.activity).toEqual([]);
+  });
+
+  it("sets MySQL's wait timeout on every session and the statement time on read sessions", async () => {
+    state.engine = "mysql";
+    state.respond = (sql) =>
+      sql === "SELECT VERSION()" ? { rows: [["11.4.2-MariaDB"]] } : undefined;
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    expect(lastHandle().fake.ran[0]?.sql).toBe(
+      "SET SESSION wait_timeout = 1800"
+    );
+    state.kind = "prod";
+    await svc.runQueryFor(scope("qa"), ENV_ID, DB, "select 1");
+    expect(
+      lastHandle()
+        .fake.ran.slice(0, 3)
+        .map((r) => r.sql)
+    ).toEqual([
+      "SET SESSION wait_timeout = 1800",
+      "SELECT VERSION()",
+      "SET SESSION max_statement_time = 300",
+    ]);
+  });
+});
+
+describe("typed confirm", () => {
+  it("refuses a destructive statement without the database name, listing indexes only", async () => {
+    const error = await svc
+      .runQueryFor(scope("engineer"), ENV_ID, DB, "select 1; drop table items")
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      status: 409,
+      code: "dbClientConfirmRequired",
+      params: { database: DB, count: 1, statements: "1" },
+    });
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "drop table items", {
+        confirmDatabase: "ACME_QA",
+      })
+    ).rejects.toMatchObject({ code: "dbClientConfirmRequired" });
+    expect(state.opened).toEqual([]);
+    expect(state.activity).toEqual([]);
+  });
+
+  it("runs it when the exact database name is typed, and audits the confirm", async () => {
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "drop table items",
+      { confirmDatabase: DB }
+    );
+    expect(run.results).toHaveLength(1);
+    expect(state.activity[0]?.data).toMatchObject({
+      confirmed: "true",
+      kinds: "destructive",
+    });
+  });
+
+  it("asks the data level to confirm destructive statements like full", async () => {
+    await expect(
+      svc.runQueryFor(scope("qa"), ENV_ID, DB, "delete from items")
+    ).rejects.toMatchObject({ code: "dbClientConfirmRequired" });
+    await expect(
+      svc.runQueryFor(scope("qa"), ENV_ID, DB, "delete from items where id = 1")
+    ).resolves.toBeDefined();
+  });
+
+  it("asks admin/infra on prod to confirm every non-read statement", async () => {
+    state.kind = "prod";
+    await expect(
+      svc.runQueryFor(
+        scope("admin"),
+        ENV_ID,
+        DB,
+        "update items set a = 1 where id = 2"
+      )
+    ).rejects.toMatchObject({ code: "dbClientConfirmRequired" });
+    await expect(
+      svc.runQueryFor(scope("admin"), ENV_ID, DB, "select * from items")
+    ).resolves.toBeDefined();
+  });
+
+  it("asks a read session nothing: the read-only login refuses the write, coded", async () => {
+    state.kind = "prod";
+    state.respond = (sql) =>
+      sql.startsWith("insert")
+        ? Object.assign(
+            new Error("cannot execute INSERT in a read-only transaction"),
+            { code: "25006" }
+          )
+        : undefined;
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select 1; insert into items values ('Jane Roe', 4242); select 2"
+    );
+    expect(run.results).toHaveLength(2);
+    expect(run.results[1]).toMatchObject({
+      index: 1,
+      kind: "write",
+      error: {
+        code: "dbClientPermissionDenied",
+        params: { engineCode: "25006" },
+      },
+    });
+    expect(state.activity[0]?.data).toMatchObject({
+      outcome: "error",
+      errorCode: "dbClientPermissionDenied",
+      count: 2,
+      access: "read",
+    });
+  });
+});
+
+describe("runs", () => {
+  it("returns typed results per statement and stops at the first failure", async () => {
+    state.respond = (sql) => {
+      if (sql === "select 1") {
+        return { columns: [{ name: "n", type: "integer" }], rows: [[1]] };
+      }
+      if (sql === "update items set a = 1 where id = 2") {
+        return { rowsAffected: 3 };
+      }
+      if (sql.startsWith("select * from missing")) {
+        return Object.assign(new Error('relation "missing" does not exist'), {
+          code: "42P01",
+          position: "15",
+        });
+      }
+      return undefined;
+    };
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select 1;\nupdate items set a = 1 where id = 2;\nselect * from missing;\nselect 4"
+    );
+    expect(run.results).toHaveLength(3);
+    expect(run.results[0]).toMatchObject({
+      index: 0,
+      kind: "read",
+      columns: [{ name: "n", type: "integer" }],
+      rows: [[1]],
+      rowCount: 1,
+      cursorId: null,
+    });
+    expect(run.results[1]).toMatchObject({ kind: "write", rowsAffected: 3 });
+    expect(run.results[2]).toMatchObject({
+      error: {
+        code: "dbClientStatementFailed",
+        params: {
+          engineCode: "42P01",
+          message: "relation ? does not exist",
+          position: 15,
+        },
+      },
+    });
+    expect(state.activity[0]?.data).toMatchObject({
+      count: 3,
+      kinds: "read,write,read",
+      rowsAffected: 3,
+      outcome: "error",
+    });
+  });
+
+  it("runs SQL Server batches as one request each", async () => {
+    state.engine = "mssql";
+    await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "declare @n int = 1\nselect @n\nGO\nselect 2"
+    );
+    const ran = lastHandle().fake.ran.map((r) => r.sql);
+    expect(ran).toEqual([
+      "declare @n int = 1\nselect @n",
+      "select 2",
+      "SELECT @@TRANCOUNT",
+    ]);
+  });
+
+  it("pages results past 1,000 rows through fetchMore and forgets them on the next run", async () => {
+    const big = "x".repeat(70_000);
+    state.respond = (sql) =>
+      sql === "select * from big"
+        ? {
+            columns: [{ name: "v", type: "text" }],
+            rows: Array.from({ length: 2500 }, (_, i) => [
+              i === 0 || i === 1200 ? big : String(i),
+            ]),
+          }
+        : undefined;
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select * from big"
+    );
+    const first = run.results[0] as Awaited<
+      ReturnType<typeof svc.runQueryFor>
+    >["results"][number] & { rows: unknown[][]; cursorId: string };
+    expect(first.rows).toHaveLength(1000);
+    expect(first).toMatchObject({ rowCount: 2500, truncatedCells: [[0, 0]] });
+    expect(String(first.rows[0]?.[0]).length).toBe(64 * 1024);
+    const page2 = await svc.fetchMoreFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      first.cursorId
+    );
+    expect(page2).toMatchObject({
+      offset: 1000,
+      cursorId: first.cursorId,
+      truncatedCells: [[200, 0]],
+    });
+    expect(page2.rows[0]).toEqual(["1000"]);
+    const page3 = await svc.fetchMoreFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      first.cursorId
+    );
+    expect(page3.rows).toHaveLength(500);
+    expect(page3.cursorId).toBeNull();
+    await expect(
+      svc.fetchMoreFor(scope("engineer"), ENV_ID, DB, first.cursorId)
+    ).rejects.toMatchObject({ code: "dbClientCursorExpired" });
+
+    const again = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select * from big"
+    );
+    const cursor = (again.results[0] as { cursorId: string }).cursorId;
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    await expect(
+      svc.fetchMoreFor(scope("engineer"), ENV_ID, DB, cursor)
+    ).rejects.toMatchObject({ code: "dbClientCursorExpired" });
+    // Another user's session holds nothing of it.
+    await expect(
+      svc.fetchMoreFor(scope("admin"), ENV_ID, DB, cursor)
+    ).rejects.toMatchObject({ code: "dbClientCursorExpired" });
+  });
+
+  it("runs one statement at a time per session; cancel ends the running one", async () => {
+    const running = svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select pg_sleep(60)"
+    );
+    await vi.waitFor(() => expect(lastHandle()?.fake.hang).not.toBeNull());
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ code: "dbClientBusy", status: 409 });
+    await expect(
+      svc.listObjectsFor(scope("engineer"), ENV_ID, DB)
+    ).rejects.toMatchObject({ code: "dbClientBusy" });
+    // Another user is not blocked.
+    await expect(
+      svc.runQueryFor(scope("admin"), ENV_ID, DB, "select 1")
+    ).resolves.toBeDefined();
+    await expect(
+      svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
+    ).resolves.toEqual({ cancelled: true });
+    const run = await running;
+    expect(run.results[0]).toMatchObject({
+      error: { code: "dbClientCancelled" },
+    });
+    const audit = state.activity.find((a) => a.data.outcome === "cancelled");
+    expect(audit?.data).toMatchObject({ errorCode: "dbClientCancelled" });
+    await expect(
+      svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
+    ).resolves.toEqual({ cancelled: false });
+  });
+
+  it("tracks a transaction the user began in SQL", async () => {
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "begin; update items set a = 1 where id = 2"
+    );
+    expect(run.inTransaction).toBe(true);
+    await svc.rollbackFor(scope("engineer"), ENV_ID, DB);
+    expect(lastHandle().fake.ran.map((r) => r.sql)).toContain("rollback");
+  });
+
+  it("hands the run to onRecorded", async () => {
+    const onRecorded = vi.fn();
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select 1; select 2",
+      { onRecorded }
+    );
+    expect(onRecorded).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: run.runId,
+        projectId: PROJECT,
+        environmentId: ENV_ID,
+        database: DB,
+        script: "select 1; select 2",
+        kinds: ["read", "read"],
+        outcome: "ok",
+        errorCode: null,
+      })
+    );
+  });
+});
+
+describe("audit", () => {
+  it("writes one row per run with the statements redacted of every literal", async () => {
+    state.respond = (sql) =>
+      sql.startsWith("update") ? { rowsAffected: 1 } : undefined;
+    await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "update people set name = 'Jane Roe', nik = 3171234567890001 where id = 42;\nselect * from people where email = N'jane@example.com'",
+      { via: { client: "ACME CLI", clientId: "c1" } }
+    );
+    expect(state.activity).toHaveLength(1);
+    const row = state.activity[0] as {
+      action: string;
+      data: Record<string, unknown>;
+    };
+    expect(row.action).toBe("database.queryRun");
+    expect(row.data).toMatchObject({
+      environment: "ACME / QA",
+      database: DB,
+      access: "full",
+      source: "sql",
+      count: 2,
+      kinds: "write,read",
+      rowsAffected: 1,
+      outcome: "ok",
+      viaClient: "ACME CLI",
+    });
+    expect(String(row.data.statements)).toBe(
+      "update people set name = ?, nik = ? where id = ?;\nselect * from people where email = ?"
+    );
+    const text = allText();
+    for (const literal of [
+      "Jane Roe",
+      "3171234567890001",
+      "42",
+      "jane@example.com",
+      RW_PW,
+      DW_PW,
+      RO_PW,
+    ]) {
+      expect(text, literal).not.toContain(literal);
+    }
+  });
+
+  it("keeps the engine's quoted values out of the coded error", async () => {
+    state.respond = () =>
+      Object.assign(
+        new Error(
+          'duplicate key value violates unique constraint "people_nik_key"\nDETAIL:  Key (nik)=(3171234567890001) already exists.'
+        ),
+        { code: "23505" }
+      );
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "insert into people (nik) values ('3171234567890001')"
+    );
+    expect(JSON.stringify(run.results)).not.toContain("3171234567890001");
+    expect(allText()).not.toContain("3171234567890001");
+  });
+});
+
+describe("grid edits", () => {
+  const meta = (pk: boolean) => (sql: string, params: unknown[]) =>
+    sql.includes("pg_attribute")
+      ? {
+          rows: [
+            ["app", params[1], "id", "integer", false, pk],
+            ["app", params[1], "label", "text", true, false],
+          ],
+        }
+      : undefined;
+
+  it("applies edits by primary key with parameters in a held transaction, then commits", async () => {
+    state.respond = meta(true);
+    const result = await svc.applyEditsFor(scope("qa"), ENV_ID, DB, [
+      {
+        table: { schema: "app", name: "items" },
+        op: "update",
+        key: { id: 7 },
+        values: { label: "Jane Roe" },
+      },
+      { table: { schema: "app", name: "items" }, op: "delete", key: { id: 8 } },
+    ]);
+    expect(result.inTransaction).toBe(true);
+    expect(result.results).toEqual([
+      {
+        index: 0,
+        sql: 'UPDATE "app"."items" SET "label" = $1 WHERE "id" = $2',
+        rowsAffected: 1,
+      },
+      {
+        index: 1,
+        sql: 'DELETE FROM "app"."items" WHERE "id" = $1',
+        rowsAffected: 1,
+      },
+    ]);
+    const ran = lastHandle().fake.ran;
+    expect(ran.find((r) => r.sql.startsWith("UPDATE"))?.params).toEqual([
+      "Jane Roe",
+      7,
+    ]);
+    expect(state.activity[0]?.data).toMatchObject({
+      source: "grid",
+      kinds: "write,write",
+      access: "data",
+    });
+    expect(allText()).not.toContain("Jane Roe");
+
+    await svc.commitFor(scope("qa"), ENV_ID, DB);
+    expect(lastHandle().inTransaction).toBe(false);
+    expect(state.activity.at(-1)).toMatchObject({
+      action: "database.transactionCommitted",
+      data: { database: DB, environment: "ACME / QA" },
+    });
+    await expect(svc.commitFor(scope("qa"), ENV_ID, DB)).rejects.toMatchObject({
+      code: "dbClientNoTransaction",
+    });
+  });
+
+  it("refuses a table without a primary key before beginning anything", async () => {
+    state.respond = meta(false);
+    await expect(
+      svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+        {
+          table: { schema: "app", name: "logs" },
+          op: "delete",
+          key: { id: 1 },
+        },
+      ])
+    ).rejects.toMatchObject({
+      code: "dbClientNoPrimaryKey",
+      params: { table: "app.logs" },
+    });
+    expect(lastHandle().inTransaction).toBe(false);
+    expect(state.activity).toEqual([]);
+  });
+
+  it("refuses a key that isn't the primary key and an unknown table", async () => {
+    state.respond = meta(true);
+    await expect(
+      svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+        {
+          table: { schema: "app", name: "items" },
+          op: "delete",
+          key: { label: "x" },
+        },
+      ])
+    ).rejects.toMatchObject({
+      code: "dbClientInvalidEdit",
+      params: { reason: "keyMismatch" },
+    });
+    state.respond = () => ({ rows: [] });
+    await expect(
+      svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+        {
+          table: { schema: "app", name: "nope" },
+          op: "delete",
+          key: { id: 1 },
+        },
+      ])
+    ).rejects.toMatchObject({
+      code: "dbClientInvalidEdit",
+      params: { reason: "unknownTable" },
+    });
+  });
+
+  it("refuses grid edits on a read session and asks admin on prod to confirm", async () => {
+    state.kind = "prod";
+    state.respond = meta(true);
+    const edit = {
+      table: { schema: "app", name: "items" },
+      op: "delete" as const,
+      key: { id: 1 },
+    };
+    await expect(
+      svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [edit])
+    ).rejects.toMatchObject({ code: "dbClientReadOnlyAccess" });
+    await expect(
+      svc.applyEditsFor(scope("admin"), ENV_ID, DB, [edit])
+    ).rejects.toMatchObject({ code: "dbClientConfirmRequired" });
+    await expect(
+      svc.applyEditsFor(scope("admin"), ENV_ID, DB, [edit], {
+        confirmDatabase: DB,
+      })
+    ).resolves.toMatchObject({ inTransaction: true });
+  });
+
+  it("rolls the whole transaction back when an edit fails, and records it", async () => {
+    state.respond = (sql, params) =>
+      sql.startsWith("DELETE")
+        ? Object.assign(new Error("permission denied for table items"), {
+            code: "42501",
+          })
+        : meta(true)(sql, params);
+    const result = await svc.applyEditsFor(scope("qa"), ENV_ID, DB, [
+      {
+        table: { schema: "app", name: "items" },
+        op: "update",
+        key: { id: 7 },
+        values: { label: "b" },
+      },
+      { table: { schema: "app", name: "items" }, op: "delete", key: { id: 8 } },
+    ]);
+    expect(result.inTransaction).toBe(false);
+    expect(result.results[1]).toMatchObject({
+      error: { code: "dbClientPermissionDenied" },
+    });
+    expect(state.activity.map((a) => [a.action, a.data.reason])).toEqual([
+      ["database.transactionRolledBack", "error"],
+      ["database.queryRun", undefined],
+    ]);
+  });
+
+  it("rolls back a user's rollback request and records it", async () => {
+    state.respond = meta(true);
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      { table: { schema: "app", name: "items" }, op: "delete", key: { id: 8 } },
+    ]);
+    await svc.rollbackFor(scope("engineer"), ENV_ID, DB, {
+      via: { client: "ACME CLI", clientId: "c1" },
+    });
+    expect(state.activity.at(-1)).toMatchObject({
+      action: "database.transactionRolledBack",
+      data: { reason: "user", viaClient: "ACME CLI" },
+    });
+  });
+
+  it("rolls an idle grid transaction back and writes the activity", async () => {
+    await svc.resetDbClientSessionsForTests({ txIdleMs: 50 });
+    state.respond = meta(true);
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      { table: { schema: "app", name: "items" }, op: "delete", key: { id: 8 } },
+    ]);
+    expect(lastHandle().inTransaction).toBe(true);
+    await vi.waitFor(
+      () =>
+        expect(state.activity.at(-1)).toMatchObject({
+          action: "database.transactionRolledBack",
+          data: {
+            reason: "idle",
+            database: DB,
+            environment: "ACME / QA",
+          },
+        }),
+      { timeout: 2000 }
+    );
+    expect(lastHandle().inTransaction).toBe(false);
+  });
+});
+
+describe("listObjectsFor", () => {
+  it("lists schemas, objects, columns and primary keys", async () => {
+    state.respond = (sql) => {
+      if (sql.includes("reltuples")) {
+        return {
+          rows: [
+            ["app", "items", "table", "120"],
+            ["app", "v_items", "view", null],
+          ],
+        };
+      }
+      if (sql.includes("pg_attribute")) {
+        return {
+          rows: [
+            ["app", "items", "id", "integer", false, true],
+            ["app", "items", "label", "text", true, false],
+            ["app", "v_items", "id", "integer", true, false],
+          ],
+        };
+      }
+      return undefined;
+    };
+    const catalog = await svc.listObjectsFor(scope("qa"), ENV_ID, DB);
+    expect(catalog).toEqual({
+      truncated: false,
+      schemas: [
+        {
+          name: "app",
+          objects: [
+            {
+              name: "items",
+              type: "table",
+              rowEstimate: 120,
+              columns: [
+                { name: "id", type: "integer", nullable: false },
+                { name: "label", type: "text", nullable: true },
+              ],
+              primaryKey: ["id"],
+            },
+            {
+              name: "v_items",
+              type: "view",
+              rowEstimate: null,
+              columns: [{ name: "id", type: "integer", nullable: true }],
+              primaryKey: [],
+            },
+          ],
+        },
+      ],
+    });
+    expect(state.activity).toEqual([]);
+  });
+});
+
+describe("messages", () => {
+  const CODES: [string, string[]][] = [
+    ["dbClientBusy", []],
+    ["dbClientConfirmRequired", ["{count, plural", "{database}"]],
+    ["dbClientNoTransaction", []],
+    ["dbClientTransactionAborted", []],
+    ["dbClientCursorExpired", []],
+    ["dbClientNoPrimaryKey", ["{table}"]],
+    ["dbClientInvalidEdit", ["{table}", "{reason, select", "{column}"]],
+    ["dbClientReadOnlyAccess", []],
+    ["dbClientScriptTooLarge", ["{max}"]],
+    ["dbClientPermissionDenied", ["{engineCode}", "{message}"]],
+    ["dbClientStatementFailed", ["{engineCode}", "{message}"]],
+    ["dbClientCancelled", []],
+    ["dbClientStatementTimeout", ["{seconds}"]],
+  ];
+  const ACTIVITY: [string, string[]][] = [
+    [
+      "databaseQueryRun",
+      [
+        "{actor}",
+        "{source, select",
+        "{count, plural",
+        "{database}",
+        "{environment}",
+        "{outcome, select",
+        "{statements}",
+      ],
+    ],
+    [
+      "databaseTransactionCommitted",
+      ["{actor}", "{database}", "{environment}"],
+    ],
+    [
+      "databaseTransactionRolledBack",
+      [
+        "{reason, select",
+        "user {",
+        "idle {",
+        "sessionClosed {",
+        "error {",
+        "connectionLost {",
+        "{actor}",
+      ],
+    ],
+  ];
+
+  for (const locale of locales) {
+    it(`${locale} words every new code and activity row`, async () => {
+      const m = JSON.parse(
+        readFileSync(`messages/${locale}.json`, "utf8")
+      ) as Record<string, Record<string, string>>;
+      const check = (value: unknown, key: string, tokens: string[]) => {
+        expect(typeof value, key).toBe("string");
+        const text = String(value);
+        expect(text, key).not.toMatch(/<[a-z]+>/i);
+        for (const token of tokens)
+          expect(text, `${key} ${token}`).toContain(token);
+        new IntlMessageFormat(text, locale);
+      };
+      for (const [code, tokens] of CODES) {
+        check(m.actionErrors?.[code], code, tokens);
+      }
+      for (const [key, tokens] of ACTIVITY) {
+        check(m.activity?.[key], key, tokens);
+      }
+    });
+  }
+
+  it("every coded error the DB client's cores throw is worded", async () => {
+    const source = readFileSync("lib/db-client/errors.ts", "utf8");
+    const codes = [...source.matchAll(/^\s+\| "(dbClient\w+)"/gm)].map(
+      (match) => match[1] as string
+    );
+    expect(codes.length).toBeGreaterThan(20);
+    const en = JSON.parse(readFileSync("messages/en.json", "utf8")) as {
+      actionErrors: Record<string, string>;
+    };
+    for (const code of codes) expect(en.actionErrors[code], code).toBeTruthy();
+  });
+});

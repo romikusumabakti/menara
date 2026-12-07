@@ -1,0 +1,1054 @@
+import { randomUUID } from "node:crypto";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { redactLiterals } from "@/lib/assistant-db/redact";
+import type { ServiceWithServer } from "@/lib/db/schema";
+import {
+  type DbClientLevel,
+  type DbClientLoginKind,
+  dbClientAccess,
+  isElevated,
+  loginKindFor,
+  planRun,
+  type RunUnit,
+} from "@/lib/db-client/access";
+import {
+  buildCatalog,
+  catalogSql,
+  type DbCatalog,
+  tableMetaOf,
+  tableMetaSql,
+} from "@/lib/db-client/catalog";
+import type { StatementKind } from "@/lib/db-client/classify";
+import {
+  type BuiltEdit,
+  buildEditStatement,
+  type EditTableMeta,
+  type GridEdit,
+  GridEditError,
+} from "@/lib/db-client/edits";
+import {
+  dbClientConfirmRequired,
+  dbClientCursorExpired,
+  dbClientInvalidEdit,
+  dbClientNoPrimaryKey,
+  dbClientNoTransaction,
+  dbClientReadOnlyAccess,
+  dbClientScriptTooLarge,
+  dbClientTransactionAborted,
+  isCodedDbClientError,
+} from "@/lib/db-client/errors";
+import {
+  type ColumnMeta,
+  type DbHandle,
+  openDbHandle,
+} from "@/lib/db-client/handle";
+import {
+  commitTransaction,
+  createSessionRegistry,
+  type DbClientSession,
+  type OpenedConnection,
+  probeTransaction,
+  rollbackTransaction,
+  type SessionInfo,
+  type SessionRegistry,
+  type TransactionEndReason,
+} from "@/lib/db-client/sessions";
+import { acquireSsh } from "@/lib/db-client/ssh-pool";
+import {
+  type StatementFailure,
+  statementException,
+  statementFailure,
+} from "@/lib/db-client/statement-error";
+import { resolveTarget } from "@/lib/db-client/target";
+import {
+  environmentName,
+  loadEnvironmentWithServers,
+} from "@/lib/environments";
+import type { ProjectPermissions } from "@/lib/permissions";
+import type { DatabaseType } from "@/lib/services";
+import { findService } from "@/lib/services";
+import { uuidSchema } from "@/lib/validation";
+import { CodedHTTPException, forbidden, notFound } from "@/server/errors";
+import {
+  dbClientCredentials,
+  dbServiceRowOf,
+  ensureDatabaseGrant,
+} from "@/server/services/db-client-access";
+
+// The DB client's actions (spec Goals 3, 5, 7-10), each a scope-taking core
+// `…For(scope, environmentId, database, …)` so the routes and, later, the
+// MCP and Assistant adapters share one implementation with its permission,
+// environment rule, typed confirm and audit.
+//
+// Every core: the project must be visible (else 404) and grant
+// database:query (else 403); the access level (lib/db-client/access) picks
+// the session's login; opening a session first runs ensureDatabaseGrant
+// (the database boundary: only the environment's own databases) and only
+// then reads the credentials. The login is the barrier: a read session's
+// write, or a data session's DDL, is refused by the engine and reported as
+// dbClientPermissionDenied.
+//
+// Runs: the script is split and classified; statements that need the typed
+// confirm (destructive ones; every non-read one for admin/infra outside the
+// disposable kinds) refuse the run with dbClientConfirmRequired unless
+// `confirmDatabase` is exactly the database name. Statements (on SQL Server
+// whole batches) run in order and the run stops at the first failure. Each
+// result returns its first 1,000 rows; up to 50,000 are kept in the session
+// for "load more" (fetchMoreFor) within a memory budget; cell text and
+// binary values are cut at 64 KiB (marked in `truncatedCells`).
+//
+// Audit: one `database.queryRun` activity row per executed run (SQL or grid
+// edits) with the statements' text redacted of literals, their kinds,
+// duration, rows affected and outcome; `database.transactionCommitted` and
+// `database.transactionRolledBack` (with the reason: the user, idle, the
+// session closing, a failed edit, a lost connection) for transactions. No
+// literal, password or engine detail line is ever written.
+
+export const PAGE_ROWS = 1_000;
+export const RESULT_ROWS = 50_000;
+export const CELL_LIMIT = 64 * 1024;
+// Rows kept for "load more" per session, roughly.
+export const BUFFER_BUDGET_BYTES = 64 * 1024 * 1024;
+export const MAX_SCRIPT_LENGTH = 1_000_000;
+export const MAX_EDITS = 1_000;
+// Read sessions run on the read-only login, whose role default (10 s) is
+// meant for the Assistant; people get the transaction idle time instead.
+export const READ_STATEMENT_TIMEOUT_MS = 5 * 60_000;
+// MySQL/MariaDB have no per-login idle timeout: an orphaned connection
+// ends after this (2× the session idle close).
+const MYSQL_WAIT_TIMEOUT_SECONDS = 1800;
+const MAX_AUDIT_TEXT = 8_000;
+
+/**
+ * The actions as data for the MCP/Assistant adapters (batch 12): the
+ * permission each needs, and whether it changes data (`byStatement`: the run
+ * plan's classification and typed confirm decide, see planRun).
+ */
+export const DB_CLIENT_ACTIONS = {
+  "dbClient.listObjects": {
+    permission: { database: ["query"] },
+    changes: "never",
+  },
+  "dbClient.query": {
+    permission: { database: ["query"] },
+    changes: "byStatement",
+  },
+  "dbClient.fetchMore": {
+    permission: { database: ["query"] },
+    changes: "never",
+  },
+  "dbClient.cancel": { permission: { database: ["query"] }, changes: "never" },
+  "dbClient.applyEdits": {
+    permission: { database: ["query"] },
+    changes: "always",
+  },
+  "dbClient.commit": { permission: { database: ["query"] }, changes: "always" },
+  "dbClient.rollback": {
+    permission: { database: ["query"] },
+    changes: "always",
+  },
+} as const satisfies Record<
+  string,
+  {
+    permission: ProjectPermissions;
+    changes: "never" | "always" | "byStatement";
+  }
+>;
+
+// --- Sessions ------------------------------------------------------------------------
+
+let registry: SessionRegistry = createSessionRegistry({
+  onTransactionEnded: recordTransactionEnd,
+});
+
+/** Replaces the session registry with one using `timings` (tests). */
+export async function resetDbClientSessionsForTests(
+  timings: { txIdleMs?: number; sessionIdleMs?: number } = {}
+): Promise<void> {
+  await registry.closeAll();
+  registry = createSessionRegistry({
+    timings,
+    onTransactionEnded: recordTransactionEnd,
+  });
+}
+
+async function recordTransactionEnd(
+  session: DbClientSession,
+  reason: TransactionEndReason,
+  via?: WriteVia
+): Promise<void> {
+  await recordActivity({
+    actorId: session.info.userId,
+    action: "database.transactionRolledBack",
+    entityType: "environment",
+    entityId: session.info.environmentId,
+    data: {
+      environment: session.info.environmentName,
+      database: session.info.database,
+      reason,
+      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+    },
+  });
+}
+
+// --- Context -------------------------------------------------------------------------
+
+type Context = {
+  scope: AccessScope;
+  environmentId: string;
+  projectId: string;
+  environmentName: string;
+  database: string;
+  service: ServiceWithServer;
+  engine: DatabaseType;
+  level: Exclude<DbClientLevel, "none">;
+  login: DbClientLoginKind;
+  elevated: boolean;
+};
+
+function coded(
+  status: 403 | 409,
+  code: string,
+  message: string,
+  params?: Record<string, string | number>
+): CodedHTTPException {
+  return new CodedHTTPException(status, code, message, params);
+}
+
+async function contextFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string
+): Promise<Context> {
+  if (!uuidSchema.safeParse(environmentId).success) notFound();
+  const environment = await loadEnvironmentWithServers(environmentId);
+  if (!environment || !scope.projectRoles[environment.projectId]) notFound();
+  const level = dbClientAccess(scope, environment);
+  if (level === "none") forbidden();
+  const service = findService(environment, "db");
+  if (!(service?.dbType && service.dbName)) {
+    throw coded(409, "dbClientNoDatabase", "This environment has no database");
+  }
+  if (
+    typeof database !== "string" ||
+    database.length === 0 ||
+    database.length > 256
+  ) {
+    throw coded(
+      409,
+      "dbClientDatabaseNotAllowed",
+      "Not one of this environment's databases",
+      { database: String(database).slice(0, 256) }
+    );
+  }
+  return {
+    scope,
+    environmentId,
+    projectId: environment.projectId,
+    environmentName: (await environmentName(environmentId)) ?? environment.name,
+    database,
+    service,
+    engine: service.dbType,
+    level,
+    login: loginKindFor(
+      level,
+      service.dbKind === "shared"
+    ) as DbClientLoginKind,
+    elevated: isElevated(scope, environment),
+  };
+}
+
+function infoOf(ctx: Context): SessionInfo {
+  return {
+    userId: ctx.scope.userId,
+    environmentId: ctx.environmentId,
+    database: ctx.database,
+    environmentName: ctx.environmentName,
+    projectId: ctx.projectId,
+    engine: ctx.engine,
+    login: ctx.login,
+  };
+}
+
+const MISSING_LOGIN: Record<DbClientLoginKind, [string, string]> = {
+  full: ["dbClientDisabled", "DB client access is off for this environment"],
+  data: [
+    "dbClientDataLoginMissing",
+    "This environment has no data login for the DB client",
+  ],
+  read: [
+    "dbClientReadOnlyLoginMissing",
+    "Read-only access needs the read-only login, which is off",
+  ],
+};
+
+/**
+ * A new driver connection for the session: the boundary and grant first
+ * (ensureDatabaseGrant), then the credentials as stored after it.
+ */
+async function connect(ctx: Context): Promise<OpenedConnection> {
+  await ensureDatabaseGrant(ctx.service, ctx.database, ctx.login);
+  const fresh = await loadEnvironmentWithServers(ctx.environmentId);
+  const service = (fresh && findService(fresh, "db")) ?? ctx.service;
+  const creds = await dbClientCredentials(service, ctx.login);
+  if (!creds) {
+    const [code, message] = MISSING_LOGIN[ctx.login];
+    throw coded(409, code, message);
+  }
+  const row = await dbServiceRowOf(service);
+  const lease = await acquireSsh(service.serverId);
+  let handle: DbHandle | null = null;
+  try {
+    const target = await resolveTarget(row, ctx.database, lease.client);
+    handle = await openDbHandle(
+      target,
+      creds,
+      lease.client,
+      ctx.login === "read"
+        ? { statementTimeoutMs: READ_STATEMENT_TIMEOUT_MS }
+        : {}
+    );
+    await initSession(ctx.engine, handle, ctx.login);
+    return { handle, release: () => lease.release() };
+  } catch (error) {
+    await handle?.close().catch(() => {});
+    lease.release();
+    if (isCodedDbClientError(error) || error instanceof CodedHTTPException) {
+      throw error;
+    }
+    throw statementException(
+      statementFailure(ctx.engine, error, {
+        cancelRequested: false,
+        timeoutSeconds: null,
+      })
+    );
+  }
+}
+
+/** Session settings: timeouts the logins don't carry themselves. */
+async function initSession(
+  engine: DatabaseType,
+  handle: DbHandle,
+  login: DbClientLoginKind
+): Promise<void> {
+  const read = login === "read";
+  if (engine === "postgres") {
+    if (read) {
+      await handle.run(`set statement_timeout = ${READ_STATEMENT_TIMEOUT_MS}`);
+    }
+    return;
+  }
+  if (engine === "mysql") {
+    await handle.run(
+      `SET SESSION wait_timeout = ${MYSQL_WAIT_TIMEOUT_SECONDS}`
+    );
+    if (!read) return;
+    const version = await handle.run("SELECT VERSION()", [], { maxRows: 1 });
+    const mariadb = /mariadb/i.test(String(version.rows[0]?.[0] ?? ""));
+    await handle.run(
+      mariadb
+        ? `SET SESSION max_statement_time = ${READ_STATEMENT_TIMEOUT_MS / 1000}`
+        : `SET SESSION max_execution_time = ${READ_STATEMENT_TIMEOUT_MS}`
+    );
+  }
+  // SQL Server: the request timeout (openDbHandle's statementTimeoutMs).
+}
+
+function sessionFor(ctx: Context): Promise<DbClientSession> {
+  return registry.open(infoOf(ctx), () => connect(ctx));
+}
+
+function failureOf(session: DbClientSession, error: unknown): StatementFailure {
+  return statementFailure(session.info.engine, error, {
+    cancelRequested: session.cancelRequested,
+    timeoutSeconds:
+      session.info.login === "read" ? READ_STATEMENT_TIMEOUT_MS / 1000 : null,
+  });
+}
+
+/** After statements ran: what the engine says about the transaction. */
+async function syncTransaction(session: DbClientSession): Promise<void> {
+  if (session.closed) return;
+  let open: boolean;
+  try {
+    open = await probeTransaction(session);
+  } catch {
+    open = session.inTransaction;
+  }
+  // The user ended the handle's transaction with a COMMIT/ROLLBACK of
+  // their own: settle the handle's state.
+  if (!open && session.handle.inTransaction) {
+    await session.handle.rollback().catch(() => {});
+  }
+  session.engineTx = open && !session.handle.inTransaction;
+}
+
+// --- Results ---------------------------------------------------------------------
+
+export type RunStatementResult = {
+  index: number;
+  kind: StatementKind;
+  start: number;
+  end: number;
+  batch: number;
+  columns: ColumnMeta[];
+  // The first page.
+  rows: unknown[][];
+  // Rows read (the first page and the kept rest).
+  rowCount: number;
+  rowsAffected: number | null;
+  // More rows existed than were kept (50,000, or the memory budget).
+  truncated: boolean;
+  moreResultSets: boolean;
+  durationMs: number;
+  // "Load more" for the rows past the first page; null when there are none.
+  cursorId: string | null;
+  // [row, column] of the first page's cells cut at CELL_LIMIT.
+  truncatedCells: [number, number][];
+};
+
+export type RunStatementError = {
+  index: number;
+  kind: StatementKind;
+  start: number;
+  end: number;
+  batch: number;
+  error: StatementFailure;
+};
+
+export type RunOutcome = "ok" | "error" | "cancelled";
+
+/** What runQueryFor hands to `onRecorded` (history, Task 5). */
+export type RecordedRun = {
+  runId: string;
+  userId: string;
+  projectId: string;
+  environmentId: string;
+  database: string;
+  script: string;
+  kinds: StatementKind[];
+  durationMs: number;
+  outcome: RunOutcome;
+  errorCode: string | null;
+  rowsAffected: number | null;
+};
+
+type Cell = { value: unknown; cut: boolean; size: number };
+
+function limitCell(value: unknown): Cell {
+  if (typeof value === "string") {
+    return value.length > CELL_LIMIT
+      ? { value: value.slice(0, CELL_LIMIT), cut: true, size: CELL_LIMIT * 2 }
+      : { value, cut: false, size: value.length * 2 };
+  }
+  if (value instanceof Uint8Array) {
+    return value.byteLength > CELL_LIMIT
+      ? { value: value.subarray(0, CELL_LIMIT), cut: true, size: CELL_LIMIT }
+      : { value, cut: false, size: value.byteLength };
+  }
+  return { value, cut: false, size: 16 };
+}
+
+function bufferedBytes(session: DbClientSession): number {
+  let bytes = 0;
+  for (const cursor of session.cursors.values()) bytes += cursor.bytes;
+  return bytes;
+}
+
+async function runUnit(
+  session: DbClientSession,
+  unit: RunUnit,
+  index: number
+): Promise<RunStatementResult> {
+  const rows: unknown[][] = [];
+  const truncatedCells: [number, number][] = [];
+  const budget = BUFFER_BUDGET_BYTES - bufferedBytes(session);
+  let bytes = 0;
+  let overBudget = false;
+  const summary = await session.handle.stream(
+    unit.text,
+    (page) => {
+      for (const row of page) {
+        if (overBudget) return;
+        const r = rows.length;
+        rows.push(
+          row.map((value, c) => {
+            const cell = limitCell(value);
+            if (cell.cut) truncatedCells.push([r, c]);
+            bytes += cell.size;
+            return cell.value;
+          })
+        );
+        bytes += 32;
+        if (bytes > budget && rows.length > PAGE_ROWS) overBudget = true;
+      }
+    },
+    { pageSize: PAGE_ROWS, maxRows: RESULT_ROWS }
+  );
+  let cursorId: string | null = null;
+  if (rows.length > PAGE_ROWS) {
+    cursorId = randomUUID();
+    session.cursors.set(cursorId, {
+      id: cursorId,
+      rows,
+      next: PAGE_ROWS,
+      truncatedCells,
+      bytes,
+    });
+  }
+  return {
+    index,
+    kind: unit.kind,
+    start: unit.start,
+    end: unit.end,
+    batch: unit.batch,
+    columns: summary.columns,
+    rows: rows.slice(0, PAGE_ROWS),
+    rowCount: rows.length,
+    rowsAffected: summary.rowsAffected,
+    truncated: summary.truncated || overBudget,
+    moreResultSets: summary.moreResultSets,
+    durationMs: summary.durationMs,
+    cursorId,
+    truncatedCells: truncatedCells.filter(([r]) => r < PAGE_ROWS),
+  };
+}
+
+// --- Audit -------------------------------------------------------------------------
+
+function auditText(engine: DatabaseType, statements: string[]): string {
+  const text = statements.map((s) => redactLiterals(s, engine)).join(";\n");
+  return text.length > MAX_AUDIT_TEXT
+    ? `${text.slice(0, MAX_AUDIT_TEXT)}…`
+    : text;
+}
+
+async function auditRun(
+  ctx: Context,
+  run: {
+    source: "sql" | "grid";
+    statements: string[];
+    kinds: StatementKind[];
+    durationMs: number;
+    rowsAffected: number | null;
+    outcome: RunOutcome;
+    errorCode: string | null;
+    confirmed: boolean;
+    via?: WriteVia;
+  }
+): Promise<void> {
+  await recordActivity({
+    actorId: ctx.scope.userId,
+    action: "database.queryRun",
+    entityType: "environment",
+    entityId: ctx.environmentId,
+    data: {
+      environment: ctx.environmentName,
+      database: ctx.database,
+      access: ctx.login,
+      source: run.source,
+      count: run.statements.length,
+      kinds: run.kinds.join(","),
+      statements: auditText(ctx.engine, run.statements),
+      durationMs: run.durationMs,
+      rowsAffected: run.rowsAffected ?? -1,
+      outcome: run.outcome,
+      ...(run.errorCode && { errorCode: run.errorCode }),
+      ...(run.confirmed && { confirmed: "true" }),
+      ...(run.via && {
+        viaClient: run.via.client,
+        viaClientId: run.via.clientId,
+      }),
+    },
+  });
+}
+
+const outcomeOf = (failure: StatementFailure | null): RunOutcome =>
+  failure === null
+    ? "ok"
+    : failure.code === "dbClientCancelled"
+      ? "cancelled"
+      : "error";
+
+const sumAffected = (values: (number | null)[]): number | null =>
+  values.reduce<number | null>(
+    (sum, v) => (v === null ? sum : (sum ?? 0) + v),
+    null
+  );
+
+// --- Cores ---------------------------------------------------------------------------
+
+/** The caller's access to an environment's database, for the UI's badge. */
+export async function dbClientAccessFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<{
+  level: Exclude<DbClientLevel, "none">;
+  login: DbClientLoginKind;
+  elevated: boolean;
+  engine: DatabaseType;
+  database: string;
+}> {
+  if (!uuidSchema.safeParse(environmentId).success) notFound();
+  const environment = await loadEnvironmentWithServers(environmentId);
+  if (!environment) notFound();
+  const service = findService(environment, "db");
+  const ctx = await contextFor(scope, environmentId, service?.dbName ?? "");
+  return {
+    level: ctx.level,
+    login: ctx.login,
+    elevated: ctx.elevated,
+    engine: ctx.engine,
+    database: ctx.service.dbName as string,
+  };
+}
+
+/** Schemas, tables and views with columns and primary keys (Goals 5-6). */
+export async function listObjectsFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string
+): Promise<DbCatalog> {
+  const ctx = await contextFor(scope, environmentId, database);
+  const session = await sessionFor(ctx);
+  return registry.exclusive(session, async () => {
+    const sql = catalogSql(ctx.engine);
+    try {
+      const objects = await session.handle.run(sql.objects, [], {
+        maxRows: RESULT_ROWS,
+      });
+      const columns = await session.handle.run(sql.columns, [], {
+        maxRows: RESULT_ROWS,
+      });
+      return buildCatalog(
+        objects.rows,
+        columns.rows,
+        objects.truncated || columns.truncated
+      );
+    } catch (error) {
+      if (isCodedDbClientError(error)) throw error;
+      throw statementException(failureOf(session, error));
+    }
+  });
+}
+
+/**
+ * Runs a script (Goal 5). Refuses with dbClientConfirmRequired (the
+ * statements' indexes, never their text) unless `confirmDatabase` is the
+ * database's exact name when any statement needs the typed confirm; with
+ * dbClientBusy while the session runs another statement. Statement
+ * failures come back in `results` (the run stops there), coded.
+ */
+export async function runQueryFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  script: string,
+  opts: {
+    confirmDatabase?: string;
+    via?: WriteVia;
+    onRecorded?: (run: RecordedRun) => void | Promise<void>;
+  } = {}
+): Promise<{
+  runId: string;
+  results: (RunStatementResult | RunStatementError)[];
+  inTransaction: boolean;
+}> {
+  if (typeof script !== "string" || script.length > MAX_SCRIPT_LENGTH) {
+    throw dbClientScriptTooLarge(MAX_SCRIPT_LENGTH);
+  }
+  const ctx = await contextFor(scope, environmentId, database);
+  const plan = planRun(ctx.engine, script, {
+    login: ctx.login,
+    elevated: ctx.elevated,
+  });
+  const confirmed = plan.confirm.length > 0;
+  if (confirmed && opts.confirmDatabase !== database) {
+    throw dbClientConfirmRequired(database, plan.confirm);
+  }
+  const runId = randomUUID();
+  if (plan.units.length === 0) {
+    const existing = registry.get(infoOf(ctx));
+    return {
+      runId,
+      results: [],
+      inTransaction: existing?.inTransaction ?? false,
+    };
+  }
+  const session = await sessionFor(ctx);
+  const results: (RunStatementResult | RunStatementError)[] = [];
+  const ran: RunUnit[] = [];
+  let failure: StatementFailure | null = null;
+  const started = performance.now();
+  await registry.exclusive(session, async () => {
+    // A new run's results replace the last run's kept rows.
+    session.cursors.clear();
+    for (const [index, unit] of plan.units.entries()) {
+      ran.push(unit);
+      try {
+        results.push(await runUnit(session, unit, index));
+      } catch (error) {
+        failure = failureOf(session, error);
+        results.push({
+          index,
+          kind: unit.kind,
+          start: unit.start,
+          end: unit.end,
+          batch: unit.batch,
+          error: failure,
+        });
+        break;
+      }
+    }
+    if (
+      (failure as StatementFailure | null)?.code === "dbClientConnectionLost"
+    ) {
+      await registry.close(session, "connectionLost");
+      return;
+    }
+    await syncTransaction(session);
+  });
+  const durationMs = Math.round(performance.now() - started);
+  const statements = ran.flatMap((u) =>
+    u.statements.map((i) => plan.statements[i]?.text ?? "")
+  );
+  const kinds = ran.flatMap((u) =>
+    u.statements.map((i) => plan.statements[i]?.kind ?? "destructive")
+  );
+  const rowsAffected = sumAffected(
+    results.map((r) => ("error" in r ? null : r.rowsAffected))
+  );
+  const finalFailure = failure as StatementFailure | null;
+  const outcome = outcomeOf(finalFailure);
+  await auditRun(ctx, {
+    source: "sql",
+    statements,
+    kinds,
+    durationMs,
+    rowsAffected,
+    outcome,
+    errorCode: finalFailure?.code ?? null,
+    confirmed,
+    via: opts.via,
+  });
+  if (opts.onRecorded) {
+    try {
+      await opts.onRecorded({
+        runId,
+        userId: scope.userId,
+        projectId: ctx.projectId,
+        environmentId,
+        database,
+        script,
+        kinds,
+        durationMs,
+        outcome,
+        errorCode: finalFailure?.code ?? null,
+        rowsAffected,
+      });
+    } catch (error) {
+      console.error("Recording a DB client run failed:", error);
+    }
+  }
+  return { runId, results, inTransaction: session.inTransaction };
+}
+
+/** Cancels the caller's running statement on that database, if any. */
+export async function cancelQueryFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string
+): Promise<{ cancelled: boolean }> {
+  const ctx = await contextFor(scope, environmentId, database);
+  const session = registry.get(infoOf(ctx));
+  if (!session?.busy) return { cancelled: false };
+  session.cancelRequested = true;
+  try {
+    await session.handle.cancel();
+  } catch {
+    return { cancelled: false };
+  }
+  return { cancelled: true };
+}
+
+/** The next page of a result's kept rows (dbClientCursorExpired once gone). */
+export async function fetchMoreFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  cursorId: string
+): Promise<{
+  rows: unknown[][];
+  // Index of the first row in the whole result.
+  offset: number;
+  truncatedCells: [number, number][];
+  cursorId: string | null;
+}> {
+  const ctx = await contextFor(scope, environmentId, database);
+  const session = registry.get(infoOf(ctx));
+  const cursor = session?.cursors.get(cursorId);
+  if (!(session && cursor)) throw dbClientCursorExpired();
+  const offset = cursor.next;
+  const rows = cursor.rows.slice(offset, offset + PAGE_ROWS);
+  cursor.next += rows.length;
+  const truncatedCells = cursor.truncatedCells
+    .filter(([r]) => r >= offset && r < cursor.next)
+    .map(([r, c]): [number, number] => [r - offset, c]);
+  const done = cursor.next >= cursor.rows.length;
+  if (done) session.cursors.delete(cursorId);
+  return { rows, offset, truncatedCells, cursorId: done ? null : cursorId };
+}
+
+export type AppliedEdit =
+  | { index: number; sql: string; rowsAffected: number | null }
+  | { index: number; sql: string; error: StatementFailure };
+
+const tableLabel = (t: GridEdit["table"]) => `${t.schema}.${t.name}`;
+
+async function tableMeta(
+  session: DbClientSession,
+  table: GridEdit["table"]
+): Promise<EditTableMeta> {
+  let rows: unknown[][];
+  try {
+    rows = (
+      await session.handle.run(
+        tableMetaSql(session.info.engine),
+        [table.schema, table.name],
+        { maxRows: RESULT_ROWS }
+      )
+    ).rows;
+  } catch (error) {
+    if (isCodedDbClientError(error)) throw error;
+    throw statementException(failureOf(session, error));
+  }
+  const meta = tableMetaOf(rows);
+  if (!meta) throw dbClientInvalidEdit(tableLabel(table), "unknownTable");
+  if (meta.primaryKey.length === 0) {
+    throw dbClientNoPrimaryKey(tableLabel(table));
+  }
+  return meta;
+}
+
+function validEdits(edits: unknown): GridEdit[] {
+  if (!Array.isArray(edits) || edits.length === 0 || edits.length > MAX_EDITS) {
+    throw dbClientInvalidEdit("", "count");
+  }
+  for (const edit of edits as GridEdit[]) {
+    if (
+      typeof edit?.table?.schema !== "string" ||
+      typeof edit.table.name !== "string" ||
+      !["update", "insert", "delete"].includes(edit.op)
+    ) {
+      throw dbClientInvalidEdit("", "shape");
+    }
+  }
+  return edits as GridEdit[];
+}
+
+/**
+ * Applies grid edits (Goal 7) in the session's transaction, beginning one
+ * when none is open, and keeps it open for commitFor / rollbackFor. Rows
+ * are addressed by the table's whole primary key with parameters only
+ * (dbClientNoPrimaryKey for a table without one). A failing statement
+ * rolls the whole transaction back (recorded) and is returned coded. A
+ * read session is refused (dbClientReadOnlyAccess); admin/infra outside the
+ * disposable kinds confirm by typing the database name.
+ */
+export async function applyEditsFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  edits: GridEdit[],
+  opts: { confirmDatabase?: string; via?: WriteVia } = {}
+): Promise<{ runId: string; results: AppliedEdit[]; inTransaction: boolean }> {
+  const list = validEdits(edits);
+  const ctx = await contextFor(scope, environmentId, database);
+  if (ctx.login === "read") throw dbClientReadOnlyAccess();
+  if (ctx.elevated && opts.confirmDatabase !== database) {
+    throw dbClientConfirmRequired(
+      database,
+      list.map((_, i) => i)
+    );
+  }
+  const session = await sessionFor(ctx);
+  const runId = randomUUID();
+  const results: AppliedEdit[] = [];
+  let failure: StatementFailure | null = null;
+  let built: BuiltEdit[] = [];
+  const started = performance.now();
+  await registry.exclusive(session, async () => {
+    const metas = new Map<string, EditTableMeta>();
+    for (const edit of list) {
+      const key = JSON.stringify([edit.table.schema, edit.table.name]);
+      if (!metas.has(key)) metas.set(key, await tableMeta(session, edit.table));
+    }
+    built = list.map((edit) => {
+      const meta = metas.get(
+        JSON.stringify([edit.table.schema, edit.table.name])
+      ) as EditTableMeta;
+      try {
+        return buildEditStatement(ctx.engine, edit, meta);
+      } catch (error) {
+        if (!(error instanceof GridEditError)) throw error;
+        if (error.reason === "noPrimaryKey") {
+          throw dbClientNoPrimaryKey(tableLabel(edit.table));
+        }
+        throw dbClientInvalidEdit(
+          tableLabel(edit.table),
+          error.reason,
+          error.column
+        );
+      }
+    });
+    if (!session.inTransaction) await session.handle.begin();
+    for (const [index, statement] of built.entries()) {
+      try {
+        const result = await session.handle.run(
+          statement.sql,
+          statement.params,
+          {
+            maxRows: 1,
+          }
+        );
+        results.push({
+          index,
+          sql: statement.sql,
+          rowsAffected: result.rowsAffected,
+        });
+      } catch (error) {
+        failure = failureOf(session, error);
+        results.push({ index, sql: statement.sql, error: failure });
+        break;
+      }
+    }
+    if (failure === null) return;
+    if ((failure as StatementFailure).code === "dbClientConnectionLost") {
+      await registry.close(session, "connectionLost");
+      return;
+    }
+    try {
+      await rollbackTransaction(session);
+    } catch {
+      // The engine already ended it, or the connection is going.
+    }
+    await syncTransaction(session);
+    await recordTransactionEnd(session, "error", opts.via);
+  });
+  const finalFailure = failure as StatementFailure | null;
+  await auditRun(ctx, {
+    source: "grid",
+    statements: results.map((r) => r.sql),
+    kinds: results.map(() => "write"),
+    durationMs: Math.round(performance.now() - started),
+    rowsAffected: sumAffected(
+      results.map((r) => ("error" in r ? null : r.rowsAffected))
+    ),
+    outcome: outcomeOf(finalFailure),
+    errorCode: finalFailure?.code ?? null,
+    confirmed: ctx.elevated,
+    via: opts.via,
+  });
+  return { runId, results, inTransaction: session.inTransaction };
+}
+
+async function endTransaction(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  commit: boolean,
+  via?: WriteVia
+): Promise<{ inTransaction: boolean }> {
+  const ctx = await contextFor(scope, environmentId, database);
+  const session = registry.get(infoOf(ctx));
+  if (!session?.inTransaction) throw dbClientNoTransaction();
+  let failure: StatementFailure | null = null;
+  await registry.exclusive(session, async () => {
+    try {
+      // Postgres answers COMMIT in a failed transaction with a silent
+      // ROLLBACK: say so instead of recording a commit.
+      if (commit && (await pgTransactionFailed(session))) {
+        failure = {
+          code: "dbClientTransactionAborted",
+          params: {},
+        };
+        await rollbackTransaction(session);
+      } else if (commit) await commitTransaction(session);
+      else await rollbackTransaction(session);
+    } catch (error) {
+      failure = failureOf(session, error);
+      if (failure.code === "dbClientConnectionLost") {
+        await registry.close(session, "connectionLost");
+        return;
+      }
+    }
+    await syncTransaction(session);
+  });
+  const finalFailure = failure as StatementFailure | null;
+  if (finalFailure) {
+    // A failed COMMIT ends the transaction (rolled back by the engine).
+    if (commit && !session.inTransaction && !session.closed) {
+      await recordTransactionEnd(session, "error", via);
+    }
+    if (finalFailure.code === "dbClientTransactionAborted") {
+      throw dbClientTransactionAborted();
+    }
+    if (finalFailure.code === "dbClientConnectionLost") {
+      throw new CodedHTTPException(
+        502,
+        finalFailure.code,
+        "The connection to the database was closed"
+      );
+    }
+    throw statementException(finalFailure);
+  }
+  if (commit) {
+    await recordActivity({
+      actorId: scope.userId,
+      action: "database.transactionCommitted",
+      entityType: "environment",
+      entityId: environmentId,
+      data: {
+        environment: ctx.environmentName,
+        database,
+        ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      },
+    });
+  } else {
+    await recordTransactionEnd(session, "user", via);
+  }
+  return { inTransaction: session.inTransaction };
+}
+
+/** A Postgres transaction in the failed state (25P02 on any statement). */
+async function pgTransactionFailed(session: DbClientSession): Promise<boolean> {
+  if (session.info.engine !== "postgres") return false;
+  try {
+    await session.handle.run("select 1", [], { maxRows: 1 });
+    return false;
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "25P02") return true;
+    throw error;
+  }
+}
+
+/** Commits the session's open transaction (dbClientNoTransaction when none). */
+export function commitFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  opts: { via?: WriteVia } = {}
+): Promise<{ inTransaction: boolean }> {
+  return endTransaction(scope, environmentId, database, true, opts.via);
+}
+
+/** Rolls back the session's open transaction (dbClientNoTransaction when none). */
+export function rollbackFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  opts: { via?: WriteVia } = {}
+): Promise<{ inTransaction: boolean }> {
+  return endTransaction(scope, environmentId, database, false, opts.via);
+}

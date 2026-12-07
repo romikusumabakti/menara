@@ -30,7 +30,7 @@ import { Input } from "@/components/ui/input";
 import { RowActions } from "@/components/ui/row-actions";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { DbColumn, DbObject } from "@/lib/db-client/catalog";
-import { CELL_LIMIT } from "@/lib/db-client/limits";
+import { CELL_LIMIT, RESULT_ROWS } from "@/lib/db-client/limits";
 import type {
   TableCursor,
   TableFilter,
@@ -87,12 +87,52 @@ type GridRow = {
 
 type Editing = { rowId: string; column: number } | null;
 
+// The staged changes and the open editor live in a small store, not in
+// React state of the grid: each cell reads only its own slice
+// (useSyncExternalStore with a primitive selector), so a staged edit
+// re-renders the cells it touches, not every visible cell.
+type GridSnapshot = { staged: Staged; editing: Editing };
+
+type GridStore = {
+  get: () => GridSnapshot;
+  update: (next: (prev: GridSnapshot) => GridSnapshot) => void;
+  subscribe: (listener: () => void) => () => void;
+};
+
+function createGridStore(): GridStore {
+  let snapshot: GridSnapshot = { staged: emptyStaged(), editing: null };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => snapshot,
+    update: (next) => {
+      snapshot = next(snapshot);
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+function useGridSelector<T>(
+  store: GridStore,
+  select: (s: GridSnapshot) => T
+): T {
+  return React.useSyncExternalStore(
+    store.subscribe,
+    () => select(store.get()),
+    () => select(store.get())
+  );
+}
+
+const NOT_STAGED = Symbol("not staged");
+
 type GridState = {
   columns: DbColumn[];
   primaryKey: string[];
   editable: boolean;
-  staged: Staged;
-  editing: Editing;
+  store: GridStore;
   startEdit: (row: GridRow, column: number) => void;
   stopEdit: () => void;
   setValue: (row: GridRow, column: number, value: StagedValue) => void;
@@ -108,10 +148,10 @@ function useGrid(): GridState {
   return grid;
 }
 
-async function copy(text: string, done: string) {
+async function copy(text: string, done: () => void) {
   try {
     await navigator.clipboard.writeText(text);
-    toast.success(done);
+    done();
   } catch {
     // No clipboard permission: nothing to report beyond the missing toast.
   }
@@ -123,7 +163,7 @@ export function DataGrid({
   schema,
   object,
   canChange,
-  onSession,
+  transactionOpen,
   onStagedChange,
 }: {
   target: Target;
@@ -132,8 +172,8 @@ export function DataGrid({
   object: DbObject;
   // The session may change data (full or data access).
   canChange: boolean;
-  // After every call that reached the session: whether a transaction is open.
-  onSession: (inTransaction: boolean) => void;
+  // A transaction is open on the session (an earlier Apply not committed).
+  transactionOpen: boolean;
   onStagedChange: (count: number) => void;
 }) {
   const t = useTranslations("databases.data");
@@ -163,23 +203,26 @@ export function DataGrid({
     refetchOnWindowFocus: false,
   });
 
-  // Every page read reached the session: report its transaction.
-  const lastPage = pages.data?.pages.at(-1);
-  const reportSession = React.useEffectEvent((open: boolean) =>
-    onSession(open)
-  );
-  React.useEffect(() => {
-    if (lastPage) reportSession(lastPage.inTransaction);
-  }, [lastPage]);
-
   const first = pages.data?.pages[0];
   const columns = first?.columns ?? null;
   const primaryKey = first?.primaryKey ?? [];
   const editable =
     canChange && object.type === "table" && primaryKey.length > 0;
 
-  const [staged, setStaged] = React.useState<Staged>(emptyStaged);
-  const [editing, setEditing] = React.useState<Editing>(null);
+  const [store] = React.useState(createGridStore);
+  const staged = useGridSelector(store, (s) => s.staged);
+  const setStaged = React.useCallback(
+    (next: Staged | ((prev: Staged) => Staged)) =>
+      store.update((prev) => ({
+        ...prev,
+        staged: typeof next === "function" ? next(prev.staged) : next,
+      })),
+    [store]
+  );
+  const setEditing = React.useCallback(
+    (editing: Editing) => store.update((prev) => ({ ...prev, editing })),
+    [store]
+  );
   const count = stagedCount(staged);
   const reportStaged = React.useEffectEvent((n: number) => onStagedChange(n));
   React.useEffect(() => {
@@ -215,14 +258,16 @@ export function DataGrid({
     }
     return out;
   }, [columns, primaryKey, pages.data, staged.inserts]);
+  const loaded = rows.length - staged.inserts.length;
+  // The client keeps at most RESULT_ROWS rows, as a SQL result does.
+  const capped = loaded >= RESULT_ROWS && pages.hasNextPage;
 
   const grid = React.useMemo<GridState>(
     () => ({
       columns: columns ?? [],
       primaryKey,
       editable,
-      staged,
-      editing,
+      store,
       startEdit: (row, column) => setEditing({ rowId: row.id, column }),
       stopEdit: () => setEditing(null),
       setValue: (row, column, value) => {
@@ -276,17 +321,33 @@ export function DataGrid({
           inserts: prev.inserts.filter((i) => i.id !== id),
         })),
     }),
-    [columns, primaryKey, editable, staged, editing]
+    [columns, primaryKey, editable, store, setStaged, setEditing]
   );
 
   const tableColumns = React.useMemo<DataTableColumnDef<GridRow>[]>(() => {
     if (!columns) return [];
-    const defs: DataTableColumnDef<GridRow>[] = columns.map(
-      (column, index) => ({
+    // The row actions come first: a wide table scrolls, they stay in reach.
+    const defs: DataTableColumnDef<GridRow>[] = [
+      {
+        id: "__actions",
+        enableSorting: false,
+        enableHiding: false,
+        header: () => <span className="sr-only">{t("rowActions")}</span>,
+        cell: ({ row }) => <RowMenu row={row.original} />,
+        meta: { headClassName: "w-20", cellClassName: "w-20" },
+      },
+    ];
+    for (const [index, column] of columns.entries()) {
+      defs.push({
         id: column.name,
         accessorFn: (row: GridRow) => row.cells[index],
+        // The type is the header's tooltip (and read out after the name).
         header: ({ column: c }) => (
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            data-slot="data-column-header"
+            title={`${column.name}: ${column.type}`}
+            className="flex min-w-0 items-center gap-1"
+          >
             {primaryKey.includes(column.name) ? (
               <KeyRound
                 className="size-3.5 shrink-0 text-muted-foreground"
@@ -294,23 +355,13 @@ export function DataGrid({
               />
             ) : null}
             <DataTableColumnHeader column={c} title={column.name} />
-            <span className="truncate text-xs font-normal text-muted-foreground">
-              {column.type}
-            </span>
+            <span className="sr-only">{column.type}</span>
           </span>
         ),
         cell: ({ row }) => <DataCell row={row.original} column={index} />,
         meta: { cellClassName: "max-w-80" },
-      })
-    );
-    defs.push({
-      id: "__actions",
-      enableSorting: false,
-      enableHiding: false,
-      header: () => <span className="sr-only">{t("rowActions")}</span>,
-      cell: ({ row }) => <RowMenu row={row.original} />,
-      meta: { headClassName: "w-20", cellClassName: "w-20" },
-    });
+      });
+    }
     return defs;
   }, [columns, primaryKey, t]);
 
@@ -353,21 +404,32 @@ export function DataGrid({
   async function apply(reviewed: ReviewedEdit[], confirmDatabase?: string) {
     setApplying(true);
     setRefusal(null);
+    // A failing statement rolls the whole transaction back, an earlier
+    // Apply's uncommitted changes included.
+    const earlier = transactionOpen;
     try {
       const result = await applyDbEdits(
         target,
         reviewed.map((r) => r.edit),
         confirmDatabase
       );
-      onSession(result.inTransaction);
       const failed = result.results.find(
         (r): r is Extract<typeof r, { error: unknown }> => "error" in r
       );
       setReviewing(null);
       if (failed) {
         setRefusal(
-          `${t("applyFailed", { number: failed.index + 1 })} ${errorText(failed.error)}`
+          [
+            t("applyFailed", { number: failed.index + 1 }),
+            earlier ? t("applyFailedEarlier") : null,
+            errorText(failed.error),
+          ]
+            .filter(Boolean)
+            .join(" ")
         );
+        if (earlier) {
+          await queryClient.invalidateQueries({ queryKey: dbTableKey(target) });
+        }
         return;
       }
       setStaged(emptyStaged());
@@ -437,8 +499,8 @@ export function DataGrid({
         : primaryKey.length === 0
           ? t("readOnlyNoKey")
           : null,
+    capped ? t("capped", { max: RESULT_ROWS }) : null,
   ].filter((note): note is string => note !== null);
-  const loaded = rows.filter((r) => !r.isNew).length;
 
   return (
     <GridContext value={grid}>
@@ -478,10 +540,12 @@ export function DataGrid({
             isPending={pages.isRefetching}
             infinite={{
               total: null,
-              hasNextPage: pages.hasNextPage,
+              hasNextPage: pages.hasNextPage && !capped,
               isFetchingNextPage: pages.isFetchingNextPage,
               isError: pages.isFetchNextPageError,
-              fetchNextPage: () => void pages.fetchNextPage(),
+              fetchNextPage: () => {
+                if (!capped) void pages.fetchNextPage();
+              },
             }}
             toolbar={
               <>
@@ -575,12 +639,14 @@ export function DataGrid({
 }
 
 /** The row's actions: delete (or keep, or drop a new row) and copy. */
-function RowMenu({ row }: { row: GridRow }) {
+const RowMenu = React.memo(function RowMenu({ row }: { row: GridRow }) {
   const t = useTranslations("databases.data");
   const grid = useGrid();
-  const deleted = grid.staged.deletes.has(row.id);
-  const copyRow = () =>
-    void copy(row.cells.map(copyText).join("\t"), t("copied"));
+  const deleted = useGridSelector(grid.store, (s) =>
+    s.staged.deletes.has(row.id)
+  );
+  const copied = () => toast.success(t("copied"));
+  const copyRow = () => void copy(row.cells.map(copyText).join("\t"), copied);
   const copyJson = () =>
     void copy(
       JSON.stringify(
@@ -590,7 +656,7 @@ function RowMenu({ row }: { row: GridRow }) {
         null,
         2
       ),
-      t("copied")
+      copied
     );
   return (
     <RowActions
@@ -620,22 +686,38 @@ function RowMenu({ row }: { row: GridRow }) {
       }
     />
   );
-}
+});
 
 /** One cell: its value (or the staged one), and the inline editor. */
-function DataCell({ row, column }: { row: GridRow; column: number }) {
+const DataCell = React.memo(function DataCell({
+  row,
+  column,
+}: {
+  row: GridRow;
+  column: number;
+}) {
   const t = useTranslations("databases.data");
   const grid = useGrid();
   const meta = grid.columns[column];
   const name = meta?.name ?? "";
   const original = row.cells[column] ?? null;
-  const deleted = grid.staged.deletes.has(row.id);
-  const stagedValues = row.isNew
-    ? grid.staged.inserts.find((i) => i.id === row.id)?.values
-    : grid.staged.updates.get(row.id)?.values;
-  const isStaged =
-    stagedValues !== undefined && Object.hasOwn(stagedValues, name);
-  const shown: WireCell = isStaged ? (stagedValues?.[name] ?? null) : original;
+  const deleted = useGridSelector(grid.store, (s) =>
+    s.staged.deletes.has(row.id)
+  );
+  const staged = useGridSelector(grid.store, (s) => {
+    const values = row.isNew
+      ? s.staged.inserts.find((i) => i.id === row.id)?.values
+      : s.staged.updates.get(row.id)?.values;
+    return values && Object.hasOwn(values, name)
+      ? (values[name] ?? null)
+      : NOT_STAGED;
+  });
+  const editingThis = useGridSelector(
+    grid.store,
+    (s) => s.editing?.rowId === row.id && s.editing.column === column
+  );
+  const isStaged = staged !== NOT_STAGED;
+  const shown: WireCell = staged === NOT_STAGED ? original : staged;
   const cut = row.cut.has(column);
   const binary = isBytesCell(original);
   const keyColumn = grid.primaryKey.includes(name);
@@ -645,8 +727,6 @@ function DataCell({ row, column }: { row: GridRow; column: number }) {
     grid.editable &&
     !deleted &&
     (row.isNew || (row.key !== null && !keyColumn && !binary && !cut));
-  const editingThis =
-    grid.editing?.rowId === row.id && grid.editing.column === column;
 
   if (editingThis && meta) {
     return (
@@ -694,7 +774,12 @@ function DataCell({ row, column }: { row: GridRow; column: number }) {
           window.getSelection()?.toString() === ""
         ) {
           event.preventDefault();
-          void copy(copyText(shown), t("copied"));
+          // A cut cell copies what was loaded, and says so.
+          void copy(copyText(shown), () =>
+            cut && !isStaged
+              ? toast.warning(t("copiedCut", { kib: CELL_LIMIT_KIB }))
+              : toast.success(t("copied"))
+          );
         }
       }}
     >
@@ -707,7 +792,7 @@ function DataCell({ row, column }: { row: GridRow; column: number }) {
       ) : null}
     </button>
   );
-}
+});
 
 function CellValue({
   cell,

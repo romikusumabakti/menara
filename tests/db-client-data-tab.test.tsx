@@ -30,11 +30,18 @@ const api = vi.hoisted(() => ({
   apply: vi.fn(),
   commit: vi.fn(),
   rollback: vi.fn(),
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
   clipboard: vi.fn(async (_text: string) => {}),
+  // The fake session's transaction: reads report it, as the server does.
+  tx: false,
 }));
 
 vi.mock("sonner", () => ({ toast: api.toast }));
+// A small result cap, so the client's cap is reachable in a test.
+vi.mock("@/lib/db-client/limits", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  RESULT_ROWS: 4,
+}));
 vi.mock("@/web/api/session", () => ({ useMe: () => ({ orgRole: "admin" }) }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -54,6 +61,19 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
     </a>
   ),
 }));
+// As the real client does: every answer that reached the session is
+// recorded for the banner's countdown (web/api/db-client-activity).
+const recorded = async <T extends { inTransaction?: boolean }>(
+  target: typeof TARGET,
+  call: Promise<T>
+): Promise<T> => {
+  const { recordDbSessionActivity } = await import(
+    "@/web/api/db-client-activity"
+  );
+  const answer = await call;
+  recordDbSessionActivity(target, answer.inTransaction);
+  return answer;
+};
 vi.mock("@/web/api/db-client", () => ({
   dbClientAccessQuery: (environmentId: string) => ({
     queryKey: ["db-client", "access", environmentId],
@@ -65,13 +85,47 @@ vi.mock("@/web/api/db-client", () => ({
     queryFn: () => api.objects(target),
     retry: false,
   }),
-  readDbTable: api.read,
-  applyDbEdits: api.apply,
-  commitDbEdits: api.commit,
-  rollbackDbEdits: api.rollback,
+  readDbTable: (target: typeof TARGET, ...rest: unknown[]) =>
+    recorded(
+      target,
+      Promise.resolve(api.read(target, ...rest)).then((page) => ({
+        ...page,
+        inTransaction: api.tx,
+      }))
+    ),
+  applyDbEdits: (target: typeof TARGET, ...rest: unknown[]) =>
+    recorded(
+      target,
+      Promise.resolve(api.apply(target, ...rest)).then(
+        (r: { inTransaction: boolean }) => {
+          api.tx = r.inTransaction;
+          return r;
+        }
+      )
+    ),
+  commitDbEdits: (target: typeof TARGET) =>
+    recorded(
+      target,
+      Promise.resolve(api.commit(target)).then((r) => {
+        api.tx = false;
+        return r;
+      })
+    ),
+  rollbackDbEdits: (target: typeof TARGET) =>
+    recorded(
+      target,
+      Promise.resolve(api.rollback(target)).then((r) => {
+        api.tx = false;
+        return r;
+      })
+    ),
 }));
 
 import { ApiError } from "@/web/api/client";
+import {
+  recordDbSessionActivity,
+  resetDbSessionActivityForTests,
+} from "@/web/api/db-client-activity";
 import { DataTab } from "@/web/routes/$locale/_app/-components/env/db-client/data-tab";
 
 const DATABASES = [
@@ -141,6 +195,43 @@ const USERS_PAGE = {
   next: null,
   inTransaction: false,
 };
+
+const OriginalObserver = globalThis.IntersectionObserver;
+
+/** Every load-more sentinel reports itself in view at once (scrolled to the end). */
+function scrollToEnd() {
+  globalThis.IntersectionObserver = class {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      queueMicrotask(() =>
+        this.callback(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver
+        )
+      );
+    }
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  } as unknown as typeof IntersectionObserver;
+}
+
+async function applyOneEdit(value = "x@example.com") {
+  await editCell(cellsOf("ada@example.com")[1] as HTMLElement, value);
+  await click(button(/Review changes \(\d\)/));
+  await click(
+    button(
+      /^\s*Apply\s*$/,
+      document.querySelector('[role="dialog"]') as HTMLElement
+    )
+  );
+}
+
+const countdown = () =>
+  document.querySelector('[data-slot="db-transaction-banner"]')?.textContent ??
+  "";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -253,6 +344,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   restoreLayout = stubTableLayout({ regionHeight: () => 600 });
+  api.tx = false;
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: api.clipboard },
@@ -296,6 +388,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
+  resetDbSessionActivityForTests();
+  globalThis.IntersectionObserver = OriginalObserver;
   await act(async () => root.unmount());
   container.remove();
   restoreLayout();
@@ -554,6 +649,8 @@ describe("grid editing", () => {
         document.querySelector('[role="dialog"]') as HTMLElement
       )
     );
+    // The server already rolled it back (idle).
+    api.tx = false;
     await click(button("Commit"));
     expect(
       document.querySelector('[data-slot="db-transaction-banner"]')
@@ -694,3 +791,220 @@ describe("unavailable", () => {
     ).not.toBeNull();
   });
 });
+
+describe("fix round 1", () => {
+  it("puts the row actions first, the column type in the header's tooltip", async () => {
+    await render();
+    await openTable();
+    const row = [...document.querySelectorAll("tbody tr")].find((tr) =>
+      tr.textContent?.includes("ada@example.com")
+    ) as HTMLElement;
+    const firstCell = row.querySelector("td") as HTMLElement;
+    expect(
+      firstCell.querySelector('button[aria-label="Delete row"]')
+    ).not.toBeNull();
+    const header = document.querySelector(
+      '[data-slot="data-column-header"][title="email: text"]'
+    );
+    expect(header).not.toBeNull();
+  });
+
+  it("re-picking the open table keeps its staged changes without asking", async () => {
+    await render();
+    await openTable();
+    await editCell(
+      cellsOf("ada@example.com")[1] as HTMLElement,
+      "x@example.com"
+    );
+    await openTable();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(button("Review changes (1)")).toBeTruthy();
+  });
+
+  it("says an earlier Apply's changes were rolled back too when a later Apply fails", async () => {
+    await render();
+    await openTable();
+    await applyOneEdit();
+    expect(countdown()).toContain("Changes applied");
+    api.apply.mockResolvedValueOnce({
+      runId: "run-3",
+      inTransaction: false,
+      results: [
+        {
+          index: 0,
+          sql: "UPDATE …",
+          error: {
+            code: "dbClientStatementFailed",
+            params: { engineCode: "23505", message: "duplicate key" },
+          },
+        },
+      ],
+    });
+    await applyOneEdit("y@example.com");
+    const alert = document.querySelector('[role="alert"]')?.textContent ?? "";
+    expect(alert).toContain("Change 1 failed");
+    expect(alert).toContain(
+      "The changes applied earlier and not committed were rolled back too"
+    );
+    expect(countdown()).toBe("");
+  });
+
+  it("restarts the countdown on any activity on the session (another tab's run included)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    await render();
+    await openTable();
+    await applyOneEdit();
+    expect(countdown()).toMatch(/in 5:00 without activity/);
+    await act(async () => {
+      vi.advanceTimersByTime(120_000);
+    });
+    expect(countdown()).toMatch(/in 3:00 without activity/);
+    // The SQL tab ran a statement on the same database: the server's idle
+    // clock restarted, so does the banner's.
+    await act(async () => {
+      recordDbSessionActivity(TARGET, true);
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(countdown()).toMatch(/in (5:00|4:59) without activity/);
+    // Another database's session doesn't count.
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+      recordDbSessionActivity({ ...TARGET, database: "other" }, true);
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(countdown()).toMatch(/in 3:5\d without activity/);
+  });
+
+  it("clears the banner when the countdown runs out, says why and reads the rows again", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    await render();
+    await openTable();
+    await applyOneEdit();
+    const reads = api.read.mock.calls.length;
+    // The server's idle rollback.
+    api.tx = false;
+    await act(async () => {
+      vi.advanceTimersByTime(5 * 60_000 + 1_000);
+    });
+    await settle();
+    expect(countdown()).toBe("");
+    expect(text()).toContain(
+      "The transaction was rolled back after 5 minutes without activity."
+    );
+    expect(api.read.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it("loads the next page after the last key when scrolled to the end", async () => {
+    api.read.mockImplementation(
+      async (_t: unknown, request: { after?: unknown }) =>
+        request.after
+          ? {
+              ...USERS_PAGE,
+              rows: [[3, "c@example.com", null, null, null]],
+              truncatedCells: [],
+              next: null,
+            }
+          : { ...USERS_PAGE, truncatedCells: [], next: { key: [2] } }
+    );
+    scrollToEnd();
+    await render();
+    await openTable();
+    await settle();
+    expect(api.read).toHaveBeenCalledWith(TARGET, {
+      schema: "public",
+      table: "users",
+      sort: [],
+      filters: [],
+      after: { key: [2] },
+    });
+    expect(text()).toContain("c@example.com");
+    expect(text()).toContain("3 rows loaded");
+    expect(text()).not.toContain("Only the first");
+  });
+
+  it("stops loading at the result cap and says so", async () => {
+    let n = 0;
+    api.read.mockImplementation(async () => {
+      n += 1;
+      return {
+        ...USERS_PAGE,
+        rows: [
+          [n * 10, `r${n}a@example.com`, null, null, null],
+          [n * 10 + 1, `r${n}b@example.com`, null, null, null],
+        ],
+        truncatedCells: [],
+        next: { key: [n * 10 + 1] },
+      };
+    });
+    scrollToEnd();
+    await render();
+    await openTable();
+    await settle();
+    await settle();
+    // The (test) cap is 4 rows: two pages, then no more requests.
+    expect(api.read).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Only the first 4 rows are loaded");
+  });
+
+  it("filters with another column and operator", async () => {
+    await render();
+    await openTable();
+    await click(button("Filters"));
+    await click(button("Add filter"));
+    await pick('[aria-label="Column"]', "email");
+    await pick('[aria-label="Operator"]', "contains");
+    const value = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Value"]'
+    ) as HTMLInputElement;
+    await type(value, "example");
+    await click(button(/^\s*Apply\s*$/));
+    expect(api.read).toHaveBeenLastCalledWith(TARGET, {
+      schema: "public",
+      table: "users",
+      sort: [],
+      filters: [{ column: "email", op: "contains", value: "example" }],
+    });
+  });
+
+  it("copies a cut cell and says the copy is cut too", async () => {
+    await render();
+    await openTable();
+    await key(cellsOf("long")[3] as HTMLElement, { key: "c", ctrlKey: true });
+    expect(api.clipboard).toHaveBeenCalledWith("long");
+    expect(api.toast.warning).toHaveBeenCalledWith(
+      "Copied the first 64 KiB: the rest of this value isn't loaded."
+    );
+  });
+});
+
+/** Opens a Select by its trigger and picks the option with that text. */
+async function pick(trigger: string, option: string) {
+  const el = document.querySelector<HTMLElement>(trigger) as HTMLElement;
+  await act(async () => {
+    el.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerType: "mouse",
+      })
+    );
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    el.click();
+  });
+  await settle();
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((o) => o.textContent?.trim() === option);
+  if (!found) throw new Error(`no option ${option}`);
+  await act(async () => {
+    found.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        button: 0,
+        pointerType: "mouse",
+      })
+    );
+    found.click();
+  });
+  await settle();
+}

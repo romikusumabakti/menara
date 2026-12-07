@@ -689,11 +689,11 @@ describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
         svc.readTableFor(scope("engineer"), ENV_ID, DB, {
           schema: "public",
           table: "pages",
-          filters: [{ column: "seq", op: "eq", value: "abc" }],
+          filters: [{ column: "at", op: "eq", value: "not a date" }],
         })
       ).rejects.toMatchObject({
         code: "dbClientStatementFailed",
-        params: { engineCode: "22P02" },
+        params: { engineCode: "22007" },
       });
       const pending = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
         schema: "public",
@@ -710,5 +710,42 @@ describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
     }
+  }, 60_000);
+
+  it("readTableFor pages and edits an int8 key past 2^53 and a numeric exactly", async () => {
+    psql(
+      DB,
+      `create table big (id int8 primary key, amount numeric(38,10), label text);
+       insert into big values (9007199254740992, 12345678901234567890.0123456789, 'a'), (9007199254740993, 0.1, 'b');
+       grant select, insert, update, delete on big to ${LOGINS.full.user};`
+    );
+    state.kind = "dev";
+    const first = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "public",
+      table: "big",
+      limit: 1,
+    });
+    expect(first.rows).toEqual([
+      ["9007199254740992", "12345678901234567890.0123456789", "a"],
+    ]);
+    const second = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "public",
+      table: "big",
+      limit: 1,
+      after: first.next as { key: string[] },
+    });
+    expect(second.rows.map((r) => r[0])).toEqual(["9007199254740993"]);
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      {
+        table: { schema: "public", name: "big" },
+        op: "update",
+        key: { id: "9007199254740993" },
+        values: { label: "edited" },
+      },
+    ]);
+    await svc.commitFor(scope("engineer"), ENV_ID, DB);
+    expect(psql(DB, "select id || ':' || label from big order by id")).toBe(
+      "9007199254740992:a\n9007199254740993:edited"
+    );
   }, 60_000);
 });

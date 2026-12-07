@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { type InferRequestType, parseResponse } from "hono/client";
-import { api, NO_REFETCH, type PostJson } from "@/web/api/client";
+import { ApiError, api, NO_REFETCH, type PostJson } from "@/web/api/client";
+import { recordDbSessionActivity } from "@/web/api/db-client-activity";
 import { queryClient, REMOTE_PROBE } from "@/web/query-client";
 
 // The DB client's API (server/routes/db-client.ts) for the SQL and Data tabs.
@@ -21,6 +22,35 @@ type Target = { environmentId: string; database: string };
 
 const MODULE = "db-client";
 
+// Refusals of a statement the session ran (its idle clocks restarted);
+// other refusals (busy, confirm, access, …) never reached it.
+const RAN_ON_SESSION = new Set([
+  "dbClientStatementFailed",
+  "dbClientPermissionDenied",
+  "dbClientStatementTimeout",
+  "dbClientCancelled",
+  "dbClientInvalidRead",
+  "dbClientTransactionAborted",
+]);
+
+/**
+ * A call that runs on the target's session: its answer is recorded as the
+ * session's latest activity (and transaction state, when it says).
+ */
+async function onSession<T>(target: Target, call: Promise<T>): Promise<T> {
+  try {
+    const answer = await call;
+    const open = (answer as { inTransaction?: unknown }).inTransaction;
+    recordDbSessionActivity(target, typeof open === "boolean" ? open : null);
+    return answer;
+  } catch (error) {
+    if (error instanceof ApiError && RAN_ON_SESSION.has(error.code ?? "")) {
+      recordDbSessionActivity(target, null);
+    }
+    throw error;
+  }
+}
+
 /** The caller's access level, login and engine on the environment's database. */
 export async function getDbClientAccess(environmentId: string) {
   return parseResponse(routes.access.$get({ query: { environmentId } }));
@@ -34,8 +64,9 @@ export const dbClientAccessQuery = (environmentId: string) =>
 
 /** Schemas, tables and views with columns and primary keys. */
 export async function listDbObjects({ environmentId, database }: Target) {
-  return parseResponse(
-    routes.objects.$get({ query: { environmentId, database } })
+  return onSession(
+    { environmentId, database },
+    parseResponse(routes.objects.$get({ query: { environmentId, database } }))
   );
 }
 
@@ -60,10 +91,13 @@ export async function runDbQuery(
   confirmDatabase?: string
 ) {
   try {
-    return await parseResponse(
-      routes.run.$post(
-        { json: { ...target, script, confirmDatabase } },
-        NO_REFETCH
+    return await onSession(
+      target,
+      parseResponse(
+        routes.run.$post(
+          { json: { ...target, script, confirmDatabase } },
+          NO_REFETCH
+        )
       )
     );
   } finally {
@@ -94,21 +128,28 @@ export async function applyDbEdits(
   edits: PostJson<typeof routes.edits, "apply">["edits"],
   confirmDatabase?: string
 ) {
-  return parseResponse(
-    routes.edits.apply.$post(
-      { json: { ...target, edits, confirmDatabase } },
-      NO_REFETCH
+  return onSession(
+    target,
+    parseResponse(
+      routes.edits.apply.$post(
+        { json: { ...target, edits, confirmDatabase } },
+        NO_REFETCH
+      )
     )
   );
 }
 
 export async function commitDbEdits(target: Target) {
-  return parseResponse(routes.edits.commit.$post({ json: target }, NO_REFETCH));
+  return onSession(
+    target,
+    parseResponse(routes.edits.commit.$post({ json: target }, NO_REFETCH))
+  );
 }
 
 export async function rollbackDbEdits(target: Target) {
-  return parseResponse(
-    routes.edits.rollback.$post({ json: target }, NO_REFETCH)
+  return onSession(
+    target,
+    parseResponse(routes.edits.rollback.$post({ json: target }, NO_REFETCH))
   );
 }
 
@@ -120,8 +161,11 @@ export async function readDbTable(
   target: Target,
   request: Omit<Body<"table">, "environmentId" | "database">
 ) {
-  return parseResponse(
-    routes.table.$post({ json: { ...target, ...request } }, NO_REFETCH)
+  return onSession(
+    target,
+    parseResponse(
+      routes.table.$post({ json: { ...target, ...request } }, NO_REFETCH)
+    )
   );
 }
 

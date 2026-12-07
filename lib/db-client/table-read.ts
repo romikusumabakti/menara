@@ -1,5 +1,10 @@
 import type { DbColumn } from "@/lib/db-client/catalog";
-import { placeholder, quoteIdent } from "@/lib/db-client/edits";
+import {
+  isNumericType,
+  placeholder,
+  quoteIdent,
+  typedPlaceholder,
+} from "@/lib/db-client/edits";
 import { PAGE_ROWS } from "@/lib/db-client/limits";
 import { toWireCell, type WireCell } from "@/lib/db-client/wire";
 import type { DatabaseType } from "@/lib/services";
@@ -22,6 +27,14 @@ import type { DatabaseType } from "@/lib/services";
 //   table without a primary key (or a view) is always paged by offset.
 //   The key comparison is spelled out per column (SQL Server has no
 //   row-value comparison), so every direction mix works.
+// - Typed parameters: key parts and compared values are cast to the
+//   column's type where the engine would compare by other rules (MySQL
+//   numbers as doubles, SQL Server varchar as nvarchar; see
+//   typedPlaceholder), and text for a numeric column must be a number
+//   (MySQL would read "abc" as 0).
+// - SQL Server reads decimal/numeric columns as text (tedious returns a
+//   lossy JS number); the table gets an alias so ORDER BY still sorts the
+//   column, not the text.
 // - One row more than the page is read to know whether there is a next one.
 
 export const TABLE_FILTER_OPS = [
@@ -135,6 +148,9 @@ export function keysetOrder(
     : null;
 }
 
+const NUMBER_TEXT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+const MSSQL_DECIMAL = /^(decimal|numeric)\b/i;
+
 function hexBytes(hex: unknown): Uint8Array | null {
   if (typeof hex !== "string" || !/^(?:[0-9a-f]{2})*$/i.test(hex)) return null;
   const out = new Uint8Array(hex.length / 2);
@@ -145,7 +161,14 @@ function hexBytes(hex: unknown): Uint8Array | null {
 }
 
 /** A key part as a parameter: wire text/numbers as they are, bytes as bytes. */
-function keyParam(cell: unknown): unknown {
+function keyParam(cell: unknown, type: string | undefined): unknown {
+  if (
+    typeof cell === "string" &&
+    isNumericType(type) &&
+    !NUMBER_TEXT.test(cell)
+  ) {
+    throw new TableReadError("cursor");
+  }
   if (typeof cell === "string" || typeof cell === "number") return cell;
   if (typeof cell === "boolean") return cell;
   if (cell !== null && typeof cell === "object" && "bytes" in cell) {
@@ -190,6 +213,15 @@ function validFilters(meta: TableReadMeta, filters: unknown): TableFilter[] {
     if (typeof f.value !== "string" || f.value.length > MAX_FILTER_VALUE) {
       throw new TableReadError("filterValue", f.column);
     }
+    const type = meta.columns.find((c) => c.name === f.column)?.type;
+    if (
+      f.op !== "contains" &&
+      f.op !== "startsWith" &&
+      isNumericType(type) &&
+      !NUMBER_TEXT.test(f.value)
+    ) {
+      throw new TableReadError("filterValue", f.column);
+    }
   }
   return filters as TableFilter[];
 }
@@ -208,11 +240,24 @@ export function planTableRead(
   const keyset = keysetOrder(meta, sort);
   const paging: TablePaging = keyset ? "keyset" : "offset";
 
-  const q = (name: string) => quoteIdent(engine, name);
+  const types = new Map(meta.columns.map((c) => [c.name, c.type]));
+  // SQL Server decimal columns go out as text under their own name: the
+  // column references are qualified so ORDER BY sorts the column.
+  const textDecimals =
+    engine === "mssql" &&
+    meta.columns.some((c) => MSSQL_DECIMAL.test(c.type.trim()));
+  const alias = quoteIdent(engine, "t");
+  const qn = (name: string) => quoteIdent(engine, name);
+  const q = (name: string) =>
+    textDecimals ? `${alias}.${qn(name)}` : qn(name);
   const params: unknown[] = [];
   const param = (value: unknown) => {
     params.push(value);
     return placeholder(engine, params.length);
+  };
+  const typed = (column: string, value: unknown) => {
+    params.push(value);
+    return typedPlaceholder(engine, types.get(column), params.length);
   };
 
   const where = filters.map((f) => {
@@ -223,7 +268,7 @@ export function planTableRead(
       const like = engine === "postgres" ? "ILIKE" : "LIKE";
       return `${asText(engine, column)} ${like} ${param(likePattern(engine, f.value as string, f.op))} ESCAPE '${ESCAPE}'`;
     }
-    return `${column} ${COMPARE[f.op]} ${param(f.value)}`;
+    return `${column} ${COMPARE[f.op]} ${typed(f.column, f.value)}`;
   });
 
   let offset = 0;
@@ -234,14 +279,18 @@ export function planTableRead(
       if (!Array.isArray(key) || key.length !== keyset.length) {
         throw new TableReadError("cursor");
       }
-      const values = key.map(keyParam);
+      const values = key.map((cell, i) =>
+        keyParam(cell, types.get(keyset[i]?.column ?? ""))
+      );
       // (a > $1) OR (a = $2 AND b > $3) …, per column direction.
       const branches = keyset.map((s, i) => {
         const parts = keyset
           .slice(0, i)
-          .map((prev, j) => `${q(prev.column)} = ${param(values[j])}`);
+          .map(
+            (prev, j) => `${q(prev.column)} = ${typed(prev.column, values[j])}`
+          );
         parts.push(
-          `${q(s.column)} ${s.dir === "asc" ? ">" : "<"} ${param(values[i])}`
+          `${q(s.column)} ${s.dir === "asc" ? ">" : "<"} ${typed(s.column, values[i])}`
         );
         return `(${parts.join(" AND ")})`;
       });
@@ -268,8 +317,15 @@ export function planTableRead(
       .map((column) => ({ column, dir: "asc" as const })),
   ];
 
-  const columns = meta.columns.map((c) => q(c.name)).join(", ");
-  let sql = `SELECT ${columns} FROM ${q(request.schema)}.${q(request.table)}`;
+  const columns = meta.columns
+    .map((c) =>
+      textDecimals && MSSQL_DECIMAL.test(c.type.trim())
+        ? `CONVERT(varchar(64), ${q(c.name)}) AS ${qn(c.name)}`
+        : q(c.name)
+    )
+    .join(", ");
+  let sql = `SELECT ${columns} FROM ${qn(request.schema)}.${qn(request.table)}`;
+  if (textDecimals) sql += ` AS ${alias}`;
   if (where.length > 0) sql += ` WHERE ${where.join(" AND ")}`;
   const orderBy = order
     .map((s) => `${q(s.column)} ${s.dir === "asc" ? "ASC" : "DESC"}`)

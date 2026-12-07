@@ -35,6 +35,7 @@ import {
   dbObjectsQuery,
   rollbackDbEdits,
 } from "@/web/api/db-client";
+import { useDbSessionActivity } from "@/web/api/db-client-activity";
 import { AccessBadge, type DbClientAccessView } from "./access-badge";
 import { DataGrid, dbTableKey } from "./data-grid";
 import { DbClientAlert } from "./db-client-alert";
@@ -128,23 +129,28 @@ function DataWorkspace({
   const [pendingSwitch, setPendingSwitch] = React.useState<(() => void) | null>(
     null
   );
-  // The open transaction's rollback deadline (ms since epoch), or null;
-  // the ref is the same value for callbacks that ran before a render.
-  const [deadline, setDeadlineState] = React.useState<number | null>(null);
-  const deadlineRef = React.useRef<number | null>(null);
-  const setDeadline = React.useCallback((next: number | null) => {
-    deadlineRef.current = next;
-    setDeadlineState(next);
-  }, []);
+  // The session's transaction as the browser last heard of it (any tab:
+  // web/api/db-client-activity), and the server's idle rollback counted
+  // from that last activity.
+  const activity = useDbSessionActivity(target);
+  const [open, setOpen] = React.useState(false);
   const [txNote, setTxNote] = React.useState<string | null>(null);
   const [ending, setEnding] = React.useState(false);
+  React.useEffect(() => {
+    if (activity?.inTransaction === true) {
+      setOpen(true);
+      setTxNote(null);
+    } else if (activity?.inTransaction === false) {
+      setOpen(false);
+    }
+  }, [activity]);
+  const deadline = open && activity ? activity.at + TX_IDLE_MS : null;
 
   // A different database: its own objects, rows and session.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on the database only
   React.useEffect(() => {
     setPicked(null);
     setStaged(0);
-    setDeadline(null);
     setTxNote(null);
   }, [database]);
 
@@ -153,21 +159,6 @@ function DataWorkspace({
     else action();
   };
 
-  const onSession = React.useCallback(
-    (open: boolean) => {
-      if (open) {
-        setDeadline(Date.now() + TX_IDLE_MS);
-        setTxNote(null);
-        return;
-      }
-      // It ended without our Commit / Rollback (idle, an error, a closed
-      // session): say so.
-      if (deadlineRef.current !== null) setTxNote("ended");
-      setDeadline(null);
-    },
-    [setDeadline]
-  );
-
   const refreshRows = () =>
     queryClient.invalidateQueries({ queryKey: dbTableKey(target) });
 
@@ -175,16 +166,16 @@ function DataWorkspace({
     setEnding(true);
     try {
       await (commit ? commitDbEdits(target) : rollbackDbEdits(target));
-      setDeadline(null);
+      setOpen(false);
       setTxNote(null);
       toast.success(commit ? t("committed") : t("rolledBack"));
     } catch (error) {
       const failure = failureOf(error);
       if (failure.code === "dbClientNoTransaction") {
-        setDeadline(null);
+        setOpen(false);
         setTxNote("ended");
       } else if (failure.code === "dbClientTransactionAborted") {
-        setDeadline(null);
+        setOpen(false);
         setTxNote(errorText(failure));
       } else {
         setTxNote(errorText(failure));
@@ -223,7 +214,7 @@ function DataWorkspace({
           onCommit={() => void end(true)}
           onRollback={() => void end(false)}
           onExpire={() => {
-            setDeadline(null);
+            setOpen(false);
             setTxNote("idle");
             void refreshRows();
           }}
@@ -245,7 +236,16 @@ function DataWorkspace({
         <ObjectTree
           target={target}
           picked={picked}
-          onPick={(next) => guard(() => setPicked(next))}
+          onPick={(next) => {
+            // The open one again: nothing to switch, nothing to discard.
+            if (
+              picked?.schema === next.schema &&
+              picked.object.name === next.object.name
+            ) {
+              return;
+            }
+            guard(() => setPicked(next));
+          }}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {picked ? (
@@ -267,7 +267,7 @@ function DataWorkspace({
                 schema={picked.schema}
                 object={picked.object}
                 canChange={access.login !== "read"}
-                onSession={onSession}
+                transactionOpen={open}
                 onStagedChange={setStaged}
               />
             </>

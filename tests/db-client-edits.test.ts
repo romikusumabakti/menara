@@ -149,3 +149,47 @@ describe("buildEditStatement", () => {
     ).toThrow(expect.objectContaining({ reason: "noValues" }));
   });
 });
+
+describe("typed key parameters (fix round 1)", () => {
+  it("casts key parameters to the column's type where the engine would compare otherwise", () => {
+    const meta = {
+      columns: ["id", "code", "label"],
+      primaryKey: ["id"],
+      types: { id: "bigint(20) unsigned", code: "varchar(20)", label: "text" },
+    };
+    // MySQL compares a BIGINT with a text parameter as doubles.
+    expect(
+      buildEditStatement(
+        "mysql",
+        { table, op: "delete", key: { id: "9007199254740993" } },
+        meta
+      ).sql
+    ).toBe("DELETE FROM `app`.`items` WHERE `id` = CAST(? AS UNSIGNED)");
+    // SQL Server binds text as nvarchar: a varchar key compares under the
+    // column's own collation only against a varchar parameter.
+    expect(
+      buildEditStatement(
+        "mssql",
+        {
+          table,
+          op: "update",
+          key: { code: "a-b" },
+          values: { label: "x" },
+        },
+        { ...meta, primaryKey: ["code"] }
+      ).sql
+    ).toBe(
+      "UPDATE [app].[items] SET [label] = @p1 WHERE [code] = CAST(@p2 AS varchar(20))"
+    );
+  });
+
+  it("leaves Postgres (typed by inference) and untyped metadata alone", () => {
+    expect(
+      buildEditStatement(
+        "postgres",
+        { table, op: "delete", key: { id: "1" } },
+        { columns: ["id"], primaryKey: ["id"], types: { id: "bigint" } }
+      ).sql
+    ).toBe('DELETE FROM "app"."items" WHERE "id" = $1');
+  });
+});

@@ -293,3 +293,107 @@ describe("nextCursor", () => {
     expect(nextCursor(plan, NO_KEY, ["a", 1], 25)).toEqual({ offset: 65 });
   });
 });
+
+describe("typed parameters and numeric values (fix round 1)", () => {
+  const VARCHAR_KEY: TableReadMeta = {
+    columns: [
+      { name: "code", type: "varchar(20)", nullable: false },
+      { name: "name", type: "char(10)", nullable: true },
+      { name: "note", type: "nvarchar(50)", nullable: true },
+    ],
+    primaryKey: ["code"],
+  };
+
+  it("SQL Server compares char/varchar columns with a parameter of the column's own type", () => {
+    const plan = planTableRead("mssql", VARCHAR_KEY, {
+      schema: "dbo",
+      table: "t",
+      after: { key: ["a-b"] },
+      filters: [
+        { column: "name", op: "ge", value: "x" },
+        { column: "note", op: "eq", value: "y" },
+      ],
+    });
+    expect(plan.sql).toBe(
+      "SELECT [code], [name], [note] FROM [dbo].[t] WHERE [name] >= CAST(@p1 AS char(10)) AND [note] = @p2 AND ([code] > CAST(@p3 AS varchar(20))) ORDER BY [code] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+    );
+  });
+
+  it("MySQL compares integer and decimal columns with a cast parameter, not as doubles", () => {
+    const meta: TableReadMeta = {
+      columns: [
+        { name: "id", type: "bigint(20)", nullable: false },
+        { name: "price", type: "decimal(10,2)", nullable: true },
+      ],
+      primaryKey: ["id"],
+    };
+    const plan = planTableRead("mysql", meta, {
+      schema: "db",
+      table: "t",
+      after: { key: ["9007199254740993"] },
+      filters: [{ column: "price", op: "lt", value: "10.5" }],
+    });
+    expect(plan.sql).toContain(
+      "WHERE `price` < CAST(? AS DECIMAL(10,2)) AND (`id` > CAST(? AS SIGNED))"
+    );
+    expect(plan.params).toEqual(["10.5", "9007199254740993"]);
+  });
+
+  it("refuses non-numeric text for a numeric column (filters and keys)", () => {
+    const meta: TableReadMeta = {
+      columns: [
+        { name: "id", type: "int", nullable: false },
+        { name: "amount", type: "numeric(12,2)", nullable: true },
+        { name: "label", type: "text", nullable: true },
+      ],
+      primaryKey: ["id"],
+    };
+    const reason = (over: Record<string, unknown>) => {
+      try {
+        planTableRead("mysql", meta, { schema: "s", table: "t", ...over });
+        return "accepted";
+      } catch (error) {
+        return (error as TableReadError).reason;
+      }
+    };
+    for (const value of ["abc", "", " 1", "1 ", "0x10", "1,5"]) {
+      expect(
+        reason({ filters: [{ column: "amount", op: "eq", value }] }),
+        value
+      ).toBe("filterValue");
+    }
+    for (const value of ["12", "-1.5", "+3", ".5", "1e3", "9007199254740993"]) {
+      expect(
+        reason({ filters: [{ column: "amount", op: "gt", value }] }),
+        value
+      ).toBe("accepted");
+    }
+    // Text columns and LIKE take any text.
+    expect(
+      reason({ filters: [{ column: "label", op: "eq", value: "abc" }] })
+    ).toBe("accepted");
+    expect(
+      reason({ filters: [{ column: "id", op: "contains", value: "a" }] })
+    ).toBe("accepted");
+    expect(reason({ after: { key: ["abc"] } })).toBe("cursor");
+    expect(reason({ after: { key: ["12"] } })).toBe("accepted");
+  });
+
+  it("SQL Server reads decimal columns as exact text, sorting by the column itself", () => {
+    const meta: TableReadMeta = {
+      columns: [
+        { name: "id", type: "int", nullable: false },
+        { name: "amount", type: "decimal(38,10)", nullable: true },
+      ],
+      primaryKey: ["id"],
+    };
+    const plan = planTableRead("mssql", meta, {
+      schema: "dbo",
+      table: "t",
+      sort: [{ column: "amount", dir: "desc" }],
+    });
+    expect(plan.sql).toBe(
+      "SELECT [t].[id], CONVERT(varchar(64), [t].[amount]) AS [amount] FROM [dbo].[t] AS [t] ORDER BY [t].[amount] DESC, [t].[id] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+    );
+  });
+});

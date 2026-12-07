@@ -1953,7 +1953,7 @@ describe("readTableFor (Data tab)", () => {
       svc.readTableFor(scope("engineer"), ENV_ID, DB, {
         schema: "app",
         table: "items",
-        filters: [{ column: "id", op: "eq", value: "abc" }],
+        filters: [{ column: "created", op: "eq", value: "not a date" }],
       })
     ).rejects.toMatchObject({ code: "dbClientStatementFailed" });
     const sqls = lastHandle().fake.ran.map((r) => r.sql);

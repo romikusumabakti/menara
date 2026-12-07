@@ -93,9 +93,11 @@ export function reviewEdits(
   edits: GridEdit[],
   meta: { columns: DbColumn[]; primaryKey: string[] }
 ): ReviewedEdit[] {
+  // With the column types, as the server builds it (typed key parameters).
   const tableMeta = {
     columns: meta.columns.map((c) => c.name),
     primaryKey: meta.primaryKey,
+    types: Object.fromEntries(meta.columns.map((c) => [c.name, c.type])),
   };
   return edits.map((edit) => {
     try {

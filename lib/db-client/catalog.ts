@@ -55,8 +55,16 @@ join pg_catalog.pg_class c on c.oid = a.attrelid
 join pg_catalog.pg_namespace n on n.oid = c.relnamespace
 left join pg_catalog.pg_index i on i.indrelid = c.oid and i.indisprimary
 where a.attnum > 0 and not a.attisdropped and `;
-const MSSQL_COLUMNS = `SELECT s.name, o.name, c.name, TYPE_NAME(c.user_type_id), c.is_nullable, CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.object_id = o.object_id AND i.is_primary_key = 1 AND ic.column_id = c.column_id) THEN 1 ELSE 0 END
+// The type with its length, precision or scale (varchar(20), decimal(38,10),
+// datetime2(7)), as the table read casts parameters to it.
+const MSSQL_COLUMNS = `SELECT s.name, o.name, c.name, CASE
+  WHEN x.tn IN ('varchar', 'char', 'varbinary', 'binary') THEN x.tn + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length AS varchar(10)) END + ')'
+  WHEN x.tn IN ('nvarchar', 'nchar') THEN x.tn + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length / 2 AS varchar(10)) END + ')'
+  WHEN x.tn IN ('decimal', 'numeric') THEN x.tn + '(' + CAST(c.precision AS varchar(10)) + ',' + CAST(c.scale AS varchar(10)) + ')'
+  WHEN x.tn IN ('datetime2', 'time', 'datetimeoffset') THEN x.tn + '(' + CAST(c.scale AS varchar(10)) + ')'
+  ELSE x.tn END, c.is_nullable, CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.object_id = o.object_id AND i.is_primary_key = 1 AND ic.column_id = c.column_id) THEN 1 ELSE 0 END
 FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
+CROSS APPLY (SELECT TYPE_NAME(c.user_type_id) AS tn) x
 WHERE o.is_ms_shipped = 0 AND `;
 const MYSQL_COLUMNS = `SELECT c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, c.COLUMN_TYPE, c.IS_NULLABLE = 'YES', EXISTS (SELECT 1 FROM information_schema.KEY_COLUMN_USAGE k WHERE k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME AND k.CONSTRAINT_NAME = 'PRIMARY')
 FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
@@ -176,5 +184,8 @@ export function tableMetaOf(columnRows: unknown[][]): EditTableMeta | null {
   return {
     columns: columnRows.map((r) => String(r[2])),
     primaryKey: columnRows.filter((r) => truthy(r[5])).map((r) => String(r[2])),
+    types: Object.fromEntries(
+      columnRows.map((r) => [String(r[2]), String(r[3])])
+    ),
   };
 }

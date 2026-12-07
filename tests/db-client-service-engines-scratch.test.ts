@@ -200,6 +200,8 @@ function engineChecks(opts: {
   // Creates `pages` (at <timestamp with 6-7 digits>, seq, note; key (at, seq))
   // with the rows of PAGE_ROWS below.
   createPages: () => Promise<{ code: number | null }>;
+  // Creates `big` (id bigint key, label) with ids 2^53 .. 2^53 + 2.
+  createBig: () => Promise<{ code: number | null }>;
   stamp: (micro: string) => string;
 }) {
   let svc: typeof import("@/server/services/db-client");
@@ -387,6 +389,48 @@ function engineChecks(opts: {
       await svc.resetDbClientSessionsForTests();
     }
   }, 60_000);
+
+  it("pages and edits a bigint key past 2^53 exactly, and refuses non-numeric filter text", async () => {
+    expect(await opts.createBig()).toMatchObject({ code: 0 });
+    const read = (request: Record<string, unknown>) =>
+      svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: opts.schema,
+        table: "big",
+        ...request,
+      });
+    const first = await read({ limit: 1 });
+    expect(first.rows.map((r) => r[0])).toEqual(["9007199254740992"]);
+    expect(first.next).toEqual({ key: ["9007199254740992"] });
+    const second = await read({ limit: 1, after: first.next });
+    expect(second.rows.map((r) => r[0])).toEqual(["9007199254740993"]);
+    const third = await read({ limit: 1, after: second.next });
+    expect(third.rows.map((r) => r[0])).toEqual(["9007199254740994"]);
+    const exact = await read({
+      filters: [{ column: "id", op: "eq", value: "9007199254740993" }],
+    });
+    expect(exact.rows.map((r) => r[0])).toEqual(["9007199254740993"]);
+    await expect(
+      read({ filters: [{ column: "id", op: "eq", value: "abc" }] })
+    ).rejects.toMatchObject({
+      code: "dbClientInvalidRead",
+      params: { reason: "filterValue", column: "id" },
+    });
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      {
+        table: { schema: opts.schema, name: "big" },
+        op: "update",
+        key: { id: "9007199254740993" },
+        values: { label: "edited" },
+      },
+    ]);
+    await svc.commitFor(scope("engineer"), ENV_ID, DB);
+    const after = await read({});
+    expect(after.rows.map((r) => [r[0], r[1]])).toEqual([
+      ["9007199254740992", "a"],
+      ["9007199254740993", "edited"],
+      ["9007199254740994", "c"],
+    ]);
+  }, 60_000);
 }
 
 describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
@@ -477,6 +521,10 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
           ].join("\n")
         ),
       stamp: (last) => `2026-01-02 03:04:05.12345${last}`,
+      createBig: () =>
+        admin(
+          "CREATE TABLE big (id bigint primary key, label varchar(20)); INSERT INTO big VALUES (9007199254740992, 'a'), (9007199254740993, 'b'), (9007199254740994, 'c');"
+        ),
     });
 
     it("reports a cancelled SLEEP() as cancelled (KILL QUERY makes it return 1)", async () => {
@@ -630,6 +678,15 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
           ].join("\n")
         ),
       stamp: (last) => `2026-01-02 03:04:05.123456${last}`,
+      createBig: () =>
+        sqlcmd(
+          [
+            `USE ${DB};`,
+            "CREATE TABLE dbo.big (id bigint primary key, label nvarchar(20));",
+            "INSERT INTO dbo.big VALUES (9007199254740992, N'a'), (9007199254740993, N'b'), (9007199254740994, N'c');",
+            "GO",
+          ].join("\n")
+        ),
     });
 
     it("keeps the duplicate key value out of a unique-key error", async () => {
@@ -701,6 +758,67 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
         if (tz === undefined) delete process.env.TZ;
         else process.env.TZ = tz;
       }
+    }, 60_000);
+
+    it("pages a varchar key under a SQL collation in ORDER BY order, every row exactly once", async () => {
+      const svc = await import("@/server/services/db-client");
+      const setup = await sqlcmd(
+        [
+          `USE ${DB};`,
+          "CREATE TABLE dbo.codes (code varchar(20) COLLATE SQL_Latin1_General_CP1_CI_AS primary key, n int);",
+          "INSERT INTO dbo.codes VALUES ('a-b', 1), ('ab', 2), ('a b', 3), ('a''b', 4), ('a_b', 5), ('aa', 6), ('a-a', 7), ('a''a', 8);",
+          "GO",
+        ].join("\n")
+      );
+      expect(setup).toMatchObject({ code: 0 });
+      const ordered = (
+        await sqlcmd(
+          `SET NOCOUNT ON; SELECT code FROM ${DB}.dbo.codes ORDER BY code;`
+        )
+      ).stdout
+        .split("\n")
+        .map((l) => l.trimEnd())
+        .filter(Boolean);
+      expect(ordered).toHaveLength(8);
+      for (const limit of [1, 2, 3]) {
+        const seen: unknown[] = [];
+        let after: unknown;
+        for (let guard = 0; guard < 20; guard++) {
+          const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+            schema: "dbo",
+            table: "codes",
+            limit,
+            ...(after ? { after } : {}),
+          } as never);
+          seen.push(...page.rows.map((r) => r[0]));
+          if (!page.next) break;
+          after = page.next;
+        }
+        expect(seen, `limit ${limit}`).toEqual(ordered);
+      }
+    }, 60_000);
+
+    it("returns decimal(38,10) as exact text", async () => {
+      const svc = await import("@/server/services/db-client");
+      const setup = await sqlcmd(
+        [
+          `USE ${DB};`,
+          "CREATE TABLE dbo.money_t (id int primary key, amount decimal(38,10));",
+          "INSERT INTO dbo.money_t VALUES (1, 12345678901234567890.0123456789), (2, 0.1);",
+          "GO",
+        ].join("\n")
+      );
+      expect(setup).toMatchObject({ code: 0 });
+      const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+        schema: "dbo",
+        table: "money_t",
+        sort: [{ column: "amount", dir: "desc" }],
+      });
+      expect(page.rows).toEqual([
+        [1, "12345678901234567890.0123456789"],
+        [2, "0.1000000000"],
+      ]);
+      expect(page.columns[1]).toMatchObject({ type: "decimal(38,10)" });
     }, 60_000);
 
     it("runs GO batches as one request each, variables shared inside one", async () => {

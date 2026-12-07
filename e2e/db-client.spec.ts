@@ -330,6 +330,10 @@ test("the Data tab browses a table and commits a grid edit", async ({
   // Engine text, as sent; binary as hex.
   await expect(page.getByText("2026-12-07 08:15:00.123456")).toBeVisible();
   await expect(page.getByText("0x89504e47")).toBeVisible();
+  // The row actions are the first column: in reach without scrolling.
+  await expect(
+    page.getByRole("button", { name: "Delete row" }).first()
+  ).toBeInViewport();
   expect(stub.calls[0]).toEqual({
     path: "table",
     body: {

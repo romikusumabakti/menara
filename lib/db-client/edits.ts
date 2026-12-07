@@ -13,8 +13,15 @@ export type GridEdit = {
   values?: Record<string, unknown>;
 };
 
-/** What the server reads from the catalog about the edited table. */
-export type EditTableMeta = { columns: string[]; primaryKey: string[] };
+/**
+ * What the server reads from the catalog about the edited table; `types`
+ * (the catalog's type per column) types the key parameters where needed.
+ */
+export type EditTableMeta = {
+  columns: string[];
+  primaryKey: string[];
+  types?: Record<string, string>;
+};
 
 export type BuiltEdit = { sql: string; params: unknown[] };
 
@@ -47,6 +54,53 @@ export function placeholder(engine: DatabaseType, n: number): string {
   return "?";
 }
 
+const NUMERIC_TYPE =
+  /^(tinyint|smallint|mediumint|int|integer|bigint|int2|int4|int8|decimal|numeric|dec|fixed|float|float4|float8|double|double precision|real|money|smallmoney|smallserial|serial|bigserial)\b/i;
+const MYSQL_INTEGER = /^(tinyint|smallint|mediumint|int|integer|bigint)\b/i;
+const MYSQL_DECIMAL =
+  /^(decimal|numeric|dec|fixed)\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)/i;
+const MSSQL_CHAR = /^(var)?char\s*\((\d+|max)\)$/i;
+
+/** A catalog type that holds numbers (its values are compared as numbers). */
+export function isNumericType(type: string | undefined): boolean {
+  return type !== undefined && NUMERIC_TYPE.test(type.trim());
+}
+
+/**
+ * The n-th placeholder, typed where the engine would otherwise compare the
+ * column with a text parameter by other rules:
+ * - MySQL compares an integer or decimal column with text as doubles
+ *   (lossy past 2^53, and non-numeric text becomes 0): cast to the column's
+ *   integer or decimal type;
+ * - SQL Server binds text as nvarchar, which turns a char/varchar column's
+ *   comparison into Unicode rules (a SQL collation sorts otherwise, and the
+ *   index can't seek): cast to the column's own type.
+ * Postgres infers the parameter's type from the column.
+ */
+export function typedPlaceholder(
+  engine: DatabaseType,
+  type: string | undefined,
+  n: number
+): string {
+  const p = placeholder(engine, n);
+  const t = type?.trim() ?? "";
+  if (engine === "mysql") {
+    if (MYSQL_INTEGER.test(t)) {
+      return `CAST(${p} AS ${/unsigned/i.test(t) ? "UNSIGNED" : "SIGNED"})`;
+    }
+    const decimal = MYSQL_DECIMAL.exec(t);
+    if (decimal) {
+      return `CAST(${p} AS DECIMAL(${decimal[2]},${decimal[3] ?? "0"}))`;
+    }
+  }
+  if (engine === "mssql") {
+    const char = MSSQL_CHAR.exec(t);
+    if (char)
+      return `CAST(${p} AS ${char[1] ? "varchar" : "char"}(${char[2]}))`;
+  }
+  return p;
+}
+
 export function buildEditStatement(
   engine: DatabaseType,
   edit: GridEdit,
@@ -60,6 +114,10 @@ export function buildEditStatement(
   const param = (value: unknown) => {
     params.push(value);
     return placeholder(engine, params.length);
+  };
+  const keyParam = (column: string, value: unknown) => {
+    params.push(value);
+    return typedPlaceholder(engine, meta.types?.[column], params.length);
   };
   const values = (): [string, unknown][] => {
     const entries = Object.entries(edit.values ?? {});
@@ -80,7 +138,7 @@ export function buildEditStatement(
       throw new GridEditError("keyMismatch");
     }
     return meta.primaryKey
-      .map((c) => `${q(c)} = ${param(key[c])}`)
+      .map((c) => `${q(c)} = ${keyParam(c, key[c])}`)
       .join(" AND ");
   };
 

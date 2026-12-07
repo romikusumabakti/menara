@@ -152,6 +152,7 @@ const FULL = {
   elevated: false,
   engine: "postgres",
   database: "app",
+  databaseScope: { only: null, others: [] as string[] },
 };
 
 const USERS = {

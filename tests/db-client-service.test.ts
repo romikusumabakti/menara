@@ -54,6 +54,14 @@ const state = vi.hoisted(() => ({
   // answers it with.
   hangSql: null as string | null,
   cancelAnswer: null as unknown,
+  // The page sizes the cores asked the handle's stream for.
+  streamPageSizes: [] as number[],
+  // Other environments' databases on the same server and service.
+  coLocated: [] as string[],
+}));
+
+vi.mock("@/lib/db-client/co-located", () => ({
+  coLocatedDatabaseNames: vi.fn(async () => state.coLocated),
 }));
 
 const LOGINS_ON = {
@@ -125,13 +133,13 @@ vi.mock("@/server/services/db-client-access", () => ({
         ? s.dbKind !== "shared" && s.dbClientEnabled
           ? s.dbClientDataLogin
           : null
-        : s.dbKind === "shared"
-          ? s.dbPasswordVariable && state.bindingPassword
-            ? s.dbRole
-            : null
-          : s.dbClientEnabled
-            ? s.dbClientLogin
-            : null,
+        : !s.dbClientEnabled
+          ? null
+          : s.dbKind === "shared"
+            ? s.dbPasswordVariable && state.bindingPassword
+              ? s.dbRole
+              : null
+            : s.dbClientLogin,
 }));
 
 vi.mock("@/lib/teardown/guard", () => ({
@@ -213,7 +221,9 @@ vi.mock("@/lib/db-client/handle", () => ({
             rowsAffected: null,
           };
         }
-        if (sql === "begin") fake.engineTx = true;
+        if (/^(begin( transaction)?|start transaction)$/i.test(sql)) {
+          fake.engineTx = true;
+        }
         if (sql === "rollback" || sql === "commit") fake.engineTx = false;
         if (
           sql === "select pg_sleep(60)" ||
@@ -255,6 +265,7 @@ vi.mock("@/lib/db-client/handle", () => ({
           onRows: (rows: unknown[][], columns: unknown[]) => void,
           opts: { pageSize: number; maxRows: number }
         ) {
+          state.streamPageSizes.push(opts.pageSize);
           const r = (await answer(sql, [])) as Required<Response>;
           const rows = r.rows.slice(0, opts.maxRows);
           for (let i = 0; i < rows.length; i += opts.pageSize) {
@@ -429,6 +440,54 @@ describe("permission and access level", () => {
       await svc.runQueryFor(scope(role), ENV_ID, DB, "select 1");
       expect(state.calls.at(-1)).toBe("open menara_rw_acme_qa");
     }
+  });
+
+  it("falls back to the read-only login for admin and infra on prod while the full login is off", async () => {
+    state.kind = "prod";
+    state.logins = { ...LOGINS_ON, dbClientEnabled: false };
+    for (const role of ["admin", "infra"] as const) {
+      await svc.resetDbClientSessionsForTests();
+      state.calls = [];
+      await svc.runQueryFor(scope(role), ENV_ID, DB, "select 1");
+      expect(state.calls, role).toEqual([
+        "grant acme_qa read",
+        "credentials read",
+        "open menara_ro_acme_qa",
+      ]);
+      expect(await svc.dbClientAccessFor(scope(role), ENV_ID)).toMatchObject({
+        level: "full",
+        login: "read",
+        elevated: false,
+      });
+    }
+    // Neither login on: still refused as access off.
+    state.logins = {
+      ...LOGINS_ON,
+      dbClientEnabled: false,
+      assistantDbEnabled: false,
+    };
+    await svc.resetDbClientSessionsForTests();
+    await expect(
+      svc.runQueryFor(scope("admin"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ code: "dbClientDisabled" });
+    // An engineer on dev is not elevated: no fallback.
+    state.kind = "dev";
+    state.logins = { ...LOGINS_ON, dbClientEnabled: false };
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ code: "dbClientDisabled" });
+  });
+
+  it("tells the picker which databases it may offer: not other environments' on the same server; only its own on a shared binding", async () => {
+    state.coLocated = ["harrier_qa"];
+    expect(
+      (await svc.dbClientAccessFor(scope("engineer"), ENV_ID)).databaseScope
+    ).toEqual({ only: null, others: ["harrier_qa"] });
+    state.dbKind = "shared";
+    expect(
+      (await svc.dbClientAccessFor(scope("engineer"), ENV_ID)).databaseScope
+    ).toEqual({ only: "acme_qa", others: [] });
+    state.coLocated = [];
   });
 
   it("passes the boundary's refusal through and opens nothing", async () => {
@@ -622,8 +681,79 @@ describe("runs", () => {
     expect(ran).toEqual([
       "declare @n int = 1\nselect @n",
       "select 2",
+      "SELECT DB_NAME()",
       "SELECT @@TRANCOUNT",
     ]);
+  });
+
+  for (const engine of ["mssql", "mysql"] as const) {
+    it(`closes the ${engine} session and answers dbClientDatabaseChanged when a run switched databases (USE)`, async () => {
+      state.engine = engine;
+      const probe =
+        engine === "mssql" ? "SELECT DB_NAME()" : "SELECT DATABASE()";
+      let current = DB;
+      state.respond = (sql) => {
+        if (/^use /i.test(sql)) current = "other_db";
+        return sql === probe ? { rows: [[current]] } : undefined;
+      };
+      // Same database (SQL Server compares names case-insensitively): fine.
+      if (engine === "mssql") current = DB.toUpperCase();
+      await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+      const handle = lastHandle();
+      expect(handle.fake.closed).toBe(0);
+      await svc.runQueryFor(
+        scope("engineer"),
+        ENV_ID,
+        DB,
+        engine === "mssql" ? "begin transaction" : "start transaction",
+        { confirmDatabase: DB }
+      );
+      state.activity = [];
+      const onRecorded = vi.fn();
+      await expect(
+        svc.runQueryFor(scope("engineer"), ENV_ID, DB, "use other_db", {
+          confirmDatabase: DB,
+          onRecorded,
+        })
+      ).rejects.toMatchObject({
+        code: "dbClientDatabaseChanged",
+        status: 409,
+        params: { database: DB },
+      });
+      expect(handle.fake.closed).toBe(1);
+      // The run is audited (against the session's database) and in the
+      // history; the rollback the close made is recorded.
+      expect(state.activity.map((a) => a.action)).toEqual(
+        expect.arrayContaining([
+          "database.queryRun",
+          "database.transactionRolledBack",
+        ])
+      );
+      expect(
+        state.activity.find((a) => a.action === "database.queryRun")?.data
+      ).toMatchObject({
+        outcome: "error",
+        errorCode: "dbClientDatabaseChanged",
+      });
+      expect(
+        state.activity.find(
+          (a) => a.action === "database.transactionRolledBack"
+        )?.data
+      ).toMatchObject({ reason: "sessionClosed" });
+      expect(onRecorded).toHaveBeenCalledWith(
+        expect.objectContaining({ errorCode: "dbClientDatabaseChanged" })
+      );
+      // The next call opens a new session on the right database.
+      current = DB;
+      await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+      expect(state.handles).toHaveLength(2);
+    });
+  }
+
+  it("streams a statement's rows in batches of at most 50, each cut before the next arrives", async () => {
+    state.streamPageSizes = [];
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1; select 2");
+    expect(state.streamPageSizes).toEqual([50, 50]);
   });
 
   it("pages results past 1,000 rows through fetchMore and forgets them on the next run", async () => {
@@ -757,6 +887,34 @@ describe("runs", () => {
         errorCode: null,
       })
     );
+  });
+
+  it("logs a failed history write by its class and code only, never the script's literals", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const onRecorded = vi.fn(async () => {
+        throw Object.assign(
+          new Error(
+            "Failed query: insert into history values ($1) params: select 'Ada-secret-literal'"
+          ),
+          { code: "23514" }
+        );
+      });
+      await svc.runQueryFor(
+        scope("engineer"),
+        ENV_ID,
+        DB,
+        "select 'Ada-secret-literal'",
+        { onRecorded }
+      );
+      expect(onRecorded).toHaveBeenCalledOnce();
+      const lines = logged.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual([
+        "Recording a DB client run failed: Error (23514)",
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("hands over executed runs only: a failed statement is, a refused run isn't", async () => {
@@ -1106,6 +1264,7 @@ describe("messages", () => {
     ["dbClientNoTransaction", []],
     ["dbClientTransactionAborted", []],
     ["dbClientCursorExpired", []],
+    ["dbClientDatabaseChanged", ["{database}"]],
     ["dbClientNoPrimaryKey", ["{table}"]],
     ["dbClientInvalidEdit", ["{table}", "{reason, select", "{column}"]],
     ["dbClientInvalidRead", ["{table}", "{reason, select", "{column}"]],
@@ -1674,6 +1833,26 @@ describe("fix round 2: session races and teardown", () => {
     });
   });
 
+  it("refuses a shared full session while DB client access is off, and closes an open one when it goes off (ruling 17)", async () => {
+    state.dbKind = "shared";
+    state.logins = { ...LOGINS_ON, dbClientEnabled: false };
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ code: "dbClientDisabled", status: 409 });
+    expect(state.opened).toHaveLength(0);
+    state.logins = { ...LOGINS_ON };
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    const handle = lastHandle();
+    // Turned off: the row first, then the close hook (disable's order).
+    state.logins = { ...LOGINS_ON, dbClientEnabled: false };
+    await (await registry()).closeDbClientSessions(ENV_ID, ["full", "data"]);
+    expect(handle.fake.closed).toBe(1);
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ code: "dbClientDisabled" });
+    expect(state.handles).toHaveLength(1);
+  });
+
   it("closes an open shared full session once the binding's password variable is gone", async () => {
     state.dbKind = "shared";
     await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
@@ -1799,7 +1978,7 @@ describe("readTableFor (Data tab)", () => {
     });
     expect(state.calls.at(-1)).toBe("open menara_ro_acme_qa");
     expect(ran()[0]).toEqual({
-      sql: 'SELECT "id", "label", "created" FROM "app"."items" ORDER BY "id" ASC LIMIT 3',
+      sql: 'SELECT "t"."id", substr(CAST("t"."label" AS text), 1, 65537) AS "label", "t"."created" FROM "app"."items" AS "t" ORDER BY "t"."id" ASC LIMIT 3',
       params: [],
     });
     expect(page).toMatchObject({

@@ -42,7 +42,20 @@ const state = vi.hoisted(() => ({
   port: 0,
   kind: "dev",
   activity: [] as { action: string; data: Record<string, unknown> }[],
+  // What the driver handed over before the cores cut it.
+  raw: { maxCell: 0, maxBatch: 0 },
 }));
+
+vi.mock("@/lib/db-client/handle", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/db-client/handle")>();
+  const { spyRawCells } = await import("./support/raw-cells");
+  return {
+    ...actual,
+    openDbHandle: async (...args: Parameters<typeof actual.openDbHandle>) =>
+      spyRawCells(await actual.openDbHandle(...args), state.raw),
+  };
+});
 
 vi.mock("@/lib/ssh-connect", () => ({
   connectConfig: async () => ({
@@ -203,6 +216,15 @@ function engineChecks(opts: {
   // Creates `big` (id bigint key, label) with ids 2^53 .. 2^53 + 2.
   createBig: () => Promise<{ code: number | null }>;
   stamp: (micro: string) => string;
+  // Creates `big_cells` (id key, body: 2,000,000 × 'é' in an unbounded
+  // text type, data: 2,000,000 bytes, doc: a ~2 MB JSON/XML value, small:
+  // a short text) with row 1 big and row 2 short.
+  createBigCells: () => Promise<{ code: number | null }>;
+  // Creates another database the full login may USE; the statement that
+  // switches to it.
+  createOther: () => Promise<{ code: number | null }>;
+  useOther: string;
+  currentDatabase: string;
 }) {
   let svc: typeof import("@/server/services/db-client");
 
@@ -319,6 +341,81 @@ function engineChecks(opts: {
     );
     expect(await opts.label(2)).toBe("b2");
     await svc.resetDbClientSessionsForTests();
+  }, 60_000);
+
+  it("readTableFor gets 2 MB cells cut inside the engine (chars for text, bytes for binary) and marks them cut", async () => {
+    expect(await opts.createBigCells()).toMatchObject({ code: 0 });
+    await svc.resetDbClientSessionsForTests();
+    state.raw.maxCell = 0;
+    const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: opts.schema,
+      table: "big_cells",
+    });
+    expect(state.raw.maxCell).toBe(64 * 1024 + 1);
+    const [first, second] = page.rows;
+    expect(String(first?.[1]).length).toBe(64 * 1024);
+    expect(String(first?.[1]).slice(0, 2)).toBe("\u00e9\u00e9");
+    expect((first?.[2] as Uint8Array | undefined)?.byteLength).toBe(64 * 1024);
+    expect(String(first?.[3]).length).toBe(64 * 1024);
+    expect(first?.[4]).toBe("kept");
+    expect(page.truncatedCells).toEqual([
+      [0, 1],
+      [0, 2],
+      [0, 3],
+    ]);
+    expect(second?.[1]).toBe("short");
+    expect(page.next).toBeNull();
+  }, 60_000);
+
+  it("the SQL tab hands whole rows over 50 at a time", async () => {
+    state.raw.maxBatch = 0;
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "SELECT a.id FROM big_cells a CROSS JOIN big_cells b CROSS JOIN big_cells c CROSS JOIN big_cells d CROSS JOIN big_cells e CROSS JOIN big_cells f CROSS JOIN big_cells g"
+    );
+    expect(run.results[0]).toMatchObject({ rowCount: 128 });
+    expect(state.raw.maxBatch).toBeGreaterThan(0);
+    expect(state.raw.maxBatch).toBeLessThanOrEqual(50);
+  }, 60_000);
+
+  it("a USE to another database closes the session, rolls its transaction back (recorded) and answers dbClientDatabaseChanged", async () => {
+    expect(await opts.createOther()).toMatchObject({ code: 0 });
+    await svc.resetDbClientSessionsForTests();
+    const before = await opts.label(2);
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, opts.beginSql);
+    state.activity = [];
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, opts.useOther, {
+        confirmDatabase: DB,
+      })
+    ).rejects.toMatchObject({
+      code: "dbClientDatabaseChanged",
+      params: { database: DB },
+    });
+    expect(await opts.label(2)).toBe(before);
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "database.transactionRolledBack",
+        data: expect.objectContaining({ reason: "sessionClosed" }),
+      }),
+      expect.objectContaining({
+        action: "database.queryRun",
+        data: expect.objectContaining({
+          outcome: "error",
+          errorCode: "dbClientDatabaseChanged",
+        }),
+      }),
+    ]);
+    // A new session, on the session's own database again.
+    const again = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      opts.currentDatabase
+    );
+    expect((again.results[0] as { rows: unknown[][] }).rows[0]?.[0]).toBe(DB);
   }, 60_000);
 
   it("readTableFor pages by a fractional-second key exactly at a page boundary and filters by parameters (read login)", async () => {
@@ -528,6 +625,20 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
         admin(
           "CREATE TABLE big (id bigint primary key, label varchar(20)); INSERT INTO big VALUES (9007199254740992, 'a'), (9007199254740993, 'b'), (9007199254740994, 'c');"
         ),
+      // Built inside the engine (no client character set in between).
+      createBigCells: () =>
+        admin(
+          [
+            "CREATE TABLE big_cells (id int primary key, body longtext CHARACTER SET utf8mb4, data longblob, doc json, small varchar(20));",
+            "INSERT INTO big_cells VALUES (1, REPEAT(_utf8mb4 0xC3A9, 2000000), REPEAT(_binary 'z', 2000000), JSON_OBJECT('n', REPEAT('x', 2000000)), 'kept'), (2, 'short', X'0102', '{\"a\": 1}', NULL);",
+          ].join("\n")
+        ),
+      createOther: () =>
+        admin(
+          `CREATE DATABASE t4other; GRANT SELECT ON t4other.* TO '${LOGINS.full.user}'@'%';`
+        ),
+      useOther: "USE t4other",
+      currentDatabase: "SELECT DATABASE()",
     });
 
     it("reports a cancelled SLEEP() as cancelled (KILL QUERY makes it return 1)", async () => {
@@ -690,6 +801,27 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
             "GO",
           ].join("\n")
         ),
+      // Built inside the engine (no client character set in between).
+      createBigCells: () =>
+        sqlcmd(
+          [
+            `USE ${DB};`,
+            "CREATE TABLE dbo.big_cells (id int primary key, body nvarchar(max), data varbinary(max), doc xml, small nvarchar(20));",
+            "INSERT INTO dbo.big_cells VALUES (1, REPLICATE(CAST(NCHAR(233) AS nvarchar(max)), 2000000), CAST(REPLICATE(CAST('z' AS varchar(max)), 2000000) AS varbinary(max)), CAST(N'<n>' + REPLICATE(CAST(N'x' AS nvarchar(max)), 2000000) + N'</n>' AS xml), N'kept'), (2, N'short', 0x0102, N'<a/>', NULL);",
+            "GO",
+          ].join("\n")
+        ),
+      createOther: () =>
+        sqlcmd(
+          [
+            "CREATE DATABASE t4other;",
+            "GO",
+            `USE t4other; CREATE USER ${LOGINS.full.user} FOR LOGIN ${LOGINS.full.user};`,
+            "GO",
+          ].join("\n")
+        ),
+      useOther: "USE t4other",
+      currentDatabase: "SELECT DB_NAME()",
     });
 
     it("keeps the duplicate key value out of a unique-key error", async () => {

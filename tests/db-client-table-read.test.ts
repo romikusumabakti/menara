@@ -44,12 +44,100 @@ const req = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+describe("planTableRead: large columns cut inside the engine", () => {
+  it("cuts unbounded text, JSON, XML and binary to CELL_LIMIT + 1 (chars for text, bytes for binary), never a key", () => {
+    const meta = (types: string[]): TableReadMeta => ({
+      columns: [
+        { name: "id", type: types[0] ?? "", nullable: false },
+        ...types.slice(1).map((type, i) => ({
+          name: `c${i}`,
+          type,
+          nullable: true,
+        })),
+      ],
+      primaryKey: ["id"],
+    });
+    const pg = planTableRead(
+      "postgres",
+      meta([
+        "text",
+        "jsonb",
+        "bytea",
+        "character varying(20)",
+        "integer",
+        "text[]",
+      ]),
+      req()
+    ).sql;
+    expect(pg).toBe(
+      'SELECT "t"."id", substr(CAST("t"."c0" AS text), 1, 65537) AS "c0", substring("t"."c1" from 1 for 65537) AS "c1", substr(CAST("t"."c2" AS text), 1, 65537) AS "c2", "t"."c3", "t"."c4" FROM "app"."items" AS "t" ORDER BY "t"."id" ASC LIMIT 1001'
+    );
+    const ms = planTableRead(
+      "mssql",
+      {
+        ...meta([
+          "int",
+          "nvarchar(max)",
+          "varbinary(max)",
+          "xml",
+          "nvarchar(50)",
+          "notes_t",
+        ]),
+        columns: [
+          ...meta([
+            "int",
+            "nvarchar(max)",
+            "varbinary(max)",
+            "xml",
+            "nvarchar(50)",
+          ]).columns,
+          // An alias type of nvarchar(max): cut by its base type.
+          {
+            name: "c4",
+            type: "notes_t",
+            baseType: "nvarchar(max)",
+            nullable: true,
+          },
+        ],
+      },
+      req()
+    ).sql;
+    expect(ms).toContain("SUBSTRING([t].[c0], 1, 65537) AS [c0]");
+    expect(ms).toContain("SUBSTRING([t].[c1], 1, 65537) AS [c1]");
+    expect(ms).toContain(
+      "SUBSTRING(CAST([t].[c2] AS nvarchar(max)), 1, 65537) AS [c2]"
+    );
+    expect(ms).toContain("[t].[c3],");
+    expect(ms).toContain("SUBSTRING([t].[c4], 1, 65537) AS [c4]");
+    const my = planTableRead(
+      "mysql",
+      meta(["int", "longtext", "json", "longblob", "text", "varchar(20)"]),
+      req()
+    ).sql;
+    expect(my).toBe(
+      "SELECT `t`.`id`, SUBSTRING(`t`.`c0`, 1, 65537) AS `c0`, SUBSTRING(`t`.`c1`, 1, 65537) AS `c1`, SUBSTRING(`t`.`c2`, 1, 65537) AS `c2`, `t`.`c3`, `t`.`c4` FROM `app`.`items` AS `t` ORDER BY `t`.`id` ASC LIMIT 1001"
+    );
+    // A text key stays whole (paging and edits need it exact).
+    const keyed = planTableRead(
+      "postgres",
+      {
+        columns: [{ name: "k", type: "text", nullable: false }],
+        primaryKey: ["k"],
+      },
+      req()
+    ).sql;
+    expect(keyed).toBe(
+      'SELECT "k" FROM "app"."items" ORDER BY "k" ASC LIMIT 1001'
+    );
+  });
+});
+
 describe("planTableRead: paging", () => {
   it("pages by the primary key ascending when nothing is sorted (keyset)", () => {
     const plan = planTableRead("postgres", ITEMS, req());
     expect(plan.paging).toBe("keyset");
     expect(plan.sql).toBe(
-      'SELECT "id", "label", "created" FROM "app"."items" ORDER BY "id" ASC LIMIT 1001'
+      'SELECT "t"."id", substr(CAST("t"."label" AS text), 1, 65537) AS "label", "t"."created" FROM "app"."items" AS "t" ORDER BY "t"."id" ASC LIMIT 1001'
     );
     expect(plan.params).toEqual([]);
     expect(plan.order).toEqual([{ column: "id", dir: "asc" }]);
@@ -62,7 +150,7 @@ describe("planTableRead: paging", () => {
       req({ after: { key: [41] }, limit: 50 })
     );
     expect(plan.sql).toBe(
-      'SELECT "id", "label", "created" FROM "app"."items" WHERE ("id" > $1) ORDER BY "id" ASC LIMIT 51'
+      'SELECT "t"."id", substr(CAST("t"."label" AS text), 1, 65537) AS "label", "t"."created" FROM "app"."items" AS "t" WHERE ("t"."id" > $1) ORDER BY "t"."id" ASC LIMIT 51'
     );
     expect(plan.params).toEqual([41]);
   });
@@ -81,7 +169,7 @@ describe("planTableRead: paging", () => {
     );
     expect(plan.paging).toBe("keyset");
     expect(plan.sql).toBe(
-      "SELECT [at], [seq], [note] FROM [app].[items] WHERE (([at] < @p1) OR ([at] = @p2 AND [seq] > @p3)) ORDER BY [at] DESC, [seq] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+      "SELECT [t].[at], [t].[seq], SUBSTRING([t].[note], 1, 65537) AS [note] FROM [app].[items] AS [t] WHERE (([t].[at] < @p1) OR ([t].[at] = @p2 AND [t].[seq] > @p3)) ORDER BY [t].[at] DESC, [t].[seq] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
     );
     expect(plan.params).toEqual([
       "2026-01-02 03:04:05.123456",
@@ -104,10 +192,10 @@ describe("planTableRead: paging", () => {
 
   it("pages a table without a primary key by offset, unordered unless sorted", () => {
     expect(planTableRead("postgres", NO_KEY, req()).sql).toBe(
-      'SELECT "line", "n" FROM "app"."items" LIMIT 1001 OFFSET 0'
+      'SELECT substr(CAST("t"."line" AS text), 1, 65537) AS "line", "t"."n" FROM "app"."items" AS "t" LIMIT 1001 OFFSET 0'
     );
     expect(planTableRead("mssql", NO_KEY, req()).sql).toBe(
-      "SELECT [line], [n] FROM [app].[items] ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+      "SELECT SUBSTRING([t].[line], 1, 65537) AS [line], [t].[n] FROM [app].[items] AS [t] ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
     );
     expect(planTableRead("mssql", NO_KEY, req()).paging).toBe("offset");
   });
@@ -211,7 +299,7 @@ describe("planTableRead: filters", () => {
       })
     );
     expect(plan.sql).toBe(
-      'SELECT "id", "label", "created" FROM "app"."items" WHERE "id" >= $1 AND "id" <> $2 AND "created" < $3 AND "label" IS NULL AND ("id" > $4) ORDER BY "id" ASC LIMIT 1001'
+      'SELECT "t"."id", substr(CAST("t"."label" AS text), 1, 65537) AS "label", "t"."created" FROM "app"."items" AS "t" WHERE "t"."id" >= $1 AND "t"."id" <> $2 AND "t"."created" < $3 AND "t"."label" IS NULL AND ("t"."id" > $4) ORDER BY "t"."id" ASC LIMIT 1001'
     );
     expect(plan.params).toEqual(["10", "12", "2026-01-02 03:04:05.123456", 11]);
   });
@@ -224,12 +312,12 @@ describe("planTableRead: filters", () => {
     ];
     const pg = planTableRead("postgres", ITEMS, req({ filters }));
     expect(pg.sql).toContain(
-      `WHERE CAST("label" AS text) ILIKE $1 ESCAPE '!' AND CAST("id" AS text) ILIKE $2 ESCAPE '!' AND "created" IS NOT NULL`
+      `WHERE CAST("t"."label" AS text) ILIKE $1 ESCAPE '!' AND CAST("t"."id" AS text) ILIKE $2 ESCAPE '!' AND "t"."created" IS NOT NULL`
     );
     expect(pg.params).toEqual(["%50!%!_off!!%", "[1%"]);
     const ms = planTableRead("mssql", ITEMS, req({ filters }));
     expect(ms.sql).toContain(
-      "WHERE CAST([label] AS nvarchar(max)) LIKE @p1 ESCAPE '!' AND CAST([id] AS nvarchar(max)) LIKE @p2 ESCAPE '!'"
+      "WHERE CAST([t].[label] AS nvarchar(max)) LIKE @p1 ESCAPE '!' AND CAST([t].[id] AS nvarchar(max)) LIKE @p2 ESCAPE '!'"
     );
     // SQL Server's [ is a wildcard too.
     expect(ms.params).toEqual(["%50!%!_off!!%", "![1%"]);

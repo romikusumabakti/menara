@@ -10,3 +10,9 @@ export const RESULT_ROWS = 50_000;
 export const CELL_LIMIT = 64 * 1024;
 /** An open transaction without activity is rolled back after this. */
 export const TX_IDLE_MS = 5 * 60_000;
+/**
+ * Raw rows a statement's stream hands over at a time (the Postgres cursor
+ * batch, the pager's page): each batch is cut to CELL_LIMIT per cell at
+ * once, so at most this many whole rows are held before the cut.
+ */
+export const STREAM_BATCH_ROWS = 50;

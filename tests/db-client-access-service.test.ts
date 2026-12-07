@@ -1228,11 +1228,27 @@ describe("dbClientLoginName", () => {
     expect(await svc.dbClientLoginName(off, "read")).toBeNull();
   });
 
+  it("a shared binding's full access needs DB client access on (ruling 17)", async () => {
+    const off = dbService({
+      dbKind: "shared",
+      dbClientEnabled: false,
+      dbRole: "kestrel_app",
+      dbPasswordVariable: "DB_PASSWORD",
+    }) as never;
+    expect(await svc.dbClientLoginName(off, "full")).toBeNull();
+    expect(await svc.dbClientCredentials(off, "full")).toBeNull();
+    const on = { ...(off as object), dbClientEnabled: true } as never;
+    expect(await svc.dbClientLoginName(on, "full")).toBe("kestrel_app");
+    expect(await svc.dbClientCredentials(on, "full")).toMatchObject({
+      user: "kestrel_app",
+    });
+  });
+
   it("names a shared binding's role only while its password variable is a set secret, as bindingCredentials does", async () => {
     const { getVariable } = await import("@/lib/variables/repository");
     const shared = dbService({
       dbKind: "shared",
-      dbClientEnabled: false,
+      dbClientEnabled: true,
       dbRole: "kestrel_app",
       dbPasswordVariable: "DB_PASSWORD",
     }) as never;

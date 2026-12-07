@@ -3,6 +3,7 @@ import type { AccessScope } from "@/lib/access-scope";
 import {
   confirmAccessOf,
   dbClientAccess,
+  dbClientOffersDatabase,
   isAdminInfra,
   isElevated,
   loginKindFor,
@@ -179,5 +180,26 @@ describe("planRun", () => {
       elevated: false,
     });
     expect(plan).toEqual({ statements: [], units: [], confirm: [] });
+  });
+});
+
+describe("dbClientOffersDatabase", () => {
+  it("hides other environments' databases on the same server, as the engine compares names", () => {
+    const scope = { only: null, others: ["Harrier_QA"] };
+    expect(dbClientOffersDatabase("postgres", "acme_reports", scope)).toBe(
+      true
+    );
+    expect(dbClientOffersDatabase("postgres", "harrier_qa", scope)).toBe(true);
+    expect(dbClientOffersDatabase("postgres", "Harrier_QA", scope)).toBe(false);
+    expect(dbClientOffersDatabase("mssql", "harrier_qa", scope)).toBe(false);
+    expect(dbClientOffersDatabase("mysql", "HARRIER_QA", scope)).toBe(false);
+  });
+
+  it("offers only the binding's own database on a shared host", () => {
+    const scope = { only: "acme_qa", others: [] };
+    expect(dbClientOffersDatabase("postgres", "acme_qa", scope)).toBe(true);
+    expect(dbClientOffersDatabase("postgres", "acme_reports", scope)).toBe(
+      false
+    );
   });
 });

@@ -1,4 +1,7 @@
-import { mssqlDropAssistantDbUserSql } from "@/lib/assistant-db/provision";
+import {
+  mssqlDropAssistantDbUserSql,
+  mssqlDropOrphanedMenaraUsersSql,
+} from "@/lib/assistant-db/provision";
 import {
   type DbLocation,
   getPreviousCopy,
@@ -335,6 +338,8 @@ export async function restoreBySwap(
     }
   });
 
+  if (engine === "mssql") await dropOrphanedMenaraUsers(ctx, d);
+
   // D did not exist: there is no previous version to keep.
   if (!dExists) return { previous: null, replacedCopy: null };
 
@@ -430,6 +435,33 @@ export async function dropAssistantUser(
       } catch (err) {
         await ctx.log(
           `⚠ The Assistant's database user for ${login} could not be removed from ${previous}: ${message(err)}`
+        );
+      }
+    }
+  );
+}
+
+/**
+ * Drop the restored database's orphaned Menara users (SQL Server): users
+ * named like Menara's logins whose SID matches no login here, brought along
+ * from the backup's server. A failure is logged, never fails the restore
+ * (the grant remaps such a user anyway).
+ */
+export async function dropOrphanedMenaraUsers(
+  ctx: Pick<SwapContext, "exec" | "log" | "step">,
+  database: string
+): Promise<void> {
+  await ctx.step(
+    `Removing orphaned Menara users from ${database}`,
+    async () => {
+      try {
+        await ctx.exec({
+          kind: "sqlcmd",
+          query: mssqlDropOrphanedMenaraUsersSql({ database }),
+        });
+      } catch (err) {
+        await ctx.log(
+          `⚠ Orphaned Menara database users could not be removed from ${database}: ${message(err)}`
         );
       }
     }

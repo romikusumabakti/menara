@@ -799,5 +799,221 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
         await admin(assistant.mssqlDropLoginSql({ login: RW }))
       ).toMatchObject({ code: 0 });
     });
+
+    it("a restored database's orphaned Menara users are remapped by the grant (all three logins) or dropped after a restore", async () => {
+      const ORW = "menara_rw_orph";
+      const ODW = "menara_dw_orph";
+      const ORO = "menara_ro_orph";
+      const CLASH = "menara_rw_clash";
+      const enableAll = async () => {
+        for (const login of [ORW, ODW]) {
+          expect(
+            await admin(
+              provision.mssqlEnableDbClientLoginSql({
+                login,
+                password: login === ORW ? RW_PW : DW_PW,
+                defaultDatabase: "orph_home",
+                adopt: false,
+              })
+            ),
+            login
+          ).toMatchObject({ code: 0 });
+        }
+        expect(
+          await admin(
+            assistant.mssqlEnableAssistantDbSql({
+              database: "orph_home",
+              login: ORO,
+              password: RO_PW,
+              adopt: false,
+            })
+          )
+        ).toMatchObject({ code: 0 });
+      };
+      const grantAll = (database: string) =>
+        Promise.all(
+          (
+            [
+              [ORW, "db_owner"],
+              [ODW, "db_datawriter"],
+              [ORO, "db_datareader"],
+            ] as const
+          ).map(([login, role]) =>
+            admin(assistant.mssqlGrantDatabaseSql({ database, login, role }))
+          )
+        );
+      const restore = (target: string) =>
+        admin(
+          `RESTORE DATABASE [${target}] FROM DISK = N'/var/opt/mssql/data/orph_src.bak' WITH MOVE N'orph_src' TO N'/var/opt/mssql/data/${target}.mdf', MOVE N'orph_src_log' TO N'/var/opt/mssql/data/${target}_log.ldf';`
+        );
+      const orphans = async (database: string) =>
+        (
+          await admin(
+            `SET NOCOUNT ON; SELECT COUNT(*) FROM [${database}].sys.database_principals dp WHERE dp.name LIKE N'menara[_]%' AND NOT EXISTS (SELECT 1 FROM sys.server_principals sp WHERE sp.sid = dp.sid);`
+          )
+        ).stdout;
+
+      // "Server A": the source database with all three users, plus a user
+      // named like a Menara login that belongs to someone else's login.
+      expect(
+        await admin(
+          [
+            "CREATE DATABASE orph_home;",
+            "CREATE DATABASE orph_src;",
+            "GO",
+            "USE orph_src; CREATE TABLE members (id int primary key, name nvarchar(50)); INSERT INTO members VALUES (1, N'Ada');",
+            "GO",
+            `CREATE LOGIN acme_app WITH PASSWORD = N'${SA_PW}';`,
+            "GO",
+            `USE orph_src; CREATE USER [${CLASH}] FOR LOGIN acme_app;`,
+            "GO",
+          ].join("\n")
+        )
+      ).toMatchObject({ code: 0 });
+      await enableAll();
+      for (const r of await grantAll("orph_src")) {
+        expect(r).toMatchObject({ code: 0 });
+      }
+      expect(
+        await admin(
+          "BACKUP DATABASE orph_src TO DISK = N'/var/opt/mssql/data/orph_src.bak' WITH INIT;"
+        )
+      ).toMatchObject({ code: 0 });
+      // Access turned off (logins and their users dropped everywhere), the
+      // backup taken before: on again, its users' SIDs match no login, as a
+      // backup from another server's would.
+      for (const login of [ORW, ODW, ORO]) {
+        expect(
+          await admin(assistant.mssqlDropLoginSql({ login }))
+        ).toMatchObject({ code: 0 });
+      }
+      expect(await admin("DROP DATABASE orph_src;")).toMatchObject({ code: 0 });
+      expect(await restore("orph_dst")).toMatchObject({ code: 0 });
+      expect(await orphans("orph_dst")).toBe("3");
+
+      // New logins (new SIDs): before the fix this was LOGIN_EXISTS.
+      await enableAll();
+      for (const r of await grantAll("orph_dst")) {
+        expect(r).toMatchObject({ code: 0 });
+      }
+      expect(await orphans("orph_dst")).toBe("0");
+      // Again: idempotent.
+      for (const r of await grantAll("orph_dst")) {
+        expect(r).toMatchObject({ code: 0 });
+      }
+      const roles = await sqlcmd(
+        "sa",
+        SA_PW,
+        [
+          "SET NOCOUNT ON;",
+          "SELECT u.name + N':' + r.name FROM sys.database_role_members rm",
+          "  JOIN sys.database_principals u ON u.principal_id = rm.member_principal_id",
+          "  JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id",
+          "  WHERE u.name LIKE N'menara[_]%' ORDER BY 1;",
+        ].join("\n"),
+        "orph_dst"
+      );
+      expect(roles.stdout.split("\n")).toEqual([
+        `${ODW}:db_datareader`,
+        `${ODW}:db_datawriter`,
+        `${ORO}:db_datareader`,
+        `${ORW}:db_owner`,
+      ]);
+      // The roles hold for real: owner writes DDL, data writes rows only,
+      // read-only reads only.
+      expect(
+        await sqlcmd(ORW, RW_PW, "CREATE TABLE notes (id int)", "orph_dst")
+      ).toMatchObject({ code: 0 });
+      expect(
+        await sqlcmd(
+          ODW,
+          DW_PW,
+          "INSERT INTO members VALUES (2, N'Grace')",
+          "orph_dst"
+        )
+      ).toMatchObject({ code: 0 });
+      expect(
+        (await sqlcmd(ODW, DW_PW, "CREATE TABLE more (id int)", "orph_dst"))
+          .code
+      ).not.toBe(0);
+      const read = await sqlcmd(
+        ORO,
+        RO_PW,
+        "SET NOCOUNT ON; SELECT COUNT(*) FROM members",
+        "orph_dst"
+      );
+      expect(read).toMatchObject({ code: 0, stdout: "2" });
+      expect(
+        (
+          await sqlcmd(
+            ORO,
+            RO_PW,
+            "INSERT INTO members VALUES (3, N'x')",
+            "orph_dst"
+          )
+        ).code
+      ).not.toBe(0);
+
+      // A user of the login's name that belongs to another existing login
+      // stays refused.
+      expect(
+        await admin(
+          provision.mssqlEnableDbClientLoginSql({
+            login: CLASH,
+            password: RW_PW,
+            defaultDatabase: "orph_home",
+            adopt: false,
+          })
+        )
+      ).toMatchObject({ code: 0 });
+      const clash = await admin(
+        assistant.mssqlGrantDatabaseSql({
+          database: "orph_dst",
+          login: CLASH,
+          role: "db_owner",
+        })
+      );
+      expect(clash.code).not.toBe(0);
+      expect(`${clash.stdout}${clash.stderr}`).toContain(
+        "menara-assistant-login-exists"
+      );
+
+      // The restore's cleanup: orphans of Menara's prefixes go (a schema
+      // one owned stays, now dbo's), anyone else's user stays.
+      expect(await restore("orph_dst2")).toMatchObject({ code: 0 });
+      expect(
+        await sqlcmd(
+          "sa",
+          SA_PW,
+          `CREATE SCHEMA reports AUTHORIZATION [${ORW}];`,
+          "orph_dst2"
+        )
+      ).toMatchObject({ code: 0 });
+      // All three restored users carry the old SIDs: orphans here.
+      expect(await orphans("orph_dst2")).toBe("3");
+      expect(
+        await admin(
+          assistant.mssqlDropOrphanedMenaraUsersSql({ database: "orph_dst2" })
+        )
+      ).toMatchObject({ code: 0 });
+      const left = await sqlcmd(
+        "sa",
+        SA_PW,
+        [
+          "SET NOCOUNT ON;",
+          "SELECT COUNT(*) FROM sys.database_principals WHERE name LIKE N'menara[_]%';",
+          `SELECT COUNT(*) FROM sys.database_principals WHERE name = N'${CLASH}';`,
+          "SELECT USER_NAME(principal_id) FROM sys.schemas WHERE name = N'reports';",
+        ].join("\n"),
+        "orph_dst2"
+      );
+      expect(left.stdout.split("\n")).toEqual(["1", "1", "dbo"]);
+      // Again: a no-op.
+      expect(
+        await admin(
+          assistant.mssqlDropOrphanedMenaraUsersSql({ database: "orph_dst2" })
+        )
+      ).toMatchObject({ code: 0 });
+    }, 120_000);
   }
 );

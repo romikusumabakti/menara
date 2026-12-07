@@ -12,6 +12,7 @@ import { useTranslations } from "use-intl";
 import { DatabasePicker } from "@/components/database-picker";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { dbClientOffersDatabase } from "@/lib/db-client/access";
 import type { EnvironmentKind } from "@/lib/mcp/environment-rule";
 import type { DatabaseType } from "@/lib/services";
 import { ApiError } from "@/web/api/client";
@@ -231,7 +232,14 @@ function SqlWorkspace({
         <div className="w-64 shrink-0">
           <DatabasePicker
             id="db-client-database"
-            databases={databases}
+            // Never another environment's database on the same server.
+            databases={databases.filter((entry) =>
+              dbClientOffersDatabase(
+                access.engine,
+                entry.name,
+                access.databaseScope
+              )
+            )}
             value={database}
             onChange={onDatabaseChange}
             disabled={running}

@@ -37,7 +37,20 @@ const state = vi.hoisted(() => ({
   sshPort: 0,
   kind: "dev" as string | null,
   activity: [] as { action: string; data: Record<string, unknown> }[],
+  // What the driver handed over before the cores cut it.
+  raw: { maxCell: 0, maxBatch: 0 },
 }));
+
+vi.mock("@/lib/db-client/handle", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/db-client/handle")>();
+  const { spyRawCells } = await import("./support/raw-cells");
+  return {
+    ...actual,
+    openDbHandle: async (...args: Parameters<typeof actual.openDbHandle>) =>
+      spyRawCells(await actual.openDbHandle(...args), state.raw),
+  };
+});
 
 vi.mock("@/lib/ssh-connect", () => ({
   connectConfig: async () => ({
@@ -540,6 +553,67 @@ describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
     expect(result.rows[0]?.[2]).toBe("[1,2]");
     expect(result.truncatedCells).toEqual([[0, 0]]);
   }, 30_000);
+
+  it("cuts 2 MB text, bytea and jsonb cells inside the engine on the Data tab; the SQL tab streams 50 rows at a time", async () => {
+    state.kind = "dev";
+    psql(
+      DB,
+      `create table big_cells (id int primary key, body text, data bytea, doc jsonb, small varchar(20));
+       insert into big_cells values
+         (1, repeat('é', 2000000), convert_to(repeat('z', 2000000), 'UTF8'), jsonb_build_object('n', repeat('x', 2000000)), 'kept'),
+         (2, 'short', '\\x0102', '{"a": 1}', null);
+       grant select on big_cells to ${LOGINS.full.user}, ${LOGINS.data.user}, ${LOGINS.read.user};`
+    );
+    await svc.resetDbClientSessionsForTests();
+    state.raw.maxCell = 0;
+    const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "public",
+      table: "big_cells",
+    });
+    // The driver never got more than CELL_LIMIT + 1 of any cell.
+    expect(state.raw.maxCell).toBe(64 * 1024 + 1);
+    const [first, second] = page.rows;
+    expect(String(first?.[1]).length).toBe(64 * 1024);
+    expect(String(first?.[1]).startsWith("éé")).toBe(true);
+    expect((first?.[2] as Uint8Array | undefined)?.byteLength).toBe(64 * 1024);
+    expect(String(first?.[3]).length).toBe(64 * 1024);
+    expect(String(first?.[3]).startsWith('{"n": "xxx')).toBe(true);
+    expect(first?.[4]).toBe("kept");
+    // Cut cells are marked (the grid won't edit them); short ones are whole.
+    expect(page.truncatedCells).toEqual([
+      [0, 1],
+      [0, 2],
+      [0, 3],
+    ]);
+    expect(second?.slice(1)).toEqual([
+      "short",
+      Buffer.from([1, 2]),
+      '{"a": 1}',
+      null,
+    ]);
+    // Sorted by a cut column: the engine sorts the column itself.
+    const sorted = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+      schema: "public",
+      table: "big_cells",
+      sort: [{ column: "body", dir: "desc" }],
+    });
+    expect(sorted.rows.map((r) => String(r[0]))).toEqual(
+      psql(DB, "select id from big_cells order by body desc").split("\n")
+    );
+
+    // The SQL tab: whole rows reach the cores in batches of at most 50.
+    state.raw.maxBatch = 0;
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select g, repeat('y', 300000) from generate_series(1, 120) g"
+    );
+    const result = run.results[0] as { rowCount: number };
+    expect(result.rowCount).toBe(120);
+    expect(state.raw.maxBatch).toBeLessThanOrEqual(50);
+    expect(state.raw.maxBatch).toBeGreaterThan(0);
+  }, 60_000);
 
   it("closing the environment's sessions ends their connections and rolls back", async () => {
     state.kind = "dev";

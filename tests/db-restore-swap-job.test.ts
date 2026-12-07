@@ -202,6 +202,7 @@ function classifyPg(inner: string): string {
 }
 
 function classifyMs(query: string): string {
+  if (query.includes("DECLARE orphans CURSOR")) return "orphans";
   if (query.includes("FROM sys.databases;")) return "list";
   if (query.includes("WHERE name IN (")) return "state";
   if (query.includes("RESTORE FILELISTONLY")) return "filelist";
@@ -950,6 +951,7 @@ describe("restoreBySwap, SQL Server", () => {
       `rename:${D}->${MS_PREVIOUS}`,
       `rename:${MS_SCRATCH}->${D}`,
       "state",
+      "orphans",
       "size",
     ]);
     const restore = server.commands[3];
@@ -1002,7 +1004,9 @@ describe("restoreBySwap, SQL Server", () => {
     const queries = server.commands.map((c) =>
       c.kind === "sqlcmd" ? c.query : ""
     );
-    const drop = queries.findIndex((q) => q.includes("DROP USER"));
+    const drop = queries.findIndex(
+      (q) => q.includes("DROP USER") && !q.includes("orphans CURSOR")
+    );
     const swap = server.labels.findIndex((l) => l.startsWith("rename:"));
     expect(drop).toBeGreaterThan(swap);
     expect(queries[drop]).toContain(`DECLARE @db sysname = N'${MS_PREVIOUS}';`);
@@ -1010,7 +1014,11 @@ describe("restoreBySwap, SQL Server", () => {
       "DECLARE @login sysname = N'menara_ro_acme';"
     );
     // Never in D, the scratch or anything else.
-    expect(queries.filter((q) => q.includes("DROP USER"))).toHaveLength(1);
+    expect(
+      queries.filter(
+        (q) => q.includes("DROP USER") && !q.includes("orphans CURSOR")
+      )
+    ).toHaveLength(1);
   });
 
   it("drops the DB client's database user from the previous copy too", async () => {
@@ -1025,7 +1033,7 @@ describe("restoreBySwap, SQL Server", () => {
     );
     const drops = server.commands
       .map((c) => (c.kind === "sqlcmd" ? c.query : ""))
-      .filter((q) => q.includes("DROP USER"));
+      .filter((q) => q.includes("DROP USER") && !q.includes("orphans CURSOR"));
     expect(drops).toHaveLength(2);
     for (const q of drops) {
       expect(q).toContain(`DECLARE @db sysname = N'${MS_PREVIOUS}';`);
@@ -1045,12 +1053,41 @@ describe("restoreBySwap, SQL Server", () => {
     );
     const drops = server.commands
       .map((c) => (c.kind === "sqlcmd" ? c.query : ""))
-      .filter((q) => q.includes("DROP USER"));
+      .filter((q) => q.includes("DROP USER") && !q.includes("orphans CURSOR"));
     expect(drops).toHaveLength(2);
     expect(drops[1]).toContain("DECLARE @login sysname = N'menara_dw_acme';");
     for (const q of drops) {
       expect(q).toContain(`DECLARE @db sysname = N'${MS_PREVIOUS}';`);
     }
+  });
+
+  it("drops orphaned Menara users from the restored database after the swap, only there", async () => {
+    const server = fakeServer("mssql", [D]);
+    await restoreBySwap(context(server), msRestore);
+    const at = server.labels.indexOf("orphans");
+    expect(at).toBeGreaterThan(
+      server.labels.lastIndexOf(`rename:${MS_SCRATCH}->${D}`)
+    );
+    const orphans = server.commands.filter(
+      (c) => c.kind === "sqlcmd" && c.query.includes("orphans CURSOR")
+    );
+    expect(orphans).toHaveLength(1);
+    const query = orphans[0]?.kind === "sqlcmd" ? orphans[0].query : "";
+    expect(query).toContain(`DECLARE @db sysname = N'${D}';`);
+    expect(query).toContain("NOT EXISTS (SELECT 1 FROM sys.server_principals");
+  });
+
+  it("drops orphaned users of a database it created too, and survives a failure", async () => {
+    const server = fakeServer("mssql", []);
+    server.fail.orphans = [new Error("permission denied")];
+    await expect(restoreBySwap(context(server), msRestore)).resolves.toEqual({
+      previous: null,
+      replacedCopy: null,
+    });
+    expect(server.labels).toContain("orphans");
+    expect(output.join("\n")).toContain(
+      `Orphaned Menara database users could not be removed from ${D}`
+    );
   });
 
   it("succeeds when the Assistant's user cannot be dropped, and says so", async () => {
@@ -1084,6 +1121,7 @@ describe("restoreBySwap, SQL Server", () => {
       pgRestore
     );
     for (const c of [...ms.commands, ...pg.commands]) {
+      if (c.kind === "sqlcmd" && c.query.includes("orphans CURSOR")) continue;
       expect(c.kind === "sqlcmd" ? c.query : c.inner).not.toContain(
         "DROP USER"
       );

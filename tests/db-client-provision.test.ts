@@ -500,6 +500,46 @@ describe("SQL Server", () => {
     expect(sql).toContain("WHERE sid = SUSER_SID(@login)");
   });
 
+  it("remaps a restored orphan (or another Menara login's) user of the login's name before the role checks", () => {
+    const sql = assistant.mssqlGrantDatabaseSql({
+      database: "kestrel_reports",
+      login: "menara_ro_kestrel_qa",
+      role: "db_datareader",
+    });
+    expect(sql).toContain(
+      "ALTER USER '' + QUOTENAME(@login) + N'' WITH LOGIN = ''"
+    );
+    expect(sql).toContain("type = ''S'' AND authentication_type = 1");
+    expect(sql).toContain("FROM sys.server_principals WHERE sid = @named");
+    // Another existing login's user stays refused, unless it is Menara's.
+    expect(sql).toContain("menara-assistant-login-exists");
+    expect(sql).toContain("@owner LIKE N''menara[_]rw[_]%''");
+    expect(sql.indexOf("WITH LOGIN")).toBeLessThan(
+      sql.indexOf("holds roles besides")
+    );
+    expect(assistant.MENARA_LOGIN_PREFIXES).toEqual(
+      expect.arrayContaining([
+        assistant.ASSISTANT_DB_LOGIN_PREFIX,
+        provision.DB_CLIENT_LOGIN_PREFIX,
+        provision.DB_CLIENT_DATA_LOGIN_PREFIX,
+      ])
+    );
+  });
+
+  it("drops only orphaned users with Menara's prefixes from a restored database", () => {
+    const sql = assistant.mssqlDropOrphanedMenaraUsersSql({
+      database: HOSTILE_MSSQL,
+    });
+    expect(sql).toContain(`DECLARE @db sysname = N'a]b''c; DROP LOGIN sa--';`);
+    expect(sql).toContain(
+      "NOT EXISTS (SELECT 1 FROM sys.server_principals sp WHERE sp.sid = dp.sid)"
+    );
+    expect(sql).toContain("dp.name LIKE N''menara[_]dw[_]%''");
+    expect(sql.indexOf("ALTER AUTHORIZATION")).toBeLessThan(
+      sql.indexOf("DROP USER")
+    );
+  });
+
   it("db_datareader for the read-only login, refusing any other role there", () => {
     const sql = assistant.mssqlGrantDatabaseSql({
       database: "kestrel_reports",

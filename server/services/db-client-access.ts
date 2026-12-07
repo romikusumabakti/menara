@@ -55,8 +55,8 @@ import { teardownRunningError } from "@/server/services/teardown-runs";
 // database and proves them (preflight) before the row says enabled;
 // disabling turns the row off first, then drops both logins with their
 // rights everywhere. A shared binding provisions nothing: its full sessions
-// use the binding's own role, which enabling only proves, and it has no
-// data login. Further databases get their rights when the DB client first
+// use the binding's own role, which enabling only proves (and only while
+// access is on, ruling 17), and it has no data login. Further databases get their rights when the DB client first
 // opens them at a level (ensureDatabaseGrant). Passwords never leave the
 // server: not in a response, an activity row, an error or a log line.
 
@@ -687,7 +687,7 @@ function grantFailure(
 /**
  * The credentials a DB client session of `kind` logs in with: `full` the
  * DB client's full login (a shared binding: its own role, password from its
- * variable), `data` its data login (none on a shared binding), `read` the
+ * variable; either only while DB client access is on), `data` its data login (none on a shared binding), `read` the
  * read-only login. Null when there is none (the caller answers
  * dbClientDisabled / dbClientDataLoginMissing /
  * dbClientReadOnlyLoginMissing). Server-only.
@@ -717,6 +717,8 @@ export async function dbClientCredentials(
         }
       : null;
   }
+  // DB client access off means off on a shared binding too (ruling 17).
+  if (!service.dbClientEnabled) return null;
   if (service.dbKind === "shared") return bindingCredentials(service);
   return service.dbClientEnabled &&
     service.dbClientLogin &&
@@ -729,8 +731,8 @@ export async function dbClientCredentials(
  * The login a DB client session of `kind` connects as while that login is
  * on — the conditions of dbClientCredentials, without handing a password
  * out — else null. The cores check it on every call: a session whose login
- * was turned off since it opened (or whose shared binding lost its password
- * variable) is closed.
+ * was turned off since it opened (a shared binding's too, or one that lost
+ * its password variable) is closed.
  */
 export async function dbClientLoginName(
   service: ServiceWithServer,
@@ -744,6 +746,7 @@ export async function dbClientLoginName(
       ? service.dbClientDataLogin
       : null;
   }
+  if (!service.dbClientEnabled) return null;
   if (service.dbKind === "shared") {
     return service.dbRole && (await bindingPassword(service))
       ? service.dbRole

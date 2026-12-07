@@ -1,5 +1,5 @@
 import type { DbClientLoginKind } from "@/lib/db-client/access";
-import { dbClientBusy } from "@/lib/db-client/errors";
+import { dbClientBusy, errorKindForLog } from "@/lib/db-client/errors";
 import type { DbHandle } from "@/lib/db-client/handle";
 import { TX_IDLE_MS } from "@/lib/db-client/limits";
 import type { DatabaseType } from "@/lib/services";
@@ -214,7 +214,15 @@ export type SessionRegistry = {
   ): Promise<DbClientSession>;
   /** Runs `fn` as the session's one running statement (else dbClientBusy). */
   exclusive<T>(session: DbClientSession, fn: () => Promise<T>): Promise<T>;
-  close(session: DbClientSession, reason: TransactionEndReason): Promise<void>;
+  /**
+   * Closes the session, rolling back (recorded) what it holds. It waits for
+   * the running call first; `wait: false` from inside that call itself.
+   */
+  close(
+    session: DbClientSession,
+    reason: TransactionEndReason,
+    wait?: boolean
+  ): Promise<void>;
   closeAll(): Promise<void>;
   /** Every open session (closing them, e.g. when access is turned off). */
   list(): DbClientSession[];
@@ -259,7 +267,9 @@ export function createSessionRegistry(opts: {
     try {
       await opts.onTransactionEnded?.(session, reason);
     } catch (error) {
-      console.error("Recording a DB client rollback failed:", error);
+      console.error(
+        `Recording a DB client rollback failed: ${errorKindForLog(error)}`
+      );
     }
   };
 

@@ -4,6 +4,7 @@ import { recordActivity, type WriteVia } from "@/lib/activity";
 import { redactLiterals } from "@/lib/assistant-db/redact";
 import type { ServiceWithServer } from "@/lib/db/schema";
 import {
+  type DbClientDatabaseScope,
   type DbClientLevel,
   type DbClientLoginKind,
   dbClientAccess,
@@ -23,6 +24,7 @@ import {
   tableMetaSql,
 } from "@/lib/db-client/catalog";
 import type { StatementKind } from "@/lib/db-client/classify";
+import { coLocatedDatabaseNames } from "@/lib/db-client/co-located";
 import {
   type BuiltEdit,
   buildEditStatement,
@@ -34,6 +36,7 @@ import {
   dbClientConfirmRequired,
   dbClientConnectionLost,
   dbClientCursorExpired,
+  dbClientDatabaseChanged,
   dbClientInvalidEdit,
   dbClientInvalidRead,
   dbClientNoPrimaryKey,
@@ -41,6 +44,7 @@ import {
   dbClientReadOnlyAccess,
   dbClientScriptTooLarge,
   dbClientTransactionAborted,
+  errorKindForLog,
   isCodedDbClientError,
 } from "@/lib/db-client/errors";
 import {
@@ -48,7 +52,12 @@ import {
   type DbHandle,
   openDbHandle,
 } from "@/lib/db-client/handle";
-import { CELL_LIMIT, PAGE_ROWS, RESULT_ROWS } from "@/lib/db-client/limits";
+import {
+  CELL_LIMIT,
+  PAGE_ROWS,
+  RESULT_ROWS,
+  STREAM_BATCH_ROWS,
+} from "@/lib/db-client/limits";
 import {
   closeDbClientSessions,
   dbClientEpoch,
@@ -277,11 +286,23 @@ async function contextFor(
       { database: String(database).slice(0, 256) }
     );
   }
-  const login = loginKindFor(
+  let login = loginKindFor(
     level,
     service.dbKind === "shared"
   ) as DbClientLoginKind;
-  const loginUser = await dbClientLoginName(service, login);
+  let elevated = isElevated(scope, environment);
+  let loginUser = await dbClientLoginName(service, login);
+  // Admin/infra on release, prod or no kind while the full login is off:
+  // they read with the read-only login (level stays `full`, the session's
+  // login is `read`) rather than being refused.
+  if (!loginUser && elevated) {
+    const readUser = await dbClientLoginName(service, "read");
+    if (readUser) {
+      login = "read";
+      elevated = false;
+      loginUser = readUser;
+    }
+  }
   const ctx: Context = {
     scope,
     environmentId,
@@ -293,7 +314,7 @@ async function contextFor(
     level,
     login,
     loginUser: loginUser ?? "",
-    elevated: isElevated(scope, environment),
+    elevated,
     epoch: epochs[login],
   };
   // The login must still be on (access may have been turned off since the
@@ -454,6 +475,33 @@ function failureOf(session: DbClientSession, error: unknown): StatementFailure {
 }
 
 /** After statements ran: what the engine says about the transaction. */
+/**
+ * Whether the connection's current database is no longer the session's
+ * (a `USE` on SQL Server or MySQL; Postgres can't switch). SQL Server names
+ * compare case-insensitively, as its default collation does; a failed probe
+ * counts as unchanged.
+ */
+async function switchedDatabase(session: DbClientSession): Promise<boolean> {
+  const engine = session.info.engine;
+  if (engine === "postgres") return false;
+  let current: unknown;
+  try {
+    const result = await session.handle.run(
+      engine === "mssql" ? "SELECT DB_NAME()" : "SELECT DATABASE()",
+      [],
+      { maxRows: 1 }
+    );
+    current = result.rows[0]?.[0];
+  } catch {
+    return false;
+  }
+  if (typeof current !== "string") return current !== undefined;
+  const expected = session.info.database;
+  return engine === "mssql"
+    ? current.toLowerCase() !== expected.toLowerCase()
+    : current !== expected;
+}
+
 async function syncTransaction(session: DbClientSession): Promise<void> {
   if (session.closed) return;
   let open: boolean;
@@ -608,7 +656,8 @@ async function runUnit(
         truncatedCells.push(...cut);
       }
     },
-    { pageSize: PAGE_ROWS, maxRows: RESULT_ROWS }
+    // Small batches: whole rows are held only until this callback cuts them.
+    { pageSize: STREAM_BATCH_ROWS, maxRows: RESULT_ROWS }
   );
   let cursorId: string | null = null;
   if (rows.length > PAGE_ROWS) {
@@ -716,18 +765,25 @@ export async function dbClientAccessFor(
   elevated: boolean;
   engine: DatabaseType;
   database: string;
+  // What the database picker must not offer (the boundary's rule).
+  databaseScope: DbClientDatabaseScope;
 }> {
   if (!uuidSchema.safeParse(environmentId).success) notFound();
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) notFound();
   const service = findService(environment, "db");
   const ctx = await contextFor(scope, environmentId, service?.dbName ?? "");
+  const database = ctx.service.dbName as string;
   return {
     level: ctx.level,
     login: ctx.login,
     elevated: ctx.elevated,
     engine: ctx.engine,
-    database: ctx.service.dbName as string,
+    database,
+    databaseScope:
+      ctx.service.dbKind === "shared"
+        ? { only: database, others: [] }
+        : { only: null, others: await coLocatedDatabaseNames(ctx.service) },
   };
 }
 
@@ -925,6 +981,7 @@ export async function runQueryFor(
   const results: (RunStatementResult | RunStatementError)[] = [];
   const ran: RunUnit[] = [];
   let failure: StatementFailure | null = null;
+  let databaseChanged = false;
   const started = performance.now();
   await sessions().exclusive(session, async () => {
     // A new run's results replace the last run's kept rows.
@@ -981,6 +1038,16 @@ export async function runQueryFor(
       await sessions().close(session, "connectionLost");
       return;
     }
+    // A `USE` moved the connection to another database (SQL Server,
+    // MySQL): the session closes, rolling back what it held (recorded),
+    // and the run is answered dbClientDatabaseChanged.
+    if (!session.closed && (await switchedDatabase(session))) {
+      databaseChanged = true;
+      await syncTransaction(session);
+      // From inside the running call: not waiting for itself.
+      await sessions().close(session, "sessionClosed", false);
+      return;
+    }
     await syncTransaction(session);
   });
   const durationMs = Math.round(performance.now() - started);
@@ -994,7 +1061,10 @@ export async function runQueryFor(
     results.map((r) => ("error" in r ? null : r.rowsAffected))
   );
   const finalFailure = failure as StatementFailure | null;
-  const outcome = outcomeOf(finalFailure);
+  const outcome = databaseChanged ? "error" : outcomeOf(finalFailure);
+  const errorCode = databaseChanged
+    ? "dbClientDatabaseChanged"
+    : (finalFailure?.code ?? null);
   await auditRun(ctx, {
     source: "sql",
     statements,
@@ -1002,7 +1072,7 @@ export async function runQueryFor(
     durationMs,
     rowsAffected,
     outcome,
-    errorCode: finalFailure?.code ?? null,
+    errorCode,
     confirmed,
     via: opts.via,
   });
@@ -1018,13 +1088,17 @@ export async function runQueryFor(
         kinds,
         durationMs,
         outcome,
-        errorCode: finalFailure?.code ?? null,
+        errorCode,
         rowsAffected,
       });
     } catch (error) {
-      console.error("Recording a DB client run failed:", error);
+      // Never the error itself: it can carry the script's literals.
+      console.error(
+        `Recording a DB client run failed: ${errorKindForLog(error)}`
+      );
     }
   }
+  if (databaseChanged) throw dbClientDatabaseChanged(database);
   return { runId, results, inTransaction: session.inTransaction };
 }
 

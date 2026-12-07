@@ -9,8 +9,8 @@ export type DbClientAccessView = Awaited<ReturnType<typeof getDbClientAccess>>;
 /**
  * The caller's access on the environment's database (ruling 9): the login
  * the session uses (Full, Data or Read-only) and why — the role, the
- * environment's kind, the admin/infra elevation on release/prod, or a
- * shared host's missing data login.
+ * environment's kind, the admin/infra elevation on release/prod (read-only
+ * while the full login is off), or a shared host's missing data login.
  */
 export function AccessBadge({
   access,
@@ -28,10 +28,13 @@ export function AccessBadge({
         : t("reasonFull")
       : access.login === "data"
         ? t("reasonData")
-        : // A data-level role on a shared host, which has no data login.
-          access.level === "data" || isDisposableKind(environmentKind)
-          ? t("reasonReadShared")
-          : t("reasonRead", { kind });
+        : // Admin/infra on release/prod while the full login is off.
+          access.level === "full"
+          ? t("reasonReadFullOff")
+          : // A data-level role on a shared host, which has no data login.
+            access.level === "data" || isDisposableKind(environmentKind)
+            ? t("reasonReadShared")
+            : t("reasonRead", { kind });
   return (
     <div className="flex min-w-0 items-center gap-2">
       <Badge

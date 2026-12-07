@@ -148,6 +148,20 @@ export function dbClientNoTransaction(): CodedHTTPException {
 }
 
 /**
+ * A run switched the session to another database (`USE`, SQL Server and
+ * MySQL): the session is closed (any transaction rolled back, recorded) so
+ * nothing more runs where the audit names the wrong database.
+ */
+export function dbClientDatabaseChanged(database: string): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientDatabaseChanged",
+    `The run switched away from ${database}; its session was closed`,
+    { database }
+  );
+}
+
+/**
  * COMMIT of a Postgres transaction an earlier statement failed in: the
  * engine rolls it back instead (recorded as a rollback).
  */
@@ -304,4 +318,17 @@ export function isCodedDbClientError(
   return (
     error instanceof CodedHTTPException && error.code.startsWith("dbClient")
   );
+}
+
+/**
+ * What a log line may say about an error from writing history or activity:
+ * its class name and code, never its message (a database error's message
+ * can carry the statement or its parameters, i.e. the script's literals).
+ */
+export function errorKindForLog(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" || typeof code === "number"
+    ? `${error.name} (${code})`
+    : error.name;
 }

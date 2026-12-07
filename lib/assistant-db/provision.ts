@@ -60,6 +60,23 @@ import {
 // (lib/jobs/commands#sqlcmdStdinCommand).
 
 export const ASSISTANT_DB_LOGIN_PREFIX = "menara_ro_";
+/**
+ * Every login name prefix Menara provisions: the read-only login here and
+ * the DB client's full and data logins (lib/db-client/provision). A SQL
+ * Server user carrying one of them is Menara's own, so a restored copy's
+ * stale one may be remapped or dropped.
+ */
+export const MENARA_LOGIN_PREFIXES = [
+  "menara_ro_",
+  "menara_rw_",
+  "menara_dw_",
+] as const;
+/** T-SQL: `column` starts with one of MENARA_LOGIN_PREFIXES (`_` escaped). */
+function mssqlMenaraName(column: string): string {
+  return `(${MENARA_LOGIN_PREFIXES.map(
+    (prefix) => `${column} LIKE N'${prefix.replaceAll("_", "[_]")}%'`
+  ).join(" OR ")})`;
+}
 export const ASSISTANT_DB_STATEMENT_TIMEOUT = "10s";
 // Shared by the Assistant's queries and the DB client's read sessions (each
 // holds one connection while open).
@@ -796,6 +813,50 @@ export function mssqlDropAssistantDbUserSql(input: {
 }
 
 /**
+ * Drops, from `database`, the users carrying one of Menara's login prefixes
+ * whose SID matches no login on this server: after a restore, the source
+ * server's (or an earlier off/on's) users came along. Schemas they own go to
+ * dbo first, so the user can go and the objects stay. Users of an existing
+ * login, Menara's or not, are left alone. Idempotent.
+ */
+export function mssqlDropOrphanedMenaraUsersSql(input: {
+  database: string;
+}): string {
+  const inDatabase = [
+    "DECLARE @user sysname, @q nvarchar(max);",
+    "DECLARE orphans CURSOR LOCAL FAST_FORWARD FOR",
+    "  SELECT dp.name FROM sys.database_principals dp",
+    "  WHERE dp.type = 'S' AND dp.authentication_type = 1",
+    `    AND ${mssqlMenaraName("dp.name")}`,
+    "    AND NOT EXISTS (SELECT 1 FROM sys.server_principals sp WHERE sp.sid = dp.sid);",
+    "OPEN orphans;",
+    "FETCH NEXT FROM orphans INTO @user;",
+    "WHILE @@FETCH_STATUS = 0",
+    "BEGIN",
+    "  SET @q = N'';",
+    "  SELECT @q = @q + N'ALTER AUTHORIZATION ON SCHEMA::' + QUOTENAME(s.name) + N' TO dbo;'",
+    "    FROM sys.schemas s WHERE s.principal_id = DATABASE_PRINCIPAL_ID(@user);",
+    "  IF @q <> N'' EXEC (@q);",
+    "  SET @q = N'DROP USER ' + QUOTENAME(@user);",
+    "  EXEC (@q);",
+    "  FETCH NEXT FROM orphans INTO @user;",
+    "END",
+    "CLOSE orphans;",
+    "DEALLOCATE orphans;",
+  ].join("\n");
+  return [
+    "SET NOCOUNT ON;",
+    "SET XACT_ABORT ON;",
+    `DECLARE @db sysname = N'${sqlQuoteString(input.database)}';`,
+    "DECLARE @sql nvarchar(max);",
+    "IF DB_ID(@db) IS NULL THROW 50000, N'database not found', 1;",
+    `SET @sql = N'USE ' + QUOTENAME(@db) + N';' + NCHAR(10) + N'${sqlQuoteString(inDatabase)}';`,
+    "EXEC sp_executesql @sql;",
+    "",
+  ].join("\n");
+}
+
+/**
  * Drops a login Menara made from the whole server: its user in every online
  * user database (found by the login's SID, whatever the user's name; schemas
  * it owns go to dbo first, so the user can go and their objects stay), then
@@ -859,7 +920,10 @@ export function mssqlDisableAssistantDbSql(input: { login: string }): string {
  * owner is a sysadmin: a db_owner there can act as that owner on the whole
  * server). The user is found by the login's SID, so one a remark renamed is
  * reused; a new one is named after the login, default schema dbo. A user of
- * that name that belongs to another login is refused. Idempotent.
+ * that name whose SID matches no login (restored from another server, or
+ * left by an earlier off/on) or another of Menara's own logins is remapped
+ * to this login (`ALTER USER … WITH LOGIN`) before the role checks; one that
+ * belongs to any other existing login is refused. Idempotent.
  */
 export function mssqlGrantDatabaseSql(input: {
   database: string;
@@ -879,9 +943,21 @@ export function mssqlGrantDatabaseSql(input: {
     "IF @user = N'dbo' THROW 50000, N'the login owns this database', 1;",
     "IF @user IS NULL",
     "BEGIN",
+    // A user of the login's name but another SID: a restored copy's (its
+    // login lives on the source server, or an earlier off/on made a new
+    // SID). An orphan, or one mapped to another of Menara's own logins, is
+    // remapped to this login; one of another existing login, a user without
+    // a login or a contained user stays refused.
+    "  DECLARE @named varbinary(85), @owner sysname;",
+    "  SELECT @named = sid FROM sys.database_principals WHERE name = @login AND type = 'S' AND authentication_type = 1;",
+    "  IF @named IS NOT NULL SELECT @owner = name FROM sys.server_principals WHERE sid = @named;",
     "  IF DATABASE_PRINCIPAL_ID(@login) IS NOT NULL",
+    `    AND (@named IS NULL OR (@owner IS NOT NULL AND NOT ${mssqlMenaraName("@owner")}))`,
     `    THROW 50000, N'${LOGIN_EXISTS}: a database user with that name belongs to another login', 1;`,
-    "  SET @q = N'CREATE USER ' + QUOTENAME(@login) + N' FOR LOGIN ' + QUOTENAME(@login) + N' WITH DEFAULT_SCHEMA = dbo';",
+    "  IF @named IS NOT NULL",
+    "    SET @q = N'ALTER USER ' + QUOTENAME(@login) + N' WITH LOGIN = ' + QUOTENAME(@login);",
+    "  ELSE",
+    "    SET @q = N'CREATE USER ' + QUOTENAME(@login) + N' FOR LOGIN ' + QUOTENAME(@login) + N' WITH DEFAULT_SCHEMA = dbo';",
     "  EXEC (@q);",
     "  SET @user = @login;",
     "END",

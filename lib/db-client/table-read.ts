@@ -5,7 +5,7 @@ import {
   quoteIdent,
   typedPlaceholder,
 } from "@/lib/db-client/edits";
-import { PAGE_ROWS } from "@/lib/db-client/limits";
+import { CELL_LIMIT, PAGE_ROWS } from "@/lib/db-client/limits";
 import { toWireCell, type WireCell } from "@/lib/db-client/wire";
 import type { DatabaseType } from "@/lib/services";
 
@@ -36,6 +36,12 @@ import type { DatabaseType } from "@/lib/services";
 //   lossy JS number); the table gets an alias so ORDER BY still sorts the
 //   column, not the text.
 // - One row more than the page is read to know whether there is a next one.
+// - Large columns (unbounded text, JSON, XML, binary) are cut by the engine
+//   to CELL_LIMIT + 1 characters (text) or bytes (binary) before they leave
+//   it (largeColumnExpr): a page never carries a whole multi-megabyte cell.
+//   The one unit past the limit makes the server's cut (limitCell) mark the
+//   cell as cut, so the grid shows it as cut and won't edit it. Key columns
+//   are never cut (paging and edits need them exact).
 
 export const TABLE_FILTER_OPS = [
   "eq",
@@ -150,6 +156,47 @@ export function keysetOrder(
 
 const MSSQL_DECIMAL = /^(decimal|numeric)\b/i;
 
+// Types whose values can pass CELL_LIMIT, per engine (as the catalog names
+// them: format_type, the SQL Server full type, MySQL COLUMN_TYPE). Bounded
+// types under the limit (varchar(n) on SQL Server, MySQL TEXT/BLOB at 64 KiB
+// less one byte) need no cut.
+const PG_LARGE_TEXT =
+  /^(text|character varying|character|bpchar|json|jsonb|xml|citext)\b(?!.*\[\]$)/i;
+const PG_LARGE_BYTES = /^bytea$/i;
+const MSSQL_LARGE_TEXT = /^(n?varchar\(max\)|n?text)$/i;
+const MSSQL_XML = /^xml$/i;
+const MSSQL_LARGE_BYTES = /^(varbinary\(max\)|image)$/i;
+const MYSQL_LARGE = /^(mediumtext|longtext|json|mediumblob|longblob)\b/i;
+
+/**
+ * The SELECT expression that cuts a large column to CELL_LIMIT + 1 units
+ * inside the engine (characters for text, bytes for binary), or null when
+ * the column's type is bounded below the limit.
+ */
+export function largeColumnExpr(
+  engine: DatabaseType,
+  type: string,
+  ref: string
+): string | null {
+  const t = type.trim();
+  const n = CELL_LIMIT + 1;
+  if (engine === "postgres") {
+    if (PG_LARGE_BYTES.test(t)) return `substring(${ref} from 1 for ${n})`;
+    if (PG_LARGE_TEXT.test(t)) return `substr(CAST(${ref} AS text), 1, ${n})`;
+    return null;
+  }
+  if (engine === "mssql") {
+    if (MSSQL_LARGE_TEXT.test(t) || MSSQL_LARGE_BYTES.test(t)) {
+      return `SUBSTRING(${ref}, 1, ${n})`;
+    }
+    if (MSSQL_XML.test(t)) {
+      return `SUBSTRING(CAST(${ref} AS nvarchar(max)), 1, ${n})`;
+    }
+    return null;
+  }
+  return MYSQL_LARGE.test(t) ? `SUBSTRING(${ref}, 1, ${n})` : null;
+}
+
 function hexBytes(hex: unknown): Uint8Array | null {
   if (typeof hex !== "string" || !/^(?:[0-9a-f]{2})*$/i.test(hex)) return null;
   const out = new Uint8Array(hex.length / 2);
@@ -238,15 +285,22 @@ export function planTableRead(
   const types = new Map(
     meta.columns.map((c) => [c.name, c.baseType ?? c.type])
   );
-  // SQL Server decimal columns go out as text under their own name: the
-  // column references are qualified so ORDER BY sorts the column.
-  const textDecimals =
-    engine === "mssql" &&
-    meta.columns.some((c) => MSSQL_DECIMAL.test((c.baseType ?? c.type).trim()));
+  // SQL Server decimal columns go out as text, and large columns cut,
+  // under their own names: the column references are then qualified so
+  // WHERE and ORDER BY use the column, not the output expression.
+  const keyColumns = new Set(meta.primaryKey);
+  const textDecimal = (c: DbColumn) =>
+    engine === "mssql" && MSSQL_DECIMAL.test((c.baseType ?? c.type).trim());
+  const cutExpr = (c: DbColumn, ref: string) =>
+    keyColumns.has(c.name)
+      ? null
+      : largeColumnExpr(engine, c.baseType ?? c.type, ref);
   const alias = quoteIdent(engine, "t");
   const qn = (name: string) => quoteIdent(engine, name);
-  const q = (name: string) =>
-    textDecimals ? `${alias}.${qn(name)}` : qn(name);
+  const aliased = meta.columns.some(
+    (c) => textDecimal(c) || cutExpr(c, "") !== null
+  );
+  const q = (name: string) => (aliased ? `${alias}.${qn(name)}` : qn(name));
   const params: unknown[] = [];
   const param = (value: unknown) => {
     params.push(value);
@@ -317,14 +371,16 @@ export function planTableRead(
   ];
 
   const columns = meta.columns
-    .map((c) =>
-      textDecimals && MSSQL_DECIMAL.test((c.baseType ?? c.type).trim())
-        ? `CONVERT(varchar(64), ${q(c.name)}) AS ${qn(c.name)}`
-        : q(c.name)
-    )
+    .map((c) => {
+      if (textDecimal(c)) {
+        return `CONVERT(varchar(64), ${q(c.name)}) AS ${qn(c.name)}`;
+      }
+      const cut = cutExpr(c, q(c.name));
+      return cut ? `${cut} AS ${qn(c.name)}` : q(c.name);
+    })
     .join(", ");
   let sql = `SELECT ${columns} FROM ${qn(request.schema)}.${qn(request.table)}`;
-  if (textDecimals) sql += ` AS ${alias}`;
+  if (aliased) sql += ` AS ${alias}`;
   if (where.length > 0) sql += ` WHERE ${where.join(" AND ")}`;
   const orderBy = order
     .map((s) => `${q(s.column)} ${s.dir === "asc" ? "ASC" : "DESC"}`)

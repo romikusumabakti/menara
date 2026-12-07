@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
@@ -35,9 +36,24 @@ const api = vi.hoisted(() => ({
   deleteSaved: vi.fn(),
   orgRole: "admin" as string,
   toast: { success: vi.fn(), error: vi.fn() },
+  // The names the database picker was last given.
+  offered: [] as string[],
 }));
 
 vi.mock("sonner", () => ({ toast: api.toast }));
+// The real picker, its options noted.
+vi.mock("@/components/database-picker", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/components/database-picker")>();
+  return {
+    DatabasePicker: (
+      props: React.ComponentProps<typeof actual.DatabasePicker>
+    ) => {
+      api.offered = props.databases.map((d) => d.name);
+      return <actual.DatabasePicker {...props} />;
+    },
+  };
+});
 vi.mock("@/web/api/session", () => ({
   useMe: () => ({ orgRole: api.orgRole }),
 }));
@@ -168,6 +184,7 @@ const FULL = {
   elevated: false,
   engine: "postgres",
   database: "app",
+  databaseScope: { only: null, others: [] as string[] },
 };
 
 let container: HTMLDivElement;
@@ -355,6 +372,15 @@ describe("access badge", () => {
     expect(text()).toContain("shared database host");
   });
 
+  it("explains an admin's read-only fallback while DB client access is off", async () => {
+    api.access.mockResolvedValue({ ...FULL, level: "full", login: "read" });
+    await render({ environmentKind: "prod" });
+    expect(
+      document.querySelector('[data-slot="db-access-badge"]')?.textContent
+    ).toBe("Read-only");
+    expect(text()).toContain("DB client access is off");
+  });
+
   it("shows Data for the data login and says schema changes are refused", async () => {
     api.access.mockResolvedValue({ ...FULL, level: "data", login: "data" });
     await render();
@@ -371,6 +397,39 @@ describe("access badge", () => {
       document.querySelector('[data-slot="db-access-badge"]')?.textContent
     ).toBe("Full");
     expect(text()).toContain("type the database name");
+  });
+});
+
+describe("database picker", () => {
+  const entry = (name: string, isDefault = false) => ({
+    name,
+    isDefault,
+    hasPreviousCopy: false,
+    hasUnrecordedPreviousCopy: false,
+  });
+
+  it("never offers another environment's database on the same server", async () => {
+    api.access.mockResolvedValue({
+      ...FULL,
+      databaseScope: { only: null, others: ["harrier_qa"] },
+    });
+    await render({
+      databases: [
+        entry("app", true),
+        entry("app_reports"),
+        entry("harrier_qa"),
+      ],
+    });
+    expect(api.offered).toEqual(["app", "app_reports"]);
+  });
+
+  it("offers only the binding's own database on a shared host", async () => {
+    api.access.mockResolvedValue({
+      ...FULL,
+      databaseScope: { only: "app", others: [] },
+    });
+    await render({ databases: [entry("app", true), entry("other_app")] });
+    expect(api.offered).toEqual(["app"]);
   });
 });
 

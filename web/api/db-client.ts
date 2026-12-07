@@ -47,6 +47,11 @@ async function onSession<T>(target: Target, call: Promise<T>): Promise<T> {
     if (error instanceof ApiError && RAN_ON_SESSION.has(error.code ?? "")) {
       recordDbSessionActivity(target, null);
     }
+    // The run closed its session (a USE switched databases): whatever
+    // transaction it held is rolled back.
+    if (error instanceof ApiError && error.code === "dbClientDatabaseChanged") {
+      recordDbSessionActivity(target, false);
+    }
     throw error;
   }
 }

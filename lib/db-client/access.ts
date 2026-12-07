@@ -21,7 +21,9 @@ import type { DatabaseType } from "@/lib/services";
 //   (the qa set: qa, ba, pm).
 // - release, prod and unset: `read` (the read-only login) for every holder
 //   of database:query; org admin/infra get `full` there, every non-read
-//   statement behind the typed confirm (`elevated`).
+//   statement behind the typed confirm (`elevated`); while the full login
+//   is off they read with the read-only login instead (the cores'
+//   contextFor: level `full`, session login `read`, not elevated).
 // - Without database:query on the project (viewer, observer, staff, or a
 //   project the user can't see): `none`.
 // The credentials are the barrier; the level only picks the login.
@@ -173,4 +175,29 @@ export function planRun(
     });
   });
   return { statements, units, confirm };
+}
+
+// --- Which databases the picker offers ---------------------------------------
+
+/**
+ * The databases the DB client never opens beyond restore copies (the
+ * server's boundary, server/services/db-client-access): on a shared binding
+ * anything but its own (`only`), elsewhere the configured databases of other
+ * environments bound to the same server and service (`others`).
+ */
+export type DbClientDatabaseScope = { only: string | null; others: string[] };
+
+/**
+ * Whether the SQL and Data tabs offer `name` in their database picker, as
+ * the server's boundary decides (names compared as the engine compares
+ * them: case-insensitively on SQL Server and MySQL).
+ */
+export function dbClientOffersDatabase(
+  engine: DatabaseType,
+  name: string,
+  scope: DbClientDatabaseScope
+): boolean {
+  if (scope.only !== null) return name === scope.only;
+  const norm = (s: string) => (engine === "postgres" ? s : s.toLowerCase());
+  return !scope.others.some((other) => norm(other) === norm(name));
 }

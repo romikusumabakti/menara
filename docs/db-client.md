@@ -32,11 +32,15 @@ engineer set.
   project the user can't see.
 - **Elevated** (org admin or infra on `release`, `prod` or no kind): full
   access, but every statement that is not a read, and every grid edit,
-  needs the typed confirm.
+  needs the typed confirm. While DB client access is off there, they read
+  with the read-only login instead (the badge says why), as long as that
+  login is on.
 
 On a database that lives on a shared database host, Data access falls back
 to Read: a shared binding has no data login (its own role owns the
-database). Full access there uses the binding's role.
+database). Full access there uses the binding's role, and only while DB
+client access is on for the environment: turning it off closes those
+sessions too, and the next call gets `dbClientDisabled`.
 
 The access badge on both tabs shows the level and why.
 
@@ -82,6 +86,15 @@ stops with `dbClientTrustAuth`.
 An environment enabled before the data login existed has none: turn access
 off and on again to create it.
 
+**Restored SQL Server databases** bring their users along: a backup made
+while access was on (on this server or another) holds users named like
+Menara's logins whose SIDs match no login here. A restore drops these
+orphaned `menara_ro_*`, `menara_rw_*` and `menara_dw_*` users from the
+restored database (schemas they own go to `dbo`); should one remain, the
+first open remaps it to the current login (`ALTER USER … WITH LOGIN`)
+before checking its roles. A user of that name that belongs to any other
+existing login is still refused (`dbClientLoginExists`).
+
 ### Residual risks
 
 These are known and accepted:
@@ -95,6 +108,17 @@ These are known and accepted:
 - **PostgreSQL data login**: keeps PUBLIC's EXECUTE on existing functions
   (a SECURITY DEFINER function runs as its owner), and before PostgreSQL
   15, PUBLIC's CREATE on the `public` schema unless the database revoked it.
+- **PostgreSQL read-only login**: keeps PUBLIC's EXECUTE too. A SECURITY
+  DEFINER function that writes runs with its owner's rights, and
+  `default_transaction_read_only` is only a default the session may switch
+  off (`BEGIN READ WRITE`), so a read session can change data through such
+  a function. Revoke EXECUTE from PUBLIC on those functions where that
+  matters.
+- **MySQL/MariaDB restore behind an open grid transaction**: a transaction
+  left open in the Data or SQL tab holds metadata locks on the tables it
+  touched. A restore (or any DDL) on that database waits behind them until
+  the transaction ends: committed or rolled back by the user, or rolled
+  back by the 5-minute idle rule.
 - **MySQL/MariaDB**: every login has a `'%'` account, because the tunnel
   reaches the engine from the container network, not its loopback.
   Whatever reaches the engine's port can try the generated 32-character
@@ -119,7 +143,16 @@ the Databases page does, except:
   MySQL);
 - on a shared binding, anything but the binding's own database.
 
-Any of these is refused with `dbClientDatabaseNotAllowed`.
+Any of these is refused with `dbClientDatabaseNotAllowed`. The Data and SQL
+tabs' database picker doesn't offer other environments' databases nor, on a
+shared binding, anything but its own.
+
+A `USE` to another database (SQL Server, MySQL/MariaDB) is a destructive
+statement (typed confirm). If a run leaves the session in another database
+anyway, the session is closed, any open transaction rolled back (recorded
+with reason "session closed"), the run is recorded with the error, and the
+call answers `dbClientDatabaseChanged`. Pick the other database in the
+picker instead.
 
 ## How it connects
 
@@ -245,10 +278,21 @@ runs.
 | Rows kept per result | 50,000 (then `truncatedBy: rows`) |
 | Rows kept in memory | 64 MiB per session, 256 MiB per Menara process (then `truncatedBy: memory`) |
 | Cell size | 64 KiB, then cut and marked; the full value is not fetched |
+| Rows a statement hands over before they are cut (SQL tab) | 50 at a time |
 | Script length | 1,000,000 characters |
 | Grid edits per apply | 1,000 |
 | Data tab filters | 20, each value at most 4,096 characters |
 | Saved queries | 500 per user and project; text up to 100,000 characters |
+
+On the Data tab the engine itself cuts unbounded columns (PostgreSQL
+`text`, `varchar`, `json`, `jsonb`, `xml`, `bytea`; SQL Server
+`(n)varchar(max)`, `(n)text`, `xml`, `varbinary(max)`, `image`; MySQL
+`mediumtext`, `longtext`, `json`, `mediumblob`, `longblob`) to 64 KiB and
+one more character (text) or byte (binary), so a multi-megabyte value never
+reaches Menara whole; key columns are never cut. On PostgreSQL the Data tab
+shows `json`/`jsonb` in the engine's own text form. The SQL tab can't cut
+inside the engine (the statement is the user's): it reads 50 rows at a time
+and cuts each batch before the next.
 
 Dates and times are shown as the engine's own text (no time-zone
 conversion, all fractional digits). Binary cells are shown as hex, JSON and
@@ -291,7 +335,7 @@ Errors carry a stable `code` and `params`; the wording is in
 | --- | --- |
 | `dbClientNoDatabase` | The environment has no database. |
 | `dbClientDatabaseNotAllowed` | Not one of this environment's databases. |
-| `dbClientDisabled` | DB client access is off. |
+| `dbClientDisabled` | DB client access is off (a shared binding's full access too). |
 | `dbClientReadOnlyLoginMissing` | Read access needs the Assistant's read-only login, which is off. |
 | `dbClientDataLoginMissing` | No data login: toggle access off and on, or the database is on a shared host. |
 | `dbClientLoginMissing` | The login is gone from the server: toggle access off and on. |
@@ -313,6 +357,7 @@ Errors carry a stable `code` and `params`; the wording is in
 | `dbClientCancelled`, `dbClientStatementTimeout` | Cancelled, or stopped by the read-session timeout. |
 | `dbClientNoTransaction`, `dbClientTransactionAborted` | No transaction is open, or a failed statement made the engine roll it back. |
 | `dbClientCursorExpired` | The kept rows are gone (a newer run, or the session closed). |
+| `dbClientDatabaseChanged` | The run switched the session to another database (`USE`); the session was closed and its transaction rolled back. |
 | `dbClientNoPrimaryKey`, `dbClientInvalidEdit`, `dbClientReadOnlyAccess` | The edit can't be applied. |
 | `dbClientInvalidRead` | A Data tab read with an unknown column, operator, cursor or limit. |
 | `dbClientScriptTooLarge`, `dbClientRequestTooLarge` | Too long a script or request. |

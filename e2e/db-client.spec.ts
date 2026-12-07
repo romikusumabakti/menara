@@ -151,6 +151,7 @@ async function stubDbClient(page: Page, databases: string[] = ["app"]) {
           elevated: true,
           engine: "postgres",
           database: url.searchParams.get("database") ?? databases[0],
+          databaseScope: { only: null, others: [] },
         },
       });
     }

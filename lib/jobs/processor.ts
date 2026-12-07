@@ -19,6 +19,7 @@ import {
   dbLocationOf,
   deletePreviousCopy,
   getPreviousCopy,
+  previousCopyRunSucceeded,
   previousCopySource,
   recordedSwapCopies,
   renamePreviousCopyDatabase,
@@ -992,6 +993,7 @@ async function handleRestoreDatabaseBackup(
             engine: db.dbType,
             d: dbName,
             filename,
+            undo: sourceFolder !== undefined,
           });
         }
       );
@@ -1135,6 +1137,7 @@ function dumpContext(
     log: runLog(runId),
     step: (label, fn) => tracked(runId, label, fn),
     restoreInPlace: run.restoreInPlace,
+    copyRunSucceeded: previousCopyRunSucceeded,
     databaseExists: async () => {
       // The binding's database is provisioned with it and never dropped by
       // a restore.

@@ -535,4 +535,27 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
       "b_previous_20261205100000.sql.gz",
     ]);
   });
+
+  it("tells whether the run that recorded a copy succeeded", async () => {
+    const { previousCopyRunSucceeded } = await import(
+      "@/lib/db-restore/copies"
+    );
+    const [base] =
+      await client`select environment_id from runs where id = ${runId}::uuid`;
+    const envId = base?.environment_id as string;
+    const insert = async (status: string) => {
+      const [row] = await client`
+        insert into runs (environment_id, description, status, kind, output, run_at)
+        values (${envId}::uuid, 'Status test', ${status}, 'restore', '', now())
+        returning id`;
+      return row?.id as string;
+    };
+    expect(await previousCopyRunSucceeded(await insert("success"))).toBe(true);
+    expect(await previousCopyRunSucceeded(await insert("failed"))).toBe(false);
+    expect(await previousCopyRunSucceeded(await insert("started"))).toBe(false);
+    expect(await previousCopyRunSucceeded(null)).toBe(false);
+    expect(
+      await previousCopyRunSucceeded("01a157b8-794f-7f5c-8a72-000000000000")
+    ).toBe(false);
+  });
 });

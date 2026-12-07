@@ -399,8 +399,8 @@ export async function restoreBySwap(
  * failure never fails the restore, which has already happened: it is logged
  * for someone to remove by hand.
  */
-async function dropAssistantUser(
-  ctx: SwapContext,
+export async function dropAssistantUser(
+  ctx: Pick<SwapContext, "exec" | "log" | "step">,
   previous: string,
   login: string
 ): Promise<void> {

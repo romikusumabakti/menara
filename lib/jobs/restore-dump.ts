@@ -53,6 +53,11 @@ export type DumpContext = {
   /** Whether D exists (a shared binding's database always does). */
   databaseExists: () => Promise<boolean>;
   /**
+   * Whether the run that recorded the current copy succeeded (false for a
+   * failed, interrupted or missing run).
+   */
+  copyRunSucceeded: (runId: string | null) => Promise<boolean>;
+  /**
    * Dumps D into `folder` as `file` with the backup pipeline, which writes
    * `<file>.partial` and moves it into place only when complete.
    */
@@ -73,6 +78,8 @@ export type DumpRestore = {
   d: string;
   /** The backup file restored from (bookkeeping, same-name check). */
   filename: string;
+  /** An Undo: `filename` is the recorded copy itself (checked by the caller). */
+  undo?: boolean;
 };
 
 const message = (err: unknown) =>
@@ -133,6 +140,18 @@ export async function restoreWithSafetyDump(
     ctx.assertLockHeld();
     await ctx.restoreInPlace();
     return { safetyFile: null, replacedCopy: null };
+  }
+
+  // The recorded copy was saved by a restore that did not succeed: D may be
+  // half restored and the copy is the only version from before it. A new
+  // restore would dump D over it and remove it, so only Undo (restoring
+  // that very copy) or deleting the copy first may go ahead.
+  if (
+    !r.undo &&
+    recorded?.mechanism === "dump" &&
+    !(await ctx.copyRunSucceeded(recorded.runId))
+  ) {
+    throw restoreNeedsReview(d, [recorded.copyName], "unfinished");
   }
 
   // Dumping onto a taken name would overwrite that file: the previous copy

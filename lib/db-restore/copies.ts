@@ -204,6 +204,22 @@ export async function strandedPreviousCopy(
   return row ?? null;
 }
 
+/**
+ * Whether the run that recorded a copy succeeded; false when it failed, is
+ * still marked running (interrupted), or is gone.
+ */
+export async function previousCopyRunSucceeded(
+  runId: string | null
+): Promise<boolean> {
+  if (!runId) return false;
+  const [row] = await db
+    .select({ status: runs.status })
+    .from(runs)
+    .where(eq(runs.id, runId))
+    .limit(1);
+  return row?.status === "success";
+}
+
 /** Remove one record by its id (a stranded copy, which has no location of its own here). */
 export async function deletePreviousCopyById(id: string): Promise<void> {
   await db

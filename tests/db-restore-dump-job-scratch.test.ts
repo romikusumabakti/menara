@@ -133,6 +133,8 @@ const context = (over: Partial<DumpContext> = {}): DumpContext => ({
     return await fn();
   },
   databaseExists: async () => true,
+  // Each restore here follows a successful one.
+  copyRunSucceeded: async () => true,
   dump: async (file) => {
     run(`mkdir -p ${DIR}`);
     run(pgSharedBackupPipeline(D, ROLE, `${DIR}/${file}`, true));

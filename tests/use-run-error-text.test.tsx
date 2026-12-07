@@ -118,6 +118,19 @@ describe("useRunErrorText", () => {
     expect(
       await textFor({
         errorMessage: "x",
+        errorCode: "restoreNeedsReview",
+        errorParams: {
+          database: "acme",
+          artifacts: ["acme_previous_20261205101500.sql.gz"],
+          reason: "unfinished",
+        },
+      })
+    ).toBe(
+      "The previous version acme_previous_20261205101500.sql.gz of acme was saved by a restore that did not finish, so acme may be half restored. Restoring again would replace that saved version. Use Undo restore to go back to it, or delete the previous version first if you no longer need it."
+    );
+    expect(
+      await textFor({
+        errorMessage: "x",
         errorCode: "unsafeBackupFolder",
         errorParams: {},
       })

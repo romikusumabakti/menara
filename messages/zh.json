@@ -4744,7 +4744,7 @@
     "restoreSwapFailed": "{state, select, restored {替换为已还原的数据库失败。重命名已撤销，原数据库已恢复使用，没有数据丢失。请重新执行还原。} unchanged {替换为已还原的数据库失败，且尚未重命名任何数据库，原数据库保持不变。请重新执行还原。} other {替换为已还原的数据库失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。检查之前请勿再次还原：新的还原可能会替换掉原有数据的副本。}}",
     "restoreNameReserved": "已存在名为 {name} 的数据库，且它不是 Menara 记录的先前副本，因此还原未开始。请先重命名或删除它。",
     "unsafeBackupFolder": "此环境的备份文件夹不适合执行删除：必须是绝对路径、不能是根目录、且不能包含“..”。请在环境设置中修正备份路径。",
-    "restoreNeedsReview": "{reason, select, rerun {Menara 的 worker 在本次运行期间停止后，该运行被再次投递，但未重复执行：第一次尝试可能已经更改了数据库。请先在“数据库”页面检查数据库及其先前版本，再开始新的运行。} interrupted {本次运行进行期间 Menara 的 worker 停止了，因此它可能只完成了一部分，且不会自动重复。请先在“数据库”页面检查数据库及其先前版本，再开始新的运行；如果中断的是还原，“撤销恢复”可回到还原前保存的版本。} other {{database} 不存在，但 {artifacts} 仍然存在。为避免它们被新的 {database} 掩盖，还原未开始。请先恢复先前版本或将其删除。}}",
+    "restoreNeedsReview": "{reason, select, unfinished {{database} 的先前版本 {artifacts} 是由一次未完成的还原保存的，因此 {database} 可能只还原了一部分。再次还原会替换掉这个已保存的版本。请使用“撤销恢复”回到该版本；如果不再需要，请先删除先前版本。} rerun {Menara 的 worker 在本次运行期间停止后，该运行被再次投递，但未重复执行：第一次尝试可能已经更改了数据库。请先在“数据库”页面检查数据库及其先前版本，再开始新的运行。} interrupted {本次运行进行期间 Menara 的 worker 停止了，因此它可能只完成了一部分，且不会自动重复。请先在“数据库”页面检查数据库及其先前版本，再开始新的运行；如果中断的是还原，“撤销恢复”可回到还原前保存的版本。} other {{database} 不存在，但 {artifacts} 仍然存在。为避免它们被新的 {database} 掩盖，还原未开始。请先恢复先前版本或将其删除。}}",
     "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。",
     "restoreDumpUnsupported": "转储包含 {statement}，数据库还原不会执行该语句。请使用不含该语句的单个数据库转储。",
     "restoreSwapBusy": "{database} 一直处于繁忙状态：在 {attempts} 次替换已还原数据库的尝试中，会话不断重新连接，因此 {database} 保持不变。请停止应用程序或重试。",

@@ -38,6 +38,7 @@ import {
 } from "@/lib/jobs/commands";
 import {
   databaseSize,
+  dropAssistantUser,
   dropCommand,
   listDatabases,
   lockStillHeld,
@@ -302,6 +303,11 @@ export async function undoBySwap(
       ? pgExchange(ctx, d, previous, tmp)
       : mssqlExchange(ctx, d, previous, tmp)
   );
+  // SQL Server: the live database's Assistant user went along to the copy
+  // (as in the restore's swap); the login reaches no previous copy.
+  if (engine === "mssql" && ctx.assistantLogin) {
+    await dropAssistantUser(ctx, previous, ctx.assistantLogin);
+  }
   const sizeBytes = await databaseSize(ctx, engine, previous);
   const recorded = await bookkeep(ctx, `The previous copy ${previous}`, () =>
     setPreviousCopy(ctx.loc, d, {

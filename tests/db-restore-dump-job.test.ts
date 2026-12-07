@@ -41,12 +41,14 @@ const copies = vi.hoisted(() => {
         return replaced;
       }
     ),
+    previousCopyRunSucceeded: vi.fn(async (_runId: string | null) => true),
   };
 });
 vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
   getPreviousCopy: copies.getPreviousCopy,
   setPreviousCopy: copies.setPreviousCopy,
+  previousCopyRunSucceeded: copies.previousCopyRunSucceeded,
   deletePreviousCopy: async (
     loc: { serverId: string; dbLocation: string },
     d: string
@@ -166,6 +168,8 @@ function fake(
     restore: () => Promise<void>;
     remove: (files: string[]) => Promise<void>;
     elsewhere: string[];
+    /** Whether the run that recorded the current copy succeeded. */
+    runOk: boolean;
   }> = {}
 ): Fake {
   const events: string[] = [];
@@ -193,6 +197,7 @@ function fake(
       events.push("exists?");
       return over.exists ?? true;
     },
+    copyRunSucceeded: async () => over.runOk ?? true,
     dump: async (file) => {
       events.push(`dump:${file}`);
       if (over.dump) return await over.dump(file);
@@ -306,6 +311,40 @@ describe("restoreWithSafetyDump", () => {
     expect(f.events).toEqual([]);
     expect(f.files.has(s0)).toBe(true);
     expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+  });
+
+  it("refuses a new restore over a copy whose run did not succeed, leaving it recorded and in place", async () => {
+    // A load that failed or was interrupted left D half restored; S0 holds
+    // D as it was. Dumping D now and replacing S0 would lose it.
+    copies.rows.set(copies.key(LOC, D), { ...oldRow(), runId: "failed-run" });
+    const f = fake({ runOk: false });
+    await expect(restore(f)).rejects.toMatchObject({
+      code: "restoreNeedsReview",
+      params: { database: D, artifacts: [OLD], reason: "unfinished" },
+    });
+    expect(f.events).toEqual(["exists?"]);
+    expect(f.files.has(OLD)).toBe(true);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+    expect(copies.rows.get(copies.key(LOC, D))?.copyName).toBe(OLD);
+  });
+
+  it("still lets Undo restore the copy a failed run recorded", async () => {
+    copies.rows.set(copies.key(LOC, D), { ...oldRow(), runId: "failed-run" });
+    const f = fake({ runOk: false });
+    await expect(
+      restoreWithSafetyDump(f.ctx, {
+        engine: "mysql",
+        d: D,
+        filename: OLD,
+        undo: true,
+      })
+    ).resolves.toEqual({ safetyFile: FILE, replacedCopy: OLD });
+    expect(f.events).toEqual([
+      "exists?",
+      `dump:${FILE}`,
+      "restore",
+      `remove:${OLD}`,
+    ]);
   });
 
   it("has no older copy to remove on the first restore", async () => {
@@ -811,6 +850,22 @@ describe("the restore job, MySQL", () => {
       expect.objectContaining({ code: "unsafeBackupFolder" }),
       expect.anything()
     );
+    expect(commands.some(isDump)).toBe(false);
+    expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
+  });
+
+  it("refuses over a copy a failed run recorded, before any dump or drop", async () => {
+    copies.rows.set(copies.key(MY_LOC, D), {
+      ...oldRow(),
+      runId: "failed-run",
+    });
+    copies.previousCopyRunSucceeded.mockResolvedValueOnce(false);
+    const commands = server();
+    await expect(run()).rejects.toMatchObject({
+      code: "restoreNeedsReview",
+      params: { reason: "unfinished", artifacts: [OLD] },
+    });
+    expect(copies.previousCopyRunSucceeded).toHaveBeenCalledWith("failed-run");
     expect(commands.some(isDump)).toBe(false);
     expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
   });

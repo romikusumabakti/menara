@@ -531,6 +531,49 @@ describe("undo, SQL Server", () => {
     expect(copies.rows.get(copies.key(LOC, D))?.sourceBackup).toBe("undo");
   });
 
+  it("drops the Assistant's database user from the new previous copy after the exchange, never from D", async () => {
+    recordCopy(D, MS.previous);
+    const server = fakeServer("mssql", [D, MS.previous]);
+    await undoBySwap(
+      { ...context(server), assistantLogin: "menara_ro_acme" },
+      { engine: "mssql", d: D }
+    );
+    const queries = server.commands.map((c) =>
+      c.kind === "sqlcmd" ? c.query : ""
+    );
+    const drops = queries.filter((q) => q.includes("DROP USER"));
+    expect(drops).toHaveLength(1);
+    expect(drops[0]).toContain(`DECLARE @db sysname = N'${MS.previous}';`);
+    expect(drops[0]).toContain("DECLARE @login sysname = N'menara_ro_acme';");
+    const lastRename = server.labels.findLastIndex((l) =>
+      l.startsWith("rename:")
+    );
+    expect(queries.findIndex((q) => q.includes("DROP USER"))).toBeGreaterThan(
+      lastRename
+    );
+  });
+
+  it("succeeds when the Assistant's user cannot be dropped after the exchange, and says so", async () => {
+    recordCopy(D, MS.previous);
+    const server = fakeServer("mssql", [D, MS.previous]);
+    const original = server.exec;
+    server.exec = async (cmd, opts) => {
+      if (cmd.kind === "sqlcmd" && cmd.query.includes("DROP USER")) {
+        throw new Error("permission denied");
+      }
+      return await original(cmd, opts);
+    };
+    await expect(
+      undoBySwap(
+        { ...context(server), assistantLogin: "menara_ro_acme" },
+        { engine: "mssql", d: D }
+      )
+    ).resolves.toEqual({ mode: "exchange" });
+    expect(output.join("\n")).toContain(
+      `could not be removed from ${MS.previous}`
+    );
+  });
+
   it("puts D back when the exchange stops after the first step (restoreUndoFailed restored)", async () => {
     recordCopy(D, MS.previous);
     const server = fakeServer("mssql", [D, MS.previous]);

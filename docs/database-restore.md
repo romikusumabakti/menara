@@ -151,6 +151,9 @@ suggests freeing space or deleting old backups.
   `D__previous` or `D__retiring` is shown, not removed.
 - It never runs a restore, undo, delete, drop or rename twice: a run that its
   worker stopped during is failed for someone to check, not repeated.
+- It never restores over a safety-dump copy that a restore which did not
+  succeed saved (`restoreNeedsReview`): that copy is the version from before
+  the failed restore. Undo restore it, or delete it first.
 - It never blocks connections to `D` while a restore loads: it sets no
   `ALLOW_CONNECTIONS false` or connection limit on it. Only at the swap does
   it end the sessions on `D` so the renames can run; a database that keeps
@@ -168,9 +171,9 @@ swap, so the login reaches no previous copy, and enabling the Assistant's
 access again does not count a recorded previous copy as "mapped elsewhere".
 The restored `D` has the users its backup carries, as before this feature: a
 backup of the same server keeps the Assistant's user, one from another server
-may not. After **Undo restore** on SQL Server, `D` is the previous copy whose
-user was dropped: turn the Assistant's database access off and on again to
-give the login its user back.
+may not. **Undo restore** drops the user from the new `D__previous` the same
+way; the `D` it brings back is the copy whose user was dropped, so turn the
+Assistant's database access off and on again to give the login its user back.
 
 ## Verification status
 

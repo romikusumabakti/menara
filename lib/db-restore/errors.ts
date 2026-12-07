@@ -54,9 +54,12 @@ export function restoreNameReserved(name: string): CodedRunFailure {
  *   it (its log or the recorded copy shows it already ran): repeating it
  *   could replace the only copy of the data as it was before;
  * - interrupted: the worker stopped while the run was in progress (the boot
- *   sweep, lib/db-restore/runs).
+ *   sweep, lib/db-restore/runs);
+ * - unfinished: D's safety-dump copy was saved by a restore that did not
+ *   succeed, so D may be half restored: a new restore would replace the only
+ *   version from before it (Undo or delete the copy first).
  */
-export type ReviewReason = "missing" | "rerun" | "interrupted";
+export type ReviewReason = "missing" | "rerun" | "interrupted" | "unfinished";
 
 export function restoreNeedsReview(
   database: string,
@@ -68,6 +71,7 @@ export function restoreNeedsReview(
     rerun: `This run was delivered again after Menara's worker stopped during it and was not repeated: the first attempt may already have changed ${database || "the database"}. Check the database and its previous version before starting a new run`,
     interrupted:
       "Menara's worker stopped while this run was in progress, so it may have stopped part way. Check the database and its previous version before starting a new run",
+    unfinished: `The previous version ${artifacts.join(", ")} of ${database} was saved by a restore that did not finish, so ${database} may be half restored; restoring again would replace that saved version. Undo restore to go back to it, or delete the previous version first`,
   }[reason];
   return new CodedRunFailure(
     "restoreNeedsReview",

@@ -1,3 +1,4 @@
+import type { WriteVia } from "@/lib/activity";
 import type { DbClientLoginKind } from "@/lib/db-client/access";
 import { dbClientBusy, errorKindForLog } from "@/lib/db-client/errors";
 import type { DbHandle } from "@/lib/db-client/handle";
@@ -5,7 +6,10 @@ import { TX_IDLE_MS } from "@/lib/db-client/limits";
 import type { DatabaseType } from "@/lib/services";
 
 // The DB client's sessions (spec Goal 8): one per user, environment and
-// database, living in this app process. A session holds one driver
+// database, living in this app process; an agent's are its own (batch 12a
+// Goal 5b: one per MCP client or Assistant conversation, `agent`), so an
+// agent never runs inside a transaction the person left open in the UI, nor
+// the person inside an agent's. A session holds one driver
 // connection (and its SSH lease) and whatever the engine keeps with it: an
 // open transaction, temp tables, session settings. An app restart drops
 // them all; the engine rolls back what was open when its connection ends.
@@ -56,11 +60,14 @@ export type SessionInfo = {
   // The database login the session connects as: a session of another
   // login (access turned off and on, a new role) is not reused.
   loginUser: string;
+  // An agent's session: its binding (agentSessionTag) and the channel its
+  // activity rows name when no call is under way (an idle rollback).
+  agent?: { tag: string; via: WriteVia };
 };
 
 export type SessionKey = Pick<
   SessionInfo,
-  "userId" | "environmentId" | "database"
+  "userId" | "environmentId" | "database" | "agent"
 >;
 
 export type OpenedConnection = { handle: DbHandle; release(): void };
@@ -116,7 +123,17 @@ export class DbClientSession {
 }
 
 export function sessionKey(key: SessionKey): string {
-  return `${key.userId}|${key.environmentId}|${key.database}`;
+  const base = `${key.userId}|${key.environmentId}|${key.database}`;
+  return key.agent ? `${base}|${key.agent.tag}` : base;
+}
+
+/**
+ * The binding an agent's sessions are keyed by: `agent:<channel>:<id>`,
+ * the MCP client id or the Assistant conversation id.
+ */
+export function agentSessionTag(via: WriteVia): string {
+  const id = via.channel === "mcp" ? via.clientId : via.conversationId;
+  return `agent:${via.channel}:${id ?? ""}`;
 }
 
 // --- Engine statements for the session's transaction --------------------------------

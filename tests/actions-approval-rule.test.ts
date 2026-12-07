@@ -121,6 +121,14 @@ const cases: Case[] = [
   ["db write on prod as admin", dbQuery, { risk: "write" }, env("prod"), "admin", ["elevated"]],
   ["db destructive on dev", dbQuery, { risk: "destructive" }, env("dev"), "engineer", ["statement"]],
   ["db destructive on prod as infra", dbQuery, { risk: "destructive" }, env("prod"), "infra", ["elevated", "statement"]],
+  ["db destructive on demo", dbQuery, { risk: "destructive" }, env("demo"), "qa", ["demo", "statement"]],
+  ["db write on unset as admin", dbQuery, { risk: "write" }, env(null), "admin", ["elevated"]],
+  // The DB client's level rule, not the agent rule: release/prod/unset are
+  // read-only for everyone but admin/infra, through the read-only login
+  // (the engine refuses a write), so nothing asks and nothing is refused.
+  ["db write on prod as engineer", dbQuery, { risk: "write" }, env("prod"), "engineer", []],
+  ["db destructive on release as qa", dbQuery, { risk: "destructive" }, env("release"), "qa", []],
+  ["db write on unset as engineer", dbQuery, { risk: "write" }, env(null), "engineer", []],
   ["environment-free action ignores a kind", createIssue, {}, env("prod"), "engineer", []],
 ];
 
@@ -152,13 +160,6 @@ describe("needsApproval", () => {
       "stop on prod as engineer",
       controlService,
       { action: "stop" },
-      env("prod"),
-      "prod",
-    ],
-    [
-      "db write on prod as engineer",
-      dbQuery,
-      { risk: "write" },
       env("prod"),
       "prod",
     ],

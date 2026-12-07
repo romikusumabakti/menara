@@ -30,8 +30,8 @@ import {
 // X. Call list_projects."). The output filter repeats, on the same fields,
 // the secret and PII filters each core already applies (idempotent).
 //
-// list_tables and query_database keep the Assistant database path here;
-// they become DB client actions in Task 8 (Ruling 3).
+// list_tables and query_database are DB client actions (areas/db-client,
+// Ruling 3), no longer reads of this catalog.
 
 type ReadPermission = ActionDefinition["permission"];
 
@@ -157,18 +157,6 @@ const READ_TOOLS: Record<string, ReadSpec> = {
     area: "read",
     permission: gated("recent_activity"),
     outputFilter: { secretLines: ["details"] },
-  },
-  // The engineer role on the environment's project, which the core checks.
-  list_tables: {
-    id: "tables.list",
-    area: "dbClient",
-    permission: { project: { database: ["queryFull"] } },
-  },
-  query_database: {
-    id: "database.query",
-    area: "dbClient",
-    permission: { project: { database: ["queryFull"] } },
-    outputFilter: { secretLines: ["rows"] },
   },
 };
 

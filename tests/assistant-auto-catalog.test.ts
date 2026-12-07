@@ -69,10 +69,11 @@ describe("autoToolCatalog", () => {
     }
   );
 
-  it("omits list_tables/query_database for a viewer without database tools", () => {
-    expect(catalogNames(viewerAs("qa"))).not.toContain("query_database");
-    expect(catalogNames(viewerAs("qa"))).not.toContain("list_tables");
-    expect(catalogNames(viewerAs("admin"))).toContain("query_database");
+  it("leaves list_tables/query_database to the DB client actions", () => {
+    for (const role of ["admin", "engineer", "qa"] as const) {
+      expect(catalogNames(viewerAs(role))).not.toContain("query_database");
+      expect(catalogNames(viewerAs(role))).not.toContain("list_tables");
+    }
   });
 
   it("leaves read_attachment out: its core reads only attachments ticked on a chat message", () => {

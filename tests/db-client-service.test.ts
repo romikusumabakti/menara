@@ -1168,12 +1168,22 @@ describe("grid edits", () => {
 
   it("rolls back a user's rollback request and records it", async () => {
     state.respond = meta(true);
-    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
-      { table: { schema: "app", name: "items" }, op: "delete", key: { id: 8 } },
-    ]);
-    await svc.rollbackFor(scope("engineer"), ENV_ID, DB, {
-      via: { channel: "mcp" as const, client: "ACME CLI", clientId: "c1" },
-    });
+    // An agent's call: its edits and its rollback share the agent's session.
+    const via = { channel: "mcp" as const, client: "ACME CLI", clientId: "c1" };
+    await svc.applyEditsFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      [
+        {
+          table: { schema: "app", name: "items" },
+          op: "delete",
+          key: { id: 8 },
+        },
+      ],
+      { via }
+    );
+    await svc.rollbackFor(scope("engineer"), ENV_ID, DB, { via });
     expect(state.activity.at(-1)).toMatchObject({
       action: "database.transactionRolledBack",
       data: { reason: "user", viaClient: "ACME CLI" },

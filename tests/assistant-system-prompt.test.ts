@@ -112,16 +112,18 @@ describe("buildSystemPrompt", () => {
     expect(drafts).toContain("Menara issues are different");
   });
 
-  it("has a Database section: when to query, masked and capped results, the enable hint", () => {
+  it("has a Database section: the DB client tools, access, approvals, transactions, the enable hint", () => {
     const text = buildSystemPrompt(ctx());
     const start = text.indexOf("# Database");
     expect(start).toBeGreaterThan(text.indexOf("# Menara data"));
     const section = text.slice(start, text.indexOf("# Drafts"));
     expect(section).toContain("list_tables");
     expect(section).toContain("query_database");
-    expect(section).toContain("read-only");
-    expect(section).toMatch(/masked/);
-    expect(section).toMatch(/100 rows/);
+    expect(section).toContain("execute_sql");
+    expect(section).toContain("find_actions");
+    expect(section).toMatch(/full, data \(rows only\) or read/);
+    expect(section).toMatch(/approval/);
+    expect(section).toMatch(/commit or roll it back/);
     expect(section).toContain("admin or infra");
     expect(section).toContain("Settings › Database");
     expect(section).toMatch(/never claim data you did not read/i);

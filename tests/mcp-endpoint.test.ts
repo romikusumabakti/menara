@@ -224,21 +224,16 @@ vi.mock("@/server/services/services", async (importOriginal) => {
   };
 });
 
-// query_database's first step: never reached without database:read.
+// query_database's core (the DB client): never reached without
+// database:read.
 const queryGate = vi.hoisted(() => ({ calls: 0 }));
-vi.mock("@/lib/assistant-db/gate", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/assistant-db/gate")>();
-  return {
-    ...actual,
-    checkReadOnlyQuery: (
-      ...args: Parameters<typeof actual.checkReadOnlyQuery>
-    ) => {
-      queryGate.calls += 1;
-      return actual.checkReadOnlyQuery(...args);
-    },
-  };
-});
+vi.mock("@/server/services/db-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/db-client")>()),
+  runQueryFor: async () => {
+    queryGate.calls += 1;
+    throw new Error("query_database ran");
+  },
+}));
 
 const { createBaseApp } = await import("@/server/app");
 const { mcpRouter } = await import("@/server/routes/mcp");
@@ -432,6 +427,10 @@ const WRITE_TOOLS = [
   "create_database",
   "control_service",
   "set_mock_time",
+  "execute_sql",
+  "apply_table_edits",
+  "commit_transaction",
+  "rollback_transaction",
 ];
 
 const callBody = (name: string, id = 1) => ({
@@ -861,12 +860,16 @@ describe("MCP read tools", () => {
     }
   });
 
-  it("adds list_tables/query_database with database:read for an engineer, not for qa", async () => {
+  it("adds the DB client tools for database:query (engineer, qa), not for a viewer", async () => {
     const bearer = await token();
     expect(await toolNames(bearer)).toEqual(
-      expect.arrayContaining(["list_tables", "query_database"])
+      expect.arrayContaining(["list_tables", "query_database", "execute_sql"])
     );
     state.scope = scopeAs("qa", { [ACME_ID]: "qa" });
+    expect(await toolNames(bearer)).toEqual(
+      expect.arrayContaining(["list_tables", "query_database", "execute_sql"])
+    );
+    state.scope = scopeAs("observer", { [ACME_ID]: "viewer" });
     const names = await toolNames(bearer);
     expect(names).toContain("list_issues");
     expect(names).not.toContain("query_database");
@@ -894,7 +897,7 @@ describe("MCP read tools", () => {
     const bearer = await token();
     const before = await toolNames(bearer);
     expect(before).toContain("query_database");
-    state.scope = scopeAs("qa", { [ACME_ID]: "qa" });
+    state.scope = scopeAs("observer", { [ACME_ID]: "viewer" });
     const after = await toolNames(bearer);
     expect(after).not.toContain("query_database");
     expect(after.length).toBeLessThan(before.length);

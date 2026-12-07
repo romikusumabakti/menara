@@ -23,6 +23,7 @@ export type DbClientErrorCode =
   | "dbClientInvalidEdit"
   | "dbClientInvalidRead"
   | "dbClientReadOnlyAccess"
+  | "dbClientWriteNeedsExecute"
   | "dbClientScriptTooLarge"
   | "dbClientPermissionDenied"
   | "dbClientStatementFailed"
@@ -224,6 +225,22 @@ export function dbClientReadOnlyAccess(): CodedHTTPException {
     403,
     "dbClientReadOnlyAccess",
     "Your access to this database is read-only"
+  );
+}
+
+/**
+ * An agent's read-only query (query_database) holds statements that are
+ * not reads (batch 12a Ruling 3): they run through execute_sql, whose
+ * scope and approval cover writes. Indexes only, never the text.
+ */
+export function dbClientWriteNeedsExecute(
+  statements: number[]
+): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "dbClientWriteNeedsExecute",
+    `query_database runs reads only: ${statements.length} statement(s) would change data, run them with execute_sql`,
+    { count: statements.length, statements: statements.join(",") }
   );
 }
 

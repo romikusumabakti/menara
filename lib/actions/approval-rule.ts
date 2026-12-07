@@ -6,7 +6,9 @@ import type {
   ActionRisk,
   ApprovalReason,
   EnvironmentKind,
+  TargetEnvironment,
 } from "@/lib/actions/types";
+import { isAdminInfra, isDisposableKind } from "@/lib/db-client/access";
 
 // When an agent call waits for the person (spec Goal 1, Romi 2026-12-07:
 // irreversible only). Reads never ask. A non-read call asks when it is
@@ -19,6 +21,15 @@ import type {
 // (c), server commands and file writes, are strong actions (batch 12b).
 // Everything else runs without a click. Pure: no side effects, so the
 // Assistant can ask it before a tool call.
+//
+// A DB client action keeps the DB client's own level rule (docs/db-client.md,
+// spec Goal 5) instead of the agent environment rule: nothing is refused here
+// (the session's login is the barrier), and the approval stands in for the
+// typed confirm: on dev/qa/sandbox/demo a destructive statement asks
+// (`statement`), and demo asks for every non-read call (`demo`); on
+// release/prod/unset admin/infra are elevated (`elevated`: every non-read
+// call), everyone else reads with the read-only login, which needs no
+// confirm (the engine refuses a write).
 
 const ORDER: readonly ApprovalReason[] = [
   "irreversible",
@@ -35,9 +46,18 @@ function byInput<T>(value: T | ((input: unknown) => T), input: unknown): T {
     : value;
 }
 
-/** The action's risk for this input (`byInput` actions decide per call). */
-export function riskOf(def: ActionDefinition, input: unknown): ActionRisk {
-  return byInput(def.risk, input);
+/**
+ * The action's risk for this input (`byInput` actions decide per call; a
+ * DB client action by the target's engine when `env` names it).
+ */
+export function riskOf(
+  def: ActionDefinition,
+  input: unknown,
+  env?: Pick<TargetEnvironment, "engine"> | null
+): ActionRisk {
+  return typeof def.risk === "function"
+    ? def.risk(input, env ?? undefined)
+    : def.risk;
 }
 
 /**
@@ -45,28 +65,33 @@ export function riskOf(def: ActionDefinition, input: unknown): ActionRisk {
  * For an agentRule/dbClient action that counts as unset (fail closed); an
  * action with `environment: "none"` ignores it.
  *
- * Throws `agentEnvironmentReadOnly` (409) when the environment rule refuses
- * the call (a non-admin's non-read call on release/prod/unset): that is a
- * refusal, never an approval the person could grant themselves.
+ * Throws `agentEnvironmentReadOnly` (409) when the agent environment rule
+ * refuses the call (a non-admin's non-read call on release/prod/unset):
+ * that is a refusal, never an approval the person could grant themselves.
+ * A DB client action is never refused here (its level rule, above).
  */
 export function needsApproval(
   def: ActionDefinition,
   input: unknown,
-  env: { kind: EnvironmentKind | null } | null,
+  env: Pick<TargetEnvironment, "kind" | "engine"> | null,
   scope: Pick<AccessScope, "orgRole">
 ): { needed: boolean; reasons: ApprovalReason[] } {
-  const risk = riskOf(def, input);
+  const risk = riskOf(def, input, env);
   if (risk === "read") return { needed: false, reasons: [] };
 
   const reasons = new Set<ApprovalReason>();
-  if (risk === "destructive") {
-    reasons.add(def.environment === "dbClient" ? "statement" : "irreversible");
+  if (risk === "destructive" && def.environment !== "dbClient") {
+    reasons.add("irreversible");
   }
   if (def.interrupts !== undefined && byInput(def.interrupts, input)) {
     reasons.add("stop");
   }
   if (byInput(def.strong, input)) reasons.add("strong");
-  if (def.environment !== "none") {
+  if (def.environment === "dbClient") {
+    for (const reason of dbClientReasons(env?.kind ?? null, risk, scope)) {
+      reasons.add(reason);
+    }
+  } else if (def.environment !== "none") {
     const decision = agentEnvironmentDecision(
       scope,
       env ?? { kind: null },
@@ -79,4 +104,23 @@ export function needsApproval(
 
   const ordered = ORDER.filter((reason) => reasons.has(reason));
   return { needed: ordered.length > 0, reasons: ordered };
+}
+
+/** The DB client's typed-confirm rule as approval reasons (non-read calls). */
+function dbClientReasons(
+  kind: EnvironmentKind | null,
+  risk: Exclude<ActionRisk, "read">,
+  scope: Pick<AccessScope, "orgRole">
+): ApprovalReason[] {
+  if (isDisposableKind(kind)) {
+    return [
+      ...(risk === "destructive" ? (["statement"] as const) : []),
+      ...(kind === "demo" ? (["demo"] as const) : []),
+    ];
+  }
+  if (!isAdminInfra(scope)) return [];
+  return [
+    "elevated",
+    ...(risk === "destructive" ? (["statement"] as const) : []),
+  ];
 }

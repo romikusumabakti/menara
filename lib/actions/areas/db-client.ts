@@ -1,0 +1,513 @@
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import type { AccessScope } from "@/lib/access-scope";
+import { defineAction } from "@/lib/actions/define";
+import { targetNotFound } from "@/lib/actions/errors";
+import type { AnyActionDefinition } from "@/lib/actions/registry";
+import type {
+  ActionContext,
+  ActionRisk,
+  AgentOutputFilter,
+  TargetEnvironment,
+} from "@/lib/actions/types";
+import { redactLiterals } from "@/lib/assistant-db/redact";
+import { db } from "@/lib/db";
+import { environmentServices, environments } from "@/lib/db/schema";
+import { planRun } from "@/lib/db-client/access";
+import type { StatementKind } from "@/lib/db-client/classify";
+import type { GridEdit } from "@/lib/db-client/edits";
+import {
+  MAX_FILTER_VALUE,
+  MAX_TABLE_FILTERS,
+  TABLE_FILTER_OPS,
+  type TableReadRequest,
+} from "@/lib/db-client/table-read";
+import { toWireRows } from "@/lib/db-client/wire";
+import { resolveOperationEnvironment } from "@/lib/mcp/tools/operations";
+import type { DatabaseType } from "@/lib/services";
+import { uuidSchema } from "@/lib/validation";
+import {
+  applyEditsFor,
+  cancelQueryFor,
+  commitFor,
+  DB_CLIENT_ACTIONS,
+  dbClientAccessFor,
+  fetchMoreFor,
+  listObjectsFor,
+  MAX_EDITS,
+  MAX_SCRIPT_LENGTH,
+  readTableFor,
+  rollbackFor,
+  runQueryFor,
+} from "@/server/services/db-client";
+import { definedParams, refusingCoded, viewerRef, writeViaOf } from "./shared";
+
+// The DB client for agents (spec Goal 5b, batch 12a Ruling 3): the same
+// cores, gates and logins as the Data and SQL tabs, in a session of the
+// agent's own (keyed by the MCP client or the Assistant conversation, never
+// the person's UI session). The DB client's own level rule decides
+// (`environment: "dbClient"`, lib/actions/approval-rule): full/data/read
+// per role and kind, the login is the barrier; the typed confirm becomes
+// the approval, and a consumed approval is the confirm (confirmDatabase =
+// the database).
+//
+// - query_database reads only (scope database:read): a statement that is
+//   not a read is refused with dbClientWriteNeedsExecute;
+// - execute_sql runs any statement (scope databases:write): it asks for
+//   an approval when the classifier finds a destructive statement, for
+//   every non-read script under the admin elevation, and on demo;
+// - grid edits, commit and rollback ask only under the elevation or on demo.
+//
+// list_tables and query_database keep their names (they read through the
+// Assistant's read-only path before). Results are not masked; result rows
+// pass the secret-line filter (spec Goal 4).
+
+type DbClientActionId = keyof typeof DB_CLIENT_ACTIONS;
+
+const environmentArg = z
+  .string()
+  .min(1)
+  .max(300)
+  .describe(
+    'Environment as "PROJECTKEY/slug" (from list_environments, e.g. "ACME/uat") or its id.'
+  );
+const databaseArg = z
+  .string()
+  .min(1)
+  .max(256)
+  .optional()
+  .describe(
+    "Database name; default: the environment's configured database (get_db_client_access names it)."
+  );
+const target = { environment: environmentArg, database: databaseArg };
+const sqlArg = z
+  .string()
+  .min(1)
+  .max(MAX_SCRIPT_LENGTH)
+  .describe(
+    "SQL in the database's dialect (PostgreSQL, T-SQL or MySQL); several statements run in order and stop at the first failure (SQL Server: batches split on GO)."
+  );
+
+/** Result rows may hold secrets in text cells (spec Goal 4); never masked. */
+const ROW_TEXT: AgentOutputFilter = { secretLines: ["rows"] };
+
+const ENGINES: readonly DatabaseType[] = ["postgres", "mssql", "mysql"];
+const RANK: Record<StatementKind, number> = {
+  read: 0,
+  write: 1,
+  destructive: 2,
+};
+
+/**
+ * The script's highest statement kind in the engine's dialect; without an
+ * engine (no target resolved yet) in any dialect, erring towards asking.
+ * The core classifies again with the session's access (planRun) and takes
+ * the approval as the typed confirm.
+ */
+export function scriptRisk(
+  script: string,
+  engine?: DatabaseType | null
+): ActionRisk {
+  let highest: StatementKind = "read";
+  for (const dialect of engine ? [engine] : ENGINES) {
+    for (const statement of planRun(dialect, script, {
+      login: "full",
+      elevated: false,
+    }).statements) {
+      if (RANK[statement.kind] > RANK[highest]) highest = statement.kind;
+    }
+  }
+  return highest;
+}
+
+/**
+ * The environment an input names ("KEY/slug", an old slug included, or an
+ * id) among those the person sees, with its database engine; null when none.
+ */
+async function environmentOfRef(
+  scope: AccessScope,
+  ref: string
+): Promise<TargetEnvironment | null> {
+  const needle = ref.trim();
+  let id = needle;
+  if (!uuidSchema.safeParse(needle).success) {
+    const slash = needle.indexOf("/");
+    if (slash < 0) return null;
+    const resolved = await refusingCoded(() =>
+      resolveOperationEnvironment(viewerRef(scope), {
+        project: needle.slice(0, slash),
+        environment: needle.slice(slash + 1),
+      })
+    );
+    id = resolved.id;
+  }
+  const [row] = await db
+    .select({
+      id: environments.id,
+      projectId: environments.projectId,
+      kind: environments.kind,
+      engine: environmentServices.dbType,
+    })
+    .from(environments)
+    .leftJoin(
+      environmentServices,
+      and(
+        eq(environmentServices.environmentId, environments.id),
+        eq(environmentServices.role, "db")
+      )
+    )
+    .where(eq(environments.id, id))
+    .limit(1);
+  if (!(row && scope.projectRoles[row.projectId])) return null;
+  return { id: row.id, kind: row.kind, engine: row.engine };
+}
+
+/**
+ * The environment the call acts on: the one the runner checked (Ruling 11),
+ * else the input's.
+ */
+async function environmentIdOf(
+  scope: AccessScope,
+  input: { environment: string },
+  ctx: ActionContext
+): Promise<string> {
+  const id =
+    ctx.environment?.id ??
+    (await environmentOfRef(scope, input.environment))?.id;
+  if (!id) throw targetNotFound();
+  return id;
+}
+
+/** The call's target: its environment and database (default: configured). */
+async function targetOf(
+  scope: AccessScope,
+  input: { environment: string; database?: string },
+  ctx: ActionContext
+): Promise<{ environmentId: string; database: string }> {
+  const environmentId = await environmentIdOf(scope, input, ctx);
+  const database =
+    input.database ??
+    (await dbClientAccessFor(scope, environmentId, { via: writeViaOf(ctx) }))
+      .database;
+  return { environmentId, database };
+}
+
+/**
+ * The SQL as the approval page shows it: literals replaced by `?` in every
+ * engine's quoting (the engine is not known yet), cut at 2,000 characters.
+ */
+function sqlForApproval(script: string): string {
+  const redacted = ENGINES.reduce(
+    (text, engine) => redactLiterals(text, engine),
+    script
+  );
+  return redacted.length > 2000 ? `${redacted.slice(0, 2000)}…` : redacted;
+}
+
+type Spec<S extends z.ZodRawShape, O> = {
+  id: DbClientActionId;
+  mcpName: string;
+  mcpTitle: string;
+  description: string;
+  shape: S;
+  risk?:
+    | ActionRisk
+    | ((
+        input: z.infer<z.ZodObject<S>>,
+        env?: Pick<TargetEnvironment, "engine">
+      ) => ActionRisk);
+  idempotent?: boolean;
+  outputFilter?: AgentOutputFilter;
+  params?: (
+    input: z.infer<z.ZodObject<S>>
+  ) => Record<string, string | number | undefined>;
+  run(
+    scope: AccessScope,
+    input: z.infer<z.ZodObject<S>>,
+    ctx: ActionContext
+  ): Promise<O>;
+};
+
+const RISK_OF_CHANGES = { never: "read", always: "write" } as const;
+
+function dbClientAction<S extends z.ZodRawShape, O>(
+  spec: Spec<S, O>
+): AnyActionDefinition {
+  const { permission, changes } = DB_CLIENT_ACTIONS[spec.id];
+  const risk =
+    spec.risk ??
+    (changes === "byStatement" ? undefined : RISK_OF_CHANGES[changes]);
+  if (!risk) throw new Error(`${spec.id} decides its risk per statement`);
+  type I = z.infer<z.ZodObject<S>>;
+  return defineAction({
+    id: spec.id,
+    area: "dbClient",
+    titleKey: `actions.${spec.id}`,
+    description: spec.description,
+    input: z.strictObject(spec.shape),
+    permission: { project: permission },
+    strong: false,
+    environment: "dbClient",
+    risk,
+    mcpName: spec.mcpName,
+    mcpTitle: spec.mcpTitle,
+    ...(spec.idempotent && { idempotent: true }),
+    ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
+    environmentOf: (input: I, scope: AccessScope) =>
+      environmentOfRef(scope, (input as { environment: string }).environment),
+    summary: (input: I) => {
+      const { environment, database } = input as {
+        environment: string;
+        database?: string;
+      };
+      return {
+        titleKey: `actions.${spec.id}`,
+        params: definedParams({
+          environment,
+          database,
+          ...spec.params?.(input),
+        }),
+        target: database ? `${environment} · ${database}` : environment,
+      };
+    },
+    run: spec.run as (
+      scope: AccessScope,
+      input: I,
+      ctx: ActionContext
+    ) => Promise<O>,
+  });
+}
+
+/** A run's result rows as JSON-safe cells (bytes as hex, bigints as text). */
+function wireRun(run: Awaited<ReturnType<typeof runQueryFor>>) {
+  return {
+    ...run,
+    results: run.results.map((result) =>
+      "error" in result ? result : { ...result, rows: toWireRows(result.rows) }
+    ),
+  };
+}
+
+const keyCell = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.object({ bytes: z.string() }),
+]);
+
+const gridEdit = z.object({
+  table: z.object({ schema: z.string().max(256), name: z.string().max(256) }),
+  op: z.enum(["update", "insert", "delete"]),
+  key: z
+    .record(z.string().max(256), z.unknown())
+    .optional()
+    .describe("The row's whole primary key, column → value (update, delete)."),
+  values: z
+    .record(z.string().max(256), z.unknown())
+    .optional()
+    .describe("Column → new value (update, insert)."),
+});
+
+const READ_SESSION_NOTE =
+  "Runs in your own DB client session for this database (not the user's), with the user's DB client access: full, data (rows only) or read, by their role and the environment's kind; the database login refuses what that access may not do.";
+
+export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
+  dbClientAction({
+    id: "dbClient.access",
+    mcpName: "get_db_client_access",
+    mcpTitle: "Get DB client access",
+    description:
+      "Read the user's DB client access to an environment's database: the level (full, data or read), whether non-read statements need an approval (elevated), the engine and the configured database name.",
+    shape: { environment: environmentArg },
+    run: async (scope, input, ctx) => {
+      const environmentId = await environmentIdOf(scope, input, ctx);
+      return dbClientAccessFor(scope, environmentId, { via: writeViaOf(ctx) });
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.listObjects",
+    mcpName: "list_tables",
+    mcpTitle: "List tables",
+    description: `List the schemas, tables and views of an environment's database with their columns, types and primary keys. ${READ_SESSION_NOTE}`,
+    shape: target,
+    run: async (scope, input, ctx) => {
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      const catalog = await listObjectsFor(scope, environmentId, database, {
+        via: writeViaOf(ctx),
+      });
+      return { database, ...catalog };
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.query",
+    mcpName: "query_database",
+    mcpTitle: "Query database",
+    description: `Run read-only SQL (SELECT, SHOW, EXPLAIN …) on an environment's database; a statement that changes anything is refused (use execute_sql). Each result returns its first 1,000 rows (cells cut at 64 KiB, marked in truncatedCells); fetch_more_rows reads further rows by cursorId. ${READ_SESSION_NOTE}`,
+    shape: { ...target, sql: sqlArg },
+    outputFilter: ROW_TEXT,
+    run: async (scope, input, ctx) => {
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      return wireRun(
+        await runQueryFor(scope, environmentId, database, input.sql, {
+          readsOnly: true,
+          via: writeViaOf(ctx),
+        })
+      );
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.execute",
+    mcpName: "execute_sql",
+    mcpTitle: "Execute SQL",
+    description: `Run any SQL on an environment's database: writes, schema changes, transactions (BEGIN … COMMIT stays open across calls until you end it, or 5 minutes idle). Destructive statements (DROP, TRUNCATE, ALTER, UPDATE or DELETE without WHERE, …) wait for the user's approval, every non-read statement does on demo and on release/prod for admins; read-only access runs nothing that writes. ${READ_SESSION_NOTE}`,
+    shape: { ...target, sql: sqlArg },
+    risk: (input, env) => scriptRisk(input.sql, env?.engine),
+    outputFilter: ROW_TEXT,
+    params: (input) => ({ sql: sqlForApproval(input.sql) }),
+    run: async (scope, input, ctx) => {
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      return wireRun(
+        await runQueryFor(scope, environmentId, database, input.sql, {
+          // The approval the person gave is the typed confirm.
+          ...(ctx.approvalId && { confirmDatabase: database }),
+          via: writeViaOf(ctx),
+        })
+      );
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.readTable",
+    mcpName: "read_table",
+    mcpTitle: "Read table",
+    description: `Read one page (up to 1,000 rows) of a table or view, with optional sort and filters (ops: ${TABLE_FILTER_OPS.join(", ")}). Pass the returned "next" as "after" for the following page. ${READ_SESSION_NOTE}`,
+    shape: {
+      ...target,
+      schema: z.string().max(256),
+      table: z.string().max(256),
+      limit: z.number().int().min(1).max(1000).optional(),
+      after: z
+        .union([
+          z.object({ key: z.array(keyCell).max(256) }),
+          z.object({ offset: z.number().int() }),
+        ])
+        .optional(),
+      sort: z
+        .array(
+          z.object({
+            column: z.string().max(256),
+            dir: z.enum(["asc", "desc"]),
+          })
+        )
+        .max(256)
+        .optional(),
+      filters: z
+        .array(
+          z.object({
+            column: z.string().max(256),
+            op: z.enum(TABLE_FILTER_OPS),
+            value: z.string().max(MAX_FILTER_VALUE).optional(),
+          })
+        )
+        .max(MAX_TABLE_FILTERS)
+        .optional(),
+    },
+    outputFilter: ROW_TEXT,
+    run: async (scope, input, ctx) => {
+      const { environment: _e, database: _d, ...request } = input;
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      const page = await readTableFor(
+        scope,
+        environmentId,
+        database,
+        request as TableReadRequest,
+        { via: writeViaOf(ctx) }
+      );
+      return { ...page, rows: toWireRows(page.rows) };
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.fetchMore",
+    mcpName: "fetch_more_rows",
+    mcpTitle: "Fetch more rows",
+    description:
+      "Read the next 1,000 rows of an earlier query_database or execute_sql result by its cursorId (gone after the next run in the session).",
+    shape: { ...target, cursorId: uuidSchema },
+    outputFilter: ROW_TEXT,
+    run: async (scope, input, ctx) => {
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      const page = await fetchMoreFor(
+        scope,
+        environmentId,
+        database,
+        input.cursorId,
+        { via: writeViaOf(ctx) }
+      );
+      return { ...page, rows: toWireRows(page.rows) };
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.applyEdits",
+    mcpName: "apply_table_edits",
+    mcpTitle: "Apply table edits",
+    description: `Update, insert or delete rows of tables with a primary key (rows addressed by their whole key, values as parameters), at most ${MAX_EDITS} per call, in an open transaction: end it with commit_transaction or rollback_transaction (rolled back after 5 minutes idle). A failing edit rolls the whole transaction back. ${READ_SESSION_NOTE}`,
+    shape: { ...target, edits: z.array(gridEdit).min(1).max(MAX_EDITS) },
+    params: (input) => ({ edits: input.edits.length }),
+    run: async (scope, input, ctx) => {
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      return applyEditsFor(
+        scope,
+        environmentId,
+        database,
+        input.edits as GridEdit[],
+        {
+          ...(ctx.approvalId && { confirmDatabase: database }),
+          via: writeViaOf(ctx),
+        }
+      );
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.commit",
+    mcpName: "commit_transaction",
+    mcpTitle: "Commit transaction",
+    description:
+      "Commit the transaction open in your DB client session for this database (apply_table_edits, or a BEGIN run with execute_sql).",
+    shape: target,
+    run: async (scope, input, ctx) => {
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      return commitFor(scope, environmentId, database, {
+        via: writeViaOf(ctx),
+      });
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.rollback",
+    mcpName: "rollback_transaction",
+    mcpTitle: "Roll back transaction",
+    description:
+      "Roll back the transaction open in your DB client session for this database.",
+    shape: target,
+    run: async (scope, input, ctx) => {
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      return rollbackFor(scope, environmentId, database, {
+        via: writeViaOf(ctx),
+      });
+    },
+  }),
+  dbClientAction({
+    id: "dbClient.cancel",
+    mcpName: "cancel_query",
+    mcpTitle: "Cancel query",
+    description:
+      "Cancel the statement running in your DB client session for this database, if any.",
+    shape: target,
+    idempotent: true,
+    run: async (scope, input, ctx) => {
+      const { environmentId, database } = await targetOf(scope, input, ctx);
+      return cancelQueryFor(scope, environmentId, database, {
+        via: writeViaOf(ctx),
+      });
+    },
+  }),
+];

@@ -871,20 +871,25 @@ describe("capabilityGaps", () => {
       const tools = Object.keys(
         buildTools({ ...ctx, viewer: v, data: dataFor(v) }, async () => {})
       );
+      // The DB client tools are found with find_actions: offered, not sent.
+      const dbClient = assistantActions(v.scope, "auto").some(
+        (action) => action.name === "query_database"
+      );
       const expected = [
         ...(role === "staff" ? ["projects"] : []),
-        ...(tools.includes("query_database") ? [] : ["database"]),
+        ...(dbClient ? [] : ["database"]),
         ...(tools.includes("list_servers") ? [] : ["servers"]),
         ...(tools.includes("recent_activity") ? [] : ["activity"]),
       ];
       expect(capabilityGaps(v), role).toEqual(expected);
     }
+    // QA queries databases (database:query) through the DB client.
     expect(capabilityGaps(viewerAs("qa"))).toEqual([
       "projects",
-      "database",
       "servers",
       "activity",
     ]);
+    expect(capabilityGaps(viewerAs("observer"))).toContain("database");
     expect(capabilityGaps({ ...admin, projectIds: "all" })).toEqual([]);
   });
 });

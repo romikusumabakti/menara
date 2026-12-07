@@ -45,6 +45,7 @@ import {
   dbClientReadOnlyAccess,
   dbClientScriptTooLarge,
   dbClientTransactionAborted,
+  dbClientWriteNeedsExecute,
   errorKindForLog,
   isCodedDbClientError,
 } from "@/lib/db-client/errors";
@@ -69,6 +70,7 @@ import {
   resetDbClientRegistryForTests,
 } from "@/lib/db-client/registry";
 import {
+  agentSessionTag,
   commitTransaction,
   type DbClientSession,
   type OpenedConnection,
@@ -157,16 +159,23 @@ const MYSQL_WAIT_TIMEOUT_SECONDS = 1800;
 const MAX_AUDIT_TEXT = 8_000;
 
 /**
- * The actions as data for the MCP/Assistant adapters (batch 12): the
- * permission each needs, and whether it changes data (`byStatement`: the run
- * plan's classification and typed confirm decide, see planRun).
+ * The actions as data for the MCP/Assistant adapters (batch 12,
+ * lib/actions/areas/db-client): the permission each needs, and whether it
+ * changes data (`byStatement`: the run plan's classification and typed
+ * confirm decide, see planRun). `query` runs reads only (`readsOnly`),
+ * `execute` any statement (batch 12a Ruling 3).
  */
 export const DB_CLIENT_ACTIONS = {
+  "dbClient.access": { permission: { database: ["query"] }, changes: "never" },
   "dbClient.listObjects": {
     permission: { database: ["query"] },
     changes: "never",
   },
   "dbClient.query": {
+    permission: { database: ["query"] },
+    changes: "never",
+  },
+  "dbClient.execute": {
     permission: { database: ["query"] },
     changes: "byStatement",
   },
@@ -237,6 +246,8 @@ type Context = {
   // finishes opening after the environment's sessions were closed since is
   // closed (sessionFor).
   epoch: number;
+  // An agent's call: its own session (SessionInfo.agent).
+  agent?: SessionInfo["agent"];
 };
 
 const ALL_LOGINS: readonly DbClientLoginKind[] = ["full", "data", "read"];
@@ -250,10 +261,18 @@ function coded(
   return new CodedHTTPException(status, code, message, params);
 }
 
+/** An agent call's session binding; none for the person's UI calls. */
+function agentOf(via: WriteVia | undefined): SessionInfo["agent"] {
+  if (!via) return undefined;
+  const { approvalId: _approval, ...standing } = via;
+  return { tag: agentSessionTag(via), via: standing };
+}
+
 async function contextFor(
   scope: AccessScope,
   environmentId: string,
-  database: string
+  database: string,
+  via?: WriteVia
 ): Promise<Context> {
   if (!uuidSchema.safeParse(environmentId).success) notFound();
   // Before anything is read: a close of the environment's sessions from now
@@ -317,6 +336,7 @@ async function contextFor(
     loginUser: loginUser ?? "",
     elevated,
     epoch: epochs[login],
+    ...(via && { agent: agentOf(via) }),
   };
   // The login must still be on (access may have been turned off since the
   // session opened; dropping a role doesn't end its connections): else the
@@ -354,6 +374,7 @@ function infoOf(ctx: Context): SessionInfo {
     engine: ctx.engine,
     login: ctx.login,
     loginUser: ctx.loginUser,
+    ...(ctx.agent && { agent: ctx.agent }),
   };
 }
 
@@ -456,7 +477,12 @@ async function sessionFor(ctx: Context): Promise<DbClientSession> {
     );
   } catch (error) {
     if (!(error instanceof SessionClosedWhileOpening)) throw error;
-    await contextFor(ctx.scope, ctx.environmentId, ctx.database);
+    await contextFor(
+      ctx.scope,
+      ctx.environmentId,
+      ctx.database,
+      ctx.agent?.via
+    );
     throw dbClientConnectionLost();
   }
 }
@@ -756,7 +782,8 @@ const sumAffected = (values: (number | null)[]): number | null =>
 /** The caller's access to an environment's database, for the UI's badge. */
 export async function dbClientAccessFor(
   scope: AccessScope,
-  environmentId: string
+  environmentId: string,
+  opts: { via?: WriteVia } = {}
 ): Promise<{
   level: Exclude<DbClientLevel, "none">;
   login: DbClientLoginKind;
@@ -770,7 +797,12 @@ export async function dbClientAccessFor(
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) notFound();
   const service = findService(environment, "db");
-  const ctx = await contextFor(scope, environmentId, service?.dbName ?? "");
+  const ctx = await contextFor(
+    scope,
+    environmentId,
+    service?.dbName ?? "",
+    opts.via
+  );
   const database = ctx.service.dbName as string;
   return {
     level: ctx.level,
@@ -789,9 +821,10 @@ export async function dbClientAccessFor(
 export async function listObjectsFor(
   scope: AccessScope,
   environmentId: string,
-  database: string
+  database: string,
+  opts: { via?: WriteVia } = {}
 ): Promise<DbCatalog> {
-  const ctx = await contextFor(scope, environmentId, database);
+  const ctx = await contextFor(scope, environmentId, database, opts.via);
   const session = await sessionFor(ctx);
   return sessions().exclusive(session, async () => {
     const sql = catalogSql(ctx.engine);
@@ -845,9 +878,10 @@ export async function readTableFor(
   scope: AccessScope,
   environmentId: string,
   database: string,
-  request: TableReadRequest
+  request: TableReadRequest,
+  opts: { via?: WriteVia } = {}
 ): Promise<TablePage> {
-  const ctx = await contextFor(scope, environmentId, database);
+  const ctx = await contextFor(scope, environmentId, database, opts.via);
   const label = `${request.schema}.${request.table}`;
   const session = await sessionFor(ctx);
   return sessions().exclusive(session, async () => {
@@ -938,6 +972,9 @@ export async function readTableFor(
  * database's exact name when any statement needs the typed confirm; with
  * dbClientBusy while the session runs another statement. Statement
  * failures come back in `results` (the run stops there), coded.
+ * `readsOnly` (an agent's query_database, batch 12a Ruling 3) refuses a
+ * script with any statement that is not a read (dbClientWriteNeedsExecute)
+ * before anything runs.
  */
 export async function runQueryFor(
   scope: AccessScope,
@@ -946,6 +983,7 @@ export async function runQueryFor(
   script: string,
   opts: {
     confirmDatabase?: string;
+    readsOnly?: boolean;
     via?: WriteVia;
     onRecorded?: (run: RecordedRun) => void | Promise<void>;
   } = {}
@@ -957,11 +995,17 @@ export async function runQueryFor(
   if (typeof script !== "string" || script.length > MAX_SCRIPT_LENGTH) {
     throw dbClientScriptTooLarge(MAX_SCRIPT_LENGTH);
   }
-  const ctx = await contextFor(scope, environmentId, database);
+  const ctx = await contextFor(scope, environmentId, database, opts.via);
   const plan = planRun(ctx.engine, script, {
     login: ctx.login,
     elevated: ctx.elevated,
   });
+  if (opts.readsOnly) {
+    const writes = plan.statements.flatMap((s, i) =>
+      s.kind === "read" ? [] : [i]
+    );
+    if (writes.length > 0) throw dbClientWriteNeedsExecute(writes);
+  }
   const confirmed = plan.confirm.length > 0;
   if (confirmed && opts.confirmDatabase !== database) {
     throw dbClientConfirmRequired(database, plan.confirm);
@@ -1104,9 +1148,10 @@ export async function runQueryFor(
 export async function cancelQueryFor(
   scope: AccessScope,
   environmentId: string,
-  database: string
+  database: string,
+  opts: { via?: WriteVia } = {}
 ): Promise<{ cancelled: boolean }> {
-  const ctx = await contextFor(scope, environmentId, database);
+  const ctx = await contextFor(scope, environmentId, database, opts.via);
   const session = await ownSession(ctx);
   if (!session?.busy) return { cancelled: false };
   session.cancelRequested = true;
@@ -1123,7 +1168,8 @@ export async function fetchMoreFor(
   scope: AccessScope,
   environmentId: string,
   database: string,
-  cursorId: string
+  cursorId: string,
+  opts: { via?: WriteVia } = {}
 ): Promise<{
   rows: unknown[][];
   // Index of the first row in the whole result.
@@ -1131,7 +1177,7 @@ export async function fetchMoreFor(
   truncatedCells: [number, number][];
   cursorId: string | null;
 }> {
-  const ctx = await contextFor(scope, environmentId, database);
+  const ctx = await contextFor(scope, environmentId, database, opts.via);
   const session = await ownSession(ctx);
   const cursor = session?.cursors.get(cursorId);
   if (!(session && cursor)) throw dbClientCursorExpired();
@@ -1210,7 +1256,7 @@ export async function applyEditsFor(
   opts: { confirmDatabase?: string; via?: WriteVia } = {}
 ): Promise<{ runId: string; results: AppliedEdit[]; inTransaction: boolean }> {
   const list = validEdits(edits);
-  const ctx = await contextFor(scope, environmentId, database);
+  const ctx = await contextFor(scope, environmentId, database, opts.via);
   if (ctx.login === "read") throw dbClientReadOnlyAccess();
   if (ctx.elevated && opts.confirmDatabase !== database) {
     throw dbClientConfirmRequired(
@@ -1317,7 +1363,7 @@ async function endTransaction(
   commit: boolean,
   via?: WriteVia
 ): Promise<{ inTransaction: boolean }> {
-  const ctx = await contextFor(scope, environmentId, database);
+  const ctx = await contextFor(scope, environmentId, database, via);
   const session = await ownSession(ctx);
   if (!session?.inTransaction) throw dbClientNoTransaction();
   let failure: StatementFailure | null = null;

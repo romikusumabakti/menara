@@ -24,7 +24,7 @@ import type {
   ActionVia,
   AgentChannel,
   ApprovalReason,
-  EnvironmentKind,
+  TargetEnvironment,
 } from "@/lib/actions/types";
 import {
   consumeApproval,
@@ -171,7 +171,7 @@ export async function runAgentAction(
 type CheckedCall = {
   def: ActionDefinition;
   input: unknown;
-  env: { id: string; kind: EnvironmentKind | null } | null;
+  env: TargetEnvironment | null;
   approval: { needed: boolean; reasons: ApprovalReason[] };
 };
 
@@ -213,7 +213,7 @@ async function checkCall(
   // An environment action's target must resolve: an unknown or invisible
   // one is not found, never "unset" (which would refuse with the wrong code,
   // or ask an admin to approve a call on nothing).
-  let env: { id: string; kind: EnvironmentKind | null } | null = null;
+  let env: TargetEnvironment | null = null;
   if (def.environment !== "none") {
     env = (await def.environmentOf?.(input, scope)) ?? null;
     if (!env) throw targetNotFound();
@@ -221,7 +221,7 @@ async function checkCall(
   // Ruling 12: reads never ask for an approval, so Ruling 2's pre-check has
   // nothing to protect; the read's core scopes itself (a person without
   // visible projects gets its empty answer, not a refusal).
-  if (riskOf(def, input) !== "read") {
+  if (riskOf(def, input, env) !== "read") {
     await assertPermitted(def, scope, input, env);
   }
 

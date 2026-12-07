@@ -4,6 +4,7 @@ import type { ActionVia } from "@/lib/activity";
 import type { ToolContext } from "@/lib/assistant/tool-defs";
 import type { environmentKindEnum } from "@/lib/db/schema";
 import type { OrgPermissions, ProjectPermissions } from "@/lib/permissions";
+import type { DatabaseType } from "@/lib/services";
 
 // The action registry's shapes (spec Goal 1): every capability a person has
 // in the UI is one definition, which the MCP and Assistant adapters expose
@@ -122,6 +123,23 @@ export type ActionContext = {
 // are bivariant; plain function properties are not under strictFunctionTypes).
 type ByInput<I, R> = { decide(input: I): R }["decide"];
 
+/**
+ * The environment an agent call targets, as `environmentOf` resolves it.
+ * `engine`: its database engine, for a DB client action (null: none).
+ */
+export type TargetEnvironment = {
+  id: string;
+  kind: EnvironmentKind | null;
+  engine?: DatabaseType | null;
+};
+
+// A per-input risk; a DB client action also reads the target's engine
+// (its statements classify per dialect). Without the target (a caller that
+// resolved none) it must answer for any engine.
+type RiskByInput<I> = {
+  decide(input: I, env?: Pick<TargetEnvironment, "engine">): ActionRisk;
+}["decide"];
+
 /** One UI permission statement, on a project (the target's) or the org. */
 export type ActionPermission =
   | { project: ProjectPermissions }
@@ -152,7 +170,7 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   /** The UI requires a strong sign-in. */
   strong: boolean | ByInput<z.infer<I>, boolean>;
   environment: ActionEnvironment;
-  risk: ActionRisk | ByInput<z.infer<I>, ActionRisk>;
+  risk: ActionRisk | RiskByInput<z.infer<I>>;
   /** The call interrupts a running service (a stop; spec Goal 1 b). */
   interrupts?: boolean | ByInput<z.infer<I>, boolean>;
   /** Restricts the agent channels; needs `channelReason`. Absent = both. */
@@ -177,7 +195,7 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
     resolve(
       input: z.infer<I>,
       scope: AccessScope
-    ): Promise<{ id: string; kind: EnvironmentKind | null } | null>;
+    ): Promise<TargetEnvironment | null>;
   }["resolve"];
   /**
    * The project the input targets when no environment names it, for the

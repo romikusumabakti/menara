@@ -34,11 +34,11 @@ servers and service logs, code (list, read, search), commit history
 | Scope | Tools |
 | --- | --- |
 | `read` | the read tools above, and `get_run` (the status and steps of a run another tool queued); required on every grant |
-| `database:read` | `list_tables`, `query_database`: only on environments where Assistant database access is on, through the same read-only role. Query results go to the AI model the client uses. |
+| `database:read` | the DB client's reads: `get_db_client_access`, `list_tables`, `query_database` (reads only; a write is refused with `dbClientWriteNeedsExecute`), `read_table`, `fetch_more_rows`, `cancel_query`. Results go to the AI model the client uses, unmasked (see [DB client](db-client.md#agents)). |
 | `issues:write` | `create_issue`, `update_issue`, `add_issue_comment`, `bulk_update_issues`, `record_test_run` |
 | `knowledge:write` | `create_document`, `update_document`, `move_document` |
 | `deploys:write` | `deploy`, `rollback`, `lock_deploys`, `unlock_deploys` |
-| `databases:write` | `create_backup`, `set_backup_note`, `create_database` |
+| `databases:write` | `create_backup`, `set_backup_note`, `create_database`; the DB client's writes: `execute_sql`, `apply_table_edits`, `commit_transaction`, `rollback_transaction` |
 | `services:write` | `control_service` (restart, start or stop a service; start and stop need an engineer) |
 | `clock:write` | `set_mock_time` (travel, freeze, advance or reset the mock clock; durations are ISO-8601 with D, H, M and S units only, such as `PT90M` or `P3D` (weeks, months and years are refused); an environment on the legacy clock refuses freeze) |
 | `environments:write` | environment changes as agent tools arrive for them |
@@ -61,7 +61,8 @@ person's approval. On `release`, `prod` or an environment with no kind set it
 is refused with the code `agentEnvironmentReadOnly`, before anything is queued
 or written; for an org admin or infra it waits for an approval instead.
 Stopping a service always waits for an approval. Reads work wherever the
-person's role allows.
+person's role allows. The DB client tools follow the DB client's own access
+rule instead (see [DB client](db-client.md#agents)).
 
 A call that waits for an approval creates an approval page
 (`/approvals/<id>`) and a notification for the person; nothing runs until

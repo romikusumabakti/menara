@@ -1,6 +1,7 @@
 import { ASSISTANT_ACTIONS } from "./areas/assistant";
 import { CLOCK_ACTIONS } from "./areas/clock";
 import { DATABASE_ACTIONS } from "./areas/databases";
+import { DB_CLIENT_AGENT_ACTIONS } from "./areas/db-client";
 import { DEPLOY_ACTIONS } from "./areas/deploys";
 import { ISSUE_ACTIONS } from "./areas/issues";
 import { KNOWLEDGE_ACTIONS } from "./areas/knowledge";
@@ -18,6 +19,7 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...KNOWLEDGE_ACTIONS,
   ...DEPLOY_ACTIONS,
   ...DATABASE_ACTIONS,
+  ...DB_CLIENT_AGENT_ACTIONS,
   ...SERVICE_ACTIONS,
   ...CLOCK_ACTIONS,
 ];

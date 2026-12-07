@@ -1912,8 +1912,9 @@ describe("runTurn", () => {
     expect(text).toContain("Asia/Makassar");
     expect(text).toContain("QA Lead");
     expect(text).toContain("tests the systems");
-    // A qa viewer has no database tools, servers or activity log.
-    expect(text).toContain("no database tools");
+    // A qa viewer has no servers or activity log; it queries databases
+    // through the DB client (database:query).
+    expect(text).not.toContain("no database tools");
     expect(text).toContain("no server access");
     expect(text).toContain("no activity log access");
     expect(text).not.toContain("no project data");

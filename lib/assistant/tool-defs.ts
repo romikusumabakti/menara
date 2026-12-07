@@ -3,6 +3,7 @@ import { type FlexibleSchema, jsonSchema } from "ai";
 import { z } from "zod";
 import type { AssistantMode } from "@/lib/actions/types";
 import { errorSummary } from "@/lib/error-summary";
+import { canProject, projectRoleForOrgRole } from "@/lib/permissions";
 import type { AttachmentRef } from "./attachment-refs";
 import {
   BRD_BODY_MAX,
@@ -52,16 +53,6 @@ import {
   runDataTool,
 } from "./tools/data";
 import { unknownProjectError } from "./tools/data-shared";
-import {
-  DATABASE_INPUTS,
-  DATABASE_TOOL_NAMES,
-  type DatabaseToolName,
-  databaseToolDescription,
-  databaseToolInputSchema,
-  databaseToolsOffered,
-  isDatabaseTool,
-  runDatabaseTool,
-} from "./tools/database";
 import { proposeDraftTool } from "./tools/drafts";
 import {
   DEFAULT_COMMITS,
@@ -362,6 +353,20 @@ export function toolModelOutput(
   return { type: "text", value: JSON.stringify(result.data) };
 }
 
+/**
+ * Whether the DB client actions (list_tables, query_database, …) are
+ * offered to the viewer: database:query in a visible project, or by the
+ * org role (as the action registry offers reads, lib/actions/offer).
+ */
+function dbClientOffered(viewer: AssistantViewer): boolean {
+  const statement = { database: ["query"] } as const;
+  return (
+    Object.values(viewer.scope.projectRoles).some((role) =>
+      canProject(role, statement)
+    ) || canProject(projectRoleForOrgRole(viewer.orgRole), statement)
+  );
+}
+
 /** A group of tools a viewer may not be offered (named in the prompt). */
 export type CapabilityGap = "projects" | "database" | "servers" | "activity";
 
@@ -376,7 +381,7 @@ export function capabilityGaps(viewer: AssistantViewer): CapabilityGap[] {
   if (viewer.projectIds !== "all" && viewer.projectIds.length === 0) {
     gaps.push("projects");
   }
-  if (!databaseToolsOffered(viewer)) gaps.push("database");
+  if (!dbClientOffered(viewer)) gaps.push("database");
   if (!dataToolOffered(viewer, "list_servers")) gaps.push("servers");
   if (!dataToolOffered(viewer, "recent_activity")) gaps.push("activity");
   return gaps;
@@ -432,7 +437,6 @@ const MCP_EXCLUDED = new Set<string>([
 export function autoToolCatalog(viewer: AssistantViewer): CatalogEntry[] {
   return agentReadToolCatalog().filter(({ name }) => {
     if (isDataTool(name)) return dataToolOffered(viewer, name);
-    if (isDatabaseTool(name)) return databaseToolsOffered(viewer);
     return true;
   });
 }
@@ -462,15 +466,9 @@ export function agentReadToolCatalog(): CatalogEntry[] {
       modelInput: dataToolInputSchema(name),
     })
   );
-  const database = DATABASE_TOOL_NAMES.map(
-    (name): CatalogEntry => ({
-      name,
-      description: databaseToolDescription(name),
-      input: DATABASE_INPUTS[name],
-      modelInput: databaseToolInputSchema(name),
-    })
-  );
-  return [...own, ...data, ...database];
+  // list_tables and query_database are DB client actions now
+  // (lib/actions/areas/db-client), not reads of this catalog.
+  return [...own, ...data];
 }
 
 /**
@@ -579,8 +577,8 @@ const STRICT_LAST = new Set<string>([
 ]);
 
 /**
- * The tools marked strict: those that take input, the database tools first
- * (their SQL argument matters most), then in offered order, greedily within
+ * The tools marked strict: those that take input, in offered order (the
+ * last-added tools last), greedily within
  * the provider's budgets (tool count, union-typed and optional parameters
  * across all strict schemas). A tool that would overflow a budget stays
  * non-strict; every input is validated again by executeTool, so it loses only
@@ -595,10 +593,7 @@ export function strictTools(
     takesInput(definition.inputSchema)
   );
   const ordered = [
-    ...withInput.filter(([name]) => isDatabaseTool(name)),
-    ...withInput.filter(
-      ([name]) => !isDatabaseTool(name) && !STRICT_LAST.has(name)
-    ),
+    ...withInput.filter(([name]) => !STRICT_LAST.has(name)),
     ...withInput.filter(([name]) => STRICT_LAST.has(name)),
   ];
   if (budget === null) return new Set(ordered.map(([name]) => name));
@@ -684,10 +679,7 @@ const AUTO_INPUTS = {
   read_upload: INPUTS.read_upload,
 } as const;
 
-export type ToolName =
-  | keyof typeof AUTO_INPUTS
-  | DataToolName
-  | DatabaseToolName;
+export type ToolName = keyof typeof AUTO_INPUTS | DataToolName;
 
 /** A project as list_projects returns it. */
 export type ListedProject = ProjectRef & {
@@ -743,7 +735,7 @@ const inputsOf = (ctx: ToolContext) =>
 function isToolName(
   name: string,
   inputs: Partial<Record<ToolName, z.ZodType>>
-): name is Exclude<ToolName, DataToolName | DatabaseToolName> {
+): name is Exclude<ToolName, DataToolName> {
   return Object.hasOwn(inputs, name);
 }
 
@@ -780,7 +772,6 @@ export async function runTool(
   ctx: ToolContext
 ): Promise<ToolResult<unknown>> {
   if (isDataTool(name)) return runOfferedDataTool(name, input, ctx);
-  if (isDatabaseTool(name)) return runOfferedDatabaseTool(name, input, ctx);
   const inputs = inputsOf(ctx);
   if (!isToolName(name, inputs)) {
     return { ok: false, error: `unknown tool: ${name}`, meta: {} };
@@ -814,30 +805,6 @@ async function runOfferedDataTool(
     };
   }
   return runDataTool(name, parsed.data, {
-    viewer: ctx.viewer,
-    data: ctx.data,
-    mode: ctx.mode,
-  });
-}
-
-/** A database tool: only engineer, infra and admin get to run one. */
-async function runOfferedDatabaseTool(
-  name: DatabaseToolName,
-  input: unknown,
-  ctx: ToolContext
-): Promise<ToolResult<unknown>> {
-  if (!databaseToolsOffered(ctx.viewer)) {
-    return { ok: false, error: `unknown tool: ${name}`, meta: {} };
-  }
-  const parsed = (DATABASE_INPUTS[name] as z.ZodType).safeParse(input);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      error: `invalid input for ${name}: ${z.prettifyError(parsed.error)}`,
-      meta: {},
-    };
-  }
-  return runDatabaseTool(name, parsed.data, {
     viewer: ctx.viewer,
     data: ctx.data,
     mode: ctx.mode,
@@ -954,7 +921,7 @@ async function runHistory(
 }
 
 async function run(
-  name: Exclude<ToolName, DataToolName | DatabaseToolName>,
+  name: Exclude<ToolName, DataToolName>,
   data: unknown,
   ctx: ToolContext
 ): Promise<ToolResult<unknown>> {

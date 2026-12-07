@@ -270,6 +270,41 @@ runs.
   always ends the transaction of the database it is shown for. The Data
   tab's database picker is locked while a transaction is open.
 
+## Agents
+
+MCP clients and the Assistant use the same cores, logins and access rule as
+the Data and SQL tabs, as the person they act for:
+
+| Tool | Does | Scope (MCP) |
+| --- | --- | --- |
+| `get_db_client_access` | The access level, engine and configured database | `database:read` |
+| `list_tables` | Schemas, tables and views with columns | `database:read` |
+| `query_database` | Read-only statements; any other is refused (`dbClientWriteNeedsExecute`) before anything runs | `database:read` |
+| `read_table`, `fetch_more_rows` | A table page; the next rows of a result | `database:read` |
+| `cancel_query` | Cancels the agent's running statement | `database:read` |
+| `execute_sql` | Any statement | `databases:write` |
+| `apply_table_edits`, `commit_transaction`, `rollback_transaction` | Grid edits in a held transaction, and its end | `databases:write` |
+
+- **Own sessions**: an agent's sessions are keyed by its MCP client or
+  Assistant conversation, never shared with the person's tabs, so neither
+  sees the other's open transaction. The session rules (one statement at a
+  time, idle rollback and close) are the same.
+- **Approval instead of the typed confirm**: a call waits for the person's
+  approval (the approval page) where the tabs ask for the database name:
+  destructive statements in full and data sessions, and every non-read
+  statement and grid edit under the admin/infra elevation. On `demo`, every
+  non-read call waits for an approval. A read session asks for nothing; the
+  read-only login refuses the write. An approved call runs as confirmed.
+- **Audit**: the same activity rows, with the channel, the client or
+  conversation, and the approval used. Agent runs are not added to the
+  person's SQL history.
+- **Results** are not masked; text cells pass the secret-line filter the
+  agents get on logs and files.
+
+The Assistant's earlier read-only database tools (a separate query path with
+masking) are retired; the read-only login they used stays as the DB client's
+read login.
+
 ## Values and limits
 
 | Limit | Value |

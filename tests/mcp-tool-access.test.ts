@@ -134,7 +134,11 @@ describe("MCP tool access", () => {
     expect(mayList(engineer, "list_issues")).toBe(true);
     expect(mayList(engineer, "query_database")).toBe(true);
     expect(mayList(qa, "list_issues")).toBe(true);
-    expect(mayList(qa, "query_database")).toBe(false);
+    // A DB client read: database:query, which the QA set holds too.
+    expect(mayList(qa, "query_database")).toBe(true);
+    expect(mayList(qa, "execute_sql")).toBe(true);
+    const observer = callerAs("observer", { [ACME_ID]: "viewer" }, true);
+    expect(mayList(observer, "query_database")).toBe(false);
     expect(mayList(engineer, "no_such_tool")).toBe(false);
   });
 });

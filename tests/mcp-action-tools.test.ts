@@ -13,6 +13,7 @@ import { MCP_RESOURCE } from "@/lib/mcp/config";
 import {
   canOrgAccess,
   canProject,
+  projectRoleForOrgRole,
   requiresStrongSignIn,
 } from "@/lib/permissions";
 
@@ -378,8 +379,42 @@ const PREVIOUS_WRITES: Record<string, ActionPermission> = {
   set_mock_time: { project: { clock: ["control"] } },
 };
 
+// The DB client tools (Task 8), which replaced list_tables and
+// query_database: offered by database:query (the engineer and QA sets), the
+// reads also on the org role alone (Ruling 16), the writes only in a visible
+// project.
+const DB_CLIENT_READS = [
+  "get_db_client_access",
+  "list_tables",
+  "query_database",
+  "read_table",
+  "fetch_more_rows",
+  "cancel_query",
+];
+const DB_CLIENT_WRITES = [
+  "execute_sql",
+  "apply_table_edits",
+  "commit_transaction",
+  "rollback_transaction",
+];
+
+function dbClientListing(scope: AccessScope): string[] {
+  const statement = { database: ["query"] } as const;
+  const inProject = Object.values(scope.projectRoles).some((role) =>
+    canProject(role, statement)
+  );
+  const byOrgRole = canProject(projectRoleForOrgRole(scope.orgRole), statement);
+  return [
+    ...(inProject || byOrgRole ? DB_CLIENT_READS : []),
+    ...(inProject ? DB_CLIENT_WRITES : []),
+  ];
+}
+
 function previousListing(scope: AccessScope): string[] {
-  const reads = autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name);
+  const reads = [
+    ...autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name),
+    ...dbClientListing(scope),
+  ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) =>
       "project" in permission

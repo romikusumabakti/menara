@@ -12,7 +12,9 @@ import { CodedHTTPException } from "@/server/errors";
 // clients were given before (tests/fixtures/agent-tools-2026-12-07.json,
 // dumped from the MCP server and the Assistant tool set before the
 // migration), and the classification follows the approval rule: only a
-// service stop asks on dev/qa/sandbox. The cores the actions call are the
+// service stop asks on dev/qa/sandbox. list_tables and query_database have
+// since become DB client actions (Ruling 3): same names, new descriptions,
+// inputs and classification. The cores the actions call are the
 // MCP tools' (their own suites cover them); here they are stubbed where a
 // call runs.
 
@@ -177,6 +179,23 @@ beforeEach(() => {
   ]);
 });
 
+/**
+ * The DB client tools added with list_tables and query_database, which
+ * became DB client actions (Ruling 3; tests/actions-db-client covers them).
+ */
+const NEW_DB_CLIENT_TOOLS = [
+  "get_db_client_access",
+  "execute_sql",
+  "read_table",
+  "fetch_more_rows",
+  "apply_table_edits",
+  "commit_transaction",
+  "rollback_transaction",
+  "cancel_query",
+];
+/** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
+const REPLACED = new Set(["list_tables", "query_database"]);
+
 /** The pinned-context reads, registered as Assistant-only variants. */
 const PINNED_VARIANTS = [
   "list_files",
@@ -196,8 +215,11 @@ describe("the existing agent tools as actions", () => {
     for (const name of names) {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
-    // The 45, and the pinned-context variants of five Assistant reads.
-    expect(AGENT_ACTIONS).toHaveLength(45 + PINNED_VARIANTS.length);
+    // The 45, the new DB client tools, and the pinned-context variants of
+    // five Assistant reads.
+    expect(AGENT_ACTIONS).toHaveLength(
+      45 + NEW_DB_CLIENT_TOOLS.length + PINNED_VARIANTS.length
+    );
   });
 
   it("registers the pinned-context reads as Assistant-only variants under the same Assistant names", () => {
@@ -215,6 +237,7 @@ describe("the existing agent tools as actions", () => {
 
   it("keeps every MCP tool's description and input schema", () => {
     for (const [name, tool] of Object.entries(fixture.mcp)) {
+      if (REPLACED.has(name)) continue;
       const action = actionFor(name);
       expect(action.description, name).toBe(tool.description);
       expect(jsonSchemaOf(action.input), name).toEqual(tool.inputSchema);
@@ -254,7 +277,10 @@ describe("the existing agent tools as actions", () => {
 // risk, environment rule, interrupts — per tool name.
 const CLASSIFICATION: Record<
   string,
-  { risk: "read" | "write"; environment: "none" | "agentRule" }
+  {
+    risk: "read" | "write";
+    environment: "none" | "agentRule" | "dbClient";
+  }
 > = {
   ...Object.fromEntries(
     [
@@ -279,11 +305,15 @@ const CLASSIFICATION: Record<
       "list_servers",
       "get_server",
       "recent_activity",
-      "list_tables",
-      "query_database",
       "get_run",
       ...CHAT_ONLY,
     ].map((name) => [name, { risk: "read", environment: "none" }])
+  ),
+  ...Object.fromEntries(
+    ["list_tables", "query_database"].map((name) => [
+      name,
+      { risk: "read", environment: "dbClient" },
+    ])
   ),
   ...Object.fromEntries(
     [
@@ -347,7 +377,9 @@ describe("the classification of the 45 tools", () => {
 
   it("covers every action", () => {
     expect(Object.keys(CLASSIFICATION).sort()).toEqual(
-      AGENT_ACTIONS.filter((a) => a.mcpName)
+      AGENT_ACTIONS.filter(
+        (a) => a.mcpName && !NEW_DB_CLIENT_TOOLS.includes(a.mcpName)
+      )
         .map((a) => a.mcpName)
         .sort()
     );

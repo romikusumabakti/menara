@@ -39,7 +39,8 @@ import {
 // are the cores'. The action registry (lib/actions/areas) defines the tools
 // from these specs and cores.
 
-const target = {
+/** An operation's environment, as project key + slug. */
+export const environmentTarget = {
   project: z.string().trim().min(1).max(40).describe("Project key, e.g. ACME"),
   environment: z
     .string()
@@ -50,7 +51,7 @@ const target = {
 };
 
 export const lockInput = z.object({
-  ...target,
+  ...environmentTarget,
   reason: z
     .string()
     .trim()
@@ -66,9 +67,9 @@ export const lockInput = z.object({
       "ISO-8601 date-time the lock ends, at most 7 days ahead; default 17:00 Asia/Jakarta"
     ),
 });
-export const unlockInput = z.object(target);
+export const unlockInput = z.object(environmentTarget);
 export const backupInput = z.object({
-  ...target,
+  ...environmentTarget,
   database: databaseNameSchema
     .optional()
     .describe("Database to back up; default the environment's own"),
@@ -76,23 +77,23 @@ export const backupInput = z.object({
   note: backupNoteSchema.optional().describe("A note kept with the backup"),
 });
 export const backupNoteInput = z.object({
-  ...target,
+  ...environmentTarget,
   backup: backupFilenameSchema.describe(
     "Backup file name, as the Databases page lists it"
   ),
   note: backupNoteSchema.describe("The note; an empty string clears it"),
 });
 export const createDatabaseInput = z.object({
-  ...target,
+  ...environmentTarget,
   database: databaseNameSchema.describe("New database name"),
 });
 export const controlServiceInput = z.object({
-  ...target,
+  ...environmentTarget,
   service: serviceRoleSchema.describe("Which service: backend, frontend or db"),
   action: serviceActionSchema,
 });
 export const mockTimeInput = z.object({
-  ...target,
+  ...environmentTarget,
   action: z.enum(["travel", "freeze", "advance", "reset"]),
   to: z
     .string()
@@ -125,7 +126,8 @@ export async function resolveOperationEnvironment(
   return { id: environment.id, project: project.key, slug: environment.slug };
 }
 
-const queued = (env: OperationEnvironment, runId: string) => ({
+/** A queued operation's run and the link to follow it. */
+export const queued = (env: OperationEnvironment, runId: string) => ({
   runId,
   runUrl: runUrl(env.project, env.slug),
 });

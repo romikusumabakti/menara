@@ -2131,7 +2131,11 @@
     "approvalAlreadyDecided": "This approval was already decided.",
     "approvalImpersonation": "Approvals can't be decided while impersonating a user.",
     "assistantWriteLimited": "Too many changes from this chat. Try again in {retryAfterSeconds} seconds.",
-    "approvalNotNeeded": "This change needs no approval."
+    "approvalNotNeeded": "This change needs no approval.",
+    "databaseIsConfigured": "{database} is the environment's configured database, so it cannot be dropped or renamed.",
+    "databaseRenameSameName": "The new name must differ from {database}.",
+    "restoreTargetExists": "{database} already exists. Restore over it, or choose a name that is not taken for a new database.",
+    "restoreSourceEngineMismatch": "{source} uses another database engine, so its backups cannot be restored here."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -4947,7 +4951,7 @@
     "scopeIssuesWrite": "Create and update issues and add comments as you",
     "scopeDeploysWrite": "Deploy and roll back, and lock and unlock deploys, as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval",
     "scopeKnowledgeWrite": "Create, edit, publish and move knowledge documents as you",
-    "scopeDatabasesWrite": "Back up and create databases as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval",
+    "scopeDatabasesWrite": "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
     "scopeServicesWrite": "Restart, start and stop services on dev, QA and sandbox environments as you",
     "scopeClockWrite": "Move the mock clock on dev, QA and sandbox environments as you",
     "scopeEnvironmentsWrite": "Create, change and remove environments as you; risky changes wait for your approval",
@@ -5249,6 +5253,22 @@
       "commit": "Commit a database transaction",
       "rollback": "Roll back a database transaction",
       "cancel": "Cancel a running query"
+    },
+    "databases": {
+      "list": "List databases",
+      "listBackups": "List backups",
+      "listPreviousCopies": "List previous versions",
+      "drop": "Drop a database",
+      "rename": "Rename a database",
+      "restore": "Restore a database"
+    },
+    "backups": {
+      "delete": "Delete backups"
+    },
+    "previousCopies": {
+      "undo": "Undo a restore",
+      "adopt": "Keep as previous version",
+      "delete": "Delete a previous version"
     }
   }
 }

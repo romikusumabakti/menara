@@ -430,6 +430,13 @@ const WRITE_TOOLS = [
   "execute_sql",
   "apply_table_edits",
   "commit_transaction",
+  "drop_database",
+  "rename_database",
+  "restore_database",
+  "delete_backups",
+  "undo_restore",
+  "adopt_previous_copy",
+  "delete_previous_copy",
 ];
 
 const callBody = (name: string, id = 1) => ({

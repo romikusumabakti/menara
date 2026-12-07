@@ -2131,7 +2131,11 @@
     "approvalAlreadyDecided": "此批准已经处理过。",
     "approvalImpersonation": "模拟其他用户时无法处理批准。",
     "assistantWriteLimited": "此聊天的更改过多。请在 {retryAfterSeconds} 秒后重试。",
-    "approvalNotNeeded": "此更改无需批准。"
+    "approvalNotNeeded": "此更改无需批准。",
+    "databaseIsConfigured": "{database} 是该环境配置的数据库，因此不能删除或重命名。",
+    "databaseRenameSameName": "新名称必须与 {database} 不同。",
+    "restoreTargetExists": "{database} 已存在。请恢复到该数据库，或为新数据库选择一个未被占用的名称。",
+    "restoreSourceEngineMismatch": "{source} 使用另一种数据库引擎，因此其备份无法在此恢复。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -4947,7 +4951,7 @@
     "scopeIssuesWrite": "以你的身份创建和更新问题并添加评论",
     "scopeDeploysWrite": "以你的身份部署和回滚，并锁定和解锁部署：开发、QA 和沙盒环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeKnowledgeWrite": "以你的身份创建、编辑、发布和移动知识库文档",
-    "scopeDatabasesWrite": "以你的身份备份和创建数据库：开发、QA 和沙盒环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeDatabasesWrite": "以你的身份备份、创建、重命名、恢复和删除数据库，以及删除备份：开发、QA 和沙盒环境直接执行（删除数据库、覆盖现有数据库的恢复以及任何删除或撤销都需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeServicesWrite": "以你的身份在开发、QA 和沙盒环境中重启、启动和停止服务",
     "scopeClockWrite": "以你的身份调整开发、QA 和沙盒环境的模拟时钟",
     "scopeEnvironmentsWrite": "以你的身份创建、更改和删除环境；有风险的更改需等待你的批准",
@@ -5249,6 +5253,22 @@
       "commit": "提交数据库事务",
       "rollback": "回滚数据库事务",
       "cancel": "取消正在运行的查询"
+    },
+    "databases": {
+      "list": "列出数据库",
+      "listBackups": "列出备份",
+      "listPreviousCopies": "列出先前版本",
+      "drop": "删除数据库",
+      "rename": "重命名数据库",
+      "restore": "恢复数据库"
+    },
+    "backups": {
+      "delete": "删除备份"
+    },
+    "previousCopies": {
+      "undo": "撤销恢复",
+      "adopt": "保留为先前版本",
+      "delete": "删除先前版本"
     }
   }
 }

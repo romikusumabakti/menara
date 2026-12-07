@@ -13,6 +13,7 @@ import { MCP_RESOURCE } from "@/lib/mcp/config";
 import {
   canOrgAccess,
   canProject,
+  type ProjectPermissions,
   projectRoleForOrgRole,
   requiresStrongSignIn,
 } from "@/lib/permissions";
@@ -411,10 +412,53 @@ function dbClientListing(scope: AccessScope): string[] {
   ];
 }
 
+// The Databases area (Task 9): each tool by the statements that offer it,
+// reads also on the org role alone (Ruling 16), writes only in a visible
+// project.
+const DATABASE_READS: Record<string, ProjectPermissions[]> = {
+  list_databases: [{ project: ["read"] }],
+  list_backups: [{ database: ["backup"] }, { database: ["restore"] }],
+  list_previous_copies: [
+    { database: ["restore"] },
+    { database: ["backup"] },
+    { database: ["drop"] },
+  ],
+};
+const DATABASE_WRITES: Record<string, ProjectPermissions[]> = {
+  drop_database: [{ database: ["drop"] }],
+  rename_database: [{ database: ["rename"] }],
+  restore_database: [{ database: ["restore"] }],
+  delete_backups: [{ database: ["backup"] }],
+  undo_restore: [{ database: ["restore"] }],
+  adopt_previous_copy: [{ database: ["drop"] }],
+  delete_previous_copy: [{ database: ["drop"] }, { database: ["backup"] }],
+};
+
+function databaseListing(scope: AccessScope): string[] {
+  const holds = (statements: ProjectPermissions[], orgRoleToo: boolean) =>
+    statements.some(
+      (statement) =>
+        Object.values(scope.projectRoles).some((role) =>
+          canProject(role, statement)
+        ) ||
+        (orgRoleToo &&
+          canProject(projectRoleForOrgRole(scope.orgRole), statement))
+    );
+  return [
+    ...Object.entries(DATABASE_READS)
+      .filter(([, statements]) => holds(statements, true))
+      .map(([name]) => name),
+    ...Object.entries(DATABASE_WRITES)
+      .filter(([, statements]) => holds(statements, false))
+      .map(([name]) => name),
+  ];
+}
+
 function previousListing(scope: AccessScope): string[] {
   const reads = [
     ...autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name),
     ...dbClientListing(scope),
+    ...databaseListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) =>

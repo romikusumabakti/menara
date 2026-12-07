@@ -33,12 +33,12 @@ servers and service logs, code (list, read, search), commit history
 
 | Scope | Tools |
 | --- | --- |
-| `read` | the read tools above, and `get_run` (the status and steps of a run another tool queued); required on every grant |
+| `read` | the read tools above, `get_run` (the status and steps of a run another tool queued), and the Databases page's lists: `list_databases`, `list_backups`, `list_previous_copies`; required on every grant |
 | `database:read` | the DB client's reads: `get_db_client_access`, `list_tables`, `query_database` (read-only, enforced by the database: a read-only transaction, on SQL Server the read-only login), `read_table`, `fetch_more_rows`, `cancel_query`, and `rollback_transaction` (the agent's own transaction). Results go to the AI model the client uses, unmasked, 100 rows at a time (see [DB client](db-client.md#agents)). |
 | `issues:write` | `create_issue`, `update_issue`, `add_issue_comment`, `bulk_update_issues`, `record_test_run` |
 | `knowledge:write` | `create_document`, `update_document`, `move_document` |
 | `deploys:write` | `deploy`, `rollback`, `lock_deploys`, `unlock_deploys` |
-| `databases:write` | `create_backup`, `set_backup_note`, `create_database`; the DB client's writes: `execute_sql`, `apply_table_edits`, `commit_transaction` |
+| `databases:write` | `create_backup`, `set_backup_note`, `create_database`, `rename_database`, `drop_database`, `restore_database` (over a database, or into a new one with `newDatabase`), `delete_backups`, `undo_restore`, `adopt_previous_copy`, `delete_previous_copy`; the DB client's writes: `execute_sql`, `apply_table_edits`, `commit_transaction` |
 | `services:write` | `control_service` (restart, start or stop a service; start and stop need an engineer) |
 | `clock:write` | `set_mock_time` (travel, freeze, advance or reset the mock clock; durations are ISO-8601 with D, H, M and S units only, such as `PT90M` or `P3D` (weeks, months and years are refused); an environment on the legacy clock refuses freeze) |
 | `environments:write` | environment changes as agent tools arrive for them |
@@ -54,9 +54,11 @@ called (see Scopes and step-up below).
 ### The environment rule and approvals
 
 Every tool that acts on an environment (`deploy`, `rollback`, `lock_deploys`,
-`unlock_deploys`, `create_backup`, `set_backup_note`, `create_database`,
+`unlock_deploys`, the `databases:write` tools other than the DB client's,
 `control_service` and `set_mock_time`) runs at once on environments whose kind
-is `dev`, `qa` or `sandbox`. On a `demo` environment the call waits for the
+is `dev`, `qa` or `sandbox`, unless it cannot be taken back: dropping a
+database, restoring over one, deleting backups or a previous version, and
+undoing a restore always wait for the person's approval. On a `demo` environment the call waits for the
 person's approval. On `release`, `prod` or an environment with no kind set it
 is refused with the code `agentEnvironmentReadOnly`, before anything is queued
 or written; for an org admin or infra it waits for an approval instead.

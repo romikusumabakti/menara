@@ -2131,7 +2131,11 @@
     "approvalAlreadyDecided": "Persetujuan ini sudah diputuskan.",
     "approvalImpersonation": "Persetujuan tidak dapat diputuskan saat menyamar sebagai pengguna lain.",
     "assistantWriteLimited": "Terlalu banyak perubahan dari chat ini. Coba lagi dalam {retryAfterSeconds} detik.",
-    "approvalNotNeeded": "Perubahan ini tidak memerlukan persetujuan."
+    "approvalNotNeeded": "Perubahan ini tidak memerlukan persetujuan.",
+    "databaseIsConfigured": "{database} adalah database yang dikonfigurasi untuk environment ini, jadi tidak bisa dihapus atau diganti namanya.",
+    "databaseRenameSameName": "Nama baru harus berbeda dari {database}.",
+    "restoreTargetExists": "{database} sudah ada. Pulihkan ke database itu, atau pilih nama yang belum dipakai untuk database baru.",
+    "restoreSourceEngineMismatch": "{source} memakai mesin database lain, jadi backup-nya tidak bisa dipulihkan di sini."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -4947,7 +4951,7 @@
     "scopeIssuesWrite": "Membuat dan memperbarui issue serta menambah komentar atas nama Anda",
     "scopeDeploysWrite": "Men-deploy dan me-rollback, serta mengunci dan membuka kunci deploy, atas nama Anda: di environment dev, QA, dan sandbox langsung, di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
     "scopeKnowledgeWrite": "Membuat, mengedit, menerbitkan, dan memindahkan dokumen basis pengetahuan atas nama Anda",
-    "scopeDatabasesWrite": "Mem-backup dan membuat database atas nama Anda: di environment dev, QA, dan sandbox langsung, di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
+    "scopeDatabasesWrite": "Mem-backup, membuat, mengganti nama, memulihkan, dan menghapus database serta menghapus backup atas nama Anda: di environment dev, QA, dan sandbox langsung (menghapus database, memulihkan yang menimpa database, serta setiap penghapusan atau pembatalan menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
     "scopeServicesWrite": "Me-restart, menyalakan, dan menghentikan service di environment dev, QA, dan sandbox atas nama Anda",
     "scopeClockWrite": "Mengubah mock waktu di environment dev, QA, dan sandbox atas nama Anda",
     "scopeEnvironmentsWrite": "Membuat, mengubah, dan menghapus environment atas nama Anda; perubahan berisiko menunggu persetujuan Anda",
@@ -5249,6 +5253,22 @@
       "commit": "Commit transaksi basis data",
       "rollback": "Batalkan (rollback) transaksi basis data",
       "cancel": "Hentikan kueri yang berjalan"
+    },
+    "databases": {
+      "list": "Daftar database",
+      "listBackups": "Daftar backup",
+      "listPreviousCopies": "Daftar versi sebelumnya",
+      "drop": "Hapus database",
+      "rename": "Ganti nama database",
+      "restore": "Pulihkan database"
+    },
+    "backups": {
+      "delete": "Hapus backup"
+    },
+    "previousCopies": {
+      "undo": "Batalkan pemulihan",
+      "adopt": "Simpan sebagai versi sebelumnya",
+      "delete": "Hapus versi sebelumnya"
     }
   }
 }

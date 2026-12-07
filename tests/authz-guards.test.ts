@@ -428,8 +428,10 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
       /requireProjectPermission\(\s*\{ environmentId \},\s*\{ deploy: \["view"\] \}[\s\S]*canProject\(role, \{ deploy: \["configure"\] \}\)[\s\S]*canRegisterApp\(session\.user\.role\)/,
   },
   "server/services/backups.ts": {
-    getBackupList:
-      /requireAnyProjectPermission\([^)]*database: \["backup"\][^)]*database: \["restore"\]/s,
+    getBackupList: /return listBackups\(sessionActor,/,
+    getBackupListFor: /return listBackups\(scopeActor\(scope\),/,
+    listBackups:
+      /actor\.requireAny\([^)]*database: \["backup"\][^)]*database: \["restore"\]/s,
     createDatabaseBackup:
       /return requestDatabaseBackup\(\s*await accessScopeFromSession\(\)/,
     createDatabaseBackupFor: /return requestDatabaseBackup\(/,
@@ -440,18 +442,49 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     setBackupNoteFor: /return writeBackupNote\(/,
     writeBackupNote:
       /requireProjectPermissionIn\([\s\S]*database: \["backup"\]/,
-    deleteBackups: /database: \["backup"\]/,
-    restoreDatabaseBackup: /database: \["restore"\]/,
+    // The session routes and the agents' scope cores share one core each,
+    // which states the permission (server/services/database-actor).
+    deleteBackups: /return removeBackups\(sessionActor,/,
+    deleteBackupsFor: /return removeBackups\(scopeActor\(scope, via\),/,
+    removeBackups: /actor\.require\([\s\S]*database: \["backup"\]/,
+    restoreDatabaseBackup: /return requestRestore\(sessionActor,/,
+    restoreDatabaseBackupFor:
+      /return requestRestore\(scopeActor\(scope, via\),/,
+    requestRestore: /actor\.require\([\s\S]*database: \["restore"\]/,
   },
   "server/services/databases.ts": {
-    getDatabaseList: /project: \["read"\]/,
+    getDatabaseList: /return listDatabases\(sessionActor,/,
+    getDatabaseListFor: /return listDatabases\(scopeActor\(scope\),/,
+    listDatabases: /actor\.require\([\s\S]*project: \["read"\]/,
     createDatabase:
       /return requestDatabaseCreate\(\s*await accessScopeFromSession\(\)/,
     createDatabaseFor: /return requestDatabaseCreate\(/,
     requestDatabaseCreate:
       /requireProjectPermissionIn\([\s\S]*database: \["create"\]/,
-    dropDatabase: /database: \["drop"\]/,
-    renameDatabase: /database: \["rename"\]/,
+    dropDatabase: /return requestDatabaseDrop\(sessionActor,/,
+    dropDatabaseFor: /return requestDatabaseDrop\(scopeActor\(scope, via\),/,
+    requestDatabaseDrop: /actor\.require\([\s\S]*database: \["drop"\]/,
+    renameDatabase: /return requestDatabaseRename\(sessionActor,/,
+    renameDatabaseFor:
+      /return requestDatabaseRename\(scopeActor\(scope, via\),/,
+    requestDatabaseRename: /actor\.require\([\s\S]*database: \["rename"\]/,
+  },
+  "server/services/previous-copies.ts": {
+    getPreviousCopyFor: /return previousCopyView\(sessionActor,/,
+    previousCopyViewFor: /return previousCopyView\(scopeActor\(scope\),/,
+    previousCopyView:
+      /actor\.requireAny\([^)]*database: \["restore"\][^)]*database: \["backup"\][^)]*database: \["drop"\]/s,
+    undoRestore: /return requestUndo\(sessionActor,/,
+    undoRestoreFor: /return requestUndo\(scopeActor\(scope, via\),/,
+    requestUndo: /actor\.require\([\s\S]*database: \["restore"\]/,
+    deletePreviousCopy: /return removePreviousCopy\(sessionActor,/,
+    deletePreviousCopyFor:
+      /return removePreviousCopy\(scopeActor\(scope, via\),/,
+    removePreviousCopy:
+      /actor\.requireAny\([^)]*database: \["drop"\][^)]*database: \["backup"\]/s,
+    adoptPreviousCopy: /return recordFoundCopy\(sessionActor,/,
+    adoptPreviousCopyFor: /return recordFoundCopy\(scopeActor\(scope\),/,
+    recordFoundCopy: /actor\.require\([\s\S]*database: \["drop"\]/,
   },
   "server/services/mailpit-settings.ts": {
     getMailpitSettings: /environment: \["update"\]/,

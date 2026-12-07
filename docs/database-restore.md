@@ -27,9 +27,12 @@ backup targets, and only recorded safety files are hidden from the backup
 list: the file the bookkeeping names in this backup folder, recorded by any
 database location on the same server, since two locations can share a folder.
 A `D__previous` or safety-dump-shaped file that Menara has no record of stays
-visible, so it can be adopted or dealt with. The Assistant and MCP database
-tools query only the environment's configured database; they do not filter a
-list.
+visible, so it can be adopted or dealt with. Agents (MCP and the Assistant)
+see the same lists through `list_databases`, `list_backups` and
+`list_previous_copies`, and act through the same cores: `restore_database`
+over a database, `undo_restore`, `delete_previous_copy`, `delete_backups` and
+`drop_database` wait for the person's approval; `adopt_previous_copy` and a
+restore into a new database (`newDatabase`) do not.
 
 ## One previous copy
 

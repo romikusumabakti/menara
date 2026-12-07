@@ -193,6 +193,19 @@ const NEW_DB_CLIENT_TOOLS = [
   "rollback_transaction",
   "cancel_query",
 ];
+/** The Databases area's new tools (tests/actions-databases covers them). */
+const NEW_DATABASE_TOOLS = [
+  "list_databases",
+  "list_backups",
+  "list_previous_copies",
+  "drop_database",
+  "rename_database",
+  "restore_database",
+  "delete_backups",
+  "undo_restore",
+  "adopt_previous_copy",
+  "delete_previous_copy",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -215,10 +228,13 @@ describe("the existing agent tools as actions", () => {
     for (const name of names) {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
-    // The 45, the new DB client tools, and the pinned-context variants of
-    // five Assistant reads.
+    // The 45, the new DB client and database tools, and the pinned-context
+    // variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
-      45 + NEW_DB_CLIENT_TOOLS.length + PINNED_VARIANTS.length
+      45 +
+        NEW_DB_CLIENT_TOOLS.length +
+        NEW_DATABASE_TOOLS.length +
+        PINNED_VARIANTS.length
     );
   });
 
@@ -378,7 +394,10 @@ describe("the classification of the 45 tools", () => {
   it("covers every action", () => {
     expect(Object.keys(CLASSIFICATION).sort()).toEqual(
       AGENT_ACTIONS.filter(
-        (a) => a.mcpName && !NEW_DB_CLIENT_TOOLS.includes(a.mcpName)
+        (a) =>
+          a.mcpName &&
+          !NEW_DB_CLIENT_TOOLS.includes(a.mcpName) &&
+          !NEW_DATABASE_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

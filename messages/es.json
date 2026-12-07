@@ -2131,7 +2131,11 @@
     "approvalAlreadyDecided": "Esta aprobación ya se decidió.",
     "approvalImpersonation": "Las aprobaciones no se pueden decidir mientras suplantas a un usuario.",
     "assistantWriteLimited": "Demasiados cambios desde este chat. Inténtalo de nuevo en {retryAfterSeconds} segundos.",
-    "approvalNotNeeded": "Este cambio no necesita aprobación."
+    "approvalNotNeeded": "Este cambio no necesita aprobación.",
+    "databaseIsConfigured": "{database} es la base de datos configurada del entorno, así que no se puede eliminar ni renombrar.",
+    "databaseRenameSameName": "El nombre nuevo debe ser distinto de {database}.",
+    "restoreTargetExists": "{database} ya existe. Restaura sobre ella o elige un nombre libre para una base de datos nueva.",
+    "restoreSourceEngineMismatch": "{source} usa otro motor de base de datos, así que sus copias no se pueden restaurar aquí."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -4947,7 +4951,7 @@
     "scopeIssuesWrite": "Crear y actualizar incidencias y añadir comentarios en tu nombre",
     "scopeDeploysWrite": "Desplegar y revertir, y bloquear y desbloquear despliegues, en tu nombre: en entornos de desarrollo, QA y sandbox directamente, en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
     "scopeKnowledgeWrite": "Crear, editar, publicar y mover documentos de la base de conocimiento en tu nombre",
-    "scopeDatabasesWrite": "Respaldar y crear bases de datos en tu nombre: en entornos de desarrollo, QA y sandbox directamente, en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
+    "scopeDatabasesWrite": "Respaldar, crear, renombrar, restaurar y eliminar bases de datos y eliminar copias de seguridad en tu nombre: en entornos de desarrollo, QA y sandbox directamente (eliminar una base de datos, restaurar sobre una existente y cualquier borrado o deshacer esperan tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
     "scopeServicesWrite": "Reiniciar, iniciar y detener servicios en entornos de desarrollo, QA y sandbox en tu nombre",
     "scopeClockWrite": "Mover el reloj simulado en entornos de desarrollo, QA y sandbox en tu nombre",
     "scopeEnvironmentsWrite": "Crear, cambiar y eliminar entornos en tu nombre; los cambios arriesgados esperan tu aprobación",
@@ -5249,6 +5253,22 @@
       "commit": "Confirmar una transacción de base de datos",
       "rollback": "Revertir una transacción de base de datos",
       "cancel": "Cancelar una consulta en curso"
+    },
+    "databases": {
+      "list": "Listar bases de datos",
+      "listBackups": "Listar copias de seguridad",
+      "listPreviousCopies": "Listar versiones anteriores",
+      "drop": "Eliminar una base de datos",
+      "rename": "Renombrar una base de datos",
+      "restore": "Restaurar una base de datos"
+    },
+    "backups": {
+      "delete": "Eliminar copias de seguridad"
+    },
+    "previousCopies": {
+      "undo": "Deshacer una restauración",
+      "adopt": "Conservar como versión anterior",
+      "delete": "Eliminar una versión anterior"
     }
   }
 }

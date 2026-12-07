@@ -7,11 +7,7 @@ import {
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
-import {
-  orgGrantRole,
-  requireAnyProjectPermission,
-  requireProjectPermission,
-} from "@/lib/authz";
+import { orgGrantRole } from "@/lib/authz";
 import {
   backupListCommand,
   deletableBackupFolder,
@@ -48,12 +44,22 @@ import {
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 import {
+  type DatabaseActor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
+import {
   filterAllowedBackups,
   requireAllowedBackup,
   requireAllowedDatabaseNames,
   requireUnconfined,
 } from "@/server/services/database-hosts";
-import { requireNotPreviousCopy } from "@/server/services/previous-copy-guards";
+import { probeServerDatabases } from "@/server/services/databases";
+import {
+  requireNotPreviousCopy,
+  requireUnreservedName,
+  sameDatabaseName,
+} from "@/server/services/previous-copy-guards";
 import { createRunOrRefuse } from "@/server/services/teardown-runs";
 
 type BackupListResult =
@@ -186,8 +192,23 @@ async function withoutPreviousCopies(
 export async function getBackupList(
   environmentId: string
 ): Promise<BackupListResult> {
+  return listBackups(sessionActor, environmentId);
+}
+
+/** getBackupList for a scope (an agent's); never a strong sign-in. */
+export async function getBackupListFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<BackupListResult> {
+  return listBackups(scopeActor(scope), environmentId);
+}
+
+async function listBackups(
+  actor: DatabaseActor,
+  environmentId: string
+): Promise<BackupListResult> {
   // The Restore flow needs the list as much as the Backup tab does.
-  const { session } = await requireAnyProjectPermission({ environmentId }, [
+  const { grantRole } = await actor.requireAny({ environmentId }, [
     { database: ["backup"] },
     { database: ["restore"] },
   ]);
@@ -201,7 +222,7 @@ export async function getBackupList(
     // only the caller's own.
     const files = filterAllowedBackups(
       environment,
-      orgGrantRole(session),
+      grantRole,
       await withoutPreviousCopies(
         environment,
         await probeBackupList(environment)
@@ -473,10 +494,28 @@ export async function deleteBackups(
   environmentId: string,
   fileNames: string[]
 ): Promise<{ deleted: string[]; failed: string[] }> {
+  return removeBackups(sessionActor, environmentId, fileNames);
+}
+
+/** deleteBackups for a scope (an agent's); never a strong sign-in. */
+export async function deleteBackupsFor(
+  scope: AccessScope,
+  environmentId: string,
+  fileNames: string[],
+  via?: WriteVia
+): Promise<{ deleted: string[]; failed: string[] }> {
+  return removeBackups(scopeActor(scope, via), environmentId, fileNames);
+}
+
+async function removeBackups(
+  actor: DatabaseActor,
+  environmentId: string,
+  fileNames: string[]
+): Promise<{ deleted: string[]; failed: string[] }> {
   if (!uuidSchema.safeParse(environmentId).success) {
     throw new Error("Invalid environment id");
   }
-  const { session } = await requireProjectPermission(
+  const { userId, grantRole } = await actor.require(
     { environmentId },
     { database: ["backup"] }
   );
@@ -520,11 +559,10 @@ export async function deleteBackups(
       t("unsafeBackupFolder")
     );
   }
-  const role = orgGrantRole(session);
   // A shared host keeps every environment's backups in one folder; a confined
   // caller may delete only their own.
   for (const name of names) {
-    await requireAllowedBackup(environment, role, name);
+    await requireAllowedBackup(environment, grantRole, name);
   }
   // A safety dump the bookkeeping records is a previous copy: it goes
   // through the previous copy's own delete, which also updates the record.
@@ -593,7 +631,7 @@ export async function deleteBackups(
     const databases = new Set(deleted.map(databaseOf));
     const [database] = databases;
     await recordActivity({
-      actorId: session.user.id,
+      actorId: userId,
       action: "database.backupDeleted",
       entityType: "environment",
       entityId: environment.id,
@@ -602,6 +640,7 @@ export async function deleteBackups(
         ...(databases.size === 1 && database ? { database } : {}),
         files: deleted.slice(0, BACKUP_DELETE_ACTIVITY_FILES).join(", "),
         count: deleted.length,
+        ...viaActivityData(actor.via),
       },
     });
     try {
@@ -617,19 +656,68 @@ export async function deleteBackups(
   return { deleted, failed };
 }
 
+type RestoreOptions = {
+  filename: string;
+  restartBackend?: boolean;
+  database?: string;
+  sourceEnvironmentId?: string;
+};
+
 export async function restoreDatabaseBackup(
   environmentId: string,
-  options: {
-    filename: string;
-    restartBackend?: boolean;
-    database?: string;
-    sourceEnvironmentId?: string;
-  }
+  options: RestoreOptions
+): Promise<{ runId: string }> {
+  return requestRestore(sessionActor, environmentId, options);
+}
+
+/**
+ * restoreDatabaseBackup for a scope (an agent's); never a strong sign-in.
+ * `newDatabase`: the restore creates `database`, which must not be on the
+ * server yet (restoreTargetExists otherwise), so it replaces nothing.
+ */
+export async function restoreDatabaseBackupFor(
+  scope: AccessScope,
+  environmentId: string,
+  options: RestoreOptions & { newDatabase?: boolean },
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return requestRestore(scopeActor(scope, via), environmentId, options);
+}
+
+/**
+ * Refuses a "new" database whose name a restore reserves for its own copies,
+ * that is the configured one, or that is already on the server.
+ */
+async function requireNewDatabase(
+  environment: EnvironmentWithServers,
+  database: string
+): Promise<void> {
+  await requireUnreservedName(environment, database);
+  const norm = sameDatabaseName(environment);
+  const exists =
+    norm(database) === norm(dbConfig(environment).dbName) ||
+    (await probeServerDatabases(environment)).some(
+      (e) => norm(e.name) === norm(database)
+    );
+  if (!exists) return;
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(
+    409,
+    "restoreTargetExists",
+    t("restoreTargetExists", { database }),
+    { database }
+  );
+}
+
+async function requestRestore(
+  actor: DatabaseActor,
+  environmentId: string,
+  options: RestoreOptions & { newDatabase?: boolean }
 ): Promise<{ runId: string }> {
   if (!uuidSchema.safeParse(environmentId).success) {
     throw new Error("Invalid environment id");
   }
-  const { session } = await requireProjectPermission(
+  const { userId, grantRole } = await actor.require(
     { environmentId },
     { database: ["restore"] }
   );
@@ -642,11 +730,10 @@ export async function restoreDatabaseBackup(
   if (!environment) throw new Error("Environment not found");
   const dbSvc = dbConfig(environment);
   const database = resolveTargetDatabase(dbSvc, options.database);
-  await requireAllowedDatabaseNames(environment, orgGrantRole(session), [
-    database,
-  ]);
+  await requireAllowedDatabaseNames(environment, grantRole, [database]);
   // A previous copy is undone from its database, never restored into.
   await requireNotPreviousCopy(environment, [database]);
+  if (options.newDatabase) await requireNewDatabase(environment, database);
 
   // Resolve an optional cross-environment source. A source equal to (or omitting)
   // the target reads the backup from the target's own dir as before. Any other
@@ -665,9 +752,9 @@ export async function restoreDatabaseBackup(
     }
     // A confined caller restores a shared database only from its own
     // backups.
-    await requireUnconfined(environment, orgGrantRole(session));
+    await requireUnconfined(environment, grantRole);
     // Reading another environment's backup is a read of that project's data.
-    await requireProjectPermission(
+    await actor.require(
       { environmentId: options.sourceEnvironmentId },
       { database: ["backup"] }
     );
@@ -676,26 +763,32 @@ export async function restoreDatabaseBackup(
     );
     if (!source) throw new Error("Source environment not found");
     if (dbConfig(source).dbType !== dbSvc.dbType) {
-      throw new Error("Source environment must have the same database type");
+      const t = await getServerTranslator("actionErrors");
+      throw new CodedHTTPException(
+        409,
+        "restoreSourceEngineMismatch",
+        t("restoreSourceEngineMismatch", { source: source.name }),
+        { source: source.name }
+      );
     }
     // Nor may a confined caller replay a shared source's dump into another
     // binding: a non-shared target restores as the superuser, so a dump the
     // caller planted in their shared sandbox would run with superuser rights.
     // (A shared target was already refused above, so this covers every
     // source binding that differs from the target's.)
-    await requireUnconfined(source, orgGrantRole(session));
+    await requireUnconfined(source, grantRole);
     // The file comes from the source's backup directory.
-    await requireAllowedBackup(source, orgGrantRole(session), filename);
+    await requireAllowedBackup(source, grantRole, filename);
     sourceEnvironmentId = source.id;
     sourceEnvironment = source;
   } else {
-    await requireAllowedBackup(environment, orgGrantRole(session), filename);
+    await requireAllowedBackup(environment, grantRole, filename);
   }
 
   const isDefault = database === dbSvc.dbName;
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
-    userId: session.user.id,
+    userId,
     description: options.restartBackend
       ? `Restore database ${database} from ${filename} (+ restart backend)`
       : `Restore database ${database} from ${filename}`,
@@ -712,7 +805,7 @@ export async function restoreDatabaseBackup(
     runId,
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: userId,
     action: "database.restoreRequested",
     entityType: "environment",
     entityId: environment.id,
@@ -723,6 +816,7 @@ export async function restoreDatabaseBackup(
       restartBackend: options.restartBackend ? "true" : "false",
       ...(sourceEnvironment && { sourceEnvironment: sourceEnvironment.name }),
       runId,
+      ...viaActivityData(actor.via),
     },
   });
   return { runId };

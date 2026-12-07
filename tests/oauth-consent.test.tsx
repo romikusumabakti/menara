@@ -179,7 +179,7 @@ describe("ConsentCard", () => {
       "Create, edit, publish and move knowledge documents as you"
     );
     expect(label("databases:write")).toBe(
-      "Back up and create databases as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval"
+      "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval"
     );
     expect(label("services:write")).toBe(
       "Restart, start and stop services on dev, QA and sandbox environments as you"

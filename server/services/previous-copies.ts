@@ -1,10 +1,7 @@
 import { eq } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
-import {
-  orgGrantRole,
-  requireAnyProjectPermission,
-  requireProjectPermission,
-} from "@/lib/authz";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   deletableBackupFolder,
   deleteBackupsCommand,
@@ -47,6 +44,11 @@ import { sshTarget } from "@/lib/ssh-connect";
 import { databaseNameSchema, uuidSchema } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import {
+  type DatabaseActor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import {
   requireAllowedBackup,
   requireAllowedDatabaseNames,
@@ -346,12 +348,29 @@ export async function getPreviousCopyFor(
   environmentId: string,
   database: string
 ): Promise<PreviousCopyView | null> {
-  const { session } = await requireAnyProjectPermission({ environmentId }, [
+  return previousCopyView(sessionActor, environmentId, database);
+}
+
+/** getPreviousCopyFor for a scope (an agent's); never a strong sign-in. */
+export async function previousCopyViewFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string
+): Promise<PreviousCopyView | null> {
+  return previousCopyView(scopeActor(scope), environmentId, database);
+}
+
+async function previousCopyView(
+  actor: DatabaseActor,
+  environmentId: string,
+  database: string
+): Promise<PreviousCopyView | null> {
+  const { grantRole } = await actor.requireAny({ environmentId }, [
     { database: ["restore"] },
     { database: ["backup"] },
     { database: ["drop"] },
   ]);
-  const t = await target(environmentId, database, orgGrantRole(session));
+  const t = await target(environmentId, database, grantRole);
   const row = await getPreviousCopy(t.loc, database);
   const engine = swapEngine(t.dbSvc);
   const norm = normFor(t.dbSvc.dbType);
@@ -517,11 +536,29 @@ export async function undoRestore(
   environmentId: string,
   database: string
 ): Promise<{ runId: string }> {
-  const { session } = await requireProjectPermission(
+  return requestUndo(sessionActor, environmentId, database);
+}
+
+/** undoRestore for a scope (an agent's); never a strong sign-in. */
+export async function undoRestoreFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return requestUndo(scopeActor(scope, via), environmentId, database);
+}
+
+async function requestUndo(
+  actor: DatabaseActor,
+  environmentId: string,
+  database: string
+): Promise<{ runId: string }> {
+  const { userId, grantRole } = await actor.require(
     { environmentId },
     { database: ["restore"] }
   );
-  const t = await target(environmentId, database, orgGrantRole(session));
+  const t = await target(environmentId, database, grantRole);
   const row = await getPreviousCopy(t.loc, database);
   if (!row) await refuse(404, "previousCopyNotFound", { database });
   const copy = row as DatabasePreviousCopy;
@@ -532,7 +569,7 @@ export async function undoRestore(
     if (!engine) await refuse(404, "previousCopyNotFound", { database });
     runId = await createRunOrRefuse({
       environmentId: t.environment.id,
-      userId: session.user.id,
+      userId,
       description: `Undo restore of ${database}`,
       kind: "restore",
     });
@@ -552,7 +589,7 @@ export async function undoRestore(
     await requireAllowedBackup(t.environment, t.grantRole, file);
     runId = await createRunOrRefuse({
       environmentId: t.environment.id,
-      userId: session.user.id,
+      userId,
       description: `Undo restore of ${database} (from ${file})`,
       kind: "restore",
     });
@@ -567,7 +604,7 @@ export async function undoRestore(
     });
   }
   await recordActivity({
-    actorId: session.user.id,
+    actorId: userId,
     action: "database.restoreUndone",
     entityType: "environment",
     entityId: t.environment.id,
@@ -577,6 +614,7 @@ export async function undoRestore(
       mechanism: copy.mechanism,
       copy: copy.copyName,
       runId,
+      ...viaActivityData(actor.via),
     },
   });
   return { runId };
@@ -596,11 +634,29 @@ export async function deletePreviousCopy(
   environmentId: string,
   database: string
 ): Promise<{ runId: string | null }> {
-  const { session } = await requireAnyProjectPermission({ environmentId }, [
+  return removePreviousCopy(sessionActor, environmentId, database);
+}
+
+/** deletePreviousCopy for a scope (an agent's); never a strong sign-in. */
+export async function deletePreviousCopyFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string,
+  via?: WriteVia
+): Promise<{ runId: string | null }> {
+  return removePreviousCopy(scopeActor(scope, via), environmentId, database);
+}
+
+async function removePreviousCopy(
+  actor: DatabaseActor,
+  environmentId: string,
+  database: string
+): Promise<{ runId: string | null }> {
+  const { userId, grantRole } = await actor.requireAny({ environmentId }, [
     { database: ["drop"] },
     { database: ["backup"] },
   ]);
-  const t = await target(environmentId, database, orgGrantRole(session));
+  const t = await target(environmentId, database, grantRole);
   const row = await getPreviousCopy(t.loc, database);
   const stranded = row
     ? null
@@ -609,7 +665,7 @@ export async function deletePreviousCopy(
   if (!copy) return await refuse(404, "previousCopyNotFound", { database });
   // Dropping a database is engineers' work; removing a file is a backup
   // deletion.
-  await requireProjectPermission(
+  await actor.require(
     { environmentId },
     copy.mechanism === "swap"
       ? { database: ["drop"] }
@@ -630,7 +686,7 @@ export async function deletePreviousCopy(
     }
     runId = await createRunOrRefuse({
       environmentId: t.environment.id,
-      userId: session.user.id,
+      userId,
       description: `Delete previous version of ${database}`,
     });
     await enqueue("db/previous-copy.delete.requested", {
@@ -642,7 +698,7 @@ export async function deletePreviousCopy(
     forgotten = await deleteSafetyDump(t, copy);
   }
   await recordActivity({
-    actorId: session.user.id,
+    actorId: userId,
     action: "database.previousCopyDeleted",
     entityType: "environment",
     entityId: t.environment.id,
@@ -653,6 +709,7 @@ export async function deletePreviousCopy(
       copy: copy.copyName,
       ...(forgotten && { forgotten: "true" }),
       ...(runId && { runId }),
+      ...viaActivityData(actor.via),
     },
   });
   return { runId };
@@ -730,11 +787,28 @@ export async function adoptPreviousCopy(
   environmentId: string,
   database: string
 ): Promise<{ copyName: string }> {
-  const { session } = await requireProjectPermission(
+  return recordFoundCopy(sessionActor, environmentId, database);
+}
+
+/** adoptPreviousCopy for a scope (an agent's); never a strong sign-in. */
+export async function adoptPreviousCopyFor(
+  scope: AccessScope,
+  environmentId: string,
+  database: string
+): Promise<{ copyName: string }> {
+  return recordFoundCopy(scopeActor(scope), environmentId, database);
+}
+
+async function recordFoundCopy(
+  actor: DatabaseActor,
+  environmentId: string,
+  database: string
+): Promise<{ copyName: string }> {
+  const { userId, grantRole } = await actor.require(
     { environmentId },
     { database: ["drop"] }
   );
-  const t = await target(environmentId, database, orgGrantRole(session));
+  const t = await target(environmentId, database, grantRole);
   const engine = swapEngine(t.dbSvc);
   if (!engine) {
     return await refuse(409, "previousCopyNotAdoptable", { database });
@@ -755,7 +829,7 @@ export async function adoptPreviousCopy(
         sizeBytes: listed?.sizeBytes ?? null,
         sourceBackup: "adopted",
         runId: null,
-        restoredBy: session.user.id,
+        restoredBy: userId,
       });
     })
   );

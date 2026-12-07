@@ -1,8 +1,13 @@
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
-import { requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { instanceBackups, runs, users } from "@/lib/db/schema";
 import { environmentName } from "@/lib/environments";
@@ -26,20 +31,35 @@ export async function acknowledgeAttentionGroup(
   environmentId: string,
   key: string
 ): Promise<ActionResponse<{ runIds: string[] }>> {
+  return acknowledgeAttentionGroupFor(
+    await accessScopeFromSession(),
+    environmentId,
+    key
+  );
+}
+
+/** acknowledgeAttentionGroup for a scope (the session's, or an agent's). */
+export async function acknowledgeAttentionGroupFor(
+  scope: AccessScope,
+  environmentId: string,
+  key: string,
+  via?: WriteVia
+): Promise<ActionResponse<{ runIds: string[] }>> {
   if (
     !uuidSchema.safeParse(environmentId).success ||
     !keySchema.safeParse(key).success
   ) {
     return { success: false, message: "Invalid request" };
   }
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { run: ["acknowledge"] }
   );
   try {
     const acked = await db
       .update(runs)
-      .set({ acknowledgedAt: new Date(), acknowledgedById: session.user.id })
+      .set({ acknowledgedAt: new Date(), acknowledgedById: scope.userId })
       .where(
         and(
           eq(runs.environmentId, environmentId),
@@ -52,7 +72,7 @@ export async function acknowledgeAttentionGroup(
     const firstAck = acked[0];
     if (firstAck) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "run.acknowledged",
         entityType: "run",
         entityId: firstAck.id,
@@ -60,6 +80,7 @@ export async function acknowledgeAttentionGroup(
           environment: (await environmentName(environmentId)) ?? "",
           key,
           count: acked.length,
+          ...viaActivityData(via),
         },
       });
     }
@@ -75,13 +96,28 @@ export async function unacknowledgeRuns(
   environmentId: string,
   runIds: string[]
 ): Promise<ActionResponse> {
+  return unacknowledgeRunsFor(
+    await accessScopeFromSession(),
+    environmentId,
+    runIds
+  );
+}
+
+/** unacknowledgeRuns for a scope: only its person's own acknowledgements. */
+export async function unacknowledgeRunsFor(
+  scope: AccessScope,
+  environmentId: string,
+  runIds: string[],
+  via?: WriteVia
+): Promise<ActionResponse> {
   if (
     !uuidSchema.safeParse(environmentId).success ||
     !runIdsSchema.safeParse(runIds).success
   ) {
     return { success: false, message: "Invalid request" };
   }
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { run: ["acknowledge"] }
   );
@@ -93,7 +129,7 @@ export async function unacknowledgeRuns(
         and(
           eq(runs.environmentId, environmentId),
           inArray(runs.id, runIds),
-          eq(runs.acknowledgedById, session.user.id)
+          eq(runs.acknowledgedById, scope.userId)
         )
       )
       .returning({
@@ -103,7 +139,7 @@ export async function unacknowledgeRuns(
     const firstClr = cleared[0];
     if (firstClr) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "run.unacknowledged",
         entityType: "run",
         entityId: firstClr.id,
@@ -111,6 +147,7 @@ export async function unacknowledgeRuns(
           environment: (await environmentName(environmentId)) ?? "",
           key: firstClr.key,
           count: cleared.length,
+          ...viaActivityData(via),
         },
       });
     }

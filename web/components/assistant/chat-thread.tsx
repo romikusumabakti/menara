@@ -194,6 +194,7 @@ function LoadedThread({
         {messages.map((message, index) => (
           <MessageView
             key={message.id}
+            conversationId={conversationId}
             message={message}
             isLast={index === messages.length - 1}
             onRetry={index === messages.length - 1 ? onRetry : undefined}

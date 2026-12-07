@@ -10,6 +10,7 @@ import { registerShutdown } from "@/lib/jobs/shutdown";
 import { failStaleProvisionRuns } from "@/lib/provisioning/repository";
 import {
   createRedisConnection,
+  scheduleApprovalExpiry,
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
   scheduleDeployLockSweep,
@@ -149,6 +150,12 @@ export function startWorker(): Worker | null {
       "Failed to schedule the assistant temporary chat prune:",
       error
     );
+  });
+
+  // Agent approvals past their ten minutes are marked expired every minute
+  // (reads expire them too); its scheduler lives in Redis.
+  scheduleApprovalExpiry().catch((error) => {
+    console.error("Failed to schedule the approval expiry:", error);
   });
 
   tasksWorker = worker;

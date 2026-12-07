@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
-import { recordActivity } from "@/lib/activity";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   orgGrantAllows,
   orgGrantRole,
@@ -54,6 +55,7 @@ import {
   type EnvironmentBranches,
   ensureComponentBranch,
   type PipelineFileFailure,
+  type Registrant,
   registerSetupServices,
   requireRegistrant,
   triggerComponentBuild,
@@ -282,10 +284,16 @@ const DETECTION_CODES: Record<number, [string, string]> = {
 export async function detectSetupRepo(
   ciConnectionId: string,
   repoFullName: string,
-  branch: string
+  branch: string,
+  scope?: Registrant
 ) {
   try {
-    return await detectComponentRepo(ciConnectionId, repoFullName, branch);
+    return await detectComponentRepo(
+      ciConnectionId,
+      repoFullName,
+      branch,
+      scope
+    );
   } catch (error) {
     const coded =
       error instanceof HTTPException && !errorCode(error)
@@ -601,7 +609,11 @@ export async function registerNewServices(
     services: await registrationComponents(registrations),
   });
   if (!parsed.success) badRequest("Invalid registration", "invalidInput");
-  const failures = await registerSetupServices(parsed.data.services, branches);
+  const failures = await registerSetupServices(
+    parsed.data.services,
+    branches,
+    audit.registrant
+  );
   // The one place both paths register through logs it, once per service.
   for (const r of registrations) {
     await recordActivity({
@@ -615,6 +627,7 @@ export async function registerNewServices(
         connection: audit.connectionNames.get(r.ciConnectionId) ?? "",
         pipelineMode: r.pipelineMode,
         project: audit.project,
+        ...viaActivityData(audit.via),
       },
     });
   }
@@ -626,6 +639,10 @@ export type RegistrationAudit = {
   actorId: string;
   project: string;
   connectionNames: ReadonlyMap<string, string>;
+  /** The agent the registration came through (an import); none from the UI. */
+  via?: WriteVia;
+  /** Who registers when not the session's person (an agent's scope). */
+  registrant?: Registrant;
 };
 
 /** Registers the plan's new repos as services (registerNewServices). */

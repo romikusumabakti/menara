@@ -239,7 +239,11 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
         await accessScopeForUser(ADMIN),
         issue.id,
         { priority: "low", assigneeId: null },
-        { client: "Acme Agent", clientId: "https://example.com/agent" }
+        {
+          channel: "mcp" as const,
+          client: "Acme Agent",
+          clientId: "https://example.com/agent",
+        }
       );
       const [row] = await rowsFor(issue.id);
       expect(row?.data).toMatchObject({
@@ -303,6 +307,7 @@ describe.skipIf(!enabled)("issue activity on Postgres", () => {
       );
       const scope = await accessScopeForUser(ADMIN);
       const via = {
+        channel: "mcp" as const,
         client: "Test Agent",
         clientId: "https://example.com/agent",
       };

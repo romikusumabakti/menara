@@ -1,21 +1,26 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { HTTPException } from "hono/http-exception";
+import type { z } from "zod";
 import { assignableUsersWhere } from "@/lib/assignees";
-import { loadProjectEntries, visibleProjects } from "@/lib/assistant/viewer";
+import {
+  type AssistantViewer,
+  loadProjectEntries,
+  visibleProjects,
+} from "@/lib/assistant/viewer";
 import { db } from "@/lib/db";
 import { environments, issues, projectMembers, users } from "@/lib/db/schema";
 import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
-import { errorSummary } from "@/lib/error-summary";
 import { issueKey } from "@/lib/issue-key";
-import { CodedHTTPException, errorCode } from "@/server/errors";
 import { resolveIssueKeyFor } from "@/server/services/issues";
-import type { McpCaller } from "./gate";
-import { logCall } from "./read-tools";
 
-// What every MCP write tool shares: the refusal type, the result shapes, the
-// per-call runner with its error mapping, and the name resolvers that work
-// inside the viewer's scope.
+// What the agent tool cores share: the refusal type, the result shapes, and
+// the name resolvers that work inside the viewer's scope.
+
+/**
+ * Whom a tool core resolves names for: the MCP caller, or the viewer of an
+ * agent action (lib/actions/areas).
+ */
+export type ViewerRef = { viewer: AssistantViewer };
 
 /** How many valid names an "unknown name" error lists. */
 const MAX_VALID_NAMES = 20;
@@ -49,21 +54,6 @@ export function unknownName(
   );
 }
 
-// A refusal thrown by a core without a code still gets a stable one: its
-// status, by name. The message stays the core's, as the UI shows it.
-const STATUS_CODES: Record<number, string> = {
-  400: "badRequest",
-  401: "unauthorized",
-  403: "forbidden",
-  404: "notFound",
-  409: "conflict",
-  413: "tooLarge",
-  422: "invalidRequest",
-  423: "locked",
-  429: "rateLimited",
-  503: "unavailable",
-};
-
 export function toolError(
   code: string,
   message: string,
@@ -76,13 +66,6 @@ export function toolError(
   };
 }
 
-export function toolOk(data: Record<string, unknown>): CallToolResult {
-  return {
-    structuredContent: data,
-    content: [{ type: "text", text: JSON.stringify(data) }],
-  };
-}
-
 /** A core's ActionResponse failure: its code, or a generic one. */
 export function refuseAction(response: {
   message: string;
@@ -91,32 +74,13 @@ export function refuseAction(response: {
   throw new ToolRefusal(response.code ?? "invalidRequest", response.message);
 }
 
-/** Maps what a tool body threw to its MCP result; anything unknown is logged. */
-export function errorResult(tool: string, error: unknown): CallToolResult {
-  if (error instanceof ToolRefusal) {
-    return toolError(error.code, error.message, error.params);
-  }
-  if (error instanceof HTTPException) {
-    const code =
-      errorCode(error) ?? STATUS_CODES[error.status] ?? `http${error.status}`;
-    const params =
-      error instanceof CodedHTTPException ? (error.params ?? {}) : {};
-    return toolError(code, error.message || code, params);
-  }
-  console.error(`[mcp] tool ${tool} failed: ${errorSummary(error)}`);
-  return {
-    isError: true,
-    content: [{ type: "text", text: `${tool} failed unexpectedly` }],
-  };
-}
-
 const ISSUE_KEY = /^([A-Z][A-Z0-9_]*)-([1-9][0-9]{0,8})$/;
 
 export type IssueTarget = { projectKey: string; number: number };
 
 /** The project key and number a key names ("ACME-12", or a mirrored Jira key), else a refusal. */
 export async function issueTargetOf(
-  caller: McpCaller,
+  caller: ViewerRef,
   key: string
 ): Promise<IssueTarget> {
   const match = ISSUE_KEY.exec(key.trim().toUpperCase());
@@ -141,7 +105,7 @@ export async function issueTargetOf(
  * mirrored one ("BETA-7"). `key` is the key to show: the Jira key when mirrored.
  */
 export async function resolveIssue(
-  caller: McpCaller,
+  caller: ViewerRef,
   key: string
 ): Promise<{ id: string; projectId: string; key: string }> {
   const target = await issueTargetOf(caller, key);
@@ -176,7 +140,7 @@ export type Project = { id: string; key: string };
 
 /** A project the viewer sees, by key (any case). */
 export async function resolveProject(
-  caller: McpCaller,
+  caller: ViewerRef,
   projectKey: string
 ): Promise<Project> {
   const visible = visibleProjects(caller.viewer, await loadProjectEntries());
@@ -243,18 +207,25 @@ export async function resolveAssignee(
   return user.id;
 }
 
-/** Runs a tool body with the per-call log line and the error mapping. */
-export const runnerFor =
-  (caller: McpCaller) =>
-  <I>(name: string, body: (input: I) => Promise<CallToolResult>) =>
-  async (input: I): Promise<CallToolResult> => {
-    const startedAt = performance.now();
-    let result: CallToolResult;
-    try {
-      result = await body(input);
-    } catch (error) {
-      result = errorResult(name, error);
-    }
-    logCall(name, caller, startedAt, result.isError ? "error" : "ok");
-    return result;
-  };
+/**
+ * A tool as agents see it: its name, MCP title, description and input, and
+ * the MCP hints it has always carried (idempotent; destructive for a write
+ * that changes what is running). The action registry (lib/actions/areas)
+ * defines each tool from its spec; the MCP adapter (lib/mcp/action-tools)
+ * lists it from the action.
+ */
+export type ToolSpec<I extends z.ZodType> = {
+  name: string;
+  title: string;
+  description: string;
+  input: I;
+  idempotent?: true;
+  destructiveHint?: true;
+};
+
+/**
+ * The agent environment rule (lib/actions/environment-rule) as the
+ * description of every tool that acts on an environment states it.
+ */
+export const AGENT_ENVIRONMENT_RULE =
+  "On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.";

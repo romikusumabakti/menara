@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AccentColor } from "@/lib/accents";
 import type { AssistantSource } from "@/lib/assistant/sources";
+import type { PendingTurn } from "@/lib/assistant/turn-approvals";
 import type { AssistantPart } from "@/lib/assistant/turn-parts";
 import type { BuildSpec } from "@/lib/ci/build-spec";
 import type { PipelineFileCommits } from "@/lib/ci/types";
@@ -105,7 +106,9 @@ export const environmentKindEnum = pgEnum("environment_kind", [
   "release",
   "sandbox",
   "prod",
-  // A client-facing demo copy. Agents may read it but never deploy to it.
+  // A client-facing demo copy. Agents may read it; every agent change to it
+  // (a deploy included) waits for the person's approval
+  // (lib/actions/environment-rule).
   "demo",
 ]);
 
@@ -1913,6 +1916,7 @@ export const NOTIFICATION_TYPES = [
   "issue_status_changed",
   "server_disk_low",
   "server_disk_recovered",
+  "approval_requested",
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -3601,11 +3605,15 @@ export const assistantMessageRoleEnum = pgEnum("assistant_message_role", [
   "assistant",
 ]);
 
+// awaiting_approval: the turn stopped at a tool call that needs the
+// person's approval (lib/assistant/approval-turns.ts); a continuation turn
+// (a new answer row) picks it up once every approval is decided.
 export const assistantMessageStatusEnum = pgEnum("assistant_message_status", [
   "queued",
   "streaming",
   "done",
   "failed",
+  "awaiting_approval",
 ]);
 
 export const assistantDraftKindEnum = pgEnum("assistant_draft_kind", [
@@ -3686,6 +3694,14 @@ export const assistantMessages = pgTable(
     // on user messages and on answers written before parts existed, which
     // render from content.
     parts: jsonb("parts").$type<AssistantPart[]>(),
+    // An answer awaiting approval: the model messages it produced after the
+    // question (tool inputs and results included) and its approvals, for
+    // the continuation. Server-only, never sent to the browser; cleared
+    // once the continuation is queued.
+    pendingTurn: jsonb("pending_turn").$type<PendingTurn>(),
+    // A continuation answer: what it continues from (the pending turn with
+    // every approval decided). Server-only; cleared when the turn ends.
+    continuation: jsonb("continuation").$type<PendingTurn>(),
     // The resumable UI stream of an answer being written (its message id),
     // cleared when the turn ends.
     activeStreamId: text("active_stream_id"),
@@ -4054,3 +4070,96 @@ export type DbClientHistoryEntry = typeof dbClientHistory.$inferSelect;
 export type DbClientSavedQuery = typeof dbClientSavedQueries.$inferSelect;
 
 export type DatabasePreviousCopy = typeof databasePreviousCopies.$inferSelect;
+
+// An agent's call waiting for, or carrying, its person's approval (spec
+// Goal 3). Bound to the person, the channel and its MCP client or Assistant
+// conversation (`coalesce(client_id, conversation_id)`, the binding key), the
+// action and the hash of its canonical input. pending → approved | denied |
+// expired; approved → consumed (exactly once) | expired. At most one open
+// (pending or approved) row per binding. `summary` is what the approval page
+// shows (redacted by the action); `decided_by` is the owner who decided.
+export const AGENT_APPROVAL_STATUSES = [
+  "pending",
+  "approved",
+  "denied",
+  "expired",
+  "consumed",
+] as const;
+
+export const agentApprovals = pgTable(
+  "agent_approvals",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "agent_approvals_user_id_fkey",
+        onDelete: "cascade",
+      }),
+    channel: text("channel", { enum: ["mcp", "assistant"] }).notNull(),
+    clientId: text("client_id"),
+    clientName: text("client_name"),
+    conversationId: uuid("conversation_id"),
+    actionId: text("action_id").notNull(),
+    inputHash: text("input_hash").notNull(),
+    summary: jsonb("summary")
+      .$type<{
+        titleKey: string;
+        params: Record<string, string | number>;
+        target?: string;
+        environment?: string;
+      }>()
+      .notNull(),
+    reasons: text("reasons").array().notNull(),
+    strong: boolean("strong").notNull(),
+    environmentId: uuid("environment_id").references(() => environments.id, {
+      name: "agent_approvals_environment_id_fkey",
+      onDelete: "set null",
+    }),
+    status: text("status", { enum: AGENT_APPROVAL_STATUSES })
+      .notNull()
+      .default("pending"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    expiresAt: timestamp("expires_at").notNull(),
+    decidedAt: timestamp("decided_at"),
+    decidedBy: uuid("decided_by").references(() => users.id, {
+      name: "agent_approvals_decided_by_fkey",
+      onDelete: "set null",
+    }),
+    consumedAt: timestamp("consumed_at"),
+  },
+  (t) => [
+    index("agent_approvals_user_status_created_idx").on(
+      t.userId,
+      t.status,
+      t.createdAt
+    ),
+    // One open approval per binding: a repeated call reuses it.
+    uniqueIndex("agent_approvals_open_binding_idx")
+      .on(
+        t.userId,
+        t.channel,
+        sql`coalesce(${t.clientId}, ${t.conversationId}::text)`,
+        t.actionId,
+        t.inputHash
+      )
+      .where(sql`${t.status} in ('pending', 'approved')`),
+    // The expiry sweep, which runs on every read.
+    index("agent_approvals_open_expires_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.status} in ('pending', 'approved')`),
+    // The cascades on delete.
+    index("agent_approvals_environment_idx").on(t.environmentId),
+    index("agent_approvals_decided_by_idx").on(t.decidedBy),
+    check(
+      "agent_approvals_status_check",
+      sql`${t.status} in ('pending', 'approved', 'denied', 'expired', 'consumed')`
+    ),
+    check(
+      "agent_approvals_channel_check",
+      sql`${t.channel} in ('mcp', 'assistant')`
+    ),
+  ]
+);
+
+export type AgentApproval = typeof agentApprovals.$inferSelect;

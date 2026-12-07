@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // copy named by RELEASES_SCRATCH_DB (a migrated database in the
 // menara-postgres container), reached through its published port with the
 // container's own superuser password, read from the container and never
-// printed. Every fixture is named rel-it/RELIT and removed.
+// printed. Every fixture is named rel-it/RELIT and removed. Also the deploy
+// repository's lookups the deploy-target actions use (getTargetForComponent,
+// listEnvironmentServers).
 //
 //   RELEASES_SCRATCH_DB=releases_scratch env -u SECRETS_KEY bun --bun vitest run tests/releases-repository-scratch.test.ts
 const scratchDb = process.env.RELEASES_SCRATCH_DB;
@@ -340,10 +342,36 @@ describe.skipIf(!scratchDb)("release repository on scratch", async () => {
       projectId: ids.project,
     });
     expect(await repo.getConfigEnvironment(randomUUID())).toBeNull();
+    // With the slug an agent names a config environment by.
     expect(await repo.listProjectEnvironments(ids.project)).toEqual([
-      { id: ids.env, name: "REL Main" },
-      { id: ids.other, name: "REL Other" },
+      { id: ids.env, name: "REL Main", slug: "rel-main" },
+      { id: ids.other, name: "REL Other", slug: "rel-other" },
     ]);
+  });
+
+  it("finds an environment's target by component and lists its servers once each", async () => {
+    const deploys = await import("@/lib/deploy/repository");
+    expect((await deploys.getTargetForComponent(ids.env, COMPONENT))?.id).toBe(
+      ids.target
+    );
+    expect(await deploys.getTargetForComponent(ids.env, "rel-it-none")).toBe(
+      null
+    );
+    expect(await deploys.listEnvironmentServers(ids.env)).toEqual([]);
+    // Two services on one server: the server comes back once.
+    await db.insert(s.environmentServices).values(
+      (["backend", "db"] as const).map((role) => ({
+        environmentId: ids.env,
+        role,
+        serverId: ids.server,
+        serviceType: "systemd" as const,
+        serviceName: `rel-it-${role}`,
+      }))
+    );
+    expect(await deploys.listEnvironmentServers(ids.env)).toEqual([
+      { id: ids.server, name: "rel-it server" },
+    ]);
+    expect(await deploys.listEnvironmentServers(ids.other)).toEqual([]);
   });
 
   it("keeps a release and its config name when the config environment is deleted", async () => {

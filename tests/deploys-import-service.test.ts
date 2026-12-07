@@ -275,7 +275,9 @@ describe("importRepository: an unregistered repository", () => {
     expect(detect.detectComponentRepo).toHaveBeenCalledWith(
       CI,
       "acme/canary-a",
-      "develop"
+      "develop",
+      // The importer's job role, checked again for the detection.
+      { orgRole: state.orgRole }
     );
     expect(apps.registerSetupServices).toHaveBeenCalledTimes(1);
     expect(apps.registerSetupServices.mock.calls[0]?.[0]).toEqual([
@@ -359,7 +361,8 @@ describe("importRepository: an unregistered repository", () => {
     expect(detect.detectComponentRepo).toHaveBeenCalledWith(
       CI,
       "acme/no-branch",
-      "main"
+      "main",
+      { orgRole: state.orgRole }
     );
     expect(result.defaultBranch).toBe("main");
   });

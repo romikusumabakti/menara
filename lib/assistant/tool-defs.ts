@@ -1,7 +1,9 @@
 import type { ToolResultOutput } from "@ai-sdk/provider-utils";
-import { type FlexibleSchema, jsonSchema, type ToolSet, tool } from "ai";
+import { type FlexibleSchema, jsonSchema } from "ai";
 import { z } from "zod";
+import type { AssistantMode } from "@/lib/actions/types";
 import { errorSummary } from "@/lib/error-summary";
+import { canProject, projectRoleForOrgRole } from "@/lib/permissions";
 import type { AttachmentRef } from "./attachment-refs";
 import {
   BRD_BODY_MAX,
@@ -18,7 +20,7 @@ import {
   jiraDraftSchema,
 } from "./draft-schemas";
 import type { UploadRef } from "./file-store";
-import type { ProviderOptions, StrictBudget } from "./providers";
+import type { StrictBudget } from "./providers";
 import type { AssistantSource } from "./sources";
 import {
   listFiles,
@@ -41,22 +43,16 @@ import {
 } from "./tools/context";
 import {
   DATA_INPUTS,
+  DATA_TOOL_NAMES,
   type DataToolName,
   type DataTurn,
-  dataDefinitions,
+  dataToolDescription,
+  dataToolInputSchema,
   dataToolOffered,
   isDataTool,
   runDataTool,
 } from "./tools/data";
 import { unknownProjectError } from "./tools/data-shared";
-import {
-  DATABASE_INPUTS,
-  type DatabaseToolName,
-  databaseDefinitions,
-  databaseToolsOffered,
-  isDatabaseTool,
-  runDatabaseTool,
-} from "./tools/database";
 import { proposeDraftTool } from "./tools/drafts";
 import {
   DEFAULT_COMMITS,
@@ -313,7 +309,7 @@ export const TOOL_NAMES = Object.keys(DEFINITIONS) as ToolName[];
 
 /** One executed tool call, as written to the audit trail. */
 export type RecordedToolCall = {
-  tool: ToolName;
+  tool: string;
   input: Record<string, unknown>;
   resultMeta: Record<string, unknown>;
 };
@@ -357,6 +353,20 @@ export function toolModelOutput(
   return { type: "text", value: JSON.stringify(result.data) };
 }
 
+/**
+ * Whether the DB client actions (list_tables, query_database, …) are
+ * offered to the viewer: database:query in a visible project, or by the
+ * org role (as the action registry offers reads, lib/actions/offer).
+ */
+function dbClientOffered(viewer: AssistantViewer): boolean {
+  const statement = { database: ["query"] } as const;
+  return (
+    Object.values(viewer.scope.projectRoles).some((role) =>
+      canProject(role, statement)
+    ) || canProject(projectRoleForOrgRole(viewer.orgRole), statement)
+  );
+}
+
 /** A group of tools a viewer may not be offered (named in the prompt). */
 export type CapabilityGap = "projects" | "database" | "servers" | "activity";
 
@@ -371,18 +381,43 @@ export function capabilityGaps(viewer: AssistantViewer): CapabilityGap[] {
   if (viewer.projectIds !== "all" && viewer.projectIds.length === 0) {
     gaps.push("projects");
   }
-  if (!databaseToolsOffered(viewer)) gaps.push("database");
+  if (!dbClientOffered(viewer)) gaps.push("database");
   if (!dataToolOffered(viewer, "list_servers")) gaps.push("servers");
   if (!dataToolOffered(viewer, "recent_activity")) gaps.push("activity");
   return gaps;
 }
 
-/** One read tool as the MCP server registers it. */
+/**
+ * One read tool as the action registry defines it: its validation schema
+ * (`input`), and what the Assistant's model is sent (Ruling 13): the strict,
+ * described `modelInput`, in the question contexts `modes` (absent: both).
+ */
 export type CatalogEntry = {
   name: ToolName;
   description: string;
   input: z.ZodType;
+  modelInput: FlexibleSchema<unknown>;
+  modes?: readonly AssistantMode[];
 };
+
+/** The automatic context's own variants: they take the project by key. */
+const AUTO_ONLY = new Set<string>([
+  "list_projects",
+  "list_files",
+  "search_code",
+  "read_file",
+  "list_commits",
+  "get_commit",
+]);
+
+/** The pinned context's variants of the AUTO_ONLY tools (no project key). */
+const PINNED_VARIANTS = [
+  "list_files",
+  "search_code",
+  "read_file",
+  "list_commits",
+  "get_commit",
+] as const;
 
 /** Chat-only tools the MCP server never offers. */
 const MCP_EXCLUDED = new Set<string>([
@@ -400,6 +435,18 @@ const MCP_EXCLUDED = new Set<string>([
  * draft tools (they write to a chat).
  */
 export function autoToolCatalog(viewer: AssistantViewer): CatalogEntry[] {
+  return agentReadToolCatalog().filter(({ name }) => {
+    if (isDataTool(name)) return dataToolOffered(viewer, name);
+    return true;
+  });
+}
+
+/**
+ * Every read tool of the automatic context agents are offered outside a
+ * chat, whoever asks (autoToolCatalog narrows it to a viewer): the action
+ * registry defines one read action per entry (lib/actions/areas/read).
+ */
+export function agentReadToolCatalog(): CatalogEntry[] {
   const own = Object.entries(AUTO_DEFINITIONS)
     .filter(([name]) => !MCP_EXCLUDED.has(name))
     .map(
@@ -407,80 +454,58 @@ export function autoToolCatalog(viewer: AssistantViewer): CatalogEntry[] {
         name: name as ToolName,
         description: definition.description,
         input: AUTO_INPUTS[name as keyof typeof AUTO_INPUTS],
+        modelInput: definition.inputSchema,
+        ...(AUTO_ONLY.has(name) && { modes: ["auto"] as const }),
       })
     );
-  const data = dataDefinitions(viewer).map(
-    ([name, definition]): CatalogEntry => ({
+  const data = DATA_TOOL_NAMES.map(
+    (name): CatalogEntry => ({
       name,
-      description: definition.description,
+      description: dataToolDescription(name),
       input: DATA_INPUTS[name] as z.ZodType,
+      modelInput: dataToolInputSchema(name),
     })
   );
-  const database = databaseDefinitions(viewer).map(
-    ([name, definition]): CatalogEntry => ({
-      name,
-      description: definition.description,
-      input: DATABASE_INPUTS[name],
-    })
-  );
-  return [...own, ...data, ...database];
+  // list_tables and query_database are DB client actions now
+  // (lib/actions/areas/db-client), not reads of this catalog.
+  return [...own, ...data];
 }
 
 /**
- * The tools for one turn. Each call runs through `execute` (executeTool by
- * default) and is then passed to `record` for the audit trail; a failing
- * `record` fails the call. `lastToolProviderOptions` go on the last tool only
- * (a prompt-cache breakpoint after the tool definitions).
+ * The pinned context's code and commit tools (a project's branches or an
+ * environment's running commits, resolved with the question): the same
+ * names as the automatic ones, without the project key.
  */
-export function buildTools(
-  ctx: ToolContext,
-  record: (call: RecordedToolCall) => Promise<void>,
-  options: {
-    execute?: ToolExecutor;
-    lastToolProviderOptions?: ProviderOptions;
-    /** The provider's strict-schema budgets per request (strictBudgetFor). */
-    strictBudget?: StrictBudget | null;
-  } = {}
-): ToolSet {
-  const execute = options.execute ?? executeTool;
-  // The data tools follow the context's own tools, so a pinned context's
-  // Stage 2 tools come first and unchanged; which data tools appear depends
-  // only on the user's org role (stable across their turns, prompt cache).
-  // The database tools come last, for engineer, infra and admin only.
-  const entries = [
-    ...Object.entries(ctx.mode === "auto" ? AUTO_DEFINITIONS : DEFINITIONS),
-    ...Object.entries(UPLOAD_DEFINITIONS),
-    ...dataDefinitions(ctx.viewer),
-    ...databaseDefinitions(ctx.viewer),
-  ] as Array<
-    [ToolName, { description: string; inputSchema: FlexibleSchema<unknown> }]
-  >;
-  const strict = strictTools(entries, options.strictBudget ?? null);
-  return Object.fromEntries(
-    entries.map(([name, definition], index) => [
+export function pinnedToolCatalog(): CatalogEntry[] {
+  return PINNED_VARIANTS.map(
+    (name): CatalogEntry => ({
       name,
-      tool({
-        description: definition.description,
-        inputSchema: definition.inputSchema as FlexibleSchema<
-          Record<string, unknown>
-        >,
-        strict: strict.has(name),
-        ...(index === entries.length - 1 && options.lastToolProviderOptions
-          ? { providerOptions: options.lastToolProviderOptions }
-          : {}),
-        execute: async (input: Record<string, unknown>) => {
-          const result = await execute(name, input, ctx);
-          await record({
-            tool: name,
-            input: input ?? {},
-            resultMeta: result.meta as Record<string, unknown>,
-          });
-          return result;
-        },
-        toModelOutput: ({ output }) =>
-          toolModelOutput(name, output as ToolResult<unknown>),
-      }),
-    ])
+      description: DEFINITIONS[name].description,
+      input: INPUTS[name],
+      modelInput: DEFINITIONS[name].inputSchema,
+      modes: ["pinned"],
+    })
+  );
+}
+
+/**
+ * The chat-only tools (they act on a chat's attachments, uploads and
+ * drafts), with executeTool's validation schemas as inputs.
+ */
+export function chatToolCatalog(): CatalogEntry[] {
+  const chat = {
+    read_attachment: AUTO_DEFINITIONS.read_attachment,
+    read_upload: UPLOAD_DEFINITIONS.read_upload,
+    propose_brd_draft: AUTO_DEFINITIONS.propose_brd_draft,
+    propose_jira_draft: AUTO_DEFINITIONS.propose_jira_draft,
+  };
+  return Object.entries(chat).map(
+    ([name, definition]): CatalogEntry => ({
+      name: name as ToolName,
+      description: definition.description,
+      input: AUTO_INPUTS[name as keyof typeof AUTO_INPUTS],
+      modelInput: definition.inputSchema,
+    })
   );
 }
 
@@ -552,30 +577,27 @@ const STRICT_LAST = new Set<string>([
 ]);
 
 /**
- * The tools marked strict: those that take input, the database tools first
- * (their SQL argument matters most), then in offered order, greedily within
+ * The tools marked strict: those that take input, in offered order (the
+ * last-added tools last), greedily within
  * the provider's budgets (tool count, union-typed and optional parameters
  * across all strict schemas). A tool that would overflow a budget stays
  * non-strict; every input is validated again by executeTool, so it loses only
  * the provider-side schema guarantee. Depends only on the offered set, so it
  * is as stable as the tools for the prompt cache.
  */
-function strictTools(
-  entries: Array<[ToolName, { inputSchema: FlexibleSchema<unknown> }]>,
+export function strictTools(
+  entries: Array<[string, { inputSchema: FlexibleSchema<unknown> }]>,
   budget: StrictBudget | null
-): Set<ToolName> {
+): Set<string> {
   const withInput = entries.filter(([, definition]) =>
     takesInput(definition.inputSchema)
   );
   const ordered = [
-    ...withInput.filter(([name]) => isDatabaseTool(name)),
-    ...withInput.filter(
-      ([name]) => !isDatabaseTool(name) && !STRICT_LAST.has(name)
-    ),
+    ...withInput.filter(([name]) => !STRICT_LAST.has(name)),
     ...withInput.filter(([name]) => STRICT_LAST.has(name)),
   ];
   if (budget === null) return new Set(ordered.map(([name]) => name));
-  const strict = new Set<ToolName>();
+  const strict = new Set<string>();
   let unions = 0;
   let optionals = 0;
   for (const [name, definition] of ordered) {
@@ -657,10 +679,7 @@ const AUTO_INPUTS = {
   read_upload: INPUTS.read_upload,
 } as const;
 
-export type ToolName =
-  | keyof typeof AUTO_INPUTS
-  | DataToolName
-  | DatabaseToolName;
+export type ToolName = keyof typeof AUTO_INPUTS | DataToolName;
 
 /** A project as list_projects returns it. */
 export type ListedProject = ProjectRef & {
@@ -716,20 +735,43 @@ const inputsOf = (ctx: ToolContext) =>
 function isToolName(
   name: string,
   inputs: Partial<Record<ToolName, z.ZodType>>
-): name is Exclude<ToolName, DataToolName | DatabaseToolName> {
+): name is Exclude<ToolName, DataToolName> {
   return Object.hasOwn(inputs, name);
 }
 
 const orUndefined = <T>(value: T | null | undefined): T | undefined =>
   value ?? undefined;
 
+/**
+ * Runs one tool call for the context: unknown or unoffered tools and invalid
+ * input come back as a failed result. Unexpected failures (DB down, corrupt
+ * snapshot) are caught: the message stays generic so an internal error text
+ * never reaches the model.
+ */
 export async function executeTool(
   name: string,
   input: unknown,
   ctx: ToolContext
 ): Promise<ToolResult<unknown>> {
-  if (isDataTool(name)) return executeDataTool(name, input, ctx);
-  if (isDatabaseTool(name)) return executeDatabaseTool(name, input, ctx);
+  try {
+    return await runTool(name, input, ctx);
+  } catch (error) {
+    // Never the error object: a failed query carries its parameters.
+    console.error(`[assistant] tool ${name} failed: ${errorSummary(error)}`);
+    return { ok: false, error: `${name} failed unexpectedly`, meta: {} };
+  }
+}
+
+/**
+ * executeTool without the catch: an unexpected failure is thrown to the
+ * caller (the agent action runner, lib/actions/areas/read), which logs it.
+ */
+export async function runTool(
+  name: string,
+  input: unknown,
+  ctx: ToolContext
+): Promise<ToolResult<unknown>> {
+  if (isDataTool(name)) return runOfferedDataTool(name, input, ctx);
   const inputs = inputsOf(ctx);
   if (!isToolName(name, inputs)) {
     return { ok: false, error: `unknown tool: ${name}`, meta: {} };
@@ -742,19 +784,11 @@ export async function executeTool(
       meta: {},
     };
   }
-  try {
-    return await run(name, parsed.data, ctx);
-  } catch (error) {
-    // Unexpected failures (DB down, corrupt snapshot): the message stays generic
-    // so an internal error text never reaches the model.
-    // Never the error object: a failed query carries its parameters.
-    console.error(`[assistant] tool ${name} failed: ${errorSummary(error)}`);
-    return { ok: false, error: `${name} failed unexpectedly`, meta: {} };
-  }
+  return run(name, parsed.data, ctx);
 }
 
 /** A data tool: only those offered to the viewer (tools/data) run. */
-async function executeDataTool(
+async function runOfferedDataTool(
   name: DataToolName,
   input: unknown,
   ctx: ToolContext
@@ -770,47 +804,11 @@ async function executeDataTool(
       meta: {},
     };
   }
-  try {
-    return await runDataTool(name, parsed.data, {
-      viewer: ctx.viewer,
-      data: ctx.data,
-      mode: ctx.mode,
-    });
-  } catch (error) {
-    // Never the error object: a failed query carries its parameters.
-    console.error(`[assistant] tool ${name} failed: ${errorSummary(error)}`);
-    return { ok: false, error: `${name} failed unexpectedly`, meta: {} };
-  }
-}
-
-/** A database tool: only engineer, infra and admin get to run one. */
-async function executeDatabaseTool(
-  name: DatabaseToolName,
-  input: unknown,
-  ctx: ToolContext
-): Promise<ToolResult<unknown>> {
-  if (!databaseToolsOffered(ctx.viewer)) {
-    return { ok: false, error: `unknown tool: ${name}`, meta: {} };
-  }
-  const parsed = (DATABASE_INPUTS[name] as z.ZodType).safeParse(input);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      error: `invalid input for ${name}: ${z.prettifyError(parsed.error)}`,
-      meta: {},
-    };
-  }
-  try {
-    return await runDatabaseTool(name, parsed.data, {
-      viewer: ctx.viewer,
-      data: ctx.data,
-      mode: ctx.mode,
-    });
-  } catch (error) {
-    // Never the error object: a failed query carries its parameters.
-    console.error(`[assistant] tool ${name} failed: ${errorSummary(error)}`);
-    return { ok: false, error: `${name} failed unexpectedly`, meta: {} };
-  }
+  return runDataTool(name, parsed.data, {
+    viewer: ctx.viewer,
+    data: ctx.data,
+    mode: ctx.mode,
+  });
 }
 
 type CodeToolName = "list_files" | "search_code" | "read_file";
@@ -923,7 +921,7 @@ async function runHistory(
 }
 
 async function run(
-  name: Exclude<ToolName, DataToolName | DatabaseToolName>,
+  name: Exclude<ToolName, DataToolName>,
   data: unknown,
   ctx: ToolContext
 ): Promise<ToolResult<unknown>> {

@@ -149,7 +149,11 @@ const engineerScope: AccessScope = {
   projectRoles: { [PROJECT_ID]: "engineer" },
   seesAllProjects: false,
 };
-const via = { client: "Acme Agent", clientId: "https://example.com/client" };
+const via = {
+  channel: "mcp" as const,
+  client: "Acme Agent",
+  clientId: "https://example.com/client",
+};
 
 async function refusal(call: Promise<unknown>) {
   try {
@@ -249,6 +253,7 @@ describe("issue write cores", () => {
         entityId: ISSUE_ID,
         data: {
           key: "ACME-7",
+          viaChannel: "mcp",
           viaClient: "Acme Agent",
           viaClientId: "https://example.com/client",
         },
@@ -285,6 +290,7 @@ describe("label write core", () => {
         entityId: ISSUE_ID,
         data: {
           key: "ACME-7",
+          viaChannel: "mcp",
           viaClient: "Acme Agent",
           viaClientId: "https://example.com/client",
         },
@@ -359,6 +365,7 @@ describe("deploy write cores", () => {
       runId: "run-1",
     });
     const viaData = {
+      viaChannel: "mcp",
       viaClient: "Acme Agent",
       viaClientId: "https://example.com/client",
     };
@@ -392,6 +399,24 @@ describe("deploy write cores", () => {
       expect.objectContaining({ trigger: "rollback", tag: PREVIOUS_TAG })
     );
     expect(session.calls).toBe(0);
+  });
+
+  it("records the agent approval the deploy consumed next to the client", async () => {
+    await deployTagFor(engineerScope, TARGET_ID, TAG, {
+      ...via,
+      approvalId: "approval-1",
+    });
+    expect(activity.rows).toEqual([
+      expect.objectContaining({
+        action: "deploy.requested",
+        data: expect.objectContaining({
+          viaChannel: "mcp",
+          viaClient: "Acme Agent",
+          viaClientId: "https://example.com/client",
+          approvalId: "approval-1",
+        }),
+      }),
+    ]);
   });
 
   it("deploy.requested is recorded for a UI deploy too", async () => {

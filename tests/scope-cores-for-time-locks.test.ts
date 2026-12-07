@@ -10,7 +10,11 @@ const ISSUE_ID = "0197f3a0-1b2c-7def-8000-0123456789b1";
 const USER_ID = "0197f3a0-1b2c-7def-8000-0123456789a9";
 const OTHER_ID = "0197f3a0-1b2c-7def-8000-0123456789a8";
 const RUN_ID = "0197f3a0-1b2c-7def-8000-0123456789c1";
-const VIA = { client: "Test Agent", clientId: "client-1" };
+const VIA = {
+  channel: "mcp" as const,
+  client: "Test Agent",
+  clientId: "client-1",
+};
 
 const recorded = vi.hoisted(() => ({ calls: [] as Record<string, unknown>[] }));
 vi.mock("@/lib/activity", () => ({
@@ -469,6 +473,34 @@ describe("recordTestRunFor", () => {
     expect(recorded.calls[0]).toMatchObject({
       action: "test.recorded",
       data: { key: "ACME-7", result: "pass", ...ACTIVITY_VIA },
+    });
+    expect(recorded.calls[0]?.data).toEqual({
+      key: "ACME-7",
+      result: "pass",
+      viaChannel: "mcp",
+      viaClient: "Test Agent",
+      viaClientId: "client-1",
+    });
+  });
+
+  it("tags a run recorded through the Assistant with its conversation", async () => {
+    await testRuns.recordTestRunFor(
+      scopeOf("qa"),
+      { issueId: ISSUE_ID, passed: false },
+      {
+        channel: "assistant",
+        client: "Assistant",
+        conversationId: "conv-1",
+        approvalId: "approval-1",
+      }
+    );
+    expect(recorded.calls.at(-1)?.data).toEqual({
+      key: "ACME-7",
+      result: "fail",
+      viaChannel: "assistant",
+      viaClient: "Assistant",
+      viaConversationId: "conv-1",
+      approvalId: "approval-1",
     });
   });
 

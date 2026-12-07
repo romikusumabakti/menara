@@ -93,10 +93,12 @@ Work is organised as **projects**, each with **environments** (Dev, QA, Demo,
 
 - Answers members' questions about the projects they can see. It reads the
   source at the commits an environment runs (or at the project's branches),
-  issues, deploys and, when allowed, the environment's database.
-- Database access goes through a read-only login behind a SQL gate that lets
-  only a single `SELECT` through, and sensitive columns are masked. Files that
-  may hold secrets are never shown to the model.
+  issues, deploys and, through the DB client, the environment's database.
+- Does what the person can do in the UI, as them: the same actions MCP
+  clients get, with the person's approval before anything irreversible, on
+  a demo, release or production environment, or guarded by a strong sign-in
+  ([`docs/agents.md`](docs/agents.md)). Secret values are never shown to the
+  model.
 - Turns a conversation into a BRD section or a Jira issue draft.
 - Runs on Anthropic, OpenAI, Google or any OpenAI-compatible endpoint with
   your API key. Daily usage is metered per user against the prices you set.
@@ -239,6 +241,8 @@ If the plan looks right, run it again without `--dry-run`.
   and how to implement it
 - [`docs/jira.md`](docs/jira.md): Jira sync
 - [`docs/microsoft-sign-in.md`](docs/microsoft-sign-in.md): Entra ID sign-in
+- [`docs/agents.md`](docs/agents.md): what MCP clients and the Assistant can
+  do, approvals, the environment rule for agents and the known gaps
 - [`docs/mcp.md`](docs/mcp.md): the MCP server, its scopes, client setup and
   revocation
 - [`SECURITY.md`](SECURITY.md): threat model, audit trail, supply chain, known

@@ -52,9 +52,9 @@ const SCOPED_READS: Record<string, string[]> = {
     "listRecentEnvironments",
     "listIssueProjects",
   ],
-  // The release dialog's config pick: the environments of the source
-  // environment's project only, behind release:create there.
-  "server/services/releases.ts": ["listReleaseConfigEnvironments"],
+  // The release dialog's config pick (the environments of the source
+  // environment's project only, behind release:create there) shares a core
+  // with its scope variant: checked with the releases' writes below.
 };
 
 const SCOPE_HELPERS =
@@ -350,8 +350,14 @@ describe("cross-project reads are scoped", () => {
 // Every project-scoped mutation must state the permission it needs.
 const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   "server/services/home.ts": {
-    acknowledgeAttentionGroup: /run: \["acknowledge"\]/,
-    unacknowledgeRuns: /run: \["acknowledge"\]/,
+    acknowledgeAttentionGroup:
+      /return acknowledgeAttentionGroupFor\(\s*await accessScopeFromSession\(\)/,
+    unacknowledgeRuns:
+      /return unacknowledgeRunsFor\(\s*await accessScopeFromSession\(\)/,
+    acknowledgeAttentionGroupFor:
+      /requireProjectPermissionIn\([\s\S]*run: \["acknowledge"\]/,
+    unacknowledgeRunsFor:
+      /requireProjectPermissionIn\([\s\S]*run: \["acknowledge"\]/,
   },
   "server/services/issues.ts": {
     // The session wrappers hand the caller's scope to the scope-taking cores
@@ -372,13 +378,25 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     bulkSetAssigneeFor:
       /requireProjectPermissionForAllIn\([\s\S]*issue: \["write"\]/,
     bulkDeleteIssues:
-      /requireProjectPermissionForAll\([\s\S]*issue: \["delete"\]/,
-    deleteIssue: /issue: \["delete"\]/,
+      /return bulkDeleteIssuesFor\(await accessScopeFromSession\(\)/,
+    deleteIssue: /return deleteIssueFor\(await accessScopeFromSession\(\)/,
+    bulkDeleteIssuesFor:
+      /requireProjectPermissionForAllIn\([\s\S]*issue: \["delete"\]/,
+    deleteIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["delete"\]/,
+    setIssueStatusFor: /return updateIssueFor\(scope,/,
     getIssueFormOptions: /issue: \["write"\]/,
   },
   "server/services/issue-attachments.ts": {
-    listIssueAttachments: /project: \["read"\]/,
-    deleteIssueAttachment: /issue: \["write"\]/,
+    listIssueAttachments:
+      /return listIssueAttachmentsFor\(await accessScopeFromSession\(\)/,
+    deleteIssueAttachment:
+      /return deleteIssueAttachmentFor\(await accessScopeFromSession\(\)/,
+    listIssueAttachmentsFor:
+      /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
+    deleteIssueAttachmentFor:
+      /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
+    readIssueAttachmentTextFor:
+      /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
   },
   "server/services/labels.ts": {
     setIssueLabels:
@@ -395,7 +413,10 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     requireManageGroups: /requireOrgPermission\(\{ project: \["create"\] \}\)/,
   },
   "server/services/test-runs.ts": {
-    listIssueTestRuns: /project: \["read"\]/,
+    listIssueTestRuns:
+      /return listIssueTestRunsFor\(\s*await accessScopeFromSession\(\)/,
+    listIssueTestRunsFor:
+      /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
     recordTestRun:
       /return recordTestRunFor\(\s*await accessScopeFromSession\(\)/,
     recordTestRunFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
@@ -407,10 +428,18 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     requestServiceControl:
       /requireAnyProjectPermissionIn\([\s\S]*service: \["control"\]/,
   },
+  // The target writes: the session routes and the agents' scope cores share
+  // one core each, which states the permission (database-actor's actors).
   "server/services/deploys.ts": {
-    createDeployTarget: /deploy: \["configure"\]/,
-    updateDeployTarget: /deploy: \["configure"\]/,
-    deleteDeployTarget: /deploy: \["configure"\]/,
+    createDeployTarget: /return createTarget\(sessionActor,/,
+    createDeployTargetFor: /return createTarget\(scopeActor\(scope, via\),/,
+    createTarget: /actor\.require\([\s\S]*deploy: \["configure"\]/,
+    updateDeployTarget: /return updateTarget\(sessionActor,/,
+    updateDeployTargetFor: /return updateTarget\(scopeActor\(scope, via\),/,
+    updateTarget: /actor\.require\([\s\S]*deploy: \["configure"\]/,
+    deleteDeployTarget: /return removeTarget\(sessionActor,/,
+    deleteDeployTargetFor: /return removeTarget\(scopeActor\(scope, via\),/,
+    removeTarget: /actor\.require\([\s\S]*deploy: \["configure"\]/,
     deployTag: /return deployTagFor\(await accessScopeFromSession\(\)/,
     rollbackTarget:
       /return rollbackTargetFor\(await accessScopeFromSession\(\)/,
@@ -421,15 +450,40 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   // Import repository: deploy:configure on the environment's project and
   // canRegisterApp (registration's own role gate), both before any read.
   "server/services/deploys-import.ts": {
-    importRepository: /requireImporter\(environmentId\)/,
+    importRepository: /return importInto\(sessionActor,/,
+    importRepositoryFor: /return importInto\(scopeActor\(scope, via\),/,
+    importInto: /requireImporter\(actor, environmentId\)/,
     requireImporter:
-      /requireProjectPermission\(\s*\{ environmentId \},\s*\{ deploy: \["configure"\] \}[\s\S]*canRegisterApp\(session\.user\.role\)/,
-    getImportOptions:
-      /requireProjectPermission\(\s*\{ environmentId \},\s*\{ deploy: \["view"\] \}[\s\S]*canProject\(role, \{ deploy: \["configure"\] \}\)[\s\S]*canRegisterApp\(session\.user\.role\)/,
+      /actor\.require\(\s*\{ environmentId \},\s*\{ deploy: \["configure"\] \}[\s\S]*canRegisterApp\(orgRole\)/,
+    getImportOptions: /return importOptions\(sessionActor,/,
+    getImportOptionsFor: /return importOptions\(scopeActor\(scope\),/,
+    importOptions:
+      /actor\.require\(\s*\{ environmentId \},\s*\{ deploy: \["view"\] \}[\s\S]*canProject\(role, \{ deploy: \["configure"\] \}\) && canRegisterApp\(orgRole\)/,
+    listImportableReposFor:
+      /requireImporter\(scopeActor\(scope\), environmentId\)/,
+  },
+  "server/services/releases.ts": {
+    createRelease: /return markRelease\(sessionActor,/,
+    createReleaseFor: /return markRelease\(scopeActor\(scope, via\),/,
+    markRelease: /actor\.require\([\s\S]*release: \["create"\]/,
+    updateReleaseNotes: /return changeNotes\(sessionActor,/,
+    updateReleaseNotesFor: /return changeNotes\(scopeActor\(scope, via\),/,
+    changeNotes: /actor\.require\([\s\S]*release: \["create"\]/,
+    deleteRelease: /requireOrgPermission\(RELEASE_DELETE\)/,
+    deleteReleaseFor:
+      /requireApprovedOrgPermissionIn\(scope, RELEASE_DELETE, via\)/,
+    listReleaseConfigEnvironments: /return configEnvironments\(sessionActor,/,
+    listReleaseConfigEnvironmentsFor:
+      /return configEnvironments\(scopeActor\(scope\),/,
+    configEnvironments: /actor\.require\([\s\S]*release: \["create"\]/,
+    releaseDownloadFor:
+      /scopeActor\(scope\)\.require\([\s\S]*release: \["download"\]/,
   },
   "server/services/backups.ts": {
-    getBackupList:
-      /requireAnyProjectPermission\([^)]*database: \["backup"\][^)]*database: \["restore"\]/s,
+    getBackupList: /return listBackups\(sessionActor,/,
+    getBackupListFor: /return listBackups\(scopeActor\(scope\),/,
+    listBackups:
+      /actor\.requireAny\([^)]*database: \["backup"\][^)]*database: \["restore"\]/s,
     createDatabaseBackup:
       /return requestDatabaseBackup\(\s*await accessScopeFromSession\(\)/,
     createDatabaseBackupFor: /return requestDatabaseBackup\(/,
@@ -440,36 +494,88 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     setBackupNoteFor: /return writeBackupNote\(/,
     writeBackupNote:
       /requireProjectPermissionIn\([\s\S]*database: \["backup"\]/,
-    deleteBackups: /database: \["backup"\]/,
-    restoreDatabaseBackup: /database: \["restore"\]/,
+    // The session routes and the agents' scope cores share one core each,
+    // which states the permission (server/services/database-actor).
+    deleteBackups: /return removeBackups\(sessionActor,/,
+    deleteBackupsFor: /return removeBackups\(scopeActor\(scope, via\),/,
+    removeBackups: /actor\.require\([\s\S]*database: \["backup"\]/,
+    restoreDatabaseBackup: /return requestRestore\(sessionActor,/,
+    restoreDatabaseBackupFor:
+      /return requestRestore\(scopeActor\(scope, via\),/,
+    requestRestore: /actor\.require\([\s\S]*database: \["restore"\]/,
   },
   "server/services/databases.ts": {
-    getDatabaseList: /project: \["read"\]/,
+    getDatabaseList: /return listDatabases\(sessionActor,/,
+    getDatabaseListFor: /return listDatabases\(scopeActor\(scope\),/,
+    listDatabases: /actor\.require\([\s\S]*project: \["read"\]/,
     createDatabase:
       /return requestDatabaseCreate\(\s*await accessScopeFromSession\(\)/,
     createDatabaseFor: /return requestDatabaseCreate\(/,
     requestDatabaseCreate:
       /requireProjectPermissionIn\([\s\S]*database: \["create"\]/,
-    dropDatabase: /database: \["drop"\]/,
-    renameDatabase: /database: \["rename"\]/,
+    dropDatabase: /return requestDatabaseDrop\(sessionActor,/,
+    dropDatabaseFor: /return requestDatabaseDrop\(scopeActor\(scope, via\),/,
+    requestDatabaseDrop: /actor\.require\([\s\S]*database: \["drop"\]/,
+    renameDatabase: /return requestDatabaseRename\(sessionActor,/,
+    renameDatabaseFor:
+      /return requestDatabaseRename\(scopeActor\(scope, via\),/,
+    requestDatabaseRename: /actor\.require\([\s\S]*database: \["rename"\]/,
+  },
+  "server/services/previous-copies.ts": {
+    getPreviousCopyFor: /return previousCopyView\(sessionActor,/,
+    previousCopyViewFor: /return previousCopyView\(scopeActor\(scope\),/,
+    previousCopyView:
+      /actor\.requireAny\([^)]*database: \["restore"\][^)]*database: \["backup"\][^)]*database: \["drop"\]/s,
+    undoRestore: /return requestUndo\(sessionActor,/,
+    undoRestoreFor: /return requestUndo\(scopeActor\(scope, via\),/,
+    requestUndo: /actor\.require\([\s\S]*database: \["restore"\]/,
+    deletePreviousCopy: /return removePreviousCopy\(sessionActor,/,
+    deletePreviousCopyFor:
+      /return removePreviousCopy\(scopeActor\(scope, via\),/,
+    removePreviousCopy:
+      /actor\.requireAny\([^)]*database: \["drop"\][^)]*database: \["backup"\]/s,
+    adoptPreviousCopy: /return recordFoundCopy\(sessionActor,/,
+    adoptPreviousCopyFor: /return recordFoundCopy\(scopeActor\(scope, via\),/,
+    recordFoundCopy: /actor\.require\([\s\S]*database: \["drop"\]/,
   },
   "server/services/mailpit-settings.ts": {
     getMailpitSettings: /environment: \["update"\]/,
     saveMailpitSettings: /environment: \["update"\]/,
     testMailpitConnection: /environment: \["update"\]/,
   },
+  // The session routes and the agents' scope cores share one core each
+  // (database-actor's actors; an agent's org rights and strong sign-in
+  // stand on its consumed approval, approvedScopeActor).
   "server/services/environments.ts": {
     // The placement policy of the bound servers decides (canPlaceEnvironment),
     // checked by validateNewEnvironment (below).
-    createEnvironment: /validateNewEnvironment\(/,
-    updateEnvironment: /environment: \["update"\]/,
-    deleteEnvironment: /environment: \["delete"\][\s\S]*server: \["manage"\]/,
+    createEnvironment: /return createEnvironmentAs\(sessionActor,/,
+    createEnvironmentFor:
+      /return createEnvironmentAs\(await approvedScopeActor\(scope, via\),/,
+    createEnvironmentAs: /validateNewEnvironment\(/,
+    updateEnvironment: /return updateEnvironmentAs\(sessionActor,/,
+    updateEnvironmentFor:
+      /return updateEnvironmentAs\(await approvedScopeActor\(scope, via\),/,
+    updateEnvironmentAs: /actor\.require\([\s\S]*environment: \["update"\]/,
+    deleteEnvironment: /return removeEnvironmentAs\(sessionActor,/,
+    deleteEnvironmentFor:
+      /return removeEnvironmentAs\(await approvedScopeActor\(scope, via\),/,
+    removeEnvironmentAs:
+      /environment: \["delete"\][\s\S]*user\.org\.require\(\{ server: \["manage"\] \}\)/,
   },
   "server/services/environment-teardown.ts": {
-    startTeardown: /environment: \["delete"\]/,
-    retryTeardown: /environment: \["delete"\]/,
-    cancelTeardown: /environment: \["delete"\]/,
-    getTeardown: /project: \["read"\]/,
+    startTeardown: /return startTeardownAs\(sessionActor,/,
+    startTeardownFor: /return startTeardownAs\(\s*await approvedScopeActor\(/,
+    startTeardownAs: /actor\.require\([\s\S]*environment: \["delete"\]/,
+    retryTeardown: /return retryTeardownAs\(sessionActor,/,
+    retryTeardownFor: /return retryTeardownAs\(\s*await approvedScopeActor\(/,
+    retryTeardownAs: /actor\.require\([\s\S]*environment: \["delete"\]/,
+    cancelTeardown: /return cancelTeardownAs\(sessionActor,/,
+    cancelTeardownFor: /return cancelTeardownAs\(\s*await approvedScopeActor\(/,
+    cancelTeardownAs: /actor\.require\([\s\S]*environment: \["delete"\]/,
+    getTeardown: /return teardownStatusAs\(sessionActor,/,
+    getTeardownFor: /return teardownStatusAs\(scopeActor\(scope\),/,
+    teardownStatusAs: /project: \["read"\]/,
   },
   "server/services/project-members.ts": {
     listMemberCandidates: /member: \["manage"\]/,
@@ -509,11 +615,23 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
       /ownDraft\([\s\S]*\{ projectId: draft\.projectId \},\s*\{ issue: \["write"\] \}/,
   },
   "server/services/jira.ts": {
-    getJiraLink: /project: \["read"\]/,
-    saveJiraLink: /environment: \["update"\]/,
-    unlinkJiraProject: /environment: \["update"\]/,
-    refreshJiraStatusMap: /environment: \["update"\]/,
-    syncJiraProjectNow: /environment: \["update"\]/,
+    getJiraLink: /return getJiraLinkFor\(await accessScopeFromSession\(\)/,
+    getJiraLinkFor: /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
+    saveJiraLink: /return saveJiraLinkFor\(await accessScopeFromSession\(\)/,
+    unlinkJiraProject:
+      /return unlinkJiraProjectFor\(await accessScopeFromSession\(\)/,
+    refreshJiraStatusMap:
+      /return refreshJiraStatusMapFor\(await accessScopeFromSession\(\)/,
+    refreshJiraStatusMapFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
+    syncJiraProjectNow:
+      /return syncJiraProjectNowFor\(await accessScopeFromSession\(\)/,
+    saveJiraLinkFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
+    unlinkJiraProjectFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
+    syncJiraProjectNowFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
   },
 };
 
@@ -544,7 +662,7 @@ describe("issue writes validate their references", () => {
 
 describe("environment writes validate their owner", () => {
   const source = readFileSync("server/services/environments.ts", "utf8");
-  for (const fn of ["validateNewEnvironment", "updateEnvironment"]) {
+  for (const fn of ["validateNewEnvironment", "updateEnvironmentAs"]) {
     it(`${fn} checks owner eligibility`, () => {
       expect(body(source, fn)).toMatch(/ownerIdToVerify\(/);
       expect(body(source, fn)).toMatch(/requireEligibleOwner\(/);
@@ -717,14 +835,14 @@ describe("lookups by client-supplied id check the caller first", () => {
     );
   });
   it("deleteIssueAttachment requires a session before its lookup", () => {
-    const fn = body(
-      readFileSync("server/services/issue-attachments.ts", "utf8"),
-      "deleteIssueAttachment"
+    const source = readFileSync("server/services/issue-attachments.ts", "utf8");
+    // The session's scope (accessScopeFromSession requires the session) is
+    // built before the scope core looks the id up.
+    expect(body(source, "deleteIssueAttachment")).toMatch(
+      /return deleteIssueAttachmentFor\(await accessScopeFromSession\(\)/
     );
-    expect(fn.indexOf("requireSession()")).toBeGreaterThan(-1);
-    expect(fn.indexOf("requireSession()")).toBeLessThan(
-      fn.indexOf("findFirst(")
-    );
+    const core = body(source, "deleteIssueAttachmentFor");
+    expect(core.indexOf("findFirst(")).toBeGreaterThan(-1);
   });
 });
 
@@ -843,7 +961,7 @@ describe("environment infrastructure bindings need server:manage", () => {
       /createdBindings\([\s\S]*requireEnvironmentPlacement\(/
     );
     expect(check).toMatch(/requireNoSharedDbOverlap\(/);
-    const fn = body(source, "createEnvironment");
+    const fn = body(source, "createEnvironmentAs");
     expect(fn.indexOf("validateNewEnvironment(")).toBeGreaterThan(-1);
     expect(fn.indexOf("validateNewEnvironment(")).toBeLessThan(
       fn.indexOf("try {")
@@ -851,7 +969,7 @@ describe("environment infrastructure bindings need server:manage", () => {
     expect(source).toMatch(/canPlaceEnvironment\(/);
   });
   it("updateEnvironment checks placement on a project move or binding change", () => {
-    const fn = body(source, "updateEnvironment");
+    const fn = body(source, "updateEnvironmentAs");
     expect(fn).toMatch(
       /targetProjectId !== stored\.projectId[\s\S]*requireEnvironmentPlacement\([\s\S]*changesBindings\([\s\S]*requireEnvironmentPlacement\(/
     );
@@ -860,9 +978,9 @@ describe("environment infrastructure bindings need server:manage", () => {
     );
   });
   it("updateEnvironment requires server:manage when an infra field changes", () => {
-    const fn = body(source, "updateEnvironment");
+    const fn = body(source, "updateEnvironmentAs");
     expect(fn).toMatch(
-      /changedInfraFields\([\s\S]*requireOrgPermission\(\{ server: \["manage"\] \}\)/
+      /changedInfraFields\([\s\S]*user\.org\.requirePermission\(\{ server: \["manage"\] \}\)/
     );
     // The check must run before the try block, so ForbiddenError propagates.
     expect(fn.indexOf("changedInfraFields(")).toBeLessThan(fn.indexOf("try {"));
@@ -970,18 +1088,18 @@ describe("old role module is gone", () => {
 
 describe("home acknowledgement actions", () => {
   const source = readFileSync("server/services/home.ts", "utf8");
-  for (const fn of ["acknowledgeAttentionGroup", "unacknowledgeRuns"]) {
+  for (const fn of ["acknowledgeAttentionGroupFor", "unacknowledgeRunsFor"]) {
     it(`${fn} validates input before the permission lookup`, () => {
       const b = body(source, fn);
       expect(b.indexOf("safeParse")).toBeGreaterThan(-1);
       expect(b.indexOf("safeParse")).toBeLessThan(
-        b.indexOf("requireProjectPermission(")
+        b.indexOf("requireProjectPermissionIn(")
       );
     });
   }
   it("undo only clears acknowledgements the caller made", () => {
-    expect(body(source, "unacknowledgeRuns")).toMatch(
-      /eq\(runs\.acknowledgedById, session\.user\.id\)/
+    expect(body(source, "unacknowledgeRunsFor")).toMatch(
+      /eq\(runs\.acknowledgedById, scope\.userId\)/
     );
   });
 });

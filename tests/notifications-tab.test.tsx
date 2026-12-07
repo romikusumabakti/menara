@@ -62,6 +62,7 @@ const DEFAULTS = {
   run_succeeded: false,
   issue_status_changed: false,
   server_disk_recovered: false,
+  approval_requested: true,
 };
 
 type Browser = {
@@ -193,7 +194,7 @@ describe("NotificationsTab preferences", () => {
     api.prefs = DEFAULTS;
     await render();
     const switches = [...container.querySelectorAll('[role="switch"]')];
-    expect(switches).toHaveLength(9);
+    expect(switches).toHaveLength(10);
     const state = (label: string) => {
       const row = [...container.querySelectorAll("[data-kind]")].find(
         (r) => r.getAttribute("data-kind") === label
@@ -205,6 +206,7 @@ describe("NotificationsTab preferences", () => {
     expect(state("issue_assigned")).toBe("true");
     expect(state("run_succeeded")).toBe("false");
     expect(state("server_disk_recovered")).toBe("false");
+    expect(state("approval_requested")).toBe("true");
   });
 
   it("saves one kind when its switch flips", async () => {

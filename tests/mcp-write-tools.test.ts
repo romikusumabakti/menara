@@ -246,7 +246,8 @@ beforeEach(() => {
       ],
     ],
     [schema.users, [{ id: ASSIGNEE_ID, email: "dev@example.com" }]],
-    [schema.issues, [{ id: ISSUE_ID, number: 12 }]],
+    // projectId: the agent runner checks the issue's project first.
+    [schema.issues, [{ id: ISSUE_ID, number: 12, projectId: ACME_ID }]],
   ]);
   invalidateMcpEnabled();
   resetGrantUsageThrottle();
@@ -524,21 +525,21 @@ describe("MCP write tools", () => {
     expect(issueCores.createIssueFor).not.toHaveBeenCalled();
   });
 
-  it("refuses deploy on a release/prod/demo/unset environment with mcpEnvironmentReadOnly", async () => {
+  // Demo waits for an approval instead (tests/mcp-action-tools).
+  it("refuses deploy on a release/prod/unset environment with agentEnvironmentReadOnly", async () => {
     for (const [kind, param] of [
       ["release", "release"],
       ["prod", "prod"],
-      ["demo", "demo"],
       [null, "unset"],
     ] as const) {
       state.tables.set(schema.environments, [environmentRow(kind)]);
       const deploy = await call("deploy", deployArgs);
       expect(deploy.isError).toBe(true);
       expect(deploy.structuredContent).toEqual({
-        code: "mcpEnvironmentReadOnly",
+        code: "agentEnvironmentReadOnly",
         params: { kind: param },
       });
-      expect(textOf(deploy)).toMatch(/^mcpEnvironmentReadOnly: /);
+      expect(textOf(deploy)).toMatch(/^agentEnvironmentReadOnly: /);
 
       const rollback = await call("rollback", {
         projectKey: "ACME",
@@ -547,7 +548,7 @@ describe("MCP write tools", () => {
       });
       expect(rollback.isError).toBe(true);
       expect(rollback.structuredContent).toMatchObject({
-        code: "mcpEnvironmentReadOnly",
+        code: "agentEnvironmentReadOnly",
       });
     }
     expect(deployments.requestDeployment).not.toHaveBeenCalled();
@@ -679,7 +680,7 @@ describe("MCP write tools", () => {
         environmentId: ENV_ID,
         labelIds: [LABEL_BUG, LABEL_INFRA],
       },
-      { client: "Acme Agent", clientId: CLIENT_ID }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID }
     );
   });
 
@@ -693,7 +694,7 @@ describe("MCP write tools", () => {
       expect.objectContaining({ userId: USER_ID }),
       ISSUE_ID,
       { assigneeId: null },
-      { client: "Acme Agent", clientId: CLIENT_ID }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID }
     );
     expect(labelCores.setIssueLabelsFor).not.toHaveBeenCalled();
 
@@ -702,7 +703,7 @@ describe("MCP write tools", () => {
       expect.objectContaining({ userId: USER_ID }),
       ISSUE_ID,
       [LABEL_INFRA],
-      { client: "Acme Agent", clientId: CLIENT_ID }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID }
     );
   });
 
@@ -722,7 +723,7 @@ describe("MCP write tools", () => {
       projectRoles: { [BETA_ID]: "engineer" },
     };
     state.tables.set(schema.issues, [
-      { id: ISSUE_ID, number: 7, jiraKey: "BETA-7" },
+      { id: ISSUE_ID, number: 7, jiraKey: "BETA-7", projectId: BETA_ID },
     ]);
     const result = await call("update_issue", { key: "BETA-7", title: "x" });
     expect(result.isError).toBeFalsy();
@@ -734,7 +735,7 @@ describe("MCP write tools", () => {
       expect.objectContaining({ userId: USER_ID }),
       ISSUE_ID,
       { title: "x" },
-      { client: "Acme Agent", clientId: CLIENT_ID }
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID }
     );
     expect(result.structuredContent).toMatchObject({ key: "BETA-7" });
   });

@@ -10,6 +10,9 @@ once. The agent then sees and does exactly what that person's role allows,
 narrowed to the scopes they granted. A role change, a project-membership
 change or a ban applies to the very next call.
 
+MCP clients and the in-app Assistant share one list of actions, the same
+approvals and the same environment rule: see [`agents.md`](agents.md).
+
 The endpoint is `https://<your instance>/api/mcp` (Streamable HTTP, stateless;
 MCP 2026-07-28, and 2025-11-25 clients through the SDK's legacy handling). The
 exact URL is shown in Account › Connected apps and in Admin › Instance › MCP.
@@ -24,41 +27,65 @@ back on restores them. A switch reaches every app process within 5 seconds.
 
 ## What it exposes
 
-Read tools (scope `read`, always granted) mirror the Assistant's own tools, on
-the same code, with the same per-person scoping, secret and personal-data
-filters and limits: projects, issues, the overview,
-people, recent activity, environments and their status, builds and deploys,
-servers and service logs, code (list, read, search), commit history
-(`list_commits`, `get_commit`) and knowledge.
+One tool per action the person's role may do somewhere (the action registry,
+[`agents.md`](agents.md#actions)). Read tools (scope `read`, always granted)
+run on the same code as the Assistant's, with the same per-person scoping,
+secret and personal-data filters and limits.
 
 | Scope | Tools |
 | --- | --- |
-| `read` | the read tools above, and `get_run` (the status and steps of a run another tool queued); required on every grant |
-| `database:read` | `list_tables`, `query_database`: only on environments where Assistant database access is on, through the same read-only role. Query results go to the AI model the client uses. |
-| `issues:write` | `create_issue`, `update_issue`, `add_issue_comment`, `bulk_update_issues`, `record_test_run` |
+| `read` | projects, issues, their attachments (`list_issue_attachments`, `read_issue_attachment`) and test runs (`list_issue_test_runs`), saved views, labels, the Jira link (`get_jira_link`), the overview, people, recent activity, environments and their status, domain, storage and teardown, builds, deploys, deploy targets, the deploy lock, releases (`list_releases`, `get_release_download`, `list_release_config_environments`), importable repositories, servers and service logs, code (list, read, search), commit history, knowledge, the mock clock (`get_mock_time`), runs (`get_run`, `list_environment_runs`), and the Databases page's lists (`list_databases`, `list_backups`, `list_previous_copies`); required on every grant |
+| `database:read` | the DB client's reads: `get_db_client_access`, `list_tables`, `query_database` (read-only, enforced by the database: a read-only transaction, on SQL Server the read-only login), `read_table`, `fetch_more_rows`, `cancel_query`, and `rollback_transaction` (the agent's own transaction). Results go to the AI model the client uses, unmasked, 100 rows at a time and cells cut at 32 KiB (see [DB client](db-client.md#agents)). |
+| `issues:write` | `create_issue`, `update_issue`, `add_issue_comment`, `set_issue_status`, `bulk_update_issues`, `record_test_run`, `delete_issue`, `bulk_delete_issues`, `delete_issue_attachment`, `create_saved_view`, `delete_saved_view`, the Jira link (`link_jira_project`, `unlink_jira_project`, `sync_jira_project`, `refresh_jira_status_map`), and run acknowledgements (`acknowledge_failed_runs`, `unacknowledge_runs`; the role needs `run:acknowledge`) |
 | `knowledge:write` | `create_document`, `update_document`, `move_document` |
-| `deploys:write` | `deploy`, `rollback`, `lock_deploys`, `unlock_deploys` |
-| `databases:write` | `create_backup`, `set_backup_note`, `create_database` |
+| `deploys:write` | `deploy`, `rollback`, `lock_deploys`, `unlock_deploys`, `force_unlock_deploys`, `create_deploy_target`, `update_deploy_target`, `delete_deploy_target`, `create_release`, `update_release_notes`, `delete_release`, `import_repository` |
+| `databases:write` | `create_backup`, `set_backup_note`, `create_database`, `rename_database`, `drop_database`, `restore_database` (over a database, or into a new one with `newDatabase`), `delete_backups`, `undo_restore`, `adopt_previous_copy`, `delete_previous_copy`; the DB client's writes: `execute_sql`, `apply_table_edits`, `commit_transaction` |
 | `services:write` | `control_service` (restart, start or stop a service; start and stop need an engineer) |
 | `clock:write` | `set_mock_time` (travel, freeze, advance or reset the mock clock; durations are ISO-8601 with D, H, M and S units only, such as `PT90M` or `P3D` (weeks, months and years are refused); an environment on the legacy clock refuses freeze) |
+| `environments:write` | `create_environment`, `update_environment`, `delete_environment`, `start_teardown`, `retry_teardown`, `cancel_teardown`, `set_environment_domain`, `adopt_environment_domain`, `remove_environment_domain`, `set_environment_storage`, `test_environment_storage`, `remove_environment_storage`, `enable_db_client_access`, `disable_db_client_access`, `enable_assistant_db_access`, `disable_assistant_db_access` |
 
 Clients may also ask for `offline_access` (refresh tokens). Every write runs
 the same permission check as the matching UI action, respects deploy locks,
-and is recorded in the activity log as the person, "via <client>".
+and is recorded in the activity log as the person, "via <client>". Secrets
+are write-only: no tool returns a secret value.
 
 Tools are listed by the person's role, whatever scopes the grant holds, so an
 agent learns what its person can do. The scope is checked when a tool is
-called (see Scopes and step-up below).
+called (see Scopes and step-up below). Earlier tool names keep working.
 
-### The environment rule
+### The environment rule and approvals
 
-Every tool that acts on an environment (`deploy`, `rollback`, `lock_deploys`,
-`unlock_deploys`, `create_backup`, `set_backup_note`, `create_database`,
-`control_service` and `set_mock_time`) runs only on environments whose kind is
-`dev`, `qa` or `sandbox`.
-Any other kind (`release`, `prod`, `demo`, or no kind set) is refused with the
-code `mcpEnvironmentReadOnly`, before anything is queued or written; use the
-UI for those. Reads work wherever the person's role allows.
+A change on an environment whose kind is `dev`, `qa` or `sandbox` runs at
+once, unless it cannot be taken back (a drop, a delete, a restore over a
+database, an undo, a teardown), stops a service, or is an action the UI
+guards with a strong sign-in: those wait for the person's approval. On a
+`demo` environment every change waits for an approval. On `release`, `prod`
+or an environment with no kind set a change is refused with the code
+`agentEnvironmentReadOnly`, before anything is queued or written; for an org
+admin or infra it waits for an approval instead. Reads work wherever the
+person's role allows. The DB client tools follow the DB client's own access
+rule instead (see [DB client](db-client.md#agents)). The full rule is in
+[`agents.md`](agents.md#approvals).
+
+A call that waits for an approval creates an approval page
+(`/approvals/<id>`) and a notification for the person; nothing runs until
+they approve it there. The client is told in the form it understands:
+
+- 2026-07-28 clients that support URL elicitation get an input-required
+  result with the page's URL; once the person is done, the client repeats the
+  call and it runs.
+- 2025-11-25 clients get the URL elicitation error (`-32042`) with the URL.
+  The endpoint is stateless, so it cannot see whether a 2025-era client
+  declared URL elicitation: every 2025-11-25 call gets the error, and its
+  message says to approve on the page and call the tool again with the same
+  arguments.
+- Any other client gets a tool error `approvalRequired` with the URL and the
+  approval id: approve it, then call the tool again with the same arguments.
+
+An approval is good for one call with exactly the same arguments, from the
+same client, and expires after 10 minutes. Approving one the UI guards with
+a strong sign-in needs a strong sign-in. A denied or expired approval answers
+`approvalDenied` or `approvalExpired`.
 
 ### Knowledge edits
 
@@ -102,9 +129,11 @@ every tool its role allows and can ask for more when it needs it.
 
 ### Limits
 
-Per person and client: 120 read calls and 20 write calls a minute. Over the
-limit the call gets HTTP 429 with `Retry-After`. Logs never contain tokens,
-tool output or rows.
+Per person and client: 120 read calls and 20 write calls a minute. A call
+that waits for an approval counts as a write when it asks and again when it
+is repeated and runs, so an approved change costs two writes. Over the limit
+the call gets HTTP 429 with `Retry-After`. Logs never contain tokens, tool
+output or rows.
 
 ## Connecting a client
 

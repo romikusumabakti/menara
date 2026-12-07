@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { WriteVia } from "@/lib/activity";
@@ -18,42 +17,34 @@ import {
   updateIssueFor,
 } from "@/server/services/issues";
 import { setIssueLabelsFor } from "@/server/services/labels";
-import { assertAgentWritableEnvironment } from "./environment-rule";
-import type { McpCaller } from "./gate";
 import {
-  describeWithScope,
-  mayList,
-  scopeChallengeFor,
-  type WriteToolName,
-} from "./tool-access";
-import {
+  AGENT_ENVIRONMENT_RULE,
+  type Project,
   refuseAction,
   resolveAssignee,
   resolveEnvironment,
   resolveIssue,
   resolveProject,
-  runnerFor,
   ToolRefusal,
-  toolOk,
+  type ToolSpec,
   unknownName,
+  type ViewerRef,
 } from "./tool-kit";
-import { registerIssueTools } from "./tools/issues";
-import { registerKnowledgeTools } from "./tools/knowledge";
-import { registerOperationTools } from "./tools/operations";
 
-// Menara's write tools over MCP. Each one resolves the names an agent knows
+// Menara's agent write tools. Each one resolves the names an agent knows
 // (project key, issue key, environment slug, component, label, email) inside
 // the viewer's scope, then calls the same scope-taking core the UI's routes
 // call, so permissions, validation and the activity row are the UI's; the
-// row also names the MCP client (`via`). Deploy and rollback first pass the
-// agent environment rule (lib/mcp/environment-rule). A tool is registered
-// when the caller's role could use it (lib/mcp/tool-access#mayList); its
-// scope is checked before the call reaches it (server/routes/mcp).
+// row also names the agent client (`via`). The agent runner (lib/actions)
+// applies the agent environment rule to deploy and rollback before their
+// cores. Each tool's spec and core are exported: the action registry
+// (lib/actions/areas) defines the tools from them, and the MCP adapter
+// (lib/mcp/action-tools) lists them from there.
 
 // --- Name resolution, inside the viewer's scope -----------------------------
 
 /** The deploy target of `component` in the environment. */
-async function resolveTarget(
+export async function resolveTarget(
   environmentId: string,
   environmentSlug: string,
   component: string
@@ -123,7 +114,7 @@ const labelNames = z
   .max(100)
   .describe("Workspace label names");
 
-const createIssueInput = z.object({
+export const createIssueInput = z.object({
   projectKey,
   title: z.string().trim().min(1).max(300),
   description: z.string().max(20_000).optional(),
@@ -134,7 +125,7 @@ const createIssueInput = z.object({
   labelNames: labelNames.optional(),
 });
 
-const updateIssueInput = z.object({
+export const updateIssueInput = z.object({
   key: issueKeyInput,
   title: z.string().trim().min(1).max(300).optional(),
   description: z.string().max(20_000).optional(),
@@ -153,12 +144,12 @@ const updateIssueInput = z.object({
     .describe("Replaces the issue's labels; [] removes them all"),
 });
 
-const addCommentInput = z.object({
+export const addCommentInput = z.object({
   key: issueKeyInput,
   body: z.string().min(1).max(20_000).describe("Markdown, 1–20,000 characters"),
 });
 
-const deployInput = z.object({
+export const deployInput = z.object({
   projectKey,
   environmentSlug,
   component: z
@@ -175,7 +166,7 @@ const deployInput = z.object({
     .describe("A CI build tag of the target's branch"),
 });
 
-const rollbackInput = deployInput.omit({ tag: true });
+export const rollbackInput = deployInput.omit({ tag: true });
 
 // --- Tools ------------------------------------------------------------------
 
@@ -194,241 +185,194 @@ function issueSummary(
   };
 }
 
-/** Registers the write tools the caller's role could use on `server`. */
-export function registerWriteTools(server: McpServer, caller: McpCaller): void {
-  const scope = caller.viewer.scope;
-  const via: WriteVia = {
-    client: caller.clientName,
-    clientId: caller.clientId,
+export const createIssueSpec = {
+  name: "create_issue",
+  title: "Create issue",
+  description:
+    "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names.",
+  input: createIssueInput,
+} as const satisfies ToolSpec<typeof createIssueInput>;
+
+export async function createIssueCore(
+  who: ViewerRef,
+  input: z.infer<typeof createIssueInput>,
+  via: WriteVia | undefined
+): Promise<Record<string, unknown>> {
+  const project = await resolveProject(who, input.projectKey);
+  const data = {
+    projectId: project.id,
+    title: input.title,
+    ...(input.description !== undefined && {
+      description: input.description,
+    }),
+    ...(input.type && { type: input.type }),
+    ...(input.priority && { priority: input.priority }),
+    ...(input.assigneeEmail && {
+      assigneeId: await resolveAssignee(project.id, input.assigneeEmail),
+    }),
+    ...(input.environmentSlug && {
+      environmentId: (await resolveEnvironment(project, input.environmentSlug))
+        .id,
+    }),
+    ...(input.labelNames && {
+      labelIds: await resolveLabels(input.labelNames),
+    }),
   };
-  const allowed = (name: WriteToolName) => mayList(caller, name);
+  const response = await createIssueFor(who.viewer.scope, data, via);
+  if (!response.success) refuseAction(response);
+  return issueSummary(
+    issueKey({
+      projectKey: project.key,
+      number: response.data.number,
+      jiraKey: response.data.jiraKey,
+    }),
+    response.data
+  );
+}
 
-  const run = runnerFor(caller);
+export const updateIssueSpec = {
+  name: "update_issue",
+  title: "Update issue",
+  description:
+    "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set.",
+  input: updateIssueInput,
+  idempotent: true,
+} as const satisfies ToolSpec<typeof updateIssueInput>;
 
-  if (allowed("create_issue")) {
-    server.registerTool(
-      "create_issue",
-      {
-        title: "Create issue",
-        description: describeWithScope(
-          "create_issue",
-          "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names."
-        ),
-        inputSchema: createIssueInput,
-        scopeChallenge: scopeChallengeFor(caller, "create_issue"),
-        annotations: {
-          readOnlyHint: false,
-          openWorldHint: false,
-          destructiveHint: false,
-        },
-      },
-      run("create_issue", async (input: z.infer<typeof createIssueInput>) => {
-        const project = await resolveProject(caller, input.projectKey);
-        const data = {
-          projectId: project.id,
-          title: input.title,
-          ...(input.description !== undefined && {
-            description: input.description,
-          }),
-          ...(input.type && { type: input.type }),
-          ...(input.priority && { priority: input.priority }),
-          ...(input.assigneeEmail && {
-            assigneeId: await resolveAssignee(project.id, input.assigneeEmail),
-          }),
-          ...(input.environmentSlug && {
-            environmentId: (
-              await resolveEnvironment(project, input.environmentSlug)
-            ).id,
-          }),
-          ...(input.labelNames && {
-            labelIds: await resolveLabels(input.labelNames),
-          }),
-        };
-        const response = await createIssueFor(scope, data, via);
-        if (!response.success) refuseAction(response);
-        return toolOk(
-          issueSummary(
-            issueKey({
-              projectKey: project.key,
-              number: response.data.number,
-              jiraKey: response.data.jiraKey,
-            }),
-            response.data
-          )
-        );
-      })
-    );
-  }
-
-  if (allowed("update_issue")) {
-    server.registerTool(
-      "update_issue",
-      {
-        title: "Update issue",
-        description: describeWithScope(
-          "update_issue",
-          "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set."
-        ),
-        inputSchema: updateIssueInput,
-        scopeChallenge: scopeChallengeFor(caller, "update_issue"),
-        annotations: {
-          readOnlyHint: false,
-          openWorldHint: false,
-          destructiveHint: false,
-          idempotentHint: true,
-        },
-      },
-      run("update_issue", async (input: z.infer<typeof updateIssueInput>) => {
-        const issue = await resolveIssue(caller, input.key);
-        const changes = {
-          ...(input.title !== undefined && { title: input.title }),
-          ...(input.description !== undefined && {
-            description: input.description,
-          }),
-          ...(input.status && { status: input.status }),
-          ...(input.priority && { priority: input.priority }),
-          ...(input.assigneeEmail !== undefined && {
-            assigneeId:
-              input.assigneeEmail === null
-                ? null
-                : await resolveAssignee(issue.projectId, input.assigneeEmail),
-          }),
-        };
-        const labelIds =
-          input.labelNames && (await resolveLabels(input.labelNames));
-        if (Object.keys(changes).length === 0 && !labelIds) {
-          throw new ToolRefusal(
-            "nothingToUpdate",
-            "Give at least one field to change."
-          );
-        }
-        let summary: Record<string, unknown> = { key: issue.key };
-        if (Object.keys(changes).length > 0) {
-          const response = await updateIssueFor(scope, issue.id, changes, via);
-          if (!response.success) refuseAction(response);
-          summary = issueSummary(issue.key, response.data);
-        }
-        if (labelIds) {
-          const labelled = await setIssueLabelsFor(
-            scope,
-            issue.id,
-            labelIds,
-            via
-          );
-          if (!labelled.success) {
-            throw new ToolRefusal(
-              "labelsNotSaved",
-              "Failed to set the labels."
-            );
-          }
-          summary.labelNames = input.labelNames;
-        }
-        return toolOk(summary);
-      })
-    );
-  }
-
-  if (allowed("add_issue_comment")) {
-    server.registerTool(
-      "add_issue_comment",
-      {
-        title: "Comment on issue",
-        description: describeWithScope(
-          "add_issue_comment",
-          "Add a comment (Markdown) to an issue."
-        ),
-        inputSchema: addCommentInput,
-        scopeChallenge: scopeChallengeFor(caller, "add_issue_comment"),
-        annotations: {
-          readOnlyHint: false,
-          openWorldHint: false,
-          destructiveHint: false,
-        },
-      },
-      run(
-        "add_issue_comment",
-        async (input: z.infer<typeof addCommentInput>) => {
-          const issue = await resolveIssue(caller, input.key);
-          const response = await addCommentFor(
-            scope,
-            issue.id,
-            input.body,
-            via
-          );
-          if (!response.success) {
-            refuseAction({ message: response.message ?? "Comment not added" });
-          }
-          return toolOk({ key: issue.key, commented: true });
-        }
-      )
-    );
-  }
-
-  /** The target of a deploy or rollback, after the agent environment rule. */
-  const writableTarget = async (input: z.infer<typeof rollbackInput>) => {
-    const project = await resolveProject(caller, input.projectKey);
-    const environment = await resolveEnvironment(
-      project,
-      input.environmentSlug
-    );
-    await assertAgentWritableEnvironment(environment.id);
-    return resolveTarget(
-      environment.id,
-      input.environmentSlug,
-      input.component
-    );
+export async function updateIssueCore(
+  who: ViewerRef,
+  input: z.infer<typeof updateIssueInput>,
+  via: WriteVia | undefined
+): Promise<Record<string, unknown>> {
+  const scope = who.viewer.scope;
+  const issue = await resolveIssue(who, input.key);
+  const changes = {
+    ...(input.title !== undefined && { title: input.title }),
+    ...(input.description !== undefined && {
+      description: input.description,
+    }),
+    ...(input.status && { status: input.status }),
+    ...(input.priority && { priority: input.priority }),
+    ...(input.assigneeEmail !== undefined && {
+      assigneeId:
+        input.assigneeEmail === null
+          ? null
+          : await resolveAssignee(issue.projectId, input.assigneeEmail),
+    }),
   };
-
-  if (allowed("deploy")) {
-    server.registerTool(
-      "deploy",
-      {
-        title: "Deploy build",
-        description: describeWithScope(
-          "deploy",
-          "Deploy a CI build tag of the target's branch to a component of a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly); use the web UI for them."
-        ),
-        inputSchema: deployInput,
-        scopeChallenge: scopeChallengeFor(caller, "deploy"),
-        annotations: {
-          readOnlyHint: false,
-          openWorldHint: false,
-          destructiveHint: true,
-        },
-      },
-      run("deploy", async (input: z.infer<typeof deployInput>) => {
-        const target = await writableTarget(input);
-        const queued = await deployTagFor(scope, target.id, input.tag, via);
-        return toolOk({ ...queued, tag: input.tag });
-      })
+  const labelIds = input.labelNames && (await resolveLabels(input.labelNames));
+  if (Object.keys(changes).length === 0 && !labelIds) {
+    throw new ToolRefusal(
+      "nothingToUpdate",
+      "Give at least one field to change."
     );
   }
-
-  if (allowed("rollback")) {
-    server.registerTool(
-      "rollback",
-      {
-        title: "Roll back",
-        description: describeWithScope(
-          "rollback",
-          "Deploy the component's previous successful tag again, on a dev, qa or sandbox environment. Other environments are refused (mcpEnvironmentReadOnly)."
-        ),
-        inputSchema: rollbackInput,
-        scopeChallenge: scopeChallengeFor(caller, "rollback"),
-        annotations: {
-          readOnlyHint: false,
-          openWorldHint: false,
-          destructiveHint: true,
-        },
-      },
-      run("rollback", async (input: z.infer<typeof rollbackInput>) => {
-        const target = await writableTarget(input);
-        return toolOk(await rollbackTargetFor(scope, target.id, via));
-      })
-    );
+  let summary: Record<string, unknown> = { key: issue.key };
+  if (Object.keys(changes).length > 0) {
+    const response = await updateIssueFor(scope, issue.id, changes, via);
+    if (!response.success) refuseAction(response);
+    summary = issueSummary(issue.key, response.data);
   }
+  if (labelIds) {
+    const labelled = await setIssueLabelsFor(scope, issue.id, labelIds, via);
+    if (!labelled.success) {
+      throw new ToolRefusal("labelsNotSaved", "Failed to set the labels.");
+    }
+    summary.labelNames = input.labelNames;
+  }
+  return summary;
+}
 
-  registerIssueTools(server, caller, run, allowed);
-  registerKnowledgeTools(server, caller, run, allowed);
-  registerOperationTools(server, caller, run, allowed);
+export const addCommentSpec = {
+  name: "add_issue_comment",
+  title: "Comment on issue",
+  description: "Add a comment (Markdown) to an issue.",
+  input: addCommentInput,
+} as const satisfies ToolSpec<typeof addCommentInput>;
+
+export async function addCommentCore(
+  who: ViewerRef,
+  input: z.infer<typeof addCommentInput>,
+  via: WriteVia | undefined
+): Promise<Record<string, unknown>> {
+  const issue = await resolveIssue(who, input.key);
+  const response = await addCommentFor(
+    who.viewer.scope,
+    issue.id,
+    input.body,
+    via
+  );
+  if (!response.success) {
+    refuseAction({ message: response.message ?? "Comment not added" });
+  }
+  return { key: issue.key, commented: true };
+}
+
+/** A deploy or rollback's environment, by project key and slug. */
+export type DeployEnvironment = { project: Project; id: string };
+
+/** The environment a deploy or rollback names, without the environment rule. */
+export async function resolveDeployEnvironment(
+  who: ViewerRef,
+  input: { projectKey: string; environmentSlug: string }
+): Promise<DeployEnvironment> {
+  const project = await resolveProject(who, input.projectKey);
+  const environment = await resolveEnvironment(project, input.environmentSlug);
+  return { project, id: environment.id };
+}
+
+export const deploySpec = {
+  name: "deploy",
+  title: "Deploy build",
+  description:
+    "Deploy a CI build tag of the target's branch to a component of an environment. " +
+    AGENT_ENVIRONMENT_RULE,
+  input: deployInput,
+  destructiveHint: true,
+} as const satisfies ToolSpec<typeof deployInput>;
+
+/** Deploys the tag; the environment rule has been applied by the caller. */
+export async function deployCore(
+  who: ViewerRef,
+  env: { id: string },
+  input: z.infer<typeof deployInput>,
+  via: WriteVia | undefined
+): Promise<Record<string, unknown>> {
+  const target = await resolveTarget(
+    env.id,
+    input.environmentSlug,
+    input.component
+  );
+  const queued = await deployTagFor(
+    who.viewer.scope,
+    target.id,
+    input.tag,
+    via
+  );
+  return { ...queued, tag: input.tag };
+}
+
+export const rollbackSpec = {
+  name: "rollback",
+  title: "Roll back",
+  description:
+    "Deploy the component's previous successful tag again. " +
+    AGENT_ENVIRONMENT_RULE,
+  input: rollbackInput,
+  destructiveHint: true,
+} as const satisfies ToolSpec<typeof rollbackInput>;
+
+/** Rolls back; the environment rule has been applied by the caller. */
+export async function rollbackCore(
+  who: ViewerRef,
+  env: { id: string },
+  input: z.infer<typeof rollbackInput>,
+  via: WriteVia | undefined
+): Promise<Record<string, unknown>> {
+  const target = await resolveTarget(
+    env.id,
+    input.environmentSlug,
+    input.component
+  );
+  return rollbackTargetFor(who.viewer.scope, target.id, via);
 }

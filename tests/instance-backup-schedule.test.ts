@@ -10,6 +10,7 @@ vi.mock("bullmq", () => ({
 
 process.env.REDIS_URL ??= "redis://test";
 const {
+  scheduleApprovalExpiry,
   scheduleAssistantTemporaryPrune,
   scheduleAssistantUploadPrune,
   scheduleDiskCheck,
@@ -124,6 +125,20 @@ it("registers the Proxmox sync every minute, under one id", async () => {
       "proxmox-sync",
       { every: 60_000 },
       expect.objectContaining({ name: "proxmox.sync", data: {} }),
+    ]);
+  }
+});
+
+it("registers the approval expiry every minute, under one id", async () => {
+  upsert.mockClear();
+  await scheduleApprovalExpiry();
+  await scheduleApprovalExpiry();
+  expect(upsert).toHaveBeenCalledTimes(2);
+  for (const call of upsert.mock.calls as unknown[][]) {
+    expect(call).toEqual([
+      "approvals-expire",
+      { every: 60_000 },
+      expect.objectContaining({ name: "approvals/expire", data: {} }),
     ]);
   }
 });

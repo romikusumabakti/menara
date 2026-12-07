@@ -195,6 +195,7 @@
     "issue_status_changed": "{key}-{number} moved to {status, select, open {Open} in_progress {In progress} resolved {Resolved} closed {Closed} other {{status}}} · {title}",
     "server_disk_low": "Disk on {server} is {status, select, critical {critically low} other {running low}}",
     "server_disk_recovered": "Disk on {server} is back to normal",
+    "approval_requested": "{channel, select, assistant {The Assistant asks for your approval} other {{client} asks for your approval}}",
     "settings": "Notification settings",
     "test_title": "Test notification",
     "test_body": "Push notifications work on this device."
@@ -1445,7 +1446,8 @@
         "issues": "Issues",
         "runs": "Tasks",
         "jira": "Jira",
-        "servers": "Servers"
+        "servers": "Servers",
+        "approvals": "Approvals"
       },
       "kinds": {
         "issue_assigned": "An issue is assigned to me",
@@ -1456,7 +1458,8 @@
         "run_succeeded": "My task succeeds",
         "jira_push_failed": "My change could not be sent to Jira",
         "server_disk_low": "A server is running low on disk",
-        "server_disk_recovered": "A server's disk is back to normal"
+        "server_disk_recovered": "A server's disk is back to normal",
+        "approval_requested": "An agent asks for my approval"
       },
       "device": {
         "title": "This device",
@@ -2093,6 +2096,8 @@
     "dbClientInvalidEdit": "The change to {table} can't be applied: {reason, select, keyMismatch {a row must be identified by its whole primary key} unknownColumn {the table has no column {column}} noValues {there is nothing to change} unknownTable {the table doesn't exist or this login can't see it} count {send between 1 and 1,000 changes at a time} other {the change is malformed}}.",
     "dbClientInvalidRead": "{table} can't be read this way: {reason, select, unknownTable {the table or view doesn't exist or this login can't see it} unknownColumn {it has no column {column}} sort {the sort is malformed} filterOp {that filter operator isn't available} filterValue {the filter on {column} needs a value of at most 4,096 characters} count {use at most 20 filters} cursor {the page position no longer matches, reload the table} limit {ask for 1 to 1,000 rows per page} other {the request is malformed}}.",
     "dbClientReadOnlyAccess": "Your access to this database is read-only.",
+    "dbClientWriteNeedsExecute": "This tool only reads: {count, plural, one {# statement would} other {# statements would}} change data. Run them with execute_sql.",
+    "dbClientTransactionOpen": "A transaction is open in this session. query_database runs on its own read-only transaction: end the open one first, or use execute_sql inside it.",
     "dbClientScriptTooLarge": "The script is too long (more than {max} characters).",
     "dbClientPermissionDenied": "The database refused this for your login ({engineCode}): {message}",
     "dbClientStatementFailed": "The statement failed ({engineCode}): {message}",
@@ -2103,7 +2108,6 @@
     "dbClientSavedQueryReadOnly": "Only the author of this saved query can change it.",
     "dbClientSavedQueryLimit": "You already have {max} saved queries in this project. Delete some first.",
     "oauthConsentInvalid": "This authorization request is invalid or has expired. Start again from the app.",
-    "mcpEnvironmentReadOnly": "Agents can change only dev, QA and sandbox environments. Use {{APP_NAME}} itself for this one.",
     "mockTimeFreezeUnsupported": "This environment has no clock API, so its clock cannot be frozen. Travel, advance or reset it instead.",
     "mockTimeInvalidInput": "The mock-time request is invalid: check {field}.",
     "mockTimeClockFailed": "The clock could not be changed: it was {reason, select, unreachable {unreachable} other {rejected by the clock API or server}}.",
@@ -2116,7 +2120,36 @@
     "databaseIsPreviousCopy": "{database} is the previous version of {of}, kept by a restore. Undo or delete it from {of} instead.",
     "restoreNameReserved": "{name} is a name restores use for their own copies. Choose another name.",
     "previousCopyNotAdoptable": "{database} keeps its previous version as a safety dump in the backup folder, so there is no database to record.",
-    "restoreLocationBusy": "Another restore, undo or delete of {database} is running. Try again when it has finished."
+    "restoreLocationBusy": "Another restore, undo or delete of {database} is running. Try again when it has finished.",
+    "agentEnvironmentReadOnly": "Agents can change only dev, QA and sandbox environments, and demo ones with your approval. This one {kind, select, release {is a release environment} prod {is a production environment} other {has no kind set}}, so use the web app for it.",
+    "actionNotFound": "There is no action called {name}.",
+    "approvalRequired": "This call needs your approval. Approve it, then the agent can repeat the same call.",
+    "approvalDenied": "This call was denied.",
+    "approvalExpired": "This approval expired after 10 minutes. The agent has to ask again.",
+    "approvalAlreadyUsed": "This approval was already used by an earlier call.",
+    "approvalMismatch": "This approval belongs to a different call.",
+    "approvalStale": "The approval no longer covers this call: it now needs more (for example, its environment became production). Ask again.",
+    "approvalAlreadyDecided": "This approval was already decided.",
+    "approvalImpersonation": "Approvals can't be decided while impersonating a user.",
+    "assistantWriteLimited": "Too many changes from this chat. Try again in {retryAfterSeconds} seconds.",
+    "approvalNotNeeded": "This change needs no approval.",
+    "databaseIsConfigured": "{database} is the environment's configured database, so it cannot be dropped or renamed.",
+    "databaseRenameSameName": "The new name must differ from {database}.",
+    "restoreTargetExists": "{database} already exists. Restore over it, or choose a name that is not taken for a new database.",
+    "restoreSourceEngineMismatch": "{source} uses another database engine, so its backups cannot be restored here.",
+    "targetNotFound": "This deploy target no longer exists.",
+    "targetServerNotInEnvironment": "The environment's services do not run on this server.",
+    "targetKindImmutable": "A deploy target's kind cannot change.",
+    "targetFieldsForeign": "A {kind} target has no {fields}.",
+    "attachmentNotFound": "The attachment was not found on this issue.",
+    "attachmentNotText": "{filename} cannot be read as text. PDF, Word, XLSX and text files can.",
+    "attachmentUnreadable": "{filename} could not be read: {reason, select, tooComplex {it is too large or too complex} other {its content is not valid for its type}}.",
+    "attachmentUnavailable": "The attachment could not be loaded, or it is too large.",
+    "savedViewNotFound": "You have no saved view \"{name}\".",
+    "toolRefused": "The request was refused: {message}",
+    "unknownServer": "No server \"{name}\" in this environment.",
+    "unknownTunnel": "No remote tunnel \"{name}\".",
+    "unknownZone": "No zone \"{name}\"."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -3050,6 +3083,7 @@
     "releaseCreated": "{actor} marked {component} {version} of {project} as a release",
     "releaseDownloaded": "{actor} downloaded release {version} of {component} in {project}",
     "releaseDeleted": "{actor} deleted release {version} of {component} in {project}",
+    "releaseNotesUpdated": "{actor} edited the notes of release {version} of {component} in {project}",
     "files": {
       "read": "{actor} opened {path} on {target}",
       "save": "{actor} saved {path} on {target}",
@@ -3086,7 +3120,12 @@
     "proxmoxConnectionDeleted": "{actor} deleted the Proxmox connection {connection}",
     "proxmoxConnectionCertificateTrusted": "{actor} trusted a new certificate for the Proxmox connection {connection} (was {previous}, now {fingerprint})",
     "databaseRestoreUndone": "{actor} requested undoing the restore of {database} on {environment}",
-    "databasePreviousCopyDeleted": "{actor} deleted the previous version of {database} on {environment}{forgotten, select, true { (only its record: the copy stays on the server the database moved from)} other {}}"
+    "databasePreviousCopyDeleted": "{actor} deleted the previous version of {database} on {environment}{forgotten, select, true { (only its record: the copy stays on the server the database moved from)} other {}}",
+    "approvalRequested": "{channel, select, assistant {{actor} was asked in an Assistant chat to approve {action}} other {{actor} was asked to approve {action}}}",
+    "approvalApproved": "{actor} approved {action} for {channel, select, assistant {the Assistant} other {{client}}}",
+    "approvalDenied": "{actor} denied {action} for {channel, select, assistant {the Assistant} other {{client}}}",
+    "approvalExpired": "An approval of {action} for {actor} expired ({channel, select, assistant {Assistant} other {{client}}})",
+    "databasePreviousCopyAdopted": "{actor} kept the database found on the server as the previous version of {database} on {environment}"
   },
   "jira": {
     "title": "Jira",
@@ -4817,7 +4856,99 @@
       "get_server": "Server",
       "recent_activity": "Activity log",
       "list_tables": "Database tables",
-      "query_database": "Database query"
+      "query_database": "Database query",
+      "create_issue": "Create issue",
+      "update_issue": "Update issue",
+      "add_issue_comment": "Issue comment",
+      "deploy": "Deploy",
+      "rollback": "Rollback",
+      "get_run": "Run",
+      "find_actions": "Find actions",
+      "acknowledge_failed_runs": "Acknowledge failed runs",
+      "adopt_environment_domain": "Adopt an environment's domain",
+      "adopt_previous_copy": "Keep as previous version",
+      "apply_table_edits": "Edit table rows",
+      "bulk_delete_issues": "Delete issues",
+      "bulk_update_issues": "Change issues in bulk",
+      "cancel_query": "Cancel a running query",
+      "cancel_teardown": "Cancel a teardown",
+      "commit_transaction": "Commit a database transaction",
+      "control_service": "Restart, start or stop a service",
+      "create_backup": "Back up a database",
+      "create_database": "Create a database",
+      "create_deploy_target": "Add a deploy target",
+      "create_document": "Create a knowledge document",
+      "create_environment": "Create an environment",
+      "create_release": "Create a release",
+      "create_saved_view": "Save an issue view",
+      "delete_backups": "Delete backups",
+      "delete_deploy_target": "Delete a deploy target",
+      "delete_environment": "Remove an environment from Menara",
+      "delete_issue": "Delete an issue",
+      "delete_issue_attachment": "Delete an issue attachment",
+      "delete_previous_copy": "Delete a previous version",
+      "delete_release": "Delete a release",
+      "delete_saved_view": "Delete a saved view",
+      "disable_assistant_db_access": "Turn off Assistant database access",
+      "disable_db_client_access": "Turn off DB client access",
+      "drop_database": "Drop a database",
+      "enable_assistant_db_access": "Turn on Assistant database access",
+      "enable_db_client_access": "Turn on DB client access",
+      "execute_sql": "Run SQL on a database",
+      "fetch_more_rows": "Load more result rows",
+      "force_unlock_deploys": "Force-unlock deploys",
+      "get_db_client_access": "Check DB client access",
+      "get_deploy_lock": "Get the deploy lock",
+      "get_environment_domain": "Get an environment's domain",
+      "get_environment_storage": "Get an environment's storage",
+      "get_jira_link": "Get a project's Jira link",
+      "get_mock_time": "Get the mock time",
+      "get_release_download": "Get a release's download details",
+      "get_teardown": "Get a teardown",
+      "import_repository": "Import a repository",
+      "link_jira_project": "Link a project to Jira",
+      "list_backups": "List backups",
+      "list_config_components": "List config-only components",
+      "list_databases": "List databases",
+      "list_deploy_targets": "List deploy targets",
+      "list_domain_access_policies": "List domain Access policies",
+      "list_environment_runs": "List environment runs",
+      "list_importable_repositories": "List importable repositories",
+      "list_issue_attachments": "List issue attachments",
+      "list_labels": "List labels",
+      "list_previous_copies": "List previous versions",
+      "list_release_config_environments": "List a release's config environments",
+      "list_releases": "List releases",
+      "list_saved_views": "List saved views",
+      "lock_deploys": "Lock deploys",
+      "move_document": "Move a knowledge document",
+      "read_issue_attachment": "Read an issue attachment",
+      "read_table": "Read table rows",
+      "record_test_run": "Record a test run",
+      "refresh_jira_status_map": "Refresh the Jira status map",
+      "remove_environment_domain": "Remove an environment's domain",
+      "remove_environment_storage": "Remove an environment's storage",
+      "rename_database": "Rename a database",
+      "restore_database": "Restore a database",
+      "retry_teardown": "Retry a teardown",
+      "rollback_transaction": "Roll back a database transaction",
+      "set_backup_note": "Set a backup note",
+      "set_environment_domain": "Set an environment's domain",
+      "set_environment_storage": "Set an environment's storage",
+      "set_issue_status": "Set an issue status",
+      "set_mock_time": "Change the mock time",
+      "start_teardown": "Delete an environment for good",
+      "sync_jira_project": "Sync a project with Jira",
+      "test_environment_storage": "Test an environment's storage",
+      "unacknowledge_runs": "Undo a run acknowledgement",
+      "undo_restore": "Undo a restore",
+      "unlink_jira_project": "Unlink a project from Jira",
+      "unlock_deploys": "Unlock deploys",
+      "update_deploy_target": "Change a deploy target",
+      "update_document": "Change a knowledge document",
+      "update_environment": "Change an environment",
+      "update_release_notes": "Change release notes",
+      "list_issue_test_runs": "Issue test runs"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -4902,7 +5033,9 @@
         "release": "release",
         "other": "run"
       }
-    }
+    },
+    "approvalRefused": "{tool}: this change was refused.",
+    "awaitingApproval": "Waiting for your approval. The answer continues once you approve or deny."
   },
   "oauthConsent": {
     "title": "Allow {client} to use your {{APP_NAME}} account?",
@@ -4914,14 +5047,15 @@
     "scopesHeading": "This app will be able to:",
     "alwaysIncluded": "Always included",
     "scopeRead": "See projects, issues, environments, deploys, servers, code and knowledge you can see",
-    "scopeDatabaseRead": "Query databases where Assistant database access is on",
+    "scopeDatabaseRead": "Read databases through the DB client where DB client access is on, at your DB client access level: tables, rows and read-only queries (query_database)",
     "scopeDatabaseReadWarning": "Query results are sent to the AI model this app uses.",
-    "scopeIssuesWrite": "Create and update issues and add comments as you",
-    "scopeDeploysWrite": "Deploy and roll back dev, QA and sandbox environments, and lock and unlock deploys, as you",
+    "scopeIssuesWrite": "Create, change and delete issues as you (comments, statuses, test runs, saved views, attachments and Jira links) and acknowledge failed runs; deletes and Jira link changes wait for your approval",
+    "scopeDeploysWrite": "Deploy and roll back, lock and unlock deploys, and manage deploy targets, releases and repository imports, as you: on dev, QA and sandbox environments directly (deletes and force-unlocks wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
     "scopeKnowledgeWrite": "Create, edit, publish and move knowledge documents as you",
-    "scopeDatabasesWrite": "Back up and create databases on dev, QA and sandbox environments as you",
-    "scopeServicesWrite": "Restart, start and stop services on dev, QA and sandbox environments as you",
-    "scopeClockWrite": "Move the mock clock on dev, QA and sandbox environments as you",
+    "scopeDatabasesWrite": "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval. Also run SQL and edit table rows through the DB client (execute_sql, apply_table_edits, commit_transaction) at your DB client access level; destructive statements, and any change made with an admin's elevated access, wait for your approval",
+    "scopeServicesWrite": "Restart, start and stop services as you: on dev, QA and sandbox environments directly (a stop always waits for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
+    "scopeClockWrite": "Move the mock clock as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval",
+    "scopeEnvironmentsWrite": "Create, change and remove environments, their domains, storage and database access as you; removals, teardowns and admin-only changes wait for your approval, and changes on demo, release and production follow the same rule as deploys",
     "footer": "You can revoke access any time in Account › Connected apps.",
     "allow": "Allow",
     "deny": "Deny",
@@ -4994,7 +5128,8 @@
     "previousCopyExists": "{database} already has a previous version kept by a restore. Delete that previous version first, or choose another name.",
     "databaseIsPreviousCopy": "{database} is the previous version of {of}, kept by a restore. Undo or delete it from {of} instead.",
     "databaseRenameFailed": "{state, select, restored {Renaming {from} to {to} failed half way. The renames were undone, so {from} and its previous version keep their names.} unchanged {Renaming {from} to {to} failed before anything was renamed, so {from} and its previous version are unchanged.} other {Renaming {from} to {to} failed and Menara could not tell which database now has which name. Check the server's databases before doing anything else. Do not try again before checking.}}",
-    "diskFullPreviousCopy": "Delete the previous copy ({size}) to make room."
+    "diskFullPreviousCopy": "Delete the previous copy ({size}) to make room.",
+    "restoreTargetExists": "{database} already exists, so the restore into a new database did not start and nothing was replaced. Choose a name that is not taken, or restore over {database}."
   },
   "disk": {
     "column": "Disk",
@@ -5175,5 +5310,276 @@
     "unlinkTitle": "Unlink from Proxmox?",
     "unlinkDescription": "{name} stays a server. Only the link to the Proxmox guest is removed; Proxmox is not touched.",
     "unlinked": "Unlinked."
+  },
+  "approvals": {
+    "title": "Approvals",
+    "subtitle": "Calls your agents are waiting for you to approve.",
+    "pageTitle": "Approval",
+    "allApprovals": "All approvals",
+    "empty": "Nothing is waiting for your approval.",
+    "requestedBy": "{channel, select, assistant {Assistant} other {{client}}}",
+    "environment": "Environment",
+    "target": "Target",
+    "valueChanged": "changed",
+    "valueRemoved": "removed",
+    "reasonsLabel": "Why it needs you",
+    "expiresIn": "Expires in {time}",
+    "approve": "Approve",
+    "deny": "Deny",
+    "approved": "Approved. The agent can now repeat the call.",
+    "denied": "Denied.",
+    "decideFailed": "Your decision could not be saved.",
+    "status": {
+      "pending": "Waiting for you",
+      "approved": "Approved",
+      "denied": "Denied",
+      "expired": "Expired",
+      "consumed": "Used"
+    },
+    "reasons": {
+      "irreversible": "Removes or overwrites data for good",
+      "stop": "Stops a running service",
+      "strong": "Needs a strong sign-in",
+      "elevated": "Changes a release, production or unclassified environment",
+      "demo": "Changes a demo environment",
+      "statement": "Runs a database statement that can lose data"
+    }
+  },
+  "actions": {
+    "dbClient": {
+      "access": "Check DB client access",
+      "listObjects": "List database tables",
+      "query": "Query a database",
+      "execute": "Run SQL on a database",
+      "readTable": "Read table rows",
+      "fetchMore": "Load more result rows",
+      "applyEdits": "Edit table rows",
+      "commit": "Commit a database transaction",
+      "rollback": "Roll back a database transaction",
+      "cancel": "Cancel a running query",
+      "enableAccess": "Turn on DB client access",
+      "disableAccess": "Turn off DB client access"
+    },
+    "databases": {
+      "list": "List databases",
+      "listBackups": "List backups",
+      "listPreviousCopies": "List previous versions",
+      "drop": "Drop a database",
+      "rename": "Rename a database",
+      "restore": "Restore a database"
+    },
+    "backups": {
+      "delete": "Delete backups"
+    },
+    "previousCopies": {
+      "undo": "Undo a restore",
+      "adopt": "Keep as previous version",
+      "delete": "Delete a previous version"
+    },
+    "deployTargets": {
+      "list": "List deploy targets",
+      "create": "Add a deploy target",
+      "update": "Change a deploy target",
+      "delete": "Delete a deploy target",
+      "configComponents": "List config-only components"
+    },
+    "deploys": {
+      "forceUnlock": "Force-unlock deploys",
+      "lockState": "Get the deploy lock",
+      "list": "List deploys",
+      "lock": "Lock deploys",
+      "unlock": "Unlock deploys"
+    },
+    "releases": {
+      "list": "List releases",
+      "create": "Create a release",
+      "downloadMetadata": "Get a release's download details",
+      "configEnvironments": "List a release's config environments",
+      "updateNotes": "Change release notes",
+      "delete": "Delete a release"
+    },
+    "repositories": {
+      "import": "Import a repository",
+      "importOptions": "List importable repositories"
+    },
+    "environments": {
+      "create": "Create an environment",
+      "update": "Change an environment",
+      "delete": "Remove an environment from Menara",
+      "list": "List environments"
+    },
+    "teardown": {
+      "get": "Get a teardown",
+      "start": "Delete an environment for good",
+      "retry": "Retry a teardown",
+      "cancel": "Cancel a teardown"
+    },
+    "domains": {
+      "get": "Get an environment's domain",
+      "accessPolicies": "List domain Access policies",
+      "add": "Set an environment's domain",
+      "remove": "Remove an environment's domain",
+      "adopt": "Adopt an environment's domain"
+    },
+    "storage": {
+      "get": "Get an environment's storage",
+      "update": "Set an environment's storage",
+      "remove": "Remove an environment's storage",
+      "test": "Test an environment's storage"
+    },
+    "assistantDb": {
+      "enable": "Turn on Assistant database access",
+      "disable": "Turn off Assistant database access"
+    },
+    "issues": {
+      "delete": "Delete an issue",
+      "bulkDelete": "Delete issues",
+      "setStatus": "Set an issue status",
+      "list": "List issues",
+      "bulkUpdate": "Change issues in bulk"
+    },
+    "savedViews": {
+      "list": "List saved views",
+      "create": "Save an issue view",
+      "delete": "Delete a saved view"
+    },
+    "labels": {
+      "list": "List labels"
+    },
+    "jira": {
+      "link": "Link a project to Jira",
+      "unlink": "Unlink a project from Jira",
+      "sync": "Sync a project with Jira",
+      "get": "Get a project's Jira link",
+      "refreshStatusMap": "Refresh the Jira status map"
+    },
+    "attachments": {
+      "list": "List issue attachments",
+      "readText": "Read an issue attachment",
+      "delete": "Delete an issue attachment"
+    },
+    "runs": {
+      "listForEnvironment": "List environment runs",
+      "acknowledge": "Acknowledge failed runs",
+      "unacknowledge": "Undo a run acknowledgement"
+    },
+    "clock": {
+      "get": "Get the mock time"
+    },
+    "projects": {
+      "list": "List projects"
+    },
+    "files": {
+      "list": "List repository files"
+    },
+    "code": {
+      "search": "Search code"
+    },
+    "file": {
+      "read": "Read a repository file"
+    },
+    "issue": {
+      "get": "Get an issue",
+      "create": "Create an issue",
+      "update": "Change an issue"
+    },
+    "knowledge": {
+      "search": "Search knowledge",
+      "read": "Read a knowledge document"
+    },
+    "commits": {
+      "list": "List commits"
+    },
+    "commit": {
+      "get": "Get a commit"
+    },
+    "environmentStatus": {
+      "get": "Get an environment's status"
+    },
+    "serviceLogs": {
+      "get": "Read service logs"
+    },
+    "deploy": {
+      "get": "Get a deploy",
+      "run": "Deploy a build",
+      "rollback": "Roll back a deploy"
+    },
+    "builds": {
+      "list": "List builds"
+    },
+    "people": {
+      "list": "List people"
+    },
+    "overview": {
+      "get": "Get an overview"
+    },
+    "servers": {
+      "list": "List servers"
+    },
+    "server": {
+      "get": "Get a server"
+    },
+    "activity": {
+      "recent": "Read recent activity"
+    },
+    "run": {
+      "get": "Get a run"
+    },
+    "attachment": {
+      "read": "Read a chat attachment"
+    },
+    "upload": {
+      "read": "Read an uploaded file"
+    },
+    "brdDraft": {
+      "propose": "Draft a BRD"
+    },
+    "jiraDraft": {
+      "propose": "Draft a Jira issue"
+    },
+    "pinnedFiles": {
+      "list": "List files of the pinned sources"
+    },
+    "pinnedCode": {
+      "search": "Search the pinned sources"
+    },
+    "pinnedFile": {
+      "read": "Read a file of the pinned sources"
+    },
+    "pinnedCommits": {
+      "list": "List commits of the pinned sources"
+    },
+    "pinnedCommit": {
+      "get": "Get a commit of the pinned sources"
+    },
+    "issueComment": {
+      "add": "Comment on an issue"
+    },
+    "testRun": {
+      "record": "Record a test run"
+    },
+    "document": {
+      "create": "Create a knowledge document",
+      "update": "Change a knowledge document",
+      "move": "Move a knowledge document"
+    },
+    "backup": {
+      "create": "Back up a database"
+    },
+    "backupNote": {
+      "set": "Set a backup note"
+    },
+    "database": {
+      "create": "Create a database"
+    },
+    "service": {
+      "control": "Restart, start or stop a service"
+    },
+    "mockTime": {
+      "set": "Change the mock time"
+    },
+    "issueTestRuns": {
+      "list": "List an issue's test runs"
+    }
   }
 }

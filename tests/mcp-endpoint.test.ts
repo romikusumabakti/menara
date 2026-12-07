@@ -224,21 +224,16 @@ vi.mock("@/server/services/services", async (importOriginal) => {
   };
 });
 
-// query_database's first step: never reached without database:read.
+// query_database's core (the DB client): never reached without
+// database:read.
 const queryGate = vi.hoisted(() => ({ calls: 0 }));
-vi.mock("@/lib/assistant-db/gate", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/assistant-db/gate")>();
-  return {
-    ...actual,
-    checkReadOnlyQuery: (
-      ...args: Parameters<typeof actual.checkReadOnlyQuery>
-    ) => {
-      queryGate.calls += 1;
-      return actual.checkReadOnlyQuery(...args);
-    },
-  };
-});
+vi.mock("@/server/services/db-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/db-client")>()),
+  runQueryFor: async () => {
+    queryGate.calls += 1;
+    throw new Error("query_database ran");
+  },
+}));
 
 const { createBaseApp } = await import("@/server/app");
 const { mcpRouter } = await import("@/server/routes/mcp");
@@ -432,6 +427,59 @@ const WRITE_TOOLS = [
   "create_database",
   "control_service",
   "set_mock_time",
+  "execute_sql",
+  "apply_table_edits",
+  "commit_transaction",
+  "drop_database",
+  "rename_database",
+  "restore_database",
+  "delete_backups",
+  "undo_restore",
+  "adopt_previous_copy",
+  "delete_previous_copy",
+  "create_deploy_target",
+  "update_deploy_target",
+  "delete_deploy_target",
+  "create_release",
+  "import_repository",
+  "update_release_notes",
+  "create_environment",
+  "update_environment",
+  "start_teardown",
+  "retry_teardown",
+  "cancel_teardown",
+  "set_environment_domain",
+  "remove_environment_domain",
+  "set_environment_storage",
+  "remove_environment_storage",
+  "test_environment_storage",
+  "delete_issue",
+  "bulk_delete_issues",
+  "set_issue_status",
+  "create_saved_view",
+  "delete_saved_view",
+  "delete_issue_attachment",
+  "acknowledge_failed_runs",
+  "unacknowledge_runs",
+];
+// What the UI asks only a session for (the person's own saved views).
+const SIGNED_IN_WRITE_TOOLS = ["create_saved_view", "delete_saved_view"];
+// The org admins' strong writes: not in WRITE_TOOLS, which the
+// default engineer must be listed (they need integration:manage or
+// server:manage); checked for an admin below.
+const ADMIN_WRITE_TOOLS = [
+  "force_unlock_deploys",
+  "delete_release",
+  "delete_environment",
+  "enable_assistant_db_access",
+  "disable_assistant_db_access",
+  "enable_db_client_access",
+  "disable_db_client_access",
+  "adopt_environment_domain",
+  "refresh_jira_status_map",
+  "link_jira_project",
+  "unlink_jira_project",
+  "sync_jira_project",
 ];
 
 const callBody = (name: string, id = 1) => ({
@@ -844,6 +892,26 @@ describe("MCP read tools", () => {
     for (const write of WRITE_TOOLS) expect(names).toContain(write);
   });
 
+  it("lists the admins' strong deploy writes for an admin only, as writes", async () => {
+    const engineerNames = await toolNames(await token());
+    for (const name of ADMIN_WRITE_TOOLS) {
+      expect(engineerNames).not.toContain(name);
+    }
+    state.scope = scopeAs("admin");
+    const client = await connect(await token());
+    try {
+      const { tools } = await client.listTools();
+      for (const name of ADMIN_WRITE_TOOLS) {
+        expect(
+          tools.find((tool) => tool.name === name)?.annotations,
+          name
+        ).toMatchObject({ readOnlyHint: false });
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   it("marks every read tool read-only and closed-world", async () => {
     const client = await connect(await token());
     try {
@@ -861,12 +929,16 @@ describe("MCP read tools", () => {
     }
   });
 
-  it("adds list_tables/query_database with database:read for an engineer, not for qa", async () => {
+  it("adds the DB client tools for database:query (engineer, qa), not for a viewer", async () => {
     const bearer = await token();
     expect(await toolNames(bearer)).toEqual(
-      expect.arrayContaining(["list_tables", "query_database"])
+      expect.arrayContaining(["list_tables", "query_database", "execute_sql"])
     );
     state.scope = scopeAs("qa", { [ACME_ID]: "qa" });
+    expect(await toolNames(bearer)).toEqual(
+      expect.arrayContaining(["list_tables", "query_database", "execute_sql"])
+    );
+    state.scope = scopeAs("observer", { [ACME_ID]: "viewer" });
     const names = await toolNames(bearer);
     expect(names).toContain("list_issues");
     expect(names).not.toContain("query_database");
@@ -894,7 +966,7 @@ describe("MCP read tools", () => {
     const bearer = await token();
     const before = await toolNames(bearer);
     expect(before).toContain("query_database");
-    state.scope = scopeAs("qa", { [ACME_ID]: "qa" });
+    state.scope = scopeAs("observer", { [ACME_ID]: "viewer" });
     const after = await toolNames(bearer);
     expect(after).not.toContain("query_database");
     expect(after.length).toBeLessThan(before.length);
@@ -1107,7 +1179,14 @@ describe("MCP step-up", () => {
     };
     const names = await toolNames(await token({ scope: "read" }));
     expect(names).toContain("list_issues");
-    for (const write of WRITE_TOOLS) expect(names).not.toContain(write);
+    // The person's own saved views need only a session: listed to anyone.
+    for (const write of WRITE_TOOLS) {
+      if (SIGNED_IN_WRITE_TOOLS.includes(write)) {
+        expect(names).toContain(write);
+      } else {
+        expect(names).not.toContain(write);
+      }
+    }
 
     for (const scope of ["read", "read issues:write"]) {
       const response = await callTool(await token({ scope }), "create_issue");

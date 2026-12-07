@@ -1,4 +1,5 @@
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import type { DbClientLoginKind } from "@/lib/db-client/access";
 import {
   createSessionRegistry,
@@ -38,6 +39,13 @@ export function dbClientEpoch(
   return epochs.get(epochKey(environmentId, login)) ?? 0;
 }
 
+/**
+ * The via a session's transaction row records: the call's, else (an idle
+ * rollback, a close) the agent's whose session it is; a person's none.
+ */
+const viaOf = (session: DbClientSession, via: WriteVia | undefined) =>
+  via ?? session.info.agent?.via;
+
 /** Writes `database.transactionRolledBack` for a session's transaction. */
 export async function recordTransactionEnd(
   session: DbClientSession,
@@ -54,7 +62,7 @@ export async function recordTransactionEnd(
       environment: session.info.environmentName,
       database: session.info.database,
       reason,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...viaActivityData(viaOf(session, via)),
     },
   });
 }
@@ -73,7 +81,7 @@ export async function recordTransactionCommit(
     data: {
       environment: session.info.environmentName,
       database: session.info.database,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...viaActivityData(viaOf(session, via)),
     },
   });
 }

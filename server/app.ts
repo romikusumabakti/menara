@@ -10,6 +10,7 @@ import { securityHeaders } from "@/server/middleware/security-headers";
 import { aboutRouter } from "@/server/routes/about";
 import { accessRouter } from "@/server/routes/access";
 import { activityRouter } from "@/server/routes/activity";
+import { approvalsRouter } from "@/server/routes/approvals";
 import { assistantRouter } from "@/server/routes/assistant";
 import { assistantSettingsRouter } from "@/server/routes/assistant-settings";
 import { backupsRouter } from "@/server/routes/backups";
@@ -131,6 +132,7 @@ export const app = createBaseApp()
   .route("/api/milestones", milestonesCompatRouter)
   .route("/api/saved-views", savedViewsRouter)
   .route("/api/notifications", notificationsRouter)
+  .route("/api/approvals", approvalsRouter)
   .route("/api/home", homeRouter)
   .route("/api/activity", activityRouter)
   .route("/api/knowledge", knowledgeRouter)

@@ -240,6 +240,12 @@ vi.mock("@/lib/run-progress", () => ({ createRun: jobs.createRun }));
 vi.mock("@/lib/teardown/guard", () => ({
   createRunUnlessTearingDown: jobs.guardedRun,
 }));
+// The approval store: a spy, so a test can see no approval was asked for.
+const approvalStore = vi.hoisted(() => ({ requestApproval: vi.fn() }));
+vi.mock("@/lib/approvals/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/approvals/store")>()),
+  requestApproval: approvalStore.requestApproval,
+}));
 vi.mock("@/lib/ssh", () => ({
   executeRemoteCommand: vi.fn(),
   streamRemoteCommand: vi.fn(),
@@ -371,7 +377,11 @@ async function call(
 const textOf = (result: ToolResult) =>
   result.content.map((c) => c.text ?? "").join("\n");
 
-const VIA = { client: "Test Agent", clientId: CLIENT_ID };
+const VIA = {
+  channel: "mcp" as const,
+  client: "Test Agent",
+  clientId: CLIENT_ID,
+};
 const BASE = { project: "ACME", environment: "qa" };
 
 const ENV_TOOLS: [string, Record<string, unknown>, keyof typeof cores][] = [
@@ -450,16 +460,17 @@ describe("MCP operations tools", () => {
       { database: "scratch" },
       VIA
     );
+    // A stop waits for the person's approval (tests/mcp-action-tools).
     const control = await call("control_service", {
       ...BASE,
       service: "db",
-      action: "stop",
+      action: "restart",
     });
     expect(cores.controlServiceFor).toHaveBeenCalledWith(
       expect.anything(),
       ENV_ID,
       "db",
-      "stop",
+      "restart",
       VIA
     );
     for (const result of [backup, created, control]) {
@@ -525,15 +536,16 @@ describe("MCP operations tools", () => {
     });
   });
 
-  it("refuses every environment-acting tool on release, prod, demo and unset, queuing nothing", async () => {
-    for (const kind of ["release", "prod", "demo", null]) {
+  // Demo waits for an approval instead (tests/mcp-action-tools).
+  it("refuses every environment-acting tool on release, prod and unset, queuing nothing", async () => {
+    for (const kind of ["release", "prod", null]) {
       state.tables.set(schema.environments, [environmentRow(kind)]);
       for (const [name, args] of ENV_TOOLS) {
         const result = await call(name, args);
         expect(result.isError, `${name} on ${kind}`).toBe(true);
-        expect(textOf(result)).toMatch(/^mcpEnvironmentReadOnly: /);
+        expect(textOf(result)).toMatch(/^agentEnvironmentReadOnly: /);
         expect(result.structuredContent).toMatchObject({
-          code: "mcpEnvironmentReadOnly",
+          code: "agentEnvironmentReadOnly",
           params: { kind: kind ?? "unset" },
         });
       }
@@ -554,12 +566,14 @@ describe("MCP operations tools", () => {
     expect(cores.createDatabaseBackupFor).not.toHaveBeenCalled();
   });
 
-  it("a QA user's control_service stop gets the core's coded 403, not a challenge", async () => {
+  it("refuses a QA user's control_service stop before any approval, and lets QA restart", async () => {
     state.scope = scopeAs("qa");
     const actual = await vi.importActual<
       typeof import("@/server/services/services")
     >("@/server/services/services");
     cores.controlServiceFor.mockImplementation(actual.controlServiceFor);
+    // A stop needs service:control, which QA lacks: the runner's pre-check
+    // refuses it, so the person is never asked to approve it.
     const stop = await call("control_service", {
       ...BASE,
       service: "backend",
@@ -567,6 +581,8 @@ describe("MCP operations tools", () => {
     });
     expect(stop.isError).toBe(true);
     expect(textOf(stop)).toMatch(/^forbidden: /);
+    expect(approvalStore.requestApproval).not.toHaveBeenCalled();
+    expect(cores.controlServiceFor).not.toHaveBeenCalled();
     expect(jobs.enqueue).not.toHaveBeenCalled();
     // The same QA user restarts.
     const restart = await call("control_service", {

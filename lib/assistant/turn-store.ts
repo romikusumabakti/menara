@@ -15,6 +15,7 @@ import {
   uploadsOfConversation,
 } from "./file-store";
 import type { AssistantSource } from "./sources";
+import type { PendingTurn } from "./turn-approvals";
 import type { AssistantPart } from "./turn-parts";
 
 /**
@@ -28,7 +29,7 @@ import type { AssistantPart } from "./turn-parts";
 export type TurnHistoryMessage = {
   role: "user" | "assistant";
   content: string;
-  status: "queued" | "streaming" | "done" | "failed";
+  status: MessageStatus;
   /** Why a failed answer failed; absent or null otherwise. */
   errorCode?: string | null;
   /** User messages: the context asked about; null on assistant messages. */
@@ -37,9 +38,16 @@ export type TurnHistoryMessage = {
   files: UploadSummary[];
 };
 
+type MessageStatus =
+  | "queued"
+  | "streaming"
+  | "done"
+  | "failed"
+  | "awaiting_approval";
+
 export type TurnContext = {
   messageId: string;
-  status: "queued" | "streaming" | "done" | "failed";
+  status: MessageStatus;
   /** Text saved so far (non-empty only for an interrupted turn). */
   content: string;
   conversationId: string;
@@ -69,6 +77,11 @@ export type TurnContext = {
    * read_upload may read.
    */
   uploads: UploadRef[];
+  /**
+   * A continuation answer: the turn that awaited approval, every approval
+   * decided (lib/assistant/turn-approvals); null for a new answer.
+   */
+  continuation: PendingTurn | null;
 };
 
 /** Null when the message does not exist or is not an assistant message. */
@@ -79,6 +92,7 @@ export async function loadTurn(messageId: string): Promise<TurnContext | null> {
       role: assistantMessages.role,
       status: assistantMessages.status,
       content: assistantMessages.content,
+      continuation: assistantMessages.continuation,
       conversationId: assistantMessages.conversationId,
       userId: assistantConversations.userId,
       userName: users.name,
@@ -154,6 +168,7 @@ export async function loadTurn(messageId: string): Promise<TurnContext | null> {
     })),
     attachmentIds: lastUser?.attachmentIds ?? [],
     uploads: [...uploads.values()].flat(),
+    continuation: row.continuation ?? null,
   };
 }
 
@@ -252,8 +267,10 @@ export async function saveSources(
 }
 
 /**
- * streaming → done | failed. A no-op once the message is terminal. Without
- * `parts`, the parts saved so far are kept (a redelivered turn).
+ * streaming → done | failed | awaiting_approval. A no-op once the message is
+ * terminal. Without `parts`, the parts saved so far are kept (a redelivered
+ * turn). A turn awaiting approval keeps its pending turn for the
+ * continuation; every end clears the continuation state it ran from.
  */
 export async function finishMessage(
   messageId: string,
@@ -264,6 +281,12 @@ export async function finishMessage(
         content: string;
         parts?: AssistantPart[];
         errorCode: string;
+      }
+    | {
+        status: "awaiting_approval";
+        content: string;
+        parts: AssistantPart[];
+        pendingTurn: PendingTurn;
       },
   now: Date = new Date()
 ): Promise<void> {
@@ -274,7 +297,10 @@ export async function finishMessage(
       content: outcome.content,
       ...(outcome.parts ? { parts: outcome.parts } : {}),
       errorCode: outcome.status === "failed" ? outcome.errorCode : null,
-      finishedAt: now,
+      continuation: null,
+      ...(outcome.status === "awaiting_approval"
+        ? { pendingTurn: outcome.pendingTurn }
+        : { finishedAt: now }),
     })
     // The first terminal write wins: a turn the boot sweep already failed
     // (or a second finish) stays as it is.
@@ -345,6 +371,8 @@ export async function failStaleAssistantMessages(): Promise<number> {
       // Its worker is gone, and the stream with it.
       activeStreamId: null,
       finishedAt: sql`now()`,
+      continuation: null,
+      pendingTurn: null,
     })
     .where(
       and(

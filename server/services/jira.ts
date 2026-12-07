@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import {
   bestEffort,
@@ -10,7 +15,8 @@ import {
   projectNameOf,
   withoutCredentials,
 } from "@/lib/activity-names";
-import { requireOrgPermission, requireProjectPermission } from "@/lib/authz";
+import { viaActivityData } from "@/lib/activity-via";
+import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -334,12 +340,41 @@ export async function testJiraConnection(input: {
   }
 }
 
+/**
+ * A Jira site by its name (any case), as an agent names it when linking a
+ * project: id and name only, never its credentials.
+ */
+export async function jiraConnectionByName(
+  name: string
+): Promise<{ id: string; name: string } | null> {
+  const wanted = name.trim().toLowerCase();
+  const rows = await jiraConnectionNames();
+  return rows.find((row) => row.name.toLowerCase() === wanted) ?? null;
+}
+
+/** Every Jira site's id and name, name-ordered. */
+async function jiraConnectionNames(): Promise<{ id: string; name: string }[]> {
+  const rows = await db
+    .select({ id: jiraConnections.id, name: jiraConnections.name })
+    .from(jiraConnections)
+    .orderBy(jiraConnections.name);
+  return rows.map(({ id, name }) => ({ id, name }));
+}
+
 // --- Project link ---
 
 export async function getJiraLink(
   projectId: string
 ): Promise<JiraLinkWithConnection | null> {
-  await requireProjectPermission({ projectId }, { project: ["read"] });
+  return getJiraLinkFor(await accessScopeFromSession(), projectId);
+}
+
+/** getJiraLink for a scope (the session's, or an agent's). */
+export async function getJiraLinkFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<JiraLinkWithConnection | null> {
+  await requireProjectPermissionIn(scope, { projectId }, { project: ["read"] });
   const [row] = await db
     .select({
       link: jiraProjectLinks,
@@ -368,11 +403,21 @@ export async function getJiraLink(
  * and kicks off an immediate incremental sweep.
  */
 export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
+  return saveJiraLinkFor(await accessScopeFromSession(), data);
+}
+
+/** saveJiraLink for a scope (the session's, or an agent's). */
+export async function saveJiraLinkFor(
+  scope: AccessScope,
+  data: unknown,
+  via?: WriteVia
+): Promise<ActionResponse> {
   const t = await getServerTranslator("actionErrors");
   const parsed = jiraProjectLinkSchema.safeParse(data);
   if (!parsed.success) return { success: false, message: t("invalidInput") };
   const input = parsed.data;
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { projectId: input.projectId },
     { environment: ["update"] }
   );
@@ -516,7 +561,7 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
     console.error("Failed to (un)schedule the Jira sweep:", error);
   }
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "jiraLink.saved",
     entityType: "project",
     entityId: input.projectId,
@@ -535,6 +580,7 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
           }
         : {}),
       created: String(created),
+      ...viaActivityData(via),
     },
   });
   return { success: true, message: t("jiraLinkSaved") };
@@ -547,7 +593,19 @@ export async function saveJiraLink(data: unknown): Promise<ActionResponse> {
 export async function refreshJiraStatusMap(
   projectId: string
 ): Promise<ActionResponse<JiraStatusMapEntry[]>> {
-  await requireProjectPermission({ projectId }, { environment: ["update"] });
+  return refreshJiraStatusMapFor(await accessScopeFromSession(), projectId);
+}
+
+/** refreshJiraStatusMap for a scope (the session's, or an agent's). */
+export async function refreshJiraStatusMapFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<ActionResponse<JiraStatusMapEntry[]>> {
+  await requireProjectPermissionIn(
+    scope,
+    { projectId },
+    { environment: ["update"] }
+  );
   const t = await getServerTranslator("actionErrors");
   const statusMap = await refreshStatusMap(projectId);
   if (!statusMap) return { success: false, message: t("jiraNotFound") };
@@ -562,7 +620,17 @@ export async function refreshJiraStatusMap(
 export async function unlinkJiraProject(
   projectId: string
 ): Promise<ActionResponse> {
-  const { session } = await requireProjectPermission(
+  return unlinkJiraProjectFor(await accessScopeFromSession(), projectId);
+}
+
+/** unlinkJiraProject for a scope (the session's, or an agent's). */
+export async function unlinkJiraProjectFor(
+  scope: AccessScope,
+  projectId: string,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireProjectPermissionIn(
+    scope,
     { projectId },
     { environment: ["update"] }
   );
@@ -604,7 +672,7 @@ export async function unlinkJiraProject(
   }
   if (removed.length > 0) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "jiraLink.unlinked",
       entityType: "project",
       entityId: projectId,
@@ -612,6 +680,7 @@ export async function unlinkJiraProject(
         project: projectName,
         connection: previous?.connection ?? "",
         jiraProjectKey: previous?.jiraProjectKey ?? "",
+        ...viaActivityData(via),
       },
     });
   }
@@ -623,7 +692,18 @@ export async function syncJiraProjectNow(
   projectId: string,
   full = false
 ): Promise<ActionResponse> {
-  const { session } = await requireProjectPermission(
+  return syncJiraProjectNowFor(await accessScopeFromSession(), projectId, full);
+}
+
+/** syncJiraProjectNow for a scope (the session's, or an agent's). */
+export async function syncJiraProjectNowFor(
+  scope: AccessScope,
+  projectId: string,
+  full = false,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireProjectPermissionIn(
+    scope,
     { projectId },
     { environment: ["update"] }
   );
@@ -636,11 +716,15 @@ export async function syncJiraProjectNow(
   if (!link) return { success: false, message: t("jiraNotLinked") };
   await enqueueSweep(projectId, full);
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "jiraLink.syncRequested",
     entityType: "project",
     entityId: projectId,
-    data: { project: await projectNameOf(projectId), full: String(full) },
+    data: {
+      project: await projectNameOf(projectId),
+      full: String(full),
+      ...viaActivityData(via),
+    },
   });
   return { success: true, message: t("jiraSyncQueued") };
 }

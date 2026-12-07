@@ -114,10 +114,17 @@ const fail = (
   throw new HTTPException(status, { message });
 };
 
-/** Admins and the job roles holding the engineer set (see canRegisterApp). */
-export async function requireRegistrant(): Promise<void> {
-  const session = await requireSession();
-  if (!canRegisterApp(session.user.role)) {
+/** Who registers, when not the session's person: their job role. */
+export type Registrant = { orgRole: string | null | undefined };
+
+/**
+ * Admins and the job roles holding the engineer set (see canRegisterApp):
+ * the session's person, or `scope`'s when a caller acts for one (an agent's
+ * repository import, server/services/deploys-import).
+ */
+export async function requireRegistrant(scope?: Registrant): Promise<void> {
+  const orgRole = scope ? scope.orgRole : (await requireSession()).user.role;
+  if (!canRegisterApp(orgRole)) {
     forbidden();
   }
 }
@@ -176,9 +183,12 @@ export async function resolveLegacyApp(
   return { services: await legacyAppServices(appKey) };
 }
 
-/** The CI connections a registrant may pick, without URLs or credentials. */
-export async function listRegistrationConnections() {
-  await requireRegistrant();
+/**
+ * The CI connections a registrant may pick, without URLs or credentials
+ * (the session's person, or `scope`'s: requireRegistrant).
+ */
+export async function listRegistrationConnections(scope?: Registrant) {
+  await requireRegistrant(scope);
   return listConnectionOptions();
 }
 
@@ -189,9 +199,10 @@ export type RegistrableRepo = CiRepo & { linkedComponentKey: string | null };
  * one of them when it builds several); linked repos are listed too.
  */
 export async function listRegistrableRepos(
-  connectionId: string
+  connectionId: string,
+  scope?: Registrant
 ): Promise<RegistrableRepo[]> {
-  await requireRegistrant();
+  await requireRegistrant(scope);
   const provider = await getProviderForConnection(connectionId);
   const [repos, linked] = await Promise.all([
     step("Listing Woodpecker repositories", () => provider.listRepos()),
@@ -469,9 +480,10 @@ export async function registerServices(
  */
 export async function registerSetupServices(
   services: RegisterComponentInput[],
-  environmentBranches: EnvironmentBranches
+  environmentBranches: EnvironmentBranches,
+  scope?: Registrant
 ): Promise<PipelineFileFailure[]> {
-  await requireRegistrant();
+  await requireRegistrant(scope);
   return registerComponents(services, (rows) => insertServices(rows), {
     environmentBranches,
   });

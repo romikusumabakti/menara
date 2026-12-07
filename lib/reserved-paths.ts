@@ -13,6 +13,8 @@ export const RESERVED_PROJECT_KEYS = new Set([
   "ACTIVITY",
   "API",
   "APPS",
+  // Agent approvals (/approvals, /approvals/<id>).
+  "APPROVALS",
   "ASSISTANT",
   "ENVIRONMENTS",
   "ISSUES",

@@ -270,6 +270,57 @@ runs.
   always ends the transaction of the database it is shown for. The Data
   tab's database picker is locked while a transaction is open.
 
+## Agents
+
+MCP clients and the Assistant use the same cores, logins and access rule as
+the Data and SQL tabs, as the person they act for:
+
+| Tool | Does | Scope (MCP) |
+| --- | --- | --- |
+| `get_db_client_access` | The access level, engine and configured database | `database:read` |
+| `list_tables` | Schemas, tables and views with columns | `database:read` |
+| `query_database` | Read-only statements, enforced by the engine (below); a statement classified as a change is refused first (`dbClientWriteNeedsExecute`) | `database:read` |
+| `read_table`, `fetch_more_rows` | A table page; the next rows of a result | `database:read` |
+| `cancel_query` | Cancels the agent's running statement | `database:read` |
+| `rollback_transaction` | Rolls back the agent's own open transaction (never asks) | `database:read` |
+| `execute_sql` | Any statement | `databases:write` |
+| `apply_table_edits`, `commit_transaction` | Grid edits in a held transaction, and its commit | `databases:write` |
+
+- **Read-only is enforced by the engine**: on PostgreSQL and MySQL/MariaDB
+  a `query_database` run is one `READ ONLY` transaction, rolled back at its
+  end, so a function that writes, called from a SELECT, is refused; it is
+  refused with `dbClientTransactionOpen` while the agent's session holds an
+  open transaction (query inside it with `execute_sql`, or end it). SQL
+  Server has no read-only transaction: its `query_database` runs on the
+  read-only login, in a session of its own (`dbClientReadOnlyLoginMissing`
+  while that login is off).
+- **Own sessions**: an agent's sessions are keyed by its MCP client or
+  Assistant conversation, never shared with the person's tabs, so neither
+  sees the other's open transaction. The session rules (one statement at a
+  time, idle rollback and close) are the same.
+- **Approval instead of the typed confirm**: a call waits for the person's
+  approval (the approval page) where the tabs ask for the database name:
+  destructive statements in full and data sessions, and every non-read
+  statement and grid edit under the admin/infra elevation. On `demo`, every
+  non-read call waits for an approval. A call that runs on the read-only
+  login (read access, an elevation whose full login is off, data access on
+  a shared binding) asks for nothing; the login refuses the write. An
+  approved call runs as confirmed. The approval shows the exact SQL (lines
+  holding a credential redacted); the activity rows keep it without
+  literals.
+- **Audit**: the same activity rows, with the channel, the client or
+  conversation, and the approval used. Agent runs are not added to the
+  person's SQL history.
+- **Bounds**: 100 rows a page (`fetch_more_rows` for the next 100; the
+  same 50,000 kept rows), cells cut at 32 KiB and marked in
+  `truncatedCells`.
+- **Results** are not masked; text cells pass the secret-line filter the
+  agents get on logs and files.
+
+The Assistant's earlier read-only database tools (a separate query path with
+masking) are retired; the read-only login they used stays as the DB client's
+read login.
+
 ## Values and limits
 
 | Limit | Value |
@@ -360,6 +411,7 @@ Errors carry a stable `code` and `params`; the wording is in
 | `dbClientCursorExpired` | The kept rows are gone (a newer run, or the session closed). |
 | `dbClientDatabaseChanged` | The run switched the session to another database (`USE`); the session was closed and its transaction rolled back. |
 | `dbClientNoPrimaryKey`, `dbClientInvalidEdit`, `dbClientReadOnlyAccess` | The edit can't be applied. |
+| `dbClientWriteNeedsExecute`, `dbClientTransactionOpen` | An agent's `query_database` holds a change, or its session has a transaction open. |
 | `dbClientInvalidRead` | A Data tab read with an unknown column, operator, cursor or limit. |
 | `dbClientScriptTooLarge`, `dbClientRequestTooLarge` | Too long a script or request. |
 | `dbClientSavedQueryInvalid`, `dbClientSavedQueryReadOnly`, `dbClientSavedQueryLimit` | Saved-query rules. |

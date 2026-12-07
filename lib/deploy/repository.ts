@@ -1364,6 +1364,39 @@ export async function listTargetDirsOnMachine(
     .where(inArray(deployTargets.serverId, machine));
 }
 
+/** The environment's target of a component (at most one), or null. */
+export async function getTargetForComponent(
+  environmentId: string,
+  componentKey: string
+): Promise<DeployTarget | null> {
+  const [row] = await db
+    .select()
+    .from(deployTargets)
+    .where(
+      and(
+        eq(deployTargets.environmentId, environmentId),
+        eq(deployTargets.componentKey, componentKey)
+      )
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * The servers the environment's services run on, once each, by name: the
+ * ones a deploy target of the environment may use (environmentUsesServer).
+ */
+export async function listEnvironmentServers(
+  environmentId: string
+): Promise<{ id: string; name: string }[]> {
+  return db
+    .selectDistinct({ id: servers.id, name: servers.name })
+    .from(environmentServices)
+    .innerJoin(servers, eq(servers.id, environmentServices.serverId))
+    .where(eq(environmentServices.environmentId, environmentId))
+    .orderBy(servers.name, servers.id);
+}
+
 export async function deleteTarget(id: string): Promise<void> {
   await db.delete(deployTargets).where(eq(deployTargets.id, id));
 }

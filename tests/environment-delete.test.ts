@@ -175,10 +175,15 @@ describe("deleteEnvironment and escrowed variables", () => {
     expect(state.deletes).toBe(0);
   });
 
-  it("deletes an environment without variables and records nothing", async () => {
+  it("deletes an environment without variables and records the delete", async () => {
     expect(await deleteEnvironment(ENV_ID)).toMatchObject({ success: true });
     expect(state.deletes).toBe(1);
-    expect(state.activity).toEqual([]);
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "environment.deleted",
+        entityId: ENV_ID,
+      }),
+    ]);
   });
 
   it("refuses (409) while the environment has escrowed variables", async () => {

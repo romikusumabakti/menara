@@ -13,6 +13,7 @@ import {
   restoreNeedsReview,
   restoreSwapBusy,
   restoreSwapFailed,
+  restoreTargetExists,
   type SwapFailureState,
 } from "@/lib/db-restore/errors";
 import {
@@ -121,6 +122,8 @@ export type SwapRestore = {
   filename: string;
   /** The backup file's path as the database service sees it. */
   source: string;
+  /** D must not exist (a restore into a new database): never replace it. */
+  expectAbsent?: boolean;
 };
 
 /**
@@ -284,6 +287,7 @@ export async function restoreBySwap(
   const present = await listDatabases(ctx, engine);
   const has = (name: string) => present.has(norm(name));
   const dExists = has(d);
+  if (r.expectAbsent && dExists) throw restoreTargetExists(d);
   // The bookkeeping says D__previous is the copy Menara keeps for D.
   const recorded =
     copy?.mechanism === "swap" && norm(copy.copyName) === norm(previous);

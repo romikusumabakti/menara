@@ -262,7 +262,10 @@ function followAnswer(
             if (!pending(row.status)) {
               send(
                 finishFrame({
-                  status: row.status === "done" ? "done" : "failed",
+                  status:
+                    row.status === "done" || row.status === "awaiting_approval"
+                      ? row.status
+                      : "failed",
                   errorCode: row.errorCode,
                 })
               );

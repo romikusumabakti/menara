@@ -143,9 +143,13 @@ export async function getConfigEnvironment(
 /** The project's environments, by name. */
 export async function listProjectEnvironments(
   projectId: string
-): Promise<{ id: string; name: string }[]> {
+): Promise<{ id: string; name: string; slug: string }[]> {
   return db
-    .select({ id: environments.id, name: environments.name })
+    .select({
+      id: environments.id,
+      name: environments.name,
+      slug: environments.slug,
+    })
     .from(environments)
     .where(eq(environments.projectId, projectId))
     .orderBy(asc(environments.name), asc(environments.id));

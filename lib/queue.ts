@@ -53,6 +53,10 @@ export type JobMap = {
     // location as the target, so no transfer; the worker re-checks it
     // against the record.
     sourceFolder?: string;
+    // The restore creates `database` (an agent's restore into a new
+    // database, which needed no approval): the worker refuses with
+    // restoreTargetExists when the database exists by the time it runs.
+    expectAbsent?: boolean;
   };
   // Undo a swap restore (D ↔ D__previous, or D__previous → D when D is gone)
   // and delete a swap restore's previous copy (lib/jobs/previous-copy).
@@ -164,6 +168,9 @@ export type JobMap = {
   // Hourly: delete temporary assistant chats idle for 24 h
   // (repeatable; see scheduleAssistantTemporaryPrune).
   "assistant/temporary.prune": Record<string, never>;
+  // Every minute: mark agent approvals past their ten minutes expired
+  // (repeatable; see scheduleApprovalExpiry).
+  "approvals/expire": Record<string, never>;
   // --- Notifications ---
   // Push one inbox row to its recipient's browsers (lib/notifications/push-job).
   // The job id is the row id, so a row is pushed once. A retry carries the
@@ -393,6 +400,34 @@ export async function scheduleDeployLockSweep(
     { every: everyMs },
     {
       name: "deploy/lock-sweep",
+      data: {},
+      opts: {
+        attempts: 1,
+        removeOnComplete: { count: 20 },
+        removeOnFail: { count: 50 },
+      },
+    }
+  );
+}
+
+// How often lapsed agent approvals are marked expired (lib/approvals/store).
+// Every read expires them too; the job audits the ones nobody looks at.
+export const APPROVAL_EXPIRY_INTERVAL_MS = 60_000;
+const APPROVAL_EXPIRY_SCHEDULER_ID = "approvals-expire";
+
+/**
+ * Register the recurring approval expiry. Keyed like the deploy lock sweep,
+ * so calling it on every worker boot replaces the schedule instead of
+ * stacking a second one.
+ */
+export async function scheduleApprovalExpiry(
+  everyMs: number = APPROVAL_EXPIRY_INTERVAL_MS
+): Promise<void> {
+  await getQueue().upsertJobScheduler(
+    APPROVAL_EXPIRY_SCHEDULER_ID,
+    { every: everyMs },
+    {
+      name: "approvals/expire",
       data: {},
       opts: {
         attempts: 1,

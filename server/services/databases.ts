@@ -5,8 +5,9 @@ import {
   scopeGrantRole,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
-import { orgGrantRole, requireProjectPermission } from "@/lib/authz";
+import { orgGrantRole } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { previousName } from "@/lib/db-restore/names";
 import { loadEnvironmentWithServers } from "@/lib/environments";
@@ -22,6 +23,13 @@ import { shq } from "@/lib/sh";
 import { executeRemoteCommand } from "@/lib/ssh";
 import { sshTarget } from "@/lib/ssh-connect";
 import { databaseNameSchema, uuidSchema } from "@/lib/validation";
+import { CodedHTTPException } from "@/server/errors";
+import { getServerTranslator } from "@/server/i18n";
+import {
+  type DatabaseActor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import {
   filterAllowedDatabaseNames,
   requireUnconfined,
@@ -208,7 +216,22 @@ function withDefaultDatabase(
 export async function getDatabaseList(
   environmentId: string
 ): Promise<DatabaseListResult> {
-  const { session } = await requireProjectPermission(
+  return listDatabases(sessionActor, environmentId);
+}
+
+/** getDatabaseList for a scope (an agent's); never a strong sign-in. */
+export async function getDatabaseListFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<DatabaseListResult> {
+  return listDatabases(scopeActor(scope), environmentId);
+}
+
+async function listDatabases(
+  actor: DatabaseActor,
+  environmentId: string
+): Promise<DatabaseListResult> {
+  const { grantRole } = await actor.require(
     { environmentId },
     { project: ["read"] }
   );
@@ -239,7 +262,7 @@ export async function getDatabaseList(
     };
     const data = filterAllowedDatabaseNames(
       environment,
-      orgGrantRole(session),
+      grantRole,
       await withoutRestoreArtifacts(environment, listed)
     ).map((e) => ({
       ...e,
@@ -248,7 +271,7 @@ export async function getDatabaseList(
     }));
     const orphanedCopies = filterAllowedDatabaseNames(
       environment,
-      orgGrantRole(session),
+      grantRole,
       copies
         .filter((c) => !present.has(norm(c.database)))
         .map((c) => ({ name: c.database, mechanism: c.mechanism }))
@@ -360,7 +383,7 @@ async function requestDatabaseCreate(
       environment: environment.name,
       database,
       runId,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...viaActivityData(via),
     },
   });
   return { runId };
@@ -370,10 +393,39 @@ export async function dropDatabase(
   environmentId: string,
   options: { database: string }
 ): Promise<{ runId: string }> {
+  return requestDatabaseDrop(sessionActor, environmentId, options);
+}
+
+/** dropDatabase for a scope (an agent's); never a strong sign-in. */
+export async function dropDatabaseFor(
+  scope: AccessScope,
+  environmentId: string,
+  options: { database: string },
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return requestDatabaseDrop(scopeActor(scope, via), environmentId, options);
+}
+
+/** The environment's configured database may not be dropped or renamed. */
+async function refuseConfigured(database: string): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(
+    409,
+    "databaseIsConfigured",
+    t("databaseIsConfigured", { database }),
+    { database }
+  );
+}
+
+async function requestDatabaseDrop(
+  actor: DatabaseActor,
+  environmentId: string,
+  options: { database: string }
+): Promise<{ runId: string }> {
   if (!uuidSchema.safeParse(environmentId).success) {
     throw new Error("Invalid environment id");
   }
-  const { session } = await requireProjectPermission(
+  const { userId, grantRole } = await actor.require(
     { environmentId },
     { database: ["drop"] }
   );
@@ -384,12 +436,12 @@ export async function dropDatabase(
   const database = parsed.data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error("Environment not found");
-  await requireUnconfined(environment, orgGrantRole(session));
+  await requireUnconfined(environment, grantRole);
 
   // Guard the environment's configured database — dropping it would break Menara
   // and every other operation that targets it. The worker re-checks too.
   if (database === dbConfig(environment).dbName) {
-    throw new Error("Cannot drop the environment's configured database");
+    await refuseConfigured(database);
   }
   // Dropping a database keeps its previous copy (a rescue); the copy itself
   // is deleted as the previous version of its database.
@@ -397,7 +449,7 @@ export async function dropDatabase(
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
-    userId: session.user.id,
+    userId,
     description: `Drop database (${database})`,
   });
   await enqueue("db/database.drop.requested", {
@@ -406,11 +458,16 @@ export async function dropDatabase(
     runId,
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: userId,
     action: "database.dropped",
     entityType: "environment",
     entityId: environment.id,
-    data: { environment: environment.name, database, runId },
+    data: {
+      environment: environment.name,
+      database,
+      runId,
+      ...viaActivityData(actor.via),
+    },
   });
   return { runId };
 }
@@ -419,10 +476,28 @@ export async function renameDatabase(
   environmentId: string,
   options: { from: string; to: string }
 ): Promise<{ runId: string }> {
+  return requestDatabaseRename(sessionActor, environmentId, options);
+}
+
+/** renameDatabase for a scope (an agent's); never a strong sign-in. */
+export async function renameDatabaseFor(
+  scope: AccessScope,
+  environmentId: string,
+  options: { from: string; to: string },
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return requestDatabaseRename(scopeActor(scope, via), environmentId, options);
+}
+
+async function requestDatabaseRename(
+  actor: DatabaseActor,
+  environmentId: string,
+  options: { from: string; to: string }
+): Promise<{ runId: string }> {
   if (!uuidSchema.safeParse(environmentId).success) {
     throw new Error("Invalid environment id");
   }
-  const { session } = await requireProjectPermission(
+  const { userId, grantRole } = await actor.require(
     { environmentId },
     { database: ["rename"] }
   );
@@ -437,16 +512,22 @@ export async function renameDatabase(
   const from = parsedFrom.data;
   const to = parsedTo.data;
   if (from === to) {
-    throw new Error("New name must differ from the current name");
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(
+      400,
+      "databaseRenameSameName",
+      t("databaseRenameSameName", { database: from }),
+      { database: from }
+    );
   }
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error("Environment not found");
-  await requireUnconfined(environment, orgGrantRole(session));
+  await requireUnconfined(environment, grantRole);
 
   // Guard the environment's configured database — renaming it would orphan the
   // Menara's configured dbName. The worker re-checks too.
   if (from === dbConfig(environment).dbName) {
-    throw new Error("Cannot rename the environment's configured database");
+    await refuseConfigured(from);
   }
   // The previous copy of `from` follows the rename (the worker); `to` may
   // not look like a restore's database or already have a copy of its own.
@@ -456,7 +537,7 @@ export async function renameDatabase(
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
-    userId: session.user.id,
+    userId,
     description: `Rename database (${from} → ${to})`,
   });
   await enqueue("db/database.rename.requested", {
@@ -466,11 +547,17 @@ export async function renameDatabase(
     runId,
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: userId,
     action: "database.renamed",
     entityType: "environment",
     entityId: environment.id,
-    data: { environment: environment.name, from, to, runId },
+    data: {
+      environment: environment.name,
+      from,
+      to,
+      runId,
+      ...viaActivityData(actor.via),
+    },
   });
   return { runId };
 }

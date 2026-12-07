@@ -592,8 +592,13 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
   // The cores the MCP tools call: they act for the scope they are given and
   // never read the request session (here an observer's, who may not write).
   describe("scope-taking cores", () => {
-    const via = { client: "Acme Agent", clientId: "https://example.com/agent" };
+    const via = {
+      channel: "mcp" as const,
+      client: "Acme Agent",
+      clientId: "https://example.com/agent",
+    };
     const viaKeys = {
+      viaChannel: "mcp",
       viaClient: "Acme Agent",
       viaClientId: "https://example.com/agent",
     };

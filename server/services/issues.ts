@@ -40,16 +40,13 @@ import {
   projectNameOf,
   userNameOf,
 } from "@/lib/activity-names";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   assignableUsersWhere,
   projectVisibleUsersWhere,
 } from "@/lib/assignees";
 import { requireSession } from "@/lib/auth-session";
-import {
-  projectScope,
-  requireProjectPermission,
-  requireProjectPermissionForAll,
-} from "@/lib/authz";
+import { projectScope, requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -652,7 +649,7 @@ export async function addCommentFor(
             number: issue.number,
             jiraKey: issue.jiraKey,
           }),
-          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+          ...viaActivityData(via),
         },
       });
     }
@@ -1251,7 +1248,7 @@ export async function createIssueFor(
           jiraKey: created.jiraKey,
         }),
         title: created.title,
-        ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+        ...viaActivityData(via),
       },
     });
     return { success: true, data: created };
@@ -1501,10 +1498,7 @@ export async function updateIssueFor(
         number: updated.number,
         jiraKey: updated.jiraKey,
       });
-      const viaData = via && {
-        viaClient: via.client,
-        viaClientId: via.clientId,
-      };
+      const viaData = viaActivityData(via);
       if (edit) {
         await recordActivity({
           actorId,
@@ -1541,6 +1535,16 @@ export async function setIssueStatus(
   status: string
 ): Promise<ActionResponse<Issue>> {
   return updateIssue(id, { status });
+}
+
+/** setIssueStatus for a scope (the session's, or an agent's). */
+export async function setIssueStatusFor(
+  scope: AccessScope,
+  id: string,
+  status: string,
+  via?: WriteVia
+): Promise<ActionResponse<Issue>> {
+  return updateIssueFor(scope, id, { status }, via);
 }
 
 /** Set the status of many issues at once (bulk triage on the list). */
@@ -1619,7 +1623,7 @@ export async function bulkSetStatusFor(
           keys: joinNames(await issueKeysOf(touched)),
           count: touched.length,
           status: parsed.data,
-          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+          ...viaActivityData(via),
         },
       });
     }
@@ -1717,7 +1721,7 @@ export async function bulkSetAssigneeFor(
           // empty when it could not be read.
           assignee: await userNameOf(assigneeId),
           ...(assigneeId ? { assigneeId } : {}),
-          ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+          ...viaActivityData(via),
         },
       });
     }
@@ -1732,13 +1736,21 @@ export async function bulkSetAssigneeFor(
 export async function bulkDeleteIssues(
   ids: string[]
 ): Promise<{ success: boolean; message?: string }> {
+  return bulkDeleteIssuesFor(await accessScopeFromSession(), ids);
+}
+
+/** bulkDeleteIssues for a scope (the session's, or an agent's). */
+export async function bulkDeleteIssuesFor(
+  scope: AccessScope,
+  ids: string[],
+  via?: WriteVia
+): Promise<{ success: boolean; message?: string }> {
   if (ids.length === 0) return { success: true };
   if (!ids.every(isUuid))
     return { success: false, message: "Invalid issue data" };
-  const session = await requireProjectPermissionForAll(
-    await owningProjectIds(ids),
-    { issue: ["delete"] }
-  );
+  requireProjectPermissionForAllIn(scope, await owningProjectIds(ids), {
+    issue: ["delete"],
+  });
   try {
     // Read before the delete: the rows are gone afterwards.
     const doomed = await bestEffort(() => issueRefsOf(ids), []);
@@ -1746,7 +1758,7 @@ export async function bulkDeleteIssues(
     await db.delete(issues).where(inArray(issues.id, ids));
     if (doomed.length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "issue.bulkDeleted",
         entityType: "issue",
         data: {
@@ -1755,6 +1767,7 @@ export async function bulkDeleteIssues(
           ...(doomed.length <= BULK_TITLES_LIMIT && {
             titles: joinNames(doomed.map((i) => i.title)),
           }),
+          ...viaActivityData(via),
         },
       });
     }
@@ -1767,7 +1780,17 @@ export async function bulkDeleteIssues(
 
 /** Delete an issue; needs issue:delete on its project. */
 export async function deleteIssue(id: string): Promise<ActionResponse> {
-  const { session, projectId } = await requireProjectPermission(
+  return deleteIssueFor(await accessScopeFromSession(), id);
+}
+
+/** deleteIssue for a scope (the session's, or an agent's). */
+export async function deleteIssueFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  const { projectId } = await requireProjectPermissionIn(
+    scope,
     { issueId: id },
     { issue: ["delete"] }
   );
@@ -1779,11 +1802,16 @@ export async function deleteIssue(id: string): Promise<ActionResponse> {
     await db.delete(issues).where(and(eq(issues.id, id)));
     if (doomed) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "issue.deleted",
         entityType: "issue",
         entityId: id,
-        data: { key, title: joinNames([doomed.title]), project },
+        data: {
+          key,
+          title: joinNames([doomed.title]),
+          project,
+          ...viaActivityData(via),
+        },
       });
     }
     return { success: true };

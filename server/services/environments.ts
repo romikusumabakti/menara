@@ -17,7 +17,7 @@ import {
   requireProjectPermissionIn,
   scopedProjectFilter,
 } from "@/lib/access-scope";
-import { recordActivity } from "@/lib/activity";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import {
   databaseHostNameOf,
@@ -26,16 +26,13 @@ import {
   userNameOf,
   withoutCredentials,
 } from "@/lib/activity-names";
+import { viaActivityData } from "@/lib/activity-via";
 import { assignableUsersWhere } from "@/lib/assignees";
 import { getServerSession } from "@/lib/auth-session";
 import {
   ForbiddenError,
   getProjectRole,
-  orgGrantAllows,
-  orgGrantRole,
   projectScope,
-  requireOrgGrant,
-  requireOrgPermission,
   requireProjectPermission,
 } from "@/lib/authz";
 import { type DbTransaction, db } from "@/lib/db";
@@ -108,6 +105,11 @@ import {
 } from "@/lib/validation";
 import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import {
+  approvedScopeActor,
+  type DatabaseActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import { teardownRunningError } from "@/server/services/teardown-runs";
 
 // The form posts one flat payload (db*/backend*/frontend* fields); storage is
@@ -1136,19 +1138,35 @@ export type EnvironmentServiceValues = ServiceValues;
 export async function createEnvironment(
   data: unknown
 ): Promise<ActionResponse<Environment>> {
+  return createEnvironmentAs(sessionActor, data);
+}
+
+/** createEnvironment for a scope (an agent's); the activity row names it. */
+export async function createEnvironmentFor(
+  scope: AccessScope,
+  data: unknown,
+  via?: WriteVia
+): Promise<ActionResponse<Environment>> {
+  return createEnvironmentAs(await approvedScopeActor(scope, via), data);
+}
+
+async function createEnvironmentAs(
+  actor: DatabaseActor,
+  data: unknown
+): Promise<ActionResponse<Environment>> {
   const parsed = environmentInputSchema.safeParse(data);
   if (!parsed.success) {
     return { success: false, message: "Invalid environment data" };
   }
   // Visibility first (404 for an invisible project), then the placement rule
   // of the chosen servers decides who may create here.
-  const { session, role } = await requireProjectPermission(
+  const user = await actor.require(
     { projectId: parsed.data.projectId },
     { project: ["read"] }
   );
   const input = await validateNewEnvironment(parsed.data, {
-    orgRole: orgGrantRole(session),
-    projectRole: role,
+    orgRole: user.grantRole,
+    projectRole: user.role,
   });
   try {
     const slug = await uniqueEnvSlug(input.projectId, input.name);
@@ -1158,13 +1176,13 @@ export async function createEnvironment(
       // The creator owns the environment unless the form names someone.
       insertEnvironmentIn(tx, input, {
         slug,
-        ownerId: input.ownerId ?? session.user.id,
+        ownerId: input.ownerId ?? user.userId,
       })
     );
 
     // Display names only: never the database password or the clock API key.
     await recordActivity({
-      actorId: session.user.id,
+      actorId: user.userId,
       action: "environment.created",
       entityType: "environment",
       entityId: insertedEnvironment.id,
@@ -1173,6 +1191,7 @@ export async function createEnvironment(
         project: await projectNameOf(insertedEnvironment.projectId),
         kind: insertedEnvironment.kind ?? "",
         owner: await userNameOf(insertedEnvironment.ownerId),
+        ...viaActivityData(actor.via),
       },
     });
 
@@ -1217,10 +1236,33 @@ export async function updateEnvironment(
   id: string,
   data: unknown
 ): Promise<ActionResponse<Environment>> {
-  const { session, role } = await requireProjectPermission(
+  return updateEnvironmentAs(sessionActor, id, data);
+}
+
+/**
+ * updateEnvironment for a scope (an agent's): what needs org server:manage
+ * (a rebind, the production mark) stands on a strong approval of the call;
+ * the activity rows name the agent.
+ */
+export async function updateEnvironmentFor(
+  scope: AccessScope,
+  id: string,
+  data: unknown,
+  via?: WriteVia
+): Promise<ActionResponse<Environment>> {
+  return updateEnvironmentAs(await approvedScopeActor(scope, via), id, data);
+}
+
+async function updateEnvironmentAs(
+  actor: DatabaseActor,
+  id: string,
+  data: unknown
+): Promise<ActionResponse<Environment>> {
+  const user = await actor.require(
     { environmentId: id },
     { environment: ["update"] }
   );
+  const { role } = user;
   const parsed = environmentUpdateSchema.safeParse(data);
   if (!parsed.success) {
     return { success: false, message: "Invalid environment data" };
@@ -1242,7 +1284,7 @@ export async function updateEnvironment(
   if (
     input.kind !== undefined &&
     (input.kind === "prod") !== (stored.kind === "prod") &&
-    !orgGrantAllows(session, { server: ["manage"] })
+    !user.org.allows({ server: ["manage"] })
   ) {
     const t = await getServerTranslator("actionErrors");
     throw new CodedHTTPException(
@@ -1262,7 +1304,7 @@ export async function updateEnvironment(
       !addsService(input, stored) &&
       changedInfra.every((field) => SERVER_ID_FIELDS.has(field)) &&
       !(await hasDeployment(id));
-    if (!mayRebind) await requireOrgPermission({ server: ["manage"] });
+    if (!mayRebind) await user.org.requirePermission({ server: ["manage"] });
   }
   // A deploy that backs up first needs the db service; dropping it would make
   // every later deploy of that target fail.
@@ -1290,12 +1332,12 @@ export async function updateEnvironment(
   // project is checked the same way against the current project role.
   const targetProjectId = input.projectId;
   if (targetProjectId !== undefined && targetProjectId !== stored.projectId) {
-    const { role: targetRole } = await requireProjectPermission(
+    const { role: targetRole } = await actor.require(
       { projectId: targetProjectId },
       { project: ["read"] }
     );
     await requireEnvironmentPlacement(
-      orgGrantRole(session),
+      user.grantRole,
       targetProjectId,
       targetRole,
       updatedBindings(input, stored),
@@ -1303,7 +1345,7 @@ export async function updateEnvironment(
     );
   } else if (changesBindings(input, stored)) {
     await requireEnvironmentPlacement(
-      orgGrantRole(session),
+      user.grantRole,
       stored.projectId,
       role,
       updatedBindings(input, stored),
@@ -1514,7 +1556,8 @@ export async function updateEnvironment(
       return { success: false, message: "Environment not found" };
     }
     await recordEnvironmentUpdate({
-      actorId: session.user.id,
+      actorId: user.userId,
+      via: actor.via,
       stored,
       input,
       updated: updatedEnvironment,
@@ -1523,7 +1566,7 @@ export async function updateEnvironment(
     });
     if (slugChangedFrom !== null) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: user.userId,
         action: "environment.slugChanged",
         entityType: "environment",
         entityId: id,
@@ -1531,6 +1574,7 @@ export async function updateEnvironment(
           environment: updatedEnvironment.name,
           from: slugChangedFrom,
           to: updatedEnvironment.slug,
+          ...viaActivityData(actor.via),
         },
       });
     }
@@ -1559,6 +1603,7 @@ export async function updateEnvironment(
 // is recorded when none of this changed.
 export async function recordEnvironmentUpdate({
   actorId,
+  via,
   stored,
   input,
   updated,
@@ -1566,6 +1611,8 @@ export async function recordEnvironmentUpdate({
   removedRoles,
 }: {
   actorId: string;
+  /** The agent the update came through; none for the UI. */
+  via?: WriteVia;
   stored: EnvironmentWithServers;
   input: EnvironmentUpdate;
   updated: Environment;
@@ -1700,6 +1747,7 @@ export async function recordEnvironmentUpdate({
       ...(removedRoles.length > 0
         ? { servicesRemoved: removedRoles.join(",") }
         : {}),
+      ...viaActivityData(via),
     },
   });
 }
@@ -1773,21 +1821,40 @@ export async function escrowRefusal(): Promise<CodedHTTPException> {
  * while the environment has any the delete is refused (409) unless an admin
  * with org integration:manage passes `confirmEscrowedDeletion`. The delete
  * itself re-checks escrow, so a variable escrowed after the check still
- * blocks it. Refused (409 teardownRunning) while a teardown runs. A delete
- * that removes variables is recorded in the activity feed with their names
- * and count, never their values.
+ * blocks it. Refused (409 teardownRunning) while a teardown runs. Every
+ * delete is recorded in the activity feed; one that removes variables with
+ * their names and count, never their values.
  */
 export async function deleteEnvironment(
   id: string,
-  {
-    confirmEscrowedDeletion = false,
-  }: { confirmEscrowedDeletion?: boolean } = {}
+  options: { confirmEscrowedDeletion?: boolean } = {}
 ): Promise<ActionResponse> {
-  const { session } = await requireProjectPermission(
+  return removeEnvironmentAs(sessionActor, id, options);
+}
+
+/**
+ * deleteEnvironment for a scope (an agent's): org server:manage stands on a
+ * strong approval of the call; the activity row names the agent.
+ */
+export async function deleteEnvironmentFor(
+  scope: AccessScope,
+  id: string,
+  options: { confirmEscrowedDeletion?: boolean },
+  via?: WriteVia
+): Promise<ActionResponse> {
+  return removeEnvironmentAs(await approvedScopeActor(scope, via), id, options);
+}
+
+async function removeEnvironmentAs(
+  actor: DatabaseActor,
+  id: string,
+  { confirmEscrowedDeletion = false }: { confirmEscrowedDeletion?: boolean }
+): Promise<ActionResponse> {
+  const user = await actor.require(
     { environmentId: id },
     { environment: ["delete"] }
   );
-  requireOrgGrant(session, { server: ["manage"] });
+  user.org.require({ server: ["manage"] });
   const variables = await db
     .select({
       name: environmentVariables.name,
@@ -1797,8 +1864,7 @@ export async function deleteEnvironment(
     .where(eq(environmentVariables.environmentId, id))
     .orderBy(asc(environmentVariables.name));
   const confirmed =
-    confirmEscrowedDeletion &&
-    orgGrantAllows(session, { integration: ["manage"] });
+    confirmEscrowedDeletion && user.org.allows({ integration: ["manage"] });
   const refuseEscrowed = async (): Promise<never> => {
     throw await escrowRefusal();
   };
@@ -1894,18 +1960,26 @@ export async function deleteEnvironment(
     if (!confirmed) await refuseEscrowed();
     return { success: false, message: "Environment not found" };
   }
-  if (variables.length > 0) {
-    await recordActivity({
-      actorId: session.user.id,
-      action: "environment.deletedWithVariables",
-      entityType: "environment",
-      entityId: id,
-      data: {
-        environment: deleted.name,
-        count: variables.length,
-        names: variables.map((v) => v.name).join(", "),
-      },
-    });
-  }
+  // One row per delete: with the variables it removed (names and count,
+  // never values), else the plain delete, both naming the agent's via.
+  await recordActivity({
+    actorId: user.userId,
+    entityType: "environment",
+    entityId: id,
+    ...(variables.length > 0
+      ? {
+          action: "environment.deletedWithVariables",
+          data: {
+            environment: deleted.name,
+            count: variables.length,
+            names: variables.map((v) => v.name).join(", "),
+            ...viaActivityData(actor.via),
+          },
+        }
+      : {
+          action: "environment.deleted",
+          data: { environment: deleted.name, ...viaActivityData(actor.via) },
+        }),
+  });
   return { success: true, message: "Environment deleted successfully" };
 }

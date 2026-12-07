@@ -213,16 +213,35 @@ const UUID_RE =
  * on the first page only; `facets` (users and kinds over the whole
  * environment, not the filtered set) likewise.
  */
-export async function listEnvironmentRunsPage(
-  environmentId: string,
-  query: RunsPageQuery = {}
-): Promise<{
+export type RunsPage = {
   rows: RunPageRow[];
   total: number | null;
   nextCursor: string | null;
   facets: RunsPageFacets | null;
-}> {
-  await requireProjectPage({ environmentId });
+};
+
+export async function listEnvironmentRunsPage(
+  environmentId: string,
+  query: RunsPageQuery = {}
+): Promise<RunsPage> {
+  return listEnvironmentRunsPageFor(
+    await accessScopeFromSession(),
+    environmentId,
+    query
+  );
+}
+
+/** listEnvironmentRunsPage for a scope (the session's, or an agent's). */
+export async function listEnvironmentRunsPageFor(
+  scope: AccessScope,
+  environmentId: string,
+  query: RunsPageQuery = {}
+): Promise<RunsPage> {
+  await requireProjectPermissionIn(
+    scope,
+    { environmentId },
+    { project: ["read"] }
+  );
 
   // The user a run shows under: its own, else the Menara user its auto-deploy
   // trigger resolves to (see autoUsers).

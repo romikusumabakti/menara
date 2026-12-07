@@ -276,7 +276,11 @@ async function call(
 const textOf = (result: ToolResult) =>
   result.content.map((c) => c.text ?? "").join("\n");
 
-const VIA = { client: "Test Agent", clientId: CLIENT_ID };
+const VIA = {
+  channel: "mcp" as const,
+  client: "Test Agent",
+  clientId: CLIENT_ID,
+};
 
 function snapshot(over: Record<string, unknown> = {}) {
   return {

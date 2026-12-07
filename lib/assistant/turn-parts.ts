@@ -34,14 +34,32 @@ export type AssistantPart = WithoutMetadata<
   StepStartUIPart | TextUIPart | DynamicToolUIPart
 >;
 
-/** The output of a tool part: never the data the tool returned. */
-export type ToolPartOutput = { ok: boolean; meta: ToolMeta };
+/**
+ * The output of a tool part: never the data the tool returned. A refused
+ * call carries the refusal's code (the chat words it), never its text.
+ */
+export type ToolPartOutput = {
+  ok: boolean;
+  meta: ToolMeta;
+  code?: string;
+  params?: Record<string, string | number>;
+};
 
 /** The metadata of the finish chunk: how the answer row ended. */
 export type AnswerMetadata = {
-  status: "done" | "failed";
+  status: "done" | "failed" | "awaiting_approval";
   errorCode: string | null;
 };
+
+/** A tool part's approval: the agent_approvals id and, once decided, how. */
+export type ToolPartApproval = {
+  id: string;
+  approved?: boolean;
+  /** A refusal code (approvalDenied, approvalExpired, …). */
+  reason?: string;
+};
+
+type ToolPart = Extract<AssistantPart, { type: "dynamic-tool" }>;
 
 export type ToolInputSummary = Record<string, string | number | boolean | null>;
 
@@ -95,12 +113,29 @@ export function summarizeToolInput(
 
 /** `{ ok, meta }` of a tool's ToolResult; its data and error are dropped. */
 function toolOutputOf(output: unknown): ToolPartOutput {
-  const result = (output ?? {}) as { ok?: unknown; meta?: unknown };
+  const result = (output ?? {}) as {
+    ok?: unknown;
+    meta?: unknown;
+    code?: unknown;
+    params?: unknown;
+  };
   const meta =
     typeof result.meta === "object" && result.meta !== null
       ? (result.meta as ToolMeta)
       : {};
-  return { ok: result.ok !== false, meta };
+  const ok = result.ok !== false;
+  if (ok || typeof result.code !== "string") return { ok, meta };
+  const params =
+    typeof result.params === "object" && result.params !== null
+      ? (Object.fromEntries(
+          Object.entries(result.params).filter(
+            ([key, value]) =>
+              key !== "message" &&
+              (typeof value === "string" || typeof value === "number")
+          )
+        ) as Record<string, string | number>)
+      : {};
+  return { ok, meta, code: result.code, params };
 }
 
 /**
@@ -118,7 +153,17 @@ export class TurnRecorder {
   /** Calls the SDK rejected (unknown tool, input not matching the schema). */
   private readonly invalidCalls = new Set<string>();
 
-  constructor(private readonly messageId: string) {}
+  /**
+   * `maskInput` hides what a part must never hold (an action's write-only
+   * inputs) before the input is summarized.
+   */
+  constructor(
+    private readonly messageId: string,
+    private readonly maskInput: (tool: string, input: unknown) => unknown = (
+      _tool,
+      input
+    ) => input
+  ) {}
 
   get parts(): AssistantPart[] {
     return this.list;
@@ -159,7 +204,10 @@ export class TurnRecorder {
       }
       case "tool-call": {
         if (part.invalid) this.invalidCalls.add(part.toolCallId);
-        const input = summarizeToolInput(part.toolName, part.input);
+        const input = summarizeToolInput(
+          part.toolName,
+          this.maskInput(part.toolName, part.input)
+        );
         this.toolIndex.set(part.toolCallId, this.list.length);
         this.list.push({
           type: "dynamic-tool",
@@ -203,6 +251,23 @@ export class TurnRecorder {
             dynamic: true,
           },
         ];
+      }
+      case "tool-output-denied": {
+        const current = this.toolPart(part.toolCallId);
+        if (!current) return [];
+        const approval: ToolPartApproval = {
+          ...(current.approval ?? { id: "" }),
+          approved: false,
+        };
+        this.replaceTool(part.toolCallId, {
+          type: "dynamic-tool",
+          toolName: current.toolName,
+          toolCallId: part.toolCallId,
+          state: "output-denied",
+          input: current.input,
+          approval: { ...approval, approved: false },
+        });
+        return [{ type: "tool-output-denied", toolCallId: part.toolCallId }];
       }
       case "finish-step":
         return [{ type: "finish-step" }];
@@ -258,6 +323,110 @@ export class TurnRecorder {
     return part.type === "finish-step";
   }
 
+  /**
+   * The call waits for the person: its part carries the approval (the
+   * agent_approvals id) the chat renders as an approval card.
+   */
+  requestApproval(toolCallId: string, approvalId: string): UIMessageChunk[] {
+    const current = this.toolPart(toolCallId);
+    if (!current) return [];
+    this.replaceTool(toolCallId, {
+      type: "dynamic-tool",
+      toolName: current.toolName,
+      toolCallId,
+      state: "approval-requested",
+      input: current.input,
+      approval: { id: approvalId },
+    });
+    return [{ type: "tool-approval-request", approvalId, toolCallId }];
+  }
+
+  /**
+   * The call's approval was decided (or its request refused, `reason` the
+   * code): the part shows the decision until the call ends.
+   */
+  respondApproval(
+    toolCallId: string,
+    approval: { id: string; approved: boolean; reason?: string }
+  ): UIMessageChunk[] {
+    const current = this.toolPart(toolCallId);
+    if (!current) return [];
+    this.replaceTool(toolCallId, {
+      type: "dynamic-tool",
+      toolName: current.toolName,
+      toolCallId,
+      state: "approval-responded",
+      input: current.input,
+      approval,
+    });
+    return [
+      {
+        type: "tool-approval-response",
+        approvalId: approval.id,
+        approved: approval.approved,
+        ...(approval.reason !== undefined && { reason: approval.reason }),
+      },
+    ];
+  }
+
+  /**
+   * A continuation's decided call, from the turn that asked: a part with
+   * its input summary and decision, which its result or denial then ends.
+   */
+  seedDecidedCall(call: {
+    toolCallId: string;
+    toolName: string;
+    input: unknown;
+    approval: { id: string; approved: boolean; reason?: string };
+  }): UIMessageChunk[] {
+    const input = summarizeToolInput(
+      call.toolName,
+      this.maskInput(call.toolName, call.input)
+    );
+    this.toolIndex.set(call.toolCallId, this.list.length);
+    this.list.push({
+      type: "dynamic-tool",
+      toolName: call.toolName,
+      toolCallId: call.toolCallId,
+      state: "approval-responded",
+      input,
+      approval: call.approval,
+    });
+    return [
+      {
+        type: "tool-input-available",
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        input,
+        dynamic: true,
+      },
+      {
+        type: "tool-approval-request",
+        approvalId: call.approval.id,
+        toolCallId: call.toolCallId,
+      },
+      {
+        type: "tool-approval-response",
+        approvalId: call.approval.id,
+        approved: call.approval.approved,
+        ...(call.approval.reason !== undefined && {
+          reason: call.approval.reason,
+        }),
+      },
+    ];
+  }
+
+  private toolPart(toolCallId: string): ToolPart | undefined {
+    const index = this.toolIndex.get(toolCallId);
+    const current = index === undefined ? undefined : this.list[index];
+    return current?.type === "dynamic-tool" ? current : undefined;
+  }
+
+  private replaceTool(toolCallId: string, part: ToolPart): void {
+    const index = this.toolIndex.get(toolCallId);
+    if (index !== undefined) this.list[index] = part;
+  }
+
   private openTextPart(id: string): TextUIPart {
     const text: TextUIPart = { type: "text", text: "", state: "streaming" };
     this.list.push(text);
@@ -274,6 +443,11 @@ export class TurnRecorder {
     const current = index === undefined ? undefined : this.list[index];
     if (index === undefined || current?.type !== "dynamic-tool") return false;
     const { toolName, input } = current;
+    // An approved call keeps its approval on its result.
+    const approval =
+      current.approval?.approved === true
+        ? { approval: { ...current.approval, approved: true as const } }
+        : {};
     this.list[index] =
       "output" in end
         ? {
@@ -283,6 +457,7 @@ export class TurnRecorder {
             state: "output-available",
             input,
             output: end.output,
+            ...approval,
           }
         : {
             type: "dynamic-tool",
@@ -291,6 +466,7 @@ export class TurnRecorder {
             state: "output-error",
             input,
             errorText: end.errorText,
+            ...approval,
           };
     return true;
   }

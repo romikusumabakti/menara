@@ -729,6 +729,7 @@ describe("the question lists its uploads", () => {
         ],
         attachmentIds: [],
         uploads: [],
+        continuation: null,
       },
       "source note"
     );

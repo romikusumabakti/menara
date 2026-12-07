@@ -48,7 +48,12 @@ import type { AssistantPart } from "./turn-parts";
  * before calling any of it.
  */
 
-export type MessageStatus = "queued" | "streaming" | "done" | "failed";
+export type MessageStatus =
+  | "queued"
+  | "streaming"
+  | "done"
+  | "failed"
+  | "awaiting_approval";
 
 /** The longest conversation title, taken from the first message. */
 export const TITLE_MAX_CHARS = 80;
@@ -963,7 +968,13 @@ export async function failQueuedMessage(
 ): Promise<void> {
   await db
     .update(assistantMessages)
-    .set({ status: "failed", errorCode, finishedAt: now })
+    .set({
+      status: "failed",
+      errorCode,
+      finishedAt: now,
+      continuation: null,
+      pendingTurn: null,
+    })
     .where(
       and(
         eq(assistantMessages.id, messageId),
@@ -984,7 +995,14 @@ export async function stopPendingAnswer(
 ): Promise<string | null> {
   const [stopped] = await db
     .update(assistantMessages)
-    .set({ status: "failed", errorCode: "assistant.stopped", finishedAt: now })
+    .set({
+      status: "failed",
+      errorCode: "assistant.stopped",
+      finishedAt: now,
+      // An unfinished turn's approval state goes with it.
+      continuation: null,
+      pendingTurn: null,
+    })
     .where(
       and(
         eq(assistantMessages.conversationId, conversationId),

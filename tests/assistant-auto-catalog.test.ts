@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  assistantActions,
+  buildTools as buildAllTools,
+} from "@/lib/assistant/action-tools";
 import { createAutoToolContext } from "@/lib/assistant/auto-context";
-import { autoToolCatalog, buildTools } from "@/lib/assistant/tool-defs";
+import { autoToolCatalog } from "@/lib/assistant/tool-defs";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 
 vi.mock("@/lib/assistant/viewer", async (importOriginal) => ({
@@ -26,6 +30,23 @@ const viewerAs = (orgRole: AssistantViewer["orgRole"]): AssistantViewer => ({
   },
 });
 
+/**
+ * The Assistant's own tools (its reads, sent with their model-facing
+ * schemas): the registry's other actions and find_actions are covered by
+ * tests/assistant-action-tools.test.ts.
+ */
+const buildTools = (...args: Parameters<typeof buildAllTools>) => {
+  const [context] = args;
+  const own = new Set(
+    assistantActions(context.viewer.scope, context.mode)
+      .filter((action) => action.strictReady)
+      .map((action) => action.name)
+  );
+  return Object.fromEntries(
+    Object.entries(buildAllTools(...args)).filter(([name]) => own.has(name))
+  ) as ReturnType<typeof buildAllTools>;
+};
+
 const catalogNames = (viewer: AssistantViewer) =>
   autoToolCatalog(viewer).map((entry) => entry.name);
 
@@ -35,7 +56,9 @@ describe("autoToolCatalog", () => {
     async (role) => {
       const viewer = viewerAs(role);
       const ctx = await createAutoToolContext(viewer, { timeZone: "UTC" });
-      const offered = Object.keys(buildTools(ctx, async () => {})).filter(
+      const offered = Object.keys(
+        buildTools({ ...ctx, conversationId: "conversation-1" }, async () => {})
+      ).filter(
         (name) =>
           ![
             "read_upload",
@@ -48,10 +71,11 @@ describe("autoToolCatalog", () => {
     }
   );
 
-  it("omits list_tables/query_database for a viewer without database tools", () => {
-    expect(catalogNames(viewerAs("qa"))).not.toContain("query_database");
-    expect(catalogNames(viewerAs("qa"))).not.toContain("list_tables");
-    expect(catalogNames(viewerAs("admin"))).toContain("query_database");
+  it("leaves list_tables/query_database to the DB client actions", () => {
+    for (const role of ["admin", "engineer", "qa"] as const) {
+      expect(catalogNames(viewerAs(role))).not.toContain("query_database");
+      expect(catalogNames(viewerAs(role))).not.toContain("list_tables");
+    }
   });
 
   it("leaves read_attachment out: its core reads only attachments ticked on a chat message", () => {

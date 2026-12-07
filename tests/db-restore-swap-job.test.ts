@@ -767,6 +767,26 @@ describe("restoreBySwap, PostgreSQL", () => {
     expect(server.names()).toEqual([D, PG_PREVIOUS, ...others].sort());
   });
 
+  it("refuses a restore meant for a new database when D exists, touching nothing (restoreTargetExists)", async () => {
+    const server = fakeServer("postgres", [D, PG_PREVIOUS]);
+    recordCopy(PG_PREVIOUS);
+    await expect(
+      restoreBySwap(context(server), { ...pgRestore, expectAbsent: true })
+    ).rejects.toMatchObject({
+      code: "restoreTargetExists",
+      params: { database: D },
+    });
+    expect(server.labels).toEqual(["list"]);
+    expect(server.names()).toEqual([D, PG_PREVIOUS].sort());
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+  });
+
+  it("restores a new database when D is still absent", async () => {
+    const server = fakeServer("postgres", ["other"]);
+    await restoreBySwap(context(server), { ...pgRestore, expectAbsent: true });
+    expect(server.names()).toEqual([D, "other"].sort());
+  });
+
   it("refuses a previous copy the bookkeeping does not know (restoreNameReserved)", async () => {
     const server = fakeServer("postgres", [D, PG_PREVIOUS]);
     await expect(
@@ -1401,6 +1421,36 @@ describe("the restore job", () => {
       D,
       expect.objectContaining({ restoredBy: USER, runId: RUN })
     );
+  });
+
+  it("refuses a restore meant for a new database once D exists, under the lock (restoreTargetExists)", async () => {
+    const commands: string[] = [];
+    ssh.executeRemoteCommand.mockImplementation(
+      async (_c: unknown, command: string) => {
+        commands.push(command);
+        if (command.includes("encode(convert_to(datname")) return hex(D);
+        return "";
+      }
+    );
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: PG_ENV,
+          filename: "acme_2026-12-01.sql.gz",
+          runId: RUN,
+          expectAbsent: true,
+        })
+      )
+    ).rejects.toMatchObject({ code: "restoreTargetExists" });
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN,
+      expect.objectContaining({ code: "restoreTargetExists" }),
+      expect.anything()
+    );
+    for (const c of commands) {
+      expect(c).not.toMatch(/DROP DATABASE|RENAME TO|CREATE DATABASE/);
+    }
+    expect(locks.held.size).toBe(0);
   });
 
   it("records a failed SQL Server swap with the restoreSwapFailed code", async () => {

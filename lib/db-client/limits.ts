@@ -8,6 +8,13 @@ export const PAGE_ROWS = 1_000;
 export const RESULT_ROWS = 50_000;
 /** A cell's text or bytes past this are cut (`truncatedCells`). */
 export const CELL_LIMIT = 64 * 1024;
+/**
+ * An agent's bounds (batch 12a Ruling 22): rows per page and characters
+ * (bytes) per cell an MCP client or the Assistant gets at once; the rest of
+ * a result through fetch_more_rows, cut cells marked as for people.
+ */
+export const AGENT_PAGE_ROWS = 100;
+export const AGENT_CELL_LIMIT = 32 * 1024;
 /** An open transaction without activity is rolled back after this. */
 export const TX_IDLE_MS = 5 * 60_000;
 /**

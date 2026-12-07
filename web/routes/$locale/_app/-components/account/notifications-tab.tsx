@@ -56,6 +56,7 @@ const GROUPS = [
   { key: "runs", kinds: ["run_failed", "run_succeeded"] },
   { key: "jira", kinds: ["jira_push_failed"] },
   { key: "servers", kinds: ["server_disk_low", "server_disk_recovered"] },
+  { key: "approvals", kinds: ["approval_requested"] },
 ] as const satisfies readonly {
   key: string;
   kinds: readonly NotificationType[];

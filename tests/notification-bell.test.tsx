@@ -170,6 +170,10 @@ describe("groupNotifications", () => {
         { server: "web-1" },
         { type: "server_disk_recovered", href: "/servers/s1" }
       ),
+      n(
+        { channel: "mcp", client: "ACME Agent" },
+        { type: "approval_requested", href: "/approvals/a1" }
+      ),
     ]);
     const titles = [...popup.querySelectorAll("[data-slot=title]")].map(
       (el) => el.textContent
@@ -182,7 +186,23 @@ describe("groupNotifications", () => {
       "Deploy succeeded · ACME · Staging",
       "Disk on web-1 is critically low",
       "Disk on web-1 is back to normal",
+      "ACME Agent asks for your approval",
     ]);
+  });
+
+  it("marks an approval request with its own icon", async () => {
+    const popup = await open([
+      n(
+        { channel: "assistant", client: "" },
+        { type: "approval_requested", href: "/approvals/a1" }
+      ),
+    ]);
+    expect(
+      popup.querySelector("svg.lucide-shield-question-mark")
+    ).not.toBeNull();
+    expect(popup.querySelector("[data-slot=title]")?.textContent).toBe(
+      "The Assistant asks for your approval"
+    );
   });
 
   it("links to the notification settings", async () => {

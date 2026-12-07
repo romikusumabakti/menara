@@ -195,6 +195,7 @@
     "issue_status_changed": "انتقلت {key}-{number} إلى {status, select, open {مفتوحة} in_progress {قيد التنفيذ} resolved {تم الحل} closed {مغلقة} other {{status}}} · {title}",
     "server_disk_low": "القرص على {server} {status, select, critical {شبه ممتلئ} other {يوشك على الامتلاء}}",
     "server_disk_recovered": "عاد القرص على {server} إلى وضعه الطبيعي",
+    "approval_requested": "{channel, select, assistant {يطلب المساعد موافقتك} other {يطلب {client} موافقتك}}",
     "settings": "إعدادات الإشعارات",
     "test_title": "إشعار تجريبي",
     "test_body": "الإشعارات الفورية تعمل على هذا الجهاز."
@@ -1445,7 +1446,8 @@
         "issues": "المشكلات",
         "runs": "المهام",
         "jira": "Jira",
-        "servers": "الخوادم"
+        "servers": "الخوادم",
+        "approvals": "الموافقات"
       },
       "kinds": {
         "issue_assigned": "إسناد مشكلة إليّ",
@@ -1456,7 +1458,8 @@
         "run_succeeded": "نجاح مهمتي",
         "jira_push_failed": "تعذّر إرسال تغييري إلى Jira",
         "server_disk_low": "انخفاض المساحة على قرص خادم",
-        "server_disk_recovered": "عودة قرص خادم إلى وضعه الطبيعي"
+        "server_disk_recovered": "عودة قرص خادم إلى وضعه الطبيعي",
+        "approval_requested": "وكيل يطلب موافقتي"
       },
       "device": {
         "title": "هذا الجهاز",
@@ -2093,6 +2096,8 @@
     "dbClientInvalidEdit": "تعذّر تطبيق التغيير على {table}: {reason, select, keyMismatch {يجب تحديد الصف بمفتاحه الأساسي كاملًا} unknownColumn {لا يحتوي الجدول على العمود {column}} noValues {لا يوجد ما يُغيَّر} unknownTable {الجدول غير موجود أو لا يراه تسجيل الدخول هذا} count {أرسل من 1 إلى 1000 تغيير في المرة الواحدة} other {صيغة التغيير غير صالحة}}.",
     "dbClientInvalidRead": "تعذّرت قراءة {table} بهذه الطريقة: {reason, select, unknownTable {الجدول أو العرض غير موجود أو لا يراه تسجيل الدخول هذا} unknownColumn {لا يحتوي على العمود {column}} sort {صيغة الترتيب غير صالحة} filterOp {عامل التصفية هذا غير متاح} filterValue {تحتاج التصفية على {column} إلى قيمة لا تتجاوز 4096 حرفًا} count {استخدم 20 عامل تصفية على الأكثر} cursor {لم يعد موضع الصفحة مطابقًا، أعد تحميل الجدول} limit {اطلب من 1 إلى 1000 صف في كل صفحة} other {صيغة الطلب غير صالحة}}.",
     "dbClientReadOnlyAccess": "وصولك إلى قاعدة البيانات هذه للقراءة فقط.",
+    "dbClientWriteNeedsExecute": "هذه الأداة للقراءة فقط: {count, plural, one {عبارة واحدة ستغيّر} two {عبارتان ستغيّران} few {# عبارات ستغيّر} many {# عبارة ستغيّر} other {# عبارة ستغيّر}} البيانات. شغّلها باستخدام execute_sql.",
+    "dbClientTransactionOpen": "توجد معاملة مفتوحة في هذه الجلسة. يعمل query_database ضمن معاملة خاصة به للقراءة فقط: أنهِ المعاملة المفتوحة أولًا، أو استخدم execute_sql داخلها.",
     "dbClientScriptTooLarge": "النص البرمجي طويل جدًا (أكثر من {max} حرف).",
     "dbClientPermissionDenied": "رفضت قاعدة البيانات هذا الإجراء لتسجيل دخولك ({engineCode}): {message}",
     "dbClientStatementFailed": "فشلت العبارة ({engineCode}): {message}",
@@ -2103,7 +2108,6 @@
     "dbClientSavedQueryReadOnly": "لا يمكن تغيير هذا الاستعلام المحفوظ إلا من قِبل كاتبه.",
     "dbClientSavedQueryLimit": "لديك بالفعل {max} استعلامًا محفوظًا في هذا المشروع. احذف بعضها أولًا.",
     "oauthConsentInvalid": "طلب التفويض هذا غير صالح أو منتهي الصلاحية. ابدأ من جديد من التطبيق.",
-    "mcpEnvironmentReadOnly": "لا يمكن للوكلاء التغيير إلا في بيئات dev وQA وsandbox. استخدم {{APP_NAME}} مباشرةً لهذه البيئة.",
     "mockTimeFreezeUnsupported": "لا تحتوي هذه البيئة على واجهة برمجة للساعة، لذا لا يمكن تجميد ساعتها. استخدم الانتقال أو التقديم أو إعادة الضبط بدلاً من ذلك.",
     "mockTimeInvalidInput": "طلب تغيير الوقت المحاكى غير صالح: تحقق من {field}.",
     "mockTimeClockFailed": "تعذّر تغيير الساعة: {reason, select, unreachable {تعذّر الوصول إليها} other {رفضتها واجهة الساعة أو الخادم}}.",
@@ -2116,7 +2120,36 @@
     "databaseIsPreviousCopy": "{database} هي النسخة السابقة لـ {of} احتفظت بها عملية استعادة. تراجع عنها أو احذفها من {of} بدلًا من ذلك.",
     "restoreNameReserved": "{name} اسم تستخدمه عمليات الاستعادة لنسخها الخاصة. اختر اسمًا آخر.",
     "previousCopyNotAdoptable": "تحتفظ {database} بنسختها السابقة كتفريغ أمان في مجلد النسخ الاحتياطية، لذا لا توجد قاعدة بيانات لتسجيلها.",
-    "restoreLocationBusy": "توجد عملية استعادة أو تراجع أو حذف أخرى لـ {database} قيد التشغيل. أعد المحاولة بعد انتهائها."
+    "restoreLocationBusy": "توجد عملية استعادة أو تراجع أو حذف أخرى لـ {database} قيد التشغيل. أعد المحاولة بعد انتهائها.",
+    "agentEnvironmentReadOnly": "لا يمكن للوكلاء تغيير سوى بيئات التطوير واختبار الجودة والبيئات التجريبية، وبيئات العرض التوضيحي بموافقتك. هذه البيئة {kind, select, release {بيئة إصدار} prod {بيئة إنتاج} other {بلا نوع محدد}}، لذا استخدم تطبيق الويب لها.",
+    "actionNotFound": "لا يوجد إجراء باسم {name}.",
+    "approvalRequired": "يحتاج هذا الاستدعاء إلى موافقتك. وافق عليه، ثم يمكن للوكيل تكرار الاستدعاء نفسه.",
+    "approvalDenied": "تم رفض هذا الاستدعاء.",
+    "approvalExpired": "انتهت صلاحية هذه الموافقة بعد 10 دقائق. على الوكيل أن يطلبها من جديد.",
+    "approvalAlreadyUsed": "استُخدمت هذه الموافقة بالفعل في استدعاء سابق.",
+    "approvalMismatch": "تخص هذه الموافقة استدعاءً آخر.",
+    "approvalStale": "لم تعد هذه الموافقة تغطي هذا الاستدعاء: فهو يحتاج الآن إلى المزيد (مثلًا أصبحت بيئته بيئة إنتاج). اطلب الموافقة مجددًا.",
+    "approvalAlreadyDecided": "تم البت في هذه الموافقة بالفعل.",
+    "approvalImpersonation": "لا يمكن البت في الموافقات أثناء انتحال صفة مستخدم.",
+    "assistantWriteLimited": "تغييرات كثيرة جدًا من هذه المحادثة. حاول مرة أخرى بعد {retryAfterSeconds} ثانية.",
+    "approvalNotNeeded": "لا يحتاج هذا التغيير إلى موافقة.",
+    "databaseIsConfigured": "{database} هي قاعدة البيانات المهيأة لهذه البيئة، لذا لا يمكن حذفها أو إعادة تسميتها.",
+    "databaseRenameSameName": "يجب أن يختلف الاسم الجديد عن {database}.",
+    "restoreTargetExists": "{database} موجودة بالفعل. استعد فوقها، أو اختر اسمًا غير مستخدم لقاعدة بيانات جديدة.",
+    "restoreSourceEngineMismatch": "تستخدم {source} محرك قواعد بيانات آخر، لذا لا يمكن استعادة نسخها الاحتياطية هنا.",
+    "targetNotFound": "هدف النشر هذا لم يعد موجودًا.",
+    "targetServerNotInEnvironment": "خدمات البيئة لا تعمل على هذا الخادم.",
+    "targetKindImmutable": "لا يمكن تغيير نوع هدف النشر.",
+    "targetFieldsForeign": "هدف من النوع {kind} لا يحتوي على {fields}.",
+    "attachmentNotFound": "لم يُعثر على المرفق في هذه المشكلة.",
+    "attachmentNotText": "لا يمكن قراءة {filename} كنص. يمكن قراءة ملفات PDF وWord وXLSX والملفات النصية.",
+    "attachmentUnreadable": "تعذّرت قراءة {filename}: {reason, select, tooComplex {الملف كبير جدًا أو معقد جدًا} other {محتواه غير صالح لنوعه}}.",
+    "attachmentUnavailable": "تعذّر تحميل المرفق، أو أنه كبير جدًا.",
+    "savedViewNotFound": "ليست لديك طريقة عرض محفوظة باسم \"{name}\".",
+    "toolRefused": "رُفض الطلب: {message}",
+    "unknownServer": "لا يوجد خادم \"{name}\" في هذه البيئة.",
+    "unknownTunnel": "لا يوجد نفق بعيد \"{name}\".",
+    "unknownZone": "لا توجد منطقة \"{name}\"."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -3050,6 +3083,7 @@
     "releaseCreated": "{actor} marked {component} {version} of {project} as a release",
     "releaseDownloaded": "{actor} downloaded release {version} of {component} in {project}",
     "releaseDeleted": "{actor} deleted release {version} of {component} in {project}",
+    "releaseNotesUpdated": "عدّل {actor} ملاحظات الإصدار {version} من {component} في {project}",
     "files": {
       "read": "{actor} فتح {path} على {target}",
       "save": "{actor} حفظ {path} على {target}",
@@ -3086,7 +3120,12 @@
     "proxmoxConnectionDeleted": "حذف {actor} اتصال Proxmox ‏{connection}",
     "proxmoxConnectionCertificateTrusted": "وثق {actor} بشهادة جديدة لاتصال Proxmox ‏{connection} ‏(كانت {previous}، وأصبحت {fingerprint})",
     "databaseRestoreUndone": "{actor} طلب التراجع عن استعادة {database} في {environment}",
-    "databasePreviousCopyDeleted": "{actor} حذف النسخة السابقة لـ {database} في {environment}{forgotten, select, true { (السجل فقط: تبقى النسخة على الخادم الذي نُقلت منه قاعدة البيانات)} other {}}"
+    "databasePreviousCopyDeleted": "{actor} حذف النسخة السابقة لـ {database} في {environment}{forgotten, select, true { (السجل فقط: تبقى النسخة على الخادم الذي نُقلت منه قاعدة البيانات)} other {}}",
+    "approvalRequested": "{channel, select, assistant {طُلب من {actor} في محادثة مع المساعد الموافقة على {action}} other {طُلب من {actor} الموافقة على {action}}}",
+    "approvalApproved": "وافق {actor} على {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
+    "approvalDenied": "رفض {actor} {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
+    "approvalExpired": "انتهت صلاحية موافقة على {action} لـ {actor} ({channel, select, assistant {المساعد} other {{client}}})",
+    "databasePreviousCopyAdopted": "{actor} احتفظ بقاعدة البيانات الموجودة على الخادم كإصدار سابق لـ {database} في {environment}"
   },
   "jira": {
     "title": "Jira",
@@ -4817,7 +4856,99 @@
       "get_server": "خادم",
       "recent_activity": "سجل النشاط",
       "list_tables": "جداول قاعدة البيانات",
-      "query_database": "استعلام قاعدة البيانات"
+      "query_database": "استعلام قاعدة البيانات",
+      "create_issue": "إنشاء مشكلة",
+      "update_issue": "تحديث مشكلة",
+      "add_issue_comment": "تعليق على مشكلة",
+      "deploy": "نشر",
+      "rollback": "تراجع",
+      "get_run": "تشغيل",
+      "find_actions": "البحث عن إجراءات",
+      "acknowledge_failed_runs": "الإقرار بعمليات التشغيل الفاشلة",
+      "adopt_environment_domain": "اعتماد نطاق البيئة",
+      "adopt_previous_copy": "الاحتفاظ كإصدار سابق",
+      "apply_table_edits": "تعديل صفوف جدول",
+      "bulk_delete_issues": "حذف مشكلات",
+      "bulk_update_issues": "تعديل مشكلات دفعة واحدة",
+      "cancel_query": "إلغاء الاستعلام الجاري",
+      "cancel_teardown": "إلغاء الإزالة",
+      "commit_transaction": "تثبيت معاملة قاعدة البيانات",
+      "control_service": "إعادة تشغيل خدمة أو تشغيلها أو إيقافها",
+      "create_backup": "نسخ قاعدة بيانات احتياطيًا",
+      "create_database": "إنشاء قاعدة بيانات",
+      "create_deploy_target": "إضافة هدف نشر",
+      "create_document": "إنشاء مستند معرفة",
+      "create_environment": "إنشاء بيئة",
+      "create_release": "إنشاء إصدار",
+      "create_saved_view": "حفظ طريقة عرض للمشكلات",
+      "delete_backups": "حذف النسخ الاحتياطية",
+      "delete_deploy_target": "حذف هدف نشر",
+      "delete_environment": "إزالة بيئة من Menara",
+      "delete_issue": "حذف مشكلة",
+      "delete_issue_attachment": "حذف مرفق مشكلة",
+      "delete_previous_copy": "حذف إصدار سابق",
+      "delete_release": "حذف إصدار",
+      "delete_saved_view": "حذف طريقة عرض محفوظة",
+      "disable_assistant_db_access": "إيقاف وصول المساعد إلى قاعدة البيانات",
+      "disable_db_client_access": "إيقاف وصول عميل قاعدة البيانات",
+      "drop_database": "حذف قاعدة بيانات",
+      "enable_assistant_db_access": "تشغيل وصول المساعد إلى قاعدة البيانات",
+      "enable_db_client_access": "تشغيل وصول عميل قاعدة البيانات",
+      "execute_sql": "تشغيل SQL على قاعدة بيانات",
+      "fetch_more_rows": "تحميل المزيد من صفوف النتيجة",
+      "force_unlock_deploys": "فتح قفل النشر بالقوة",
+      "get_db_client_access": "التحقق من الوصول إلى عميل قاعدة البيانات",
+      "get_deploy_lock": "عرض قفل النشر",
+      "get_environment_domain": "عرض نطاق البيئة",
+      "get_environment_storage": "عرض تخزين البيئة",
+      "get_jira_link": "عرض ربط مشروع بـ Jira",
+      "get_mock_time": "عرض الوقت المحاكى",
+      "get_release_download": "عرض تفاصيل تنزيل إصدار",
+      "get_teardown": "عرض الإزالة",
+      "import_repository": "استيراد مستودع",
+      "link_jira_project": "ربط مشروع بـ Jira",
+      "list_backups": "عرض النسخ الاحتياطية",
+      "list_config_components": "عرض المكونات ذات الإعدادات فقط",
+      "list_databases": "عرض قواعد البيانات",
+      "list_deploy_targets": "عرض أهداف النشر",
+      "list_domain_access_policies": "عرض سياسات Access للنطاق",
+      "list_environment_runs": "عرض عمليات التشغيل في البيئة",
+      "list_importable_repositories": "عرض المستودعات القابلة للاستيراد",
+      "list_issue_attachments": "عرض مرفقات مشكلة",
+      "list_labels": "عرض التسميات",
+      "list_previous_copies": "عرض الإصدارات السابقة",
+      "list_release_config_environments": "عرض بيئات إعدادات الإصدار",
+      "list_releases": "عرض الإصدارات",
+      "list_saved_views": "عرض طرق العرض المحفوظة",
+      "lock_deploys": "قفل عمليات النشر",
+      "move_document": "نقل مستند معرفة",
+      "read_issue_attachment": "قراءة مرفق مشكلة",
+      "read_table": "قراءة صفوف جدول",
+      "record_test_run": "تسجيل تشغيل اختبار",
+      "refresh_jira_status_map": "تحديث خريطة حالات Jira",
+      "remove_environment_domain": "إزالة نطاق البيئة",
+      "remove_environment_storage": "إزالة تخزين البيئة",
+      "rename_database": "إعادة تسمية قاعدة بيانات",
+      "restore_database": "استعادة قاعدة بيانات",
+      "retry_teardown": "إعادة محاولة الإزالة",
+      "rollback_transaction": "التراجع عن معاملة قاعدة البيانات",
+      "set_backup_note": "تعيين ملاحظة نسخة احتياطية",
+      "set_environment_domain": "تعيين نطاق البيئة",
+      "set_environment_storage": "تعيين تخزين البيئة",
+      "set_issue_status": "تغيير حالة مشكلة",
+      "set_mock_time": "تغيير الوقت الوهمي",
+      "start_teardown": "حذف بيئة نهائيًا",
+      "sync_jira_project": "مزامنة مشروع مع Jira",
+      "test_environment_storage": "اختبار تخزين البيئة",
+      "unacknowledge_runs": "التراجع عن الإقرار بعمليات التشغيل",
+      "undo_restore": "التراجع عن استعادة",
+      "unlink_jira_project": "إلغاء ربط مشروع بـ Jira",
+      "unlock_deploys": "إلغاء قفل عمليات النشر",
+      "update_deploy_target": "تغيير هدف نشر",
+      "update_document": "تعديل مستند معرفة",
+      "update_environment": "تغيير بيئة",
+      "update_release_notes": "تغيير ملاحظات الإصدار",
+      "list_issue_test_runs": "تشغيلات اختبار المشكلة"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -4902,7 +5033,9 @@
         "release": "الإصدار",
         "other": "التشغيل"
       }
-    }
+    },
+    "approvalRefused": "{tool}: تم رفض هذا التغيير.",
+    "awaitingApproval": "بانتظار موافقتك. يستمر الرد بعد أن توافق أو ترفض."
   },
   "oauthConsent": {
     "title": "هل تسمح لـ {client} باستخدام حسابك على {{APP_NAME}}؟",
@@ -4914,14 +5047,15 @@
     "scopesHeading": "سيتمكن هذا التطبيق من:",
     "alwaysIncluded": "مضمَّن دائمًا",
     "scopeRead": "عرض المشاريع والمشكلات والبيئات وعمليات النشر والخوادم والشيفرة والمعرفة التي يمكنك رؤيتها",
-    "scopeDatabaseRead": "الاستعلام من قواعد البيانات التي فُعِّل فيها وصول المساعد إلى قاعدة البيانات",
+    "scopeDatabaseRead": "قراءة قواعد البيانات عبر عميل قاعدة البيانات حيث يكون وصوله مفعّلًا، بمستوى وصولك: الجداول والصفوف والاستعلامات للقراءة فقط (query_database)",
     "scopeDatabaseReadWarning": "تُرسَل نتائج الاستعلامات إلى نموذج الذكاء الاصطناعي الذي يستخدمه هذا التطبيق.",
-    "scopeIssuesWrite": "إنشاء المشكلات وتحديثها وإضافة التعليقات باسمك",
-    "scopeDeploysWrite": "نشر بيئات التطوير وضمان الجودة والاختبار وإرجاعها، وقفل عمليات النشر وفتحها، باسمك",
+    "scopeIssuesWrite": "إنشاء المشكلات وتعديلها وحذفها باسمك (التعليقات والحالات وتشغيلات الاختبار والعروض المحفوظة والمرفقات وروابط Jira) والإقرار بعمليات التشغيل الفاشلة؛ ينتظر الحذف وتغيير روابط Jira موافقتك",
+    "scopeDeploysWrite": "نشر الإصدارات وإرجاعها، وقفل عمليات النشر وفتحها، وإدارة أهداف النشر والإصدارات واستيراد المستودعات باسمك: مباشرةً في بيئات التطوير وضمان الجودة والاختبار (ينتظر الحذف وفتح القفل قسرًا موافقتك)، وفي بيئات العرض التوضيحي بعد موافقتك، وفي بيئات الإصدار والإنتاج للمسؤولين وفريق البنية التحتية فقط بعد موافقتك",
     "scopeKnowledgeWrite": "إنشاء مستندات قاعدة المعرفة وتحريرها ونشرها ونقلها باسمك",
-    "scopeDatabasesWrite": "نسخ قواعد البيانات احتياطيًا وإنشاؤها في بيئات التطوير وضمان الجودة والاختبار باسمك",
-    "scopeServicesWrite": "إعادة تشغيل الخدمات وتشغيلها وإيقافها في بيئات التطوير وضمان الجودة والاختبار باسمك",
-    "scopeClockWrite": "تغيير الساعة المحاكاة في بيئات التطوير وضمان الجودة والاختبار باسمك",
+    "scopeDatabasesWrite": "نسخ قواعد البيانات احتياطيًا وإنشاؤها وإعادة تسميتها واستعادتها وحذفها، وحذف النسخ الاحتياطية باسمك: مباشرةً في بيئات التطوير وضمان الجودة والاختبار (ينتظر حذف قاعدة بيانات أو الاستعادة فوقها وأي حذف أو تراجع موافقتك)، وفي بيئات العرض التوضيحي بعد موافقتك، وفي بيئات الإصدار والإنتاج للمسؤولين وفريق البنية التحتية فقط بعد موافقتك. وكذلك تشغيل SQL وتعديل صفوف الجداول عبر عميل قاعدة البيانات (execute_sql وapply_table_edits وcommit_transaction) بمستوى وصولك؛ تنتظر الأوامر المدمّرة، وأي تغيير بوصول المسؤول المرفوع، موافقتك",
+    "scopeServicesWrite": "إعادة تشغيل الخدمات وتشغيلها وإيقافها باسمك: مباشرةً في بيئات التطوير وضمان الجودة والاختبار (ينتظر الإيقاف دائمًا موافقتك)، وفي بيئات العرض التوضيحي بعد موافقتك، وفي بيئات الإصدار والإنتاج للمسؤولين وفريق البنية التحتية فقط بعد موافقتك",
+    "scopeClockWrite": "تغيير الساعة المحاكاة باسمك: مباشرةً في بيئات التطوير وضمان الجودة والاختبار، وفي بيئات العرض التوضيحي بعد موافقتك، وفي بيئات الإصدار والإنتاج للمسؤولين وفريق البنية التحتية فقط بعد موافقتك",
+    "scopeEnvironmentsWrite": "إنشاء البيئات وتعديلها وإزالتها مع نطاقاتها وتخزينها ووصولها إلى قواعد البيانات باسمك؛ تنتظر الإزالة والتفكيك والتغييرات الخاصة بالمسؤولين موافقتك، وتخضع التغييرات في بيئات العرض التوضيحي والإصدار والإنتاج للقاعدة نفسها التي تخضع لها عمليات النشر",
     "footer": "يمكنك إلغاء الوصول في أي وقت من الحساب › التطبيقات المتصلة.",
     "allow": "سماح",
     "deny": "رفض",
@@ -4994,7 +5128,8 @@
     "previousCopyExists": "لـ {database} نسخة سابقة احتفظت بها عملية استعادة. احذف تلك النسخة السابقة أولًا أو اختر اسمًا آخر.",
     "databaseIsPreviousCopy": "{database} هي النسخة السابقة لـ {of} احتفظت بها عملية استعادة. تراجع عنها أو احذفها من {of} بدلًا من ذلك.",
     "databaseRenameFailed": "{state, select, restored {تعذّرت إعادة تسمية {from} إلى {to} في منتصف العملية. تم التراجع عن إعادة التسمية، فاحتفظت {from} ونسختها السابقة باسميهما.} unchanged {تعذّرت إعادة تسمية {from} إلى {to} قبل إعادة تسمية أي شيء، لذا لم تتغير {from} ونسختها السابقة.} other {تعذّرت إعادة تسمية {from} إلى {to}، ولم يتمكن Menara من تحديد الاسم الذي تحمله كل قاعدة بيانات الآن. افحص قواعد البيانات على الخادم قبل أي إجراء آخر. لا تحاول مرة أخرى قبل الفحص.}}",
-    "diskFullPreviousCopy": "احذف النسخة السابقة ({size}) لتوفير مساحة."
+    "diskFullPreviousCopy": "احذف النسخة السابقة ({size}) لتوفير مساحة.",
+    "restoreTargetExists": "{database} موجودة بالفعل، لذا لم تبدأ الاستعادة إلى قاعدة بيانات جديدة ولم يُستبدل شيء. اختر اسمًا غير مستخدم، أو استعد فوق {database}."
   },
   "disk": {
     "column": "القرص",
@@ -5175,5 +5310,276 @@
     "unlinkTitle": "إلغاء الربط مع Proxmox؟",
     "unlinkDescription": "يبقى {name} خادمًا. تُزال فقط الصلة بضيف Proxmox؛ ولا يُمس Proxmox.",
     "unlinked": "تم إلغاء الربط."
+  },
+  "approvals": {
+    "title": "الموافقات",
+    "subtitle": "طلبات وكلائك التي تنتظر موافقتك.",
+    "pageTitle": "موافقة",
+    "allApprovals": "كل الموافقات",
+    "empty": "لا شيء ينتظر موافقتك.",
+    "requestedBy": "{channel, select, assistant {المساعد} other {{client}}}",
+    "environment": "البيئة",
+    "target": "الهدف",
+    "valueChanged": "تم التغيير",
+    "valueRemoved": "تمت الإزالة",
+    "reasonsLabel": "لماذا يحتاج إلى موافقتك",
+    "expiresIn": "تنتهي خلال {time}",
+    "approve": "موافقة",
+    "deny": "رفض",
+    "approved": "تمت الموافقة. يمكن للوكيل الآن تكرار الطلب.",
+    "denied": "تم الرفض.",
+    "decideFailed": "تعذّر حفظ قرارك.",
+    "status": {
+      "pending": "بانتظارك",
+      "approved": "تمت الموافقة",
+      "denied": "مرفوض",
+      "expired": "منتهية",
+      "consumed": "مستخدمة"
+    },
+    "reasons": {
+      "irreversible": "يحذف البيانات أو يستبدلها نهائيًا",
+      "stop": "يوقف خدمة قيد التشغيل",
+      "strong": "يتطلب تسجيل دخول قويًا",
+      "elevated": "يغيّر بيئة إصدار أو إنتاج أو بيئة بلا نوع",
+      "demo": "يغيّر بيئة عرض توضيحي",
+      "statement": "ينفّذ أمر قاعدة بيانات قد يفقد البيانات"
+    }
+  },
+  "actions": {
+    "dbClient": {
+      "access": "التحقق من الوصول إلى عميل قاعدة البيانات",
+      "listObjects": "عرض جداول قاعدة البيانات",
+      "query": "الاستعلام عن قاعدة بيانات",
+      "execute": "تشغيل SQL على قاعدة بيانات",
+      "readTable": "قراءة صفوف جدول",
+      "fetchMore": "تحميل المزيد من صفوف النتيجة",
+      "applyEdits": "تعديل صفوف جدول",
+      "commit": "تثبيت معاملة قاعدة البيانات",
+      "rollback": "التراجع عن معاملة قاعدة البيانات",
+      "cancel": "إلغاء الاستعلام الجاري",
+      "enableAccess": "تشغيل وصول عميل قاعدة البيانات",
+      "disableAccess": "إيقاف وصول عميل قاعدة البيانات"
+    },
+    "databases": {
+      "list": "عرض قواعد البيانات",
+      "listBackups": "عرض النسخ الاحتياطية",
+      "listPreviousCopies": "عرض الإصدارات السابقة",
+      "drop": "حذف قاعدة بيانات",
+      "rename": "إعادة تسمية قاعدة بيانات",
+      "restore": "استعادة قاعدة بيانات"
+    },
+    "backups": {
+      "delete": "حذف النسخ الاحتياطية"
+    },
+    "previousCopies": {
+      "undo": "التراجع عن استعادة",
+      "adopt": "الاحتفاظ كإصدار سابق",
+      "delete": "حذف إصدار سابق"
+    },
+    "deployTargets": {
+      "list": "عرض أهداف النشر",
+      "create": "إضافة هدف نشر",
+      "update": "تغيير هدف نشر",
+      "delete": "حذف هدف نشر",
+      "configComponents": "عرض المكونات ذات الإعدادات فقط"
+    },
+    "deploys": {
+      "forceUnlock": "فتح قفل النشر بالقوة",
+      "lockState": "عرض قفل النشر",
+      "list": "عرض عمليات النشر",
+      "lock": "قفل عمليات النشر",
+      "unlock": "إلغاء قفل عمليات النشر"
+    },
+    "releases": {
+      "list": "عرض الإصدارات",
+      "create": "إنشاء إصدار",
+      "downloadMetadata": "عرض تفاصيل تنزيل إصدار",
+      "configEnvironments": "عرض بيئات إعدادات الإصدار",
+      "updateNotes": "تغيير ملاحظات الإصدار",
+      "delete": "حذف إصدار"
+    },
+    "repositories": {
+      "import": "استيراد مستودع",
+      "importOptions": "عرض المستودعات القابلة للاستيراد"
+    },
+    "environments": {
+      "create": "إنشاء بيئة",
+      "update": "تغيير بيئة",
+      "delete": "إزالة بيئة من Menara",
+      "list": "عرض البيئات"
+    },
+    "teardown": {
+      "get": "عرض الإزالة",
+      "start": "حذف بيئة نهائيًا",
+      "retry": "إعادة محاولة الإزالة",
+      "cancel": "إلغاء الإزالة"
+    },
+    "domains": {
+      "get": "عرض نطاق البيئة",
+      "accessPolicies": "عرض سياسات Access للنطاق",
+      "add": "تعيين نطاق البيئة",
+      "remove": "إزالة نطاق البيئة",
+      "adopt": "اعتماد نطاق البيئة"
+    },
+    "storage": {
+      "get": "عرض تخزين البيئة",
+      "update": "تعيين تخزين البيئة",
+      "remove": "إزالة تخزين البيئة",
+      "test": "اختبار تخزين البيئة"
+    },
+    "assistantDb": {
+      "enable": "تشغيل وصول المساعد إلى قاعدة البيانات",
+      "disable": "إيقاف وصول المساعد إلى قاعدة البيانات"
+    },
+    "issues": {
+      "delete": "حذف مشكلة",
+      "bulkDelete": "حذف مشكلات",
+      "setStatus": "تغيير حالة مشكلة",
+      "list": "عرض المشكلات",
+      "bulkUpdate": "تعديل مشكلات دفعة واحدة"
+    },
+    "savedViews": {
+      "list": "عرض طرق العرض المحفوظة",
+      "create": "حفظ طريقة عرض للمشكلات",
+      "delete": "حذف طريقة عرض محفوظة"
+    },
+    "labels": {
+      "list": "عرض التسميات"
+    },
+    "jira": {
+      "link": "ربط مشروع بـ Jira",
+      "unlink": "إلغاء ربط مشروع بـ Jira",
+      "sync": "مزامنة مشروع مع Jira",
+      "get": "عرض ربط مشروع بـ Jira",
+      "refreshStatusMap": "تحديث خريطة حالات Jira"
+    },
+    "attachments": {
+      "list": "عرض مرفقات مشكلة",
+      "readText": "قراءة مرفق مشكلة",
+      "delete": "حذف مرفق مشكلة"
+    },
+    "runs": {
+      "listForEnvironment": "عرض عمليات التشغيل في البيئة",
+      "acknowledge": "الإقرار بعمليات التشغيل الفاشلة",
+      "unacknowledge": "التراجع عن الإقرار بعمليات التشغيل"
+    },
+    "clock": {
+      "get": "عرض الوقت المحاكى"
+    },
+    "projects": {
+      "list": "عرض المشاريع"
+    },
+    "files": {
+      "list": "عرض ملفات المستودع"
+    },
+    "code": {
+      "search": "البحث في الشيفرة"
+    },
+    "file": {
+      "read": "قراءة ملف من المستودع"
+    },
+    "issue": {
+      "get": "عرض مشكلة",
+      "create": "إنشاء مشكلة",
+      "update": "تعديل مشكلة"
+    },
+    "knowledge": {
+      "search": "البحث في المعرفة",
+      "read": "قراءة مستند معرفة"
+    },
+    "commits": {
+      "list": "عرض الإيداعات"
+    },
+    "commit": {
+      "get": "عرض إيداع"
+    },
+    "environmentStatus": {
+      "get": "عرض حالة بيئة"
+    },
+    "serviceLogs": {
+      "get": "قراءة سجلات خدمة"
+    },
+    "deploy": {
+      "get": "عرض عملية نشر",
+      "run": "نشر إصدار مبني",
+      "rollback": "التراجع عن عملية نشر"
+    },
+    "builds": {
+      "list": "عرض عمليات البناء"
+    },
+    "people": {
+      "list": "عرض الأشخاص"
+    },
+    "overview": {
+      "get": "عرض نظرة عامة"
+    },
+    "servers": {
+      "list": "عرض الخوادم"
+    },
+    "server": {
+      "get": "عرض خادم"
+    },
+    "activity": {
+      "recent": "عرض النشاط الأخير"
+    },
+    "run": {
+      "get": "عرض عملية تشغيل"
+    },
+    "attachment": {
+      "read": "قراءة مرفق محادثة"
+    },
+    "upload": {
+      "read": "قراءة ملف مرفوع"
+    },
+    "brdDraft": {
+      "propose": "صياغة مسودة BRD"
+    },
+    "jiraDraft": {
+      "propose": "صياغة مسودة مشكلة Jira"
+    },
+    "pinnedFiles": {
+      "list": "عرض ملفات المصادر المثبتة"
+    },
+    "pinnedCode": {
+      "search": "البحث في المصادر المثبتة"
+    },
+    "pinnedFile": {
+      "read": "قراءة ملف من المصادر المثبتة"
+    },
+    "pinnedCommits": {
+      "list": "عرض إيداعات المصادر المثبتة"
+    },
+    "pinnedCommit": {
+      "get": "عرض إيداع من المصادر المثبتة"
+    },
+    "issueComment": {
+      "add": "التعليق على مشكلة"
+    },
+    "testRun": {
+      "record": "تسجيل تشغيل اختبار"
+    },
+    "document": {
+      "create": "إنشاء مستند معرفة",
+      "update": "تعديل مستند معرفة",
+      "move": "نقل مستند معرفة"
+    },
+    "backup": {
+      "create": "نسخ قاعدة بيانات احتياطيًا"
+    },
+    "backupNote": {
+      "set": "تعيين ملاحظة نسخة احتياطية"
+    },
+    "database": {
+      "create": "إنشاء قاعدة بيانات"
+    },
+    "service": {
+      "control": "إعادة تشغيل خدمة أو تشغيلها أو إيقافها"
+    },
+    "mockTime": {
+      "set": "تغيير الوقت الوهمي"
+    },
+    "issueTestRuns": {
+      "list": "عرض تشغيلات اختبار مشكلة"
+    }
   }
 }

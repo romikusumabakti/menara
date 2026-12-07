@@ -8,6 +8,7 @@ const prunes = vi.hoisted(() => ({
   uploads: vi.fn(async () => {}),
   temporary: vi.fn(async () => {}),
   archives: vi.fn(async () => {}),
+  approvals: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/assistant/upload-prune", () => ({
   pruneUnsentUploads: prunes.uploads,
@@ -15,6 +16,9 @@ vi.mock("@/lib/assistant/upload-prune", () => ({
 }));
 vi.mock("@/server/services/environment-archives", () => ({
   pruneEnvironmentArchives: prunes.archives,
+}));
+vi.mock("@/lib/approvals/store", () => ({
+  expireStaleApprovals: prunes.approvals,
 }));
 
 const { processJob } = await import("@/lib/jobs/processor");
@@ -26,6 +30,7 @@ describe("scheduled prunes run with the payload the scheduler stores", () => {
     prunes.uploads.mockClear();
     prunes.temporary.mockClear();
     prunes.archives.mockClear();
+    prunes.approvals.mockClear();
   });
 
   it("assistant/uploads.prune", async () => {
@@ -41,5 +46,10 @@ describe("scheduled prunes run with the payload the scheduler stores", () => {
   it("environment/archives.prune", async () => {
     await processJob(job("environment/archives.prune", {}));
     expect(prunes.archives).toHaveBeenCalledOnce();
+  });
+
+  it("approvals/expire", async () => {
+    await processJob(job("approvals/expire", {}));
+    expect(prunes.approvals).toHaveBeenCalledOnce();
   });
 });

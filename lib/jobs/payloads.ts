@@ -61,6 +61,7 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
     // Set only by the Undo of a safety dump; the worker re-checks it against
     // the previous-copy record and deletableBackupFolder.
     sourceFolder: z.string().min(1).max(4096).optional(),
+    expectAbsent: z.boolean().optional(),
   }),
   // The database may be the environment's configured one (see above).
   "db/previous-copy.undo.requested": z.object({
@@ -144,6 +145,7 @@ const JOB_PAYLOAD_SCHEMAS: { [N in JobName]: z.ZodType<JobMap[N]> } = {
   "proxmox.sync": z.object({}).strict(),
   "assistant/uploads.prune": z.object({}).strict(),
   "assistant/temporary.prune": z.object({}).strict(),
+  "approvals/expire": z.object({}).strict(),
   "notifications/push": z.object({
     notificationId: uuidSchema,
     subscriptionIds: z

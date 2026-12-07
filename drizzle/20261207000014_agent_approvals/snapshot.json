@@ -1,0 +1,790 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "8f4bd1b8-c09d-4936-b7a3-a596a1cf2b0d",
+  "prevIds": [
+    "6f51825c-7d41-4d6b-8bb1-b3546885ddfb"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "notification_type"
+      ],
+      "writes": [
+        "s|enum|public.notification_type"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "agent_approvals"
+      ],
+      "writes": [
+        "s|tbl|public.agent_approvals",
+        "n|tbl|public.agent_approvals",
+        "e|tbl|public.agent_approvals",
+        "n|rel|public.agent_approvals",
+        "n|type|public.agent_approvals",
+        "n|rel|public.agent_approvals_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agent_approvals",
+        "agent_approvals_user_status_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_approvals_user_status_created_idx",
+        "n|idx|public.agent_approvals_user_status_created_idx",
+        "e|idx|public.agent_approvals_user_status_created_idx",
+        "n|rel|public.agent_approvals_user_status_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|col|public.agent_approvals.user_id",
+        "n|col|public.agent_approvals.status",
+        "n|col|public.agent_approvals.created_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agent_approvals",
+        "agent_approvals_open_binding_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_approvals_open_binding_idx",
+        "n|idx|public.agent_approvals_open_binding_idx",
+        "e|idx|public.agent_approvals_open_binding_idx",
+        "n|rel|public.agent_approvals_open_binding_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|col|public.agent_approvals.user_id",
+        "n|col|public.agent_approvals.channel",
+        "n|col|public.agent_approvals.action_id",
+        "n|col|public.agent_approvals.input_hash"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agent_approvals",
+        "agent_approvals_open_expires_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_approvals_open_expires_idx",
+        "n|idx|public.agent_approvals_open_expires_idx",
+        "e|idx|public.agent_approvals_open_expires_idx",
+        "n|rel|public.agent_approvals_open_expires_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|col|public.agent_approvals.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agent_approvals",
+        "agent_approvals_environment_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_approvals_environment_idx",
+        "n|idx|public.agent_approvals_environment_idx",
+        "e|idx|public.agent_approvals_environment_idx",
+        "n|rel|public.agent_approvals_environment_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|col|public.agent_approvals.environment_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "agent_approvals",
+        "agent_approvals_decided_by_idx"
+      ],
+      "writes": [
+        "s|idx|public.agent_approvals_decided_by_idx",
+        "n|idx|public.agent_approvals_decided_by_idx",
+        "e|idx|public.agent_approvals_decided_by_idx",
+        "n|rel|public.agent_approvals_decided_by_idx"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|col|public.agent_approvals.decided_by"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "agent_approvals"
+      ],
+      "writes": [
+        "s|fk|public.agent_approvals.agent_approvals_user_id_fkey",
+        "n|fk|public.agent_approvals.agent_approvals_user_id_fkey",
+        "e|fk|public.agent_approvals.agent_approvals_user_id_fkey",
+        "n|con|public.agent_approvals.agent_approvals_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.agent_approvals.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "agent_approvals"
+      ],
+      "writes": [
+        "s|fk|public.agent_approvals.agent_approvals_environment_id_fkey",
+        "n|fk|public.agent_approvals.agent_approvals_environment_id_fkey",
+        "e|fk|public.agent_approvals.agent_approvals_environment_id_fkey",
+        "n|con|public.agent_approvals.agent_approvals_environment_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|tbl|public.environments",
+        "n|sch|public",
+        "n|col|public.agent_approvals.environment_id",
+        "n|col|public.environments.id",
+        "e|uniqueness|public.environments.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "agent_approvals"
+      ],
+      "writes": [
+        "s|fk|public.agent_approvals.agent_approvals_decided_by_fkey",
+        "n|fk|public.agent_approvals.agent_approvals_decided_by_fkey",
+        "e|fk|public.agent_approvals.agent_approvals_decided_by_fkey",
+        "n|con|public.agent_approvals.agent_approvals_decided_by_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.agent_approvals.decided_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "agent_approvals",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "channel",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "client_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "client_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "conversation_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "action_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "input_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "summary",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "reasons",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "strong",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "environment_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'pending'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "created_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "expires_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "decided_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "decided_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "consumed_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_user_status_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_open_binding_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "channel",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "coalesce(\"client_id\", \"conversation_id\"::text)",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "action_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "input_hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"status\" in ('pending', 'approved')",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_open_expires_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"status\" in ('pending', 'approved')",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_environment_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "environment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_decided_by_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "decided_by",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_user_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_environment_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "environment_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "environments",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_decided_by_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "decided_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_status_check",
+        "value": "\"status\" in ('pending', 'approved', 'denied', 'expired', 'consumed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_channel_check",
+        "value": "\"channel\" in ('mcp', 'assistant')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"notification_type\"]",
+      "set": {
+        "values": [
+          "issue_assigned",
+          "run_failed",
+          "issue_mention",
+          "jira_push_failed",
+          "run_succeeded",
+          "issue_commented",
+          "issue_status_changed",
+          "server_disk_low",
+          "server_disk_recovered",
+          "approval_requested"
+        ]
+      }
+    }
+  ]
+}

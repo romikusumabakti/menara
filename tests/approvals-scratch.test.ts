@@ -1,0 +1,595 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+import type { AccessScope } from "@/lib/access-scope";
+import { defineAction } from "@/lib/actions/define";
+import { canonicalInputHash } from "@/lib/actions/input-hash";
+import * as schema from "@/lib/db/schema";
+
+// The approval store and decisions against a real Postgres: a request
+// writes a pending row, its notification and its activity row; the same
+// call reuses it; consuming answers pending / consumed exactly once (two
+// parallel consumes, one wins) / none for another input or client /
+// expired / denied; a weak session cannot decide a strong approval; only
+// the owner decides; the expiry sweep marks lapsed rows and audits them.
+// Same setup as notify-hooks-scratch.test.ts: the local menara-postgres
+// container, a scratch database migrated with `menara migrate` and dropped
+// afterwards; the queue and the bus are mocked (no Valkey).
+//
+//   APPROVALS_SCRATCH_DB=1 env -u SECRETS_KEY bun --bun vitest run tests/approvals-scratch.test.ts
+const enabled = process.env.APPROVALS_SCRATCH_DB === "1";
+const CONTAINER = "menara-postgres";
+const DB_NAME = "approvals_scratch";
+
+vi.mock("@/lib/auth", () => ({
+  auth: { api: { getSession: async () => null }, handler: vi.fn() },
+}));
+const queue = vi.hoisted(() => ({ jobs: [] as string[] }));
+vi.mock("@/lib/queue", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/queue")>()),
+  enqueue: async (name: string) => {
+    queue.jobs.push(name);
+  },
+}));
+vi.mock("@/lib/notifications/bus", () => ({
+  publishNotification: async () => {},
+}));
+
+function psql(db: string, args: string[]) {
+  return execFileSync(
+    "podman",
+    [
+      "exec",
+      CONTAINER,
+      "psql",
+      "-U",
+      "postgres",
+      "-d",
+      db,
+      "-q",
+      "-v",
+      "ON_ERROR_STOP=1",
+      ...args,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+  );
+}
+
+const OWNER = "00000000-0000-7000-8000-00000000a001";
+const OTHER = "00000000-0000-7000-8000-00000000a002";
+const CONVERSATION = "00000000-0000-7000-8000-00000000c001";
+
+const dropDatabase = defineAction({
+  id: "database.drop",
+  area: "databases",
+  titleKey: "actions.database.drop",
+  description: "Drop a database",
+  input: z.object({ environmentId: z.string(), database: z.string() }),
+  permission: { project: { database: ["drop"] } } as never,
+  strong: false,
+  environment: "agentRule",
+  risk: "destructive",
+  summary: (input) => ({
+    titleKey: "actions.database.drop",
+    params: { database: input.database },
+    target: input.database,
+  }),
+  run: async () => ({ dropped: true }),
+});
+
+const scope: AccessScope = {
+  userId: OWNER,
+  orgRole: "engineer",
+  projectRoles: {},
+  seesAllProjects: false,
+};
+const mcp = {
+  channel: "mcp",
+  client: "ACME Agent",
+  clientId: "client-1",
+} as const;
+const input = { environmentId: "env-1", database: "acme_qa" };
+const hash = canonicalInputHash("database.drop", input);
+/** The reasons the call has (request() asks for these). */
+const REASONS = ["irreversible"];
+const binding = {
+  userId: OWNER,
+  channel: "mcp" as const,
+  bindingKey: "client-1",
+  actionId: "database.drop",
+  inputHash: hash,
+};
+
+// The fields the decisions read; the rest of a better-auth session is unused.
+type DecidingSession = Parameters<
+  typeof import("@/lib/approvals/decide").decideApproval
+>[0];
+const session = (
+  userId: string,
+  signInMethod: string | null = "passkey"
+): DecidingSession =>
+  ({
+    user: { id: userId, role: "engineer" },
+    session: { signInMethod, impersonatedBy: null },
+  }) as unknown as DecidingSession;
+
+describe.skipIf(!enabled)("approvals on Postgres", () => {
+  let client: ReturnType<typeof postgres>;
+  let d: ReturnType<typeof drizzle>;
+  let previousUrl: string | undefined;
+  let store: typeof import("@/lib/approvals/store");
+  let decisions: typeof import("@/lib/approvals/decide");
+
+  const request = (
+    overrides: Partial<Parameters<typeof store.requestApproval>[0]> = {}
+  ) =>
+    store.requestApproval({
+      scope,
+      via: mcp,
+      action: dropDatabase,
+      input,
+      inputHash: hash,
+      reasons: ["irreversible"],
+      strong: false,
+      ...overrides,
+    });
+  const row = async (id: string) => {
+    const [found] = await d
+      .select()
+      .from(schema.agentApprovals)
+      .where(eq(schema.agentApprovals.id, id));
+    if (!found) throw new Error("expected a row");
+    return found;
+  };
+  const activity = async (action: string) =>
+    d
+      .select()
+      .from(schema.activityLog)
+      .where(eq(schema.activityLog.action, action));
+  const lapse = (id: string) =>
+    d
+      .update(schema.agentApprovals)
+      .set({ expiresAt: sql`now() - interval '1 second'` })
+      .where(eq(schema.agentApprovals.id, id));
+
+  beforeAll(async () => {
+    const password = encodeURIComponent(
+      execFileSync("podman", [
+        "exec",
+        CONTAINER,
+        "printenv",
+        "POSTGRES_PASSWORD",
+      ])
+        .toString()
+        .trim()
+    );
+    const url = `postgres://postgres:${password}@127.0.0.1:5432/${DB_NAME}`;
+    psql("postgres", [
+      "-c",
+      `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`,
+      "-c",
+      `CREATE DATABASE ${DB_NAME}`,
+    ]);
+    const result = spawnSync("bun", ["scripts/cli.ts", "migrate"], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        DATABASE_URL: url,
+      },
+    });
+    if (result.status !== 0)
+      throw new Error(`migrate failed: ${result.stderr}`);
+    previousUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = url;
+    client = postgres(url, {
+      max: 1,
+      onnotice: () => {},
+      connection: { TimeZone: "UTC" },
+    });
+    d = drizzle({ client });
+    for (const [id, name] of [
+      [OWNER, "Owner"],
+      [OTHER, "Other"],
+    ] as const) {
+      await d.insert(schema.users).values({
+        id,
+        name,
+        email: `${name.toLowerCase()}@example.com`,
+        role: "engineer",
+      });
+    }
+    store = await import("@/lib/approvals/store");
+    decisions = await import("@/lib/approvals/decide");
+  }, 120_000);
+
+  afterAll(async () => {
+    await client?.end();
+    if (previousUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousUrl;
+    psql("postgres", ["-c", `DROP DATABASE IF EXISTS ${DB_NAME} WITH (FORCE)`]);
+  });
+
+  beforeEach(async () => {
+    await d.delete(schema.agentApprovals);
+    await d.delete(schema.notifications);
+    await d.delete(schema.activityLog);
+    queue.jobs.length = 0;
+  });
+
+  it("writes a pending row, its notification and its activity row", async () => {
+    const out = await request();
+    expect(out.reused).toBe(false);
+    expect(out.url).toMatch(new RegExp(`/approvals/${out.id}$`));
+    const saved = await row(out.id);
+    expect(saved).toMatchObject({
+      userId: OWNER,
+      channel: "mcp",
+      clientId: "client-1",
+      clientName: "ACME Agent",
+      conversationId: null,
+      actionId: "database.drop",
+      inputHash: hash,
+      status: "pending",
+      reasons: ["irreversible"],
+      strong: false,
+      summary: {
+        titleKey: "actions.database.drop",
+        params: { database: "acme_qa" },
+        target: "acme_qa",
+      },
+    });
+    const ttl = saved.expiresAt.getTime() - saved.createdAt.getTime();
+    expect(ttl).toBeGreaterThan(10 * 60 * 1000 - 5_000);
+    expect(ttl).toBeLessThanOrEqual(10 * 60 * 1000 + 5_000);
+    expect(out.expiresAt.getTime()).toBe(saved.expiresAt.getTime());
+
+    const inbox = await d.select().from(schema.notifications);
+    expect(inbox).toEqual([
+      expect.objectContaining({
+        userId: OWNER,
+        type: "approval_requested",
+        href: `/approvals/${out.id}`,
+        data: { channel: "mcp", client: "ACME Agent" },
+      }),
+    ]);
+    expect(queue.jobs).toEqual(["notifications/push"]);
+    expect(await activity("approval.requested")).toEqual([
+      expect.objectContaining({
+        actorId: OWNER,
+        entityType: "approval",
+        entityId: out.id,
+        data: {
+          action: "database.drop",
+          channel: "mcp",
+          client: "ACME Agent",
+          viaChannel: "mcp",
+          viaClient: "ACME Agent",
+          viaClientId: "client-1",
+        },
+      }),
+    ]);
+  });
+
+  it("reuses the pending row for the same call, without a second notification", async () => {
+    const first = await request();
+    const again = await request();
+    expect(again).toMatchObject({ id: first.id, reused: true });
+    expect(await d.select().from(schema.notifications)).toHaveLength(1);
+    expect(await activity("approval.requested")).toHaveLength(1);
+  });
+
+  it("binds an Assistant call to its conversation", async () => {
+    const out = await request({
+      via: { channel: "assistant", conversationId: CONVERSATION },
+    });
+    expect(await row(out.id)).toMatchObject({
+      channel: "assistant",
+      clientId: null,
+      conversationId: CONVERSATION,
+    });
+    expect(
+      await store.consumeApproval(
+        {
+          ...binding,
+          channel: "assistant",
+          bindingKey: CONVERSATION,
+        },
+        REASONS
+      )
+    ).toEqual({ status: "pending", id: out.id });
+  });
+
+  it("answers pending before the person approves", async () => {
+    const out = await request();
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "pending",
+      id: out.id,
+    });
+  });
+
+  it("consumes an approved row exactly once", async () => {
+    const out = await request();
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "consumed",
+      id: out.id,
+    });
+    expect(await row(out.id)).toMatchObject({ status: "consumed" });
+    expect((await row(out.id)).consumedAt).not.toBeNull();
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "none",
+    });
+  });
+
+  it("proves a consumed approval only to its own call, briefly", async () => {
+    const consumed = await import("@/lib/approvals/consumed");
+    const out = await request({ strong: true, reasons: ["strong"] });
+    const proof = { id: out.id, actionId: "database.drop", inputHash: hash };
+    // Approved but not consumed yet: no proof.
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    expect(await consumed.consumedApproval(proof, OWNER)).toBeNull();
+    await store.consumeApproval(binding, ["strong"]);
+    expect(await consumed.consumedApproval(proof, OWNER)).toEqual({
+      strong: true,
+    });
+    // Another action, another input, another person: no proof.
+    for (const [other, user] of [
+      [{ ...proof, actionId: "database.rename" }, OWNER],
+      [{ ...proof, inputHash: canonicalInputHash("database.drop", {}) }, OWNER],
+      [proof, OTHER],
+    ] as const) {
+      expect(await consumed.consumedApproval(other, user)).toBeNull();
+    }
+    // Consumed longer ago than the proof window: stale.
+    await d
+      .update(schema.agentApprovals)
+      .set({
+        consumedAt: sql`now() - ${sql.raw(
+          `interval '${consumed.APPROVAL_PROOF_WINDOW_MS / 1000 + 1} seconds'`
+        )}`,
+      })
+      .where(eq(schema.agentApprovals.id, out.id));
+    expect(await consumed.consumedApproval(proof, OWNER)).toBeNull();
+  });
+
+  it("lets one of two parallel consumes win", async () => {
+    const out = await request();
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    const results = await Promise.all(
+      Array.from({ length: 2 }, () => store.consumeApproval(binding, REASONS))
+    );
+    expect(results.filter((r) => r.status === "consumed")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "none")).toHaveLength(1);
+  });
+
+  it("does not match another input, client, action or person", async () => {
+    const out = await request();
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    for (const other of [
+      {
+        inputHash: canonicalInputHash("database.drop", {
+          ...input,
+          database: "x",
+        }),
+      },
+      { bindingKey: "client-2" },
+      { actionId: "database.rename" },
+      { userId: OTHER },
+      { channel: "assistant" as const },
+    ]) {
+      expect(
+        await store.consumeApproval({ ...binding, ...other }, REASONS)
+      ).toEqual({
+        status: "none",
+      });
+    }
+    expect(await row(out.id)).toMatchObject({ status: "approved" });
+  });
+
+  it("answers expired for a lapsed approval, marks and audits it", async () => {
+    const out = await request();
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    await lapse(out.id);
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "expired",
+      id: out.id,
+    });
+    expect(await row(out.id)).toMatchObject({ status: "expired" });
+    expect(await activity("approval.expired")).toEqual([
+      expect.objectContaining({ actorId: OWNER, entityId: out.id }),
+    ]);
+  });
+
+  it("asks afresh once a lapsed approval is a full lifetime old", async () => {
+    const out = await request();
+    await d
+      .update(schema.agentApprovals)
+      .set({ expiresAt: sql`now() - interval '11 minutes'` })
+      .where(eq(schema.agentApprovals.id, out.id));
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "none",
+    });
+    const fresh = await request();
+    expect(fresh.reused).toBe(false);
+    expect(fresh.id).not.toBe(out.id);
+  });
+
+  it("answers denied after a denial, then asks afresh once it is old", async () => {
+    const out = await request();
+    const view = await decisions.decideApproval(session(OWNER), out.id, "deny");
+    expect(view).toMatchObject({ id: out.id, status: "denied" });
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "denied",
+      id: out.id,
+    });
+    expect(await activity("approval.denied")).toHaveLength(1);
+    await d
+      .update(schema.agentApprovals)
+      .set({ decidedAt: sql`now() - interval '11 minutes'` })
+      .where(eq(schema.agentApprovals.id, out.id));
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "none",
+    });
+  });
+
+  it("refuses an approval that no longer covers the call, then asks afresh", async () => {
+    const out = await request();
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    // The environment became production since: the call needs more now.
+    const now = ["irreversible", "elevated"];
+    expect(await store.peekApproval(binding, now)).toBe("none");
+    expect(await store.consumeApproval(binding, now)).toEqual({
+      status: "stale",
+      id: out.id,
+    });
+    expect(await row(out.id)).toMatchObject({
+      status: "expired",
+      consumedAt: null,
+    });
+    expect(await activity("approval.expired")).toHaveLength(1);
+    // Its expiry does not answer the call as it is now: it asks again.
+    expect(await store.consumeApproval(binding, now)).toEqual({
+      status: "none",
+    });
+    const again = await request({ reasons: now });
+    expect(again.reused).toBe(false);
+    expect(await row(again.id)).toMatchObject({
+      status: "pending",
+      reasons: now,
+    });
+  });
+
+  it("ends a pending approval asked for fewer reasons when the call asks again", async () => {
+    const out = await request();
+    const again = await request({ reasons: ["irreversible", "elevated"] });
+    expect(again).toMatchObject({ reused: false });
+    expect(again.id).not.toBe(out.id);
+    expect(await row(out.id)).toMatchObject({ status: "expired" });
+  });
+
+  it("consumes an approval asked for more reasons than the call has now", async () => {
+    const out = await request({ reasons: ["irreversible", "elevated"] });
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "consumed",
+      id: out.id,
+    });
+  });
+
+  it("opens a new row after a consumed one for the same call", async () => {
+    const out = await request();
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    await store.consumeApproval(binding, REASONS);
+    const next = await request();
+    expect(next.reused).toBe(false);
+    expect(next.id).not.toBe(out.id);
+  });
+
+  it("refuses a weak session approving a strong approval; it stays pending", async () => {
+    const out = await request({ strong: true, reasons: ["strong"] });
+    await expect(
+      decisions.decideApproval(session(OWNER, "password"), out.id, "approve")
+    ).rejects.toMatchObject({ status: 403, code: "strong_sign_in_required" });
+    expect(await row(out.id)).toMatchObject({ status: "pending" });
+    const view = await decisions.decideApproval(
+      session(OWNER, "passkey"),
+      out.id,
+      "approve"
+    );
+    expect(view.status).toBe("approved");
+    expect(await row(out.id)).toMatchObject({ decidedBy: OWNER });
+  });
+
+  it("hides an approval from anyone but its owner", async () => {
+    const out = await request();
+    await expect(
+      decisions.decideApproval(session(OTHER), out.id, "approve")
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      decisions.getApprovalFor(session(OTHER), out.id)
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await decisions.listPendingApprovals(session(OTHER))).toEqual([]);
+    expect(await row(out.id)).toMatchObject({ status: "pending" });
+  });
+
+  it("refuses a second decision", async () => {
+    const out = await request();
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    await expect(
+      decisions.decideApproval(session(OWNER), out.id, "deny")
+    ).rejects.toMatchObject({ code: "approvalAlreadyDecided" });
+  });
+
+  it("refuses deciding a lapsed approval and marks it expired", async () => {
+    const out = await request();
+    await lapse(out.id);
+    await expect(
+      decisions.decideApproval(session(OWNER), out.id, "approve")
+    ).rejects.toMatchObject({ code: "approvalExpired" });
+    expect(await row(out.id)).toMatchObject({ status: "expired" });
+  });
+
+  it("lists the owner's pending approvals with their environment", async () => {
+    const [project] = await d
+      .insert(schema.projects)
+      .values({ name: "ACME", key: "ACME" })
+      .returning();
+    const [env] = await d
+      .insert(schema.environments)
+      .values({
+        projectId: project!.id,
+        name: "QA",
+        slug: "qa",
+        kind: "qa",
+      })
+      .returning();
+    const out = await request({ environmentId: env!.id });
+    const lapsed = await request({
+      inputHash: canonicalInputHash("database.drop", { other: 1 }),
+    });
+    await lapse(lapsed.id);
+    const list = await decisions.listPendingApprovals(session(OWNER));
+    expect(list).toEqual([
+      expect.objectContaining({
+        id: out.id,
+        status: "pending",
+        actionId: "database.drop",
+        channel: "mcp",
+        clientName: "ACME Agent",
+        environment: { id: env!.id, name: "QA", kind: "qa" },
+      }),
+    ]);
+    expect(await row(lapsed.id)).toMatchObject({ status: "expired" });
+    await d.delete(schema.agentApprovals);
+    await d.delete(schema.environments);
+    await d.delete(schema.projects);
+  });
+
+  it("expires every lapsed open row in one sweep", async () => {
+    const a = await request();
+    const b = await request({
+      inputHash: canonicalInputHash("database.drop", { other: 2 }),
+    });
+    const c = await request({
+      inputHash: canonicalInputHash("database.drop", { other: 3 }),
+    });
+    await lapse(a.id);
+    await lapse(b.id);
+    expect(await store.expireStaleApprovals()).toBe(2);
+    expect(await store.expireStaleApprovals()).toBe(0);
+    expect(await row(c.id)).toMatchObject({ status: "pending" });
+    expect(await activity("approval.expired")).toHaveLength(2);
+  });
+});

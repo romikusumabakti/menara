@@ -1,10 +1,7 @@
-import { HTTPException } from "hono/http-exception";
-import { recordActivity } from "@/lib/activity";
-import {
-  orgGrantRole,
-  requireOrgPermission,
-  requireProjectPermission,
-} from "@/lib/authz";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
+import { requireOrgPermission } from "@/lib/authz";
 import {
   accessAppHostnames,
   CloudflareConflictError,
@@ -55,6 +52,12 @@ import { TEARDOWN_ERRORS } from "@/lib/teardown/errors";
 import { teardownBlocks } from "@/lib/teardown/guard";
 import { CodedHTTPException, notFound } from "@/server/errors";
 import { callCloudflare } from "@/server/services/cloudflare-account";
+import {
+  approvedScopeActor,
+  type DatabaseActor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import { listEntryPortsOnServer } from "@/server/services/preflight-repository";
 
 /**
@@ -64,15 +67,12 @@ import { listEntryPortsOnServer } from "@/server/services/preflight-repository";
  * without an Access policy, or an entry port outside Menara's free-port
  * range, also needs org `server:manage`. No caller may pick a port another
  * environment on the same server already uses: the tunnel would route the
- * hostname into that environment.
+ * hostname into that environment. An agent (the `…For(scope)` variants)
+ * publishes only on a strong approval of its call, its strong sign-in.
  */
 
 const VIEW = { deploy: ["view"] } as const;
 const CONFIGURE = { deploy: ["configure"] } as const;
-
-const fail = (status: 403 | 409 | 422, message: string): never => {
-  throw new HTTPException(status, { message });
-};
 
 // The provisioning steps wrote to Cloudflare once either id is set, or once a
 // Cloudflare step is done or running (tunnel_route writes no id). The writes
@@ -107,12 +107,12 @@ async function store(
     result = await saveDomain(environmentId, ...args);
   } catch (error) {
     if (pgErrorCode(error) === "23505") {
-      fail(409, DOMAIN_ERRORS.domainHostnameTaken);
+      failDomain(409, "domainHostnameTaken");
     }
     throw error;
   }
   if (result === "tearingDown") failTearingDown();
-  if (result === "provisioned") fail(409, DOMAIN_ERRORS.domainProvisioned);
+  if (result === "provisioned") failDomain(409, "domainProvisioned");
 }
 
 // Policies that let anyone in count as public: only an org server:manage
@@ -132,7 +132,19 @@ async function resolveDeployServerId(environmentId: string): Promise<string> {
 }
 
 export async function getEnvironmentDomain(environmentId: string) {
-  await requireProjectPermission({ environmentId }, VIEW);
+  return domainOf(sessionActor, environmentId);
+}
+
+/** getEnvironmentDomain for a scope (an agent's read). */
+export async function getEnvironmentDomainFor(
+  scope: AccessScope,
+  environmentId: string
+) {
+  return domainOf(scopeActor(scope), environmentId);
+}
+
+async function domainOf(actor: DatabaseActor, environmentId: string) {
+  await actor.require({ environmentId }, VIEW);
   const environment = await getEnvironmentRow(environmentId);
   if (!environment) notFound();
   const [view, zones] = await Promise.all([
@@ -172,11 +184,20 @@ async function visibleAccessPolicies(role: string | null | undefined) {
 
 /** Reusable Access policies for the select; needs the Cloudflare account. */
 export async function listDomainAccessPolicies(environmentId: string) {
-  const { session } = await requireProjectPermission(
-    { environmentId },
-    CONFIGURE
-  );
-  return visibleAccessPolicies(orgGrantRole(session));
+  return accessPoliciesOf(sessionActor, environmentId);
+}
+
+/** listDomainAccessPolicies for a scope (no public ones: never strong). */
+export async function listDomainAccessPoliciesFor(
+  scope: AccessScope,
+  environmentId: string
+) {
+  return accessPoliciesOf(scopeActor(scope), environmentId);
+}
+
+async function accessPoliciesOf(actor: DatabaseActor, environmentId: string) {
+  const user = await actor.require({ environmentId }, CONFIGURE);
+  return visibleAccessPolicies(user.grantRole);
 }
 
 /**
@@ -184,8 +205,8 @@ export async function listDomainAccessPolicies(environmentId: string) {
  * wizard's domain section), by the project it will be in.
  */
 export async function listProjectAccessPolicies(projectId: string) {
-  const { session } = await requireProjectPermission({ projectId }, CONFIGURE);
-  return visibleAccessPolicies(orgGrantRole(session));
+  const user = await sessionActor.require({ projectId }, CONFIGURE);
+  return visibleAccessPolicies(user.grantRole);
 }
 
 /**
@@ -298,20 +319,35 @@ export async function putEnvironmentDomain(
   environmentId: string,
   input: DomainInput
 ) {
-  const { session } = await requireProjectPermission(
-    { environmentId },
-    CONFIGURE
-  );
+  return putDomain(sessionActor, environmentId, input);
+}
+
+/** putEnvironmentDomain for a scope (an agent's); the activity row names it. */
+export async function putEnvironmentDomainFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: DomainInput,
+  via?: WriteVia
+) {
+  return putDomain(await approvedScopeActor(scope, via), environmentId, input);
+}
+
+async function putDomain(
+  actor: DatabaseActor,
+  environmentId: string,
+  input: DomainInput
+) {
+  const user = await actor.require({ environmentId }, CONFIGURE);
   const environment = await getEnvironmentRow(environmentId);
   if (!environment) notFound();
 
   const current = await getDomain(environmentId);
   if (await isProvisioned(environmentId, current)) {
-    return fail(409, DOMAIN_ERRORS.domainProvisioned);
+    return failDomain(409, "domainProvisioned");
   }
 
   const { write, entryPort } = await validateDomainBinding(
-    orgGrantRole(session),
+    user.grantRole,
     input,
     {
       environmentId,
@@ -320,38 +356,60 @@ export async function putEnvironmentDomain(
   );
   await store(environmentId, write, entryPort);
   await record(
-    session.user.id,
+    user.userId,
     environmentId,
     environment.name,
     write.hostname,
-    write.kind
+    write.kind,
+    actor.via
   );
   return { hostname: write.hostname };
 }
 
 export async function deleteEnvironmentDomain(environmentId: string) {
-  const { session } = await requireProjectPermission(
-    { environmentId },
-    CONFIGURE
-  );
+  return removeDomain(sessionActor, environmentId);
+}
+
+/**
+ * deleteEnvironmentDomain for a scope (an agent's); the activity row names
+ * it. Whether a domain was there to remove.
+ */
+export async function deleteEnvironmentDomainFor(
+  scope: AccessScope,
+  environmentId: string,
+  via?: WriteVia
+): Promise<boolean> {
+  return removeDomain(await approvedScopeActor(scope, via), environmentId);
+}
+
+async function removeDomain(
+  actor: DatabaseActor,
+  environmentId: string
+): Promise<boolean> {
+  const user = await actor.require({ environmentId }, CONFIGURE);
   const environment = await getEnvironmentRow(environmentId);
   if (!environment) notFound();
   const current = await getDomain(environmentId);
-  if (!current) return;
+  if (!current) return false;
   if (await isProvisioned(environmentId, current)) {
-    return fail(409, DOMAIN_ERRORS.domainProvisioned);
+    return failDomain(409, "domainProvisioned");
   }
   // The delete repeats the check in SQL; no row means a step started meanwhile.
   if (!(await deleteDomain(environmentId))) {
-    return fail(409, DOMAIN_ERRORS.domainProvisioned);
+    return failDomain(409, "domainProvisioned");
   }
   await recordActivity({
-    actorId: session.user.id,
+    actorId: user.userId,
     action: "environment.domain.delete",
     entityType: "environment",
     entityId: environmentId,
-    data: { environment: environment.name, hostname: current.hostname },
+    data: {
+      environment: environment.name,
+      hostname: current.hostname,
+      ...viaActivityData(actor.via),
+    },
   });
+  return true;
 }
 
 /**
@@ -368,6 +426,32 @@ export async function adoptEnvironmentDomain(
   input: AdoptDomainInput
 ) {
   const session = await requireOrgPermission({ server: ["manage"] });
+  return adoptDomainAs(session.user.id, undefined, environmentId, input);
+}
+
+/**
+ * adoptEnvironmentDomain for a scope (an agent's): the environment must be
+ * visible to it, and org server:manage stands on a strong approval of the
+ * call; the activity row names the agent.
+ */
+export async function adoptEnvironmentDomainFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: AdoptDomainInput,
+  via?: WriteVia
+) {
+  const actor = await approvedScopeActor(scope, via);
+  const user = await actor.require({ environmentId }, { project: ["read"] });
+  await user.org.requirePermission({ server: ["manage"] });
+  return adoptDomainAs(user.userId, via, environmentId, input);
+}
+
+async function adoptDomainAs(
+  actorId: string,
+  via: WriteVia | undefined,
+  environmentId: string,
+  input: AdoptDomainInput
+) {
   const environment = await getEnvironmentRow(environmentId);
   if (!environment) notFound();
   if (await getDomain(environmentId)) {
@@ -440,11 +524,11 @@ export async function adoptEnvironmentDomain(
   if (result === "tearingDown") failTearingDown();
   if (result === "provisioned") failDomain(409, "domainProvisioned");
   await recordActivity({
-    actorId: session.user.id,
+    actorId,
     action: "environment.domain.adopted",
     entityType: "environment",
     entityId: environmentId,
-    data: { environment: environment.name, hostname },
+    data: { environment: environment.name, hostname, ...viaActivityData(via) },
   });
   return { hostname };
 }
@@ -528,13 +612,19 @@ async function record(
   environmentId: string,
   environmentName: string,
   hostname: string,
-  kind: string
+  kind: string,
+  via: WriteVia | undefined
 ) {
   await recordActivity({
     actorId,
     action: "environment.domain.update",
     entityType: "environment",
     entityId: environmentId,
-    data: { environment: environmentName, hostname, kind },
+    data: {
+      environment: environmentName,
+      hostname,
+      kind,
+      ...viaActivityData(via),
+    },
   });
 }

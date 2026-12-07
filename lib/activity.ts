@@ -25,8 +25,44 @@ export async function recordActivity(input: {
   }
 }
 
-// The OAuth client a write came through (an MCP tool call). Its activity row
-// adds the flat keys `viaClient` (name) and `viaClientId`, and the feed
-// appends "via {client}". Callers spread it inline (`...(via && {...})`)
-// rather than through a helper here: many tests mock this module wholesale.
-export type WriteVia = { client: string; clientId: string };
+// The channel a write came through: the UI, an MCP client (OAuth client
+// name and id) or an Assistant conversation. Its activity row adds the flat
+// keys of lib/activity-via (`viaClient`, the name the feed appends as
+// "via {client}", and the client or conversation id); the helper lives
+// apart because many tests mock this module wholesale.
+export type ActionVia = {
+  channel: "ui" | "mcp" | "assistant";
+  client?: string;
+  clientId?: string;
+  conversationId?: string;
+};
+
+/**
+ * The agent a write path records on its activity row: its channel, the name shown
+ * ("via {client}": the MCP client's, or "Assistant"), the MCP client id or
+ * the Assistant conversation id, and the agent approval the call consumed.
+ */
+/** The action and canonical input hash an approval was consumed for. */
+export type ApprovalCall = { actionId: string; inputHash: string };
+
+export type WriteVia =
+  | {
+      /** The agent channel ("via {client}" names it on the feed). */
+      channel: "mcp";
+      client: string;
+      clientId: string;
+      conversationId?: undefined;
+      approvalId?: string;
+      /** The call the approval was consumed for (lib/approvals/consumed). */
+      approvalProof?: ApprovalCall;
+    }
+  | {
+      channel: "assistant";
+      client: string;
+      /** Every Assistant call belongs to one conversation. */
+      conversationId: string;
+      clientId?: undefined;
+      approvalId?: string;
+      /** The call the approval was consumed for (lib/approvals/consumed). */
+      approvalProof?: ApprovalCall;
+    };

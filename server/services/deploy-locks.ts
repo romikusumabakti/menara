@@ -5,6 +5,7 @@ import {
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireOrgPermission } from "@/lib/authz";
 import {
   canLock,
@@ -23,8 +24,10 @@ import {
   insertDeployLock,
   updateDeployLock,
 } from "@/lib/deploy/repository";
+import type { OrgPermissions } from "@/lib/permissions";
 import { badRequest, forbidden, notFound } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireApprovedOrgPermissionIn } from "@/server/services/database-actor";
 
 // The environment's deploy lock. Who may do what (lib/deploy/lock):
 // - lock: the environment's owner (any project role) and project engineers;
@@ -215,7 +218,7 @@ export async function lockEnvironmentFor(
       environment: environment.name,
       reason: lock.reason,
       expiresAt: lock.expiresAt.toISOString(),
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+      ...viaActivityData(via),
     },
   });
   return readState(environmentId, now);
@@ -277,23 +280,53 @@ async function assertLockUnchanged(environmentId: string): Promise<void> {
   }
 }
 
+/** Who may force-unlock (a strong-only org statement). */
+const FORCE_UNLOCK: OrgPermissions = { integration: ["manage"] };
+
 /** An org admin removes someone's lock; the reason goes to the activity log. */
 export async function forceUnlockEnvironment(
   environmentId: string,
   input: { reason?: string }
 ): Promise<{ queued: string[] }> {
-  const session = await requireOrgPermission({ integration: ["manage"] });
+  const session = await requireOrgPermission(FORCE_UNLOCK);
+  return forceUnlock(session.user.id, environmentId, input, undefined);
+}
+
+/**
+ * forceUnlockEnvironment for a scope (an agent's). The UI asks for a strong
+ * sign-in, which a scope never is: an agent's call stands on the strong
+ * approval it consumed for this very call, verified against the store
+ * (requireApprovedOrgPermissionIn); anything else is refused as a weak
+ * sign-in.
+ */
+export async function forceUnlockEnvironmentFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: { reason?: string },
+  via: WriteVia | undefined
+): Promise<{ queued: string[] }> {
+  await requireApprovedOrgPermissionIn(scope, FORCE_UNLOCK, via);
+  return forceUnlock(scope.userId, environmentId, input, via);
+}
+
+async function forceUnlock(
+  userId: string,
+  environmentId: string,
+  input: { reason?: string },
+  via: WriteVia | undefined
+): Promise<{ queued: string[] }> {
   const t = await getServerTranslator("actionErrors");
   const reason = lockReasonSchema.safeParse(input.reason);
-  if (!reason.success) badRequest(t("deployForceUnlockReasonRequired"));
+  if (!reason.success) {
+    badRequest(
+      t("deployForceUnlockReasonRequired"),
+      "deployForceUnlockReasonRequired"
+    );
+  }
   if (!(await getEnvironmentForLock(environmentId))) notFound();
-  const { queued } = await releaseLock(
-    environmentId,
-    "force",
-    session.user.id,
-    {
-      reason: reason.data,
-    }
-  );
+  const { queued } = await releaseLock(environmentId, "force", userId, {
+    reason: reason.data,
+    ...(via && { via }),
+  });
   return { queued };
 }

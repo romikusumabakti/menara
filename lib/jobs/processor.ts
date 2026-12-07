@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Job } from "bullmq";
+import { expireStaleApprovals } from "@/lib/approvals/store";
 import {
   pruneTemporaryConversations,
   pruneUnsentUploads,
@@ -822,6 +823,7 @@ async function handleRestoreDatabaseBackup(
     database,
     sourceEnvironmentId,
     sourceFolder,
+    expectAbsent,
   } = data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error(`Environment ${environmentId} not found`);
@@ -931,7 +933,7 @@ async function handleRestoreDatabaseBackup(
       await withWorkerLocationLock(dbLocationOf(db), engine, dbName, (lock) =>
         restoreBySwap(
           swapContext(db, credentials, runId, actor?.userId ?? null, lock),
-          { engine, d: dbName, filename, source }
+          { engine, d: dbName, filename, source, expectAbsent }
         )
       );
     } else {
@@ -996,6 +998,7 @@ async function handleRestoreDatabaseBackup(
             d: dbName,
             filename,
             undo: sourceFolder !== undefined,
+            expectAbsent,
           });
         }
       );
@@ -2203,6 +2206,9 @@ export async function processJob(job: Job): Promise<unknown> {
     case "assistant/temporary.prune":
       parseJobPayload(name, raw);
       return pruneTemporaryConversations();
+    case "approvals/expire":
+      parseJobPayload(name, raw);
+      return expireStaleApprovals();
     // Delivered on their own queue (lib/notifications/worker), never here.
     case "notifications/push":
     case "notifications/push.summary":

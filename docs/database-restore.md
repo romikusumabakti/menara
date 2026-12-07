@@ -27,9 +27,12 @@ backup targets, and only recorded safety files are hidden from the backup
 list: the file the bookkeeping names in this backup folder, recorded by any
 database location on the same server, since two locations can share a folder.
 A `D__previous` or safety-dump-shaped file that Menara has no record of stays
-visible, so it can be adopted or dealt with. The Assistant and MCP database
-tools query only the environment's configured database; they do not filter a
-list.
+visible, so it can be adopted or dealt with. Agents (MCP and the Assistant)
+see the same lists through `list_databases`, `list_backups` and
+`list_previous_copies`, and act through the same cores: `restore_database`
+over a database, `undo_restore`, `delete_previous_copy`, `delete_backups` and
+`drop_database` wait for the person's approval; `adopt_previous_copy` and a
+restore into a new database (`newDatabase`) do not.
 
 ## One previous copy
 
@@ -131,6 +134,7 @@ suggests freeing space or deleting old backups.
 | `restoreUndoFailed`, `databaseRenameFailed` | The same three states, for an Undo and for a rename. | As for `restoreSwapFailed`. |
 | `restoreNeedsReview` | `D` is missing but leftovers (such as `D__previous` or a half-swapped name) are on the server. The restore did not start, so they are not buried under a new `D`. Undo is not offered meanwhile. The same code also marks a run that Menara's worker stopped during (failed at the next start) or that was delivered again after such a stop: a restore, undo, delete, drop or rename runs at most once and is never repeated on its own. | An engineer resolves the leftovers on the server: restore the previous version or remove them. For a stopped run, check the database and its previous version first; after an interrupted restore, Undo restore goes back to the version saved before it. |
 | `restoreNameReserved` | Two cases. When creating or renaming a database: the name is shaped like a restore's own database (scratch or previous), which is reserved. When running a restore: a scratch or retiring database already exists, or a `D__previous` exists that Menara did not record. Nothing is overwritten. | Choose another name; or rename or remove the leftover, or adopt an unrecorded previous version. |
+| `restoreTargetExists` | An agent's restore into a new database (`newDatabase`) found the database already there, when asked or when its run started (checked under the location lock). Nothing was replaced. | Choose a name that is not taken, or restore over the database (which waits for an approval). |
 | `restoreDumpUnsupported` | A hand-made dump contains `\connect`, `CREATE DATABASE` or `DROP DATABASE`, which a restore does not run. | Use a dump of a single database without those statements. |
 | `unsafeBackupFolder` | The environment's backup folder is not absolute (or is the root, or contains `..`), so a safety dump cannot be written and recorded there. Nothing changed. | Set an absolute backup path in the environment settings. |
 | `restoreSafetyNameTaken` | The safety dump's file name is already taken in the backup folder, or is the file being restored. Nothing changed. | Retry in a few seconds (the name carries a timestamp). |

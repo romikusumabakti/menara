@@ -11,7 +11,7 @@ import {
   type RepoDetection,
 } from "@/lib/setup/detect";
 import { badRequest, notFound } from "@/server/errors";
-import { requireRegistrant } from "@/server/services/apps";
+import { type Registrant, requireRegistrant } from "@/server/services/apps";
 import {
   getForgeCredentials,
   getProviderForConnection,
@@ -28,9 +28,11 @@ import {
 export async function detectComponentRepo(
   connectionId: string,
   repoFullName: string,
-  branch: string
+  branch: string,
+  /** Acting for a scope (an agent's import), not the session. */
+  scope?: Registrant
 ): Promise<RepoDetection> {
-  await requireRegistrant();
+  await requireRegistrant(scope);
   const provider = await getProviderForConnection(connectionId);
   const { forge, auth } = await getForgeCredentials(connectionId);
   if (forge !== "bitbucket" || !auth) {

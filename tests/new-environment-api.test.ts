@@ -554,7 +554,9 @@ describe("POST /api/setup/new-environment", () => {
           forgeRemoteId: "{r1}",
         }),
       ],
-      { hris: ["main"], "canary-a": ["main"] }
+      { hris: ["main"], "canary-a": ["main"] },
+      // The session's person registers (no other registrant).
+      undefined
     );
     expect(
       setup.createEnvironmentSetup.mock.calls[0]?.[0].targets

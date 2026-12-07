@@ -5,7 +5,7 @@ import {
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
-import { requireProjectPermission } from "@/lib/authz";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { runs } from "@/lib/db/schema";
 import { issueKey } from "@/lib/issue-key";
@@ -22,7 +22,15 @@ export type TestRunRow = {
 export async function listIssueTestRuns(
   issueId: string
 ): Promise<TestRunRow[]> {
-  await requireProjectPermission({ issueId }, { project: ["read"] });
+  return listIssueTestRunsFor(await accessScopeFromSession(), issueId);
+}
+
+/** listIssueTestRuns for a scope (an agent's): the issue's project read. */
+export async function listIssueTestRunsFor(
+  scope: AccessScope,
+  issueId: string
+): Promise<TestRunRow[]> {
+  await requireProjectPermissionIn(scope, { issueId }, { project: ["read"] });
   try {
     return await db
       .select({
@@ -105,7 +113,7 @@ export async function recordTestRunFor(
           jiraKey: issue.jiraKey,
         }),
         result: input.passed ? "pass" : "fail",
-        ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+        ...viaActivityData(via),
       },
     });
     return { success: true };

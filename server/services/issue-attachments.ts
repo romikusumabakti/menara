@@ -1,12 +1,29 @@
 import { eq } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { issueKeyOf } from "@/lib/activity-names";
-import { requireSession } from "@/lib/auth-session";
-import { requireProjectPermission } from "@/lib/authz";
+import { viaActivityData } from "@/lib/activity-via";
+import {
+  ExtractionLimitError,
+  extractUploadText,
+} from "@/lib/assistant/file-text";
+import { redactSecretLines } from "@/lib/assistant/secret-filter";
+import { claimedKind, uploadLimit } from "@/lib/assistant/upload-types";
 import { db } from "@/lib/db";
 import { issueAttachments, issueJiraAttachments } from "@/lib/db/schema";
-import { deleteObject } from "@/lib/storage";
+import {
+  AttachmentTooLargeError,
+  JiraClient,
+  JiraError,
+} from "@/lib/jira/client";
+import { resolveLink } from "@/lib/jira/sync";
+import { deleteObject, getObjectBytes } from "@/lib/storage";
 import { uuidSchema } from "@/lib/validation";
+import { CodedHTTPException } from "@/server/errors";
 
 export type IssueAttachmentRow = {
   id: string;
@@ -24,7 +41,15 @@ export type IssueAttachmentRow = {
 export async function listIssueAttachments(
   issueId: string
 ): Promise<IssueAttachmentRow[]> {
-  await requireProjectPermission({ issueId }, { project: ["read"] });
+  return listIssueAttachmentsFor(await accessScopeFromSession(), issueId);
+}
+
+/** listIssueAttachments for a scope (the session's, or an agent's). */
+export async function listIssueAttachmentsFor(
+  scope: AccessScope,
+  issueId: string
+): Promise<IssueAttachmentRow[]> {
+  await requireProjectPermissionIn(scope, { issueId }, { project: ["read"] });
   try {
     const [uploads, mirrored] = await Promise.all([
       db
@@ -52,7 +77,11 @@ export async function listIssueAttachments(
     ]);
     const rows: IssueAttachmentRow[] = [
       ...uploads.map((a) => ({
-        ...a,
+        id: a.id,
+        filename: a.filename,
+        mime: a.mime,
+        sizeBytes: a.sizeBytes,
+        createdAt: a.createdAt,
         source: "menara" as const,
         href: `/api/issues/attachments/${a.id}`,
       })),
@@ -104,9 +133,24 @@ export async function recordIssueAttachmentUploaded(input: {
 export async function deleteIssueAttachment(
   id: string
 ): Promise<{ success: boolean; message?: string }> {
-  // Signed-in callers only before the lookup, which reveals whether the id
-  // exists; a non-uuid id is "not found" rather than a Postgres error.
-  await requireSession();
+  // Signed-in callers only (the session's scope) before the lookup, which
+  // reveals whether the id exists.
+  return deleteIssueAttachmentFor(await accessScopeFromSession(), id);
+}
+
+/**
+ * deleteIssueAttachment for a scope (the session's, or an agent's).
+ * `expected` is the issue and file name an agent's call names (what its
+ * approval showed): an attachment that is not that one is not found and
+ * nothing is deleted.
+ */
+export async function deleteIssueAttachmentFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia,
+  expected?: { issueId: string; filename: string }
+): Promise<{ success: boolean; message?: string }> {
+  // A non-uuid id is "not found" rather than a Postgres error.
   if (!uuidSchema.safeParse(id).success) {
     return { success: false, message: "Not found" };
   }
@@ -115,7 +159,14 @@ export async function deleteIssueAttachment(
     columns: { storageKey: true, issueId: true, filename: true },
   });
   if (!row) return { success: false, message: "Not found" };
-  const { session } = await requireProjectPermission(
+  if (
+    expected &&
+    (row.issueId !== expected.issueId || row.filename !== expected.filename)
+  ) {
+    return { success: false, message: "Not found" };
+  }
+  await requireProjectPermissionIn(
+    scope,
     { issueId: row.issueId },
     { issue: ["write"] }
   );
@@ -128,7 +179,7 @@ export async function deleteIssueAttachment(
   }
   await db.delete(issueAttachments).where(eq(issueAttachments.id, id));
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "issue.attachmentDeleted",
     entityType: "issue",
     entityId: row.issueId,
@@ -136,7 +187,178 @@ export async function deleteIssueAttachment(
       key: await issueKeyOf(row.issueId),
       filename: row.filename,
       attachmentId: id,
+      ...viaActivityData(via),
     },
   });
   return { success: true };
+}
+
+export type AttachmentText = {
+  filename: string;
+  mime: string;
+  source: "menara" | "jira";
+  /** The file's text, lines holding credentials redacted. */
+  text: string;
+  truncated: boolean;
+};
+
+const attachmentNotFound = (attachmentId: string) =>
+  new CodedHTTPException(404, "attachmentNotFound", "Attachment not found", {
+    attachmentId,
+  });
+
+/**
+ * One attachment of an issue as text, for a scope that can read the issue
+ * (an agent's; the UI downloads the file): an upload from storage, or a
+ * mirrored Jira attachment through its project's link. PDF, Word, XLSX and
+ * text files are read as read_upload reads them (bounded, lines holding
+ * credentials redacted); images and other files are refused, coded.
+ */
+export async function readIssueAttachmentTextFor(
+  scope: AccessScope,
+  issueId: string,
+  attachmentId: string
+): Promise<AttachmentText> {
+  const { projectId } = await requireProjectPermissionIn(
+    scope,
+    { issueId },
+    { project: ["read"] }
+  );
+  if (!uuidSchema.safeParse(attachmentId).success) {
+    throw attachmentNotFound(attachmentId);
+  }
+  const file = await attachmentFile(issueId, attachmentId);
+  const kind = claimedKind(file.filename);
+  if (!kind || kind === "image") {
+    throw new CodedHTTPException(
+      422,
+      "attachmentNotText",
+      `${file.filename} cannot be read as text; PDF, Word, XLSX and text files can.`,
+      { filename: file.filename }
+    );
+  }
+  const bytes = await file.bytes(uploadLimit(kind), projectId);
+  let extracted: { text: string; truncated: boolean };
+  try {
+    extracted = await extractUploadText(bytes, kind);
+  } catch (error) {
+    throw new CodedHTTPException(
+      422,
+      "attachmentUnreadable",
+      `${file.filename} could not be read as ${kind}.`,
+      {
+        filename: file.filename,
+        reason:
+          error instanceof ExtractionLimitError ? "tooComplex" : "invalid",
+      }
+    );
+  }
+  return {
+    filename: file.filename,
+    mime: file.mime,
+    source: file.source,
+    text: redactSecretLines(extracted.text).text,
+    truncated: extracted.truncated,
+  };
+}
+
+type AttachmentFile = {
+  filename: string;
+  mime: string;
+  source: "menara" | "jira";
+  bytes(maxBytes: number, projectId: string): Promise<Uint8Array>;
+};
+
+/** The upload or mirrored Jira attachment `attachmentId` of the issue. */
+async function attachmentFile(
+  issueId: string,
+  attachmentId: string
+): Promise<AttachmentFile> {
+  const [upload] = await db
+    .select({
+      issueId: issueAttachments.issueId,
+      filename: issueAttachments.filename,
+      mime: issueAttachments.mime,
+      storageKey: issueAttachments.storageKey,
+    })
+    .from(issueAttachments)
+    .where(eq(issueAttachments.id, attachmentId))
+    .limit(1);
+  if (upload) {
+    if (upload.issueId !== issueId) throw attachmentNotFound(attachmentId);
+    return {
+      filename: upload.filename,
+      mime: upload.mime,
+      source: "menara",
+      bytes: async (maxBytes) => {
+        try {
+          return await getObjectBytes(upload.storageKey, maxBytes);
+        } catch (error) {
+          console.error(
+            `Failed to read attachment ${attachmentId}:`,
+            error instanceof Error ? error.name : "unknown error"
+          );
+          throw new CodedHTTPException(
+            502,
+            "attachmentUnavailable",
+            "The attachment could not be read from storage, or is too large."
+          );
+        }
+      },
+    };
+  }
+  const [mirrored] = await db
+    .select({
+      issueId: issueJiraAttachments.issueId,
+      jiraAttachmentId: issueJiraAttachments.jiraAttachmentId,
+      filename: issueJiraAttachments.filename,
+      mime: issueJiraAttachments.mime,
+    })
+    .from(issueJiraAttachments)
+    .where(eq(issueJiraAttachments.id, attachmentId))
+    .limit(1);
+  if (!mirrored || mirrored.issueId !== issueId) {
+    throw attachmentNotFound(attachmentId);
+  }
+  return {
+    filename: mirrored.filename,
+    mime: mirrored.mime,
+    source: "jira",
+    bytes: (maxBytes, projectId) =>
+      jiraAttachmentBytes(mirrored.jiraAttachmentId, maxBytes, projectId),
+  };
+}
+
+/** A mirrored attachment's bytes through its project's Jira link. */
+async function jiraAttachmentBytes(
+  jiraAttachmentId: string,
+  maxBytes: number,
+  projectId: string
+): Promise<Uint8Array> {
+  const unavailable = () =>
+    new CodedHTTPException(
+      502,
+      "attachmentUnavailable",
+      "The attachment could not be loaded from Jira, or is too large."
+    );
+  const resolved = await resolveLink(projectId);
+  if (!resolved?.link.enabled) throw unavailable();
+  try {
+    const { bytes } = await new JiraClient(
+      resolved.credentials
+    ).downloadAttachment(jiraAttachmentId, { maxBytes });
+    return bytes;
+  } catch (error) {
+    if (error instanceof JiraError && error.status === 404) {
+      throw attachmentNotFound(jiraAttachmentId);
+    }
+    if (!(error instanceof AttachmentTooLargeError)) {
+      // Name only: Jira's error text can carry request details.
+      console.error(
+        `Jira attachment ${jiraAttachmentId} download failed:`,
+        error instanceof Error ? error.name : "unknown error"
+      );
+    }
+    throw unavailable();
+  }
 }

@@ -1,0 +1,239 @@
+# Agents: MCP clients and the Assistant
+
+Anything a person does in Menara's UI, an agent acting for them should be
+able to do too: their own AI client over [MCP](mcp.md), or the in-app
+Assistant. Both reach Menara through one list of **actions**, with the same
+permissions as the person, the same activity log, and the person's
+**approval** in front of anything that cannot be taken back or that the UI
+guards with a strong sign-in.
+
+This page describes how that works. Client setup, OAuth scopes and
+revocation are in [`mcp.md`](mcp.md); the DB client's own rules for agents
+are in [`db-client.md`](db-client.md#agents).
+
+## Actions
+
+Every capability an agent has is one action in the registry
+(`lib/actions/`), defined once and used by both agent channels:
+
+- an id (`area.verb`, such as `databases.drop`), a localized title and an
+  English description for the model;
+- its input schema, with environments named as `PROJECTKEY/slug` and issues
+  by key;
+- the permission statement the UI checks, whether the UI asks for a strong
+  sign-in, and which environment rule applies (none, the agent rule below,
+  or the DB client's level rule);
+- its risk: `read`, `write` or `destructive` (irreversible loss or removal),
+  per input where the input decides (a service stop versus a restart);
+- a summary for the approval page, and the scope-taking core the UI route
+  calls too.
+
+Only the Assistant's chat tools (reading a chat attachment or upload,
+drafting a BRD or a Jira issue, the pinned-source reads) are restricted to
+the Assistant, each with a reason: they act on objects that exist only in a
+chat.
+
+### Parity with the UI
+
+`tests/action-parity.test.ts` lists every API route of the app and fails unless
+each one is either mapped to an action (`lib/actions/route-map.ts`) or
+excluded with a reason (`lib/actions/exclusions.ts`). A new route therefore
+fails CI until someone decides what agents may do with it. The same test
+checks that MCP and the Assistant offer every role the same actions and that
+every action has a title in all five languages.
+
+Exclusions are of two kinds:
+
+- **Permanent**: sign-in, sessions, passkeys and TOTP; OAuth consent and
+  connected-app grants; deciding approvals; push device registration;
+  inbound webhooks (CI, Jira); the terminal ticket; binary uploads and
+  downloads (issue attachments, release binaries, knowledge assets, avatars,
+  explorer files, raw mail); secret values (variable reveal, the env-file
+  value preview, a variable import read from a server); files inside an
+  environment archive; the Assistant's own chat; and UI plumbing (health,
+  brand assets, slug helpers, form pickers, dashboard aggregates, and the
+  person's recently-opened list, the only thing among them that changes).
+- **Until batch 12b**: the rest of knowledge (collections, tree, revisions,
+  deletes), variables, servers, database hosts, Proxmox, tunnels,
+  Cloudflare, S3, the file explorer and environment provisioning, people,
+  roles, invitations, projects, groups, members, sources and the service
+  catalog, notifications and profile, mail, admin and instance settings
+  (including instance backups and their acknowledgement), and the person's
+  DB client SQL history and saved queries.
+
+The variables listing reveals values with `reveal=1` in the UI. When batch
+12b brings variables to agents, that switch stays out of every action's
+input; the parity test fails if any action takes a `reveal` input.
+
+## How agents find actions
+
+- **MCP** lists one tool per action the person's role may do somewhere
+  (`drop_database`, `list_releases`, …). The tools keep the names MCP
+  clients already used; no tool was renamed. The tool's annotations follow its risk; deploy, rollback and
+  `control_service` also carry `destructiveHint` because they change what is
+  running. The scope a call needs is checked when it is called (see
+  [Scopes](mcp.md#what-it-exposes)).
+- **The Assistant** starts every turn with a fixed set of about 30 tools
+  (its reads, the common issue writes, `deploy`, `rollback`, `get_run`) and
+  `find_actions`, which searches the actions the person may do and makes the
+  ones it finds callable from the next step. The capabilities are the same as
+  over MCP; only discovery differs.
+
+## Approvals
+
+An agent call waits for the person's approval when it:
+
+1. removes or loses data for good: any drop or delete (incl. bulk deletes),
+   a restore over a database, a teardown, an undo or adoption that replaces
+   data;
+2. stops a service;
+3. is an action the UI guards with a strong sign-in (force-unlocking deploys,
+   deleting a release, Jira link changes, most environment settings an admin
+   makes);
+4. changes anything on a `demo` environment, or on a `release`, `prod` or
+   unclassified environment (admins and infra only, see below);
+5. runs, through the DB client, a statement the classifier marks
+   destructive, or any change under an admin's elevated access.
+
+Nothing else asks: deploys, rollbacks, deploy locks, the mock clock,
+restarts, backups and notes, creating databases, and issue and knowledge
+edits run at once on `dev`, `qa` and `sandbox` environments. Reads never ask.
+
+What an approval is:
+
+- **One call.** It is bound to the person, the channel (the MCP client, or
+  the Assistant conversation), the action and a hash of the exact input. It
+  runs that call once; different arguments need a new approval.
+- **Ten minutes.** It expires after 10 minutes. A denied or expired approval
+  answers `approvalDenied` or `approvalExpired` to the same call until its
+  10 minutes are over; after that the call asks again.
+- **For the reasons it showed.** When the same call needs more by the time
+  it runs (its environment became production, say), the approval no longer
+  covers it: the repeat answers `approvalStale`, nothing runs, and the next
+  call asks again with the new reasons.
+- **The owner's.** Only the person it belongs to can approve or deny it, and
+  not while an admin impersonates them. No agent can see or decide an
+  approval.
+- **Strong where the UI is.** Approving an action the UI guards with a
+  strong sign-in needs a strong sign-in (a passkey, Microsoft, or a password
+  and an authenticator code) at the time of the decision.
+
+The person decides on the approval page, `/approvals/<id>`, which shows who
+asked (the client's name, or Assistant), the action, its target and
+environment, and what will change: the new value of every field the call
+sets (free text such as a pre-start command, and SQL as the exact statement,
+with credential lines redacted; URLs without their credentials; a password,
+API key or secret key only as "changed"). A new approval also raises a notification
+(in-app, and a push when the person has push on).
+
+### Over MCP
+
+The client is told in the form it understands:
+
+- **2026-07-28 clients with URL elicitation** get an input-required result
+  carrying the page's URL. When the person is done the client repeats the
+  call; the repeat consumes the approval and runs.
+- **2025-11-25 clients** get the URL elicitation error (`-32042`) with the
+  URL and the approval id. Menara's MCP endpoint is stateless, so a
+  2025-era call does not carry the capabilities its client declared at
+  `initialize`; every 2025-11-25 call gets this error, and its message also
+  says what to do: open the URL, approve, call the tool again with the same
+  arguments.
+- **Any other client** gets a tool error `approvalRequired` with the URL,
+  the approval id and the same instructions.
+
+### In the Assistant
+
+The answer stops at the call and the chat shows an approval card for the
+same approval, with Approve and Deny in place (a strong one sends the person
+through the strong sign-in first). Once the person decides, the answer
+continues: the approved call runs, or the model is told it was denied. A
+decision made on the approval page instead of the card has the same effect.
+
+## Environments
+
+The agent rule decides where an agent may change things. It applies only to
+agent calls, never to the UI:
+
+| Environment kind | Reads | Changes |
+| --- | --- | --- |
+| `dev`, `qa`, `sandbox` | yes | yes; approval only for the cases above |
+| `demo` | yes | every change waits for an approval (demos are client-facing) |
+| `release`, `prod`, not set | yes | refused with `agentEnvironmentReadOnly`; org admins and infra may proceed behind an approval |
+
+Creating an environment, creating a release and importing a repository
+change a project, not an environment, so the rule does not apply to them;
+the permission check does. Acknowledging failed runs (and undoing it) is
+triage on run records: it needs `run:acknowledge` on the project (MCP scope
+`issues:write`), not the rule. The DB client keeps its own level rule (full,
+data or read access by role and environment kind), with an approval where
+the tabs ask for a typed confirm; on `demo`, every non-read DB client call
+waits for an approval too.
+
+## DB client
+
+Agents use the DB client's actions with the person's access level, in their
+own sessions (keyed by the MCP client or the Assistant conversation, never
+shared with the person's tabs):
+
+- `query_database` (scope `database:read`) runs reads only, and the engine
+  enforces it: PostgreSQL and MySQL/MariaDB run it in a `READ ONLY`
+  transaction; SQL Server runs it on the read-only login.
+- `execute_sql` (scope `databases:write`) runs any statement, with the
+  approvals above.
+- Results come 100 rows at a time (`fetch_more_rows` for the next),
+  with cells cut at 32 KiB; they are not masked, and text passes the secret
+  filter.
+
+Details: [`db-client.md`](db-client.md#agents).
+
+## Secrets
+
+Agents may set secrets but never read their values. The Assistant keeps the
+write-only fields an agent sets (database passwords, the mock-time API key,
+a storage secret key) out of its tool-call audit and the saved chat; an
+answer waiting for an approval keeps them encrypted until it continues. MCP
+logs never record a call's input. Variable reveal, the
+env-file value preview, a variable import read from a server and archived
+environment files are excluded for good, also with an approval. Free text an
+agent receives (logs, files, run logs, SQL results, issue attachments) passes
+the secret-line filter; service logs, commits and issue attachments also
+pass the personal-data filter.
+
+## Limits and audit
+
+- **MCP**: 120 read calls and 20 write calls a minute per person and client.
+  A call that waits for an approval counts as a write when it asks, and its
+  repeat counts again when it runs, so an approved change costs two writes.
+- **Assistant**: 20 changes a minute per conversation. The call that asks
+  for an approval counts; the approved call does not count again.
+- Every change keeps its activity row with the channel, the client or
+  conversation and, when one was used, the approval. Approvals add
+  `approval.requested`, `approval.approved`, `approval.denied` and
+  `approval.expired` rows.
+
+## Known gaps
+
+- Batch 12b areas are not yet available to agents (see Parity with the UI).
+- Some refusals come only after the approval: an unknown Cloudflare zone or
+  tunnel for a domain, an unknown Jira site or project. The approval is
+  spent without a change.
+- The approval for deleting a release names the release id, not its version
+  and service.
+- An agent cannot create an environment on a restricted server (that needs a
+  strong sign-in the create action does not ask for).
+- An SQL approval stores the whole statement, without a length limit.
+- On PostgreSQL a read-only `query_database` does not stop
+  `pg_terminate_backend` or advisory locks (no data changes).
+- On SQL Server, `fetch_more_rows` and `cancel_query` for a
+  `query_database` result fail while the session's level login is off.
+- The approvals list has no link in the sidebar; people reach approvals from
+  the notification or the link the agent gives them.
+- Some UI views are only partly reachable by one action:
+  - a person's hover card adds the bio, status, time zone and working
+    hours, which `list_people` does not return;
+  - a person's page adds their open issues and recent runs (open issues
+    can be read with `list_issues` by assignee);
+  - Home's attention groups gather unacknowledged failures across
+    environments; agents read them per environment with
+    `list_environment_runs` (status `failed`).

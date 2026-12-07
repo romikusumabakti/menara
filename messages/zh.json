@@ -195,6 +195,7 @@
     "issue_status_changed": "{key}-{number} 已变为{status, select, open {打开} in_progress {进行中} resolved {已解决} closed {已关闭} other {{status}}} · {title}",
     "server_disk_low": "{server} 的磁盘{status, select, critical {空间严重不足} other {空间不足}}",
     "server_disk_recovered": "{server} 的磁盘已恢复正常",
+    "approval_requested": "{channel, select, assistant {助手请求你的批准} other {{client} 请求你的批准}}",
     "settings": "通知设置",
     "test_title": "测试通知",
     "test_body": "此设备可以接收推送通知。"
@@ -1445,7 +1446,8 @@
         "issues": "问题",
         "runs": "任务",
         "jira": "Jira",
-        "servers": "服务器"
+        "servers": "服务器",
+        "approvals": "批准"
       },
       "kinds": {
         "issue_assigned": "有问题分配给我",
@@ -1456,7 +1458,8 @@
         "run_succeeded": "我的任务成功",
         "jira_push_failed": "我的更改未能发送到 Jira",
         "server_disk_low": "服务器磁盘空间不足",
-        "server_disk_recovered": "服务器磁盘恢复正常"
+        "server_disk_recovered": "服务器磁盘恢复正常",
+        "approval_requested": "有智能体请求我的批准"
       },
       "device": {
         "title": "此设备",
@@ -2093,6 +2096,8 @@
     "dbClientInvalidEdit": "无法应用对 {table} 的更改：{reason, select, keyMismatch {必须用完整的主键标识一行} unknownColumn {该表没有列 {column}} noValues {没有要更改的内容} unknownTable {该表不存在，或此登录名看不到它} count {每次请发送 1 到 1,000 项更改} other {更改的格式无效}}。",
     "dbClientInvalidRead": "无法以这种方式读取 {table}：{reason, select, unknownTable {该表或视图不存在，或此登录名看不到它} unknownColumn {它没有列 {column}} sort {排序格式无效} filterOp {该筛选运算符不可用} filterValue {{column} 上的筛选需要不超过 4,096 个字符的值} count {最多使用 20 个筛选条件} cursor {页面位置已不再匹配，请重新加载该表} limit {每页请求 1 到 1,000 行} other {请求的格式无效}}。",
     "dbClientReadOnlyAccess": "你对此数据库的访问是只读的。",
+    "dbClientWriteNeedsExecute": "此工具只读：{count, plural, other {# 条语句}}会更改数据。请使用 execute_sql 运行。",
+    "dbClientTransactionOpen": "此会话中有一个未结束的事务。query_database 在自己的只读事务中运行：请先结束该事务，或在其中使用 execute_sql。",
     "dbClientScriptTooLarge": "脚本太长（超过 {max} 个字符）。",
     "dbClientPermissionDenied": "数据库拒绝了你的登录名执行此操作（{engineCode}）：{message}",
     "dbClientStatementFailed": "语句执行失败（{engineCode}）：{message}",
@@ -2103,7 +2108,6 @@
     "dbClientSavedQueryReadOnly": "只有此已保存查询的作者才能修改它。",
     "dbClientSavedQueryLimit": "你在此项目中已有 {max} 个已保存查询。请先删除一些。",
     "oauthConsentInvalid": "此授权请求无效或已过期。请从应用中重新开始。",
-    "mcpEnvironmentReadOnly": "智能体只能修改 dev、QA 和 sandbox 环境。此环境请直接使用 {{APP_NAME}}。",
     "mockTimeFreezeUnsupported": "此环境没有时钟 API，因此无法冻结其时钟。请改用跳转、快进或重置。",
     "mockTimeInvalidInput": "模拟时间请求无效：请检查 {field}。",
     "mockTimeClockFailed": "无法更改时钟：{reason, select, unreachable {无法连接} other {被时钟 API 或服务器拒绝}}。",
@@ -2116,7 +2120,36 @@
     "databaseIsPreviousCopy": "{database} 是还原时为 {of} 保留的先前版本。请改为在 {of} 处撤销或删除它。",
     "restoreNameReserved": "{name} 是还原用于其自身副本的名称。请选择其他名称。",
     "previousCopyNotAdoptable": "{database} 的先前版本以安全转储的形式保存在备份文件夹中，因此没有可登记的数据库。",
-    "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。"
+    "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。",
+    "agentEnvironmentReadOnly": "智能体只能更改开发、测试和沙盒环境，以及经你批准后的演示环境。此环境{kind, select, release {是发布环境} prod {是生产环境} other {尚未设置类型}}，请改用网页应用操作。",
+    "actionNotFound": "没有名为 {name} 的操作。",
+    "approvalRequired": "此调用需要你的批准。批准后，智能体即可重复同一调用。",
+    "approvalDenied": "此调用已被拒绝。",
+    "approvalExpired": "此批准已在 10 分钟后过期。智能体需要重新请求。",
+    "approvalAlreadyUsed": "此批准已被之前的调用使用。",
+    "approvalMismatch": "此批准属于另一个调用。",
+    "approvalStale": "此批准已不再涵盖该调用：它现在需要更多条件（例如其环境已变为生产环境）。请重新请求批准。",
+    "approvalAlreadyDecided": "此批准已经处理过。",
+    "approvalImpersonation": "模拟其他用户时无法处理批准。",
+    "assistantWriteLimited": "此聊天的更改过多。请在 {retryAfterSeconds} 秒后重试。",
+    "approvalNotNeeded": "此更改无需批准。",
+    "databaseIsConfigured": "{database} 是该环境配置的数据库，因此不能删除或重命名。",
+    "databaseRenameSameName": "新名称必须与 {database} 不同。",
+    "restoreTargetExists": "{database} 已存在。请恢复到该数据库，或为新数据库选择一个未被占用的名称。",
+    "restoreSourceEngineMismatch": "{source} 使用另一种数据库引擎，因此其备份无法在此恢复。",
+    "targetNotFound": "此部署目标已不存在。",
+    "targetServerNotInEnvironment": "该环境的服务未在此服务器上运行。",
+    "targetKindImmutable": "部署目标的类型不能更改。",
+    "targetFieldsForeign": "{kind} 类型的目标没有 {fields}。",
+    "attachmentNotFound": "在此问题上找不到该附件。",
+    "attachmentNotText": "无法将 {filename} 作为文本读取。可读取 PDF、Word、XLSX 和文本文件。",
+    "attachmentUnreadable": "无法读取 {filename}：{reason, select, tooComplex {文件过大或过于复杂} other {其内容与文件类型不符}}。",
+    "attachmentUnavailable": "无法加载该附件，或附件过大。",
+    "savedViewNotFound": "你没有名为“{name}”的已保存视图。",
+    "toolRefused": "请求被拒绝：{message}",
+    "unknownServer": "此环境中没有名为“{name}”的服务器。",
+    "unknownTunnel": "没有名为“{name}”的远程隧道。",
+    "unknownZone": "没有名为“{name}”的区域。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -3050,6 +3083,7 @@
     "releaseCreated": "{actor} marked {component} {version} of {project} as a release",
     "releaseDownloaded": "{actor} downloaded release {version} of {component} in {project}",
     "releaseDeleted": "{actor} deleted release {version} of {component} in {project}",
+    "releaseNotesUpdated": "{actor} 编辑了 {project} 中 {component} 的发布版本 {version} 的说明",
     "files": {
       "read": "{actor} 在 {target} 上打开了 {path}",
       "save": "{actor} 在 {target} 上保存了 {path}",
@@ -3086,7 +3120,12 @@
     "proxmoxConnectionDeleted": "{actor} 删除了 Proxmox 连接 {connection}",
     "proxmoxConnectionCertificateTrusted": "{actor} 信任了 Proxmox 连接 {connection} 的新证书（原为 {previous}，现为 {fingerprint}）",
     "databaseRestoreUndone": "{actor} 请求撤销 {environment} 上 {database} 的还原",
-    "databasePreviousCopyDeleted": "{actor} 删除了 {environment} 上 {database} 的先前版本{forgotten, select, true {（仅删除记录：副本仍在数据库迁出的服务器上）} other {}}"
+    "databasePreviousCopyDeleted": "{actor} 删除了 {environment} 上 {database} 的先前版本{forgotten, select, true {（仅删除记录：副本仍在数据库迁出的服务器上）} other {}}",
+    "approvalRequested": "{channel, select, assistant {{actor} 在助手对话中收到批准 {action} 的请求} other {{actor} 收到批准 {action} 的请求}}",
+    "approvalApproved": "{actor} 为{channel, select, assistant {助手} other {{client}}}批准了 {action}",
+    "approvalDenied": "{actor} 为{channel, select, assistant {助手} other {{client}}}拒绝了 {action}",
+    "approvalExpired": "{actor} 的 {action} 批准已过期（{channel, select, assistant {助手} other {{client}}}）",
+    "databasePreviousCopyAdopted": "{actor} 将服务器上发现的数据库保留为 {environment} 上 {database} 的先前版本"
   },
   "jira": {
     "title": "Jira",
@@ -4817,7 +4856,99 @@
       "get_server": "服务器",
       "recent_activity": "动态日志",
       "list_tables": "数据库表",
-      "query_database": "数据库查询"
+      "query_database": "数据库查询",
+      "create_issue": "创建议题",
+      "update_issue": "更新议题",
+      "add_issue_comment": "议题评论",
+      "deploy": "部署",
+      "rollback": "回滚",
+      "get_run": "运行",
+      "find_actions": "查找操作",
+      "acknowledge_failed_runs": "确认失败的运行",
+      "adopt_environment_domain": "采用现有域名作为环境域名",
+      "adopt_previous_copy": "保留为先前版本",
+      "apply_table_edits": "编辑表行",
+      "bulk_delete_issues": "批量删除问题",
+      "bulk_update_issues": "批量修改问题",
+      "cancel_query": "取消正在运行的查询",
+      "cancel_teardown": "取消拆除",
+      "commit_transaction": "提交数据库事务",
+      "control_service": "重启、启动或停止服务",
+      "create_backup": "备份数据库",
+      "create_database": "创建数据库",
+      "create_deploy_target": "添加部署目标",
+      "create_document": "创建知识库文档",
+      "create_environment": "创建环境",
+      "create_release": "创建发布版本",
+      "create_saved_view": "保存问题视图",
+      "delete_backups": "删除备份",
+      "delete_deploy_target": "删除部署目标",
+      "delete_environment": "从 Menara 中移除环境",
+      "delete_issue": "删除问题",
+      "delete_issue_attachment": "删除问题附件",
+      "delete_previous_copy": "删除先前版本",
+      "delete_release": "删除发布版本",
+      "delete_saved_view": "删除已保存的视图",
+      "disable_assistant_db_access": "关闭助手数据库访问",
+      "disable_db_client_access": "关闭数据库客户端访问",
+      "drop_database": "删除数据库",
+      "enable_assistant_db_access": "开启助手数据库访问",
+      "enable_db_client_access": "开启数据库客户端访问",
+      "execute_sql": "在数据库上运行 SQL",
+      "fetch_more_rows": "加载更多结果行",
+      "force_unlock_deploys": "强制解锁部署",
+      "get_db_client_access": "查看数据库客户端访问权限",
+      "get_deploy_lock": "查看部署锁",
+      "get_environment_domain": "查看环境域名",
+      "get_environment_storage": "查看环境存储",
+      "get_jira_link": "查看项目的 Jira 关联",
+      "get_mock_time": "查看模拟时间",
+      "get_release_download": "获取发布版本的下载信息",
+      "get_teardown": "查看拆除",
+      "import_repository": "导入仓库",
+      "link_jira_project": "将项目关联到 Jira",
+      "list_backups": "列出备份",
+      "list_config_components": "列出仅配置的组件",
+      "list_databases": "列出数据库",
+      "list_deploy_targets": "列出部署目标",
+      "list_domain_access_policies": "列出域名 Access 策略",
+      "list_environment_runs": "列出环境的运行记录",
+      "list_importable_repositories": "列出可导入的仓库",
+      "list_issue_attachments": "列出问题附件",
+      "list_labels": "列出标签",
+      "list_previous_copies": "列出先前版本",
+      "list_release_config_environments": "列出发布版本的配置环境",
+      "list_releases": "列出发布版本",
+      "list_saved_views": "列出已保存的视图",
+      "lock_deploys": "锁定部署",
+      "move_document": "移动知识库文档",
+      "read_issue_attachment": "读取问题附件",
+      "read_table": "读取表行",
+      "record_test_run": "记录测试运行",
+      "refresh_jira_status_map": "刷新 Jira 状态映射",
+      "remove_environment_domain": "移除环境域名",
+      "remove_environment_storage": "移除环境存储",
+      "rename_database": "重命名数据库",
+      "restore_database": "恢复数据库",
+      "retry_teardown": "重试拆除",
+      "rollback_transaction": "回滚数据库事务",
+      "set_backup_note": "设置备份备注",
+      "set_environment_domain": "设置环境域名",
+      "set_environment_storage": "设置环境存储",
+      "set_issue_status": "设置问题状态",
+      "set_mock_time": "修改模拟时间",
+      "start_teardown": "永久删除环境",
+      "sync_jira_project": "与 Jira 同步项目",
+      "test_environment_storage": "测试环境存储",
+      "unacknowledge_runs": "撤销运行确认",
+      "undo_restore": "撤销恢复",
+      "unlink_jira_project": "取消项目与 Jira 的关联",
+      "unlock_deploys": "解锁部署",
+      "update_deploy_target": "更改部署目标",
+      "update_document": "修改知识库文档",
+      "update_environment": "更改环境",
+      "update_release_notes": "更改发布版本说明",
+      "list_issue_test_runs": "问题测试运行"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -4902,7 +5033,9 @@
         "release": "发布",
         "other": "运行"
       }
-    }
+    },
+    "approvalRefused": "{tool}：此更改被拒绝。",
+    "awaitingApproval": "正在等待你的批准。你批准或拒绝后，回答会继续。"
   },
   "oauthConsent": {
     "title": "允许 {client} 使用你的 {{APP_NAME}} 账户？",
@@ -4914,14 +5047,15 @@
     "scopesHeading": "此应用将能够：",
     "alwaysIncluded": "始终包含",
     "scopeRead": "查看你能看到的项目、问题、环境、部署、服务器、代码和知识库",
-    "scopeDatabaseRead": "查询已开启助手数据库访问的数据库",
+    "scopeDatabaseRead": "在已开启数据库客户端访问的环境中，按你的数据库客户端访问级别通过数据库客户端读取数据库：表、行和只读查询（query_database）",
     "scopeDatabaseReadWarning": "查询结果会发送给此应用使用的 AI 模型。",
-    "scopeIssuesWrite": "以你的身份创建和更新问题并添加评论",
-    "scopeDeploysWrite": "以你的身份部署和回滚开发、QA 和沙盒环境，并锁定和解锁部署",
+    "scopeIssuesWrite": "以你的身份创建、修改和删除问题（评论、状态、测试运行、已保存视图、附件和 Jira 关联），并确认失败的运行；删除和 Jira 关联的更改需你批准",
+    "scopeDeploysWrite": "以你的身份部署和回滚、锁定和解锁部署，并管理部署目标、发布版本和仓库导入：开发、QA 和沙盒环境直接执行（删除和强制解锁需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeKnowledgeWrite": "以你的身份创建、编辑、发布和移动知识库文档",
-    "scopeDatabasesWrite": "以你的身份在开发、QA 和沙盒环境中备份和创建数据库",
-    "scopeServicesWrite": "以你的身份在开发、QA 和沙盒环境中重启、启动和停止服务",
-    "scopeClockWrite": "以你的身份调整开发、QA 和沙盒环境的模拟时钟",
+    "scopeDatabasesWrite": "以你的身份备份、创建、重命名、恢复和删除数据库，以及删除备份：开发、QA 和沙盒环境直接执行（删除数据库、覆盖现有数据库的恢复以及任何删除或撤销都需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准。还可按你的数据库客户端访问级别通过数据库客户端运行 SQL 和编辑表行（execute_sql、apply_table_edits、commit_transaction）；破坏性语句以及使用管理员提升权限所做的任何更改都需你批准",
+    "scopeServicesWrite": "以你的身份重启、启动和停止服务：开发、QA 和沙盒环境直接执行（停止服务始终需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeClockWrite": "以你的身份调整模拟时钟：开发、QA 和沙盒环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeEnvironmentsWrite": "以你的身份创建、修改和移除环境及其域名、存储和数据库访问；移除、拆除和仅限管理员的更改需你批准，演示、发布和生产环境中的更改遵循与部署相同的规则",
     "footer": "你可以随时在 账户 › 已连接的应用 中撤销访问权限。",
     "allow": "允许",
     "deny": "拒绝",
@@ -4994,7 +5128,8 @@
     "previousCopyExists": "{database} 已有一个由还原保留的先前版本。请先删除该先前版本，或选择其他名称。",
     "databaseIsPreviousCopy": "{database} 是还原时为 {of} 保留的先前版本。请改为在 {of} 处撤销或删除它。",
     "databaseRenameFailed": "{state, select, restored {将 {from} 重命名为 {to} 在中途失败。重命名已撤回，{from} 及其先前版本保留原名称。} unchanged {将 {from} 重命名为 {to} 失败，且尚未重命名任何数据库，{from} 及其先前版本保持不变。} other {将 {from} 重命名为 {to} 失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。检查之前请勿重试。}}",
-    "diskFullPreviousCopy": "删除上一份副本（{size}）以腾出空间。"
+    "diskFullPreviousCopy": "删除上一份副本（{size}）以腾出空间。",
+    "restoreTargetExists": "{database} 已存在，因此恢复到新数据库的操作没有开始，也没有替换任何内容。请选择一个未被占用的名称，或恢复到 {database}。"
   },
   "disk": {
     "column": "磁盘",
@@ -5175,5 +5310,276 @@
     "unlinkTitle": "取消与 Proxmox 的关联？",
     "unlinkDescription": "{name} 仍是服务器。仅移除与 Proxmox 客户机的关联，不会改动 Proxmox。",
     "unlinked": "已取消关联。"
+  },
+  "approvals": {
+    "title": "审批",
+    "subtitle": "等待你审批的智能体调用。",
+    "pageTitle": "审批",
+    "allApprovals": "全部审批",
+    "empty": "没有等待你审批的请求。",
+    "requestedBy": "{channel, select, assistant {助手} other {{client}}}",
+    "environment": "环境",
+    "target": "目标",
+    "valueChanged": "已更改",
+    "valueRemoved": "已移除",
+    "reasonsLabel": "需要你审批的原因",
+    "expiresIn": "{time} 后过期",
+    "approve": "批准",
+    "deny": "拒绝",
+    "approved": "已批准。智能体现在可以重复这次调用。",
+    "denied": "已拒绝。",
+    "decideFailed": "无法保存你的决定。",
+    "status": {
+      "pending": "等待你处理",
+      "approved": "已批准",
+      "denied": "已拒绝",
+      "expired": "已过期",
+      "consumed": "已使用"
+    },
+    "reasons": {
+      "irreversible": "永久删除或覆盖数据",
+      "stop": "停止正在运行的服务",
+      "strong": "需要强登录",
+      "elevated": "更改发布、生产或未分类的环境",
+      "demo": "更改演示环境",
+      "statement": "执行可能丢失数据的数据库语句"
+    }
+  },
+  "actions": {
+    "dbClient": {
+      "access": "查看数据库客户端访问权限",
+      "listObjects": "列出数据库表",
+      "query": "查询数据库",
+      "execute": "在数据库上运行 SQL",
+      "readTable": "读取表行",
+      "fetchMore": "加载更多结果行",
+      "applyEdits": "编辑表行",
+      "commit": "提交数据库事务",
+      "rollback": "回滚数据库事务",
+      "cancel": "取消正在运行的查询",
+      "enableAccess": "开启数据库客户端访问",
+      "disableAccess": "关闭数据库客户端访问"
+    },
+    "databases": {
+      "list": "列出数据库",
+      "listBackups": "列出备份",
+      "listPreviousCopies": "列出先前版本",
+      "drop": "删除数据库",
+      "rename": "重命名数据库",
+      "restore": "恢复数据库"
+    },
+    "backups": {
+      "delete": "删除备份"
+    },
+    "previousCopies": {
+      "undo": "撤销恢复",
+      "adopt": "保留为先前版本",
+      "delete": "删除先前版本"
+    },
+    "deployTargets": {
+      "list": "列出部署目标",
+      "create": "添加部署目标",
+      "update": "更改部署目标",
+      "delete": "删除部署目标",
+      "configComponents": "列出仅配置的组件"
+    },
+    "deploys": {
+      "forceUnlock": "强制解锁部署",
+      "lockState": "查看部署锁",
+      "list": "列出部署",
+      "lock": "锁定部署",
+      "unlock": "解锁部署"
+    },
+    "releases": {
+      "list": "列出发布版本",
+      "create": "创建发布版本",
+      "downloadMetadata": "获取发布版本的下载信息",
+      "configEnvironments": "列出发布版本的配置环境",
+      "updateNotes": "更改发布版本说明",
+      "delete": "删除发布版本"
+    },
+    "repositories": {
+      "import": "导入仓库",
+      "importOptions": "列出可导入的仓库"
+    },
+    "environments": {
+      "create": "创建环境",
+      "update": "更改环境",
+      "delete": "从 Menara 中移除环境",
+      "list": "列出环境"
+    },
+    "teardown": {
+      "get": "查看拆除",
+      "start": "永久删除环境",
+      "retry": "重试拆除",
+      "cancel": "取消拆除"
+    },
+    "domains": {
+      "get": "查看环境域名",
+      "accessPolicies": "列出域名 Access 策略",
+      "add": "设置环境域名",
+      "remove": "移除环境域名",
+      "adopt": "采用现有域名作为环境域名"
+    },
+    "storage": {
+      "get": "查看环境存储",
+      "update": "设置环境存储",
+      "remove": "移除环境存储",
+      "test": "测试环境存储"
+    },
+    "assistantDb": {
+      "enable": "开启助手数据库访问",
+      "disable": "关闭助手数据库访问"
+    },
+    "issues": {
+      "delete": "删除问题",
+      "bulkDelete": "批量删除问题",
+      "setStatus": "设置问题状态",
+      "list": "列出问题",
+      "bulkUpdate": "批量修改问题"
+    },
+    "savedViews": {
+      "list": "列出已保存的视图",
+      "create": "保存问题视图",
+      "delete": "删除已保存的视图"
+    },
+    "labels": {
+      "list": "列出标签"
+    },
+    "jira": {
+      "link": "将项目关联到 Jira",
+      "unlink": "取消项目与 Jira 的关联",
+      "sync": "与 Jira 同步项目",
+      "get": "查看项目的 Jira 关联",
+      "refreshStatusMap": "刷新 Jira 状态映射"
+    },
+    "attachments": {
+      "list": "列出问题附件",
+      "readText": "读取问题附件",
+      "delete": "删除问题附件"
+    },
+    "runs": {
+      "listForEnvironment": "列出环境的运行记录",
+      "acknowledge": "确认失败的运行",
+      "unacknowledge": "撤销运行确认"
+    },
+    "clock": {
+      "get": "查看模拟时间"
+    },
+    "projects": {
+      "list": "列出项目"
+    },
+    "files": {
+      "list": "列出仓库文件"
+    },
+    "code": {
+      "search": "搜索代码"
+    },
+    "file": {
+      "read": "读取仓库文件"
+    },
+    "issue": {
+      "get": "查看问题",
+      "create": "创建问题",
+      "update": "修改问题"
+    },
+    "knowledge": {
+      "search": "搜索知识库",
+      "read": "阅读知识库文档"
+    },
+    "commits": {
+      "list": "列出提交"
+    },
+    "commit": {
+      "get": "查看提交"
+    },
+    "environmentStatus": {
+      "get": "查看环境状态"
+    },
+    "serviceLogs": {
+      "get": "查看服务日志"
+    },
+    "deploy": {
+      "get": "查看部署",
+      "run": "部署构建",
+      "rollback": "回滚部署"
+    },
+    "builds": {
+      "list": "列出构建"
+    },
+    "people": {
+      "list": "列出人员"
+    },
+    "overview": {
+      "get": "查看概览"
+    },
+    "servers": {
+      "list": "列出服务器"
+    },
+    "server": {
+      "get": "查看服务器"
+    },
+    "activity": {
+      "recent": "查看最近活动"
+    },
+    "run": {
+      "get": "查看运行"
+    },
+    "attachment": {
+      "read": "读取聊天附件"
+    },
+    "upload": {
+      "read": "读取上传的文件"
+    },
+    "brdDraft": {
+      "propose": "起草 BRD"
+    },
+    "jiraDraft": {
+      "propose": "起草 Jira 问题"
+    },
+    "pinnedFiles": {
+      "list": "列出固定来源的文件"
+    },
+    "pinnedCode": {
+      "search": "搜索固定来源"
+    },
+    "pinnedFile": {
+      "read": "读取固定来源的文件"
+    },
+    "pinnedCommits": {
+      "list": "列出固定来源的提交"
+    },
+    "pinnedCommit": {
+      "get": "查看固定来源的提交"
+    },
+    "issueComment": {
+      "add": "评论问题"
+    },
+    "testRun": {
+      "record": "记录测试运行"
+    },
+    "document": {
+      "create": "创建知识库文档",
+      "update": "修改知识库文档",
+      "move": "移动知识库文档"
+    },
+    "backup": {
+      "create": "备份数据库"
+    },
+    "backupNote": {
+      "set": "设置备份备注"
+    },
+    "database": {
+      "create": "创建数据库"
+    },
+    "service": {
+      "control": "重启、启动或停止服务"
+    },
+    "mockTime": {
+      "set": "修改模拟时间"
+    },
+    "issueTestRuns": {
+      "list": "列出问题的测试运行"
+    }
   }
 }

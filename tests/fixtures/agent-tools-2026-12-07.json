@@ -1,0 +1,1395 @@
+{
+  "mcp": {
+    "list_projects": {
+      "description": "List the projects the user can see: key, name, group, short description and component keys. Use it when the context note does not make clear which project a question is about; the code tools take one of these keys as project.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "list_files": {
+      "description": "List file paths in one project's branches (the project given by key), matching a glob (e.g. \"backend/src/**/*.java\"). Paths are prefixed with the component key and are relative to that project. At most 150 paths, so use a specific glob. Files that may hold secrets are withheld: counted in \"withheld\" and named (up to 50) in \"withheldPaths\", never readable.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "glob": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "glob",
+          "project"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "search_code": {
+      "description": "Search file contents of one project's branches (the project given by key). Returns at most 40 matches (32 KiB in total) with path, line number and ±2 lines of context; narrow it with a specific glob. Literal match unless regex is true. Files that may hold secrets are never searched; \"withheld\" counts them.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "regex": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "glob": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ignore_case": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern",
+          "project"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "read_file": {
+      "description": "Read a file of one project's branches (the project given by key) by its component-prefixed path, optionally a 1-based line range. At most 250 lines or 48 KiB per call; read only the range you need and page with start_line for more. Files that may hold secrets are withheld and return an error saying so.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_line": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "project"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "get_issue": {
+      "description": "Get one Menara issue for a project the user can see, by its Menara key (\"ACME-12\") or its Jira key (\"KST-123\"): status, type, priority, assignee, labels, parent and children, description and the latest 50 comments. Both keys can exist; with no source the Menara key is tried first and \"otherMatch\" names a different issue the Jira key also matches. For issues mirrored from Jira the result has the jiraKey and the attachment list (names, types, sizes only); read_attachment takes that jiraKey. Unknown or invisible keys return not found. Find keys with list_issues.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "menara",
+                  "jira"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "search_knowledge": {
+      "description": "Full-text search of the Menara knowledge base (documents the user can read). Returns up to 20 hits with slug, title and a snippet.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "read_knowledge": {
+      "description": "Read a knowledge-base document by slug as markdown (at most 64 KiB). Drafts the user cannot see return not found.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "list_commits": {
+      "description": "List recent commits of a component of one project (the project given by key), newest first from the head of the component's branch. With path, only the commits that touched that file or folder: use it for \"who changed this last\" (line-level blame is not available). At most 30 commits (default 15); each has its hash, date, author name and message (cut at 1000 characters). Read one commit with get_commit.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "component": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "get_commit": {
+      "description": "Read one commit of a component of one project (the project given by key) by its hash (from list_commits): author name, date, message, the files changed with added/removed line counts, and the patch. Files that may hold secrets are withheld: listed with \"withheld\", never with content; lines holding credentials are redacted. The patch is at most 12 KiB per file and 48 KiB in all; files past a cap are marked \"truncated\".",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "component": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sha": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "project"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "list_environments": {
+      "description": "List the Menara environments the user can see (at most 100): reference (\"PROJECTKEY/slug\"), name, kind, URL, owner. With a project, each environment also has its last deploy (status, time, tag) and whether deploys are locked; without one these are left out, so pass a project or use get_environment_status. Database data only; use get_environment_status for live service state and running versions.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "get_environment_status": {
+      "description": "Live state of one environment, as its dashboard shows it: each service running/stopped/not-found/unknown (live check), the version each component runs, an active deploy lock, and the last backup, restore and mock-time runs. At most 10 environments are checked live per answer; beyond that \"checked\" is false (reason \"limit\"). \"unknown\" means the check failed; an empty services list means no services are registered for the environment in Menara, so nothing could be checked live.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "get_service_logs": {
+      "description": "The last lines of one running service's logs (docker, kubectl or journalctl, as the Logs page shows them; at most 200 lines, 32 KiB), optionally only the recent ones. Needs the Logs page's permission on that environment; a shared database container's logs are limited as on the Logs page. Lines holding credentials are redacted, and personal identifiers (emails, NIK, NPWP, phone and card numbers) are replaced by [redacted …] markers. Use it to see why a service fails at runtime; the deploy's own log is get_deploy.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "lines": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "environment",
+          "role"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "list_deploys": {
+      "description": "Deploy history of one environment, newest first, up to 20 (as many as the Deploys page keeps): component, tag, status, trigger, who, when, duration, branch and commit; plus each component's current and previous tag.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string"
+          },
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "environment"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "get_deploy": {
+      "description": "One deploy by id (from list_deploys) with the tail of its log (last 200 lines; lines holding credentials are redacted). Use it to explain a failed deploy.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "list_builds": {
+      "description": "Recent CI builds of a project's deployed components and branches, newest first (at most 20): component, branch, tag, commit, who pushed, commit message.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "list_issues": {
+      "description": "List or search the Menara issues (any status unless filtered) with the Issues page's filters, most recently updated first by default. \"total\" counts every match; at most 50 rows come back per call (default 20), so page with offset. Each row has the Menara key and, for issues mirrored from Jira, the jiraKey. Dates are YYYY-MM-DD (the user's local day; \"to\" includes that whole day) or an ISO datetime with an offset. Read one issue with get_issue.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "in_progress",
+                    "resolved",
+                    "closed"
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "bug",
+                    "task",
+                    "story",
+                    "epic"
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "urgent"
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reporter": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "updated",
+                  "created",
+                  "priority"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "asc",
+                  "desc"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "offset": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "list_people": {
+      "description": "People in Menara as the People page shows them (at most 200): name, what they like to be called, email, title, job role and the keys of the projects they can see (the top-level projects list gives each key's name and url).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "get_overview": {
+      "description": "A one-call summary of the user's projects in Menara (at most 10, most recently active first): each environment's last deploy and whether one is running or failed, the open and in-progress issue counts and how many issues changed today, plus today's activity count where the user may read the log. Reads stored data only; it never probes live services (use get_environment_status for that).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "list_servers": {
+      "description": "List the servers Menara manages (at most 100): name, host, placement. No credentials.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "get_server": {
+      "description": "One server by name or id: host, user, sign-in kind, placement, and its last preflight scan (runtimes, disk). No credentials.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "recent_activity": {
+      "description": "The Menara activity log, newest first (at most 50): action, who, when and its details.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "list_tables": {
+      "description": "List the tables and views of one environment's database with their columns and types (at most 3000 columns in all). Only for environments whose database an admin or infra user opened to the Assistant (read-only); otherwise it says so. Columns marked \"masked\" hold personal data or credentials and come back as •••.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "query_database": {
+      "description": "Run one read-only SELECT (or WITH … SELECT) on one environment's database, as a login that can only read that database. Only for environments whose database an admin or infra user opened to the Assistant. At most 100 rows (cells cut at 500 characters, 32 KiB in all), 10 s per query. Columns holding personal data or credentials (password, token, NIK, NPWP, email, phone, address, birth date, account or card number…) come back as •••; select such a column plainly, never renamed or inside an expression (that is refused). No comments, no backslashes, no \";\" inside the query. Use the engine's own dialect (list_tables names it).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "sql"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "get_run": {
+      "description": "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, and the tail of its log (secrets redacted). Only runs of projects you can see.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "A run id, as returned by the tools that queue work"
+          }
+        },
+        "required": [
+          "runId"
+        ]
+      }
+    },
+    "create_issue": {
+      "description": "Create an issue in a project. Names (assignee email, environment slug, label names) are resolved in the project; an unknown one is refused with the valid names.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "bug",
+              "task",
+              "story",
+              "epic"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ]
+          },
+          "assigneeEmail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 320
+          },
+          "environmentSlug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "labelNames": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "description": "Workspace label names"
+          }
+        },
+        "required": [
+          "projectKey",
+          "title"
+        ]
+      }
+    },
+    "update_issue": {
+      "description": "Change an issue's title, description, status, priority, assignee or labels. Only the fields given change; assigneeEmail null unassigns, labelNames replaces the label set.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Issue key, e.g. ACME-12, or the Jira key of a mirrored issue"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_progress",
+              "resolved",
+              "closed"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ]
+          },
+          "assigneeEmail": {
+            "description": "The assignee's email; null unassigns",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 320
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labelNames": {
+            "description": "Replaces the issue's labels; [] removes them all",
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        },
+        "required": [
+          "key"
+        ]
+      }
+    },
+    "add_issue_comment": {
+      "description": "Add a comment (Markdown) to an issue.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Issue key, e.g. ACME-12, or the Jira key of a mirrored issue"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "description": "Markdown, 1–20,000 characters"
+          }
+        },
+        "required": [
+          "key",
+          "body"
+        ]
+      }
+    },
+    "deploy": {
+      "description": "Deploy a CI build tag of the target's branch to a component of an environment. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environmentSlug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Component key of the deploy target"
+          },
+          "tag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "A CI build tag of the target's branch"
+          }
+        },
+        "required": [
+          "projectKey",
+          "environmentSlug",
+          "component",
+          "tag"
+        ]
+      }
+    },
+    "rollback": {
+      "description": "Deploy the component's previous successful tag again. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environmentSlug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Component key of the deploy target"
+          }
+        },
+        "required": [
+          "projectKey",
+          "environmentSlug",
+          "component"
+        ]
+      }
+    },
+    "bulk_update_issues": {
+      "description": "Set one status, or one assignee, on up to 100 issues at once. Give exactly one of status and assignee (an email, or none to unassign). All or nothing: an unknown key or an issue you may not change refuses the whole call.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "keys": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "description": "Issue keys, e.g. ACME-12 (1–100)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_progress",
+              "resolved",
+              "closed"
+            ]
+          },
+          "assignee": {
+            "description": "An email, or \"none\" to unassign",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 320
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      }
+    },
+    "record_test_run": {
+      "description": "Record a QA test result (passed or failed, with an optional note) against an issue. The issue must be pinned to an environment (issueHasNoEnvironment otherwise).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Issue key, e.g. ACME-12; the issue must be pinned to an environment"
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether the test passed"
+          },
+          "note": {
+            "description": "What was observed",
+            "type": "string",
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "key",
+          "passed"
+        ]
+      }
+    },
+    "create_document": {
+      "description": "Create a knowledge document in a collection (by name, slug or id). It is a draft only you see unless publish is true. An unknown collection is refused with the valid names.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 500000,
+            "description": "Markdown body"
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Collection name, slug, or id (an ambiguousCollection refusal lists ids)"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "doc",
+              "runbook",
+              "spec",
+              "requirement"
+            ]
+          },
+          "publish": {
+            "description": "Publish now; the default is a draft only the author sees",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "content",
+          "collection"
+        ]
+      }
+    },
+    "update_document": {
+      "description": "Change a knowledge document's title or publish state, or edit its text by exact replacement (edits: oldText must occur once). Give the version you read; a newer one is refused (versionConflict). Text edits are refused on a document whose read_knowledge view hides text, redacted lines or a cut tail (documentHasHiddenText); edit those in the web UI. Nothing is written when any edit fails.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Document slug, as read_knowledge and search_knowledge return it"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The version read_knowledge returned; a newer one is refused"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "publish": {
+            "description": "true publishes a draft, false returns it to draft",
+            "type": "boolean"
+          },
+          "edits": {
+            "description": "Exact text replacements, applied in order",
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "oldText": {
+                  "type": "string",
+                  "maxLength": 500000,
+                  "description": "Exact text to replace; it must occur once"
+                },
+                "newText": {
+                  "type": "string",
+                  "maxLength": 500000
+                }
+              },
+              "required": [
+                "oldText",
+                "newText"
+              ]
+            }
+          }
+        },
+        "required": [
+          "slug",
+          "version"
+        ]
+      }
+    },
+    "move_document": {
+      "description": "Move a knowledge document, with its sub-documents, to the top level of another collection (by name, slug or id).",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Document slug, as read_knowledge and search_knowledge return it"
+          },
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Destination collection name, slug or id; the document goes to its top level"
+          }
+        },
+        "required": [
+          "slug",
+          "collection"
+        ]
+      }
+    },
+    "lock_deploys": {
+      "description": "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its reason and expiry. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "reason": {
+            "description": "Why deploys are locked; shown to everyone who tries to deploy",
+            "type": "string",
+            "maxLength": 500
+          },
+          "expiresAt": {
+            "description": "ISO-8601 date-time the lock ends, at most 7 days ahead; default 17:00 Asia/Jakarta",
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "project",
+          "environment"
+        ]
+      }
+    },
+    "unlock_deploys": {
+      "description": "Release the deploy lock of an environment; the newest held build of each target is queued. Only whoever set the lock, or the environment's owner, may. No lock: nothing happens. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          }
+        },
+        "required": [
+          "project",
+          "environment"
+        ]
+      }
+    },
+    "create_backup": {
+      "description": "Queue a database backup on an environment. Returns the run to follow with get_run. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "database": {
+            "description": "Database to back up; default the environment's own",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_$-]*$"
+          },
+          "compress": {
+            "description": "Gzip the dump; default true",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "A note kept with the backup",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "project",
+          "environment"
+        ]
+      }
+    },
+    "set_backup_note": {
+      "description": "Set or clear (empty string) the note of an existing backup file on an environment. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "backup": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^[\\w.-]+\\.(sql|sql\\.gz|bak)$",
+            "description": "Backup file name, as the Databases page lists it"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The note; an empty string clears it"
+          }
+        },
+        "required": [
+          "project",
+          "environment",
+          "backup",
+          "note"
+        ]
+      }
+    },
+    "create_database": {
+      "description": "Queue the creation of an empty database on an environment's database server. Returns the run to follow with get_run. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "database": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_$-]*$",
+            "description": "New database name"
+          }
+        },
+        "required": [
+          "project",
+          "environment",
+          "database"
+        ]
+      }
+    },
+    "control_service": {
+      "description": "Restart, start or stop the backend, frontend or db service of an environment. Stop takes the service down until someone starts it again, so a stop always waits for the person's approval. Restart is open to QA; start and stop need an engineer (a coded 403 otherwise). Returns the run to follow with get_run. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "db",
+              "backend",
+              "frontend"
+            ],
+            "description": "Which service: backend, frontend or db"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "stop",
+              "restart"
+            ]
+          }
+        },
+        "required": [
+          "project",
+          "environment",
+          "service",
+          "action"
+        ]
+      }
+    },
+    "set_mock_time": {
+      "description": "Change the mock clock of an environment: travel (needs to, an ISO-8601 date-time), freeze, advance (needs by) or reset to real time. Durations are ISO-8601 and support only D, H, M and S units (e.g. PT90M, P3D); weeks, months and years are refused. An environment without a clock API cannot freeze. Returns the new clock state, or a run for an environment without a clock API. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Project key, e.g. ACME"
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Environment slug within the project, e.g. qa"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "travel",
+              "freeze",
+              "advance",
+              "reset"
+            ]
+          },
+          "to": {
+            "description": "travel: the ISO-8601 date-time to set the clock to",
+            "type": "string",
+            "maxLength": 40
+          },
+          "by": {
+            "description": "advance: an ISO-8601 duration, e.g. PT90M or P3D",
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "project",
+          "environment",
+          "action"
+        ]
+      }
+    }
+  },
+  "assistantOnly": {
+    "read_attachment": {
+      "description": "Read the content of one Jira attachment the user ticked for this message (other attachments are refused). PDF (≤15 MiB) and PNG/JPEG/GIF/WebP images (≤5 MiB) are returned as-is; XLSX is converted to CSV text per sheet (≤200 KiB) with yellow-highlighted cells marked [highlight] and cell notes as [note: …]. Other formats are not supported."
+    },
+    "read_upload": {
+      "description": "Read one file the user uploaded with a question of this chat, by the file_id listed with that question (files of other chats are refused). Images and PDFs are returned as-is when the model can read them; Word documents, spreadsheets (CSV text per sheet) and text files as text of at most 100000 characters, marked when truncated."
+    },
+    "propose_brd_draft": {
+      "description": "Save a BRD chapter draft for the user to review in the draft pane. Call it only when the user asks for a BRD section or requirement draft, never unprompted, and only after you have read what the draft rests on. The input is the whole draft; the result is only its id. Write in Indonesian from what the conversation established; mark anything unconfirmed as \"Perlu konfirmasi BA\"; keep file paths, identifiers, field names and Jira keys verbatim. Sections, in this order, leaving out one the conversation gives no basis for: Business Requirement Summary; Organization Profile; Deliverables/Scope; Roles; Status Role; User Activity; Flow Diagram; Business Process; List of <entity>; Form Create New <entity>; Detail <entity>; Import Data (replace <entity> with the record the module manages). Limits: title at most 255 characters, at most 30 sections, heading at most 200, body (Markdown) at most 8000 characters."
+    },
+    "propose_jira_draft": {
+      "description": "Save a Jira ticket draft for the user to review and file from the draft pane. Call it only when the user asks for a Jira ticket draft, never unprompted, and only after you have read what the ticket rests on. The input is the whole draft; the result is only its id. Write in Indonesian from what the conversation established; mark anything unconfirmed as \"Perlu konfirmasi BA\"; keep file paths, identifiers, field names and Jira keys verbatim. Limits: summary one line of at most 255 characters, description (Markdown) at most 32000, at most 20 acceptance criteria of at most 1000 characters each."
+    }
+  },
+  "assistantNames": [
+    "list_projects",
+    "list_files",
+    "search_code",
+    "read_file",
+    "get_issue",
+    "read_attachment",
+    "search_knowledge",
+    "read_knowledge",
+    "list_commits",
+    "get_commit",
+    "propose_brd_draft",
+    "propose_jira_draft",
+    "read_upload",
+    "list_environments",
+    "get_environment_status",
+    "get_service_logs",
+    "list_deploys",
+    "get_deploy",
+    "list_builds",
+    "list_issues",
+    "list_people",
+    "get_overview",
+    "list_servers",
+    "get_server",
+    "recent_activity",
+    "list_tables",
+    "query_database"
+  ]
+}

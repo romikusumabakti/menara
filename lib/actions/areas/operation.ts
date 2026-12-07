@@ -158,6 +158,12 @@ export type EnvironmentActionSpec<I extends z.ZodType<Where>, O> = {
   risk: ActionRisk;
   idempotent?: boolean;
   outputFilter?: AgentOutputFilter;
+  /**
+   * false: the call changes records about the environment, not the
+   * environment (a run acknowledgement): no agent environment rule, checked
+   * on the environment's project (like Ruling 27's project-level actions).
+   */
+  environmentRule?: false;
   /** Display params besides project and environment. */
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
   run(
@@ -168,7 +174,7 @@ export type EnvironmentActionSpec<I extends z.ZodType<Where>, O> = {
   ): Promise<O>;
 };
 
-/** An action on one environment, under the agent environment rule. */
+/** An action on one environment, under the agent environment rule (by default). */
 export function environmentAction<I extends z.ZodType<Where>, O>(
   spec: EnvironmentActionSpec<I, O>
 ): AnyActionDefinition {
@@ -181,16 +187,29 @@ export function environmentAction<I extends z.ZodType<Where>, O>(
     input: spec.input,
     permission: spec.permission,
     strong: false,
-    environment: "agentRule",
     risk: spec.risk,
     mcpName: spec.mcpName,
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
     ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
-    environmentOf: async (input: In, scope: AccessScope) => {
-      const env = await refusingCoded(() => byProjectAndSlug(scope, input));
-      return { id: env.id, kind: await environmentKindOf(env.id) };
-    },
+    ...(spec.environmentRule === false
+      ? {
+          environment: "none" as const,
+          projectOf: async (input: In, scope: AccessScope) => ({
+            environmentId: (
+              await refusingCoded(() => byProjectAndSlug(scope, input))
+            ).id,
+          }),
+        }
+      : {
+          environment: "agentRule" as const,
+          environmentOf: async (input: In, scope: AccessScope) => {
+            const env = await refusingCoded(() =>
+              byProjectAndSlug(scope, input)
+            );
+            return { id: env.id, kind: await environmentKindOf(env.id) };
+          },
+        }),
     summary: (input: In) => ({
       titleKey: `actions.${spec.id}`,
       params: definedParams({

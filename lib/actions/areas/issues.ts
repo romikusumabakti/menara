@@ -1,5 +1,9 @@
 import { z } from "zod";
-import type { AccessScope } from "@/lib/access-scope";
+import {
+  type AccessScope,
+  ForbiddenError,
+  requireProjectPermissionForAllIn,
+} from "@/lib/access-scope";
 import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
 import type {
@@ -14,7 +18,6 @@ import {
   resolveIssue,
   resolveProject,
   type ToolSpec,
-  unknownName,
   type ViewerRef,
 } from "@/lib/mcp/tool-kit";
 import {
@@ -35,6 +38,7 @@ import {
 import { canOrgAccess } from "@/lib/permissions";
 import { issueStatusSchema, jiraProjectKeySchema } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
+import { requireApprovedOrgPermissionIn } from "@/server/services/database-actor";
 import {
   deleteIssueAttachmentFor,
   listIssueAttachmentsFor,
@@ -46,8 +50,9 @@ import {
   setIssueStatusFor,
 } from "@/server/services/issues";
 import {
+  getJiraLinkFor,
   jiraConnectionByName,
-  jiraConnectionNames,
+  refreshJiraStatusMapFor,
   saveJiraLinkFor,
   syncJiraProjectNowFor,
   unlinkJiraProjectFor,
@@ -175,14 +180,18 @@ const ISSUE_TOOL_ACTIONS: AnyActionDefinition[] = [
 // Deleting an issue, a saved view or an attachment cannot be undone
 // (approval); everything else runs at once. Saved views and labels need
 // only a session in the UI (`signedIn`): a view is the person's own, the
-// labels are the workspace's. Linking a project to Jira is project
-// configuration (environment:update), named by the Jira site's name.
+// labels are the workspace's. A project's Jira link is the UI's settings
+// card, which only org integration managers get (its sites need a strong
+// sign-in to load): the link is read on integration:manage, and changed on
+// a strong approval (the core still checks environment:update on the
+// project). A Jira site is named by its name.
 
 const ISSUE_WRITE: ActionPermission = { project: { issue: ["write"] } };
 const ISSUE_DELETE: ActionPermission = { project: { issue: ["delete"] } };
 const PROJECT_READ: ActionPermission = { project: { project: ["read"] } };
-const ENVIRONMENT_UPDATE: ActionPermission = {
-  project: { environment: ["update"] },
+const INTEGRATION_MANAGE = { integration: ["manage"] } as const;
+const INTEGRATION_ADMIN: ActionPermission = {
+  org: { integration: ["manage"] },
 };
 const SIGNED_IN: ActionPermission = { signedIn: true };
 
@@ -194,6 +203,8 @@ type IssueAreaSpec<I extends z.ZodType, O> = {
   input: I;
   permission: ActionPermission;
   risk: ActionRisk;
+  /** The UI requires a strong sign-in (the call waits for a strong approval). */
+  strong?: boolean;
   idempotent?: boolean;
   outputFilter?: AgentOutputFilter;
   /** The project or issue the input names (project-scoped actions). */
@@ -220,7 +231,7 @@ function issueAreaAction<I extends z.ZodType, O>(
     description: spec.description,
     input: spec.input,
     permission: spec.permission,
-    strong: false,
+    strong: spec.strong ?? false,
     environment: "none",
     risk: spec.risk,
     mcpName: spec.mcpName,
@@ -258,13 +269,6 @@ const issueOf = (scope: AccessScope, key: string) =>
 const issueTarget = async (scope: AccessScope, input: { key: string }) => ({
   issueId: (await issueOf(scope, input.key)).id,
 });
-const projectTarget = async (
-  scope: AccessScope,
-  input: { project: string }
-) => ({
-  projectId: (await resolveProject(viewerRef(scope), input.project)).id,
-});
-
 /** A core's ActionResponse refusal as guidance for the agent. */
 function succeeded<T extends { success: boolean; message?: string }>(
   tool: string,
@@ -297,6 +301,17 @@ const deleteIssueAction = issueAreaAction({
   },
 });
 
+/** The keys once each (any case), as written first. */
+function uniqueKeys(keys: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return keys.filter((key) => {
+    const normal = key.toUpperCase();
+    if (seen.has(normal)) return false;
+    seen.add(normal);
+    return true;
+  });
+}
+
 const bulkDeleteInput = z.object({
   keys: z
     .array(issueKey)
@@ -314,18 +329,25 @@ const bulkDeleteIssuesAction = issueAreaAction({
   input: bulkDeleteInput,
   permission: ISSUE_DELETE,
   risk: "destructive",
-  // The first issue's project; the core checks every issue's.
+  // Every issue's project is checked here, before any approval is asked
+  // for (the runner checks the first issue's); the core checks them again.
   target: async (scope, input) => {
-    const [first] = await resolveIssues(viewerRef(scope), input.keys);
+    const found = await resolveIssues(viewerRef(scope), uniqueKeys(input.keys));
+    requireProjectPermissionForAllIn(
+      scope,
+      found.map((issue) => issue.projectId),
+      { issue: ["delete"] }
+    );
+    const [first] = found;
     if (!first) throw new Error("resolveIssues returned no issue");
     return { issueId: first.id };
   },
-  params: (input) => ({
-    count: input.keys.length,
-    issues: input.keys.join(", "),
-  }),
+  params: (input) => {
+    const keys = uniqueKeys(input.keys);
+    return { count: keys.length, issues: keys.join(", ") };
+  },
   run: async (scope, input, via) => {
-    const found = await resolveIssues(viewerRef(scope), input.keys);
+    const found = await resolveIssues(viewerRef(scope), uniqueKeys(input.keys));
     succeeded(
       "bulk_delete_issues",
       await bulkDeleteIssuesFor(
@@ -466,26 +488,97 @@ const listLabelsAction = issueAreaAction({
 
 const jiraProject = z.object({ project: projectKey });
 
-/** The Jira site an agent names; the names are listed to integration admins. */
+/**
+ * A Jira link change's org check: integration:manage on the strong approval
+ * the call consumed (verified against the store), as the UI's card asks.
+ */
+const requireJiraAdmin = (scope: AccessScope, via: WriteVia | undefined) =>
+  requireApprovedOrgPermissionIn(scope, INTEGRATION_MANAGE, via);
+
+/**
+ * The Jira site an agent names. An unknown name is refused as a missing
+ * permission is, so the refusal tells nothing about which sites exist.
+ */
 async function connectionNamed(
-  scope: AccessScope,
   name: string
 ): Promise<{ id: string; name: string }> {
   const found = await jiraConnectionByName(name);
-  if (found) return found;
-  const valid = canOrgAccess(scope.orgRole, { integration: ["manage"] })
-    ? (await jiraConnectionNames()).map((connection) => connection.name)
-    : [];
-  throw unknownName("unknownJiraConnection", "Jira site", name, valid);
+  if (!found) throw new ForbiddenError();
+  return found;
 }
 
 const jiraActions = [
+  issueAreaAction({
+    id: "jira.get",
+    mcpName: "get_jira_link",
+    mcpTitle: "Get Jira link",
+    description:
+      "A project's Jira link, for org integration admins (as the project settings show it): the Jira site's name, the Jira project key, the JQL filter, whether sync and push are on, the last sweep's time and outcome, and the status map (Jira status to Menara status). null when the project is not linked.",
+    input: jiraProject,
+    permission: INTEGRATION_ADMIN,
+    risk: "read",
+    params: (input) => ({ project: input.project }),
+    run: async (scope, input) => {
+      // A read runs without the runner's permission pre-check (Ruling 12).
+      if (!canOrgAccess(scope.orgRole, INTEGRATION_MANAGE)) {
+        throw new ForbiddenError();
+      }
+      const project = await resolveProject(viewerRef(scope), input.project);
+      const link = await getJiraLinkFor(scope, project.id);
+      return {
+        link: link && {
+          project: project.key,
+          connection: link.connection.name,
+          jiraProject: link.jiraProjectKey,
+          jqlFilter: link.jqlFilter,
+          enabled: link.enabled,
+          pushEnabled: link.pushEnabled,
+          lastSyncAt: link.lastSyncAt?.toISOString() ?? null,
+          lastSyncStatus: link.lastSyncStatus ?? null,
+          lastSyncError: link.lastSyncError ?? null,
+          statusMap: (link.statusMap ?? []).map((entry) => ({
+            jiraStatus: entry.name,
+            status: entry.status,
+            isDefault: entry.isDefault,
+          })),
+        },
+      };
+    },
+  }),
+  issueAreaAction({
+    id: "jira.refreshStatusMap",
+    mcpName: "refresh_jira_status_map",
+    mcpTitle: "Refresh Jira status map",
+    description:
+      "Re-read a linked project's statuses from Jira and store the merged status map (choices already made are kept). For org integration admins with environment update rights on the project; waits for the person's approval with a strong sign-in.",
+    input: jiraProject,
+    permission: INTEGRATION_ADMIN,
+    risk: "write",
+    strong: true,
+    idempotent: true,
+    params: (input) => ({ project: input.project }),
+    run: async (scope, input, via) => {
+      await requireJiraAdmin(scope, via);
+      const project = await resolveProject(viewerRef(scope), input.project);
+      const result = await refreshJiraStatusMapFor(scope, project.id);
+      if (!result.success) {
+        throw toolRefused("refresh_jira_status_map", result.message);
+      }
+      return {
+        statusMap: result.data.map((entry) => ({
+          jiraStatus: entry.name,
+          status: entry.status,
+          isDefault: entry.isDefault,
+        })),
+      };
+    },
+  }),
   issueAreaAction({
     id: "jira.link",
     mcpName: "link_jira_project",
     mcpTitle: "Link project to Jira",
     description:
-      "Link a project to a Jira project on one of Menara's Jira sites (by the site's name), or change its link: Menara then mirrors that Jira project's issues (a sweep starts at once when enabled) and, with push, sends issue edits back. The Jira project key is checked against Jira first. Needs environment update rights on the project (engineers).",
+      "Link a project to a Jira project on one of Menara's Jira sites (by the site's name), or change its link: Menara then mirrors that Jira project's issues (a sweep starts at once when enabled) and, with push, sends issue edits back. The Jira project key is checked against Jira first. For org integration admins with environment update rights on the project; waits for the person's approval with a strong sign-in.",
     input: jiraProject.extend({
       connection: z
         .string()
@@ -508,17 +601,18 @@ const jiraActions = [
         .default(false)
         .describe("Push Menara edits to Jira (default false)"),
     }),
-    permission: ENVIRONMENT_UPDATE,
+    permission: INTEGRATION_ADMIN,
     risk: "write",
-    target: projectTarget,
+    strong: true,
     params: (input) => ({
       project: input.project,
       connection: input.connection,
       jiraProject: input.jiraProjectKey,
     }),
     run: async (scope, input, via) => {
+      await requireJiraAdmin(scope, via);
       const project = await resolveProject(viewerRef(scope), input.project);
-      const connection = await connectionNamed(scope, input.connection);
+      const connection = await connectionNamed(input.connection);
       succeeded(
         "link_jira_project",
         await saveJiraLinkFor(
@@ -551,12 +645,13 @@ const jiraActions = [
     description:
       "Remove a project's Jira link: syncing stops; the mirrored issues stay in Menara and a later link re-imports cleanly.",
     input: jiraProject,
-    permission: ENVIRONMENT_UPDATE,
+    permission: INTEGRATION_ADMIN,
     risk: "write",
+    strong: true,
     idempotent: true,
-    target: projectTarget,
     params: (input) => ({ project: input.project }),
     run: async (scope, input, via) => {
+      await requireJiraAdmin(scope, via);
       const project = await resolveProject(viewerRef(scope), input.project);
       succeeded(
         "unlink_jira_project",
@@ -578,12 +673,13 @@ const jiraActions = [
         .default(false)
         .describe("Re-read everything (default false)"),
     }),
-    permission: ENVIRONMENT_UPDATE,
+    permission: INTEGRATION_ADMIN,
     risk: "write",
+    strong: true,
     idempotent: true,
-    target: projectTarget,
     params: (input) => ({ project: input.project, full: String(input.full) }),
     run: async (scope, input, via) => {
+      await requireJiraAdmin(scope, via);
       const project = await resolveProject(viewerRef(scope), input.project);
       succeeded(
         "sync_jira_project",
@@ -648,7 +744,7 @@ const attachmentActions = [
     mcpName: "delete_issue_attachment",
     mcpTitle: "Delete issue attachment",
     description:
-      "Delete a file uploaded to an issue in Menara, for good (attachments mirrored from Jira are deleted in Jira). Name it by its id and file name from list_issue_attachments. Waits for the person's approval.",
+      "Delete a file uploaded to an issue in Menara, for good. Attachments mirrored from Jira cannot be deleted here (they are deleted in Jira). Name it by its id and file name from list_issue_attachments. Waits for the person's approval.",
     input: z.object({
       key: issueKey,
       attachmentId,

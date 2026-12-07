@@ -2139,7 +2139,16 @@
     "targetNotFound": "Target deploy ini sudah tidak ada.",
     "targetServerNotInEnvironment": "Service environment ini tidak berjalan di server tersebut.",
     "targetKindImmutable": "Jenis target deploy tidak dapat diubah.",
-    "targetFieldsForeign": "Target {kind} tidak memiliki {fields}."
+    "targetFieldsForeign": "Target {kind} tidak memiliki {fields}.",
+    "attachmentNotFound": "Lampiran tidak ditemukan pada issue ini.",
+    "attachmentNotText": "{filename} tidak dapat dibaca sebagai teks. File PDF, Word, XLSX, dan teks dapat dibaca.",
+    "attachmentUnreadable": "{filename} tidak dapat dibaca: {reason, select, tooComplex {file terlalu besar atau terlalu rumit} other {isinya tidak sesuai dengan jenis filenya}}.",
+    "attachmentUnavailable": "Lampiran tidak dapat dimuat, atau ukurannya terlalu besar.",
+    "savedViewNotFound": "Anda tidak punya tampilan tersimpan \"{name}\".",
+    "toolRefused": "Permintaan ditolak: {message}",
+    "unknownServer": "Tidak ada server \"{name}\" di environment ini.",
+    "unknownTunnel": "Tidak ada remote tunnel \"{name}\".",
+    "unknownZone": "Tidak ada zona \"{name}\"."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -5346,7 +5355,9 @@
     "jira": {
       "link": "Tautkan proyek ke Jira",
       "unlink": "Lepas tautan proyek dari Jira",
-      "sync": "Sinkronkan proyek dengan Jira"
+      "sync": "Sinkronkan proyek dengan Jira",
+      "get": "Lihat tautan Jira proyek",
+      "refreshStatusMap": "Muat ulang pemetaan status Jira"
     },
     "attachments": {
       "list": "Daftar lampiran issue",

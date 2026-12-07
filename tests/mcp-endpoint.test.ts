@@ -458,9 +458,6 @@ const WRITE_TOOLS = [
   "set_issue_status",
   "create_saved_view",
   "delete_saved_view",
-  "link_jira_project",
-  "unlink_jira_project",
-  "sync_jira_project",
   "delete_issue_attachment",
   "acknowledge_failed_runs",
   "unacknowledge_runs",
@@ -479,6 +476,10 @@ const ADMIN_WRITE_TOOLS = [
   "enable_db_client_access",
   "disable_db_client_access",
   "adopt_environment_domain",
+  "refresh_jira_status_map",
+  "link_jira_project",
+  "unlink_jira_project",
+  "sync_jira_project",
 ];
 
 const callBody = (name: string, id = 1) => ({

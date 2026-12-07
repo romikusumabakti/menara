@@ -2139,7 +2139,16 @@
     "targetNotFound": "Este destino de despliegue ya no existe.",
     "targetServerNotInEnvironment": "Los servicios del entorno no se ejecutan en este servidor.",
     "targetKindImmutable": "El tipo de un destino de despliegue no puede cambiar.",
-    "targetFieldsForeign": "Un destino {kind} no tiene {fields}."
+    "targetFieldsForeign": "Un destino {kind} no tiene {fields}.",
+    "attachmentNotFound": "No se encontró el adjunto en esta incidencia.",
+    "attachmentNotText": "{filename} no se puede leer como texto. Se pueden leer archivos PDF, Word, XLSX y de texto.",
+    "attachmentUnreadable": "No se pudo leer {filename}: {reason, select, tooComplex {es demasiado grande o complejo} other {su contenido no es válido para su tipo}}.",
+    "attachmentUnavailable": "No se pudo cargar el adjunto, o es demasiado grande.",
+    "savedViewNotFound": "No tienes ninguna vista guardada \"{name}\".",
+    "toolRefused": "Se rechazó la solicitud: {message}",
+    "unknownServer": "No hay ningún servidor \"{name}\" en este entorno.",
+    "unknownTunnel": "No hay ningún túnel remoto \"{name}\".",
+    "unknownZone": "No hay ninguna zona \"{name}\"."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -5346,7 +5355,9 @@
     "jira": {
       "link": "Vincular un proyecto con Jira",
       "unlink": "Desvincular un proyecto de Jira",
-      "sync": "Sincronizar un proyecto con Jira"
+      "sync": "Sincronizar un proyecto con Jira",
+      "get": "Consultar el vínculo de Jira de un proyecto",
+      "refreshStatusMap": "Actualizar el mapa de estados de Jira"
     },
     "attachments": {
       "list": "Listar adjuntos de una incidencia",

@@ -349,8 +349,15 @@ describe("the run and clock actions", () => {
       const def = action(id);
       expect(def.mcpName).toBe(expected.tool);
       expect(def.area).toBe(expected.area);
-      expect(def.environment).toBe("agentRule");
-      expect(def.environmentOf).toBeTypeOf("function");
+      // Acknowledging is triage on run records (Ruling 32): no environment
+      // rule, checked on the environment's project.
+      if (expected.risk === "write") {
+        expect(def.environment).toBe("none");
+        expect(def.projectOf).toBeTypeOf("function");
+      } else {
+        expect(def.environment).toBe("agentRule");
+        expect(def.environmentOf).toBeTypeOf("function");
+      }
       expect(def.strong).toBe(false);
       expect(def.mcpTitle).toMatch(/\S/);
       const input = def.input.parse(expected.input);
@@ -388,18 +395,14 @@ describe("the run and clock actions", () => {
     }
   });
 
-  it("acknowledges on demo only behind an approval, never on prod for an engineer", () => {
+  it("acknowledges on demo and prod without an approval (no environment rule)", () => {
     const def = action("runs.acknowledge");
     const input = def.input.parse(ACTIONS["runs.acknowledge"]?.input);
-    expect(needsApproval(def, input, { kind: "demo" }, engineer)).toEqual({
-      needed: true,
-      reasons: ["demo"],
-    });
-    expect(() =>
-      needsApproval(def, input, { kind: "prod" }, engineer)
-    ).toThrowError(
-      expect.objectContaining({ code: "agentEnvironmentReadOnly" })
-    );
+    for (const kind of ["demo", "prod", null] as const) {
+      expect(
+        needsApproval(def, input, kind ? { kind } : null, engineer)
+      ).toEqual({ needed: false, reasons: [] });
+    }
   });
 });
 
@@ -430,18 +433,16 @@ describe("running the run and clock actions", () => {
     ]);
   });
 
-  it("refuses an engineer's acknowledgement on prod", async () => {
+  it("acknowledges an engineer's prod failures without an approval", async () => {
     state.kind = "prod";
+    state.rows.updated = [{ id: RUN_ID }];
     await expect(
       runAgentAction(caller(engineer), "runs.acknowledge", {
         ...where,
         key: "backup",
       })
-    ).resolves.toMatchObject({
-      status: "refused",
-      code: "agentEnvironmentReadOnly",
-    });
-    expect(state.updated).toEqual([]);
+    ).resolves.toMatchObject({ status: "ok" });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
   });
 
   it("refuses a viewer before anything changes", async () => {
@@ -505,12 +506,13 @@ describe("running the run and clock actions", () => {
   });
 
   it("acts on ctx.environment, not a fresh resolution", async () => {
-    state.rows.updated = [{ id: RUN_ID }];
-    const def = action("runs.acknowledge");
-    await def.run(qa, def.input.parse({ ...where, key: "backup" }), {
+    const def = action("clock.get");
+    await def.run(viewer, def.input.parse(where), {
       via: VIA,
       environment: { id: OTHER_ENV_ID, kind: "qa" },
     });
-    expect(environments.environmentName).toHaveBeenCalledWith(OTHER_ENV_ID);
+    expect(environments.loadEnvironmentWithServers).toHaveBeenCalledWith(
+      OTHER_ENV_ID
+    );
   });
 });

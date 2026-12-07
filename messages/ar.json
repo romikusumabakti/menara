@@ -2139,7 +2139,16 @@
     "targetNotFound": "هدف النشر هذا لم يعد موجودًا.",
     "targetServerNotInEnvironment": "خدمات البيئة لا تعمل على هذا الخادم.",
     "targetKindImmutable": "لا يمكن تغيير نوع هدف النشر.",
-    "targetFieldsForeign": "هدف من النوع {kind} لا يحتوي على {fields}."
+    "targetFieldsForeign": "هدف من النوع {kind} لا يحتوي على {fields}.",
+    "attachmentNotFound": "لم يُعثر على المرفق في هذه المشكلة.",
+    "attachmentNotText": "لا يمكن قراءة {filename} كنص. يمكن قراءة ملفات PDF وWord وXLSX والملفات النصية.",
+    "attachmentUnreadable": "تعذّرت قراءة {filename}: {reason, select, tooComplex {الملف كبير جدًا أو معقد جدًا} other {محتواه غير صالح لنوعه}}.",
+    "attachmentUnavailable": "تعذّر تحميل المرفق، أو أنه كبير جدًا.",
+    "savedViewNotFound": "ليست لديك طريقة عرض محفوظة باسم \"{name}\".",
+    "toolRefused": "رُفض الطلب: {message}",
+    "unknownServer": "لا يوجد خادم \"{name}\" في هذه البيئة.",
+    "unknownTunnel": "لا يوجد نفق بعيد \"{name}\".",
+    "unknownZone": "لا توجد منطقة \"{name}\"."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -5346,7 +5355,9 @@
     "jira": {
       "link": "ربط مشروع بـ Jira",
       "unlink": "إلغاء ربط مشروع بـ Jira",
-      "sync": "مزامنة مشروع مع Jira"
+      "sync": "مزامنة مشروع مع Jira",
+      "get": "عرض ربط مشروع بـ Jira",
+      "refreshStatusMap": "تحديث خريطة حالات Jira"
     },
     "attachments": {
       "list": "عرض مرفقات مشكلة",

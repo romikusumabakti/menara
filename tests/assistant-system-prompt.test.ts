@@ -35,6 +35,14 @@ const project = (n: number, group: string | null = null) => ({
 });
 
 describe("buildSystemPrompt", () => {
+  it("treats ticked attachments as context and reads others only on request (Ruling 34)", () => {
+    const text = buildSystemPrompt(ctx());
+    expect(text).toContain(
+      "- read_attachment reads the Jira attachments the user ticked for the current question (their ids are given with the question): they are context the user added, read them when they matter. Other attachments of issues the user can open (list_issue_attachments, read_issue_attachment) are read only when the user asks for them."
+    );
+    expect(text).not.toContain("Never request any other attachment");
+  });
+
   it("tells the model not to quote tool fields or raw JSON", () => {
     const text = buildSystemPrompt(ctx());
     expect(text).toContain("Never quote tool field names");

@@ -12,12 +12,12 @@ import { environmentAction } from "./operation";
 import { toolRefused } from "./shared";
 
 // An environment's runs for agents, on the cores the run history and Home's
-// "Needs attention" call (the `…For(scope)` variants). Acknowledging a failed run (or undoing one's own
-// acknowledgement) changes what Home shows everyone, so it is a write under
-// the agent environment rule: open on dev/qa/sandbox, behind an approval on
-// demo, refused on release/prod for all but admins. Its MCP scope is
-// `issues:write` (triage, lib/mcp/tool-access). The run list is
-// a read.
+// "Needs attention" call (the `…For(scope)` variants). Acknowledging a
+// failed run (or undoing one's own acknowledgement) changes what Home shows
+// everyone: a write, but triage on run records, not a change to the
+// environment (Ruling 32), so no agent environment rule applies; it is
+// checked on the environment's project. Its MCP scope is `issues:write`
+// (triage, lib/mcp/tool-access). The run list is a read.
 
 const RUN_ACKNOWLEDGE: ActionPermission = { project: { run: ["acknowledge"] } };
 const PROJECT_READ: ActionPermission = { project: { project: ["read"] } };
@@ -95,6 +95,7 @@ export const RUN_ACTIONS: AnyActionDefinition[] = [
     }),
     permission: RUN_ACKNOWLEDGE,
     risk: "write",
+    environmentRule: false,
     idempotent: true,
     params: (input) => ({ key: input.key }),
     run: async (scope, env, input, via) => {
@@ -129,6 +130,7 @@ export const RUN_ACTIONS: AnyActionDefinition[] = [
     }),
     permission: RUN_ACKNOWLEDGE,
     risk: "write",
+    environmentRule: false,
     idempotent: true,
     params: (input) => ({ count: input.runIds.length }),
     run: async (scope, env, input, via) => {

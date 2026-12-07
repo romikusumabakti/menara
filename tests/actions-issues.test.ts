@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import type { ActionDefinition } from "@/lib/actions/types";
@@ -21,6 +21,8 @@ const USER_ID = "0197f3a0-1b2c-7def-8000-0123456789a9";
 const VIEW_ID = "0197f3a0-1b2c-7def-8000-0123456789d1";
 const ATTACHMENT_ID = "0197f3a0-1b2c-7def-8000-0123456789d2";
 const CONNECTION_ID = "0197f3a0-1b2c-7def-8000-0123456789d3";
+const PROJECT_2_ID = "0197f3a0-1b2c-7def-8000-0123456789f2";
+const ISSUE_3_ID = "0197f3a0-1b2c-7def-8000-0123456789b3";
 const VIA = {
   channel: "mcp" as const,
   client: "ACME Agent",
@@ -174,6 +176,13 @@ vi.mock("@/lib/assistant/viewer", async (importOriginal) => ({
       group: null,
       description: null,
     },
+    {
+      id: PROJECT_2_ID,
+      key: "BETA",
+      name: "Beta",
+      group: null,
+      description: null,
+    },
   ]),
 }));
 
@@ -204,6 +213,7 @@ function scopeOf(role: ProjectRole | null, orgRole = "engineer"): AccessScope {
   };
 }
 const engineer = scopeOf("engineer");
+const admin = scopeOf("engineer", "admin");
 const qa = scopeOf("qa");
 const viewer = scopeOf("viewer");
 const staff = scopeOf(null, "staff");
@@ -229,6 +239,7 @@ beforeEach(() => {
   state.deleted = [];
   state.inserted = [];
   consumed.consumedApproval.mockResolvedValue(null);
+  approvals.consumeApproval.mockResolvedValue({ status: "none" });
 });
 
 const action = (id: string): ActionDefinition => {
@@ -423,6 +434,15 @@ describe("a project's Jira link on a scope", () => {
     }
   });
 
+  it("refreshes the status map for an engineer (environment:update) only", async () => {
+    await expect(
+      jiraService.refreshJiraStatusMapFor(qa, PROJECT_ID)
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      jiraService.refreshJiraStatusMapFor(engineer, PROJECT_ID)
+    ).resolves.toMatchObject({ success: false });
+  });
+
   it("finds a connection by its name, any case", async () => {
     await expect(
       jiraService.jiraConnectionByName("acme jira")
@@ -536,12 +556,14 @@ type Expected = {
   risk: "read" | "write" | "destructive";
   input: Record<string, unknown>;
   params: Record<string, string | number>;
+  /** The UI's strong sign-in (an approval reason for a write). */
+  strong?: boolean;
 };
 
 const ISSUE_WRITE = { project: { issue: ["write"] } };
 const ISSUE_DELETE = { project: { issue: ["delete"] } };
 const PROJECT_READ = { project: { project: ["read"] } };
-const ENV_UPDATE = { project: { environment: ["update"] } };
+const INTEGRATION_MANAGE = { org: { integration: ["manage"] } };
 const SIGNED_IN = { signedIn: true };
 
 const ACTIONS: Record<string, Expected> = {
@@ -556,7 +578,7 @@ const ACTIONS: Record<string, Expected> = {
     tool: "bulk_delete_issues",
     permission: ISSUE_DELETE,
     risk: "destructive",
-    input: { keys: ["ACME-12", "ACME-13"] },
+    input: { keys: ["ACME-12", "ACME-13", "acme-12 "] },
     params: { count: 2, issues: "ACME-12, ACME-13" },
   },
   "issues.setStatus": {
@@ -594,24 +616,42 @@ const ACTIONS: Record<string, Expected> = {
     input: {},
     params: {},
   },
+  "jira.get": {
+    tool: "get_jira_link",
+    permission: INTEGRATION_MANAGE,
+    risk: "read",
+    input: { project: "ACME" },
+    params: { project: "ACME" },
+  },
+  "jira.refreshStatusMap": {
+    tool: "refresh_jira_status_map",
+    permission: INTEGRATION_MANAGE,
+    risk: "write",
+    strong: true,
+    input: { project: "ACME" },
+    params: { project: "ACME" },
+  },
   "jira.link": {
     tool: "link_jira_project",
-    permission: ENV_UPDATE,
+    permission: INTEGRATION_MANAGE,
     risk: "write",
+    strong: true,
     input: { project: "ACME", connection: "ACME Jira", jiraProjectKey: "KST" },
     params: { project: "ACME", connection: "ACME Jira", jiraProject: "KST" },
   },
   "jira.unlink": {
     tool: "unlink_jira_project",
-    permission: ENV_UPDATE,
+    permission: INTEGRATION_MANAGE,
     risk: "write",
+    strong: true,
     input: { project: "ACME" },
     params: { project: "ACME" },
   },
   "jira.sync": {
     tool: "sync_jira_project",
-    permission: ENV_UPDATE,
+    permission: INTEGRATION_MANAGE,
     risk: "write",
+    strong: true,
     input: { project: "ACME", full: true },
     params: { project: "ACME", full: "true" },
   },
@@ -650,7 +690,7 @@ describe("the issue actions", () => {
       expect(def.mcpName).toBe(expected.tool);
       expect(def.area).toBe("issues");
       expect(def.environment).toBe("none");
-      expect(def.strong).toBe(false);
+      expect(def.strong).toBe(expected.strong ?? false);
       expect(def.titleKey).toBe(`actions.${id}`);
       expect(def.mcpTitle).toMatch(/\S/);
       const input = def.input.parse(expected.input);
@@ -662,10 +702,15 @@ describe("the issue actions", () => {
       expect(actionScope(def)).toBe(
         expected.risk === "read" ? "read" : "issues:write"
       );
-      const irreversible = expected.risk === "destructive";
-      expect(needsApproval(def, input, null, engineer)).toEqual({
-        needed: irreversible,
-        reasons: irreversible ? ["irreversible"] : [],
+      const reasons = [
+        ...(expected.risk === "destructive" ? ["irreversible"] : []),
+        ...(expected.strong ? ["strong"] : []),
+      ];
+      const caller =
+        "org" in (expected.permission as object) ? admin : engineer;
+      expect(needsApproval(def, input, null, caller)).toEqual({
+        needed: reasons.length > 0,
+        reasons,
       });
     }
   );
@@ -700,6 +745,12 @@ describe("the issue actions", () => {
     expect(offeredTo(qa, action("issues.delete"))).toBe(false);
     expect(offeredTo(engineer, action("issues.delete"))).toBe(true);
     expect(offeredTo(qa, action("attachments.delete"))).toBe(true);
+  });
+
+  it("says mirrored Jira attachments cannot be deleted here", () => {
+    expect(action("attachments.delete").description).toContain(
+      "Attachments mirrored from Jira cannot be deleted here"
+    );
   });
 
   it("filters an attachment's text for secrets and personal data", () => {
@@ -796,29 +847,143 @@ describe("running the issue actions", () => {
         name: "Mine",
       })
     ).resolves.toEqual({ status: "ok", output: { deleted: "Mine" } });
-    approvals.consumeApproval.mockResolvedValue({ status: "none" });
   });
 
-  it("links a project to a connection by name, refusing an unknown one", async () => {
-    state.rows.jira_connections = [
-      { id: CONNECTION_ID, name: "ACME Jira", apiToken: SECRET },
+  it("refuses a bulk delete with one issue of a project the person may not delete in, before any approval", async () => {
+    state.rows.issues = [
+      issueRow(),
+      issueRow({ id: ISSUE_3_ID, projectId: PROJECT_2_ID, number: 3 }),
     ];
-    const linked = await runAgentAction(caller(engineer), "jira.link", {
+    const mixed = {
+      ...engineer,
+      projectRoles: { [PROJECT_ID]: "engineer", [PROJECT_2_ID]: "qa" },
+    } as AccessScope;
+    await expect(
+      runAgentAction(caller(mixed), "issues.bulkDelete", {
+        keys: ["ACME-12", "BETA-3"],
+      })
+    ).resolves.toMatchObject({ status: "refused", code: "forbidden" });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(state.deleted).toEqual([]);
+  });
+
+  describe("the Jira link (org integration:manage with a strong sign-in, as the UI's card)", () => {
+    const linkInput = {
       project: "ACME",
       connection: "ACME Jira",
       jiraProjectKey: "KST",
+    };
+    const approved = () => {
+      approvals.consumeApproval.mockResolvedValueOnce({
+        status: "consumed",
+        id: "approval-7",
+      });
+      consumed.consumedApproval.mockResolvedValueOnce({ strong: true });
+    };
+
+    beforeEach(() => {
+      state.rows.jira_connections = [
+        { id: CONNECTION_ID, name: "ACME Jira", apiToken: SECRET },
+      ];
     });
-    expect(linked).toMatchObject({ status: "ok" });
-    expect(JSON.stringify(linked)).not.toContain(SECRET);
-    await expect(
-      runAgentAction(caller(engineer), "jira.link", {
-        project: "ACME",
+
+    it.each([
+      "jira.get",
+      "jira.link",
+      "jira.unlink",
+      "jira.sync",
+      "jira.refreshStatusMap",
+    ])("%s refuses an engineer without integration:manage", async (id) => {
+      const input = id === "jira.link" ? linkInput : { project: "ACME" };
+      await expect(
+        runAgentAction(caller(engineer), id, input)
+      ).resolves.toMatchObject({ status: "refused", code: "forbidden" });
+      expect(approvals.requestApproval).not.toHaveBeenCalled();
+      expect(jira.getProject).not.toHaveBeenCalled();
+      expect(state.activity).toEqual([]);
+    });
+
+    it("asks an admin a strong approval, then links on it", async () => {
+      await expect(
+        runAgentAction(caller(admin), "jira.link", linkInput)
+      ).resolves.toMatchObject({ status: "approvalRequired" });
+      expect(approvals.requestApproval).toHaveBeenCalledWith(
+        expect.objectContaining({ reasons: ["strong"], strong: true })
+      );
+      approved();
+      const linked = await runAgentAction(
+        caller(admin),
+        "jira.link",
+        linkInput
+      );
+      expect(linked).toMatchObject({ status: "ok" });
+      expect(JSON.stringify(linked)).not.toContain(SECRET);
+      expect(state.activity).toEqual([
+        expect.objectContaining({
+          action: "jiraLink.saved",
+          data: expect.objectContaining({ approvalId: "approval-7" }),
+        }),
+      ]);
+    });
+
+    it("refuses a weak approval as a weak sign-in", async () => {
+      approvals.consumeApproval.mockResolvedValueOnce({
+        status: "consumed",
+        id: "approval-7",
+      });
+      consumed.consumedApproval.mockResolvedValueOnce({ strong: false });
+      await expect(
+        runAgentAction(caller(admin), "jira.sync", { project: "ACME" })
+      ).resolves.toMatchObject({
+        status: "refused",
+        code: "strong_sign_in_required",
+      });
+      expect(state.activity).toEqual([]);
+    });
+
+    it("refuses an unknown site name as it refuses no permission", async () => {
+      approved();
+      const unknown = await runAgentAction(caller(admin), "jira.link", {
+        ...linkInput,
         connection: "Nope",
-        jiraProjectKey: "KST",
-      })
-    ).resolves.toMatchObject({
-      status: "refused",
-      code: "unknownJiraConnection",
+      });
+      expect(unknown).toMatchObject({ status: "refused", code: "forbidden" });
+      expect(JSON.stringify(unknown)).not.toContain("ACME Jira");
+    });
+
+    it("reads the link for an admin without its credentials", async () => {
+      state.rows.jira_project_links = [
+        {
+          link: {
+            projectId: PROJECT_ID,
+            jiraProjectKey: "KST",
+            jqlFilter: null,
+            enabled: true,
+            pushEnabled: false,
+            lastSyncedAt: null,
+            lastError: null,
+          },
+          connection: {
+            id: CONNECTION_ID,
+            name: "ACME Jira",
+            baseUrl: "https://acme.example.com",
+          },
+        },
+      ];
+      const read = await runAgentAction(caller(admin), "jira.get", {
+        project: "ACME",
+      });
+      expect(read).toMatchObject({
+        status: "ok",
+        output: {
+          link: expect.objectContaining({
+            connection: "ACME Jira",
+            jiraProject: "KST",
+            enabled: true,
+          }),
+        },
+      });
+      expect(JSON.stringify(read)).not.toContain(SECRET);
     });
   });
 
@@ -846,5 +1011,35 @@ describe("running the issue actions", () => {
     expect(read).toMatchObject({ status: "ok" });
     expect(JSON.stringify(read)).not.toContain(SECRET);
     expect(JSON.stringify(read)).not.toContain("ops@example.com");
+  });
+});
+
+describe("every refusal code the action areas throw", () => {
+  it("has a message in all 5 locales", () => {
+    const files = [
+      ...readdirSync("lib/actions/areas").map((f) => `lib/actions/areas/${f}`),
+      // The attachment read is the agents' only: its codes are theirs.
+      "server/services/issue-attachments.ts",
+    ];
+    const codes = new Set<string>();
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      for (const pattern of [
+        /new CodedHTTPException\(\s*\d+,\s*"(\w+)"/g,
+        /unknownName\(\s*"(\w+)"/g,
+        /new ToolRefusal\(\s*"(\w+)"/g,
+      ]) {
+        for (const match of source.matchAll(pattern)) codes.add(match[1] ?? "");
+      }
+    }
+    expect(codes.size).toBeGreaterThan(5);
+    for (const locale of ["ar", "en", "es", "id", "zh"]) {
+      const messages = JSON.parse(
+        readFileSync(`messages/${locale}.json`, "utf8")
+      ) as { actionErrors: Record<string, string> };
+      for (const code of codes) {
+        expect(messages.actionErrors[code], `${locale} ${code}`).toMatch(/\S/);
+      }
+    }
   });
 });

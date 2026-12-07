@@ -591,13 +591,20 @@ const ISSUE_AREA_WRITES: Record<string, ProjectPermissions | "signedIn"> = {
   set_issue_status: { issue: ["write"] },
   create_saved_view: "signedIn",
   delete_saved_view: "signedIn",
-  link_jira_project: { environment: ["update"] },
-  unlink_jira_project: { environment: ["update"] },
-  sync_jira_project: { environment: ["update"] },
   delete_issue_attachment: { issue: ["write"] },
   acknowledge_failed_runs: { run: ["acknowledge"] },
   unacknowledge_runs: { run: ["acknowledge"] },
 };
+
+// The Jira link card's tools: org integration admins (Ruling 33); the
+// changes need a strong sign-in, as the strong org writes are listed.
+const JIRA_LINK_TOOLS = [
+  "get_jira_link",
+  "refresh_jira_status_map",
+  "link_jira_project",
+  "unlink_jira_project",
+  "sync_jira_project",
+];
 
 function issueAreaListing(scope: AccessScope): string[] {
   const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
@@ -618,6 +625,9 @@ function issueAreaListing(scope: AccessScope): string[] {
   return [
     ...listed(ISSUE_AREA_READS, true),
     ...listed(ISSUE_AREA_WRITES, false),
+    ...(canOrgAccess(scope.orgRole, { integration: ["manage"] })
+      ? JIRA_LINK_TOOLS
+      : []),
   ];
 }
 

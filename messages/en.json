@@ -2139,7 +2139,16 @@
     "targetNotFound": "This deploy target no longer exists.",
     "targetServerNotInEnvironment": "The environment's services do not run on this server.",
     "targetKindImmutable": "A deploy target's kind cannot change.",
-    "targetFieldsForeign": "A {kind} target has no {fields}."
+    "targetFieldsForeign": "A {kind} target has no {fields}.",
+    "attachmentNotFound": "The attachment was not found on this issue.",
+    "attachmentNotText": "{filename} cannot be read as text. PDF, Word, XLSX and text files can.",
+    "attachmentUnreadable": "{filename} could not be read: {reason, select, tooComplex {it is too large or too complex} other {its content is not valid for its type}}.",
+    "attachmentUnavailable": "The attachment could not be loaded, or it is too large.",
+    "savedViewNotFound": "You have no saved view \"{name}\".",
+    "toolRefused": "The request was refused: {message}",
+    "unknownServer": "No server \"{name}\" in this environment.",
+    "unknownTunnel": "No remote tunnel \"{name}\".",
+    "unknownZone": "No zone \"{name}\"."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -5346,7 +5355,9 @@
     "jira": {
       "link": "Link a project to Jira",
       "unlink": "Unlink a project from Jira",
-      "sync": "Sync a project with Jira"
+      "sync": "Sync a project with Jira",
+      "get": "Get a project's Jira link",
+      "refreshStatusMap": "Refresh the Jira status map"
     },
     "attachments": {
       "list": "List issue attachments",

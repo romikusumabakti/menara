@@ -254,6 +254,8 @@ const NEW_ISSUE_AREA_TOOLS = [
   "create_saved_view",
   "delete_saved_view",
   "list_labels",
+  "get_jira_link",
+  "refresh_jira_status_map",
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",

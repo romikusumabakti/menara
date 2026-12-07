@@ -16,7 +16,7 @@ import {
   withoutCredentials,
 } from "@/lib/activity-names";
 import { viaActivityData } from "@/lib/activity-via";
-import { requireOrgPermission, requireProjectPermission } from "@/lib/authz";
+import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -353,9 +353,7 @@ export async function jiraConnectionByName(
 }
 
 /** Every Jira site's id and name, name-ordered. */
-export async function jiraConnectionNames(): Promise<
-  { id: string; name: string }[]
-> {
+async function jiraConnectionNames(): Promise<{ id: string; name: string }[]> {
   const rows = await db
     .select({ id: jiraConnections.id, name: jiraConnections.name })
     .from(jiraConnections)
@@ -368,7 +366,15 @@ export async function jiraConnectionNames(): Promise<
 export async function getJiraLink(
   projectId: string
 ): Promise<JiraLinkWithConnection | null> {
-  await requireProjectPermission({ projectId }, { project: ["read"] });
+  return getJiraLinkFor(await accessScopeFromSession(), projectId);
+}
+
+/** getJiraLink for a scope (the session's, or an agent's). */
+export async function getJiraLinkFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<JiraLinkWithConnection | null> {
+  await requireProjectPermissionIn(scope, { projectId }, { project: ["read"] });
   const [row] = await db
     .select({
       link: jiraProjectLinks,
@@ -587,7 +593,19 @@ export async function saveJiraLinkFor(
 export async function refreshJiraStatusMap(
   projectId: string
 ): Promise<ActionResponse<JiraStatusMapEntry[]>> {
-  await requireProjectPermission({ projectId }, { environment: ["update"] });
+  return refreshJiraStatusMapFor(await accessScopeFromSession(), projectId);
+}
+
+/** refreshJiraStatusMap for a scope (the session's, or an agent's). */
+export async function refreshJiraStatusMapFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<ActionResponse<JiraStatusMapEntry[]>> {
+  await requireProjectPermissionIn(
+    scope,
+    { projectId },
+    { environment: ["update"] }
+  );
   const t = await getServerTranslator("actionErrors");
   const statusMap = await refreshStatusMap(projectId);
   if (!statusMap) return { success: false, message: t("jiraNotFound") };

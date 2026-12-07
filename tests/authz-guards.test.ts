@@ -612,11 +612,15 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
       /ownDraft\([\s\S]*\{ projectId: draft\.projectId \},\s*\{ issue: \["write"\] \}/,
   },
   "server/services/jira.ts": {
-    getJiraLink: /project: \["read"\]/,
+    getJiraLink: /return getJiraLinkFor\(await accessScopeFromSession\(\)/,
+    getJiraLinkFor: /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
     saveJiraLink: /return saveJiraLinkFor\(await accessScopeFromSession\(\)/,
     unlinkJiraProject:
       /return unlinkJiraProjectFor\(await accessScopeFromSession\(\)/,
-    refreshJiraStatusMap: /environment: \["update"\]/,
+    refreshJiraStatusMap:
+      /return refreshJiraStatusMapFor\(await accessScopeFromSession\(\)/,
+    refreshJiraStatusMapFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
     syncJiraProjectNow:
       /return syncJiraProjectNowFor\(await accessScopeFromSession\(\)/,
     saveJiraLinkFor:

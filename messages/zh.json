@@ -2139,7 +2139,16 @@
     "targetNotFound": "此部署目标已不存在。",
     "targetServerNotInEnvironment": "该环境的服务未在此服务器上运行。",
     "targetKindImmutable": "部署目标的类型不能更改。",
-    "targetFieldsForeign": "{kind} 类型的目标没有 {fields}。"
+    "targetFieldsForeign": "{kind} 类型的目标没有 {fields}。",
+    "attachmentNotFound": "在此问题上找不到该附件。",
+    "attachmentNotText": "无法将 {filename} 作为文本读取。可读取 PDF、Word、XLSX 和文本文件。",
+    "attachmentUnreadable": "无法读取 {filename}：{reason, select, tooComplex {文件过大或过于复杂} other {其内容与文件类型不符}}。",
+    "attachmentUnavailable": "无法加载该附件，或附件过大。",
+    "savedViewNotFound": "你没有名为“{name}”的已保存视图。",
+    "toolRefused": "请求被拒绝：{message}",
+    "unknownServer": "此环境中没有名为“{name}”的服务器。",
+    "unknownTunnel": "没有名为“{name}”的远程隧道。",
+    "unknownZone": "没有名为“{name}”的区域。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -5346,7 +5355,9 @@
     "jira": {
       "link": "将项目关联到 Jira",
       "unlink": "取消项目与 Jira 的关联",
-      "sync": "与 Jira 同步项目"
+      "sync": "与 Jira 同步项目",
+      "get": "查看项目的 Jira 关联",
+      "refreshStatusMap": "刷新 Jira 状态映射"
     },
     "attachments": {
       "list": "列出问题附件",

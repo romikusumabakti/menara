@@ -3073,6 +3073,7 @@
     "releaseCreated": "{actor} marked {component} {version} of {project} as a release",
     "releaseDownloaded": "{actor} downloaded release {version} of {component} in {project}",
     "releaseDeleted": "{actor} deleted release {version} of {component} in {project}",
+    "releaseNotesUpdated": "{actor} edited the notes of release {version} of {component} in {project}",
     "files": {
       "read": "{actor} opened {path} on {target}",
       "save": "{actor} saved {path} on {target}",
@@ -5280,18 +5281,24 @@
       "list": "List deploy targets",
       "create": "Add a deploy target",
       "update": "Change a deploy target",
-      "delete": "Delete a deploy target"
+      "delete": "Delete a deploy target",
+      "configComponents": "List config-only components"
     },
     "deploys": {
-      "forceUnlock": "Force-unlock deploys"
+      "forceUnlock": "Force-unlock deploys",
+      "lockState": "Get the deploy lock"
     },
     "releases": {
       "list": "List releases",
       "create": "Create a release",
-      "downloadMetadata": "Get a release's download details"
+      "downloadMetadata": "Get a release's download details",
+      "configEnvironments": "List a release's config environments",
+      "updateNotes": "Change release notes",
+      "delete": "Delete a release"
     },
     "repositories": {
-      "import": "Import a repository"
+      "import": "Import a repository",
+      "importOptions": "List importable repositories"
     }
   }
 }

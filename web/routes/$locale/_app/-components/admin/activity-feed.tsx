@@ -908,6 +908,13 @@ function message(
         component: String(d.component),
         version: String(d.version),
       });
+    case "release.notesUpdated":
+      return t("releaseNotesUpdated", {
+        actor,
+        project: String(d.project),
+        component: String(d.component),
+        version: String(d.version),
+      });
     case "release.deleted":
       return t("releaseDeleted", {
         actor,

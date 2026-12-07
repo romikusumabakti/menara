@@ -442,7 +442,12 @@ const WRITE_TOOLS = [
   "delete_deploy_target",
   "create_release",
   "import_repository",
+  "update_release_notes",
 ];
+// The org admins' strong deploy writes: not in WRITE_TOOLS, which the
+// default engineer must be listed (they need integration:manage or
+// server:manage); checked for an admin below.
+const ADMIN_WRITE_TOOLS = ["force_unlock_deploys", "delete_release"];
 
 const callBody = (name: string, id = 1) => ({
   jsonrpc: "2.0",
@@ -852,6 +857,26 @@ describe("MCP read tools", () => {
     expect(names).not.toContain("read_attachment");
     expect(names).not.toContain("read_upload");
     for (const write of WRITE_TOOLS) expect(names).toContain(write);
+  });
+
+  it("lists the admins' strong deploy writes for an admin only, as writes", async () => {
+    const engineerNames = await toolNames(await token());
+    for (const name of ADMIN_WRITE_TOOLS) {
+      expect(engineerNames).not.toContain(name);
+    }
+    state.scope = scopeAs("admin");
+    const client = await connect(await token());
+    try {
+      const { tools } = await client.listTools();
+      for (const name of ADMIN_WRITE_TOOLS) {
+        expect(
+          tools.find((tool) => tool.name === name)?.annotations,
+          name
+        ).toMatchObject({ readOnlyHint: false });
+      }
+    } finally {
+      await client.close();
+    }
   });
 
   it("marks every read tool read-only and closed-world", async () => {

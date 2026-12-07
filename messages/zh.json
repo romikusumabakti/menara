@@ -3073,6 +3073,7 @@
     "releaseCreated": "{actor} marked {component} {version} of {project} as a release",
     "releaseDownloaded": "{actor} downloaded release {version} of {component} in {project}",
     "releaseDeleted": "{actor} deleted release {version} of {component} in {project}",
+    "releaseNotesUpdated": "{actor} 编辑了 {project} 中 {component} 的发布版本 {version} 的说明",
     "files": {
       "read": "{actor} 在 {target} 上打开了 {path}",
       "save": "{actor} 在 {target} 上保存了 {path}",
@@ -5280,18 +5281,24 @@
       "list": "列出部署目标",
       "create": "添加部署目标",
       "update": "更改部署目标",
-      "delete": "删除部署目标"
+      "delete": "删除部署目标",
+      "configComponents": "列出仅配置的组件"
     },
     "deploys": {
-      "forceUnlock": "强制解锁部署"
+      "forceUnlock": "强制解锁部署",
+      "lockState": "查看部署锁"
     },
     "releases": {
       "list": "列出发布版本",
       "create": "创建发布版本",
-      "downloadMetadata": "获取发布版本的下载信息"
+      "downloadMetadata": "获取发布版本的下载信息",
+      "configEnvironments": "列出发布版本的配置环境",
+      "updateNotes": "更改发布版本说明",
+      "delete": "删除发布版本"
     },
     "repositories": {
-      "import": "导入仓库"
+      "import": "导入仓库",
+      "importOptions": "列出可导入的仓库"
     }
   }
 }

@@ -10,6 +10,7 @@ import { runtimeConfigFile } from "@/lib/ci/build-spec";
 import type { Release } from "@/lib/db/schema";
 import { garageSource } from "@/lib/instance-backup/destination";
 import { isUniqueViolation } from "@/lib/people/names";
+import type { OrgPermissions } from "@/lib/permissions";
 import { enqueue } from "@/lib/queue";
 import {
   deleteReleaseRow,
@@ -35,6 +36,7 @@ import { listEnvironmentServiceKeys } from "@/lib/variables/repository";
 import { CodedHTTPException } from "@/server/errors";
 import {
   type DatabaseActor as Actor,
+  requireApprovedOrgPermissionIn,
   scopeActor,
   sessionActor,
 } from "@/server/services/database-actor";
@@ -342,14 +344,33 @@ async function markRelease(
  * target or a config-only link), each with the required variables it still
  * misses. Empty, with no config file, for a component without runtime config.
  */
+type ConfigEnvironments = {
+  configFile: string | null;
+  environments: { id: string; name: string; slug: string; missing: string[] }[];
+};
+
 export async function listReleaseConfigEnvironments(
   environmentId: string,
   deploymentId: string
-): Promise<{
-  configFile: string | null;
-  environments: { id: string; name: string; missing: string[] }[];
-}> {
-  const { projectId } = await requireProjectPermission(
+): Promise<ConfigEnvironments> {
+  return configEnvironments(sessionActor, environmentId, deploymentId);
+}
+
+/** listReleaseConfigEnvironments for a scope (an agent's). */
+export async function listReleaseConfigEnvironmentsFor(
+  scope: AccessScope,
+  environmentId: string,
+  deploymentId: string
+): Promise<ConfigEnvironments> {
+  return configEnvironments(scopeActor(scope), environmentId, deploymentId);
+}
+
+async function configEnvironments(
+  actor: Actor,
+  environmentId: string,
+  deploymentId: string
+): Promise<ConfigEnvironments> {
+  const { projectId } = await actor.require(
     { environmentId },
     { release: ["create"] }
   );
@@ -370,7 +391,7 @@ export async function listReleaseConfigEnvironments(
           env.id,
           source.componentKey
         );
-        return { id: env.id, name: env.name, missing };
+        return { id: env.id, name: env.name, slug: env.slug, missing };
       } catch (error) {
         // Gone since it was listed (deleted in between): not offered, and the
         // other environments still are.
@@ -415,14 +436,44 @@ export async function updateReleaseNotes(
   id: string,
   rawNotes: string | null
 ): Promise<Release> {
+  return changeNotes(sessionActor, id, rawNotes);
+}
+
+/** updateReleaseNotes for a scope (an agent's); the activity row names it. */
+export async function updateReleaseNotesFor(
+  scope: AccessScope,
+  id: string,
+  rawNotes: string | null,
+  via?: WriteVia
+): Promise<Release> {
+  return changeNotes(scopeActor(scope, via), id, rawNotes);
+}
+
+async function changeNotes(
+  actor: Actor,
+  id: string,
+  rawNotes: string | null
+): Promise<Release> {
   const { notes } = parseInput(updateReleaseNotesSchema, { notes: rawNotes });
   const release = await requireRelease(id);
-  await requireProjectPermission(
+  const { userId } = await actor.require(
     { projectId: release.projectId },
     { release: ["create"] }
   );
-  return (await setReleaseNotes(id, notes)) ?? failRelease("releaseNotFound");
+  const updated =
+    (await setReleaseNotes(id, notes)) ?? failRelease("releaseNotFound");
+  await recordActivity({
+    actorId: userId,
+    action: "release.notesUpdated",
+    entityType: "project",
+    entityId: release.projectId,
+    data: { ...auditData(release), ...viaActivityData(actor.via) },
+  });
+  return updated;
 }
+
+/** Who may delete a release (a strong-only org statement). */
+const RELEASE_DELETE: OrgPermissions = { server: ["manage"] };
 
 /**
  * Deletes a release and its stored file (admins only). The file read with the
@@ -431,7 +482,28 @@ export async function updateReleaseNotes(
  * deleted too, so the job's upload is never left without a row.
  */
 export async function deleteRelease(id: string): Promise<void> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  const session = await requireOrgPermission(RELEASE_DELETE);
+  return removeRelease(session.user.id, id, undefined);
+}
+
+/**
+ * deleteRelease for a scope (an agent's): the strong sign-in the UI asks for
+ * is the strong approval the call consumed (requireApprovedOrgPermissionIn).
+ */
+export async function deleteReleaseFor(
+  scope: AccessScope,
+  id: string,
+  via: WriteVia | undefined
+): Promise<void> {
+  requireApprovedOrgPermissionIn(scope, RELEASE_DELETE, via);
+  return removeRelease(scope.userId, id, via);
+}
+
+async function removeRelease(
+  userId: string,
+  id: string,
+  via: WriteVia | undefined
+): Promise<void> {
   const release = await requireRelease(id);
   if (release.objectKey) {
     const store = garageSource() ?? failRelease("releaseStorageMissing");
@@ -447,11 +519,11 @@ export async function deleteRelease(id: string): Promise<void> {
     });
   }
   await recordActivity({
-    actorId: session.user.id,
+    actorId: userId,
     action: "release.deleted",
     entityType: "project",
     entityId: release.projectId,
-    data: auditData(release),
+    data: { ...auditData(release), ...viaActivityData(via) },
   });
 }
 

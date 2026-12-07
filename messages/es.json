@@ -3073,6 +3073,7 @@
     "releaseCreated": "{actor} marked {component} {version} of {project} as a release",
     "releaseDownloaded": "{actor} downloaded release {version} of {component} in {project}",
     "releaseDeleted": "{actor} deleted release {version} of {component} in {project}",
+    "releaseNotesUpdated": "{actor} editó las notas de la release {version} de {component} en {project}",
     "files": {
       "read": "{actor} abrió {path} en {target}",
       "save": "{actor} guardó {path} en {target}",
@@ -5280,18 +5281,24 @@
       "list": "Listar destinos de despliegue",
       "create": "Añadir un destino de despliegue",
       "update": "Cambiar un destino de despliegue",
-      "delete": "Eliminar un destino de despliegue"
+      "delete": "Eliminar un destino de despliegue",
+      "configComponents": "Listar componentes solo de configuración"
     },
     "deploys": {
-      "forceUnlock": "Forzar el desbloqueo de despliegues"
+      "forceUnlock": "Forzar el desbloqueo de despliegues",
+      "lockState": "Ver el bloqueo de despliegues"
     },
     "releases": {
       "list": "Listar releases",
       "create": "Crear una release",
-      "downloadMetadata": "Ver los datos de descarga de una release"
+      "downloadMetadata": "Ver los datos de descarga de una release",
+      "configEnvironments": "Listar los entornos de configuración de una release",
+      "updateNotes": "Cambiar las notas de una release",
+      "delete": "Eliminar una release"
     },
     "repositories": {
-      "import": "Importar un repositorio"
+      "import": "Importar un repositorio",
+      "importOptions": "Listar repositorios importables"
     }
   }
 }

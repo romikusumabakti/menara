@@ -3073,6 +3073,7 @@
     "releaseCreated": "{actor} menandai {component} {version} di {project} sebagai rilis",
     "releaseDownloaded": "{actor} mengunduh rilis {version} dari {component} di {project}",
     "releaseDeleted": "{actor} menghapus rilis {version} dari {component} di {project}",
+    "releaseNotesUpdated": "{actor} mengubah catatan rilis {version} dari {component} di {project}",
     "files": {
       "read": "{actor} membuka {path} di {target}",
       "save": "{actor} menyimpan {path} di {target}",
@@ -5280,18 +5281,24 @@
       "list": "Lihat daftar target deploy",
       "create": "Tambah target deploy",
       "update": "Ubah target deploy",
-      "delete": "Hapus target deploy"
+      "delete": "Hapus target deploy",
+      "configComponents": "Lihat daftar komponen khusus konfigurasi"
     },
     "deploys": {
-      "forceUnlock": "Paksa buka kunci deploy"
+      "forceUnlock": "Paksa buka kunci deploy",
+      "lockState": "Lihat kunci deploy"
     },
     "releases": {
       "list": "Lihat daftar rilis",
       "create": "Buat rilis",
-      "downloadMetadata": "Lihat detail unduhan rilis"
+      "downloadMetadata": "Lihat detail unduhan rilis",
+      "configEnvironments": "Lihat daftar environment konfigurasi rilis",
+      "updateNotes": "Ubah catatan rilis",
+      "delete": "Hapus rilis"
     },
     "repositories": {
-      "import": "Impor repositori"
+      "import": "Impor repositori",
+      "importOptions": "Lihat daftar repositori yang dapat diimpor"
     }
   }
 }

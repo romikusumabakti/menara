@@ -9,7 +9,12 @@ import type {
   AgentOutputFilter,
 } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
-import { deployTargetKindEnum } from "@/lib/db/schema";
+import { redactSecretLines } from "@/lib/assistant/secret-filter";
+import {
+  type DeployTarget,
+  deployTargetKindEnum,
+  type Release,
+} from "@/lib/db/schema";
 import { LOCK_REASON_MAX } from "@/lib/deploy/lock";
 import {
   branchSchema,
@@ -46,25 +51,38 @@ import {
 } from "@/lib/mcp/write-tools";
 import { uuidSchema } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
-import { forceUnlockEnvironmentFor } from "@/server/services/deploy-locks";
+import {
+  forceUnlockEnvironmentFor,
+  getDeployLockStateFor,
+} from "@/server/services/deploy-locks";
 import {
   createDeployTargetFor,
   createTargetSchema,
   deleteDeployTargetFor,
   deployTargetOfComponentFor,
   environmentServersFor,
+  listConfigComponentKeysFor,
   listDeployTargetsFor,
   loggableHealthUrl,
+  type SavedDeployTarget,
   updateDeployTargetFor,
   updateTargetSchema,
 } from "@/server/services/deploys";
-import { importRepositoryFor } from "@/server/services/deploys-import";
+import {
+  getImportOptionsFor,
+  IMPORTABLE_REPOS_LIMIT,
+  importRepositoryFor,
+  listImportableReposFor,
+} from "@/server/services/deploys-import";
 import {
   createReleaseFor,
+  deleteReleaseFor,
+  listReleaseConfigEnvironmentsFor,
   listReleasesFor,
   releaseDownloadFor,
   releaseProjectId,
   releaseVersionSchema,
+  updateReleaseNotesFor,
 } from "@/server/services/releases";
 import {
   byProjectAndSlug,
@@ -324,6 +342,54 @@ async function serverIdOf(
 /** At most this many recent deployments per target in a listing. */
 const LISTED_DEPLOYMENTS = 5;
 
+/**
+ * A target's settings as an agent reads them: its server by name, the
+ * pre-start command for the secret-line filter (TARGET_OUTPUT_FILTER), the
+ * health URL as origin and path only (userinfo, query and fragment can carry
+ * tokens), never the row's ids or timestamps.
+ */
+function targetSettings(t: DeployTarget, serverName: Map<string, string>) {
+  return {
+    component: t.componentKey,
+    kind: t.kind,
+    server: serverName.get(t.serverId) ?? t.serverId,
+    sourceBranch: t.sourceBranch,
+    autoDeploy: t.autoDeploy,
+    deployDir: t.deployDir,
+    services: t.services,
+    tagVariable: t.tagVariable,
+    preStartCommand: t.preStartCommand,
+    jarName: t.jarName,
+    systemdUnit: t.systemdUnit,
+    healthUrl: loggableHealthUrl(t.healthUrl) ?? null,
+    healthTimeoutSeconds: t.healthTimeoutSeconds,
+    backupBeforeDeploy: t.backupBeforeDeploy,
+  };
+}
+
+const TARGET_OUTPUT_FILTER: AgentOutputFilter = {
+  secretLines: ["preStartCommand"],
+};
+
+const serverNames = async (scope: AccessScope, environmentId: string) =>
+  new Map(
+    (await environmentServersFor(scope, environmentId)).map((s) => [
+      s.id,
+      s.name,
+    ])
+  );
+
+/** A saved target (create, update) as the agent gets it back. */
+async function savedTarget(
+  scope: AccessScope,
+  saved: SavedDeployTarget
+): Promise<Record<string, unknown>> {
+  return {
+    ...targetSettings(saved, await serverNames(scope, saved.environmentId)),
+    pipelineFileFailures: saved.pipelineFileFailures,
+  };
+}
+
 async function listTargets(scope: AccessScope, environmentId: string) {
   const [servers, targets] = await Promise.all([
     environmentServersFor(scope, environmentId),
@@ -333,22 +399,8 @@ async function listTargets(scope: AccessScope, environmentId: string) {
   return {
     servers,
     targets: targets.map((t) => ({
-      component: t.componentKey,
-      kind: t.kind,
-      server: serverName.get(t.serverId) ?? t.serverId,
+      ...targetSettings(t, serverName),
       repository: t.repoFullName,
-      sourceBranch: t.sourceBranch,
-      autoDeploy: t.autoDeploy,
-      deployDir: t.deployDir,
-      services: t.services,
-      tagVariable: t.tagVariable,
-      preStartCommand: t.preStartCommand,
-      jarName: t.jarName,
-      systemdUnit: t.systemdUnit,
-      // Origin and path only: userinfo, query and fragment can carry tokens.
-      healthUrl: loggableHealthUrl(t.healthUrl) ?? null,
-      healthTimeoutSeconds: t.healthTimeoutSeconds,
-      backupBeforeDeploy: t.backupBeforeDeploy,
       currentTag: t.currentTag,
       currentStatus: t.currentStatus,
       previousTag: t.previousTag,
@@ -378,8 +430,44 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
     permission: statement({ deploy: ["view"] }),
     risk: "read",
     idempotent: true,
-    outputFilter: { secretLines: ["preStartCommand"] },
+    outputFilter: TARGET_OUTPUT_FILTER,
     run: (scope, env) => listTargets(scope, env.id),
+  }),
+  environmentAction({
+    id: "deployTargets.configComponents",
+    mcpName: "list_config_components",
+    mcpTitle: "List config-only components",
+    description:
+      "The services a config-only environment (a client's, deployed by someone else) holds runtime config for; empty for any other environment.",
+    input: where,
+    permission: statement({ deploy: ["view"] }),
+    risk: "read",
+    idempotent: true,
+    run: async (scope, env) => ({
+      components: await listConfigComponentKeysFor(scope, env.id),
+    }),
+  }),
+  environmentAction({
+    id: "deploys.lockState",
+    mcpName: "get_deploy_lock",
+    mcpTitle: "Get deploy lock",
+    description:
+      "An environment's deploy lock: whether deploys are locked, by whom, why and until when, and how many builds wait for the unlock.",
+    input: where,
+    permission: statement({ deploy: ["view"] }),
+    risk: "read",
+    idempotent: true,
+    outputFilter: { secretLines: ["reason"] },
+    run: async (scope, env) => {
+      const { lock, heldCount } = await getDeployLockStateFor(scope, env.id);
+      return {
+        locked: lock !== null,
+        lockedBy: lock?.lockedBy?.name ?? null,
+        reason: lock?.reason ?? null,
+        expiresAt: lock?.expiresAt ?? null,
+        heldCount,
+      };
+    },
   }),
   environmentAction({
     id: "deployTargets.create",
@@ -389,6 +477,7 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
     input: createInput,
     permission: configure,
     risk: "write",
+    outputFilter: TARGET_OUTPUT_FILTER,
     component: (input) => input.component,
     params: (input) => ({
       kind: input.kind ?? "compose",
@@ -406,7 +495,10 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
           serverId: await serverIdOf(scope, env.id, server),
         })
       );
-      return createDeployTargetFor(scope, parsed, via);
+      return savedTarget(
+        scope,
+        await createDeployTargetFor(scope, parsed, via)
+      );
     },
   }),
   environmentAction({
@@ -418,6 +510,7 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
     permission: configure,
     risk: "write",
     idempotent: true,
+    outputFilter: TARGET_OUTPUT_FILTER,
     component: (input) => input.component,
     params: (input) => ({ fields: changedFields(input).join(", ") }),
     run: async (scope, env, input, via) => {
@@ -439,7 +532,10 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
               : await serverIdOf(scope, env.id, serverName),
         })
       );
-      return updateDeployTargetFor(scope, existing.id, changes, via);
+      return savedTarget(
+        scope,
+        await updateDeployTargetFor(scope, existing.id, changes, via)
+      );
     },
   }),
   environmentAction({
@@ -479,7 +575,8 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
     permission: { org: { integration: ["manage"] } },
     risk: "write",
     strong: true,
-    params: (input) => ({ reason: input.reason }),
+    // The reason is free text: what the approval shows passes the filter.
+    params: (input) => ({ reason: redactSecretLines(input.reason).text }),
     run: (scope, env, input, via) =>
       forceUnlockEnvironmentFor(scope, env.id, { reason: input.reason }, via),
   }),
@@ -536,6 +633,39 @@ const importInput = z.object({
     ),
 });
 
+/** A release as an agent reads it: metadata, never its storage key. */
+function releaseView(r: Release & { createdByName?: string | null }) {
+  return {
+    id: r.id,
+    version: r.version,
+    component: r.componentKey,
+    environment: r.environmentName,
+    deploymentId: r.deploymentId,
+    branch: r.branch,
+    tag: r.tag,
+    commitSha: r.commitSha,
+    status: r.status,
+    error: r.error,
+    fileName: r.fileName,
+    sizeBytes: r.sizeBytes,
+    sha256: r.sha256,
+    configEnvironment: r.configEnvironmentName,
+    notes: r.notes,
+    ...(r.createdByName !== undefined && { createdBy: r.createdByName }),
+    createdAt: r.createdAt,
+  };
+}
+
+const RELEASE_FILTER: AgentOutputFilter = { secretLines: ["notes", "error"] };
+
+const releaseId = uuidSchema.describe("The release's id, as list_releases");
+
+/** A release-addressed action's project (null: no such release). */
+const releaseProject = async (input: { releaseId: string }) => {
+  const projectId = await releaseProjectId(input.releaseId);
+  return projectId ? { projectId } : null;
+};
+
 const RELEASE_ACTIONS: AnyActionDefinition[] = [
   defineAction({
     id: "releases.list",
@@ -553,7 +683,7 @@ const RELEASE_ACTIONS: AnyActionDefinition[] = [
     environment: "none",
     risk: "read",
     idempotent: true,
-    outputFilter: { secretLines: ["notes", "error"] },
+    outputFilter: RELEASE_FILTER,
     projectOf: async (input, scope) =>
       refusingCoded(async () => ({
         projectId: (await resolveProject(viewerRef(scope), input.project)).id,
@@ -569,28 +699,7 @@ const RELEASE_ACTIONS: AnyActionDefinition[] = [
           scope,
           project.id
         );
-        return {
-          totalBytes,
-          releases: releases.map((r) => ({
-            id: r.id,
-            version: r.version,
-            component: r.componentKey,
-            environment: r.environmentName,
-            deploymentId: r.deploymentId,
-            branch: r.branch,
-            tag: r.tag,
-            commitSha: r.commitSha,
-            status: r.status,
-            error: r.error,
-            fileName: r.fileName,
-            sizeBytes: r.sizeBytes,
-            sha256: r.sha256,
-            configEnvironment: r.configEnvironmentName,
-            notes: r.notes,
-            createdBy: r.createdByName,
-            createdAt: r.createdAt,
-          })),
-        };
+        return { totalBytes, releases: releases.map(releaseView) };
       }),
   }),
   defineAction({
@@ -653,23 +762,176 @@ const RELEASE_ACTIONS: AnyActionDefinition[] = [
     mcpTitle: "Get release download",
     description:
       "A release's download details: file name, size, SHA-256, whether it is ready, and the link the person downloads it from in a signed-in browser. Agents never receive the file itself.",
-    input: z.object({
-      releaseId: uuidSchema.describe("The release's id, as list_releases"),
-    }),
+    input: z.object({ releaseId }),
     permission: statement({ release: ["download"] }),
     strong: false,
     environment: "none",
     risk: "read",
     idempotent: true,
-    projectOf: async (input) => {
-      const projectId = await releaseProjectId(input.releaseId);
-      return projectId ? { projectId } : null;
-    },
+    projectOf: releaseProject,
     summary: (input) => ({
       titleKey: "actions.releases.downloadMetadata",
       params: { releaseId: input.releaseId },
     }),
     run: (scope, input) => releaseDownloadFor(scope, input.releaseId),
+  }),
+  defineAction({
+    id: "releases.configEnvironments",
+    area: "deploys",
+    titleKey: "actions.releases.configEnvironments",
+    mcpName: "list_release_config_environments",
+    mcpTitle: "List release config environments",
+    description:
+      "For a deployment about to become a release (create_release): the service's runtime config file, and the project environments whose config the release may carry (configEnvironment), each with the required variables it still misses. No config file: nothing to choose.",
+    input: z.object({
+      ...environmentTarget,
+      deploymentId: uuidSchema.describe(
+        "The deployment, as list_deploy_targets lists it"
+      ),
+    }),
+    permission: statement({ release: ["create"] }),
+    strong: false,
+    environment: "none",
+    risk: "read",
+    idempotent: true,
+    projectOf: async (input, scope) =>
+      refusingCoded(async () => ({
+        environmentId: (await byProjectAndSlug(scope, input)).id,
+      })),
+    summary: (input) => ({
+      titleKey: "actions.releases.configEnvironments",
+      params: {
+        project: input.project,
+        environment: input.environment,
+        deploymentId: input.deploymentId,
+      },
+      target: target(input),
+      environment: input.environment,
+    }),
+    run: (scope, input) =>
+      refusingCoded(async () => {
+        const env = await byProjectAndSlug(scope, input);
+        const { configFile, environments } =
+          await listReleaseConfigEnvironmentsFor(
+            scope,
+            env.id,
+            input.deploymentId
+          );
+        return {
+          configFile,
+          environments: environments.map(({ slug, name, missing }) => ({
+            environment: slug,
+            name,
+            missing,
+          })),
+        };
+      }),
+  }),
+  defineAction({
+    id: "releases.updateNotes",
+    area: "deploys",
+    titleKey: "actions.releases.updateNotes",
+    mcpName: "update_release_notes",
+    mcpTitle: "Update release notes",
+    description:
+      "Replace a release's notes (the only field of a release that changes); null or blank removes them.",
+    input: z.object({
+      releaseId,
+      notes: z
+        .string()
+        .max(2000)
+        .nullable()
+        .describe("The new notes (at most 2000 characters); null removes them"),
+    }),
+    permission: statement({ release: ["create"] }),
+    strong: false,
+    environment: "none",
+    risk: "write",
+    idempotent: true,
+    outputFilter: RELEASE_FILTER,
+    projectOf: releaseProject,
+    // The notes are free text: the summary names the release only.
+    summary: (input) => ({
+      titleKey: "actions.releases.updateNotes",
+      params: { releaseId: input.releaseId },
+    }),
+    run: async (scope, input, ctx) =>
+      releaseView(
+        await updateReleaseNotesFor(
+          scope,
+          input.releaseId,
+          input.notes,
+          writeViaOf(ctx)
+        )
+      ),
+  }),
+  defineAction({
+    id: "releases.delete",
+    area: "deploys",
+    titleKey: "actions.releases.delete",
+    mcpName: "delete_release",
+    mcpTitle: "Delete release",
+    description:
+      "Delete a release and its stored file (org admins). It waits for the person's approval, given with a strong sign-in (it cannot be undone).",
+    input: z.object({ releaseId }),
+    permission: { org: { server: ["manage"] } },
+    strong: true,
+    environment: "none",
+    risk: "destructive",
+    idempotent: true,
+    summary: (input) => ({
+      titleKey: "actions.releases.delete",
+      params: { releaseId: input.releaseId },
+    }),
+    run: async (scope, input, ctx) => {
+      await deleteReleaseFor(scope, input.releaseId, writeViaOf(ctx));
+      return { deleted: true };
+    },
+  }),
+  defineAction({
+    id: "repositories.importOptions",
+    area: "deploys",
+    titleKey: "actions.repositories.importOptions",
+    mcpName: "list_importable_repositories",
+    mcpTitle: "List importable repositories",
+    description: `Whether the user may import a repository for an environment's project (import_repository), and if so the CI connections and their repositories (full name, default branch, the service already building it), at most ${IMPORTABLE_REPOS_LIMIT} per connection (more: how many were left out).`,
+    input: z.object({
+      ...environmentTarget,
+      connection: importInput.shape.connection,
+    }),
+    permission: statement({ deploy: ["view"] }),
+    strong: false,
+    environment: "none",
+    risk: "read",
+    idempotent: true,
+    projectOf: async (input, scope) =>
+      refusingCoded(async () => ({
+        environmentId: (await byProjectAndSlug(scope, input)).id,
+      })),
+    summary: (input) => ({
+      titleKey: "actions.repositories.importOptions",
+      params: definedParams({
+        project: input.project,
+        environment: input.environment,
+        connection: input.connection,
+      }),
+      target: target(input),
+      environment: input.environment,
+    }),
+    run: (scope, input) =>
+      refusingCoded(async () => {
+        const env = await byProjectAndSlug(scope, input);
+        const { canImport } = await getImportOptionsFor(scope, env.id);
+        if (!canImport) return { canImport, connections: [] };
+        return {
+          canImport,
+          connections: await listImportableReposFor(
+            scope,
+            env.id,
+            input.connection
+          ),
+        };
+      }),
   }),
   defineAction({
     id: "repositories.import",

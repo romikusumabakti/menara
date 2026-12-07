@@ -2,7 +2,6 @@ import { HTTPException } from "hono/http-exception";
 import {
   type AccessScope,
   accessScopeFromSession,
-  ForbiddenError,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
@@ -25,13 +24,10 @@ import {
   insertDeployLock,
   updateDeployLock,
 } from "@/lib/deploy/repository";
-import { canOrgAccess, type OrgPermissions } from "@/lib/permissions";
-import {
-  STRONG_SIGN_IN_CODE,
-  STRONG_SIGN_IN_MESSAGE,
-} from "@/lib/sign-in-method";
+import type { OrgPermissions } from "@/lib/permissions";
 import { badRequest, forbidden, notFound } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireApprovedOrgPermissionIn } from "@/server/services/database-actor";
 
 // The environment's deploy lock. Who may do what (lib/deploy/lock):
 // - lock: the environment's owner (any project role) and project engineers;
@@ -298,9 +294,10 @@ export async function forceUnlockEnvironment(
 
 /**
  * forceUnlockEnvironment for a scope (an agent's). The UI asks for a strong
- * sign-in, which a scope never is: an agent's call stands on the approval
- * it consumed (the agent runner asks for a strong one, decided with a
- * strong sign-in), so a call without one is refused as a weak sign-in.
+ * sign-in, which a scope never is: an agent's call stands on the strong
+ * approval it consumed (requireApprovedOrgPermissionIn, whose invariant is
+ * that only lib/actions/run-agent.ts sets `via.approvalId`, from
+ * consumeApproval); a call without one is refused as a weak sign-in.
  */
 export async function forceUnlockEnvironmentFor(
   scope: AccessScope,
@@ -308,10 +305,7 @@ export async function forceUnlockEnvironmentFor(
   input: { reason?: string },
   via: WriteVia | undefined
 ): Promise<{ queued: string[] }> {
-  if (!canOrgAccess(scope.orgRole, FORCE_UNLOCK)) throw new ForbiddenError();
-  if (!via?.approvalId) {
-    throw new ForbiddenError(STRONG_SIGN_IN_MESSAGE, STRONG_SIGN_IN_CODE);
-  }
+  requireApprovedOrgPermissionIn(scope, FORCE_UNLOCK, via);
   return forceUnlock(scope.userId, environmentId, input, via);
 }
 

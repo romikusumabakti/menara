@@ -4,7 +4,6 @@ import type { AccessScope } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
 import { getComponent, linkedCiRepos } from "@/lib/apps";
-import { requireProjectPermission } from "@/lib/authz";
 import type { BuildSpec } from "@/lib/ci/build-spec";
 import { db } from "@/lib/db";
 import { projects } from "@/lib/db/schema";
@@ -21,6 +20,7 @@ import {
   listRegistrationConnections,
   type PipelineFileFailure,
   type RegistrableRepo,
+  type Registrant,
 } from "@/server/services/apps";
 import {
   type DatabaseActor as Actor,
@@ -101,7 +101,17 @@ export type ImportOptions = {
   connections: { id: string; name: string }[];
 };
 
-type Importer = { userId: string; projectId: string; via?: WriteVia };
+/**
+ * Who imports: their id, project and agent, and their job role, which the
+ * registration steps check again (requireRegistrant) for them rather than
+ * for a session an agent does not have.
+ */
+type Importer = {
+  userId: string;
+  projectId: string;
+  registrant: Registrant;
+  via?: WriteVia;
+};
 
 /** deploy:configure on the environment's project, and canRegisterApp. */
 async function requireImporter(
@@ -113,15 +123,22 @@ async function requireImporter(
     { deploy: ["configure"] }
   );
   if (!canRegisterApp(orgRole)) forbidden();
-  return { userId, projectId, via: actor.via };
+  return {
+    userId,
+    projectId,
+    registrant: { orgRole },
+    via: actor.via,
+  };
 }
 
 /**
  * The registration connections whose repository files Menara can read
  * (detection needs them, as the New environment page's repo search).
  */
-async function importConnections(): Promise<ImportOptions["connections"]> {
-  return (await listRegistrationConnections())
+async function importConnections(
+  registrant: Registrant
+): Promise<ImportOptions["connections"]> {
+  return (await listRegistrationConnections(registrant))
     .filter((c) => c.forge === "bitbucket" && c.hasForgeToken)
     .map(({ id, name }) => ({ id, name }));
 }
@@ -130,15 +147,82 @@ async function importConnections(): Promise<ImportOptions["connections"]> {
 export async function getImportOptions(
   environmentId: string
 ): Promise<ImportOptions> {
-  const { session, role } = await requireProjectPermission(
+  return importOptions(sessionActor, environmentId);
+}
+
+/** getImportOptions for a scope (an agent's). */
+export async function getImportOptionsFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<ImportOptions> {
+  return importOptions(scopeActor(scope), environmentId);
+}
+
+async function importOptions(
+  actor: Actor,
+  environmentId: string
+): Promise<ImportOptions> {
+  const { role, orgRole } = await actor.require(
     { environmentId },
     { deploy: ["view"] }
   );
   const canImport =
-    canProject(role, { deploy: ["configure"] }) &&
-    canRegisterApp(session.user.role);
+    canProject(role, { deploy: ["configure"] }) && canRegisterApp(orgRole);
   if (!canImport) return { canImport: false, connections: [] };
-  return { canImport: true, connections: await importConnections() };
+  return {
+    canImport: true,
+    connections: await importConnections({ orgRole }),
+  };
+}
+
+/** At most this many repositories per connection in an agent's listing. */
+export const IMPORTABLE_REPOS_LIMIT = 200;
+
+/** The repositories a connection offers for an import, as an agent sees them. */
+export type ImportableRepos = {
+  connection: string;
+  repositories: {
+    fullName: string;
+    defaultBranch: string | null;
+    /** The service that already builds it (an import then adds that one). */
+    service: string | null;
+  }[];
+  /** Repositories left out past IMPORTABLE_REPOS_LIMIT. */
+  more: number;
+};
+
+/**
+ * The repositories an import may name, per connection (or the one named):
+ * the import dialog's repository list, for a scope (an agent's). Same gate
+ * as the import (deploy:configure and canRegisterApp).
+ */
+export async function listImportableReposFor(
+  scope: AccessScope,
+  environmentId: string,
+  connection?: string
+): Promise<ImportableRepos[]> {
+  const importer = await requireImporter(scopeActor(scope), environmentId);
+  const connections = await importConnections(importer.registrant);
+  const picked =
+    connection === undefined
+      ? connections
+      : [pickConnection(connections, connection)];
+  const listed: ImportableRepos[] = [];
+  for (const c of picked) {
+    const repos = (await listRegistrableRepos(c.id, importer.registrant)).sort(
+      (a, b) => a.fullName.localeCompare(b.fullName)
+    );
+    listed.push({
+      connection: c.name,
+      repositories: repos.slice(0, IMPORTABLE_REPOS_LIMIT).map((r) => ({
+        fullName: r.fullName,
+        defaultBranch: r.defaultBranch ?? null,
+        service: r.linkedComponentKey,
+      })),
+      more: Math.max(0, repos.length - IMPORTABLE_REPOS_LIMIT),
+    });
+  }
+  return listed;
 }
 
 function kindHint(buildSpec: BuildSpec | null): ImportedRepository["kindHint"] {
@@ -191,7 +275,8 @@ async function registerRepo(
   const detection = await detectSetupRepo(
     ciConnectionId,
     repo.fullName,
-    branch
+    branch,
+    audit.registrant
   );
   if (detection.pipeline.kind === "custom") {
     throw new CodedHTTPException(
@@ -326,11 +411,11 @@ async function importInto(
 ): Promise<ImportedRepository> {
   const importer = await requireImporter(actor, environmentId);
   const connection = pickConnection(
-    await importConnections(),
+    await importConnections(importer.registrant),
     input.connection
   );
   const ciConnectionId = connection.id;
-  const repos = await listRegistrableRepos(ciConnectionId);
+  const repos = await listRegistrableRepos(ciConnectionId, importer.registrant);
   const repo =
     repos.find((r) => r.forgeRemoteId === input.repository) ??
     repos.find((r) => sameName(r.fullName, input.repository));
@@ -364,6 +449,7 @@ async function importInto(
     actorId: importer.userId,
     project: await projectName(importer.projectId),
     connectionNames: new Map([[connection.id, connection.name]]),
+    registrant: importer.registrant,
     ...(importer.via && { via: importer.via }),
   });
   await ensureSource(importer, registered.componentKey);

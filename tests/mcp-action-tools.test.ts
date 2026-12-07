@@ -455,12 +455,17 @@ function databaseListing(scope: AccessScope): string[] {
 }
 
 // The Deploys area (Task 10), the same way; force_unlock_deploys is an org
-// statement (integration:manage), listed though the UI asks for a strong
-// sign-in: an agent's call waits for a strong approval.
+// statement (integration:manage) and delete_release one (server:manage),
+// listed though the UI asks for a strong sign-in: an agent's call waits for
+// a strong approval.
 const DEPLOY_READS: Record<string, ProjectPermissions[]> = {
   list_deploy_targets: [{ deploy: ["view"] }],
   list_releases: [{ deploy: ["view"] }],
   get_release_download: [{ release: ["download"] }],
+  list_config_components: [{ deploy: ["view"] }],
+  get_deploy_lock: [{ deploy: ["view"] }],
+  list_release_config_environments: [{ release: ["create"] }],
+  list_importable_repositories: [{ deploy: ["view"] }],
 };
 const DEPLOY_WRITES: Record<string, ProjectPermissions[]> = {
   create_deploy_target: [{ deploy: ["configure"] }],
@@ -468,6 +473,7 @@ const DEPLOY_WRITES: Record<string, ProjectPermissions[]> = {
   delete_deploy_target: [{ deploy: ["configure"] }],
   create_release: [{ release: ["create"] }],
   import_repository: [{ deploy: ["configure"] }],
+  update_release_notes: [{ release: ["create"] }],
 };
 
 function deployListing(scope: AccessScope): string[] {
@@ -489,6 +495,9 @@ function deployListing(scope: AccessScope): string[] {
       .map(([name]) => name),
     ...(canOrgAccess(scope.orgRole, { integration: ["manage"] })
       ? ["force_unlock_deploys"]
+      : []),
+    ...(canOrgAccess(scope.orgRole, { server: ["manage"] })
+      ? ["delete_release"]
       : []),
   ];
 }

@@ -1,5 +1,6 @@
 import {
   type AccessScope,
+  ForbiddenError,
   type ProjectTarget,
   requireAnyProjectPermissionIn,
   requireProjectPermissionIn,
@@ -11,7 +12,16 @@ import {
   requireAnyProjectPermission,
   requireProjectPermission,
 } from "@/lib/authz";
-import type { ProjectPermissions, ProjectRole } from "@/lib/permissions";
+import {
+  canOrgAccess,
+  type OrgPermissions,
+  type ProjectPermissions,
+  type ProjectRole,
+} from "@/lib/permissions";
+import {
+  STRONG_SIGN_IN_CODE,
+  STRONG_SIGN_IN_MESSAGE,
+} from "@/lib/sign-in-method";
 
 // Who acts on a project's environments (a page through its session, or an
 // agent through its scope) and how their permission is checked. The cores in
@@ -107,4 +117,27 @@ export function scopeActor(scope: AccessScope, via?: WriteVia): DatabaseActor {
       );
     },
   };
+}
+
+/**
+ * A scope's (an agent's) call of a strong-only org action (a force-unlock,
+ * a release delete): the org role must allow it, and the strong sign-in the
+ * UI demands is the approval the call consumed, which the agent runner asks
+ * as a strong one (decided with a strong sign-in). A call without one is
+ * refused as a weak sign-in.
+ *
+ * Invariant: `via.approvalId` is set only by lib/actions/run-agent.ts, from
+ * the approval consumeApproval returned for this very call (carried through
+ * ActionContext.approvalId and lib/activity-via#writeViaOf); no adapter or
+ * input can supply it.
+ */
+export function requireApprovedOrgPermissionIn(
+  scope: AccessScope,
+  perms: OrgPermissions,
+  via: WriteVia | undefined
+): void {
+  if (!canOrgAccess(scope.orgRole, perms)) throw new ForbiddenError();
+  if (!via?.approvalId) {
+    throw new ForbiddenError(STRONG_SIGN_IN_MESSAGE, STRONG_SIGN_IN_CODE);
+  }
 }

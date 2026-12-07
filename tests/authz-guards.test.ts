@@ -52,9 +52,9 @@ const SCOPED_READS: Record<string, string[]> = {
     "listRecentEnvironments",
     "listIssueProjects",
   ],
-  // The release dialog's config pick: the environments of the source
-  // environment's project only, behind release:create there.
-  "server/services/releases.ts": ["listReleaseConfigEnvironments"],
+  // The release dialog's config pick (the environments of the source
+  // environment's project only, behind release:create there) shares a core
+  // with its scope variant: checked with the releases' writes below.
 };
 
 const SCOPE_HELPERS =
@@ -434,13 +434,27 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     importInto: /requireImporter\(actor, environmentId\)/,
     requireImporter:
       /actor\.require\(\s*\{ environmentId \},\s*\{ deploy: \["configure"\] \}[\s\S]*canRegisterApp\(orgRole\)/,
-    getImportOptions:
-      /requireProjectPermission\(\s*\{ environmentId \},\s*\{ deploy: \["view"\] \}[\s\S]*canProject\(role, \{ deploy: \["configure"\] \}\)[\s\S]*canRegisterApp\(session\.user\.role\)/,
+    getImportOptions: /return importOptions\(sessionActor,/,
+    getImportOptionsFor: /return importOptions\(scopeActor\(scope\),/,
+    importOptions:
+      /actor\.require\(\s*\{ environmentId \},\s*\{ deploy: \["view"\] \}[\s\S]*canProject\(role, \{ deploy: \["configure"\] \}\) && canRegisterApp\(orgRole\)/,
+    listImportableReposFor:
+      /requireImporter\(scopeActor\(scope\), environmentId\)/,
   },
   "server/services/releases.ts": {
     createRelease: /return markRelease\(sessionActor,/,
     createReleaseFor: /return markRelease\(scopeActor\(scope, via\),/,
     markRelease: /actor\.require\([\s\S]*release: \["create"\]/,
+    updateReleaseNotes: /return changeNotes\(sessionActor,/,
+    updateReleaseNotesFor: /return changeNotes\(scopeActor\(scope, via\),/,
+    changeNotes: /actor\.require\([\s\S]*release: \["create"\]/,
+    deleteRelease: /requireOrgPermission\(RELEASE_DELETE\)/,
+    deleteReleaseFor:
+      /requireApprovedOrgPermissionIn\(scope, RELEASE_DELETE, via\)/,
+    listReleaseConfigEnvironments: /return configEnvironments\(sessionActor,/,
+    listReleaseConfigEnvironmentsFor:
+      /return configEnvironments\(scopeActor\(scope\),/,
+    configEnvironments: /actor\.require\([\s\S]*release: \["create"\]/,
     releaseDownloadFor:
       /scopeActor\(scope\)\.require\([\s\S]*release: \["download"\]/,
   },

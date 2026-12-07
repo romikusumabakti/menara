@@ -3073,6 +3073,7 @@
     "releaseCreated": "{actor} marked {component} {version} of {project} as a release",
     "releaseDownloaded": "{actor} downloaded release {version} of {component} in {project}",
     "releaseDeleted": "{actor} deleted release {version} of {component} in {project}",
+    "releaseNotesUpdated": "عدّل {actor} ملاحظات الإصدار {version} من {component} في {project}",
     "files": {
       "read": "{actor} فتح {path} على {target}",
       "save": "{actor} حفظ {path} على {target}",
@@ -5280,18 +5281,24 @@
       "list": "عرض أهداف النشر",
       "create": "إضافة هدف نشر",
       "update": "تغيير هدف نشر",
-      "delete": "حذف هدف نشر"
+      "delete": "حذف هدف نشر",
+      "configComponents": "عرض المكونات ذات الإعدادات فقط"
     },
     "deploys": {
-      "forceUnlock": "فتح قفل النشر بالقوة"
+      "forceUnlock": "فتح قفل النشر بالقوة",
+      "lockState": "عرض قفل النشر"
     },
     "releases": {
       "list": "عرض الإصدارات",
       "create": "إنشاء إصدار",
-      "downloadMetadata": "عرض تفاصيل تنزيل إصدار"
+      "downloadMetadata": "عرض تفاصيل تنزيل إصدار",
+      "configEnvironments": "عرض بيئات إعدادات الإصدار",
+      "updateNotes": "تغيير ملاحظات الإصدار",
+      "delete": "حذف إصدار"
     },
     "repositories": {
-      "import": "استيراد مستودع"
+      "import": "استيراد مستودع",
+      "importOptions": "عرض المستودعات القابلة للاستيراد"
     }
   }
 }

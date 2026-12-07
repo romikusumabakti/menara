@@ -195,6 +195,8 @@ describe("only known sites read the environment slug", () => {
     "lib/notifications.ts": "notification links",
     "lib/people/queries.ts": "a person's run links",
     "lib/project-sources.ts": "links of a project's source environments",
+    "lib/releases/repository.ts":
+      "a release's config environments by slug, for an agent's create_release",
     "lib/reserved-paths.ts": "the reserved sub-routes' doc",
     "lib/service-catalog.ts": "a service page's links to its environments",
     "lib/run-progress.ts": "run progress links",
@@ -208,6 +210,8 @@ describe("only known sites read the environment slug", () => {
     "server/services/environment-setup.ts":
       "creation: names fixed when the environment is created",
     "server/services/environments.ts": "the rename and its checks",
+    "server/services/releases.ts":
+      "a release's config environments by slug, for an agent's create_release",
     "server/services/s3-connections.ts": "storage page links",
     "server/services/servers.ts": "server page links to environments",
     "server/services/variables.ts":

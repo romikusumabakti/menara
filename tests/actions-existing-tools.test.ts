@@ -217,6 +217,12 @@ const NEW_DEPLOY_TOOLS = [
   "create_release",
   "get_release_download",
   "import_repository",
+  "list_config_components",
+  "get_deploy_lock",
+  "list_release_config_environments",
+  "update_release_notes",
+  "delete_release",
+  "list_importable_repositories",
 ];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);

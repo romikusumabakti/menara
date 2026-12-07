@@ -21,9 +21,27 @@ import type { DatabaseType } from "@/lib/services";
 //   makes a new one.
 // - A session whose login no longer matches the caller's access (a role or
 //   environment kind changed) is replaced on the next open.
+// - Closing a session that runs a statement (a forced close: the statement
+//   was cancelled) waits for it to settle (`closeWaitMs`, then the
+//   connection is closed under it), so the engine's outcome decides the
+//   one transaction row: a COMMIT that went through is the commit, else the
+//   close rolls back and records it. Loops over statements stop at a closed
+//   or cancelled session.
+// - An open whose caller's view went stale while connecting (`stale`: the
+//   environment's sessions were closed meanwhile) closes the new session
+//   and fails with SessionClosedWhileOpening.
 
 export const TX_IDLE_MS = 5 * 60_000;
 export const SESSION_IDLE_MS = 15 * 60_000;
+export const CLOSE_WAIT_MS = 5_000;
+
+/** The session was closed while it opened (see `open`'s `stale`). */
+export class SessionClosedWhileOpening extends Error {
+  constructor() {
+    super("The DB client session was closed while it opened");
+    this.name = "SessionClosedWhileOpening";
+  }
+}
 
 export type SessionInfo = {
   userId: string;
@@ -78,6 +96,11 @@ export class DbClientSession {
   idleTimer: ReturnType<typeof setTimeout> | null = null;
   // When the user last did something here (an idle rollback is not that).
   lastActivity = Date.now();
+  // The running exclusive call, settled when it ends (a close waits on it).
+  running: Promise<void> | null = null;
+  // Transaction ends recorded (commit or rollback rows): a close records
+  // its rollback only when the running call didn't record an end itself.
+  txEndsRecorded = 0;
 
   constructor(
     readonly key: string,
@@ -182,7 +205,11 @@ export type SessionRegistry = {
    */
   open(
     info: SessionInfo,
-    connect: () => Promise<OpenedConnection>
+    connect: () => Promise<OpenedConnection>,
+    // True once the caller's checks no longer hold (its environment's
+    // sessions were closed since): the open fails with
+    // SessionClosedWhileOpening, closing a session it made.
+    stale?: () => boolean
   ): Promise<DbClientSession>;
   /** Runs `fn` as the session's one running statement (else dbClientBusy). */
   exclusive<T>(session: DbClientSession, fn: () => Promise<T>): Promise<T>;
@@ -209,7 +236,11 @@ type Entry =
     };
 
 export function createSessionRegistry(opts: {
-  timings?: Partial<{ txIdleMs: number; sessionIdleMs: number }>;
+  timings?: Partial<{
+    txIdleMs: number;
+    sessionIdleMs: number;
+    closeWaitMs: number;
+  }>;
   onTransactionEnded?: (
     session: DbClientSession,
     reason: TransactionEndReason
@@ -217,6 +248,7 @@ export function createSessionRegistry(opts: {
 }): SessionRegistry {
   const txIdleMs = opts.timings?.txIdleMs ?? TX_IDLE_MS;
   const sessionIdleMs = opts.timings?.sessionIdleMs ?? SESSION_IDLE_MS;
+  const closeWaitMs = opts.timings?.closeWaitMs ?? CLOSE_WAIT_MS;
   const entries = new Map<string, Entry>();
 
   const ended = async (
@@ -271,9 +303,21 @@ export function createSessionRegistry(opts: {
     session.txTimer.unref?.();
   };
 
+  /** Whether `running` settled within closeWaitMs. */
+  const settles = (running: Promise<void>) =>
+    new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), closeWaitMs);
+      timer.unref?.();
+      void running.then(() => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
+
   async function close(
     session: DbClientSession,
-    reason: TransactionEndReason
+    reason: TransactionEndReason,
+    wait = true
   ): Promise<void> {
     if (session.closed) return;
     session.closed = true;
@@ -284,7 +328,33 @@ export function createSessionRegistry(opts: {
     session.cursors.clear();
     if (reason === "connectionLost") {
       if (session.inTransaction) await ended(session, "connectionLost");
-    } else if (session.inTransaction) {
+      await session.handle.close().catch(() => {});
+      session.release();
+      return;
+    }
+    const wasOpen = session.inTransaction;
+    const endsBefore = session.txEndsRecorded;
+    const running = wait ? session.running : null;
+    if (running) {
+      // The running call stops at its next statement (closed); a statement
+      // that doesn't answer is cut off by closing the connection.
+      if (!(await settles(running))) {
+        await session.handle.close().catch(() => {});
+        await settles(running);
+      }
+    }
+    // The running call recorded the transaction's end (a COMMIT or the
+    // user's ROLLBACK went through): nothing is left to roll back.
+    const endedMeanwhile = session.txEndsRecorded !== endsBefore;
+    let open = session.inTransaction;
+    if (running) {
+      try {
+        open = await probeTransaction(session);
+      } catch {
+        open = session.inTransaction || (wasOpen && !endedMeanwhile);
+      }
+    }
+    if (open) {
       try {
         await rollbackTransaction(session);
       } catch {
@@ -307,6 +377,10 @@ export function createSessionRegistry(opts: {
     if (session.busy) throw dbClientBusy();
     session.busy = true;
     clearTimers(session);
+    let settle = () => {};
+    session.running = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
     try {
       return await fn();
     } catch (error) {
@@ -320,6 +394,8 @@ export function createSessionRegistry(opts: {
     } finally {
       session.busy = false;
       session.cancelRequested = false;
+      session.running = null;
+      settle();
       if (activity) session.lastActivity = Date.now();
       arm(session);
     }
@@ -327,28 +403,35 @@ export function createSessionRegistry(opts: {
 
   async function open(
     info: SessionInfo,
-    connect: () => Promise<OpenedConnection>
+    connect: () => Promise<OpenedConnection>,
+    stale?: () => boolean
   ): Promise<DbClientSession> {
+    if (stale?.()) throw new SessionClosedWhileOpening();
     const key = sessionKey(info);
     const entry = entries.get(key);
     if (entry?.opening) {
       const opened = await entry.opening;
+      if (stale?.()) throw new SessionClosedWhileOpening();
       if (sameLogin(opened.info, info) && !opened.closed) return opened;
-      return open(info, connect);
+      return open(info, connect, stale);
     }
     if (entry?.session) {
       if (sameLogin(entry.session.info, info)) return entry.session;
       if (entry.session.busy) throw dbClientBusy();
       await close(entry.session, "sessionClosed");
-      return open(info, connect);
+      return open(info, connect, stale);
     }
-    const opening = connect().then((connection) => {
+    const opening = connect().then(async (connection) => {
       const session = new DbClientSession(
         key,
         info,
         connection.handle,
         connection.release
       );
+      if (stale?.()) {
+        await close(session, "sessionClosed");
+        throw new SessionClosedWhileOpening();
+      }
       entries.set(key, { session });
       arm(session);
       return session;
@@ -378,7 +461,7 @@ export function createSessionRegistry(opts: {
       const sessions = [...entries.values()].flatMap((e) =>
         e.session ? [e.session] : []
       );
-      await Promise.all(sessions.map((s) => close(s, "sessionClosed")));
+      await Promise.all(sessions.map((s) => close(s, "sessionClosed", false)));
       entries.clear();
     },
   };

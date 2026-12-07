@@ -44,6 +44,16 @@ const state = vi.hoisted(() => ({
   released: 0,
   // The db service's login columns (what enables each login).
   logins: {} as Record<string, unknown>,
+  // A shared binding's password variable exists, is a secret and is set.
+  bindingPassword: true,
+  tearingDown: false,
+  // Held open: openDbHandle and the handle's commit wait for these.
+  openGate: null as Promise<void> | null,
+  commitGate: null as Promise<void> | null,
+  // Another statement that hangs like SLEEP(60), and what a MySQL cancel
+  // answers it with.
+  hangSql: null as string | null,
+  cancelAnswer: null as unknown,
 }));
 
 const LOGINS_ON = {
@@ -116,12 +126,17 @@ vi.mock("@/server/services/db-client-access", () => ({
           ? s.dbClientDataLogin
           : null
         : s.dbKind === "shared"
-          ? s.dbPasswordVariable
+          ? s.dbPasswordVariable && state.bindingPassword
             ? s.dbRole
             : null
           : s.dbClientEnabled
             ? s.dbClientLogin
             : null,
+}));
+
+vi.mock("@/lib/teardown/guard", () => ({
+  teardownBlocks: vi.fn(async () => state.tearingDown),
+  createRunUnlessTearingDown: vi.fn(),
 }));
 
 vi.mock("@/lib/db-client/ssh-pool", () => ({
@@ -171,6 +186,7 @@ vi.mock("@/lib/db-client/handle", () => ({
     ) => {
       state.calls.push(`open ${creds.user}`);
       state.opened.push({ ...creds, opts });
+      if (state.openGate) await state.openGate;
       const fake: Fake = {
         tx: false,
         engineTx: false,
@@ -199,7 +215,11 @@ vi.mock("@/lib/db-client/handle", () => ({
         }
         if (sql === "begin") fake.engineTx = true;
         if (sql === "rollback" || sql === "commit") fake.engineTx = false;
-        if (sql === "select pg_sleep(60)" || sql === "SELECT SLEEP(60)") {
+        if (
+          sql === "select pg_sleep(60)" ||
+          sql === "SELECT SLEEP(60)" ||
+          sql === state.hangSql
+        ) {
           return new Promise((resolve, reject) => {
             fake.hang = reject;
             fake.hangAnswer = resolve;
@@ -252,11 +272,13 @@ vi.mock("@/lib/db-client/handle", () => ({
         async cancel() {
           fake.cancels += 1;
           if (state.engine === "mysql") {
-            fake.hangAnswer?.({
-              columns: [{ name: "SLEEP(60)", type: "bigint" }],
-              rows: [[1]],
-              rowsAffected: null,
-            });
+            fake.hangAnswer?.(
+              state.cancelAnswer ?? {
+                columns: [{ name: "SLEEP(60)", type: "bigint" }],
+                rows: [[1]],
+                rowsAffected: null,
+              }
+            );
             return;
           }
           fake.hang?.(
@@ -272,6 +294,7 @@ vi.mock("@/lib/db-client/handle", () => ({
           fake.tx = true;
         },
         async commit() {
+          if (state.commitGate) await state.commitGate;
           fake.tx = false;
         },
         async rollback() {
@@ -324,6 +347,12 @@ beforeEach(async () => {
   state.grantError = null;
   state.released = 0;
   state.logins = { ...LOGINS_ON };
+  state.bindingPassword = true;
+  state.tearingDown = false;
+  state.openGate = null;
+  state.commitGate = null;
+  state.hangSql = null;
+  state.cancelAnswer = null;
 });
 
 describe("permission and access level", () => {
@@ -1416,5 +1445,290 @@ describe("fix round 1: bounded cells and buffers", () => {
       error: { code: "dbClientCancelled" },
     });
     expect(state.activity.at(-1)?.data).toMatchObject({ outcome: "cancelled" });
+  });
+});
+
+describe("fix round 2: session races and teardown", () => {
+  const editItem = {
+    table: { schema: "app", name: "items" },
+    op: "delete" as const,
+    key: { id: 8 },
+  };
+  const meta = (sql: string, params: unknown[]) =>
+    sql.includes("pg_attribute")
+      ? {
+          rows: [
+            ["app", params[1], "id", "integer", false, true],
+            ["app", params[1], "label", "text", true, false],
+          ],
+        }
+      : undefined;
+  const registry = () => import("@/lib/db-client/registry");
+  const onlySession = async () => {
+    const [session] = (await registry()).dbClientSessions().list();
+    if (!session) throw new Error("no session");
+    return session;
+  };
+  const ranSql = () => lastHandle().fake.ran.map((r) => r.sql);
+  const transactionRows = () =>
+    state.activity
+      .filter((a) => a.action.startsWith("database.transaction"))
+      .map((a) => [a.action, a.data.reason]);
+
+  it("runs no further unit once a force-close cancels the run between units", async () => {
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 0");
+    const session = await onlySession();
+    const { forceCloseSession } = await registry();
+    let closing: Promise<void> | null = null;
+    state.respond = (sql) => {
+      if (sql === "select 1") closing = forceCloseSession(session);
+      return undefined;
+    };
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select 1; select 2; select 3"
+    );
+    await closing;
+    expect(ranSql()).toContain("select 1");
+    expect(ranSql()).not.toContain("select 2");
+    expect(ranSql()).not.toContain("select 3");
+    expect(run.results.at(-1)).toMatchObject({
+      error: { code: "dbClientCancelled" },
+    });
+    expect(state.activity.at(-1)?.data).toMatchObject({
+      outcome: "cancelled",
+      count: 1,
+    });
+    expect(lastHandle().fake.closed).toBe(1);
+  });
+
+  it("runs no further unit once the session is closed between units", async () => {
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 0");
+    const session = await onlySession();
+    const { dbClientSessions } = await registry();
+    let closing: Promise<void> | null = null;
+    state.respond = (sql) => {
+      if (sql === "select 1") {
+        closing = dbClientSessions().close(session, "sessionClosed");
+      }
+      return undefined;
+    };
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1; select 2");
+    await closing;
+    expect(ranSql()).not.toContain("select 2");
+  });
+
+  it("applies no further grid edit once the session is force-closed", async () => {
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 0");
+    const session = await onlySession();
+    const { forceCloseSession } = await registry();
+    let closing: Promise<void> | null = null;
+    state.respond = (sql, params) => {
+      if (sql.startsWith("DELETE") && params[0] === 1) {
+        closing = forceCloseSession(session);
+      }
+      return meta(sql, params);
+    };
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      { ...editItem, key: { id: 1 } },
+      { ...editItem, key: { id: 2 } },
+    ]);
+    await closing;
+    const deletes = lastHandle().fake.ran.filter((r) =>
+      r.sql.startsWith("DELETE")
+    );
+    expect(deletes.map((r) => r.params)).toEqual([[1]]);
+    expect(transactionRows()).toEqual([
+      ["database.transactionRolledBack", "sessionClosed"],
+    ]);
+  });
+
+  it("records one rollback when a force-close hits a failing grid edit", async () => {
+    state.respond = meta;
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]);
+    const session = await onlySession();
+    const { forceCloseSession } = await registry();
+    state.activity = [];
+    let closing: Promise<void> | null = null;
+    state.respond = (sql, params) => {
+      if (sql.startsWith("DELETE")) {
+        closing = forceCloseSession(session);
+        return Object.assign(new Error("canceling statement"), {
+          code: "57014",
+        });
+      }
+      return meta(sql, params);
+    };
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]);
+    await closing;
+    expect(transactionRows()).toEqual([
+      ["database.transactionRolledBack", "sessionClosed"],
+    ]);
+  });
+
+  it("records only the commit when a COMMIT in flight completes during a force-close", async () => {
+    state.respond = meta;
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]);
+    const session = await onlySession();
+    const { forceCloseSession } = await registry();
+    state.activity = [];
+    let open!: () => void;
+    state.commitGate = new Promise((resolve) => {
+      open = resolve;
+    });
+    const committing = svc.commitFor(scope("engineer"), ENV_ID, DB);
+    await vi.waitFor(() => expect(session.busy).toBe(true));
+    const closing = forceCloseSession(session);
+    // The close is under way before the engine answers the COMMIT.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    open();
+    await expect(committing).resolves.toBeDefined();
+    await closing;
+    expect(transactionRows()).toEqual([
+      ["database.transactionCommitted", undefined],
+    ]);
+    expect(lastHandle().fake.closed).toBe(1);
+  });
+
+  it("records only the rollback when a COMMIT in flight fails during a force-close", async () => {
+    state.respond = meta;
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]);
+    const session = await onlySession();
+    const { forceCloseSession } = await registry();
+    state.activity = [];
+    let fail!: (e: unknown) => void;
+    state.commitGate = new Promise((_resolve, reject) => {
+      fail = reject;
+    });
+    const committing = svc.commitFor(scope("engineer"), ENV_ID, DB);
+    await vi.waitFor(() => expect(session.busy).toBe(true));
+    const closing = forceCloseSession(session);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    fail(
+      Object.assign(new Error("canceling statement"), {
+        code: "57014",
+      })
+    );
+    await expect(committing).rejects.toMatchObject({
+      code: "dbClientCancelled",
+    });
+    await closing;
+    expect(transactionRows()).toEqual([
+      ["database.transactionRolledBack", "sessionClosed"],
+    ]);
+  });
+
+  it("reports a MySQL write that completed despite a cancel with its rows affected", async () => {
+    state.engine = "mysql";
+    const sql = "UPDATE items SET label = 'b' WHERE id = 1";
+    state.hangSql = sql;
+    state.cancelAnswer = { columns: [], rows: [], rowsAffected: 3 };
+    const running = svc.runQueryFor(scope("engineer"), ENV_ID, DB, sql);
+    await vi.waitFor(() =>
+      expect(lastHandle()?.fake.hangAnswer).toBeTypeOf("function")
+    );
+    await expect(
+      svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
+    ).resolves.toEqual({ cancelled: true });
+    const run = await running;
+    expect(run.results[0]).toMatchObject({ rowsAffected: 3 });
+    expect(run.results[0]).not.toHaveProperty("error");
+    expect(state.activity.at(-1)?.data).toMatchObject({
+      outcome: "ok",
+      rowsAffected: 3,
+    });
+  });
+
+  it("closes an open shared full session once the binding's password variable is gone", async () => {
+    state.dbKind = "shared";
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    const handle = lastHandle();
+    state.bindingPassword = false;
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ code: "dbClientDisabled" });
+    expect(handle.fake.closed).toBe(1);
+  });
+
+  it("refuses every core while the environment is tearing down, closing its sessions", async () => {
+    state.respond = meta;
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]);
+    const handle = lastHandle();
+    state.tearingDown = true;
+    state.activity = [];
+    const calls: [string, () => Promise<unknown>][] = [
+      ["access", () => svc.dbClientAccessFor(scope("engineer"), ENV_ID)],
+      ["objects", () => svc.listObjectsFor(scope("engineer"), ENV_ID, DB)],
+      ["run", () => svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")],
+      ["cancel", () => svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)],
+      [
+        "fetch",
+        () =>
+          svc.fetchMoreFor(
+            scope("engineer"),
+            ENV_ID,
+            DB,
+            "00000000-0000-4000-8000-000000000000"
+          ),
+      ],
+      [
+        "edits",
+        () => svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]),
+      ],
+      ["commit", () => svc.commitFor(scope("engineer"), ENV_ID, DB)],
+      ["rollback", () => svc.rollbackFor(scope("engineer"), ENV_ID, DB)],
+    ];
+    for (const [name, call] of calls) {
+      await expect(call(), name).rejects.toMatchObject({
+        code: "teardownRunning",
+        status: 409,
+      });
+    }
+    expect(handle.fake.closed).toBe(1);
+    expect(state.handles).toHaveLength(1);
+    expect(transactionRows()).toEqual([
+      ["database.transactionRolledBack", "sessionClosed"],
+    ]);
+  });
+
+  it("closes a session that finishes opening after its environment's sessions were closed", async () => {
+    let open!: () => void;
+    state.openGate = new Promise((resolve) => {
+      open = resolve;
+    });
+    const running = svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    const failed = expect(running).rejects.toMatchObject({
+      code: "dbClientDisabled",
+    });
+    await vi.waitFor(() => expect(state.opened).toHaveLength(1));
+    // DB client access is turned off: the row first, then the close hook.
+    state.logins = { ...LOGINS_ON, dbClientEnabled: false };
+    await (await registry()).closeDbClientSessions(ENV_ID, ["full", "data"]);
+    open();
+    await failed;
+    expect(lastHandle().fake.closed).toBe(1);
+    expect(lastHandle().fake.ran).toEqual([]);
+    expect((await registry()).dbClientSessions().list()).toEqual([]);
+  });
+
+  it("reports a closed-while-opening session as a lost connection when access is still on", async () => {
+    let open!: () => void;
+    state.openGate = new Promise((resolve) => {
+      open = resolve;
+    });
+    const running = svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    const failed = expect(running).rejects.toMatchObject({
+      code: "dbClientConnectionLost",
+    });
+    await vi.waitFor(() => expect(state.opened).toHaveLength(1));
+    await (await registry()).closeDbClientSessions(ENV_ID);
+    open();
+    await failed;
+    expect(lastHandle().fake.closed).toBe(1);
+    // The next call opens a new session.
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    expect(state.handles).toHaveLength(2);
   });
 });

@@ -21,12 +21,30 @@ export function dbClientSessions(): SessionRegistry {
   return current;
 }
 
+const ALL_LOGINS: readonly DbClientLoginKind[] = ["full", "data", "read"];
+
+// Bumped per environment and login each time closeDbClientSessions runs: a
+// session that finishes opening for a caller who checked access before the
+// bump is closed at once (SessionClosedWhileOpening).
+let epochs = new Map<string, number>();
+const epochKey = (environmentId: string, login: DbClientLoginKind) =>
+  `${environmentId}|${login}`;
+
+/** The environment's close count for `login` (see closeDbClientSessions). */
+export function dbClientEpoch(
+  environmentId: string,
+  login: DbClientLoginKind
+): number {
+  return epochs.get(epochKey(environmentId, login)) ?? 0;
+}
+
 /** Writes `database.transactionRolledBack` for a session's transaction. */
 export async function recordTransactionEnd(
   session: DbClientSession,
   reason: TransactionEndReason,
   via?: WriteVia
 ): Promise<void> {
+  session.txEndsRecorded += 1;
   await recordActivity({
     actorId: session.info.userId,
     action: "database.transactionRolledBack",
@@ -36,6 +54,25 @@ export async function recordTransactionEnd(
       environment: session.info.environmentName,
       database: session.info.database,
       reason,
+      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
+    },
+  });
+}
+
+/** Writes `database.transactionCommitted` for a session's transaction. */
+export async function recordTransactionCommit(
+  session: DbClientSession,
+  via?: WriteVia
+): Promise<void> {
+  session.txEndsRecorded += 1;
+  await recordActivity({
+    actorId: session.info.userId,
+    action: "database.transactionCommitted",
+    entityType: "environment",
+    entityId: session.info.environmentId,
+    data: {
+      environment: session.info.environmentName,
+      database: session.info.database,
       ...(via && { viaClient: via.client, viaClientId: via.clientId }),
     },
   });
@@ -59,11 +96,17 @@ export async function forceCloseSession(
 /**
  * Closes the environment's sessions (of `logins`, else all): when DB client
  * access or the read-only login is turned off, and when a teardown starts.
+ * Sessions still opening for a caller who checked access before this are
+ * closed as soon as they open.
  */
 export async function closeDbClientSessions(
   environmentId: string,
   logins?: readonly DbClientLoginKind[]
 ): Promise<void> {
+  for (const login of logins ?? ALL_LOGINS) {
+    const key = epochKey(environmentId, login);
+    epochs.set(key, (epochs.get(key) ?? 0) + 1);
+  }
   const closing = current
     .list()
     .filter(
@@ -79,6 +122,7 @@ export async function resetDbClientRegistryForTests(
   timings: { txIdleMs?: number; sessionIdleMs?: number } = {}
 ): Promise<void> {
   await current.closeAll();
+  epochs = new Map();
   current = createSessionRegistry({
     timings,
     onTransactionEnded: recordTransactionEnd,

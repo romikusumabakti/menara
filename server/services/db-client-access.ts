@@ -727,14 +727,15 @@ export async function dbClientCredentials(
 
 /**
  * The login a DB client session of `kind` connects as while that login is
- * on — the conditions of dbClientCredentials without reading a password —
- * else null. The cores check it on every call: a session whose login was
- * turned off since it opened is closed.
+ * on — the conditions of dbClientCredentials, without handing a password
+ * out — else null. The cores check it on every call: a session whose login
+ * was turned off since it opened (or whose shared binding lost its password
+ * variable) is closed.
  */
-export function dbClientLoginName(
+export async function dbClientLoginName(
   service: ServiceWithServer,
   kind: GrantKind
-): string | null {
+): Promise<string | null> {
   if (kind === "read") {
     return service.assistantDbEnabled ? service.assistantDbLogin : null;
   }
@@ -744,7 +745,9 @@ export function dbClientLoginName(
       : null;
   }
   if (service.dbKind === "shared") {
-    return service.dbPasswordVariable ? service.dbRole : null;
+    return service.dbRole && (await bindingPassword(service))
+      ? service.dbRole
+      : null;
   }
   return service.dbClientEnabled ? service.dbClientLogin : null;
 }
@@ -753,14 +756,22 @@ export function dbClientLoginName(
 async function bindingCredentials(
   service: ServiceWithServer
 ): Promise<{ user: string; password: string } | null> {
-  if (!(service.dbRole && service.dbPasswordVariable)) return null;
+  if (!service.dbRole) return null;
+  const password = await bindingPassword(service);
+  return password ? { user: service.dbRole, password } : null;
+}
+
+/** The binding's password variable's value: a set secret, else null. */
+async function bindingPassword(
+  service: ServiceWithServer
+): Promise<string | null> {
+  if (!service.dbPasswordVariable) return null;
   const variable = await getVariable(
     service.environmentId,
     service.dbPasswordVariable
   );
   if (!variable || variable.kind === "plain" || !variable.value) return null;
-  const password = decodeVariableValue(variable);
-  return password ? { user: service.dbRole, password } : null;
+  return decodeVariableValue(variable) || null;
 }
 
 /** Where lib/db-client/target finds the engine for this db service. */

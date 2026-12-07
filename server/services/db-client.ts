@@ -29,6 +29,7 @@ import {
 } from "@/lib/db-client/edits";
 import {
   dbClientConfirmRequired,
+  dbClientConnectionLost,
   dbClientCursorExpired,
   dbClientInvalidEdit,
   dbClientNoPrimaryKey,
@@ -44,8 +45,11 @@ import {
   openDbHandle,
 } from "@/lib/db-client/handle";
 import {
+  closeDbClientSessions,
+  dbClientEpoch,
   dbClientSessions,
   forceCloseSession,
+  recordTransactionCommit,
   recordTransactionEnd,
   resetDbClientRegistryForTests,
 } from "@/lib/db-client/registry";
@@ -55,6 +59,7 @@ import {
   type OpenedConnection,
   probeTransaction,
   rollbackTransaction,
+  SessionClosedWhileOpening,
   type SessionInfo,
   sameLogin,
 } from "@/lib/db-client/sessions";
@@ -72,6 +77,7 @@ import {
 import type { ProjectPermissions } from "@/lib/permissions";
 import type { DatabaseType } from "@/lib/services";
 import { findService } from "@/lib/services";
+import { teardownBlocks } from "@/lib/teardown/guard";
 import { uuidSchema } from "@/lib/validation";
 import { CodedHTTPException, forbidden, notFound } from "@/server/errors";
 import {
@@ -80,6 +86,7 @@ import {
   dbServiceRowOf,
   ensureDatabaseGrant,
 } from "@/server/services/db-client-access";
+import { teardownRunningError } from "@/server/services/teardown-runs";
 
 // The DB client's actions (spec Goals 3, 5, 7-10), each a scope-taking core
 // `…For(scope, environmentId, database, …)` so the routes and, later, the
@@ -198,8 +205,16 @@ type Context = {
   engine: DatabaseType;
   level: Exclude<DbClientLevel, "none">;
   login: DbClientLoginKind;
+  // The database login the session connects as (while it is on).
+  loginUser: string;
   elevated: boolean;
+  // dbClientEpoch for the login when the checks began: a session that
+  // finishes opening after the environment's sessions were closed since is
+  // closed (sessionFor).
+  epoch: number;
 };
+
+const ALL_LOGINS: readonly DbClientLoginKind[] = ["full", "data", "read"];
 
 function coded(
   status: 403 | 409,
@@ -216,10 +231,21 @@ async function contextFor(
   database: string
 ): Promise<Context> {
   if (!uuidSchema.safeParse(environmentId).success) notFound();
+  // Before anything is read: a close of the environment's sessions from now
+  // on reaches a session this call opens.
+  const epochs = Object.fromEntries(
+    ALL_LOGINS.map((login) => [login, dbClientEpoch(environmentId, login)])
+  ) as Record<DbClientLoginKind, number>;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment || !scope.projectRoles[environment.projectId]) notFound();
   const level = dbClientAccess(scope, environment);
   if (level === "none") forbidden();
+  // A teardown takes the logins and the database away: nothing runs while
+  // it is under way, and what is still open closes (rolled back, recorded).
+  if (await teardownBlocks(environmentId)) {
+    await closeDbClientSessions(environmentId);
+    throw teardownRunningError();
+  }
   const service = findService(environment, "db");
   if (!(service?.dbType && service.dbName)) {
     throw coded(409, "dbClientNoDatabase", "This environment has no database");
@@ -236,6 +262,11 @@ async function contextFor(
       { database: String(database).slice(0, 256) }
     );
   }
+  const login = loginKindFor(
+    level,
+    service.dbKind === "shared"
+  ) as DbClientLoginKind;
+  const loginUser = await dbClientLoginName(service, login);
   const ctx: Context = {
     scope,
     environmentId,
@@ -245,16 +276,15 @@ async function contextFor(
     service,
     engine: service.dbType,
     level,
-    login: loginKindFor(
-      level,
-      service.dbKind === "shared"
-    ) as DbClientLoginKind,
+    login,
+    loginUser: loginUser ?? "",
     elevated: isElevated(scope, environment),
+    epoch: epochs[login],
   };
   // The login must still be on (access may have been turned off since the
   // session opened; dropping a role doesn't end its connections): else the
   // caller's session closes (rolled back, recorded) and the call is refused.
-  if (!dbClientLoginName(service, ctx.login)) {
+  if (!loginUser) {
     const open = sessions().get(infoOf(ctx));
     if (open) await forceCloseSession(open);
     const [code, message] = MISSING_LOGIN[ctx.login];
@@ -286,7 +316,7 @@ function infoOf(ctx: Context): SessionInfo {
     projectId: ctx.projectId,
     engine: ctx.engine,
     login: ctx.login,
-    loginUser: dbClientLoginName(ctx.service, ctx.login) ?? "",
+    loginUser: ctx.loginUser,
   };
 }
 
@@ -374,9 +404,31 @@ async function initSession(
   // SQL Server: the request timeout (openDbHandle's statementTimeoutMs).
 }
 
-function sessionFor(ctx: Context): Promise<DbClientSession> {
-  return sessions().open(infoOf(ctx), () => connect(ctx));
+/**
+ * The caller's session, opened when there is none. One whose environment's
+ * sessions were closed while it opened (access turned off, a teardown
+ * started) is closed again: the caller gets that call's refusal, else
+ * dbClientConnectionLost (the next call opens a new one).
+ */
+async function sessionFor(ctx: Context): Promise<DbClientSession> {
+  try {
+    return await sessions().open(
+      infoOf(ctx),
+      () => connect(ctx),
+      () => dbClientEpoch(ctx.environmentId, ctx.login) !== ctx.epoch
+    );
+  } catch (error) {
+    if (!(error instanceof SessionClosedWhileOpening)) throw error;
+    await contextFor(ctx.scope, ctx.environmentId, ctx.database);
+    throw dbClientConnectionLost();
+  }
 }
+
+/** A running call stops before its next statement (see runQueryFor). */
+const stopped = (session: DbClientSession) =>
+  session.closed || session.cancelRequested;
+
+const CANCELLED: StatementFailure = { code: "dbClientCancelled", params: {} };
 
 function failureOf(session: DbClientSession, error: unknown): StatementFailure {
   return statementFailure(session.info.engine, error, {
@@ -746,12 +798,31 @@ export async function runQueryFor(
     session.cursors.clear();
     const usage = { usedBytes: 0 };
     for (const [index, unit] of plan.units.entries()) {
+      // Cancelled or closed (a forced close rolls back on this connection):
+      // no further statement runs, it would autocommit.
+      if (stopped(session)) {
+        failure = CANCELLED;
+        results.push({
+          index,
+          kind: unit.kind,
+          start: unit.start,
+          end: unit.end,
+          batch: unit.batch,
+          error: failure,
+        });
+        break;
+      }
       ran.push(unit);
       try {
         const result = await runUnit(session, unit, index, usage);
         // MySQL's KILL QUERY makes SLEEP() return 1 instead of failing: a
-        // statement the user cancelled counts as cancelled either way.
-        if (session.info.engine === "mysql" && session.cancelRequested) {
+        // read the user cancelled counts as cancelled either way. A write
+        // that completed did change data: reported as it is.
+        if (
+          session.info.engine === "mysql" &&
+          session.cancelRequested &&
+          unit.kind === "read"
+        ) {
           throw Object.assign(new Error("cancelled"), {
             errno: 1317,
             code: "ER_QUERY_INTERRUPTED",
@@ -972,8 +1043,17 @@ export async function applyEditsFor(
         );
       }
     });
+    if (stopped(session)) {
+      failure = CANCELLED;
+      return;
+    }
     if (!session.inTransaction) await session.handle.begin();
     for (const [index, statement] of built.entries()) {
+      if (stopped(session)) {
+        failure = CANCELLED;
+        results.push({ index, sql: statement.sql, error: failure });
+        break;
+      }
       try {
         const result = await session.handle.run(
           statement.sql,
@@ -994,6 +1074,8 @@ export async function applyEditsFor(
       }
     }
     if (failure === null) return;
+    // A closing session rolls back and records it itself (one row).
+    if (session.closed) return;
     if ((failure as StatementFailure).code === "dbClientConnectionLost") {
       await sessions().close(session, "connectionLost");
       return;
@@ -1054,13 +1136,19 @@ async function endTransaction(
       }
     }
     await syncTransaction(session);
+    // Recorded before the call ends, so a close waiting on it sees the end
+    // and doesn't record a rollback of its own.
+    if (failure) {
+      // A failed COMMIT ends the transaction (rolled back by the engine);
+      // a closing session records its own rollback.
+      if (commit && !session.inTransaction && !session.closed) {
+        await recordTransactionEnd(session, "error", via);
+      }
+    } else if (commit) await recordTransactionCommit(session, via);
+    else await recordTransactionEnd(session, "user", via);
   });
   const finalFailure = failure as StatementFailure | null;
   if (finalFailure) {
-    // A failed COMMIT ends the transaction (rolled back by the engine).
-    if (commit && !session.inTransaction && !session.closed) {
-      await recordTransactionEnd(session, "error", via);
-    }
     if (finalFailure.code === "dbClientTransactionAborted") {
       throw dbClientTransactionAborted();
     }
@@ -1072,21 +1160,6 @@ async function endTransaction(
       );
     }
     throw statementException(finalFailure);
-  }
-  if (commit) {
-    await recordActivity({
-      actorId: scope.userId,
-      action: "database.transactionCommitted",
-      entityType: "environment",
-      entityId: environmentId,
-      data: {
-        environment: ctx.environmentName,
-        database,
-        ...(via && { viaClient: via.client, viaClientId: via.clientId }),
-      },
-    });
-  } else {
-    await recordTransactionEnd(session, "user", via);
   }
   return { inTransaction: session.inTransaction };
 }

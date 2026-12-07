@@ -1201,7 +1201,7 @@ describe("the db_client data login migration", () => {
 });
 
 describe("dbClientLoginName", () => {
-  it("names the login of each kind only while it is on", () => {
+  it("names the login of each kind only while it is on", async () => {
     const on = dbService({
       dbClientEnabled: true,
       dbClientLogin: "menara_rw_kestrel_qa",
@@ -1209,25 +1209,53 @@ describe("dbClientLoginName", () => {
       assistantDbEnabled: true,
       assistantDbLogin: "menara_ro_kestrel_qa",
     }) as never;
-    expect(svc.dbClientLoginName(on, "full")).toBe("menara_rw_kestrel_qa");
-    expect(svc.dbClientLoginName(on, "data")).toBe("menara_dw_kestrel_qa");
-    expect(svc.dbClientLoginName(on, "read")).toBe("menara_ro_kestrel_qa");
+    expect(await svc.dbClientLoginName(on, "full")).toBe(
+      "menara_rw_kestrel_qa"
+    );
+    expect(await svc.dbClientLoginName(on, "data")).toBe(
+      "menara_dw_kestrel_qa"
+    );
+    expect(await svc.dbClientLoginName(on, "read")).toBe(
+      "menara_ro_kestrel_qa"
+    );
     const off = {
       ...(on as object),
       dbClientEnabled: false,
       assistantDbEnabled: false,
     } as never;
-    expect(svc.dbClientLoginName(off, "full")).toBeNull();
-    expect(svc.dbClientLoginName(off, "data")).toBeNull();
-    expect(svc.dbClientLoginName(off, "read")).toBeNull();
-    const shared = {
-      ...(on as object),
+    expect(await svc.dbClientLoginName(off, "full")).toBeNull();
+    expect(await svc.dbClientLoginName(off, "data")).toBeNull();
+    expect(await svc.dbClientLoginName(off, "read")).toBeNull();
+  });
+
+  it("names a shared binding's role only while its password variable is a set secret, as bindingCredentials does", async () => {
+    const { getVariable } = await import("@/lib/variables/repository");
+    const shared = dbService({
       dbKind: "shared",
       dbClientEnabled: false,
       dbRole: "kestrel_app",
       dbPasswordVariable: "DB_PASSWORD",
+    }) as never;
+    expect(await svc.dbClientLoginName(shared, "full")).toBe("kestrel_app");
+    expect(await svc.dbClientLoginName(shared, "data")).toBeNull();
+    const missing = [
+      undefined,
+      { kind: "plain", value: "visible" },
+      { kind: "secret", value: "" },
+    ];
+    for (const variable of missing) {
+      vi.mocked(getVariable).mockResolvedValueOnce(variable as never);
+      expect(
+        await svc.dbClientLoginName(shared, "full"),
+        JSON.stringify(variable)
+      ).toBeNull();
+      vi.mocked(getVariable).mockResolvedValueOnce(variable as never);
+      expect(await svc.dbClientCredentials(shared, "full")).toBeNull();
+    }
+    const noVariable = {
+      ...(shared as object),
+      dbPasswordVariable: null,
     } as never;
-    expect(svc.dbClientLoginName(shared, "full")).toBe("kestrel_app");
-    expect(svc.dbClientLoginName(shared, "data")).toBeNull();
+    expect(await svc.dbClientLoginName(noVariable, "full")).toBeNull();
   });
 });

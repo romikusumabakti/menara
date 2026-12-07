@@ -109,6 +109,12 @@ vi.mock("@/server/services/db-client-access", () => ({
     runtime: null,
   }),
 }));
+// No teardown under way (the cores check it on every call).
+vi.mock("@/lib/teardown/guard", () => ({
+  teardownBlocks: vi.fn(async () => false),
+  createRunUnlessTearingDown: vi.fn(),
+}));
+
 vi.mock("@/lib/activity", () => ({
   recordActivity: async (input: {
     action: string;

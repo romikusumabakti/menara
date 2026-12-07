@@ -4,6 +4,7 @@ import {
   createSessionRegistry,
   type DbClientSession,
   probeTransaction,
+  SessionClosedWhileOpening,
   type SessionInfo,
   type TransactionEndReason,
 } from "@/lib/db-client/sessions";
@@ -311,6 +312,72 @@ describe("DB client sessions", () => {
     ).rejects.toThrow("refused");
     expect(r.get(info())).toBeUndefined();
     await expect(r.open(info(), connect())).resolves.toBeDefined();
+    await r.closeAll();
+  });
+
+  it("closing a busy session waits for its call, then closes the connection under one that hangs", async () => {
+    const r = createSessionRegistry({
+      timings: { closeWaitMs: 1_000 },
+      onTransactionEnded: (session, reason) => {
+        ended.push([session.info.database, reason]);
+      },
+    });
+    const session = await r.open(info(), connect());
+    const handle = handles[0] as FakeHandle;
+    await session.handle.begin();
+    let finish!: () => void;
+    const call = r.exclusive(
+      session,
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    let closed = false;
+    const closing = r.close(session, "sessionClosed").then(() => {
+      closed = true;
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    // Still waiting: nothing rolled back or recorded under the call.
+    expect(closed).toBe(false);
+    expect(handle.ran).toEqual([]);
+    expect(handle.closed).toBe(0);
+    // It hangs past the wait: the connection is closed under it.
+    await vi.advanceTimersByTimeAsync(600);
+    expect(handle.closed).toBe(1);
+    finish();
+    await call;
+    await closing;
+    expect(closed).toBe(true);
+    expect(ended).toEqual([["acme_qa", "sessionClosed"]]);
+    expect(released).toBe(1);
+  });
+
+  it("closes a session whose caller went stale while it opened", async () => {
+    const r = registry();
+    let stale = false;
+    let opened!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
+    const opening = r.open(
+      info(),
+      async () => {
+        await gate;
+        return connect()();
+      },
+      () => stale
+    );
+    stale = true;
+    opened();
+    await expect(opening).rejects.toBeInstanceOf(SessionClosedWhileOpening);
+    expect(handles[0]?.closed).toBe(1);
+    expect(released).toBe(1);
+    expect(r.list()).toEqual([]);
+    // A fresh caller opens a new one.
+    stale = false;
+    await r.open(info(), connect(), () => stale);
+    expect(handles).toHaveLength(2);
     await r.closeAll();
   });
 });

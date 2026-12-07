@@ -8,7 +8,6 @@ import {
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
 import { getComponent } from "@/lib/apps";
-import { requireProjectPermission } from "@/lib/authz";
 import { type DbTransaction, db } from "@/lib/db";
 import {
   type DeployTarget,
@@ -26,6 +25,8 @@ import {
   getEnvironmentForLock,
   getTagState,
   getTarget,
+  getTargetForComponent,
+  listEnvironmentServers,
   listTargetDirsOnMachine,
   listTargetsForEnvironment,
   supersedeHeldDeployments,
@@ -57,6 +58,11 @@ import {
   ensureComponentBranchFor,
   type PipelineFileFailure,
 } from "@/server/services/apps";
+import {
+  type DatabaseActor as Actor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import { assertNotDeployLocked } from "@/server/services/deploy-locks";
 import {
   type RequestedDeployment,
@@ -102,6 +108,10 @@ export function targetError(
 function failTarget(code: keyof typeof TARGET_ERRORS): never {
   throw targetError(code);
 }
+
+// The refusals of a change to an existing target (never a setup issue).
+const targetNotFound = (params?: Record<string, string>) =>
+  new CodedHTTPException(404, "targetNotFound", "Target not found", params);
 
 const commonTargetFields = {
   environmentId: uuidSchema,
@@ -190,7 +200,11 @@ const COMPOSE_FOREIGN_UPDATE_FIELDS = [
 /** 400 when the update changes the kind or sets a field its kind does not have. */
 function rejectForeignFields(target: DeployTarget, changes: TargetChanges) {
   if (changes.kind !== undefined) {
-    throw new HTTPException(400, { message: "Target kind cannot change" });
+    throw new CodedHTTPException(
+      400,
+      "targetKindImmutable",
+      "Target kind cannot change"
+    );
   }
   const forbidden: readonly (keyof TargetChanges)[] =
     target.kind === "jar" || target.kind === "static"
@@ -198,14 +212,19 @@ function rejectForeignFields(target: DeployTarget, changes: TargetChanges) {
       : COMPOSE_FOREIGN_UPDATE_FIELDS;
   const foreign = forbidden.filter((field) => changes[field] !== undefined);
   if (foreign.length > 0) {
-    throw new HTTPException(400, {
-      message: `Not valid for a ${target.kind} target: ${foreign.join(", ")}`,
-    });
+    throw new CodedHTTPException(
+      400,
+      "targetFieldsForeign",
+      `Not valid for a ${target.kind} target: ${foreign.join(", ")}`,
+      { kind: target.kind, fields: foreign.join(", ") }
+    );
   }
 }
 
 async function requireTarget(id: string): Promise<DeployTarget> {
-  return (await getTarget(id)) ?? fail(404, "Target not found");
+  const target = await getTarget(id);
+  if (!target) throw targetNotFound();
+  return target;
 }
 
 async function requireServerInEnvironment(
@@ -213,9 +232,11 @@ async function requireServerInEnvironment(
   serverId: string
 ) {
   if (!(await environmentUsesServer(environmentId, serverId))) {
-    throw new HTTPException(400, {
-      message: "Server is not used by this environment",
-    });
+    throw new CodedHTTPException(
+      400,
+      "targetServerNotInEnvironment",
+      "Server is not used by this environment"
+    );
   }
 }
 
@@ -253,7 +274,7 @@ type TargetChanges = z.infer<typeof updateTargetSchema>;
  * userinfo, query and fragment can carry credentials or tokens. Undefined
  * when it does not parse (the entry then says "changed").
  */
-function loggableHealthUrl(url: unknown): string | null | undefined {
+export function loggableHealthUrl(url: unknown): string | null | undefined {
   if (url === null) return null;
   if (typeof url !== "string" || !URL.canParse(url)) return undefined;
   const { origin, pathname } = new URL(url);
@@ -300,12 +321,16 @@ export function describeTargetChanges(
   };
 }
 
-/** One activity entry for a change to a deploy target of an environment. */
+/**
+ * One activity entry for a change to a deploy target of an environment,
+ * with the agent it came through (none from the UI).
+ */
 async function auditTarget(
   actorId: string,
   target: Pick<DeployTarget, "environmentId" | "componentKey">,
   action: string,
-  data: Record<string, string> = {}
+  data: Record<string, string>,
+  via: WriteVia | undefined
 ): Promise<void> {
   // Runs after the change is committed: a failed lookup only costs the name.
   const environment = await getEnvironmentForLock(target.environmentId).catch(
@@ -323,6 +348,7 @@ async function auditTarget(
       environment: environment?.name ?? target.environmentId,
       component: target.componentKey,
       ...data,
+      ...viaActivityData(via),
     },
   });
 }
@@ -436,10 +462,68 @@ export async function getDeploymentFor(
   return deployment;
 }
 
+/**
+ * The environment's target of a component, for a scope that may see the
+ * Deploys page; a component without one is a 404 `targetNotFound` naming
+ * the components that have one.
+ */
+export async function deployTargetOfComponentFor(
+  scope: AccessScope,
+  environmentId: string,
+  componentKey: string
+): Promise<DeployTarget> {
+  await requireProjectPermissionIn(
+    scope,
+    { environmentId },
+    { deploy: ["view"] }
+  );
+  const target = await getTargetForComponent(environmentId, componentKey);
+  if (target) return target;
+  const components = (await listTargetsForEnvironment(environmentId)).map(
+    (t) => t.componentKey
+  );
+  throw targetNotFound({
+    component: componentKey,
+    components: components.join(", "),
+  });
+}
+
+/**
+ * The servers a target of the environment may deploy to (its services'),
+ * for a scope that may see the Deploys page.
+ */
+export async function environmentServersFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<{ id: string; name: string }[]> {
+  await requireProjectPermissionIn(
+    scope,
+    { environmentId },
+    { deploy: ["view"] }
+  );
+  return listEnvironmentServers(environmentId);
+}
+
 export async function createDeployTarget(
   input: z.infer<typeof createTargetSchema>
 ): Promise<SavedDeployTarget> {
-  const { session } = await requireProjectPermission(
+  return createTarget(sessionActor, input);
+}
+
+/** createDeployTarget for a scope (an agent's); the activity row names it. */
+export async function createDeployTargetFor(
+  scope: AccessScope,
+  input: z.infer<typeof createTargetSchema>,
+  via?: WriteVia
+): Promise<SavedDeployTarget> {
+  return createTarget(scopeActor(scope, via), input);
+}
+
+async function createTarget(
+  actor: Actor,
+  input: z.infer<typeof createTargetSchema>
+): Promise<SavedDeployTarget> {
+  const { userId } = await actor.require(
     { environmentId: input.environmentId },
     { deploy: ["configure"] }
   );
@@ -467,7 +551,7 @@ export async function createDeployTarget(
     if (isUniqueViolation(error)) return failTarget("targetDuplicate");
     throw error;
   }
-  await auditTarget(session.user.id, created, "deployTarget.created");
+  await auditTarget(userId, created, "deployTarget.created", {}, actor.via);
   return {
     ...created,
     pipelineFileFailures: generated
@@ -541,8 +625,26 @@ export async function updateDeployTarget(
   id: string,
   changes: z.infer<typeof updateTargetSchema>
 ): Promise<SavedDeployTarget> {
+  return updateTarget(sessionActor, id, changes);
+}
+
+/** updateDeployTarget for a scope (an agent's); the activity row names it. */
+export async function updateDeployTargetFor(
+  scope: AccessScope,
+  id: string,
+  changes: z.infer<typeof updateTargetSchema>,
+  via?: WriteVia
+): Promise<SavedDeployTarget> {
+  return updateTarget(scopeActor(scope, via), id, changes);
+}
+
+async function updateTarget(
+  actor: Actor,
+  id: string,
+  changes: z.infer<typeof updateTargetSchema>
+): Promise<SavedDeployTarget> {
   const target = await requireTarget(id);
-  const { session } = await requireProjectPermission(
+  const { userId } = await actor.require(
     { environmentId: target.environmentId },
     { deploy: ["configure"] }
   );
@@ -591,10 +693,16 @@ export async function updateDeployTarget(
   });
   const changed = describeTargetChanges(target, changes);
   if (changed.fields.length > 0) {
-    await auditTarget(session.user.id, target, "deployTarget.updated", {
-      fields: changed.fields.join(", "),
-      changes: changed.changes.join("; "),
-    });
+    await auditTarget(
+      userId,
+      target,
+      "deployTarget.updated",
+      {
+        fields: changed.fields.join(", "),
+        changes: changed.changes.join("; "),
+      },
+      actor.via
+    );
   }
   return {
     ...updated,
@@ -606,13 +714,26 @@ export async function updateDeployTarget(
 }
 
 export async function deleteDeployTarget(id: string): Promise<void> {
+  return removeTarget(sessionActor, id);
+}
+
+/** deleteDeployTarget for a scope (an agent's); the activity row names it. */
+export async function deleteDeployTargetFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<void> {
+  return removeTarget(scopeActor(scope, via), id);
+}
+
+async function removeTarget(actor: Actor, id: string): Promise<void> {
   const target = await requireTarget(id);
-  const { session } = await requireProjectPermission(
+  const { userId } = await actor.require(
     { environmentId: target.environmentId },
     { deploy: ["configure"] }
   );
   await deleteTarget(id);
-  await auditTarget(session.user.id, target, "deployTarget.deleted");
+  await auditTarget(userId, target, "deployTarget.deleted", {}, actor.via);
 }
 
 // Only `auto` deployments are ever held; a manual deploy or rollback is

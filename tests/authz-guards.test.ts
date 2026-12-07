@@ -407,10 +407,18 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     requestServiceControl:
       /requireAnyProjectPermissionIn\([\s\S]*service: \["control"\]/,
   },
+  // The target writes: the session routes and the agents' scope cores share
+  // one core each, which states the permission (database-actor's actors).
   "server/services/deploys.ts": {
-    createDeployTarget: /deploy: \["configure"\]/,
-    updateDeployTarget: /deploy: \["configure"\]/,
-    deleteDeployTarget: /deploy: \["configure"\]/,
+    createDeployTarget: /return createTarget\(sessionActor,/,
+    createDeployTargetFor: /return createTarget\(scopeActor\(scope, via\),/,
+    createTarget: /actor\.require\([\s\S]*deploy: \["configure"\]/,
+    updateDeployTarget: /return updateTarget\(sessionActor,/,
+    updateDeployTargetFor: /return updateTarget\(scopeActor\(scope, via\),/,
+    updateTarget: /actor\.require\([\s\S]*deploy: \["configure"\]/,
+    deleteDeployTarget: /return removeTarget\(sessionActor,/,
+    deleteDeployTargetFor: /return removeTarget\(scopeActor\(scope, via\),/,
+    removeTarget: /actor\.require\([\s\S]*deploy: \["configure"\]/,
     deployTag: /return deployTagFor\(await accessScopeFromSession\(\)/,
     rollbackTarget:
       /return rollbackTargetFor\(await accessScopeFromSession\(\)/,
@@ -421,11 +429,20 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   // Import repository: deploy:configure on the environment's project and
   // canRegisterApp (registration's own role gate), both before any read.
   "server/services/deploys-import.ts": {
-    importRepository: /requireImporter\(environmentId\)/,
+    importRepository: /return importInto\(sessionActor,/,
+    importRepositoryFor: /return importInto\(scopeActor\(scope, via\),/,
+    importInto: /requireImporter\(actor, environmentId\)/,
     requireImporter:
-      /requireProjectPermission\(\s*\{ environmentId \},\s*\{ deploy: \["configure"\] \}[\s\S]*canRegisterApp\(session\.user\.role\)/,
+      /actor\.require\(\s*\{ environmentId \},\s*\{ deploy: \["configure"\] \}[\s\S]*canRegisterApp\(orgRole\)/,
     getImportOptions:
       /requireProjectPermission\(\s*\{ environmentId \},\s*\{ deploy: \["view"\] \}[\s\S]*canProject\(role, \{ deploy: \["configure"\] \}\)[\s\S]*canRegisterApp\(session\.user\.role\)/,
+  },
+  "server/services/releases.ts": {
+    createRelease: /return markRelease\(sessionActor,/,
+    createReleaseFor: /return markRelease\(scopeActor\(scope, via\),/,
+    markRelease: /actor\.require\([\s\S]*release: \["create"\]/,
+    releaseDownloadFor:
+      /scopeActor\(scope\)\.require\([\s\S]*release: \["download"\]/,
   },
   "server/services/backups.ts": {
     getBackupList: /return listBackups\(sessionActor,/,

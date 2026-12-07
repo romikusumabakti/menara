@@ -206,6 +206,18 @@ const NEW_DATABASE_TOOLS = [
   "adopt_previous_copy",
   "delete_previous_copy",
 ];
+/** The Deploys area's new tools (tests/actions-deploys covers them). */
+const NEW_DEPLOY_TOOLS = [
+  "list_deploy_targets",
+  "create_deploy_target",
+  "update_deploy_target",
+  "delete_deploy_target",
+  "force_unlock_deploys",
+  "list_releases",
+  "create_release",
+  "get_release_download",
+  "import_repository",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -228,12 +240,13 @@ describe("the existing agent tools as actions", () => {
     for (const name of names) {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
-    // The 45, the new DB client and database tools, and the pinned-context
-    // variants of five Assistant reads.
+    // The 45, the new DB client, database and deploy tools, and the
+    // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
         NEW_DB_CLIENT_TOOLS.length +
         NEW_DATABASE_TOOLS.length +
+        NEW_DEPLOY_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -397,7 +410,8 @@ describe("the classification of the 45 tools", () => {
         (a) =>
           a.mcpName &&
           !NEW_DB_CLIENT_TOOLS.includes(a.mcpName) &&
-          !NEW_DATABASE_TOOLS.includes(a.mcpName)
+          !NEW_DATABASE_TOOLS.includes(a.mcpName) &&
+          !NEW_DEPLOY_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

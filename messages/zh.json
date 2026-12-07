@@ -2135,7 +2135,11 @@
     "databaseIsConfigured": "{database} 是该环境配置的数据库，因此不能删除或重命名。",
     "databaseRenameSameName": "新名称必须与 {database} 不同。",
     "restoreTargetExists": "{database} 已存在。请恢复到该数据库，或为新数据库选择一个未被占用的名称。",
-    "restoreSourceEngineMismatch": "{source} 使用另一种数据库引擎，因此其备份无法在此恢复。"
+    "restoreSourceEngineMismatch": "{source} 使用另一种数据库引擎，因此其备份无法在此恢复。",
+    "targetNotFound": "此部署目标已不存在。",
+    "targetServerNotInEnvironment": "该环境的服务未在此服务器上运行。",
+    "targetKindImmutable": "部署目标的类型不能更改。",
+    "targetFieldsForeign": "{kind} 类型的目标没有 {fields}。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -5271,6 +5275,23 @@
       "undo": "撤销恢复",
       "adopt": "保留为先前版本",
       "delete": "删除先前版本"
+    },
+    "deployTargets": {
+      "list": "列出部署目标",
+      "create": "添加部署目标",
+      "update": "更改部署目标",
+      "delete": "删除部署目标"
+    },
+    "deploys": {
+      "forceUnlock": "强制解锁部署"
+    },
+    "releases": {
+      "list": "列出发布版本",
+      "create": "创建发布版本",
+      "downloadMetadata": "获取发布版本的下载信息"
+    },
+    "repositories": {
+      "import": "导入仓库"
     }
   }
 }

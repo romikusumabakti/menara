@@ -2,6 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import {
   type AccessScope,
   accessScopeFromSession,
+  ForbiddenError,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
@@ -24,6 +25,11 @@ import {
   insertDeployLock,
   updateDeployLock,
 } from "@/lib/deploy/repository";
+import { canOrgAccess, type OrgPermissions } from "@/lib/permissions";
+import {
+  STRONG_SIGN_IN_CODE,
+  STRONG_SIGN_IN_MESSAGE,
+} from "@/lib/sign-in-method";
 import { badRequest, forbidden, notFound } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 
@@ -278,23 +284,55 @@ async function assertLockUnchanged(environmentId: string): Promise<void> {
   }
 }
 
+/** Who may force-unlock (a strong-only org statement). */
+const FORCE_UNLOCK: OrgPermissions = { integration: ["manage"] };
+
 /** An org admin removes someone's lock; the reason goes to the activity log. */
 export async function forceUnlockEnvironment(
   environmentId: string,
   input: { reason?: string }
 ): Promise<{ queued: string[] }> {
-  const session = await requireOrgPermission({ integration: ["manage"] });
+  const session = await requireOrgPermission(FORCE_UNLOCK);
+  return forceUnlock(session.user.id, environmentId, input, undefined);
+}
+
+/**
+ * forceUnlockEnvironment for a scope (an agent's). The UI asks for a strong
+ * sign-in, which a scope never is: an agent's call stands on the approval
+ * it consumed (the agent runner asks for a strong one, decided with a
+ * strong sign-in), so a call without one is refused as a weak sign-in.
+ */
+export async function forceUnlockEnvironmentFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: { reason?: string },
+  via: WriteVia | undefined
+): Promise<{ queued: string[] }> {
+  if (!canOrgAccess(scope.orgRole, FORCE_UNLOCK)) throw new ForbiddenError();
+  if (!via?.approvalId) {
+    throw new ForbiddenError(STRONG_SIGN_IN_MESSAGE, STRONG_SIGN_IN_CODE);
+  }
+  return forceUnlock(scope.userId, environmentId, input, via);
+}
+
+async function forceUnlock(
+  userId: string,
+  environmentId: string,
+  input: { reason?: string },
+  via: WriteVia | undefined
+): Promise<{ queued: string[] }> {
   const t = await getServerTranslator("actionErrors");
   const reason = lockReasonSchema.safeParse(input.reason);
-  if (!reason.success) badRequest(t("deployForceUnlockReasonRequired"));
+  if (!reason.success) {
+    badRequest(
+      t("deployForceUnlockReasonRequired"),
+      "deployForceUnlockReasonRequired"
+    );
+  }
   if (!(await getEnvironmentForLock(environmentId))) notFound();
-  const { queued } = await releaseLock(
-    environmentId,
-    "force",
-    session.user.id,
-    {
-      reason: reason.data,
-    }
-  );
+  const { queued } = await releaseLock(environmentId, "force", userId, {
+    reason: reason.data,
+    ...(via && { via }),
+  });
   return { queued };
 }

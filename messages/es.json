@@ -2135,7 +2135,11 @@
     "databaseIsConfigured": "{database} es la base de datos configurada del entorno, así que no se puede eliminar ni renombrar.",
     "databaseRenameSameName": "El nombre nuevo debe ser distinto de {database}.",
     "restoreTargetExists": "{database} ya existe. Restaura sobre ella o elige un nombre libre para una base de datos nueva.",
-    "restoreSourceEngineMismatch": "{source} usa otro motor de base de datos, así que sus copias no se pueden restaurar aquí."
+    "restoreSourceEngineMismatch": "{source} usa otro motor de base de datos, así que sus copias no se pueden restaurar aquí.",
+    "targetNotFound": "Este destino de despliegue ya no existe.",
+    "targetServerNotInEnvironment": "Los servicios del entorno no se ejecutan en este servidor.",
+    "targetKindImmutable": "El tipo de un destino de despliegue no puede cambiar.",
+    "targetFieldsForeign": "Un destino {kind} no tiene {fields}."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -5271,6 +5275,23 @@
       "undo": "Deshacer una restauración",
       "adopt": "Conservar como versión anterior",
       "delete": "Eliminar una versión anterior"
+    },
+    "deployTargets": {
+      "list": "Listar destinos de despliegue",
+      "create": "Añadir un destino de despliegue",
+      "update": "Cambiar un destino de despliegue",
+      "delete": "Eliminar un destino de despliegue"
+    },
+    "deploys": {
+      "forceUnlock": "Forzar el desbloqueo de despliegues"
+    },
+    "releases": {
+      "list": "Listar releases",
+      "create": "Crear una release",
+      "downloadMetadata": "Ver los datos de descarga de una release"
+    },
+    "repositories": {
+      "import": "Importar un repositorio"
     }
   }
 }

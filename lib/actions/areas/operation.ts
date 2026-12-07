@@ -114,3 +114,23 @@ export const byProjectAndSlug = (
   input: { project: string; environment: string }
 ): Promise<OperationEnvironment> =>
   resolveOperationEnvironment(viewerRef(scope), input);
+
+/**
+ * The environment a call acts on, named by project key and slug: the one
+ * the agent runner checked its rules on (Ruling 11), else the input's,
+ * resolved now (its refusal coded).
+ */
+export async function environmentOfCall(
+  scope: AccessScope,
+  where: { project: string; environment: string },
+  ctx: ActionContext
+): Promise<OperationEnvironment> {
+  if (!ctx.environment) {
+    return refusingCoded(() => byProjectAndSlug(scope, where));
+  }
+  return {
+    id: ctx.environment.id,
+    project: where.project.trim().toUpperCase(),
+    slug: where.environment.trim().toLowerCase(),
+  };
+}

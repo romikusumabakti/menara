@@ -454,11 +454,51 @@ function databaseListing(scope: AccessScope): string[] {
   ];
 }
 
+// The Deploys area (Task 10), the same way; force_unlock_deploys is an org
+// statement (integration:manage), listed though the UI asks for a strong
+// sign-in: an agent's call waits for a strong approval.
+const DEPLOY_READS: Record<string, ProjectPermissions[]> = {
+  list_deploy_targets: [{ deploy: ["view"] }],
+  list_releases: [{ deploy: ["view"] }],
+  get_release_download: [{ release: ["download"] }],
+};
+const DEPLOY_WRITES: Record<string, ProjectPermissions[]> = {
+  create_deploy_target: [{ deploy: ["configure"] }],
+  update_deploy_target: [{ deploy: ["configure"] }],
+  delete_deploy_target: [{ deploy: ["configure"] }],
+  create_release: [{ release: ["create"] }],
+  import_repository: [{ deploy: ["configure"] }],
+};
+
+function deployListing(scope: AccessScope): string[] {
+  const holds = (statements: ProjectPermissions[], orgRoleToo: boolean) =>
+    statements.some(
+      (statement) =>
+        Object.values(scope.projectRoles).some((role) =>
+          canProject(role, statement)
+        ) ||
+        (orgRoleToo &&
+          canProject(projectRoleForOrgRole(scope.orgRole), statement))
+    );
+  return [
+    ...Object.entries(DEPLOY_READS)
+      .filter(([, statements]) => holds(statements, true))
+      .map(([name]) => name),
+    ...Object.entries(DEPLOY_WRITES)
+      .filter(([, statements]) => holds(statements, false))
+      .map(([name]) => name),
+    ...(canOrgAccess(scope.orgRole, { integration: ["manage"] })
+      ? ["force_unlock_deploys"]
+      : []),
+  ];
+}
+
 function previousListing(scope: AccessScope): string[] {
   const reads = [
     ...autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name),
     ...dbClientListing(scope),
     ...databaseListing(scope),
+    ...deployListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) =>

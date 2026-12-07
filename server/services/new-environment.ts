@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
-import { recordActivity } from "@/lib/activity";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   orgGrantAllows,
   orgGrantRole,
@@ -615,6 +616,7 @@ export async function registerNewServices(
         connection: audit.connectionNames.get(r.ciConnectionId) ?? "",
         pipelineMode: r.pipelineMode,
         project: audit.project,
+        ...viaActivityData(audit.via),
       },
     });
   }
@@ -626,6 +628,8 @@ export type RegistrationAudit = {
   actorId: string;
   project: string;
   connectionNames: ReadonlyMap<string, string>;
+  /** The agent the registration came through (an import); none from the UI. */
+  via?: WriteVia;
 };
 
 /** Registers the plan's new repos as services (registerNewServices). */

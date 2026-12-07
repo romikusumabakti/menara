@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { getComponent, linkedCiRepos } from "@/lib/apps";
 import { requireProjectPermission } from "@/lib/authz";
 import type { BuildSpec } from "@/lib/ci/build-spec";
@@ -20,6 +22,11 @@ import {
   type PipelineFileFailure,
   type RegistrableRepo,
 } from "@/server/services/apps";
+import {
+  type DatabaseActor as Actor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import {
   detectSetupRepo,
   type RegistrationAudit,
@@ -64,6 +71,17 @@ export type ImportRepositoryInput = Omit<
   "environmentId"
 >;
 
+/**
+ * The import as an agent names it: the CI connection by id or name
+ * (optional when only one is offered) and the repository by its forge id or
+ * full name (any case).
+ */
+export type ImportRepositoryRequest = {
+  connection?: string;
+  repository: string;
+  componentKey?: string;
+};
+
 export type ImportedRepository = {
   componentKey: string;
   buildSpec: BuildSpec | null;
@@ -83,16 +101,19 @@ export type ImportOptions = {
   connections: { id: string; name: string }[];
 };
 
-type Importer = { userId: string; projectId: string };
+type Importer = { userId: string; projectId: string; via?: WriteVia };
 
 /** deploy:configure on the environment's project, and canRegisterApp. */
-async function requireImporter(environmentId: string): Promise<Importer> {
-  const { session, projectId } = await requireProjectPermission(
+async function requireImporter(
+  actor: Actor,
+  environmentId: string
+): Promise<Importer> {
+  const { userId, orgRole, projectId } = await actor.require(
     { environmentId },
     { deploy: ["configure"] }
   );
-  if (!canRegisterApp(session.user.role)) forbidden();
-  return { userId: session.user.id, projectId };
+  if (!canRegisterApp(orgRole)) forbidden();
+  return { userId, projectId, via: actor.via };
 }
 
 /**
@@ -221,7 +242,7 @@ async function projectName(projectId: string): Promise<string> {
  * logged as the explicit action it is.
  */
 async function ensureSource(
-  { userId, projectId }: Importer,
+  { userId, projectId, via }: Importer,
   componentKey: string
 ): Promise<void> {
   let added: boolean;
@@ -242,7 +263,11 @@ async function ensureSource(
     action: "project.sourceAdded",
     entityType: "project",
     entityId: projectId,
-    data: { project: await projectName(projectId), service: componentKey },
+    data: {
+      project: await projectName(projectId),
+      service: componentKey,
+      ...viaActivityData(via),
+    },
   });
 }
 
@@ -251,21 +276,64 @@ export async function importRepository(
   environmentId: string,
   input: ImportRepositoryInput
 ): Promise<ImportedRepository> {
-  const importer = await requireImporter(environmentId);
-  const { ciConnectionId, forgeRemoteId } = input;
-  const connection = (await importConnections()).find(
-    (c) => c.id === ciConnectionId
+  return importInto(sessionActor, environmentId, {
+    connection: input.ciConnectionId,
+    repository: input.forgeRemoteId,
+    ...(input.componentKey !== undefined && {
+      componentKey: input.componentKey,
+    }),
+  });
+}
+
+/** importRepository for a scope (an agent's); the activity rows name it. */
+export async function importRepositoryFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: ImportRepositoryRequest,
+  via?: WriteVia
+): Promise<ImportedRepository> {
+  return importInto(scopeActor(scope, via), environmentId, input);
+}
+
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The connection by id, else by name; the only one when none is named. */
+function pickConnection(
+  connections: ImportOptions["connections"],
+  wanted: string | undefined
+): ImportOptions["connections"][number] {
+  const connection =
+    wanted === undefined
+      ? connections.length === 1
+        ? connections[0]
+        : undefined
+      : (connections.find((c) => c.id === wanted) ??
+        connections.find((c) => sameName(c.name, wanted)));
+  if (connection) return connection;
+  throw new CodedHTTPException(
+    400,
+    "noRegistrationConnection",
+    "Repositories cannot be imported from this CI connection",
+    { connections: connections.map((c) => c.name).join(", ") }
   );
-  if (!connection) {
-    throw new CodedHTTPException(
-      400,
-      "noRegistrationConnection",
-      "Repositories cannot be imported from this CI connection"
-    );
-  }
-  const repo = (await listRegistrableRepos(ciConnectionId)).find(
-    (r) => r.forgeRemoteId === forgeRemoteId
+}
+
+async function importInto(
+  actor: Actor,
+  environmentId: string,
+  input: ImportRepositoryRequest
+): Promise<ImportedRepository> {
+  const importer = await requireImporter(actor, environmentId);
+  const connection = pickConnection(
+    await importConnections(),
+    input.connection
   );
+  const ciConnectionId = connection.id;
+  const repos = await listRegistrableRepos(ciConnectionId);
+  const repo =
+    repos.find((r) => r.forgeRemoteId === input.repository) ??
+    repos.find((r) => sameName(r.fullName, input.repository));
   if (!repo) {
     throw new CodedHTTPException(
       404,
@@ -296,6 +364,7 @@ export async function importRepository(
     actorId: importer.userId,
     project: await projectName(importer.projectId),
     connectionNames: new Map([[connection.id, connection.name]]),
+    ...(importer.via && { via: importer.via }),
   });
   await ensureSource(importer, registered.componentKey);
   return {

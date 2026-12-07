@@ -1,7 +1,10 @@
 import type { Readable } from "node:stream";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { getComponent } from "@/lib/apps";
+import { instanceOrigin } from "@/lib/assistant/tools/links";
 import { requireOrgPermission, requireProjectPermission } from "@/lib/authz";
 import { runtimeConfigFile } from "@/lib/ci/build-spec";
 import type { Release } from "@/lib/db/schema";
@@ -30,6 +33,11 @@ import {
 import { uuidSchema } from "@/lib/validation";
 import { listEnvironmentServiceKeys } from "@/lib/variables/repository";
 import { CodedHTTPException } from "@/server/errors";
+import {
+  type DatabaseActor as Actor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 
 // The refusals of the release API, by stable code (server/errors).
 export const RELEASE_ERRORS = {
@@ -213,17 +221,37 @@ async function requireConfigEnvironment(
  * The row starts `preparing`; the release/prepare job copies the artifact
  * into Garage and makes it `ready` (lib/jobs/release).
  */
+type CreateReleaseInput = {
+  deploymentId: string;
+  version: string;
+  notes?: string | null;
+  configEnvironmentId?: string;
+};
+
 export async function createRelease(
   environmentId: string,
-  rawInput: {
-    deploymentId: string;
-    version: string;
-    notes?: string | null;
-    configEnvironmentId?: string;
-  }
+  rawInput: CreateReleaseInput
+): Promise<{ releaseId: string; runId: string }> {
+  return markRelease(sessionActor, environmentId, rawInput);
+}
+
+/** createRelease for a scope (an agent's); the activity row names it. */
+export async function createReleaseFor(
+  scope: AccessScope,
+  environmentId: string,
+  rawInput: CreateReleaseInput,
+  via?: WriteVia
+): Promise<{ releaseId: string; runId: string }> {
+  return markRelease(scopeActor(scope, via), environmentId, rawInput);
+}
+
+async function markRelease(
+  actor: Actor,
+  environmentId: string,
+  rawInput: CreateReleaseInput
 ): Promise<{ releaseId: string; runId: string }> {
   const input = parseInput(createReleaseSchema, rawInput);
-  const { session, projectId } = await requireProjectPermission(
+  const { userId, projectId } = await actor.require(
     { environmentId },
     { release: ["create"] }
   );
@@ -262,13 +290,13 @@ export async function createRelease(
         commitSha: source.commitSha,
         version: input.version,
         notes: input.notes ?? null,
-        createdBy: session.user.id,
+        createdBy: userId,
         configEnvironmentId: config?.id ?? null,
         configEnvironmentName: config?.name ?? null,
       },
       {
         environmentId,
-        userId: session.user.id,
+        userId,
         description: `Release ${source.componentKey} ${input.version}`,
         kind: "release",
       }
@@ -292,15 +320,18 @@ export async function createRelease(
   }
 
   await recordActivity({
-    actorId: session.user.id,
+    actorId: userId,
     action: "release.created",
     entityType: "project",
     entityId: projectId,
-    data: auditData({
-      projectName: source.projectName,
-      componentKey: source.componentKey,
-      version: input.version,
-    }),
+    data: {
+      ...auditData({
+        projectName: source.projectName,
+        componentKey: source.componentKey,
+        version: input.version,
+      }),
+      ...viaActivityData(actor.via),
+    },
   });
   return created;
 }
@@ -358,7 +389,22 @@ export async function listReleaseConfigEnvironments(
 export async function listReleases(
   projectId: string
 ): Promise<{ releases: ReleaseRow[]; totalBytes: number }> {
-  await requireProjectPermission({ projectId }, { deploy: ["view"] });
+  return projectReleases(sessionActor, projectId);
+}
+
+/** listReleases for a scope (an agent's). */
+export async function listReleasesFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<{ releases: ReleaseRow[]; totalBytes: number }> {
+  return projectReleases(scopeActor(scope), projectId);
+}
+
+async function projectReleases(
+  actor: Actor,
+  projectId: string
+): Promise<{ releases: ReleaseRow[]; totalBytes: number }> {
+  await actor.require({ projectId }, { deploy: ["view"] });
   const releases = await listProjectReleases(projectId);
   const totalBytes = releases.reduce((sum, r) => sum + (r.sizeBytes ?? 0), 0);
   return { releases, totalBytes };
@@ -407,6 +453,54 @@ export async function deleteRelease(id: string): Promise<void> {
     entityId: release.projectId,
     data: auditData(release),
   });
+}
+
+/** The project a release belongs to, or null (an unknown id). */
+export async function releaseProjectId(id: string): Promise<string | null> {
+  if (!uuidSchema.safeParse(id).success) return null;
+  return (await getRelease(id))?.projectId ?? null;
+}
+
+/** What a download of a release needs, never its bytes. */
+export type ReleaseDownload = {
+  id: string;
+  version: string;
+  component: string;
+  status: Release["status"];
+  /** True when the file is stored and can be downloaded. */
+  ready: boolean;
+  fileName: string | null;
+  sizeBytes: number | null;
+  sha256: string | null;
+  /** The download, for the person in a signed-in browser. */
+  downloadUrl: string;
+};
+
+/**
+ * A release's download metadata for a scope (an agent's), with the same
+ * permission as the download (`release: download`). The file itself is
+ * never read: the person downloads it in the browser (which records it).
+ */
+export async function releaseDownloadFor(
+  scope: AccessScope,
+  id: string
+): Promise<ReleaseDownload> {
+  const release = await requireRelease(id);
+  await scopeActor(scope).require(
+    { projectId: release.projectId },
+    { release: ["download"] }
+  );
+  return {
+    id: release.id,
+    version: release.version,
+    component: release.componentKey,
+    status: release.status,
+    ready: release.status === "ready" && !!release.objectKey,
+    fileName: release.fileName,
+    sizeBytes: release.sizeBytes,
+    sha256: release.sha256,
+    downloadUrl: `${instanceOrigin()}/api/releases/${encodeURIComponent(release.id)}/download`,
+  };
 }
 
 /** An S3 GetObject refusal for a key that does not exist. */

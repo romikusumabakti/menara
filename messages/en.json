@@ -2135,7 +2135,11 @@
     "databaseIsConfigured": "{database} is the environment's configured database, so it cannot be dropped or renamed.",
     "databaseRenameSameName": "The new name must differ from {database}.",
     "restoreTargetExists": "{database} already exists. Restore over it, or choose a name that is not taken for a new database.",
-    "restoreSourceEngineMismatch": "{source} uses another database engine, so its backups cannot be restored here."
+    "restoreSourceEngineMismatch": "{source} uses another database engine, so its backups cannot be restored here.",
+    "targetNotFound": "This deploy target no longer exists.",
+    "targetServerNotInEnvironment": "The environment's services do not run on this server.",
+    "targetKindImmutable": "A deploy target's kind cannot change.",
+    "targetFieldsForeign": "A {kind} target has no {fields}."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -5271,6 +5275,23 @@
       "undo": "Undo a restore",
       "adopt": "Keep as previous version",
       "delete": "Delete a previous version"
+    },
+    "deployTargets": {
+      "list": "List deploy targets",
+      "create": "Add a deploy target",
+      "update": "Change a deploy target",
+      "delete": "Delete a deploy target"
+    },
+    "deploys": {
+      "forceUnlock": "Force-unlock deploys"
+    },
+    "releases": {
+      "list": "List releases",
+      "create": "Create a release",
+      "downloadMetadata": "Get a release's download details"
+    },
+    "repositories": {
+      "import": "Import a repository"
     }
   }
 }

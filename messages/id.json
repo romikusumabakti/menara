@@ -2135,7 +2135,11 @@
     "databaseIsConfigured": "{database} adalah database yang dikonfigurasi untuk environment ini, jadi tidak bisa dihapus atau diganti namanya.",
     "databaseRenameSameName": "Nama baru harus berbeda dari {database}.",
     "restoreTargetExists": "{database} sudah ada. Pulihkan ke database itu, atau pilih nama yang belum dipakai untuk database baru.",
-    "restoreSourceEngineMismatch": "{source} memakai mesin database lain, jadi backup-nya tidak bisa dipulihkan di sini."
+    "restoreSourceEngineMismatch": "{source} memakai mesin database lain, jadi backup-nya tidak bisa dipulihkan di sini.",
+    "targetNotFound": "Target deploy ini sudah tidak ada.",
+    "targetServerNotInEnvironment": "Service environment ini tidak berjalan di server tersebut.",
+    "targetKindImmutable": "Jenis target deploy tidak dapat diubah.",
+    "targetFieldsForeign": "Target {kind} tidak memiliki {fields}."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -5271,6 +5275,23 @@
       "undo": "Batalkan pemulihan",
       "adopt": "Simpan sebagai versi sebelumnya",
       "delete": "Hapus versi sebelumnya"
+    },
+    "deployTargets": {
+      "list": "Lihat daftar target deploy",
+      "create": "Tambah target deploy",
+      "update": "Ubah target deploy",
+      "delete": "Hapus target deploy"
+    },
+    "deploys": {
+      "forceUnlock": "Paksa buka kunci deploy"
+    },
+    "releases": {
+      "list": "Lihat daftar rilis",
+      "create": "Buat rilis",
+      "downloadMetadata": "Lihat detail unduhan rilis"
+    },
+    "repositories": {
+      "import": "Impor repositori"
     }
   }
 }

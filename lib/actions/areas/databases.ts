@@ -47,7 +47,11 @@ import {
   previousCopyViewFor,
   undoRestoreFor,
 } from "@/server/services/previous-copies";
-import { byProjectAndSlug, operationAction } from "./operation";
+import {
+  byProjectAndSlug,
+  environmentOfCall,
+  operationAction,
+} from "./operation";
 import {
   definedParams,
   environmentKindOf,
@@ -81,22 +85,6 @@ const target = (where: Where, database?: string) =>
   database
     ? `${where.project}/${where.environment} · ${database}`
     : `${where.project}/${where.environment}`;
-
-/** The environment the call acts on (Ruling 11), else the input's. */
-async function environmentOfCall(
-  scope: AccessScope,
-  where: Where,
-  ctx: ActionContext
-): Promise<OperationEnvironment> {
-  if (!ctx.environment) {
-    return refusingCoded(() => byProjectAndSlug(scope, where));
-  }
-  return {
-    id: ctx.environment.id,
-    project: where.project.trim().toUpperCase(),
-    slug: where.environment.trim().toLowerCase(),
-  };
-}
 
 type Spec<I extends z.ZodType<Where>, O> = {
   id: `${string}.${string}`;

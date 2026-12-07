@@ -2135,7 +2135,11 @@
     "databaseIsConfigured": "{database} هي قاعدة البيانات المهيأة لهذه البيئة، لذا لا يمكن حذفها أو إعادة تسميتها.",
     "databaseRenameSameName": "يجب أن يختلف الاسم الجديد عن {database}.",
     "restoreTargetExists": "{database} موجودة بالفعل. استعد فوقها، أو اختر اسمًا غير مستخدم لقاعدة بيانات جديدة.",
-    "restoreSourceEngineMismatch": "تستخدم {source} محرك قواعد بيانات آخر، لذا لا يمكن استعادة نسخها الاحتياطية هنا."
+    "restoreSourceEngineMismatch": "تستخدم {source} محرك قواعد بيانات آخر، لذا لا يمكن استعادة نسخها الاحتياطية هنا.",
+    "targetNotFound": "هدف النشر هذا لم يعد موجودًا.",
+    "targetServerNotInEnvironment": "خدمات البيئة لا تعمل على هذا الخادم.",
+    "targetKindImmutable": "لا يمكن تغيير نوع هدف النشر.",
+    "targetFieldsForeign": "هدف من النوع {kind} لا يحتوي على {fields}."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -5271,6 +5275,23 @@
       "undo": "التراجع عن استعادة",
       "adopt": "الاحتفاظ كإصدار سابق",
       "delete": "حذف إصدار سابق"
+    },
+    "deployTargets": {
+      "list": "عرض أهداف النشر",
+      "create": "إضافة هدف نشر",
+      "update": "تغيير هدف نشر",
+      "delete": "حذف هدف نشر"
+    },
+    "deploys": {
+      "forceUnlock": "فتح قفل النشر بالقوة"
+    },
+    "releases": {
+      "list": "عرض الإصدارات",
+      "create": "إنشاء إصدار",
+      "downloadMetadata": "عرض تفاصيل تنزيل إصدار"
+    },
+    "repositories": {
+      "import": "استيراد مستودع"
     }
   }
 }

@@ -437,6 +437,11 @@ const WRITE_TOOLS = [
   "undo_restore",
   "adopt_previous_copy",
   "delete_previous_copy",
+  "create_deploy_target",
+  "update_deploy_target",
+  "delete_deploy_target",
+  "create_release",
+  "import_repository",
 ];
 
 const callBody = (name: string, id = 1) => ({

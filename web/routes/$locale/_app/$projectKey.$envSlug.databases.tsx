@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 import { DiskBanner } from "@/components/disk-banner";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@/components/ui/card";
-import { canAnyProject, canProject } from "@/lib/permissions";
+import { canAnyProject, canOrg, canProject } from "@/lib/permissions";
 import { dbService, hasService } from "@/lib/services";
 import { type getBackupList, getBackupListQuery } from "@/web/api/backups";
 import { getDatabaseListQuery } from "@/web/api/databases";
@@ -14,6 +14,7 @@ import {
   getEnvironmentByIdQuery,
   listEnvironmentsQuery,
 } from "@/web/api/environments";
+import { useMe } from "@/web/api/session";
 import { loaderQuery } from "@/web/query-client";
 import { DatabasesTabs } from "./-components/env/databases/databases-tabs";
 import { DatabasesTabsSkeleton } from "./-components/env/databases/databases-tabs-skeleton";
@@ -28,18 +29,19 @@ const NO_BACKUPS = queryOptions({
   staleTime: Number.POSITIVE_INFINITY,
 });
 
-type Tab = "manage" | "backup" | "restore";
+// The DB client's tabs (SQL now, Data with Task 7) take the database from
+// `db`; the others ignore it.
+type Tab = "manage" | "backup" | "restore" | "sql";
+const TABS: readonly Tab[] = ["manage", "backup", "restore", "sql"];
+
+type DatabasesSearch = { tab?: Tab; db?: string };
 
 export const Route = createFileRoute(
   "/$locale/_app/$projectKey/$envSlug/databases"
 )({
-  validateSearch: (search: Record<string, unknown>): { tab?: Tab } => ({
-    tab:
-      search.tab === "manage" ||
-      search.tab === "backup" ||
-      search.tab === "restore"
-        ? search.tab
-        : undefined,
+  validateSearch: (search: Record<string, unknown>): DatabasesSearch => ({
+    tab: TABS.includes(search.tab as Tab) ? (search.tab as Tab) : undefined,
+    ...(typeof search.db === "string" && search.db ? { db: search.db } : {}),
   }),
   // Any project role may open the page (the Manage tab lists databases on
   // project:read); Backup (the list) and Restore only render for roles that may
@@ -62,8 +64,11 @@ export const Route = createFileRoute(
 });
 
 function DatabasesPage() {
-  const { tab } = Route.useSearch();
+  const { tab, db } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { projectKey, envSlug } = Route.useParams();
   const { environmentId, role } = Route.useRouteContext();
+  const me = useMe();
   const t = useTranslations("databases");
   const tCommon = useTranslations("common");
   const environment = useSuspenseQuery(
@@ -72,6 +77,15 @@ function DatabasesPage() {
   const canBackup = canProject(role, { database: ["backup"] });
   const canRestore = canProject(role, { database: ["restore"] });
   const canListBackups = canBackup || canRestore;
+  // The DB client: database:query (engineers and the qa set).
+  const canQuery = canProject(role, { database: ["query"] });
+  // Turning its logins on takes org server:manage, on the Settings page
+  // (environment:update).
+  const settingsHref =
+    canOrg(me?.orgRole, { server: ["manage"] }) &&
+    canProject(role, { environment: ["update"] })
+      ? `/${projectKey}/${envSlug}/settings?tab=database`
+      : null;
 
   if (!environment) {
     return <p>{tCommon("environmentNotFound")}</p>;
@@ -85,11 +99,13 @@ function DatabasesPage() {
     ...(canListBackups ? (["backup"] as const) : []),
     ...(canRestore ? (["restore"] as const) : []),
     "manage" as const,
+    ...(canQuery ? (["sql"] as const) : []),
   ];
-  const defaultTab =
+  const currentTab =
     allowedTabs.find((allowed) => allowed === tab) ??
     allowedTabs[0] ??
     "manage";
+  const wide = currentTab === "sql";
 
   return (
     <>
@@ -104,15 +120,34 @@ function DatabasesPage() {
           tabs stay compact. It still carries `min-h-0` + `overflow-hidden` so
           the tall Manage tab shrinks to the available height and scrolls its
           list internally instead of pushing the page into a scroll. */}
-      <Card className="w-full max-w-4xl flex min-h-0 flex-col overflow-hidden">
+      {/* The SQL tab takes the page's width: an editor and result grids. */}
+      <Card
+        className="w-full max-w-4xl flex min-h-0 flex-col overflow-hidden data-wide:max-w-none"
+        data-wide={wide || undefined}
+      >
         <CardContent className="flex flex-1 min-h-0 flex-col">
           <Suspense fallback={<DatabasesTabsSkeleton />}>
             <DatabasesContent
               environment={environment}
-              defaultTab={defaultTab}
+              tab={currentTab}
+              onTabChange={(next) =>
+                navigate({
+                  search: (prev) => ({ ...prev, tab: next }),
+                  replace: true,
+                })
+              }
+              database={db}
+              onDatabaseChange={(next) =>
+                navigate({
+                  search: (prev) => ({ ...prev, db: next }),
+                  replace: true,
+                })
+              }
               canBackup={canBackup}
               canRestore={canRestore}
               canListBackups={canListBackups}
+              canQuery={canQuery}
+              settingsHref={settingsHref}
             />
           </Suspense>
         </CardContent>
@@ -125,16 +160,26 @@ function DatabasesPage() {
 // can render before any of it resolves.
 function DatabasesContent({
   environment,
-  defaultTab,
+  tab,
+  onTabChange,
+  database,
+  onDatabaseChange,
   canBackup,
   canRestore,
   canListBackups,
+  canQuery,
+  settingsHref,
 }: {
   environment: EnvironmentWithServers;
-  defaultTab: Tab;
+  tab: Tab;
+  onTabChange: (tab: Tab) => void;
+  database: string | undefined;
+  onDatabaseChange: (database: string) => void;
   canBackup: boolean;
   canRestore: boolean;
   canListBackups: boolean;
+  canQuery: boolean;
+  settingsHref: string | null;
 }) {
   // Best-effort enumeration; both lists degrade gracefully so a single failing
   // probe never blocks the page from rendering the other tabs. `allProjects`
@@ -170,9 +215,14 @@ function DatabasesContent({
       allProjects={allProjects}
       listError={listError}
       backupListError={backupListError}
-      defaultTab={defaultTab}
+      tab={tab}
+      onTabChange={onTabChange}
+      database={database}
+      onDatabaseChange={onDatabaseChange}
       canBackup={canBackup}
       canRestore={canRestore}
+      canQuery={canQuery}
+      settingsHref={settingsHref}
     />
   );
 }

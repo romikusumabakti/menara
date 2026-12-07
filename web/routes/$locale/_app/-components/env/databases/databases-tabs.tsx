@@ -3,6 +3,7 @@ import {
   Database,
   DatabaseBackup,
   DatabaseZap,
+  SquareTerminal,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -21,10 +22,13 @@ import type {
   EnvironmentListItem,
   EnvironmentWithServers,
 } from "@/web/api/environments";
+import { SqlTab } from "../db-client/sql-tab";
 import { RestoreDatabase } from "../restore-database";
 import { BackupList } from "./backup-list";
 import { ManageDatabases } from "./manage-databases";
 import { PreviousVersionNote } from "./previous-copy";
+
+export type DatabasesTab = "manage" | "backup" | "restore" | "sql";
 
 export function DatabasesTabs({
   environment,
@@ -34,9 +38,14 @@ export function DatabasesTabs({
   allProjects,
   listError,
   backupListError,
-  defaultTab = "backup",
+  tab,
+  onTabChange,
+  database,
+  onDatabaseChange,
   canBackup,
   canRestore,
+  canQuery,
+  settingsHref,
 }: {
   environment: EnvironmentWithServers;
   databases: DatabaseEntry[];
@@ -45,11 +54,21 @@ export function DatabasesTabs({
   allProjects: EnvironmentListItem[];
   listError: string | null;
   backupListError: string | null;
-  defaultTab?: "manage" | "backup" | "restore";
+  // The open tab lives in the URL (`?tab=`), as does the DB client's
+  // database (`?db=`, the environment's default database when unset).
+  tab: DatabasesTab;
+  onTabChange: (tab: DatabasesTab) => void;
+  database: string | undefined;
+  onDatabaseChange: (database: string) => void;
   // The Backup tab (the list) shows for either permission; "Run backup" needs
   // database:backup and the Restore tab / row action database:restore.
   canBackup: boolean;
   canRestore: boolean;
+  // The SQL tab: database:query.
+  canQuery: boolean;
+  // The environment's Database settings, for users who may turn the DB
+  // client's logins on; null hides the link.
+  settingsHref: string | null;
 }) {
   const canListBackups = canBackup || canRestore;
   const t = useTranslations("databases");
@@ -65,23 +84,34 @@ export function DatabasesTabs({
     (p) => p.id !== environment.id && p.dbType === dbType
   );
 
-  type TabValue = "manage" | "backup" | "restore";
-  const [tab, setTab] = React.useState<TabValue>(defaultTab);
   // Set by a backup row's Restore action; the Restore tab opens with that file
   // selected. Cleared when the user picks a tab themselves.
   const [restoreBackup, setRestoreBackup] = React.useState<string>();
 
   function onRestoreRow(name: string) {
     setRestoreBackup(name);
-    setTab("restore");
+    onTabChange("restore");
   }
+
+  // The SQL tab mounts the first time it opens (its access and object
+  // reads open a database session over SSH), then stays mounted.
+  const [sqlOpened, setSqlOpened] = React.useState(tab === "sql");
+  if (tab === "sql" && !sqlOpened) setSqlOpened(true);
+
+  // The DB client opens the database the URL names when it is one of the
+  // environment's, else the environment's default one.
+  const dbClientDatabase =
+    databases.find((entry) => entry.name === database)?.name ??
+    databases.find((entry) => entry.isDefault)?.name ??
+    dbService(environment).dbName ??
+    "";
 
   return (
     <Tabs
       value={tab}
       onValueChange={(next) => {
         setRestoreBackup(undefined);
-        setTab(next as TabValue);
+        onTabChange(next as DatabasesTab);
       }}
       className="flex flex-1 min-h-0 flex-col gap-4"
     >
@@ -102,6 +132,12 @@ export function DatabasesTabs({
           <DatabaseZap className="size-4" />
           {t("manageTab")}
         </TabsTrigger>
+        {canQuery ? (
+          <TabsTrigger value="sql">
+            <SquareTerminal className="size-4" />
+            {t("sqlTab")}
+          </TabsTrigger>
+        ) : null}
       </TabsList>
 
       {canListBackups ? (
@@ -187,6 +223,24 @@ export function DatabasesTabs({
           orphanedCopies={orphanedCopies}
         />
       </TabsContent>
+
+      {canQuery && sqlOpened ? (
+        // Kept mounted: switching tabs keeps the editor's text and results.
+        <TabsContent
+          value="sql"
+          keepMounted
+          className="flex flex-1 min-h-0 flex-col gap-4 overflow-y-auto"
+        >
+          <SqlTab
+            environmentId={environment.id}
+            environmentKind={environment.kind ?? null}
+            databases={databases}
+            database={dbClientDatabase}
+            onDatabaseChange={onDatabaseChange}
+            settingsHref={settingsHref}
+          />
+        </TabsContent>
+      ) : null}
     </Tabs>
   );
 }

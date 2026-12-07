@@ -97,9 +97,15 @@ describe("users table", () => {
 });
 
 describe("databases page width", () => {
+  it("lets the SQL tab use the page's width", () => {
+    expect(src(`${APP}/$projectKey.$envSlug.databases.tsx`)).toMatch(
+      /<Card\s+className="[^"]*data-wide:max-w-none[^"]*"\s+data-wide=\{wide/
+    );
+  });
+
   it("matches Mock time and Settings (max-w-4xl), skeleton included", () => {
     expect(src(`${APP}/$projectKey.$envSlug.databases.tsx`)).toMatch(
-      /<Card className="[^"]*max-w-4xl/
+      /<Card\s+className="[^"]*max-w-4xl/
     );
     expect(src(`${APP}/-components/env/skeletons.tsx`)).toMatch(
       /DatabasesPending[\s\S]*?max-w-4xl/

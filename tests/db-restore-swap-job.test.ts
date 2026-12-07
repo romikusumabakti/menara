@@ -177,6 +177,8 @@ type FakeServer = {
   fail: Record<string, (Fail | undefined)[]>;
   exec: SwapContext["exec"];
   names: () => string[];
+  fileList?: string;
+  targetDirs?: string;
 };
 
 const renamesIn = (sql: string, re: RegExp) =>
@@ -203,6 +205,7 @@ function classifyMs(query: string): string {
   if (query.includes("FROM sys.databases;")) return "list";
   if (query.includes("WHERE name IN (")) return "state";
   if (query.includes("RESTORE FILELISTONLY")) return "filelist";
+  if (query.includes("InstanceDefaultDataPath")) return "dirs";
   if (query.includes("RESTORE DATABASE")) return "restore";
   if (query.includes("sys.master_files")) return "size";
   if (query.includes("DROP DATABASE")) {
@@ -292,7 +295,16 @@ function applyMs(server: FakeServer, label: string, cmd: SwapCommand): string {
       .join("\n");
   }
   if (label === "filelist") {
-    return "acme~/var/opt/mssql/data/acme.mdf~D\nacme_log~/var/opt/mssql/data/acme_log.ldf~L";
+    return (
+      server.fileList ??
+      "acme~/var/opt/mssql/data/acme.mdf~D\nacme_log~/var/opt/mssql/data/acme_log.ldf~L"
+    );
+  }
+  if (label === "dirs") {
+    return (
+      server.targetDirs ??
+      "file~/var/opt/mssql/data/acme.mdf~/var/opt/mssql/data/acme_log.ldf"
+    );
   }
   if (label === "size") return "2048000\n";
   if (label === "restore") server.dbs.set(MS_SCRATCH, { state: "ONLINE" });
@@ -933,13 +945,14 @@ describe("restoreBySwap, SQL Server", () => {
     expect(server.labels).toEqual([
       "list",
       "filelist",
+      "dirs",
       "restore",
       `rename:${D}->${MS_PREVIOUS}`,
       `rename:${MS_SCRATCH}->${D}`,
       "state",
       "size",
     ]);
-    const restore = server.commands[2];
+    const restore = server.commands[3];
     expect(restore?.kind === "sqlcmd" && restore.query).toContain(
       `RESTORE DATABASE [${MS_SCRATCH}]`
     );
@@ -952,6 +965,32 @@ describe("restoreBySwap, SQL Server", () => {
       D,
       expect.objectContaining({ copyName: MS_PREVIOUS, sizeBytes: 2048000 })
     );
+  });
+
+  it("puts the scratch's files in the target's directories, not a Windows backup's", async () => {
+    const server = fakeServer("mssql", [D]);
+    server.fileList =
+      "acme~D:\\SQLData\\acme.mdf~D\nacme_log~E:\\SQLLog\\acme_log.ldf~L";
+    server.targetDirs = "file~/srv/data/acme.mdf~/srv/log/acme_log.ldf";
+    await restoreBySwap(context(server), msRestore);
+    const dirs = server.commands[2];
+    expect(dirs?.kind === "sqlcmd" && dirs.query).toContain(`DB_ID(N'${D}')`);
+    const restore = server.commands[3];
+    const query = restore?.kind === "sqlcmd" ? restore.query : "";
+    expect(query).toContain(`TO N'/srv/data/${MS_SCRATCH}.mdf'`);
+    expect(query).toContain(`TO N'/srv/log/${MS_SCRATCH}_log.ldf'`);
+    expect(query).not.toContain("SQLData");
+    expect(query).not.toContain("//");
+  });
+
+  it("fails before restoring when the target directories cannot be read", async () => {
+    const server = fakeServer("mssql", [D]);
+    server.targetDirs = "default~NULL~NULL";
+    await expect(restoreBySwap(context(server), msRestore)).rejects.toThrow(
+      /target data directory/
+    );
+    expect(server.labels).not.toContain("restore");
+    expect(server.names()).toEqual([D]);
   });
 
   it("drops the Assistant's database user from the previous copy after the swap", async () => {
@@ -1344,6 +1383,9 @@ describe("the restore job", () => {
         }
         if (command.includes("RESTORE FILELISTONLY")) {
           return "acme~/var/opt/mssql/data/acme.mdf~D\nacme_log~/var/opt/mssql/data/acme_log.ldf~L";
+        }
+        if (command.includes("InstanceDefaultDataPath")) {
+          return "file~/var/opt/mssql/data/acme.mdf~/var/opt/mssql/data/acme_log.ldf";
         }
         const restored = /RESTORE DATABASE \[([^\]]+)\]/.exec(command)?.[1];
         if (restored) names.add(restored);

@@ -38,7 +38,9 @@ import {
   MSSQL_FILE_LIST_FLAGS,
   mssqlFileListQuery,
   mssqlRestoreQuery,
+  mssqlTargetDirsQuery,
   parseMssqlFileList,
+  parseMssqlTargetDirs,
   pgCreateDatabaseQuery,
   pgPsqlPipeline,
   pgQuoteLiteral,
@@ -610,6 +612,21 @@ async function loadScratch(
     if (files.length === 0) {
       throw new Error(`Could not read file list from backup: ${source}`);
     }
+    // The scratch's files go where D's live files are (or the instance
+    // defaults when D does not exist), never into the backup's own directory:
+    // that may not exist here, or be a Windows path on a Linux server.
+    const dirs = parseMssqlTargetDirs(
+      await ctx.exec({
+        kind: "sqlcmd",
+        query: mssqlTargetDirsQuery(d),
+        flags: MSSQL_FILE_LIST_FLAGS,
+      })
+    );
+    if (!dirs) {
+      throw new Error(
+        `Could not determine the target data directory for ${d} on the SQL Server instance`
+      );
+    }
     // A failed RESTORE can leave the scratch behind (RESTORING).
     created = true;
     await ctx.exec(
@@ -619,7 +636,7 @@ async function loadScratch(
         query: mssqlRestoreQuery(
           scratch,
           source,
-          buildMssqlMoveClauses(files, scratch)
+          buildMssqlMoveClauses(files, scratch, dirs)
         ),
       },
       { long: true }

@@ -5191,5 +5191,37 @@
     "unlinkTitle": "Unlink from Proxmox?",
     "unlinkDescription": "{name} stays a server. Only the link to the Proxmox guest is removed; Proxmox is not touched.",
     "unlinked": "Unlinked."
+  },
+  "approvals": {
+    "title": "Approvals",
+    "subtitle": "Calls your agents are waiting for you to approve.",
+    "pageTitle": "Approval",
+    "allApprovals": "All approvals",
+    "empty": "Nothing is waiting for your approval.",
+    "requestedBy": "{channel, select, assistant {Assistant} other {{client}}}",
+    "environment": "Environment",
+    "target": "Target",
+    "reasonsLabel": "Why it needs you",
+    "expiresIn": "Expires in {time}",
+    "approve": "Approve",
+    "deny": "Deny",
+    "approved": "Approved. The agent can now repeat the call.",
+    "denied": "Denied.",
+    "decideFailed": "Your decision could not be saved.",
+    "status": {
+      "pending": "Waiting for you",
+      "approved": "Approved",
+      "denied": "Denied",
+      "expired": "Expired",
+      "consumed": "Used"
+    },
+    "reasons": {
+      "irreversible": "Removes or overwrites data for good",
+      "stop": "Stops a running service",
+      "strong": "Needs a strong sign-in",
+      "elevated": "Changes a release, production or unclassified environment",
+      "demo": "Changes a demo environment",
+      "statement": "Runs a database statement that can lose data"
+    }
   }
 }

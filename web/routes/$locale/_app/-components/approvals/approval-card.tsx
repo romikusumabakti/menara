@@ -1,0 +1,256 @@
+import { Bot, ShieldAlert } from "lucide-react";
+import * as React from "react";
+import { toast } from "sonner";
+import { useNow, useTranslations } from "use-intl";
+import { EnvironmentKindBadge } from "@/components/nav/environment-kind-badge";
+import { RelativeTime } from "@/components/relative-time";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Link, useRouter } from "@/i18n/navigation";
+import { isStrongSignIn, STRONG_SIGN_IN_CODE } from "@/lib/sign-in-method";
+import { type Approval, decideApproval } from "@/web/api/approvals";
+import { resetSession, useMe } from "@/web/api/session";
+import { signOut } from "@/web/sign-out";
+
+// One agent call waiting for its person (spec Goal 3): who asks, what it
+// runs with which values, where, why it needs a person, and how long it
+// waits. The approval page, the pending list and the Assistant's chat card
+// (`compact`) all render this. Approve/Deny only while it is pending and
+// unexpired; a `strong` approval on a weak session shows the strong sign-in
+// guidance in place of Approve (the server refuses it anyway).
+
+const TICK_MS = 1000;
+
+export type ApprovalCardProps = {
+  approval: Approval;
+  /** Called with the decided approval after Approve or Deny succeeds. */
+  onDecided?: (approval: Approval) => void;
+  /** The chat's smaller card. */
+  compact?: boolean;
+  /** Makes the title a link (the list links to each approval's page). */
+  href?: string;
+};
+
+function countdown(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+export function ApprovalCard({
+  approval,
+  onDecided,
+  compact = false,
+  href,
+}: ApprovalCardProps) {
+  const t = useTranslations("approvals");
+  const tRoot = useTranslations();
+  const tErrors = useTranslations("actionErrors");
+  const me = useMe();
+  const [busy, setBusy] = React.useState(false);
+  const [strongRefused, setStrongRefused] = React.useState(false);
+
+  const pending = approval.status === "pending";
+  const now = useNow({ updateInterval: pending ? TICK_MS : undefined });
+  const left = new Date(approval.expiresAt).getTime() - now.getTime();
+  const lapsed = pending && left <= 0;
+  const status = lapsed ? "expired" : approval.status;
+  const needsStrongSignIn =
+    strongRefused ||
+    (approval.strong && !isStrongSignIn(me?.session.signInMethod));
+
+  const { titleKey, params, target } = approval.summary;
+  const title = tRoot.has(titleKey as never)
+    ? tRoot(titleKey as never, params as never)
+    : approval.actionId;
+  const entries = Object.entries(params);
+
+  async function decide(decision: "approve" | "deny") {
+    setBusy(true);
+    try {
+      const result = await decideApproval(approval.id, decision);
+      if (result.success) {
+        toast.success(t(decision === "approve" ? "approved" : "denied"));
+        onDecided?.(result.approval);
+        return;
+      }
+      if (result.code === STRONG_SIGN_IN_CODE) {
+        setStrongRefused(true);
+        return;
+      }
+      toast.error(
+        result.code && tErrors.has(result.code as never)
+          ? tErrors(result.code as never, result.params as never)
+          : result.message || t("decideFailed")
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card size={compact ? "sm" : "default"} data-status={status}>
+      <CardHeader>
+        <CardTitle className="break-words">
+          {href ? (
+            <Link href={href} className="hover:underline">
+              {title}
+            </Link>
+          ) : (
+            title
+          )}
+        </CardTitle>
+        <CardDescription className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <Bot className="size-3.5" aria-hidden />
+          <span>
+            {t("requestedBy", {
+              channel: approval.channel,
+              client: approval.clientName ?? "",
+            })}
+          </span>
+          <span aria-hidden>·</span>
+          <RelativeTime date={approval.createdAt} />
+        </CardDescription>
+        <CardAction>
+          {status === "pending" ? (
+            <Badge variant="outline" className="tabular-nums">
+              {t("expiresIn", { time: countdown(left) })}
+            </Badge>
+          ) : (
+            <Badge
+              variant={status === "approved" ? "secondary" : "outline"}
+              className={
+                status === "denied" || status === "expired"
+                  ? "text-muted-foreground"
+                  : undefined
+              }
+            >
+              {t(`status.${status}`)}
+            </Badge>
+          )}
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+          {approval.environment ? (
+            <>
+              <dt className="text-muted-foreground">{t("environment")}</dt>
+              <dd className="flex min-w-0 items-center gap-2">
+                <span className="truncate">{approval.environment.name}</span>
+                <EnvironmentKindBadge kind={approval.environment.kind} />
+              </dd>
+            </>
+          ) : null}
+          {target && !entries.some(([, value]) => value === target) ? (
+            <>
+              <dt className="text-muted-foreground">{t("target")}</dt>
+              <dd className="min-w-0 break-words">{target}</dd>
+            </>
+          ) : null}
+          {entries.map(([key, value]) => (
+            <React.Fragment key={key}>
+              <dt className="font-mono text-xs leading-5 text-muted-foreground">
+                {key}
+              </dt>
+              <dd className="min-w-0 break-words font-mono text-xs leading-5">
+                {String(value)}
+              </dd>
+            </React.Fragment>
+          ))}
+        </dl>
+        {approval.reasons.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">
+              {t("reasonsLabel")}
+            </span>
+            <ul className="flex flex-wrap gap-1.5">
+              {approval.reasons.map((reason) => (
+                <li key={reason}>
+                  <Badge variant="secondary">
+                    {t.has(`reasons.${reason}` as never)
+                      ? t(`reasons.${reason}` as never)
+                      : reason}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {pending && !lapsed && needsStrongSignIn ? (
+          <StrongSignInGuidance approvalId={approval.id} />
+        ) : null}
+      </CardContent>
+      {pending ? (
+        <CardFooter className="justify-end gap-2">
+          <Button
+            variant="outline"
+            size={compact ? "sm" : "default"}
+            disabled={busy || lapsed}
+            onClick={() => decide("deny")}
+          >
+            {t("deny")}
+          </Button>
+          {needsStrongSignIn ? null : (
+            <Button
+              size={compact ? "sm" : "default"}
+              disabled={busy || lapsed}
+              onClick={() => decide("approve")}
+            >
+              {t("approve")}
+            </Button>
+          )}
+        </CardFooter>
+      ) : null}
+    </Card>
+  );
+}
+
+/**
+ * The weak-session guidance (the same words the API client shows for a
+ * `strong_sign_in_required` refusal), with the two ways out; signing in again
+ * comes back to this approval.
+ */
+function StrongSignInGuidance({ approvalId }: { approvalId: string }) {
+  const t = useTranslations("strongSignIn");
+  const router = useRouter();
+
+  async function signInAgain() {
+    await signOut();
+    await resetSession();
+    const back = encodeURIComponent(`/approvals/${approvalId}`);
+    router.push(`/sign-in?redirect=${back}`);
+  }
+
+  return (
+    <Alert>
+      <ShieldAlert />
+      <AlertDescription className="text-foreground">
+        <p>{t("refusal")}</p>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<Link href="/account?tab=security" />}
+          >
+            {t("setUp")}
+          </Button>
+          <Button size="sm" variant="outline" onClick={signInAgain}>
+            {t("signInAgain")}
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}

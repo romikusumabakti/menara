@@ -5191,5 +5191,37 @@
     "unlinkTitle": "إلغاء الربط مع Proxmox؟",
     "unlinkDescription": "يبقى {name} خادمًا. تُزال فقط الصلة بضيف Proxmox؛ ولا يُمس Proxmox.",
     "unlinked": "تم إلغاء الربط."
+  },
+  "approvals": {
+    "title": "الموافقات",
+    "subtitle": "طلبات وكلائك التي تنتظر موافقتك.",
+    "pageTitle": "موافقة",
+    "allApprovals": "كل الموافقات",
+    "empty": "لا شيء ينتظر موافقتك.",
+    "requestedBy": "{channel, select, assistant {المساعد} other {{client}}}",
+    "environment": "البيئة",
+    "target": "الهدف",
+    "reasonsLabel": "لماذا يحتاج إلى موافقتك",
+    "expiresIn": "تنتهي خلال {time}",
+    "approve": "موافقة",
+    "deny": "رفض",
+    "approved": "تمت الموافقة. يمكن للوكيل الآن تكرار الطلب.",
+    "denied": "تم الرفض.",
+    "decideFailed": "تعذّر حفظ قرارك.",
+    "status": {
+      "pending": "بانتظارك",
+      "approved": "تمت الموافقة",
+      "denied": "مرفوض",
+      "expired": "منتهية",
+      "consumed": "مستخدمة"
+    },
+    "reasons": {
+      "irreversible": "يحذف البيانات أو يستبدلها نهائيًا",
+      "stop": "يوقف خدمة قيد التشغيل",
+      "strong": "يتطلب تسجيل دخول قويًا",
+      "elevated": "يغيّر بيئة إصدار أو إنتاج أو بيئة بلا نوع",
+      "demo": "يغيّر بيئة عرض توضيحي",
+      "statement": "ينفّذ أمر قاعدة بيانات قد يفقد البيانات"
+    }
   }
 }

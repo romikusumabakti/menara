@@ -39,6 +39,8 @@ import { Route as LocaleAppAdminActivityRouteImport } from './routes/$locale/_ap
 import { Route as LocaleAppAdminAssistantRouteImport } from './routes/$locale/_app/admin.assistant'
 import { Route as LocaleAppAdminInstanceRouteImport } from './routes/$locale/_app/admin.instance'
 import { Route as LocaleAppAdminUsersRouteImport } from './routes/$locale/_app/admin.users'
+import { Route as LocaleAppApprovalsIndexRouteImport } from './routes/$locale/_app/approvals.index'
+import { Route as LocaleAppApprovalsApprovalIdRouteImport } from './routes/$locale/_app/approvals.$approvalId'
 import { Route as LocaleAppAppsIndexRouteImport } from './routes/$locale/_app/apps.index'
 import { Route as LocaleAppAppsNewRouteImport } from './routes/$locale/_app/apps.new'
 import { Route as LocaleAppEnvironmentsNewRouteImport } from './routes/$locale/_app/environments.new'
@@ -268,6 +270,17 @@ const LocaleAppAdminUsersRoute = LocaleAppAdminUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => LocaleAppAdminRouteRoute,
 } as any)
+const LocaleAppApprovalsIndexRoute = LocaleAppApprovalsIndexRouteImport.update({
+  id: '/approvals/',
+  path: '/approvals/',
+  getParentRoute: () => LocaleAppRouteRoute,
+} as any)
+const LocaleAppApprovalsApprovalIdRoute =
+  LocaleAppApprovalsApprovalIdRouteImport.update({
+    id: '/approvals/$approvalId',
+    path: '/approvals/$approvalId',
+    getParentRoute: () => LocaleAppRouteRoute,
+  } as any)
 const LocaleAppAppsIndexRoute = LocaleAppAppsIndexRouteImport.update({
   id: '/apps/',
   path: '/apps/',
@@ -701,6 +714,7 @@ export interface FileRoutesByFullPath {
   '/$locale/admin/assistant': typeof LocaleAppAdminAssistantRoute
   '/$locale/admin/instance': typeof LocaleAppAdminInstanceRoute
   '/$locale/admin/users': typeof LocaleAppAdminUsersRoute
+  '/$locale/approvals/$approvalId': typeof LocaleAppApprovalsApprovalIdRoute
   '/$locale/apps/new': typeof LocaleAppAppsNewRoute
   '/$locale/environments/new': typeof LocaleAppEnvironmentsNewRoute
   '/$locale/knowledge/new': typeof LocaleAppKnowledgeNewRoute
@@ -710,6 +724,7 @@ export interface FileRoutesByFullPath {
   '/$locale/$projectKey/': typeof LocaleAppProjectKeyIndexRoute
   '/$locale/account/': typeof LocaleAppAccountIndexRoute
   '/$locale/admin/': typeof LocaleAppAdminIndexRoute
+  '/$locale/approvals/': typeof LocaleAppApprovalsIndexRoute
   '/$locale/apps/': typeof LocaleAppAppsIndexRoute
   '/$locale/knowledge/': typeof LocaleAppKnowledgeIndexRoute
   '/$locale/people/': typeof LocaleAppPeopleIndexRoute
@@ -799,6 +814,7 @@ export interface FileRoutesByTo {
   '/$locale/admin/assistant': typeof LocaleAppAdminAssistantRoute
   '/$locale/admin/instance': typeof LocaleAppAdminInstanceRoute
   '/$locale/admin/users': typeof LocaleAppAdminUsersRoute
+  '/$locale/approvals/$approvalId': typeof LocaleAppApprovalsApprovalIdRoute
   '/$locale/apps/new': typeof LocaleAppAppsNewRoute
   '/$locale/environments/new': typeof LocaleAppEnvironmentsNewRoute
   '/$locale/knowledge/new': typeof LocaleAppKnowledgeNewRoute
@@ -808,6 +824,7 @@ export interface FileRoutesByTo {
   '/$locale/$projectKey': typeof LocaleAppProjectKeyIndexRoute
   '/$locale/account': typeof LocaleAppAccountIndexRoute
   '/$locale/admin': typeof LocaleAppAdminIndexRoute
+  '/$locale/approvals': typeof LocaleAppApprovalsIndexRoute
   '/$locale/apps': typeof LocaleAppAppsIndexRoute
   '/$locale/knowledge': typeof LocaleAppKnowledgeIndexRoute
   '/$locale/people': typeof LocaleAppPeopleIndexRoute
@@ -903,6 +920,7 @@ export interface FileRoutesById {
   '/$locale/_app/admin/assistant': typeof LocaleAppAdminAssistantRoute
   '/$locale/_app/admin/instance': typeof LocaleAppAdminInstanceRoute
   '/$locale/_app/admin/users': typeof LocaleAppAdminUsersRoute
+  '/$locale/_app/approvals/$approvalId': typeof LocaleAppApprovalsApprovalIdRoute
   '/$locale/_app/apps/new': typeof LocaleAppAppsNewRoute
   '/$locale/_app/environments/new': typeof LocaleAppEnvironmentsNewRoute
   '/$locale/_app/knowledge/new': typeof LocaleAppKnowledgeNewRoute
@@ -912,6 +930,7 @@ export interface FileRoutesById {
   '/$locale/_app/$projectKey/': typeof LocaleAppProjectKeyIndexRoute
   '/$locale/_app/account/': typeof LocaleAppAccountIndexRoute
   '/$locale/_app/admin/': typeof LocaleAppAdminIndexRoute
+  '/$locale/_app/approvals/': typeof LocaleAppApprovalsIndexRoute
   '/$locale/_app/apps/': typeof LocaleAppAppsIndexRoute
   '/$locale/_app/knowledge/': typeof LocaleAppKnowledgeIndexRoute
   '/$locale/_app/people/': typeof LocaleAppPeopleIndexRoute
@@ -1007,6 +1026,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/assistant'
     | '/$locale/admin/instance'
     | '/$locale/admin/users'
+    | '/$locale/approvals/$approvalId'
     | '/$locale/apps/new'
     | '/$locale/environments/new'
     | '/$locale/knowledge/new'
@@ -1016,6 +1036,7 @@ export interface FileRouteTypes {
     | '/$locale/$projectKey/'
     | '/$locale/account/'
     | '/$locale/admin/'
+    | '/$locale/approvals/'
     | '/$locale/apps/'
     | '/$locale/knowledge/'
     | '/$locale/people/'
@@ -1105,6 +1126,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/assistant'
     | '/$locale/admin/instance'
     | '/$locale/admin/users'
+    | '/$locale/approvals/$approvalId'
     | '/$locale/apps/new'
     | '/$locale/environments/new'
     | '/$locale/knowledge/new'
@@ -1114,6 +1136,7 @@ export interface FileRouteTypes {
     | '/$locale/$projectKey'
     | '/$locale/account'
     | '/$locale/admin'
+    | '/$locale/approvals'
     | '/$locale/apps'
     | '/$locale/knowledge'
     | '/$locale/people'
@@ -1208,6 +1231,7 @@ export interface FileRouteTypes {
     | '/$locale/_app/admin/assistant'
     | '/$locale/_app/admin/instance'
     | '/$locale/_app/admin/users'
+    | '/$locale/_app/approvals/$approvalId'
     | '/$locale/_app/apps/new'
     | '/$locale/_app/environments/new'
     | '/$locale/_app/knowledge/new'
@@ -1217,6 +1241,7 @@ export interface FileRouteTypes {
     | '/$locale/_app/$projectKey/'
     | '/$locale/_app/account/'
     | '/$locale/_app/admin/'
+    | '/$locale/_app/approvals/'
     | '/$locale/_app/apps/'
     | '/$locale/_app/knowledge/'
     | '/$locale/_app/people/'
@@ -1500,6 +1525,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/$locale/admin/users'
       preLoaderRoute: typeof LocaleAppAdminUsersRouteImport
       parentRoute: typeof LocaleAppAdminRouteRoute
+    }
+    '/$locale/_app/approvals/': {
+      id: '/$locale/_app/approvals/'
+      path: '/approvals'
+      fullPath: '/$locale/approvals/'
+      preLoaderRoute: typeof LocaleAppApprovalsIndexRouteImport
+      parentRoute: typeof LocaleAppRouteRoute
+    }
+    '/$locale/_app/approvals/$approvalId': {
+      id: '/$locale/_app/approvals/$approvalId'
+      path: '/approvals/$approvalId'
+      fullPath: '/$locale/approvals/$approvalId'
+      preLoaderRoute: typeof LocaleAppApprovalsApprovalIdRouteImport
+      parentRoute: typeof LocaleAppRouteRoute
     }
     '/$locale/_app/apps/': {
       id: '/$locale/_app/apps/'
@@ -2175,6 +2214,7 @@ interface LocaleAppRouteRouteChildren {
   LocaleAppProjectKeyReleasesRoute: typeof LocaleAppProjectKeyReleasesRoute
   LocaleAppProjectKeySettingsRoute: typeof LocaleAppProjectKeySettingsRoute
   LocaleAppAccountChangePasswordRoute: typeof LocaleAppAccountChangePasswordRoute
+  LocaleAppApprovalsApprovalIdRoute: typeof LocaleAppApprovalsApprovalIdRoute
   LocaleAppAppsNewRoute: typeof LocaleAppAppsNewRoute
   LocaleAppEnvironmentsNewRoute: typeof LocaleAppEnvironmentsNewRoute
   LocaleAppPeopleIdRoute: typeof LocaleAppPeopleIdRoute
@@ -2182,6 +2222,7 @@ interface LocaleAppRouteRouteChildren {
   LocaleAppStorageNewRoute: typeof LocaleAppStorageNewRoute
   LocaleAppProjectKeyIndexRoute: typeof LocaleAppProjectKeyIndexRoute
   LocaleAppAccountIndexRoute: typeof LocaleAppAccountIndexRoute
+  LocaleAppApprovalsIndexRoute: typeof LocaleAppApprovalsIndexRoute
   LocaleAppAppsIndexRoute: typeof LocaleAppAppsIndexRoute
   LocaleAppPeopleIndexRoute: typeof LocaleAppPeopleIndexRoute
   LocaleAppProjectsIndexRoute: typeof LocaleAppProjectsIndexRoute
@@ -2218,6 +2259,7 @@ const LocaleAppRouteRouteChildren: LocaleAppRouteRouteChildren = {
   LocaleAppProjectKeyReleasesRoute: LocaleAppProjectKeyReleasesRoute,
   LocaleAppProjectKeySettingsRoute: LocaleAppProjectKeySettingsRoute,
   LocaleAppAccountChangePasswordRoute: LocaleAppAccountChangePasswordRoute,
+  LocaleAppApprovalsApprovalIdRoute: LocaleAppApprovalsApprovalIdRoute,
   LocaleAppAppsNewRoute: LocaleAppAppsNewRoute,
   LocaleAppEnvironmentsNewRoute: LocaleAppEnvironmentsNewRoute,
   LocaleAppPeopleIdRoute: LocaleAppPeopleIdRoute,
@@ -2225,6 +2267,7 @@ const LocaleAppRouteRouteChildren: LocaleAppRouteRouteChildren = {
   LocaleAppStorageNewRoute: LocaleAppStorageNewRoute,
   LocaleAppProjectKeyIndexRoute: LocaleAppProjectKeyIndexRoute,
   LocaleAppAccountIndexRoute: LocaleAppAccountIndexRoute,
+  LocaleAppApprovalsIndexRoute: LocaleAppApprovalsIndexRoute,
   LocaleAppAppsIndexRoute: LocaleAppAppsIndexRoute,
   LocaleAppPeopleIndexRoute: LocaleAppPeopleIndexRoute,
   LocaleAppProjectsIndexRoute: LocaleAppProjectsIndexRoute,

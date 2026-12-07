@@ -7,6 +7,7 @@ import {
   HardDrive,
   MessageSquare,
   Settings,
+  ShieldQuestionMark,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -66,7 +67,8 @@ type MessageKey =
   | "run_succeeded"
   | "jira_push_failed"
   | "server_disk_low"
-  | "server_disk_recovered";
+  | "server_disk_recovered"
+  | "approval_requested";
 
 function NotificationIcon({ type }: { type: string }) {
   switch (type) {
@@ -82,6 +84,8 @@ function NotificationIcon({ type }: { type: string }) {
       return <AtSign className="size-4" />;
     case "issue_commented":
       return <MessageSquare className="size-4" />;
+    case "approval_requested":
+      return <ShieldQuestionMark className="size-4 text-primary" />;
     default:
       return <CircleDot className="size-4" />;
   }

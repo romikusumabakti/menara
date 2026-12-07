@@ -5191,5 +5191,37 @@
     "unlinkTitle": "Putuskan dari Proxmox?",
     "unlinkDescription": "{name} tetap menjadi server. Hanya tautan ke guest Proxmox yang dihapus; Proxmox tidak diubah.",
     "unlinked": "Terputus."
+  },
+  "approvals": {
+    "title": "Persetujuan",
+    "subtitle": "Panggilan agen Anda yang menunggu persetujuan.",
+    "pageTitle": "Persetujuan",
+    "allApprovals": "Semua persetujuan",
+    "empty": "Tidak ada yang menunggu persetujuan Anda.",
+    "requestedBy": "{channel, select, assistant {Asisten} other {{client}}}",
+    "environment": "Lingkungan",
+    "target": "Target",
+    "reasonsLabel": "Mengapa perlu persetujuan Anda",
+    "expiresIn": "Kedaluwarsa dalam {time}",
+    "approve": "Setujui",
+    "deny": "Tolak",
+    "approved": "Disetujui. Agen sekarang dapat mengulangi panggilannya.",
+    "denied": "Ditolak.",
+    "decideFailed": "Keputusan Anda tidak dapat disimpan.",
+    "status": {
+      "pending": "Menunggu Anda",
+      "approved": "Disetujui",
+      "denied": "Ditolak",
+      "expired": "Kedaluwarsa",
+      "consumed": "Sudah dipakai"
+    },
+    "reasons": {
+      "irreversible": "Menghapus atau menimpa data secara permanen",
+      "stop": "Menghentikan layanan yang sedang berjalan",
+      "strong": "Memerlukan sign-in yang kuat",
+      "elevated": "Mengubah lingkungan release, produksi, atau tanpa jenis",
+      "demo": "Mengubah lingkungan demo",
+      "statement": "Menjalankan perintah database yang dapat menghilangkan data"
+    }
   }
 }

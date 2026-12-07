@@ -30,6 +30,8 @@ describe("canonicalProjectPath", () => {
     "/projects",
     "/projects/new",
     "/assistant",
+    "/approvals",
+    "/approvals/0193a000-0000-7000-8000-000000000001",
     "/issues",
     "/servers/abc",
     "/storage/new",

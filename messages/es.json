@@ -5191,5 +5191,37 @@
     "unlinkTitle": "¿Desvincular de Proxmox?",
     "unlinkDescription": "{name} sigue siendo un servidor. Solo se quita el enlace con el invitado de Proxmox; Proxmox no se modifica.",
     "unlinked": "Desvinculado."
+  },
+  "approvals": {
+    "title": "Aprobaciones",
+    "subtitle": "Llamadas de tus agentes que esperan tu aprobación.",
+    "pageTitle": "Aprobación",
+    "allApprovals": "Todas las aprobaciones",
+    "empty": "No hay nada esperando tu aprobación.",
+    "requestedBy": "{channel, select, assistant {Asistente} other {{client}}}",
+    "environment": "Entorno",
+    "target": "Destino",
+    "reasonsLabel": "Por qué te necesita",
+    "expiresIn": "Caduca en {time}",
+    "approve": "Aprobar",
+    "deny": "Denegar",
+    "approved": "Aprobado. El agente ya puede repetir la llamada.",
+    "denied": "Denegado.",
+    "decideFailed": "No se pudo guardar tu decisión.",
+    "status": {
+      "pending": "Esperándote",
+      "approved": "Aprobado",
+      "denied": "Denegado",
+      "expired": "Caducado",
+      "consumed": "Usado"
+    },
+    "reasons": {
+      "irreversible": "Elimina o sobrescribe datos de forma definitiva",
+      "stop": "Detiene un servicio en ejecución",
+      "strong": "Requiere un inicio de sesión fuerte",
+      "elevated": "Cambia un entorno de release, de producción o sin tipo",
+      "demo": "Cambia un entorno de demo",
+      "statement": "Ejecuta una sentencia de base de datos que puede perder datos"
+    }
   }
 }

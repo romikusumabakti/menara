@@ -74,7 +74,7 @@ export function buildEditStatement(
     const names = Object.keys(key);
     if (
       names.length !== meta.primaryKey.length ||
-      !meta.primaryKey.every((c) => c in key && key[c] !== null)
+      !meta.primaryKey.every((c) => Object.hasOwn(key, c) && key[c] !== null)
     ) {
       throw new GridEditError("keyMismatch");
     }

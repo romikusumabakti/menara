@@ -5,6 +5,7 @@ import {
   orgGrantRole,
   requireProjectPermission,
 } from "@/lib/authz";
+import { closeDbClientSessions } from "@/lib/db-client/registry";
 import { canOrg } from "@/lib/permissions";
 import { enqueue } from "@/lib/queue";
 import { failRun } from "@/lib/run-progress";
@@ -78,6 +79,9 @@ async function queueRun(
 ): Promise<{ runId: string }> {
   const started = await startTeardownRun(environmentId, userId, mode);
   if ("refusal" in started) refusal(409, started.refusal);
+  // DB client sessions would keep working on databases the teardown is
+  // taking apart: close them (rolling back what they held).
+  await closeDbClientSessions(environmentId);
   try {
     await beforeQueue?.();
     await enqueue("environment/teardown.requested", {

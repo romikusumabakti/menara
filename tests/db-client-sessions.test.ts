@@ -75,6 +75,7 @@ const info = (over: Partial<SessionInfo> = {}): SessionInfo => ({
   projectId: "p1",
   engine: "postgres",
   login: "full",
+  loginUser: "menara_rw_acme_qa",
   ...over,
 });
 
@@ -137,6 +138,21 @@ describe("DB client sessions", () => {
     expect(released).toBe(1);
     expect(read.info.login).toBe("read");
     await r.closeAll();
+  });
+
+  it("replaces a session whose login user changed, and lists open sessions", async () => {
+    const r = registry();
+    const a = await r.open(info(), connect());
+    const b = await r.open(
+      info({ loginUser: "menara_rw_acme_qa_2" }),
+      connect()
+    );
+    expect(b).not.toBe(a);
+    expect(a.closed).toBe(true);
+    const other = await r.open(info({ database: "acme_other" }), connect());
+    expect(r.list()).toEqual([b, other]);
+    await r.closeAll();
+    expect(r.list()).toEqual([]);
   });
 
   it("runs one statement at a time: a second gets dbClientBusy", async () => {

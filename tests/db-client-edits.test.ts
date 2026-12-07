@@ -97,6 +97,33 @@ describe("buildEditStatement", () => {
     }
   });
 
+  it("reads key parts as own properties only (a column named constructor)", () => {
+    const meta = {
+      columns: ["constructor", "label"],
+      primaryKey: ["constructor"],
+    };
+    expect(() =>
+      buildEditStatement("postgres", { table, op: "delete", key: {} }, meta)
+    ).toThrow(expect.objectContaining({ reason: "keyMismatch" }));
+    const built = buildEditStatement(
+      "postgres",
+      { table, op: "delete", key: { constructor: 3 } },
+      meta
+    );
+    expect(built).toEqual({
+      sql: 'DELETE FROM "app"."items" WHERE "constructor" = $1',
+      params: [3],
+    });
+    // An inherited name is not a key part either.
+    expect(() =>
+      buildEditStatement(
+        "postgres",
+        { table, op: "delete", key: { toString: 1 } },
+        meta
+      )
+    ).toThrow(expect.objectContaining({ reason: "keyMismatch" }));
+  });
+
   it("refuses unknown columns and empty changes", () => {
     expect(() =>
       buildEditStatement(

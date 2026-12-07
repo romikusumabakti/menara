@@ -85,6 +85,9 @@ vi.mock("@/lib/environments", () => ({
 }));
 vi.mock("@/server/services/db-client-access", () => ({
   ensureDatabaseGrant: async () => {},
+  // Every login is on in these suites.
+  dbClientLoginName: (_s: unknown, kind: "full" | "data" | "read") =>
+    `menara_t4_${{ full: "rw", data: "dw", read: "ro" }[kind]}`,
   dbClientCredentials: async (_s: unknown, kind: "full" | "data" | "read") =>
     ({
       full: {
@@ -389,6 +392,38 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
       schema: DB,
     });
 
+    it("reports a cancelled SLEEP() as cancelled (KILL QUERY makes it return 1)", async () => {
+      const svc = await import("@/server/services/db-client");
+      state.activity = [];
+      const running = svc.runQueryFor(
+        scope("engineer"),
+        ENV_ID,
+        DB,
+        "SELECT SLEEP(30)"
+      );
+      await vi.waitFor(
+        async () =>
+          expect(
+            (
+              await admin(
+                "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO = 'SELECT SLEEP(30)';"
+              )
+            ).stdout
+          ).toBe("1"),
+        { timeout: 10_000, interval: 200 }
+      );
+      await expect(
+        svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
+      ).resolves.toEqual({ cancelled: true });
+      const run = await running;
+      expect(run.results[0]).toMatchObject({
+        error: { code: "dbClientCancelled" },
+      });
+      expect(state.activity.at(-1)?.data).toMatchObject({
+        outcome: "cancelled",
+      });
+    }, 60_000);
+
     it("sets the session timeouts on connect", async () => {
       const svc = await import("@/server/services/db-client");
       const run = await svc.runQueryFor(
@@ -499,6 +534,29 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
         ).stdout,
       schema: "dbo",
     });
+
+    it("keeps the duplicate key value out of a unique-key error", async () => {
+      const svc = await import("@/server/services/db-client");
+      const run = await svc.runQueryFor(
+        scope("engineer"),
+        ENV_ID,
+        DB,
+        "INSERT INTO dbo.items VALUES (1, N'Jane Roe')"
+      );
+      const error = (
+        run.results[0] as {
+          error: { code: string; params: Record<string, unknown> };
+        }
+      ).error;
+      expect(error).toMatchObject({
+        code: "dbClientStatementFailed",
+        params: { engineCode: "2627" },
+      });
+      expect(String(error.params.message)).toContain(
+        "The duplicate key value is (?)"
+      );
+      expect(JSON.stringify(run.results)).not.toMatch(/\(1\)|Jane Roe/);
+    }, 60_000);
 
     it("runs GO batches as one request each, variables shared inside one", async () => {
       const svc = await import("@/server/services/db-client");

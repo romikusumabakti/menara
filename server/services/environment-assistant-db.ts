@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import type { ServiceWithServer } from "@/lib/db/schema";
 import { environmentServices } from "@/lib/db/schema";
 import { forgetGrants, grantedDatabases } from "@/lib/db-client/grants";
+import { closeDbClientSessions } from "@/lib/db-client/registry";
 import { recordedCopyNamesOf } from "@/lib/db-restore/copies";
 import {
   environmentName,
@@ -229,6 +230,9 @@ async function disable(
       data: { environment: name, enabled: "false" },
     });
   }
+  // The DB client's read sessions use this login: close them (dropping
+  // the role doesn't end their connections).
+  await closeDbClientSessions(environmentId, ["read"]);
   const result = await db.transaction(async (tx) => {
     const [locked] = await tx
       .select({

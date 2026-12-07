@@ -97,7 +97,7 @@ export function statementFailure(
     permission = MSSQL_PERMISSION.has(number);
     if (Number.isFinite(number) && number > 0) engineCode = String(number);
   }
-  const redacted = redactEngineError(message);
+  const redacted = redactEngineError(withoutKeyValues(message));
   const params: Record<string, string | number> = {
     engineCode,
     message:
@@ -113,6 +113,15 @@ export function statementFailure(
     code: permission ? "dbClientPermissionDenied" : "dbClientStatementFailed",
     params,
   };
+}
+
+/**
+ * SQL Server's unique-key errors (2627, 2601) end with "The duplicate key
+ * value is (…)": the row's values, unquoted, so redactEngineError keeps
+ * them. They go before it runs.
+ */
+function withoutKeyValues(message: string): string {
+  return message.replace(/(duplicate key value is )\(.*\)/gis, "$1(?)");
 }
 
 const STATUS: Record<string, 403 | 409 | 422 | 504> = {

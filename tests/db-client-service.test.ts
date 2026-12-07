@@ -42,7 +42,19 @@ const state = vi.hoisted(() => ({
   respond: null as null | ((sql: string, params: unknown[]) => unknown),
   grantError: null as Error | null,
   released: 0,
+  // The db service's login columns (what enables each login).
+  logins: {} as Record<string, unknown>,
 }));
+
+const LOGINS_ON = {
+  dbClientEnabled: true,
+  dbClientLogin: "menara_rw_acme_qa",
+  dbClientDataLogin: "menara_dw_acme_qa",
+  assistantDbEnabled: true,
+  assistantDbLogin: "menara_ro_acme_qa",
+  dbRole: "acme_app",
+  dbPasswordVariable: "DB_PASSWORD",
+};
 
 vi.mock("@/lib/environments", () => ({
   loadEnvironmentWithServers: vi.fn(async (id: string) =>
@@ -61,6 +73,7 @@ vi.mock("@/lib/environments", () => ({
               dbType: state.engine,
               dbName: "acme_qa",
               dbKind: state.dbKind,
+              ...state.logins,
             },
           ],
         }
@@ -92,6 +105,23 @@ vi.mock("@/server/services/db-client-access", () => ({
           };
   }),
   dbServiceRowOf: vi.fn(async () => ({})),
+  // As the real one: the login while it is on (see db-client-access).
+  dbClientLoginName: (s: Record<string, unknown>, kind: string) =>
+    kind === "read"
+      ? s.assistantDbEnabled
+        ? s.assistantDbLogin
+        : null
+      : kind === "data"
+        ? s.dbKind !== "shared" && s.dbClientEnabled
+          ? s.dbClientDataLogin
+          : null
+        : s.dbKind === "shared"
+          ? s.dbPasswordVariable
+            ? s.dbRole
+            : null
+          : s.dbClientEnabled
+            ? s.dbClientLogin
+            : null,
 }));
 
 vi.mock("@/lib/db-client/ssh-pool", () => ({
@@ -127,6 +157,8 @@ type Fake = {
   cancels: number;
   closed: number;
   hang: null | ((error: unknown) => void);
+  // MySQL: KILL QUERY makes SLEEP() return 1 instead of failing.
+  hangAnswer: null | ((value: unknown) => void);
 };
 
 vi.mock("@/lib/db-client/handle", () => ({
@@ -146,6 +178,7 @@ vi.mock("@/lib/db-client/handle", () => ({
         cancels: 0,
         closed: 0,
         hang: null,
+        hangAnswer: null,
       };
       const answer = async (sql: string, params: unknown[]) => {
         fake.ran.push({ sql, params });
@@ -166,9 +199,10 @@ vi.mock("@/lib/db-client/handle", () => ({
         }
         if (sql === "begin") fake.engineTx = true;
         if (sql === "rollback" || sql === "commit") fake.engineTx = false;
-        if (sql === "select pg_sleep(60)") {
-          return new Promise((_resolve, reject) => {
+        if (sql === "select pg_sleep(60)" || sql === "SELECT SLEEP(60)") {
+          return new Promise((resolve, reject) => {
             fake.hang = reject;
+            fake.hangAnswer = resolve;
           });
         }
         const custom = state.respond?.(sql, params);
@@ -217,6 +251,14 @@ vi.mock("@/lib/db-client/handle", () => ({
         },
         async cancel() {
           fake.cancels += 1;
+          if (state.engine === "mysql") {
+            fake.hangAnswer?.({
+              columns: [{ name: "SLEEP(60)", type: "bigint" }],
+              rows: [[1]],
+              rowsAffected: null,
+            });
+            return;
+          }
           fake.hang?.(
             Object.assign(
               new Error("canceling statement due to user request"),
@@ -281,6 +323,7 @@ beforeEach(async () => {
   state.respond = null;
   state.grantError = null;
   state.released = 0;
+  state.logins = { ...LOGINS_ON };
 });
 
 describe("permission and access level", () => {
@@ -625,7 +668,9 @@ describe("runs", () => {
       DB,
       "select pg_sleep(60)"
     );
-    await vi.waitFor(() => expect(lastHandle()?.fake.hang).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(lastHandle()?.fake.hang).toBeTypeOf("function")
+    );
     await expect(
       svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")
     ).rejects.toMatchObject({ code: "dbClientBusy", status: 409 });
@@ -1072,5 +1117,304 @@ describe("messages", () => {
       actionErrors: Record<string, string>;
     };
     for (const code of codes) expect(en.actionErrors[code], code).toBeTruthy();
+  });
+});
+
+describe("fix round 1: access re-checked on every call", () => {
+  const editItem = {
+    table: { schema: "app", name: "items" },
+    op: "delete" as const,
+    key: { id: 8 },
+  };
+  const meta = (sql: string, params: unknown[]) =>
+    sql.includes("pg_attribute")
+      ? {
+          rows: [
+            ["app", params[1], "id", "integer", false, true],
+            ["app", params[1], "label", "text", true, false],
+          ],
+        }
+      : undefined;
+
+  it("closes the session (rolling back, recorded) once DB client access is off", async () => {
+    state.respond = meta;
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]);
+    const handle = lastHandle();
+    expect(handle.inTransaction).toBe(true);
+    state.logins = { ...LOGINS_ON, dbClientEnabled: false };
+    state.activity = [];
+    await expect(
+      svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1")
+    ).rejects.toMatchObject({ code: "dbClientDisabled", status: 409 });
+    expect(handle.inTransaction).toBe(false);
+    expect(handle.fake.closed).toBe(1);
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "database.transactionRolledBack",
+        data: expect.objectContaining({ reason: "sessionClosed" }),
+      }),
+    ]);
+    // Commit can't reach the old session either.
+    await expect(
+      svc.commitFor(scope("engineer"), ENV_ID, DB)
+    ).rejects.toMatchObject({
+      code: "dbClientDisabled",
+    });
+  });
+
+  it("closes a read session once the read-only login is off, and a data session once the data login is gone", async () => {
+    state.kind = "prod";
+    await svc.runQueryFor(scope("qa"), ENV_ID, DB, "select 1");
+    const read = lastHandle();
+    state.logins = { ...LOGINS_ON, assistantDbEnabled: false };
+    await expect(
+      svc.fetchMoreFor(
+        scope("qa"),
+        ENV_ID,
+        DB,
+        "00000000-0000-4000-8000-000000000000"
+      )
+    ).rejects.toMatchObject({ code: "dbClientReadOnlyLoginMissing" });
+    expect(read.fake.closed).toBe(1);
+
+    state.kind = "dev";
+    state.logins = { ...LOGINS_ON };
+    await svc.runQueryFor(scope("qa"), ENV_ID, DB, "select 1");
+    const data = lastHandle();
+    state.logins = { ...LOGINS_ON, dbClientDataLogin: null };
+    await expect(
+      svc.cancelQueryFor(scope("qa"), ENV_ID, DB)
+    ).rejects.toMatchObject({ code: "dbClientDataLoginMissing" });
+    expect(data.fake.closed).toBe(1);
+  });
+
+  it("opens a new session when the login was replaced (access turned off and on)", async () => {
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    const first = lastHandle();
+    state.logins = { ...LOGINS_ON, dbClientLogin: "menara_rw_acme_qa_2" };
+    await svc.runQueryFor(scope("engineer"), ENV_ID, DB, "select 1");
+    expect(first.fake.closed).toBe(1);
+    expect(state.handles).toHaveLength(2);
+  });
+
+  it("closeDbClientSessions closes an environment's sessions of the given logins", async () => {
+    state.respond = meta;
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]);
+    const full = lastHandle();
+    state.kind = "prod";
+    await svc.runQueryFor(scope("qa"), ENV_ID, DB, "select 1");
+    const read = lastHandle();
+    state.activity = [];
+    const { closeDbClientSessions } = await import("@/lib/db-client/registry");
+    await closeDbClientSessions(ENV_ID, ["full", "data"]);
+    expect(full.fake.closed).toBe(1);
+    expect(read.fake.closed).toBe(0);
+    expect(state.activity.map((a) => [a.action, a.data.reason])).toEqual([
+      ["database.transactionRolledBack", "sessionClosed"],
+    ]);
+    await closeDbClientSessions(ENV_ID);
+    expect(read.fake.closed).toBe(1);
+  });
+
+  it("refuses commit after a downgrade and rolls the transaction back", async () => {
+    state.respond = meta;
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [editItem]);
+    const handle = lastHandle();
+    // The environment became prod: the engineer is read-only there now.
+    state.kind = "prod";
+    state.activity = [];
+    await expect(
+      svc.commitFor(scope("engineer"), ENV_ID, DB)
+    ).rejects.toMatchObject({
+      code: "dbClientNoTransaction",
+    });
+    expect(handle.fake.ran.map((r) => r.sql)).toContain("<rollback>");
+    expect(handle.inTransaction).toBe(false);
+    expect(handle.fake.closed).toBe(1);
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "database.transactionRolledBack",
+        data: expect.objectContaining({ reason: "sessionClosed" }),
+      }),
+    ]);
+  });
+
+  it("drops kept rows after a downgrade", async () => {
+    state.respond = (sql) =>
+      sql === "select * from big"
+        ? {
+            columns: [{ name: "v", type: "text" }],
+            rows: Array.from({ length: 1500 }, (_, i) => [String(i)]),
+          }
+        : undefined;
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select * from big"
+    );
+    const cursor = (run.results[0] as { cursorId: string }).cursorId;
+    state.kind = "prod";
+    await expect(
+      svc.fetchMoreFor(scope("engineer"), ENV_ID, DB, cursor)
+    ).rejects.toMatchObject({ code: "dbClientCursorExpired" });
+  });
+});
+
+describe("fix round 1: bounded cells and buffers", () => {
+  it("serializes JSON-like cells to text before cutting them", async () => {
+    const big = { note: "x".repeat(70_000), n: 1 };
+    state.respond = (sql) =>
+      sql === "select doc from docs"
+        ? {
+            columns: [{ name: "doc", type: "jsonb" }],
+            rows: [[big], [{ a: 1, b: [1, 2] }], [[1, "two"]], [new Date(0)]],
+          }
+        : undefined;
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select doc from docs"
+    );
+    const result = run.results[0] as {
+      rows: unknown[][];
+      truncatedCells: unknown;
+    };
+    expect(typeof result.rows[0]?.[0]).toBe("string");
+    expect(String(result.rows[0]?.[0]).length).toBe(64 * 1024);
+    expect(String(result.rows[0]?.[0]).startsWith('{"note":"xxx')).toBe(true);
+    expect(result.rows[1]?.[0]).toBe('{"a":1,"b":[1,2]}');
+    expect(result.rows[2]?.[0]).toBe('[1,"two"]');
+    expect(result.rows[3]?.[0]).toEqual(new Date(0));
+    expect(result.truncatedCells).toEqual([[0, 0]]);
+  });
+
+  it("counts the first page against the session budget", async () => {
+    await svc.resetDbClientSessionsForTests({}, { sessionBytes: 1024 * 1024 });
+    const cell = "y".repeat(60_000);
+    state.respond = (sql) =>
+      sql === "select * from wide"
+        ? {
+            columns: [{ name: "v", type: "text" }],
+            rows: Array.from({ length: 100 }, () => [cell]),
+          }
+        : undefined;
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select * from wide"
+    );
+    const result = run.results[0] as {
+      rows: unknown[][];
+      truncated: boolean;
+      truncatedBy: string | null;
+      cursorId: string | null;
+    };
+    expect(result.rows.length).toBeLessThan(100);
+    expect(result.rows.length).toBeGreaterThan(0);
+    expect(result).toMatchObject({
+      truncated: true,
+      truncatedBy: "memory",
+      cursorId: null,
+    });
+  });
+
+  it("caps the rows kept across all sessions of the process", async () => {
+    await svc.resetDbClientSessionsForTests(
+      {},
+      { sessionBytes: 64 * 1024 * 1024, processBytes: 2 * 1024 * 1024 }
+    );
+    const cell = "z".repeat(1000);
+    state.respond = (sql) =>
+      sql === "select * from many"
+        ? {
+            columns: [{ name: "v", type: "text" }],
+            rows: Array.from({ length: 5000 }, () => [cell]),
+          }
+        : undefined;
+    // About 2 MB kept by one user's session...
+    const first = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select * from many"
+    );
+    expect(first.results[0]).toMatchObject({
+      truncated: true,
+      truncatedBy: "memory",
+    });
+    // ...leaves the next user's run almost nothing.
+    const second = await svc.runQueryFor(
+      scope("admin"),
+      ENV_ID,
+      DB,
+      "select * from many"
+    );
+    const result = second.results[0] as {
+      rows: unknown[][];
+      truncatedBy: string | null;
+    };
+    expect(result.truncatedBy).toBe("memory");
+    expect(result.rows.length).toBeLessThan(100);
+  });
+
+  it("keeps SQL Server's duplicate key value out of the error", async () => {
+    state.engine = "mssql";
+    state.respond = () =>
+      Object.assign(
+        new Error(
+          "Violation of PRIMARY KEY constraint 'PK__people__3213E83F'. Cannot insert duplicate key in object 'dbo.people'. The duplicate key value is (3171234567890001, Jane Roe)."
+        ),
+        { code: "EREQUEST", number: 2627 }
+      );
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "insert into people (nik) values (@x)"
+    );
+    const text = JSON.stringify(run.results);
+    expect(text).not.toContain("3171234567890001");
+    expect(text).not.toContain("Jane Roe");
+    expect(run.results[0]).toMatchObject({
+      error: {
+        code: "dbClientStatementFailed",
+        params: { engineCode: "2627" },
+      },
+    });
+    expect(
+      String(
+        (
+          run.results[0] as unknown as {
+            error: { params: { message: string } };
+          }
+        ).error.params.message
+      )
+    ).toContain("The duplicate key value is (?)");
+  });
+
+  it("reports a cancelled MySQL SLEEP() as cancelled, not as its result", async () => {
+    state.engine = "mysql";
+    const running = svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "SELECT SLEEP(60)"
+    );
+    await vi.waitFor(() =>
+      expect(lastHandle()?.fake.hangAnswer).toBeTypeOf("function")
+    );
+    await expect(
+      svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
+    ).resolves.toEqual({
+      cancelled: true,
+    });
+    const run = await running;
+    expect(run.results[0]).toMatchObject({
+      error: { code: "dbClientCancelled" },
+    });
+    expect(state.activity.at(-1)?.data).toMatchObject({ outcome: "cancelled" });
   });
 });

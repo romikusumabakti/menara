@@ -133,6 +133,8 @@ vi.mock("@/lib/db-client/provision", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db-client/provision")>()),
   ...provision,
 }));
+const closeDbClientSessions = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/db-client/registry", () => ({ closeDbClientSessions }));
 const grantRead = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/assistant-db/provision", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/assistant-db/provision")>()),
@@ -500,8 +502,17 @@ describe("enableDbClient / disableDbClient", () => {
     state.granted.add(`${SVC_ID}|kestrel_reports|full`);
     state.granted.add(`${SVC_ID}|kestrel_reports|data`);
     state.granted.add(`${SVC_ID}|kestrel_qa|read`);
+    closeDbClientSessions.mockClear();
     const access = await svc.disableDbClient(ENV_ID);
     expect(state.sets[0]).toEqual({ dbClientEnabled: false });
+    // Open sessions close before the logins are dropped.
+    expect(closeDbClientSessions).toHaveBeenCalledWith(ENV_ID, [
+      "full",
+      "data",
+    ]);
+    expect(closeDbClientSessions.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
+      provision.disableDbClientLogin.mock.invocationCallOrder[0] ?? 0
+    );
     expect(provision.disableDbClientLogin.mock.calls.map(([, o]) => o)).toEqual(
       [
         { environmentId: ENV_ID, login: "menara_rw_kestrel_qa" },
@@ -1186,5 +1197,37 @@ describe("the db_client data login migration", () => {
     expect(sql).toContain('ADD COLUMN "db_client_data_password" text');
     expect(sql).toContain(`"login_kind" in ('full', 'data', 'read')`);
     expect(sql).not.toMatch(/\b(RENAME|DROP (TABLE|COLUMN))\b/);
+  });
+});
+
+describe("dbClientLoginName", () => {
+  it("names the login of each kind only while it is on", () => {
+    const on = dbService({
+      dbClientEnabled: true,
+      dbClientLogin: "menara_rw_kestrel_qa",
+      dbClientDataLogin: "menara_dw_kestrel_qa",
+      assistantDbEnabled: true,
+      assistantDbLogin: "menara_ro_kestrel_qa",
+    }) as never;
+    expect(svc.dbClientLoginName(on, "full")).toBe("menara_rw_kestrel_qa");
+    expect(svc.dbClientLoginName(on, "data")).toBe("menara_dw_kestrel_qa");
+    expect(svc.dbClientLoginName(on, "read")).toBe("menara_ro_kestrel_qa");
+    const off = {
+      ...(on as object),
+      dbClientEnabled: false,
+      assistantDbEnabled: false,
+    } as never;
+    expect(svc.dbClientLoginName(off, "full")).toBeNull();
+    expect(svc.dbClientLoginName(off, "data")).toBeNull();
+    expect(svc.dbClientLoginName(off, "read")).toBeNull();
+    const shared = {
+      ...(on as object),
+      dbKind: "shared",
+      dbClientEnabled: false,
+      dbRole: "kestrel_app",
+      dbPasswordVariable: "DB_PASSWORD",
+    } as never;
+    expect(svc.dbClientLoginName(shared, "full")).toBe("kestrel_app");
+    expect(svc.dbClientLoginName(shared, "data")).toBeNull();
   });
 });

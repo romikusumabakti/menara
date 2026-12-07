@@ -80,6 +80,9 @@ vi.mock("@/lib/environments", () => ({
 }));
 vi.mock("@/server/services/db-client-access", () => ({
   ensureDatabaseGrant: async () => {},
+  // Every login is on in these suites.
+  dbClientLoginName: (_s: unknown, kind: "full" | "data" | "read") =>
+    `menara_t4_${{ full: "rw", data: "dw", read: "ro" }[kind]}`,
   dbClientCredentials: async (
     _service: unknown,
     kind: "full" | "data" | "read"
@@ -464,5 +467,54 @@ describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
     expect(state.activity[0]?.data.statements).toBe(
       "select g, ? || g from generate_series(?, ?) g where g > ? and ? <> ?"
     );
+  }, 30_000);
+
+  it("returns json/jsonb cells as text cut at 64 KiB", async () => {
+    state.kind = "dev";
+    const run = await svc.runQueryFor(
+      scope("engineer"),
+      ENV_ID,
+      DB,
+      "select jsonb_build_object('note', repeat('x', 70000)) as big, '{\"a\": [1, 2]}'::json as small, array[1, 2] as arr"
+    );
+    const result = run.results[0] as {
+      rows: unknown[][];
+      truncatedCells: [number, number][];
+    };
+    expect(String(result.rows[0]?.[0]).length).toBe(64 * 1024);
+    expect(String(result.rows[0]?.[0]).startsWith('{"note":"xxx')).toBe(true);
+    expect(result.rows[0]?.[1]).toBe('{"a":[1,2]}');
+    expect(result.rows[0]?.[2]).toBe("[1,2]");
+    expect(result.truncatedCells).toEqual([[0, 0]]);
+  }, 30_000);
+
+  it("closing the environment's sessions ends their connections and rolls back", async () => {
+    state.kind = "dev";
+    state.activity = [];
+    await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
+      {
+        table: { schema: "public", name: "items" },
+        op: "update",
+        key: { id: "2" },
+        values: { label: "Closed Before Commit" },
+      },
+    ]);
+    const connections = () =>
+      psql(
+        "postgres",
+        `select count(*) from pg_stat_activity where usename = '${LOGINS.full.user}'`
+      );
+    expect(connections()).toBe("1");
+    const { closeDbClientSessions } = await import("@/lib/db-client/registry");
+    await closeDbClientSessions(ENV_ID, ["full", "data"]);
+    await vi.waitFor(() => expect(connections()).toBe("0"), {
+      timeout: 5_000,
+      interval: 100,
+    });
+    expect(psql(DB, "select label from items where id = 2")).toBe("b2");
+    expect(state.activity.at(-1)).toMatchObject({
+      action: "database.transactionRolledBack",
+      data: { reason: "sessionClosed" },
+    });
   }, 30_000);
 });

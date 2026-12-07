@@ -27,6 +27,7 @@ import {
   type PreflightResult,
   preflightLogin,
 } from "@/lib/db-client/provision";
+import { closeDbClientSessions } from "@/lib/db-client/registry";
 import { acquireSsh } from "@/lib/db-client/ssh-pool";
 import { type DbServiceRow, resolveTarget } from "@/lib/db-client/target";
 import { isReservedFor, isRestoreArtifactName } from "@/lib/db-restore/names";
@@ -399,6 +400,9 @@ async function disable(
       data: { environment: name, enabled: "false" },
     });
   }
+  // Open sessions keep their connections otherwise (dropping a role
+  // doesn't end them): close them, rolling back what they held.
+  await closeDbClientSessions(environmentId, ["full", "data"]);
   const result = await db.transaction(async (tx) => {
     const [locked] = await tx
       .select({
@@ -719,6 +723,30 @@ export async function dbClientCredentials(
     service.dbClientPassword
     ? { user: service.dbClientLogin, password: service.dbClientPassword }
     : null;
+}
+
+/**
+ * The login a DB client session of `kind` connects as while that login is
+ * on — the conditions of dbClientCredentials without reading a password —
+ * else null. The cores check it on every call: a session whose login was
+ * turned off since it opened is closed.
+ */
+export function dbClientLoginName(
+  service: ServiceWithServer,
+  kind: GrantKind
+): string | null {
+  if (kind === "read") {
+    return service.assistantDbEnabled ? service.assistantDbLogin : null;
+  }
+  if (kind === "data") {
+    return service.dbKind !== "shared" && service.dbClientEnabled
+      ? service.dbClientDataLogin
+      : null;
+  }
+  if (service.dbKind === "shared") {
+    return service.dbPasswordVariable ? service.dbRole : null;
+  }
+  return service.dbClientEnabled ? service.dbClientLogin : null;
 }
 
 /** A shared binding's role and its password from the environment variable. */

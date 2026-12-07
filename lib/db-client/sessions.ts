@@ -34,6 +34,9 @@ export type SessionInfo = {
   projectId: string;
   engine: DatabaseType;
   login: DbClientLoginKind;
+  // The database login the session connects as: a session of another
+  // login (access turned off and on, a new role) is not reused.
+  loginUser: string;
 };
 
 export type SessionKey = Pick<
@@ -185,7 +188,17 @@ export type SessionRegistry = {
   exclusive<T>(session: DbClientSession, fn: () => Promise<T>): Promise<T>;
   close(session: DbClientSession, reason: TransactionEndReason): Promise<void>;
   closeAll(): Promise<void>;
+  /** Every open session (closing them, e.g. when access is turned off). */
+  list(): DbClientSession[];
 };
+
+/** Whether `session` connects as the login `info` asks for. */
+export function sameLogin(
+  a: Pick<SessionInfo, "login" | "loginUser">,
+  b: Pick<SessionInfo, "login" | "loginUser">
+): boolean {
+  return a.login === b.login && a.loginUser === b.loginUser;
+}
 
 type Entry =
   | { session: DbClientSession; opening?: undefined }
@@ -320,11 +333,11 @@ export function createSessionRegistry(opts: {
     const entry = entries.get(key);
     if (entry?.opening) {
       const opened = await entry.opening;
-      if (opened.info.login === info.login && !opened.closed) return opened;
+      if (sameLogin(opened.info, info) && !opened.closed) return opened;
       return open(info, connect);
     }
     if (entry?.session) {
-      if (entry.session.info.login === info.login) return entry.session;
+      if (sameLogin(entry.session.info, info)) return entry.session;
       if (entry.session.busy) throw dbClientBusy();
       await close(entry.session, "sessionClosed");
       return open(info, connect);
@@ -356,6 +369,11 @@ export function createSessionRegistry(opts: {
     open,
     exclusive,
     close,
+    list() {
+      return [...entries.values()].flatMap((e) =>
+        e.session ? [e.session] : []
+      );
+    },
     async closeAll() {
       const sessions = [...entries.values()].flatMap((e) =>
         e.session ? [e.session] : []

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { environmentServices } from "@/lib/db/schema";
 import { forgetGrants } from "@/lib/db-client/grants";
 import { disableDbClientLogin } from "@/lib/db-client/provision";
+import { closeDbClientSessions } from "@/lib/db-client/registry";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { redactSecrets } from "@/lib/ssh";
 import { HostKeyMismatchError } from "@/lib/ssh-connect";
@@ -41,6 +42,8 @@ export async function dropDbClientLogin(
       login: environmentServices.dbClientLogin,
       dataLogin: environmentServices.dbClientDataLogin,
     });
+  // The DB client's sessions in this process end with the access.
+  await closeDbClientSessions(ctx.environmentId, ["full", "data"]);
   const logins = [
     ["full", row?.login ?? null],
     ["data", row?.dataLogin ?? null],

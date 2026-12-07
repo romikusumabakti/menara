@@ -44,15 +44,19 @@ import {
   openDbHandle,
 } from "@/lib/db-client/handle";
 import {
+  dbClientSessions,
+  forceCloseSession,
+  recordTransactionEnd,
+  resetDbClientRegistryForTests,
+} from "@/lib/db-client/registry";
+import {
   commitTransaction,
-  createSessionRegistry,
   type DbClientSession,
   type OpenedConnection,
   probeTransaction,
   rollbackTransaction,
   type SessionInfo,
-  type SessionRegistry,
-  type TransactionEndReason,
+  sameLogin,
 } from "@/lib/db-client/sessions";
 import { acquireSsh } from "@/lib/db-client/ssh-pool";
 import {
@@ -72,6 +76,7 @@ import { uuidSchema } from "@/lib/validation";
 import { CodedHTTPException, forbidden, notFound } from "@/server/errors";
 import {
   dbClientCredentials,
+  dbClientLoginName,
   dbServiceRowOf,
   ensureDatabaseGrant,
 } from "@/server/services/db-client-access";
@@ -108,8 +113,11 @@ import {
 export const PAGE_ROWS = 1_000;
 export const RESULT_ROWS = 50_000;
 export const CELL_LIMIT = 64 * 1024;
-// Rows kept for "load more" per session, roughly.
+// Rows a session holds for a run (the pages returned and the rows kept for
+// "load more"), roughly; past it a result is cut (`truncatedBy: "memory"`).
 export const BUFFER_BUDGET_BYTES = 64 * 1024 * 1024;
+// The same across every session of the app process.
+export const PROCESS_BUFFER_BUDGET_BYTES = 256 * 1024 * 1024;
 export const MAX_SCRIPT_LENGTH = 1_000_000;
 export const MAX_EDITS = 1_000;
 // Read sessions run on the read-only login, whose role default (10 s) is
@@ -158,38 +166,24 @@ export const DB_CLIENT_ACTIONS = {
 
 // --- Sessions ------------------------------------------------------------------------
 
-let registry: SessionRegistry = createSessionRegistry({
-  onTransactionEnded: recordTransactionEnd,
-});
+type Budgets = { sessionBytes: number; processBytes: number };
+let budgets: Budgets = {
+  sessionBytes: BUFFER_BUDGET_BYTES,
+  processBytes: PROCESS_BUFFER_BUDGET_BYTES,
+};
 
-/** Replaces the session registry with one using `timings` (tests). */
+const sessions = () => dbClientSessions();
+
+/** Closes every session and resets the timings and budgets (tests). */
 export async function resetDbClientSessionsForTests(
-  timings: { txIdleMs?: number; sessionIdleMs?: number } = {}
+  timings: { txIdleMs?: number; sessionIdleMs?: number } = {},
+  budget: Partial<Budgets> = {}
 ): Promise<void> {
-  await registry.closeAll();
-  registry = createSessionRegistry({
-    timings,
-    onTransactionEnded: recordTransactionEnd,
-  });
-}
-
-async function recordTransactionEnd(
-  session: DbClientSession,
-  reason: TransactionEndReason,
-  via?: WriteVia
-): Promise<void> {
-  await recordActivity({
-    actorId: session.info.userId,
-    action: "database.transactionRolledBack",
-    entityType: "environment",
-    entityId: session.info.environmentId,
-    data: {
-      environment: session.info.environmentName,
-      database: session.info.database,
-      reason,
-      ...(via && { viaClient: via.client, viaClientId: via.clientId }),
-    },
-  });
+  await resetDbClientRegistryForTests(timings);
+  budgets = {
+    sessionBytes: budget.sessionBytes ?? BUFFER_BUDGET_BYTES,
+    processBytes: budget.processBytes ?? PROCESS_BUFFER_BUDGET_BYTES,
+  };
 }
 
 // --- Context -------------------------------------------------------------------------
@@ -242,7 +236,7 @@ async function contextFor(
       { database: String(database).slice(0, 256) }
     );
   }
-  return {
+  const ctx: Context = {
     scope,
     environmentId,
     projectId: environment.projectId,
@@ -257,6 +251,30 @@ async function contextFor(
     ) as DbClientLoginKind,
     elevated: isElevated(scope, environment),
   };
+  // The login must still be on (access may have been turned off since the
+  // session opened; dropping a role doesn't end its connections): else the
+  // caller's session closes (rolled back, recorded) and the call is refused.
+  if (!dbClientLoginName(service, ctx.login)) {
+    const open = sessions().get(infoOf(ctx));
+    if (open) await forceCloseSession(open);
+    const [code, message] = MISSING_LOGIN[ctx.login];
+    throw coded(409, code, message);
+  }
+  return ctx;
+}
+
+/**
+ * The caller's open session, if it still connects as the login the
+ * caller's access asks for now; one opened under other access (a role or
+ * environment kind changed, a login replaced) is closed (rolled back,
+ * recorded) and not returned.
+ */
+async function ownSession(ctx: Context): Promise<DbClientSession | undefined> {
+  const session = sessions().get(infoOf(ctx));
+  if (!session) return undefined;
+  if (sameLogin(session.info, infoOf(ctx))) return session;
+  await forceCloseSession(session);
+  return undefined;
 }
 
 function infoOf(ctx: Context): SessionInfo {
@@ -268,6 +286,7 @@ function infoOf(ctx: Context): SessionInfo {
     projectId: ctx.projectId,
     engine: ctx.engine,
     login: ctx.login,
+    loginUser: dbClientLoginName(ctx.service, ctx.login) ?? "",
   };
 }
 
@@ -356,7 +375,7 @@ async function initSession(
 }
 
 function sessionFor(ctx: Context): Promise<DbClientSession> {
-  return registry.open(infoOf(ctx), () => connect(ctx));
+  return sessions().open(infoOf(ctx), () => connect(ctx));
 }
 
 function failureOf(session: DbClientSession, error: unknown): StatementFailure {
@@ -400,6 +419,8 @@ export type RunStatementResult = {
   rowsAffected: number | null;
   // More rows existed than were kept (50,000, or the memory budget).
   truncated: boolean;
+  // Why: the 50,000-row cap, or the session's or process's memory budget.
+  truncatedBy: "rows" | "memory" | null;
   moreResultSets: boolean;
   durationMs: number;
   // "Load more" for the rows past the first page; null when there are none.
@@ -436,16 +457,30 @@ export type RecordedRun = {
 
 type Cell = { value: unknown; cut: boolean; size: number };
 
+const jsonText = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === "bigint" ? v.toString() : v
+  ) ?? String(value);
+
+/**
+ * A cell as the client gets it, cut at CELL_LIMIT: text and binary as they
+ * are, dates as dates, and anything structured the drivers parse (json,
+ * jsonb, arrays, MySQL JSON) as its JSON text, so its size is known and
+ * bounded like text.
+ */
 function limitCell(value: unknown): Cell {
-  if (typeof value === "string") {
-    return value.length > CELL_LIMIT
-      ? { value: value.slice(0, CELL_LIMIT), cut: true, size: CELL_LIMIT * 2 }
-      : { value, cut: false, size: value.length * 2 };
-  }
   if (value instanceof Uint8Array) {
     return value.byteLength > CELL_LIMIT
       ? { value: value.subarray(0, CELL_LIMIT), cut: true, size: CELL_LIMIT }
       : { value, cut: false, size: value.byteLength };
+  }
+  if (value !== null && typeof value === "object" && !(value instanceof Date)) {
+    return limitCell(jsonText(value));
+  }
+  if (typeof value === "string") {
+    return value.length > CELL_LIMIT
+      ? { value: value.slice(0, CELL_LIMIT), cut: true, size: CELL_LIMIT * 2 }
+      : { value, cut: false, size: value.length * 2 };
   }
   return { value, cut: false, size: 16 };
 }
@@ -456,14 +491,31 @@ function bufferedBytes(session: DbClientSession): number {
   return bytes;
 }
 
+/** Rows kept for "load more" by every session of the process. */
+function processBufferedBytes(): number {
+  let bytes = 0;
+  for (const session of sessions().list()) bytes += bufferedBytes(session);
+  return bytes;
+}
+
+/**
+ * Runs one unit and reads its rows within the memory budgets: the session's
+ * and the process's, less what this run already returned or kept (`run`).
+ * Rows past a budget are dropped (`truncatedBy: "memory"`).
+ */
 async function runUnit(
   session: DbClientSession,
   unit: RunUnit,
-  index: number
+  index: number,
+  run: { usedBytes: number }
 ): Promise<RunStatementResult> {
   const rows: unknown[][] = [];
   const truncatedCells: [number, number][] = [];
-  const budget = BUFFER_BUDGET_BYTES - bufferedBytes(session);
+  const budget =
+    Math.min(
+      budgets.sessionBytes - bufferedBytes(session),
+      budgets.processBytes - processBufferedBytes()
+    ) - run.usedBytes;
   let bytes = 0;
   let overBudget = false;
   const summary = await session.handle.stream(
@@ -472,16 +524,21 @@ async function runUnit(
       for (const row of page) {
         if (overBudget) return;
         const r = rows.length;
-        rows.push(
-          row.map((value, c) => {
-            const cell = limitCell(value);
-            if (cell.cut) truncatedCells.push([r, c]);
-            bytes += cell.size;
-            return cell.value;
-          })
-        );
-        bytes += 32;
-        if (bytes > budget && rows.length > PAGE_ROWS) overBudget = true;
+        let rowBytes = 32;
+        const cut: [number, number][] = [];
+        const values = row.map((value, c) => {
+          const cell = limitCell(value);
+          if (cell.cut) cut.push([r, c]);
+          rowBytes += cell.size;
+          return cell.value;
+        });
+        if (bytes + rowBytes > budget) {
+          overBudget = true;
+          return;
+        }
+        bytes += rowBytes;
+        rows.push(values);
+        truncatedCells.push(...cut);
       }
     },
     { pageSize: PAGE_ROWS, maxRows: RESULT_ROWS }
@@ -496,6 +553,8 @@ async function runUnit(
       truncatedCells,
       bytes,
     });
+  } else {
+    run.usedBytes += bytes;
   }
   return {
     index,
@@ -508,6 +567,7 @@ async function runUnit(
     rowCount: rows.length,
     rowsAffected: summary.rowsAffected,
     truncated: summary.truncated || overBudget,
+    truncatedBy: overBudget ? "memory" : summary.truncated ? "rows" : null,
     moreResultSets: summary.moreResultSets,
     durationMs: summary.durationMs,
     cursorId,
@@ -612,7 +672,7 @@ export async function listObjectsFor(
 ): Promise<DbCatalog> {
   const ctx = await contextFor(scope, environmentId, database);
   const session = await sessionFor(ctx);
-  return registry.exclusive(session, async () => {
+  return sessions().exclusive(session, async () => {
     const sql = catalogSql(ctx.engine);
     try {
       const objects = await session.handle.run(sql.objects, [], {
@@ -669,7 +729,7 @@ export async function runQueryFor(
   }
   const runId = randomUUID();
   if (plan.units.length === 0) {
-    const existing = registry.get(infoOf(ctx));
+    const existing = await ownSession(ctx);
     return {
       runId,
       results: [],
@@ -681,13 +741,23 @@ export async function runQueryFor(
   const ran: RunUnit[] = [];
   let failure: StatementFailure | null = null;
   const started = performance.now();
-  await registry.exclusive(session, async () => {
+  await sessions().exclusive(session, async () => {
     // A new run's results replace the last run's kept rows.
     session.cursors.clear();
+    const usage = { usedBytes: 0 };
     for (const [index, unit] of plan.units.entries()) {
       ran.push(unit);
       try {
-        results.push(await runUnit(session, unit, index));
+        const result = await runUnit(session, unit, index, usage);
+        // MySQL's KILL QUERY makes SLEEP() return 1 instead of failing: a
+        // statement the user cancelled counts as cancelled either way.
+        if (session.info.engine === "mysql" && session.cancelRequested) {
+          throw Object.assign(new Error("cancelled"), {
+            errno: 1317,
+            code: "ER_QUERY_INTERRUPTED",
+          });
+        }
+        results.push(result);
       } catch (error) {
         failure = failureOf(session, error);
         results.push({
@@ -704,7 +774,7 @@ export async function runQueryFor(
     if (
       (failure as StatementFailure | null)?.code === "dbClientConnectionLost"
     ) {
-      await registry.close(session, "connectionLost");
+      await sessions().close(session, "connectionLost");
       return;
     }
     await syncTransaction(session);
@@ -761,7 +831,7 @@ export async function cancelQueryFor(
   database: string
 ): Promise<{ cancelled: boolean }> {
   const ctx = await contextFor(scope, environmentId, database);
-  const session = registry.get(infoOf(ctx));
+  const session = await ownSession(ctx);
   if (!session?.busy) return { cancelled: false };
   session.cancelRequested = true;
   try {
@@ -786,7 +856,7 @@ export async function fetchMoreFor(
   cursorId: string | null;
 }> {
   const ctx = await contextFor(scope, environmentId, database);
-  const session = registry.get(infoOf(ctx));
+  const session = await ownSession(ctx);
   const cursor = session?.cursors.get(cursorId);
   if (!(session && cursor)) throw dbClientCursorExpired();
   const offset = cursor.next;
@@ -878,7 +948,7 @@ export async function applyEditsFor(
   let failure: StatementFailure | null = null;
   let built: BuiltEdit[] = [];
   const started = performance.now();
-  await registry.exclusive(session, async () => {
+  await sessions().exclusive(session, async () => {
     const metas = new Map<string, EditTableMeta>();
     for (const edit of list) {
       const key = JSON.stringify([edit.table.schema, edit.table.name]);
@@ -925,7 +995,7 @@ export async function applyEditsFor(
     }
     if (failure === null) return;
     if ((failure as StatementFailure).code === "dbClientConnectionLost") {
-      await registry.close(session, "connectionLost");
+      await sessions().close(session, "connectionLost");
       return;
     }
     try {
@@ -961,10 +1031,10 @@ async function endTransaction(
   via?: WriteVia
 ): Promise<{ inTransaction: boolean }> {
   const ctx = await contextFor(scope, environmentId, database);
-  const session = registry.get(infoOf(ctx));
+  const session = await ownSession(ctx);
   if (!session?.inTransaction) throw dbClientNoTransaction();
   let failure: StatementFailure | null = null;
-  await registry.exclusive(session, async () => {
+  await sessions().exclusive(session, async () => {
     try {
       // Postgres answers COMMIT in a failed transaction with a silent
       // ROLLBACK: say so instead of recording a commit.
@@ -979,7 +1049,7 @@ async function endTransaction(
     } catch (error) {
       failure = failureOf(session, error);
       if (failure.code === "dbClientConnectionLost") {
-        await registry.close(session, "connectionLost");
+        await sessions().close(session, "connectionLost");
         return;
       }
     }

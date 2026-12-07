@@ -69,6 +69,7 @@ import {
   refusingCoded,
   type SummaryValue,
   toolRefused,
+  urlForApproval,
   viewerRef,
   writeViaOf,
 } from "./shared";
@@ -243,15 +244,15 @@ const ENVIRONMENT_SECRETS = ["dbPassword", "backendMockTimeApiKey"] as const;
 
 /**
  * How the approval shows each field an update or create may set: its new
- * value, URLs without their credentials, the write-only ones as changed.
+ * value, URLs as origin and path, the write-only ones as changed.
  */
 const ENVIRONMENT_SUMMARY_FIELDS = {
   moveToProject: "plain",
   ...Object.fromEntries(
     Object.keys(UPDATE_FIELDS).map((field) => [field, "plain" as const])
   ),
-  url: withoutCredentials,
-  backendMockTimeApiUrl: withoutCredentials,
+  url: urlForApproval,
+  backendMockTimeApiUrl: urlForApproval,
   ...Object.fromEntries(
     ENVIRONMENT_SECRETS.map((field) => [field, "secret" as const])
   ),
@@ -576,7 +577,7 @@ const storageParams = (input: z.infer<typeof storageInput>) =>
         "plain" as const,
       ])
     ),
-    endpoint: withoutCredentials,
+    endpoint: urlForApproval,
     // The key pair is a credential: shown only as changed.
     accessKeyId: "secret",
     secretKey: "secret",
@@ -793,7 +794,7 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     params: (input) => ({
       hostname: input.hostname,
       tunnel: input.tunnel,
-      service: withoutCredentials(input.service),
+      service: urlForApproval(input.service),
     }),
     run: async (scope, env, input, via) =>
       adoptEnvironmentDomainFor(

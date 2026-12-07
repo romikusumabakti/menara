@@ -6,6 +6,7 @@ import type {
   ActionVia,
   EnvironmentKind,
 } from "@/lib/actions/types";
+import { REDACTED_LINE } from "@/lib/assistant/secret-filter";
 import {
   type OrgRole,
   type ProjectPermissions,
@@ -580,6 +581,67 @@ describe("edits and transactions", () => {
       ).toMatchObject({ status: "ok" });
     }
     expect(requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("shows each edit on the approval: table, key, new values, secret lines redacted", async () => {
+    state.kind = "demo";
+    const input = {
+      ...target,
+      edits: [
+        {
+          table: { schema: "public", name: "accounts" },
+          op: "update",
+          key: { id: 7 },
+          values: { plan: "pro", note: "password=hunter2" },
+        },
+        {
+          table: { schema: "public", name: "items" },
+          op: "insert",
+          values: { label: "x".repeat(500) },
+        },
+        {
+          table: { schema: "public", name: "items" },
+          op: "delete",
+          key: { id: 3 },
+        },
+      ],
+    };
+    const first = await runAgentAction(
+      mcp(scope("engineer")),
+      "dbClient.applyEdits",
+      input
+    );
+    expect(first).toMatchObject({ status: "approvalRequired" });
+    const summary = state.rows[0]?.summary as {
+      params: Record<string, string | number>;
+    };
+    expect(summary.params.edits).toBe(3);
+    const changes = String(summary.params.changes).split("\n");
+    expect(changes).toEqual([
+      'update public.accounts {"id":7}',
+      '  plan = "pro"',
+      REDACTED_LINE,
+      "insert public.items",
+      // The JSON value cut at 200 code points, its opening quote included.
+      `  label = "${"x".repeat(198)}…`,
+      'delete public.items {"id":3}',
+    ]);
+    expect(JSON.stringify(summary)).not.toContain("hunter2");
+    expect(summary.params).not.toHaveProperty("moreEdits");
+  });
+
+  it("shows the first 50 edits on the approval and counts the rest", () => {
+    const def = actionByToolName("apply_table_edits");
+    if (!def) throw new Error("apply_table_edits");
+    const edits = Array.from({ length: 60 }, (_, i) => ({
+      table: { schema: "public", name: "items" },
+      op: "delete" as const,
+      key: { id: i },
+    }));
+    const { params } = def.summary({ ...target, edits });
+    expect(params.edits).toBe(60);
+    expect(String(params.changes).split("\n")).toHaveLength(50);
+    expect(params.moreEdits).toBe(10);
   });
 
   it("asks on demo, then applies the edits with the confirm", async () => {

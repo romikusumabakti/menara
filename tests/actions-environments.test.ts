@@ -1238,7 +1238,9 @@ describe("the environment actions", () => {
         kind: "prod",
         dbUser: "acme_admin",
         dbPassword: SECRET,
-        backendMockTimeApiUrl: "https://clock:pw@qa.example.com/mock-time",
+        url: "https://qa.example.com/app?token=t0k3n#x",
+        backendMockTimeApiUrl:
+          "https://clock:pw@qa.example.com/mock-time?token=t0k3n",
         backendMockTimeApiKey: null,
       })
     );
@@ -1247,10 +1249,24 @@ describe("the environment actions", () => {
       kind: "prod",
       dbUser: "acme_admin",
       dbPassword: SUMMARY_SECRET_CHANGED,
+      url: "https://qa.example.com/app",
       backendMockTimeApiUrl: "https://qa.example.com/mock-time",
       backendMockTimeApiKey: SUMMARY_VALUE_REMOVED,
     });
-    expect(JSON.stringify(summary)).not.toMatch(new RegExp(`${SECRET}|pw@`));
+    expect(JSON.stringify(summary)).not.toMatch(
+      new RegExp(`${SECRET}|pw@|t0k3n`)
+    );
+    // The storage endpoint too: origin and path, no query.
+    const storage = action("storage.update");
+    expect(
+      storage.summary(
+        storage.input.parse({
+          ...where,
+          ...STORAGE,
+          endpoint: "https://s3.example.com/?X-Amz-Signature=t0k3n",
+        })
+      ).params.endpoint
+    ).toBe("https://s3.example.com");
   });
 
   it("titles every action in 5 locales", () => {

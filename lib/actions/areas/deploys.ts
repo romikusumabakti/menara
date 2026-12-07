@@ -95,6 +95,7 @@ import {
   parsedOrRefused,
   refusingCoded,
   type SummaryValue,
+  urlForApproval,
   viewerRef,
   writeViaOf,
 } from "./shared";
@@ -305,7 +306,7 @@ const TARGET_SUMMARY_FIELDS = {
     UPDATE_FIELDS.map((field) => [field, "plain" as const])
   ),
   preStartCommand: "text",
-  healthUrl: (url: string) => loggableHealthUrl(url) ?? "",
+  healthUrl: urlForApproval,
 } satisfies Record<string, SummaryValue>;
 
 /** Only the fields given: the target schemas are strict per kind. */

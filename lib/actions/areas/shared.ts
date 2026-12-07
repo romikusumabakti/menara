@@ -123,6 +123,17 @@ export function definedParams(
 }
 
 /**
+ * A URL as an approval shows it: scheme, host and path only. Userinfo, the
+ * query and the fragment can carry credentials or tokens.
+ */
+export function urlForApproval(url: string): string {
+  if (!URL.canParse(url))
+    return url.replace(/\/\/[^/@\s]*@/, "//").replace(/[?#].*$/, "");
+  const { protocol, host, pathname } = new URL(url);
+  return `${protocol}//${host}${pathname === "/" ? "" : pathname}`;
+}
+
+/**
  * How an approval summary shows a field's new value: as given (`plain`),
  * as free text through the secret-line filter (`text`, e.g. a pre-start
  * command), only as changed (`secret`, a write-only field), or formatted

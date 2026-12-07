@@ -330,6 +330,46 @@ const gridEdit = z.object({
     .describe("Column → new value (update, insert)."),
 });
 
+/** The edits an approval lists; the rest it counts (moreEdits). */
+const SHOWN_EDITS = 50;
+/** Code points of one shown value before it is cut ("…"). */
+const SHOWN_VALUE_CHARS = 200;
+
+const shownValue = (value: unknown): string => {
+  const text = JSON.stringify(value) ?? "null";
+  const chars = Array.from(text);
+  return chars.length > SHOWN_VALUE_CHARS
+    ? `${chars.slice(0, SHOWN_VALUE_CHARS - 1).join("")}…`
+    : text;
+};
+
+/**
+ * The table edits as an approval shows them: per edit a line with its op,
+ * table and primary key, then one line per new value, every line through
+ * the secret-line filter (a credential-looking value hides its line only).
+ * The first SHOWN_EDITS edits; moreEdits counts the rest.
+ */
+function editsForApproval(edits: readonly GridEdit[]) {
+  const lines = edits
+    .slice(0, SHOWN_EDITS)
+    .flatMap((edit) => [
+      [
+        edit.op,
+        `${edit.table.schema}.${edit.table.name}`,
+        ...(edit.key ? [shownValue(edit.key)] : []),
+      ].join(" "),
+      ...Object.entries(edit.values ?? {}).map(
+        ([column, value]) => `  ${column} = ${shownValue(value)}`
+      ),
+    ]);
+  return {
+    edits: edits.length,
+    changes: redactSecretLines(lines.join("\n")).text,
+    moreEdits:
+      edits.length > SHOWN_EDITS ? edits.length - SHOWN_EDITS : undefined,
+  };
+}
+
 const RESULT_BOUNDS = `Each result returns its first ${AGENT_PAGE_ROWS} rows (cells cut at ${AGENT_CELL_LIMIT / 1024} KiB, marked in truncatedCells); fetch_more_rows reads further rows by cursorId.`;
 
 const READ_SESSION_NOTE =
@@ -477,7 +517,7 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
     mcpTitle: "Apply table edits",
     description: `Update, insert or delete rows of tables with a primary key (rows addressed by their whole key, values as parameters), at most ${MAX_EDITS} per call, in an open transaction: end it with commit_transaction or rollback_transaction (rolled back after 5 minutes idle). A failing edit rolls the whole transaction back. ${READ_SESSION_NOTE}`,
     shape: { ...target, edits: z.array(gridEdit).min(1).max(MAX_EDITS) },
-    params: (input) => ({ edits: input.edits.length }),
+    params: (input) => editsForApproval(input.edits as GridEdit[]),
     run: async (scope, input, ctx) => {
       const { environmentId, database } = await targetOf(scope, input, ctx);
       return applyEditsFor(

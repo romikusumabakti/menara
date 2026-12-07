@@ -243,6 +243,8 @@ const NEW_ENVIRONMENT_TOOLS = [
   "disable_assistant_db_access",
   "enable_db_client_access",
   "disable_db_client_access",
+  "adopt_environment_domain",
+  "test_environment_storage",
 ];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);

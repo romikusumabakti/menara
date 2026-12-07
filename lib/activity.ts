@@ -42,6 +42,9 @@ export type ActionVia = {
  * ("via {client}": the MCP client's, or "Assistant"), the MCP client id or
  * the Assistant conversation id, and the agent approval the call consumed.
  */
+/** The action and canonical input hash an approval was consumed for. */
+export type ApprovalCall = { actionId: string; inputHash: string };
+
 export type WriteVia =
   | {
       /** The agent channel ("via {client}" names it on the feed). */
@@ -50,6 +53,8 @@ export type WriteVia =
       clientId: string;
       conversationId?: undefined;
       approvalId?: string;
+      /** The call the approval was consumed for (lib/approvals/consumed). */
+      approvalProof?: ApprovalCall;
     }
   | {
       channel: "assistant";
@@ -58,4 +63,6 @@ export type WriteVia =
       conversationId: string;
       clientId?: undefined;
       approvalId?: string;
+      /** The call the approval was consumed for (lib/approvals/consumed). */
+      approvalProof?: ApprovalCall;
     };

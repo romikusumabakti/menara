@@ -5317,12 +5317,14 @@
       "get": "Get an environment's domain",
       "accessPolicies": "List domain Access policies",
       "add": "Set an environment's domain",
-      "remove": "Remove an environment's domain"
+      "remove": "Remove an environment's domain",
+      "adopt": "Adopt an environment's domain"
     },
     "storage": {
       "get": "Get an environment's storage",
       "update": "Set an environment's storage",
-      "remove": "Remove an environment's storage"
+      "remove": "Remove an environment's storage",
+      "test": "Test an environment's storage"
     },
     "assistantDb": {
       "enable": "Turn on Assistant database access",

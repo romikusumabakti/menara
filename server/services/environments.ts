@@ -1821,9 +1821,9 @@ export async function escrowRefusal(): Promise<CodedHTTPException> {
  * while the environment has any the delete is refused (409) unless an admin
  * with org integration:manage passes `confirmEscrowedDeletion`. The delete
  * itself re-checks escrow, so a variable escrowed after the check still
- * blocks it. Refused (409 teardownRunning) while a teardown runs. A delete
- * that removes variables is recorded in the activity feed with their names
- * and count, never their values.
+ * blocks it. Refused (409 teardownRunning) while a teardown runs. Every
+ * delete is recorded in the activity feed; one that removes variables with
+ * their names and count, never their values.
  */
 export async function deleteEnvironment(
   id: string,
@@ -1960,19 +1960,26 @@ async function removeEnvironmentAs(
     if (!confirmed) await refuseEscrowed();
     return { success: false, message: "Environment not found" };
   }
-  if (variables.length > 0) {
-    await recordActivity({
-      actorId: user.userId,
-      action: "environment.deletedWithVariables",
-      entityType: "environment",
-      entityId: id,
-      data: {
-        environment: deleted.name,
-        count: variables.length,
-        names: variables.map((v) => v.name).join(", "),
-        ...viaActivityData(actor.via),
-      },
-    });
-  }
+  // One row per delete: with the variables it removed (names and count,
+  // never values), else the plain delete, both naming the agent's via.
+  await recordActivity({
+    actorId: user.userId,
+    entityType: "environment",
+    entityId: id,
+    ...(variables.length > 0
+      ? {
+          action: "environment.deletedWithVariables",
+          data: {
+            environment: deleted.name,
+            count: variables.length,
+            names: variables.map((v) => v.name).join(", "),
+            ...viaActivityData(actor.via),
+          },
+        }
+      : {
+          action: "environment.deleted",
+          data: { environment: deleted.name, ...viaActivityData(actor.via) },
+        }),
+  });
   return { success: true, message: "Environment deleted successfully" };
 }

@@ -6,6 +6,7 @@ import type {
   ActionDefinition,
   EnvironmentKind,
 } from "@/lib/actions/types";
+import type { WriteVia } from "@/lib/activity";
 import type { ProjectRole } from "@/lib/permissions";
 
 // The Environments area for agents (batch 12a Task 11): the scope-taking
@@ -30,7 +31,10 @@ const VIA = {
   client: "ACME Agent",
   clientId: "client-1",
 };
-const APPROVED = { ...VIA, approvalId: "approval-7" };
+// A consumed approval as the runner hands it to a core: its id and the
+// proof of its call (action, input hash) the store checks.
+const PROOF = { actionId: "acme.action", inputHash: "hash-7" };
+const APPROVED = { ...VIA, approvalId: "approval-7", approvalProof: PROOF };
 const SECRET = "s3cr3t-value";
 
 type Row = Record<string, unknown>;
@@ -179,6 +183,17 @@ vi.mock("@/lib/run-progress", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/run-progress")>()),
   failRun: vi.fn(async () => {}),
 }));
+const s3 = vi.hoisted(() => ({
+  testS3Connection: vi.fn(
+    async (): Promise<{ ok: true } | { ok: false; message: string }> => ({
+      ok: true,
+    })
+  ),
+}));
+vi.mock("@/lib/explorer/s3", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/explorer/s3")>()),
+  ...s3,
+}));
 vi.mock("@/lib/environment-storage", () => ({
   drainLegacyConnections: async () => {},
 }));
@@ -207,6 +222,9 @@ const domains = vi.hoisted(() => ({
   listZones: vi.fn(async () => [{ id: ZONE_ID, name: "example.com" }]),
   saveDomain: vi.fn(async () => "saved"),
   deleteDomain: vi.fn(async () => true),
+  listRemoteTunnels: vi.fn(
+    async (): Promise<{ id: string; name: string; serverName: string }[]> => []
+  ),
 }));
 vi.mock("@/lib/domains/repository", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/domains/repository")>()),
@@ -256,6 +274,7 @@ const { needsApproval } = await import("@/lib/actions/approval-rule");
 const { permissionFor } = await import("@/lib/actions/permission");
 const { actionScope } = await import("@/lib/mcp/tool-access");
 const { runAgentAction } = await import("@/lib/actions/run-agent");
+const { canonicalInputHash } = await import("@/lib/actions/input-hash");
 
 function scopeOf(role: ProjectRole | null, orgRole = "engineer"): AccessScope {
   return {
@@ -296,6 +315,20 @@ function approval(strong: boolean) {
 }
 
 const STRONG_REFUSAL = { status: 403, code: "strong_sign_in_required" };
+const STORAGE = {
+  endpoint: "https://s3.example.com",
+  region: "us-east-1",
+  bucket: "acme-qa",
+  accessKeyId: "AKIAEXAMPLE",
+  secretKey: SECRET,
+  forcePathStyle: true,
+};
+const TUNNEL_ID = "0197f3a0-1b2c-7def-8000-0123456789c6";
+const ADOPTED = {
+  hostname: "app.acme.example.com",
+  remoteTunnelId: TUNNEL_ID,
+  service: "http://10.0.0.5:8100",
+};
 
 // --- the scope cores: the UI's permission, role × action ---------------------
 
@@ -388,7 +421,7 @@ describe("what needs a strong sign-in stands on a strong approval only", () => {
   // Each core past its org gate: the refusal or call that follows it.
   const STRONG_CORES: Record<
     string,
-    { call(scope: AccessScope, via: typeof VIA): Promise<unknown> }
+    { call(scope: AccessScope, via: WriteVia): Promise<unknown> }
   > = {
     setAssistantDbAccessFor: {
       call: (s, via) =>
@@ -421,6 +454,14 @@ describe("what needs a strong sign-in stands on a strong approval only", () => {
       call: (s, via) =>
         storageService.removeEnvironmentStorageFor(s, ENV_ID, via),
     },
+    testEnvironmentStorageFor: {
+      call: (s, via) =>
+        storageService.testEnvironmentStorageFor(s, ENV_ID, STORAGE, via),
+    },
+    adoptEnvironmentDomainFor: {
+      call: (s, via) =>
+        domainService.adoptEnvironmentDomainFor(s, ENV_ID, ADOPTED, via),
+    },
   };
 
   it.each(Object.keys(STRONG_CORES))(
@@ -440,9 +481,16 @@ describe("what needs a strong sign-in stands on a strong approval only", () => {
         STRONG_REFUSAL
       );
       expect(consumed.consumedApproval).toHaveBeenCalledWith(
-        "approval-7",
+        { id: "approval-7", ...PROOF },
         USER_ID
       );
+      // An approval id without the proof of its call: never looked up.
+      consumed.consumedApproval.mockClear();
+      approval(true);
+      await expect(
+        core?.call(admin, { ...VIA, approvalId: "approval-7" })
+      ).rejects.toMatchObject(STRONG_REFUSAL);
+      expect(consumed.consumedApproval).not.toHaveBeenCalled();
       expect(state.activity).toEqual([]);
     }
   );
@@ -482,6 +530,66 @@ describe("what needs a strong sign-in stands on a strong approval only", () => {
         }),
       }),
     ]);
+  });
+
+  it("records the removal with the via even without variables", async () => {
+    approval(true);
+    await expect(
+      environments.deleteEnvironmentFor(admin, ENV_ID, {}, APPROVED)
+    ).resolves.toMatchObject({ success: true });
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        actorId: USER_ID,
+        action: "environment.deleted",
+        entityId: ENV_ID,
+        data: expect.objectContaining({
+          environment: "ACME QA",
+          viaClient: "ACME Agent",
+          approvalId: "approval-7",
+        }),
+      }),
+    ]);
+  });
+
+  it("adopts a published hostname only on an admin's strong approval", async () => {
+    approval(true);
+    await expect(
+      domainService.adoptEnvironmentDomainFor(
+        engineer,
+        ENV_ID,
+        ADOPTED,
+        APPROVED
+      )
+    ).rejects.toMatchObject({ status: 403 });
+    // Past the gate: the environment already has a domain.
+    domains.getDomain.mockResolvedValueOnce({ hostname: "old.example.com" });
+    await expect(
+      domainService.adoptEnvironmentDomainFor(admin, ENV_ID, ADOPTED, APPROVED)
+    ).rejects.toMatchObject({ status: 409, code: "domainProvisioned" });
+  });
+
+  it("probes storage on a strong approval, the probe's answer only", async () => {
+    approval(true);
+    s3.testS3Connection.mockResolvedValueOnce({
+      ok: false,
+      message: "NoSuchBucket",
+    });
+    await expect(
+      storageService.testEnvironmentStorageFor(
+        engineer,
+        ENV_ID,
+        STORAGE,
+        APPROVED
+      )
+    ).resolves.toEqual({
+      ok: false,
+      code: "s3ProbeFailed",
+      message: "NoSuchBucket",
+    });
+    expect(s3.testS3Connection).toHaveBeenCalledWith(
+      expect.objectContaining({ bucket: "acme-qa", secretKey: SECRET })
+    );
+    expect(state.activity).toEqual([]);
   });
 
   it("deletes escrowed variables only on an admin's strong approval", async () => {
@@ -645,6 +753,26 @@ describe("a teardown's approval is its typed confirm", () => {
         }),
       }),
     ]);
+  });
+
+  it("never takes a proofless or unproven approval as the typed confirm", async () => {
+    // The approval id alone (no proof of its call): not looked up.
+    await expect(
+      teardownService.startTeardownFor(
+        engineer,
+        ENV_ID,
+        {},
+        { ...VIA, approvalId: "approval-7" }
+      )
+    ).rejects.toMatchObject({ code: "confirmNameMismatch" });
+    expect(consumed.consumedApproval).not.toHaveBeenCalled();
+    // The store finds no consumed approval of this call (another action or
+    // input, stale): no confirm either.
+    consumed.consumedApproval.mockResolvedValue(null);
+    await expect(
+      teardownService.startTeardownFor(engineer, ENV_ID, {}, APPROVED)
+    ).rejects.toMatchObject({ code: "confirmNameMismatch" });
+    expect(jobs.enqueue).not.toHaveBeenCalled();
   });
 
   it("refuses a call without a consumed approval as an unconfirmed name", async () => {
@@ -865,13 +993,57 @@ const ACTIONS: Record<
     input: {
       ...where,
       kind: "tunnel",
-      zoneId: ZONE_ID,
+      zone: "example.com",
       label: "acme-qa",
       accessPolicyId: "policy-1",
       entryPort: 8100,
     },
-    params: { ...where, kind: "tunnel", label: "acme-qa", entryPort: 8100 },
+    // The approval names the full hostname, not the label alone.
+    params: {
+      ...where,
+      kind: "tunnel",
+      hostname: "acme-qa.example.com",
+      entryPort: 8100,
+    },
     onQa: [],
+  },
+  "domains.adopt": {
+    tool: "adopt_environment_domain",
+    permission: SERVER_MANAGE,
+    risk: "write",
+    strong: [true, true],
+    environment: "agentRule",
+    input: {
+      ...where,
+      hostname: "app.acme.example.com",
+      tunnel: "acme-tunnel",
+      service: "http://10.0.0.5:8100",
+    },
+    params: {
+      ...where,
+      hostname: "app.acme.example.com",
+      tunnel: "acme-tunnel",
+      service: "http://10.0.0.5:8100",
+    },
+    onQa: ["strong"],
+  },
+  "storage.test": {
+    tool: "test_environment_storage",
+    permission: { project: { environment: ["update"] } },
+    // No lasting effect, but a strong one (it uses the stored secret):
+    // classified write so the strong approval is asked (reads never ask).
+    risk: "write",
+    strong: [true, true],
+    environment: "agentRule",
+    input: { ...where, ...STORAGE, endpoint: "https://ops:pw@s3.example.com" },
+    params: {
+      ...where,
+      endpoint: "https://s3.example.com",
+      region: "us-east-1",
+      bucket: "acme-qa",
+      secretKey: "given",
+    },
+    onQa: ["strong"],
   },
   "domains.remove": {
     tool: "remove_environment_domain",
@@ -1188,6 +1360,15 @@ describe("running the environment actions", () => {
     await expect(
       runAgentAction(caller(admin), "teardown.start", where)
     ).resolves.toEqual({ status: "ok", output: { runId: RUN_ID } });
+    // The core checked the proof of this very call against the store.
+    expect(consumed.consumedApproval).toHaveBeenCalledWith(
+      {
+        id: "approval-7",
+        actionId: "teardown.start",
+        inputHash: canonicalInputHash("teardown.start", where),
+      },
+      USER_ID
+    );
     expect(state.activity).toEqual([
       expect.objectContaining({
         action: "environment.teardownStarted",
@@ -1258,6 +1439,48 @@ describe("running the environment actions", () => {
         data: expect.objectContaining({ approvalId: "approval-7" }),
       }),
     ]);
+  });
+
+  it("filters the storage probe's answer for secrets", async () => {
+    s3.testS3Connection.mockResolvedValueOnce({
+      ok: false,
+      message: `AccessDenied\nAWS_SECRET_ACCESS_KEY=${SECRET}`,
+    });
+    approvals.consumeApproval.mockResolvedValueOnce({
+      status: "consumed",
+      id: "approval-7",
+    });
+    approval(true);
+    const result = await runAgentAction(caller(engineer), "storage.test", {
+      ...where,
+      ...STORAGE,
+    });
+    expect(result).toMatchObject({
+      status: "ok",
+      output: { ok: false, code: "s3ProbeFailed" },
+    });
+    expect(JSON.stringify(result)).not.toContain(SECRET);
+  });
+
+  it("names the zone and tunnel the agent gave, refusing unknown ones", async () => {
+    domains.listRemoteTunnels.mockResolvedValue([
+      { id: TUNNEL_ID, name: "acme-tunnel", serverName: "acme-app-1" },
+    ]);
+    const add = await runAgentAction(caller(engineer), "domains.add", {
+      ...ACTIONS["domains.add"]?.input,
+      zone: "other.example.net",
+    });
+    expect(add).toMatchObject({ status: "refused", code: "unknownZone" });
+    approvals.consumeApproval.mockResolvedValueOnce({
+      status: "consumed",
+      id: "approval-7",
+    });
+    approval(true);
+    const adopt = await runAgentAction(caller(admin), "domains.adopt", {
+      ...ACTIONS["domains.adopt"]?.input,
+      tunnel: "missing-tunnel",
+    });
+    expect(adopt).toMatchObject({ status: "refused", code: "unknownTunnel" });
   });
 
   it("filters a teardown step's error for secrets", async () => {

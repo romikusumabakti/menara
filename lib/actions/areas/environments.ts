@@ -13,8 +13,16 @@ import type {
 import type { WriteVia } from "@/lib/activity";
 import { withoutCredentials } from "@/lib/activity-names";
 import type { Environment } from "@/lib/db/schema";
-import { domainInputSchema } from "@/lib/domains/validation";
-import { AGENT_ENVIRONMENT_RULE, resolveProject } from "@/lib/mcp/tool-kit";
+import { listRemoteTunnels, listZones } from "@/lib/domains/repository";
+import {
+  adoptDomainInputSchema,
+  domainInputSchema,
+} from "@/lib/domains/validation";
+import {
+  AGENT_ENVIRONMENT_RULE,
+  resolveProject,
+  unknownName,
+} from "@/lib/mcp/tool-kit";
 import {
   environmentTarget,
   type OperationEnvironment,
@@ -29,6 +37,7 @@ import {
 import { setDbClientAccessFor } from "@/server/services/db-client-access";
 import { setAssistantDbAccessFor } from "@/server/services/environment-assistant-db";
 import {
+  adoptEnvironmentDomainFor,
   deleteEnvironmentDomainFor,
   getEnvironmentDomainFor,
   listDomainAccessPoliciesFor,
@@ -38,6 +47,7 @@ import {
   getEnvironmentStorageFor,
   removeEnvironmentStorageFor,
   saveEnvironmentStorageFor,
+  testEnvironmentStorageFor,
 } from "@/server/services/environment-storage";
 import {
   cancelTeardownFor,
@@ -387,12 +397,14 @@ const domainInput = z.object({
     .describe(
       "tunnel: published through the deploy server's remote tunnel; external: a hostname served elsewhere (recorded only)"
     ),
-  zoneId: z
+  zone: z
     .string()
     .trim()
-    .max(64)
+    .max(253)
     .optional()
-    .describe("tunnel: the zone's id, as get_environment_domain lists zones"),
+    .describe(
+      "tunnel: the zone's name (e.g. example.com), as get_environment_domain lists zones"
+    ),
   label: z
     .string()
     .trim()
@@ -440,19 +452,88 @@ const domainPermission: PerInputPermission<DomainActionInput> = {
   of: (input) => (domainNeedsStrong(input) ? SERVER_MANAGE : DEPLOY_CONFIGURE),
 };
 
-/** The core's domain input (its schema refuses a missing field, coded). */
-function domainOf(input: DomainActionInput) {
-  return parsedOrRefused(
-    domainInputSchema,
-    input.kind === "tunnel"
-      ? {
-          kind: "tunnel",
-          zoneId: input.zoneId,
-          label: input.label,
-          accessPolicyId: input.accessPolicyId,
-          entryPort: input.entryPort,
-        }
-      : { kind: "external", hostname: input.hostname }
+/** The hostname the input names: label.zone for a tunnel (the approval shows it). */
+const domainHostname = (input: DomainActionInput) =>
+  input.kind === "tunnel"
+    ? input.label && input.zone
+      ? `${input.label}.${input.zone}`.toLowerCase()
+      : undefined
+    : input.hostname;
+
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The core's domain input: the zone by its name (unknown → its valid
+ * names); the core's schema refuses a missing field, coded.
+ */
+async function domainOf(input: DomainActionInput) {
+  if (input.kind === "external") {
+    return parsedOrRefused(domainInputSchema, {
+      kind: "external",
+      hostname: input.hostname,
+    });
+  }
+  let zoneId: string | undefined;
+  if (input.zone !== undefined) {
+    const zones = await listZones();
+    const zone = input.zone;
+    const found = zones.find((z) => sameName(z.name, zone));
+    if (!found) {
+      throw unknownName(
+        "unknownZone",
+        "zone",
+        zone,
+        zones.map((z) => z.name)
+      );
+    }
+    zoneId = found.id;
+  }
+  return parsedOrRefused(domainInputSchema, {
+    kind: "tunnel",
+    zoneId,
+    label: input.label,
+    accessPolicyId: input.accessPolicyId,
+    entryPort: input.entryPort,
+  });
+}
+
+const adoptInput = z.object({
+  ...environmentTarget,
+  hostname: z
+    .string()
+    .trim()
+    .max(253)
+    .describe(
+      "The hostname Cloudflare already publishes through the tunnel (a CNAME into it, under a registered zone)"
+    ),
+  tunnel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe("The registered remote tunnel, by name or id"),
+  service: z
+    .string()
+    .trim()
+    .max(300)
+    .describe(
+      "The tunnel route's origin, e.g. http://10.0.0.5:8100 (added only when the route is missing)"
+    ),
+});
+
+/** The registered remote tunnel the input names (by id, else by name). */
+async function tunnelIdOf(wanted: string): Promise<string> {
+  const tunnels = await listRemoteTunnels();
+  const found =
+    tunnels.find((t) => t.id === wanted) ??
+    tunnels.find((t) => sameName(t.name, wanted));
+  if (found) return found.id;
+  throw unknownName(
+    "unknownTunnel",
+    "remote tunnel",
+    wanted,
+    tunnels.map((t) => t.name)
   );
 }
 
@@ -464,6 +545,14 @@ const storageInput = z.object({
   secretKey: environmentStorageSchema.shape.secretKey.describe(
     "The secret access key (write-only); omit to keep the stored one, allowed only while the location stays the same"
   ),
+});
+
+/** Where the storage settings point (never a credential). */
+const storageParams = (input: z.infer<typeof storageInput>) => ({
+  endpoint: withoutCredentials(input.endpoint),
+  region: input.region,
+  bucket: input.bucket,
+  keyPrefix: input.keyPrefix ?? undefined,
 });
 
 // --- the access toggles ---------------------------------------------------------
@@ -655,16 +744,41 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     idempotent: true,
     params: (input) => ({
       kind: input.kind,
-      hostname: input.kind === "external" ? input.hostname : undefined,
-      label: input.kind === "tunnel" ? input.label : undefined,
+      hostname: domainHostname(input),
       entryPort: input.kind === "tunnel" ? input.entryPort : undefined,
       public:
         input.kind === "tunnel" && input.accessPolicyId === null
           ? "true"
           : undefined,
     }),
-    run: (scope, env, input, via) =>
-      putEnvironmentDomainFor(scope, env.id, domainOf(input), via),
+    run: async (scope, env, input, via) =>
+      putEnvironmentDomainFor(scope, env.id, await domainOf(input), via),
+  }),
+  environmentAction({
+    id: "domains.adopt",
+    mcpName: "adopt_environment_domain",
+    mcpTitle: "Adopt environment domain",
+    description: `Record a hostname Cloudflare already publishes through a registered remote tunnel as the environment's domain (so its teardown removes it); its Access app is recorded, never created, and the tunnel route is added only when missing. Only for an environment without a domain. Org admins and infra; it waits for the person's approval, given with a strong sign-in. ${AGENT_ENVIRONMENT_RULE}`,
+    input: adoptInput,
+    permission: SERVER_MANAGE,
+    risk: "write",
+    strong: true,
+    params: (input) => ({
+      hostname: input.hostname,
+      tunnel: input.tunnel,
+      service: input.service,
+    }),
+    run: async (scope, env, input, via) =>
+      adoptEnvironmentDomainFor(
+        scope,
+        env.id,
+        parsedOrRefused(adoptDomainInputSchema, {
+          hostname: input.hostname,
+          remoteTunnelId: await tunnelIdOf(input.tunnel),
+          service: input.service,
+        }),
+        via
+      ),
   }),
   environmentAction({
     id: "domains.remove",
@@ -703,15 +817,36 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     idempotent: true,
     secrets: "writeOnly",
     params: (input) => ({
-      endpoint: withoutCredentials(input.endpoint),
-      region: input.region,
-      bucket: input.bucket,
-      keyPrefix: input.keyPrefix ?? undefined,
+      ...storageParams(input),
       secretKey: input.secretKey ? "changed" : undefined,
     }),
     run: (scope, env, input, via) => {
       const { project: _key, environment: _slug, ...storage } = input;
       return saveEnvironmentStorageFor(scope, env.id, storage, via);
+    },
+  }),
+  environmentAction({
+    id: "storage.test",
+    mcpName: "test_environment_storage",
+    mcpTitle: "Test environment storage",
+    // No lasting effect, but the UI asks a strong sign-in (it may use the
+    // stored secret): a non-read, so the strong approval is asked (reads
+    // never ask, Ruling 5).
+    description: `Probe object storage settings without saving them: lists under the key prefix as the explorer would. Without secretKey the stored secret is used, only with its stored location. Answers ok, or the probe's error. It waits for the person's approval, given with a strong sign-in. ${AGENT_ENVIRONMENT_RULE}`,
+    input: storageInput,
+    permission: ENVIRONMENT_UPDATE,
+    risk: "write",
+    strong: true,
+    idempotent: true,
+    secrets: "writeOnly",
+    outputFilter: { secretLines: ["message"] },
+    params: (input) => ({
+      ...storageParams(input),
+      secretKey: input.secretKey ? "given" : undefined,
+    }),
+    run: (scope, env, input, via) => {
+      const { project: _key, environment: _slug, ...storage } = input;
+      return testEnvironmentStorageFor(scope, env.id, storage, via);
     },
   }),
   environmentAction({

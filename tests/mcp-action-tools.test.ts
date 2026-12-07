@@ -354,7 +354,14 @@ const deployVia = (approvalId?: string) => ({
   channel: "mcp",
   client: "Acme Agent",
   clientId: CLIENT_ID,
-  ...(approvalId && { approvalId }),
+  ...(approvalId && {
+    approvalId,
+    // The proof of the call it was consumed for (lib/approvals/consumed).
+    approvalProof: {
+      actionId: "deploy.run",
+      inputHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    },
+  }),
 });
 
 // What MCP listed before the registry (lib/mcp at f0512de3): the
@@ -538,6 +545,8 @@ const ENVIRONMENT_WRITES: Record<
     org: [{ server: ["manage"] }],
   },
   remove_environment_domain: { project: { deploy: ["configure"] } },
+  adopt_environment_domain: { org: [{ server: ["manage"] }] },
+  test_environment_storage: { project: { environment: ["update"] } },
   set_environment_storage: { project: { environment: ["update"] } },
   remove_environment_storage: { project: { environment: ["update"] } },
   enable_assistant_db_access: { org: [{ server: ["manage"] }] },

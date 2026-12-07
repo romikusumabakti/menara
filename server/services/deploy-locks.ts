@@ -295,9 +295,9 @@ export async function forceUnlockEnvironment(
 /**
  * forceUnlockEnvironment for a scope (an agent's). The UI asks for a strong
  * sign-in, which a scope never is: an agent's call stands on the strong
- * approval it consumed (requireApprovedOrgPermissionIn, whose invariant is
- * that only lib/actions/run-agent.ts sets `via.approvalId`, from
- * consumeApproval); a call without one is refused as a weak sign-in.
+ * approval it consumed for this very call, verified against the store
+ * (requireApprovedOrgPermissionIn); anything else is refused as a weak
+ * sign-in.
  */
 export async function forceUnlockEnvironmentFor(
   scope: AccessScope,
@@ -305,7 +305,7 @@ export async function forceUnlockEnvironmentFor(
   input: { reason?: string },
   via: WriteVia | undefined
 ): Promise<{ queued: string[] }> {
-  requireApprovedOrgPermissionIn(scope, FORCE_UNLOCK, via);
+  await requireApprovedOrgPermissionIn(scope, FORCE_UNLOCK, via);
   return forceUnlock(scope.userId, environmentId, input, via);
 }
 

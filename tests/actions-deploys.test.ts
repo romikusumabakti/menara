@@ -33,6 +33,13 @@ const VIA = {
   clientId: "client-1",
 };
 const SECRET_COMMAND = "API_TOKEN=s3cr3t-value ./migrate.sh";
+// A call's consumed approval as the runner hands it to the core: its id and
+// the proof (action, input hash) the store checks (lib/approvals/consumed).
+const proofed = (actionId: string) => ({
+  ...VIA,
+  approvalId: "approval-7",
+  approvalProof: { actionId, inputHash: `hash-of-${actionId}` },
+});
 
 const state = vi.hoisted(() => ({
   kind: "qa" as string | null,
@@ -285,6 +292,13 @@ const approvals = vi.hoisted(() => ({
   peekApproval: vi.fn(async () => "none"),
 }));
 vi.mock("@/lib/approvals/store", () => approvals);
+// The store's answer for a proof: a strong approval unless a test says not.
+const consumed = vi.hoisted(() => ({
+  consumedApproval: vi.fn(
+    async (): Promise<{ strong: boolean } | null> => ({ strong: true })
+  ),
+}));
+vi.mock("@/lib/approvals/consumed", () => consumed);
 
 const deploys = await import("@/server/services/deploys");
 const locks = await import("@/server/services/deploy-locks");
@@ -511,22 +525,28 @@ describe("the scope cores enforce the UI's permission", () => {
   );
 
   it("force-unlocks for an org admin on an approved call only", async () => {
+    const via = proofed("deploys.forceUnlock");
     await expect(
       locks.forceUnlockEnvironmentFor(
         admin,
         ENV_ID,
         { reason: "Release freeze lifted" },
-        { ...VIA, approvalId: "approval-7" }
+        via
       )
     ).resolves.toEqual({ queued: ["dep-1"] });
+    expect(consumed.consumedApproval).toHaveBeenCalledWith(
+      {
+        id: "approval-7",
+        actionId: "deploys.forceUnlock",
+        inputHash: "hash-of-deploys.forceUnlock",
+      },
+      USER_ID
+    );
     expect(lockRelease.releaseLock).toHaveBeenCalledWith(
       ENV_ID,
       "force",
       USER_ID,
-      {
-        reason: "Release freeze lifted",
-        via: { ...VIA, approvalId: "approval-7" },
-      }
+      { reason: "Release freeze lifted", via }
     );
     // The strong sign-in the UI asks for is the approval's: none, refused.
     await expect(
@@ -543,27 +563,62 @@ describe("the scope cores enforce the UI's permission", () => {
         engineer,
         ENV_ID,
         { reason: "Release freeze lifted" },
-        { ...VIA, approvalId: "approval-7" }
+        via
       )
     ).rejects.toMatchObject({ status: 403 });
     expect(lockRelease.releaseLock).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses a strong-only call on a foreign, weak or proofless approval", async () => {
+    const forceUnlock = (via: Parameters<typeof proofed>[0] | object) =>
+      locks.forceUnlockEnvironmentFor(
+        admin,
+        ENV_ID,
+        { reason: "Release freeze lifted" },
+        via as ReturnType<typeof proofed>
+      );
+    // An approval id with no proof of its call: never looked up.
+    await expect(
+      forceUnlock({ ...VIA, approvalId: "approval-7" })
+    ).rejects.toMatchObject({ status: 403, code: "strong_sign_in_required" });
+    expect(consumed.consumedApproval).not.toHaveBeenCalled();
+    // The store knows no such consumed call (another action or input,
+    // another person's, stale), or it was not decided strong.
+    for (const answer of [null, { strong: false }]) {
+      consumed.consumedApproval.mockResolvedValueOnce(answer);
+      await expect(
+        forceUnlock(proofed("deploys.forceUnlock"))
+      ).rejects.toMatchObject({ code: "strong_sign_in_required" });
+      consumed.consumedApproval.mockResolvedValueOnce(answer);
+      await expect(
+        releaseService.deleteReleaseFor(
+          admin,
+          RELEASE_ID,
+          proofed("releases.delete")
+        )
+      ).rejects.toMatchObject({ code: "strong_sign_in_required" });
+    }
+    expect(lockRelease.releaseLock).not.toHaveBeenCalled();
+    expect(releases.deleteReleaseRow).not.toHaveBeenCalled();
+  });
+
   it("deletes a release for an org admin on an approved call only", async () => {
     await expect(
-      releaseService.deleteReleaseFor(engineer, RELEASE_ID, {
-        ...VIA,
-        approvalId: "approval-7",
-      })
+      releaseService.deleteReleaseFor(
+        engineer,
+        RELEASE_ID,
+        proofed("releases.delete")
+      )
     ).rejects.toMatchObject({ status: 403 });
     await expect(
       releaseService.deleteReleaseFor(admin, RELEASE_ID, VIA)
     ).rejects.toMatchObject({ status: 403, code: "strong_sign_in_required" });
     expect(releases.deleteReleaseRow).not.toHaveBeenCalled();
-    await releaseService.deleteReleaseFor(admin, RELEASE_ID, {
-      ...VIA,
-      approvalId: "approval-7",
-    });
+    await releaseService.deleteReleaseFor(
+      admin,
+      RELEASE_ID,
+      proofed("releases.delete")
+    );
     expect(garage.delete).toHaveBeenCalledWith([release().objectKey]);
     expect(state.activity).toEqual([
       expect.objectContaining({
@@ -606,10 +661,7 @@ describe("the scope cores enforce the UI's permission", () => {
         admin,
         ENV_ID,
         { reason: " " },
-        {
-          ...VIA,
-          approvalId: "approval-7",
-        }
+        proofed("deploys.forceUnlock")
       )
     ).rejects.toMatchObject({
       status: 400,

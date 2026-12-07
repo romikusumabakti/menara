@@ -426,6 +426,32 @@ export async function adoptEnvironmentDomain(
   input: AdoptDomainInput
 ) {
   const session = await requireOrgPermission({ server: ["manage"] });
+  return adoptDomainAs(session.user.id, undefined, environmentId, input);
+}
+
+/**
+ * adoptEnvironmentDomain for a scope (an agent's): the environment must be
+ * visible to it, and org server:manage stands on a strong approval of the
+ * call; the activity row names the agent.
+ */
+export async function adoptEnvironmentDomainFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: AdoptDomainInput,
+  via?: WriteVia
+) {
+  const actor = await approvedScopeActor(scope, via);
+  const user = await actor.require({ environmentId }, { project: ["read"] });
+  await user.org.requirePermission({ server: ["manage"] });
+  return adoptDomainAs(user.userId, via, environmentId, input);
+}
+
+async function adoptDomainAs(
+  actorId: string,
+  via: WriteVia | undefined,
+  environmentId: string,
+  input: AdoptDomainInput
+) {
   const environment = await getEnvironmentRow(environmentId);
   if (!environment) notFound();
   if (await getDomain(environmentId)) {
@@ -498,11 +524,11 @@ export async function adoptEnvironmentDomain(
   if (result === "tearingDown") failTearingDown();
   if (result === "provisioned") failDomain(409, "domainProvisioned");
   await recordActivity({
-    actorId: session.user.id,
+    actorId,
     action: "environment.domain.adopted",
     entityType: "environment",
     entityId: environmentId,
-    data: { environment: environment.name, hostname },
+    data: { environment: environment.name, hostname, ...viaActivityData(via) },
   });
   return { hostname };
 }

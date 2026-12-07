@@ -255,8 +255,10 @@ async function runChecked(
   if ("status" in call) return call;
   const { def, input, env, approval } = call;
   let approvalId: string | undefined;
+  let inputHash: string | undefined;
   if (approval.needed) {
     const binding = bindingOfCall(caller, call);
+    inputHash = binding.inputHash;
     const found = await consumeApproval(binding);
     const { preApproved } = opts;
     switch (found.status) {
@@ -283,6 +285,10 @@ async function runChecked(
   const output = await def.run(caller.scope, input, {
     via: caller.via,
     approvalId,
+    ...(approvalId &&
+      inputHash && {
+        approval: { id: approvalId, actionId: def.id, inputHash },
+      }),
     signal: opts.signal,
     ...(env && { environment: env }),
     ...(opts.toolContext && { toolContext: opts.toolContext }),

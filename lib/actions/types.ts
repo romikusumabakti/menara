@@ -100,6 +100,12 @@ export type ActionContext = {
   /** The approval this call consumed, recorded on its activity row. */
   approvalId?: string;
   /**
+   * The approval this call consumed and the call it was consumed for (its
+   * action and input hash), which a core verifies against the store before
+   * the approval stands in for a strong sign-in or a typed confirm.
+   */
+  approval?: { id: string; actionId: string; inputHash: string };
+  /**
    * The environment the agent runner resolved and checked its rules on
    * (Ruling 11): an environment action acts on this one rather than
    * resolving its input again. Absent for callers without the runner.

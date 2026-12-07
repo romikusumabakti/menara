@@ -452,6 +452,7 @@ const WRITE_TOOLS = [
   "remove_environment_domain",
   "set_environment_storage",
   "remove_environment_storage",
+  "test_environment_storage",
 ];
 // The org admins' strong writes: not in WRITE_TOOLS, which the
 // default engineer must be listed (they need integration:manage or
@@ -464,6 +465,7 @@ const ADMIN_WRITE_TOOLS = [
   "disable_assistant_db_access",
   "enable_db_client_access",
   "disable_db_client_access",
+  "adopt_environment_domain",
 ];
 
 const callBody = (name: string, id = 1) => ({

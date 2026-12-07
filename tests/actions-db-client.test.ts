@@ -197,6 +197,12 @@ const MCP_VIA = {
   client: "ACME Agent",
   clientId: "client-1",
 };
+// The proof of the call an approval was consumed for, as the runner hands
+// it to the core (lib/approvals/consumed): its action and input hash.
+const proofOf = (actionId: string) => ({
+  actionId,
+  inputHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+});
 const mcp = (s: AccessScope) => ({
   scope: s,
   via: MCP_VIA,
@@ -431,7 +437,11 @@ describe("execute_sql", () => {
       "DELETE FROM t",
       {
         confirmDatabase: DB,
-        via: { ...MCP_VIA, approvalId: "approval-1" },
+        via: {
+          ...MCP_VIA,
+          approvalId: "approval-1",
+          approvalProof: proofOf("dbClient.execute"),
+        },
       }
     );
   });
@@ -573,7 +583,14 @@ describe("edits and transactions", () => {
       ENV_ID,
       DB,
       input.edits,
-      { confirmDatabase: DB, via: { ...MCP_VIA, approvalId: "approval-1" } }
+      {
+        confirmDatabase: DB,
+        via: {
+          ...MCP_VIA,
+          approvalId: "approval-1",
+          approvalProof: proofOf("dbClient.applyEdits"),
+        },
+      }
     );
   });
 });

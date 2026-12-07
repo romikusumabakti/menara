@@ -320,7 +320,33 @@ export async function testEnvironmentStorage(
   environmentId: string,
   input: EnvironmentStorageInput
 ): Promise<EnvironmentStorageTestResult> {
-  await requireManage(sessionActor, environmentId);
+  return probeStorage(sessionActor, environmentId, input);
+}
+
+/**
+ * testEnvironmentStorage for a scope (an agent's): like a save it stands on
+ * a strong approval of the call (it may use the stored secret); nothing is
+ * recorded, as for the UI.
+ */
+export async function testEnvironmentStorageFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: EnvironmentStorageInput,
+  via?: WriteVia
+): Promise<EnvironmentStorageTestResult> {
+  return probeStorage(
+    await approvedScopeActor(scope, via),
+    environmentId,
+    input
+  );
+}
+
+async function probeStorage(
+  actor: DatabaseActor,
+  environmentId: string,
+  input: EnvironmentStorageInput
+): Promise<EnvironmentStorageTestResult> {
+  await requireManage(actor, environmentId);
   const location = await locationOf(input);
   await refuseBackupDestinationOverlap(location);
   let secretKey = input.secretKey || undefined;

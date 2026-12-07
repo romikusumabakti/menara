@@ -495,7 +495,7 @@ export async function deleteReleaseFor(
   id: string,
   via: WriteVia | undefined
 ): Promise<void> {
-  requireApprovedOrgPermissionIn(scope, RELEASE_DELETE, via);
+  await requireApprovedOrgPermissionIn(scope, RELEASE_DELETE, via);
   return removeRelease(scope.userId, id, via);
 }
 

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
 import { defineAction } from "@/lib/actions/define";
+import { canonicalInputHash } from "@/lib/actions/input-hash";
 import type {
   ActionContext,
   ActionDefinition,
@@ -553,6 +554,15 @@ describe("runAgentAction: approvals", () => {
     expect(deployRun.mock.calls[0]?.[2]).toEqual({
       via: caller.via,
       approvalId: "approval-1",
+      // The proof a core checks against the store: this call's action and
+      // input hash (lib/approvals/consumed).
+      approval: {
+        id: "approval-1",
+        actionId: "deploy.start",
+        inputHash: canonicalInputHash("deploy.start", {
+          environment: "env-demo",
+        }),
+      },
       signal,
       environment: { id: "env-demo", kind: "demo" },
     });

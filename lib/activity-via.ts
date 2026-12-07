@@ -31,9 +31,21 @@ const ASSISTANT_CLIENT = "Assistant";
  * call consumed. A UI call records none.
  */
 export function writeViaOf(
-  ctx: Pick<ActionContext, "via" | "approvalId">
+  ctx: Pick<ActionContext, "via" | "approvalId" | "approval">
 ): WriteVia | undefined {
-  const { via, approvalId } = ctx;
+  const { via, approvalId, approval } = ctx;
+  // The proof travels only with the approval it belongs to.
+  const consumed = approvalId
+    ? {
+        approvalId,
+        ...(approval?.id === approvalId && {
+          approvalProof: {
+            actionId: approval.actionId,
+            inputHash: approval.inputHash,
+          },
+        }),
+      }
+    : {};
   if (via.channel === "ui") return undefined;
   // An agent call without its client or conversation would share one
   // binding (DB client session, approvals) with others: an adapter bug.
@@ -46,7 +58,7 @@ export function writeViaOf(
       client: ASSISTANT_CLIENT,
       conversationId: via.conversationId,
     };
-    return approvalId ? { ...base, approvalId } : base;
+    return { ...base, ...consumed };
   }
   if (!via.clientId) throw new Error("An MCP call needs its clientId");
   const base: WriteVia = {
@@ -54,5 +66,5 @@ export function writeViaOf(
     client: via.client ?? "",
     clientId: via.clientId,
   };
-  return approvalId ? { ...base, approvalId } : base;
+  return { ...base, ...consumed };
 }

@@ -197,19 +197,33 @@ export function scopeActor(
 }
 
 /**
- * A scope's actor for a call that may stand on its approval: the approval
- * `via` names, read back as the person's consumed row, is the typed confirm
- * the UI asks for and, when it was decided with a strong sign-in, the strong
- * sign-in. `via.approvalId` is set only by lib/actions/run-agent.ts from the
- * approval it consumed for this very call (see requireApprovedOrgPermissionIn).
+ * The approval a scope's call consumed, verified against the store: the
+ * person's own row, consumed moments ago for exactly this call's action and
+ * input (lib/approvals/consumed). The runner hands the proof to the core
+ * (ActionContext.approval → WriteVia.approvalId + approvalProof); an id
+ * without its proof, or a proof the store does not confirm, is no approval.
+ */
+async function verifiedApproval(
+  scope: AccessScope,
+  via: WriteVia | undefined
+): Promise<{ strong: boolean } | null> {
+  if (!via?.approvalId || !via.approvalProof) return null;
+  return consumedApproval(
+    { id: via.approvalId, ...via.approvalProof },
+    scope.userId
+  );
+}
+
+/**
+ * A scope's actor for a call that may stand on its approval: a verified
+ * one is the typed confirm the UI asks for and, when it was decided with a
+ * strong sign-in, the strong sign-in.
  */
 export async function approvedScopeActor(
   scope: AccessScope,
   via: WriteVia | undefined
 ): Promise<DatabaseActor> {
-  const approval = via?.approvalId
-    ? await consumedApproval(via.approvalId, scope.userId)
-    : null;
+  const approval = await verifiedApproval(scope, via);
   return scopeActor(scope, via, {
     approved: approval !== null,
     strong: approval?.strong ?? false,
@@ -219,22 +233,15 @@ export async function approvedScopeActor(
 /**
  * A scope's (an agent's) call of a strong-only org action (a force-unlock,
  * a release delete): the org role must allow it, and the strong sign-in the
- * UI demands is the approval the call consumed, which the agent runner asks
- * as a strong one (decided with a strong sign-in). A call without one is
- * refused as a weak sign-in.
- *
- * Invariant: `via.approvalId` is set only by lib/actions/run-agent.ts, from
- * the approval consumeApproval returned for this very call (carried through
- * ActionContext.approvalId and lib/activity-via#writeViaOf); no adapter or
- * input can supply it.
+ * UI demands is the strong approval the call consumed, verified against the
+ * store as approvedScopeActor does. Anything else is refused as a weak
+ * sign-in.
  */
-export function requireApprovedOrgPermissionIn(
+export async function requireApprovedOrgPermissionIn(
   scope: AccessScope,
   perms: OrgPermissions,
   via: WriteVia | undefined
-): void {
+): Promise<void> {
   if (!canOrgAccess(scope.orgRole, perms)) throw new ForbiddenError();
-  if (!via?.approvalId) {
-    throw new ForbiddenError(STRONG_SIGN_IN_MESSAGE, STRONG_SIGN_IN_CODE);
-  }
+  if (!(await verifiedApproval(scope, via))?.strong) throw weakSignIn();
 }

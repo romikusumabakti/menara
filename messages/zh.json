@@ -5317,12 +5317,14 @@
       "get": "查看环境域名",
       "accessPolicies": "列出域名 Access 策略",
       "add": "设置环境域名",
-      "remove": "移除环境域名"
+      "remove": "移除环境域名",
+      "adopt": "采用现有域名作为环境域名"
     },
     "storage": {
       "get": "查看环境存储",
       "update": "设置环境存储",
-      "remove": "移除环境存储"
+      "remove": "移除环境存储",
+      "test": "测试环境存储"
     },
     "assistantDb": {
       "enable": "开启助手数据库访问",

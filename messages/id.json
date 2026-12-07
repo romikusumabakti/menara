@@ -5317,12 +5317,14 @@
       "get": "Lihat domain environment",
       "accessPolicies": "Daftar kebijakan Access domain",
       "add": "Atur domain environment",
-      "remove": "Hapus domain environment"
+      "remove": "Hapus domain environment",
+      "adopt": "Adopsi domain environment"
     },
     "storage": {
       "get": "Lihat storage environment",
       "update": "Atur storage environment",
-      "remove": "Hapus storage environment"
+      "remove": "Hapus storage environment",
+      "test": "Uji storage environment"
     },
     "assistantDb": {
       "enable": "Aktifkan akses database Assistant",

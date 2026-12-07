@@ -5317,12 +5317,14 @@
       "get": "Ver el dominio de un entorno",
       "accessPolicies": "Listar las políticas de Access del dominio",
       "add": "Configurar el dominio de un entorno",
-      "remove": "Quitar el dominio de un entorno"
+      "remove": "Quitar el dominio de un entorno",
+      "adopt": "Adoptar el dominio de un entorno"
     },
     "storage": {
       "get": "Ver el almacenamiento de un entorno",
       "update": "Configurar el almacenamiento de un entorno",
-      "remove": "Quitar el almacenamiento de un entorno"
+      "remove": "Quitar el almacenamiento de un entorno",
+      "test": "Probar el almacenamiento de un entorno"
     },
     "assistantDb": {
       "enable": "Activar el acceso del Asistente a la base de datos",

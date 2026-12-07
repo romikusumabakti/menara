@@ -326,6 +326,37 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     expect(await store.consumeApproval(binding)).toEqual({ status: "none" });
   });
 
+  it("proves a consumed approval only to its own call, briefly", async () => {
+    const consumed = await import("@/lib/approvals/consumed");
+    const out = await request({ strong: true, reasons: ["strong"] });
+    const proof = { id: out.id, actionId: "database.drop", inputHash: hash };
+    // Approved but not consumed yet: no proof.
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    expect(await consumed.consumedApproval(proof, OWNER)).toBeNull();
+    await store.consumeApproval(binding);
+    expect(await consumed.consumedApproval(proof, OWNER)).toEqual({
+      strong: true,
+    });
+    // Another action, another input, another person: no proof.
+    for (const [other, user] of [
+      [{ ...proof, actionId: "database.rename" }, OWNER],
+      [{ ...proof, inputHash: canonicalInputHash("database.drop", {}) }, OWNER],
+      [proof, OTHER],
+    ] as const) {
+      expect(await consumed.consumedApproval(other, user)).toBeNull();
+    }
+    // Consumed longer ago than the proof window: stale.
+    await d
+      .update(schema.agentApprovals)
+      .set({
+        consumedAt: sql`now() - ${sql.raw(
+          `interval '${consumed.APPROVAL_PROOF_WINDOW_MS / 1000 + 1} seconds'`
+        )}`,
+      })
+      .where(eq(schema.agentApprovals.id, out.id));
+    expect(await consumed.consumedApproval(proof, OWNER)).toBeNull();
+  });
+
   it("lets one of two parallel consumes win", async () => {
     const out = await request();
     await decisions.decideApproval(session(OWNER), out.id, "approve");

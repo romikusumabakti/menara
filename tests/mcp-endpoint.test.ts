@@ -443,11 +443,28 @@ const WRITE_TOOLS = [
   "create_release",
   "import_repository",
   "update_release_notes",
+  "create_environment",
+  "update_environment",
+  "start_teardown",
+  "retry_teardown",
+  "cancel_teardown",
+  "set_environment_domain",
+  "remove_environment_domain",
+  "set_environment_storage",
+  "remove_environment_storage",
 ];
-// The org admins' strong deploy writes: not in WRITE_TOOLS, which the
+// The org admins' strong writes: not in WRITE_TOOLS, which the
 // default engineer must be listed (they need integration:manage or
 // server:manage); checked for an admin below.
-const ADMIN_WRITE_TOOLS = ["force_unlock_deploys", "delete_release"];
+const ADMIN_WRITE_TOOLS = [
+  "force_unlock_deploys",
+  "delete_release",
+  "delete_environment",
+  "enable_assistant_db_access",
+  "disable_assistant_db_access",
+  "enable_db_client_access",
+  "disable_db_client_access",
+];
 
 const callBody = (name: string, id = 1) => ({
   jsonrpc: "2.0",

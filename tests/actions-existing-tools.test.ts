@@ -224,6 +224,26 @@ const NEW_DEPLOY_TOOLS = [
   "delete_release",
   "list_importable_repositories",
 ];
+const NEW_ENVIRONMENT_TOOLS = [
+  "create_environment",
+  "update_environment",
+  "delete_environment",
+  "get_teardown",
+  "start_teardown",
+  "retry_teardown",
+  "cancel_teardown",
+  "get_environment_domain",
+  "list_domain_access_policies",
+  "set_environment_domain",
+  "remove_environment_domain",
+  "get_environment_storage",
+  "set_environment_storage",
+  "remove_environment_storage",
+  "enable_assistant_db_access",
+  "disable_assistant_db_access",
+  "enable_db_client_access",
+  "disable_db_client_access",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -246,13 +266,14 @@ describe("the existing agent tools as actions", () => {
     for (const name of names) {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
-    // The 45, the new DB client, database and deploy tools, and the
+    // The 45, the new DB client, database, deploy and environment tools, and the
     // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
         NEW_DB_CLIENT_TOOLS.length +
         NEW_DATABASE_TOOLS.length +
         NEW_DEPLOY_TOOLS.length +
+        NEW_ENVIRONMENT_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -417,7 +438,8 @@ describe("the classification of the 45 tools", () => {
           a.mcpName &&
           !NEW_DB_CLIENT_TOOLS.includes(a.mcpName) &&
           !NEW_DATABASE_TOOLS.includes(a.mcpName) &&
-          !NEW_DEPLOY_TOOLS.includes(a.mcpName)
+          !NEW_DEPLOY_TOOLS.includes(a.mcpName) &&
+          !NEW_ENVIRONMENT_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

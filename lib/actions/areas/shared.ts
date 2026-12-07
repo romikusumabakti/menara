@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import type { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
 import type {
   ActionContext,
@@ -116,4 +117,21 @@ export function definedParams(
   return Object.fromEntries(
     Object.entries(params).filter(([, value]) => value !== undefined)
   ) as Record<string, string | number>;
+}
+
+/**
+ * A core schema's refusal of the agent's fields (a target's kind-strict
+ * settings, an environment's service fields), coded.
+ */
+export function parsedOrRefused<T extends z.ZodType>(
+  schema: T,
+  value: unknown
+): z.output<T> {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  const message = issue
+    ? `${issue.path.join(".") || "input"}: ${issue.message}`
+    : "Invalid input";
+  throw new CodedHTTPException(400, "invalidInput", message, { message });
 }

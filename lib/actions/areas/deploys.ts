@@ -50,7 +50,6 @@ import {
   rollbackSpec,
 } from "@/lib/mcp/write-tools";
 import { uuidSchema } from "@/lib/validation";
-import { CodedHTTPException } from "@/server/errors";
 import {
   forceUnlockEnvironmentFor,
   getDeployLockStateFor,
@@ -92,6 +91,7 @@ import {
 import {
   definedParams,
   environmentKindOf,
+  parsedOrRefused,
   refusingCoded,
   viewerRef,
   writeViaOf,
@@ -301,20 +301,6 @@ function given<T extends Record<string, unknown>>(fields: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== undefined)
   ) as Partial<T>;
-}
-
-/** A target schema's refusal of the agent's fields, coded. */
-function parsedOrRefused<T extends z.ZodType>(
-  schema: T,
-  value: unknown
-): z.output<T> {
-  const parsed = schema.safeParse(value);
-  if (parsed.success) return parsed.data;
-  const issue = parsed.error.issues[0];
-  const message = issue
-    ? `${issue.path.join(".") || "input"}: ${issue.message}`
-    : "Invalid input";
-  throw new CodedHTTPException(400, "invalidInput", message, { message });
 }
 
 const sameName = (a: string, b: string) =>

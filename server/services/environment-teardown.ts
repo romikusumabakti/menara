@@ -1,10 +1,7 @@
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
-import {
-  orgGrantAllows,
-  orgGrantRole,
-  requireProjectPermission,
-} from "@/lib/authz";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { closeDbClientSessions } from "@/lib/db-client/registry";
 import { canOrg } from "@/lib/permissions";
 import { enqueue } from "@/lib/queue";
@@ -24,6 +21,12 @@ import {
   teardownState,
 } from "@/lib/teardown/repository";
 import { CodedHTTPException, notFound } from "@/server/errors";
+import {
+  approvedScopeActor,
+  type DatabaseActor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import { escrowRefusal } from "@/server/services/environments";
 
 // Deleting an environment for good (lib/teardown, lib/jobs/teardown): who
@@ -39,6 +42,11 @@ import { escrowRefusal } from "@/server/services/environments";
 //   (integration:manage + confirmEscrowedDeletion).
 // - Busy or running: refused before the plan is built, since saving steps
 //   replaces every step that is not done, a running one too.
+//
+// An agent (the `…For(scope)` variants) acts on the approval its call
+// consumed: it stands in for the typed confirms (the name, production), and
+// when decided with a strong sign-in for the strong sign-in the production
+// and escrow rights need.
 
 export const startTeardownSchema = z.object({
   confirmName: z.string().max(200),
@@ -100,6 +108,7 @@ async function queueRun(
 
 /** The teardown rows: names and ids, `production` only when it is true. */
 async function recordTeardown(
+  actor: DatabaseActor,
   actorId: string,
   action: "teardownStarted" | "teardownRetried" | "teardownCancelled",
   environmentId: string,
@@ -116,6 +125,7 @@ async function recordTeardown(
       environment: subject.name,
       ...(production ? { production: "true" } : {}),
       ...extra,
+      ...viaActivityData(actor.via),
     },
   });
 }
@@ -129,16 +139,40 @@ export async function startTeardown(
   environmentId: string,
   input: StartTeardownInput
 ): Promise<{ runId: string }> {
-  const { session } = await requireProjectPermission(
+  return startTeardownAs(sessionActor, environmentId, input);
+}
+
+/**
+ * startTeardown for a scope (an agent's): the approval the call consumed is
+ * the typed confirm; without one the name is not confirmed.
+ */
+export async function startTeardownFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: Pick<StartTeardownInput, "confirmEscrowedDeletion">,
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return startTeardownAs(await approvedScopeActor(scope, via), environmentId, {
+    confirmName: "",
+    ...input,
+  });
+}
+
+async function startTeardownAs(
+  actor: DatabaseActor,
+  environmentId: string,
+  input: StartTeardownInput
+): Promise<{ runId: string }> {
+  const user = await actor.require(
     { environmentId },
     { environment: ["delete"] }
   );
-  const orgRole = orgGrantRole(session);
+  const orgRole = user.grantRole;
   const { subject, production } = await subjectFor(environmentId, orgRole);
-  if (input.confirmName !== subject.name) {
+  if (!user.approved && input.confirmName !== subject.name) {
     refusal(422, "confirmNameMismatch");
   }
-  if (production && input.confirmProduction !== true) {
+  if (production && !user.approved && input.confirmProduction !== true) {
     refusal(422, "productionConfirmRequired");
   }
   const escrowConfirmed =
@@ -164,11 +198,12 @@ export async function startTeardown(
           : step
       )
     : plan.steps;
-  const run = await queueRun(environmentId, session.user.id, "start", () =>
+  const run = await queueRun(environmentId, user.userId, "start", () =>
     saveTeardownSteps(environmentId, steps)
   );
   await recordTeardown(
-    session.user.id,
+    actor,
+    user.userId,
     "teardownStarted",
     environmentId,
     subject,
@@ -191,16 +226,38 @@ export async function retryTeardown(
   environmentId: string,
   input: RetryTeardownInput = {}
 ): Promise<{ runId: string }> {
-  const { session } = await requireProjectPermission(
+  return retryTeardownAs(sessionActor, environmentId, input);
+}
+
+/** retryTeardown for a scope (an agent's); the activity row names it. */
+export async function retryTeardownFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: RetryTeardownInput,
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  return retryTeardownAs(
+    await approvedScopeActor(scope, via),
+    environmentId,
+    input
+  );
+}
+
+async function retryTeardownAs(
+  actor: DatabaseActor,
+  environmentId: string,
+  input: RetryTeardownInput
+): Promise<{ runId: string }> {
+  const user = await actor.require(
     { environmentId },
     { environment: ["delete"] }
   );
   const { subject, production } = await subjectFor(
     environmentId,
-    orgGrantRole(session)
+    user.grantRole
   );
   const confirmEscrow = input.confirmEscrowedDeletion === true;
-  if (confirmEscrow && !orgGrantAllows(session, { integration: ["manage"] })) {
+  if (confirmEscrow && !user.org.allows({ integration: ["manage"] })) {
     throw await escrowRefusal();
   }
   const state = await teardownState(environmentId);
@@ -209,14 +266,15 @@ export async function retryTeardown(
   if (await environmentBusy(environmentId)) refusal(409, "environmentBusy");
   const run = await queueRun(
     environmentId,
-    session.user.id,
+    user.userId,
     "retry",
     confirmEscrow
       ? () => confirmTeardownEscrowedDeletion(environmentId)
       : undefined
   );
   await recordTeardown(
-    session.user.id,
+    actor,
+    user.userId,
     "teardownRetried",
     environmentId,
     subject,
@@ -238,19 +296,36 @@ export async function retryTeardown(
 export async function cancelTeardown(
   environmentId: string
 ): Promise<{ cancelled: true }> {
-  const { session } = await requireProjectPermission(
+  return cancelTeardownAs(sessionActor, environmentId);
+}
+
+/** cancelTeardown for a scope (an agent's); the activity row names it. */
+export async function cancelTeardownFor(
+  scope: AccessScope,
+  environmentId: string,
+  via?: WriteVia
+): Promise<{ cancelled: true }> {
+  return cancelTeardownAs(await approvedScopeActor(scope, via), environmentId);
+}
+
+async function cancelTeardownAs(
+  actor: DatabaseActor,
+  environmentId: string
+): Promise<{ cancelled: true }> {
+  const user = await actor.require(
     { environmentId },
     { environment: ["delete"] }
   );
   const { subject, production } = await subjectFor(
     environmentId,
-    orgGrantRole(session)
+    user.grantRole
   );
   const result = await cancelTeardownSteps(environmentId);
   if ("nothing" in result) notFound();
   if ("refusal" in result) refusal(409, result.refusal);
   await recordTeardown(
-    session.user.id,
+    actor,
+    user.userId,
     "teardownCancelled",
     environmentId,
     subject,
@@ -272,7 +347,22 @@ export type TeardownStatus = {
 export async function getTeardown(
   environmentId: string
 ): Promise<TeardownStatus> {
-  await requireProjectPermission({ environmentId }, { project: ["read"] });
+  return teardownStatusAs(sessionActor, environmentId);
+}
+
+/** getTeardown for a scope (an agent's read). */
+export async function getTeardownFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<TeardownStatus> {
+  return teardownStatusAs(scopeActor(scope), environmentId);
+}
+
+async function teardownStatusAs(
+  actor: DatabaseActor,
+  environmentId: string
+): Promise<TeardownStatus> {
+  await actor.require({ environmentId }, { project: ["read"] });
   const steps = await listTeardownSteps(environmentId);
   if (steps.length === 0) return null;
   const { running } = await teardownState(environmentId);

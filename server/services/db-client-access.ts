@@ -1,11 +1,12 @@
 import { and, eq } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   AssistantDbLoginMissing,
   AssistantDbLoginRefused,
   grantAssistantDbDatabase,
 } from "@/lib/assistant-db/provision";
-import { requireOrgGrant, requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import type { ServiceWithServer } from "@/lib/db/schema";
 import { databaseHosts, environmentServices } from "@/lib/db/schema";
@@ -43,6 +44,11 @@ import { decodeVariableValue } from "@/lib/variables/managed-env";
 import { getVariable } from "@/lib/variables/repository";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import {
+  approvedScopeActor,
+  type DatabaseActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import { probeServerDatabases } from "@/server/services/databases";
 import { withoutRestoreArtifacts } from "@/server/services/previous-copy-guards";
 import { teardownRunningError } from "@/server/services/teardown-runs";
@@ -137,18 +143,43 @@ export async function setDbClientAccess(
   environmentId: string,
   enabled: boolean
 ): Promise<DbClientAccess> {
-  const { session } = await requireProjectPermission(
+  return setAccess(sessionActor, environmentId, enabled);
+}
+
+/**
+ * setDbClientAccess for a scope (an agent's): org server:manage stands on a strong
+ * approval of the call; the activity row names the agent.
+ */
+export async function setDbClientAccessFor(
+  scope: AccessScope,
+  environmentId: string,
+  enabled: boolean,
+  via?: WriteVia
+): Promise<DbClientAccess> {
+  return setAccess(
+    await approvedScopeActor(scope, via),
+    environmentId,
+    enabled
+  );
+}
+
+async function setAccess(
+  actor: DatabaseActor,
+  environmentId: string,
+  enabled: boolean
+): Promise<DbClientAccess> {
+  const user = await actor.require(
     { environmentId },
     { environment: ["update"] }
   );
-  requireOrgGrant(session, { server: ["manage"] });
+  user.org.require({ server: ["manage"] });
   const environment = await loadEnvironmentWithServers(environmentId);
   const stored = environment ? findService(environment, "db") : undefined;
   if (!stored) return refuse(409, "dbClientNoDatabase");
   const name = (await environmentName(environmentId)) ?? "";
   return enabled
-    ? enable(environmentId, stored, session.user.id, name)
-    : disable(environmentId, stored, session.user.id, name);
+    ? enable(environmentId, stored, user.userId, name, actor.via)
+    : disable(environmentId, stored, user.userId, name, actor.via);
 }
 
 type EnableOutcome =
@@ -162,7 +193,8 @@ async function enable(
   environmentId: string,
   stored: ServiceWithServer,
   actorId: string,
-  name: string
+  name: string,
+  via: WriteVia | undefined
 ): Promise<DbClientAccess> {
   const reason = dbClientUnavailableReason({
     dbKind: stored.dbKind,
@@ -362,7 +394,7 @@ async function enable(
       action: ACTION,
       entityType: "environment",
       entityId: environmentId,
-      data: { environment: name, enabled: "true" },
+      data: { environment: name, enabled: "true", ...viaActivityData(via) },
     });
   }
   return view(result.row);
@@ -380,7 +412,8 @@ async function disable(
   environmentId: string,
   stored: ServiceWithServer,
   actorId: string,
-  name: string
+  name: string,
+  via: WriteVia | undefined
 ): Promise<DbClientAccess> {
   // Off first and committed: no new DB client session starts, even if the
   // database server can't be reached to drop the login.
@@ -397,7 +430,7 @@ async function disable(
       action: ACTION,
       entityType: "environment",
       entityId: environmentId,
-      data: { environment: name, enabled: "false" },
+      data: { environment: name, enabled: "false", ...viaActivityData(via) },
     });
   }
   // Open sessions keep their connections otherwise (dropping a role

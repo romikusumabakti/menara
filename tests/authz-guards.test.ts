@@ -522,18 +522,39 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     saveMailpitSettings: /environment: \["update"\]/,
     testMailpitConnection: /environment: \["update"\]/,
   },
+  // The session routes and the agents' scope cores share one core each
+  // (database-actor's actors; an agent's org rights and strong sign-in
+  // stand on its consumed approval, approvedScopeActor).
   "server/services/environments.ts": {
     // The placement policy of the bound servers decides (canPlaceEnvironment),
     // checked by validateNewEnvironment (below).
-    createEnvironment: /validateNewEnvironment\(/,
-    updateEnvironment: /environment: \["update"\]/,
-    deleteEnvironment: /environment: \["delete"\][\s\S]*server: \["manage"\]/,
+    createEnvironment: /return createEnvironmentAs\(sessionActor,/,
+    createEnvironmentFor:
+      /return createEnvironmentAs\(await approvedScopeActor\(scope, via\),/,
+    createEnvironmentAs: /validateNewEnvironment\(/,
+    updateEnvironment: /return updateEnvironmentAs\(sessionActor,/,
+    updateEnvironmentFor:
+      /return updateEnvironmentAs\(await approvedScopeActor\(scope, via\),/,
+    updateEnvironmentAs: /actor\.require\([\s\S]*environment: \["update"\]/,
+    deleteEnvironment: /return removeEnvironmentAs\(sessionActor,/,
+    deleteEnvironmentFor:
+      /return removeEnvironmentAs\(await approvedScopeActor\(scope, via\),/,
+    removeEnvironmentAs:
+      /environment: \["delete"\][\s\S]*user\.org\.require\(\{ server: \["manage"\] \}\)/,
   },
   "server/services/environment-teardown.ts": {
-    startTeardown: /environment: \["delete"\]/,
-    retryTeardown: /environment: \["delete"\]/,
-    cancelTeardown: /environment: \["delete"\]/,
-    getTeardown: /project: \["read"\]/,
+    startTeardown: /return startTeardownAs\(sessionActor,/,
+    startTeardownFor: /return startTeardownAs\(\s*await approvedScopeActor\(/,
+    startTeardownAs: /actor\.require\([\s\S]*environment: \["delete"\]/,
+    retryTeardown: /return retryTeardownAs\(sessionActor,/,
+    retryTeardownFor: /return retryTeardownAs\(\s*await approvedScopeActor\(/,
+    retryTeardownAs: /actor\.require\([\s\S]*environment: \["delete"\]/,
+    cancelTeardown: /return cancelTeardownAs\(sessionActor,/,
+    cancelTeardownFor: /return cancelTeardownAs\(\s*await approvedScopeActor\(/,
+    cancelTeardownAs: /actor\.require\([\s\S]*environment: \["delete"\]/,
+    getTeardown: /return teardownStatusAs\(sessionActor,/,
+    getTeardownFor: /return teardownStatusAs\(scopeActor\(scope\),/,
+    teardownStatusAs: /project: \["read"\]/,
   },
   "server/services/project-members.ts": {
     listMemberCandidates: /member: \["manage"\]/,
@@ -608,7 +629,7 @@ describe("issue writes validate their references", () => {
 
 describe("environment writes validate their owner", () => {
   const source = readFileSync("server/services/environments.ts", "utf8");
-  for (const fn of ["validateNewEnvironment", "updateEnvironment"]) {
+  for (const fn of ["validateNewEnvironment", "updateEnvironmentAs"]) {
     it(`${fn} checks owner eligibility`, () => {
       expect(body(source, fn)).toMatch(/ownerIdToVerify\(/);
       expect(body(source, fn)).toMatch(/requireEligibleOwner\(/);
@@ -907,7 +928,7 @@ describe("environment infrastructure bindings need server:manage", () => {
       /createdBindings\([\s\S]*requireEnvironmentPlacement\(/
     );
     expect(check).toMatch(/requireNoSharedDbOverlap\(/);
-    const fn = body(source, "createEnvironment");
+    const fn = body(source, "createEnvironmentAs");
     expect(fn.indexOf("validateNewEnvironment(")).toBeGreaterThan(-1);
     expect(fn.indexOf("validateNewEnvironment(")).toBeLessThan(
       fn.indexOf("try {")
@@ -915,7 +936,7 @@ describe("environment infrastructure bindings need server:manage", () => {
     expect(source).toMatch(/canPlaceEnvironment\(/);
   });
   it("updateEnvironment checks placement on a project move or binding change", () => {
-    const fn = body(source, "updateEnvironment");
+    const fn = body(source, "updateEnvironmentAs");
     expect(fn).toMatch(
       /targetProjectId !== stored\.projectId[\s\S]*requireEnvironmentPlacement\([\s\S]*changesBindings\([\s\S]*requireEnvironmentPlacement\(/
     );
@@ -924,9 +945,9 @@ describe("environment infrastructure bindings need server:manage", () => {
     );
   });
   it("updateEnvironment requires server:manage when an infra field changes", () => {
-    const fn = body(source, "updateEnvironment");
+    const fn = body(source, "updateEnvironmentAs");
     expect(fn).toMatch(
-      /changedInfraFields\([\s\S]*requireOrgPermission\(\{ server: \["manage"\] \}\)/
+      /changedInfraFields\([\s\S]*user\.org\.requirePermission\(\{ server: \["manage"\] \}\)/
     );
     // The check must run before the try block, so ForbiddenError propagates.
     expect(fn.indexOf("changedInfraFields(")).toBeLessThan(fn.indexOf("try {"));

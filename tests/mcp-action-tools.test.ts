@@ -13,6 +13,7 @@ import { MCP_RESOURCE } from "@/lib/mcp/config";
 import {
   canOrgAccess,
   canProject,
+  type OrgPermissions,
   type ProjectPermissions,
   projectRoleForOrgRole,
   requiresStrongSignIn,
@@ -502,12 +503,76 @@ function deployListing(scope: AccessScope): string[] {
   ];
 }
 
+// Task 11's environment tools: listed to whoever holds any statement the
+// tool can need (a project one, or an org one for admin-only inputs).
+const ENVIRONMENT_READS: Record<string, ProjectPermissions[]> = {
+  get_teardown: [{ project: ["read"] }],
+  get_environment_domain: [{ deploy: ["view"] }],
+  list_domain_access_policies: [{ deploy: ["configure"] }],
+  get_environment_storage: [{ project: ["read"] }],
+};
+const ENVIRONMENT_WRITES: Record<
+  string,
+  { project?: ProjectPermissions; org?: OrgPermissions[] }
+> = {
+  create_environment: { project: { environment: ["create"] } },
+  update_environment: {
+    project: { environment: ["update"] },
+    org: [{ server: ["manage"] }],
+  },
+  delete_environment: { org: [{ server: ["manage"] }] },
+  start_teardown: {
+    project: { environment: ["delete"] },
+    org: [{ server: ["manage"] }, { integration: ["manage"] }],
+  },
+  retry_teardown: {
+    project: { environment: ["delete"] },
+    org: [{ server: ["manage"] }, { integration: ["manage"] }],
+  },
+  cancel_teardown: {
+    project: { environment: ["delete"] },
+    org: [{ server: ["manage"] }],
+  },
+  set_environment_domain: {
+    project: { deploy: ["configure"] },
+    org: [{ server: ["manage"] }],
+  },
+  remove_environment_domain: { project: { deploy: ["configure"] } },
+  set_environment_storage: { project: { environment: ["update"] } },
+  remove_environment_storage: { project: { environment: ["update"] } },
+  enable_assistant_db_access: { org: [{ server: ["manage"] }] },
+  disable_assistant_db_access: { org: [{ server: ["manage"] }] },
+  enable_db_client_access: { org: [{ server: ["manage"] }] },
+  disable_db_client_access: { org: [{ server: ["manage"] }] },
+};
+
+function environmentListing(scope: AccessScope): string[] {
+  const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
+    Object.values(scope.projectRoles).some((role) =>
+      canProject(role, statement)
+    ) ||
+    (orgRoleToo && canProject(projectRoleForOrgRole(scope.orgRole), statement));
+  return [
+    ...Object.entries(ENVIRONMENT_READS)
+      .filter(([, statements]) => statements.some((s) => held(s, true)))
+      .map(([name]) => name),
+    ...Object.entries(ENVIRONMENT_WRITES)
+      .filter(
+        ([, { project, org }]) =>
+          (project !== undefined && held(project, false)) ||
+          (org ?? []).some((perms) => canOrgAccess(scope.orgRole, perms))
+      )
+      .map(([name]) => name),
+  ];
+}
+
 function previousListing(scope: AccessScope): string[] {
   const reads = [
     ...autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name),
     ...dbClientListing(scope),
     ...databaseListing(scope),
     ...deployListing(scope),
+    ...environmentListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) =>

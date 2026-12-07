@@ -1,12 +1,13 @@
 import { and, eq } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { assistantDbUnavailableReason } from "@/lib/assistant-db/availability";
 import {
   AssistantDbLoginRefused,
   disableAssistantDbLogin,
   enableAssistantDbLogin,
 } from "@/lib/assistant-db/provision";
-import { requireOrgGrant, requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import type { ServiceWithServer } from "@/lib/db/schema";
 import { environmentServices } from "@/lib/db/schema";
@@ -22,6 +23,11 @@ import { findService } from "@/lib/services";
 import { tearingDownIn } from "@/lib/teardown/guard";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import {
+  approvedScopeActor,
+  type DatabaseActor,
+  sessionActor,
+} from "@/server/services/database-actor";
 import { teardownRunningError } from "@/server/services/teardown-runs";
 
 // The Assistant's read-only database login per environment (Stage 9 spec
@@ -79,18 +85,43 @@ export async function setAssistantDbAccess(
   environmentId: string,
   enabled: boolean
 ): Promise<AssistantDbAccess> {
-  const { session } = await requireProjectPermission(
+  return setAccess(sessionActor, environmentId, enabled);
+}
+
+/**
+ * setAssistantDbAccess for a scope (an agent's): org server:manage stands on a strong
+ * approval of the call; the activity row names the agent.
+ */
+export async function setAssistantDbAccessFor(
+  scope: AccessScope,
+  environmentId: string,
+  enabled: boolean,
+  via?: WriteVia
+): Promise<AssistantDbAccess> {
+  return setAccess(
+    await approvedScopeActor(scope, via),
+    environmentId,
+    enabled
+  );
+}
+
+async function setAccess(
+  actor: DatabaseActor,
+  environmentId: string,
+  enabled: boolean
+): Promise<AssistantDbAccess> {
+  const user = await actor.require(
     { environmentId },
     { environment: ["update"] }
   );
-  requireOrgGrant(session, { server: ["manage"] });
+  user.org.require({ server: ["manage"] });
   const environment = await loadEnvironmentWithServers(environmentId);
   const stored = environment ? findService(environment, "db") : undefined;
   if (!stored) return refuse(409, "assistantDbNoDatabase");
   const name = (await environmentName(environmentId)) ?? "";
   return enabled
-    ? enable(environmentId, stored, session.user.id, name)
-    : disable(environmentId, stored, session.user.id, name);
+    ? enable(environmentId, stored, user.userId, name, actor.via)
+    : disable(environmentId, stored, user.userId, name, actor.via);
 }
 
 const serviceRow = (id: string) => eq(environmentServices.id, id);
@@ -99,7 +130,8 @@ async function enable(
   environmentId: string,
   stored: ServiceWithServer,
   actorId: string,
-  name: string
+  name: string,
+  via: WriteVia | undefined
 ): Promise<AssistantDbAccess> {
   const reason = assistantDbUnavailableReason({
     dbKind: stored.dbKind,
@@ -197,7 +229,7 @@ async function enable(
       action: ACTION,
       entityType: "environment",
       entityId: environmentId,
-      data: { environment: name, enabled: "true" },
+      data: { environment: name, enabled: "true", ...viaActivityData(via) },
     });
   }
   return view(result.row);
@@ -207,7 +239,8 @@ async function disable(
   environmentId: string,
   stored: ServiceWithServer,
   actorId: string,
-  name: string
+  name: string,
+  via: WriteVia | undefined
 ): Promise<AssistantDbAccess> {
   // Off first and committed: the Assistant stops querying at once, even if
   // the database server can't be reached to drop the login.
@@ -227,7 +260,7 @@ async function disable(
       action: ACTION,
       entityType: "environment",
       entityId: environmentId,
-      data: { environment: name, enabled: "false" },
+      data: { environment: name, enabled: "false", ...viaActivityData(via) },
     });
   }
   // The DB client's read sessions use this login: close them (dropping

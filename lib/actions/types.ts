@@ -149,6 +149,13 @@ type RiskByInput<I> = {
   decide(input: I, env?: Pick<TargetEnvironment, "engine">): ActionRisk;
 }["decide"];
 
+// Whether the UI requires a strong sign-in for this input; an environment
+// action also reads the target's kind (production needs an admin's strong
+// sign-in). Without the target it must answer for any kind.
+type StrongByInput<I> = {
+  decide(input: I, env?: Pick<TargetEnvironment, "kind">): boolean;
+}["decide"];
+
 /** One UI permission statement, on a project (the target's) or the org. */
 export type ActionPermission =
   | { project: ProjectPermissions }
@@ -179,8 +186,8 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
    * different one per variant (a service stop vs a restart).
    */
   permission: ActionPermission | PerInputPermission<z.infer<I>>;
-  /** The UI requires a strong sign-in. */
-  strong: boolean | ByInput<z.infer<I>, boolean>;
+  /** The UI requires a strong sign-in (per input, and target kind). */
+  strong: boolean | StrongByInput<z.infer<I>>;
   environment: ActionEnvironment;
   risk: ActionRisk | RiskByInput<z.infer<I>>;
   /** The call interrupts a running service (a stop; spec Goal 1 b). */

@@ -5259,7 +5259,9 @@
       "applyEdits": "Edit table rows",
       "commit": "Commit a database transaction",
       "rollback": "Roll back a database transaction",
-      "cancel": "Cancel a running query"
+      "cancel": "Cancel a running query",
+      "enableAccess": "Turn on DB client access",
+      "disableAccess": "Turn off DB client access"
     },
     "databases": {
       "list": "List databases",
@@ -5299,6 +5301,32 @@
     "repositories": {
       "import": "Import a repository",
       "importOptions": "List importable repositories"
+    },
+    "environments": {
+      "create": "Create an environment",
+      "update": "Change an environment",
+      "delete": "Remove an environment from Menara"
+    },
+    "teardown": {
+      "get": "Get a teardown",
+      "start": "Delete an environment for good",
+      "retry": "Retry a teardown",
+      "cancel": "Cancel a teardown"
+    },
+    "domains": {
+      "get": "Get an environment's domain",
+      "accessPolicies": "List domain Access policies",
+      "add": "Set an environment's domain",
+      "remove": "Remove an environment's domain"
+    },
+    "storage": {
+      "get": "Get an environment's storage",
+      "update": "Set an environment's storage",
+      "remove": "Remove an environment's storage"
+    },
+    "assistantDb": {
+      "enable": "Turn on Assistant database access",
+      "disable": "Turn off Assistant database access"
     }
   }
 }

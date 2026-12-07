@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
-import { assertStrongSession, requireProjectPermission } from "@/lib/authz";
+import type { AccessScope } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -20,6 +21,12 @@ import {
 import { badRequest, CodedHTTPException, notFound } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 import {
+  approvedScopeActor,
+  type DatabaseActor,
+  scopeActor,
+  sessionActor,
+} from "@/server/services/database-actor";
+import {
   changesS3Location,
   SECRET_REQUIRED_FOR_LOCATION_CHANGE,
 } from "@/server/services/s3-connections";
@@ -37,15 +44,17 @@ import {
 // backup destination (409 s3BackupDestinationOverlap); one that became
 // restricted later (an admin moved the destination onto it) can still be
 // removed or replaced by one outside it. Every save and remove also drains
-// the environment's old s3_connections rows (lib/environment-storage).
+// the environment's old s3_connections rows (lib/environment-storage). An
+// agent (the `…For(scope)` variants) manages it on a strong approval of its
+// call, its strong sign-in; it never reads the secret either.
 
 const VIEW = { project: ["read"] } as const;
 const MANAGE = { environment: ["update"] } as const;
 
-async function requireManage(environmentId: string) {
-  const access = await requireProjectPermission({ environmentId }, MANAGE);
-  assertStrongSession(access.session);
-  return access;
+async function requireManage(actor: DatabaseActor, environmentId: string) {
+  const user = await actor.require({ environmentId }, MANAGE);
+  user.org.requireStrong();
+  return user;
 }
 
 async function nameOf(environmentId: string): Promise<string> {
@@ -128,7 +137,22 @@ async function toSafeChecked(
 export async function getEnvironmentStorage(
   environmentId: string
 ): Promise<SafeEnvironmentStorage | null> {
-  await requireProjectPermission({ environmentId }, VIEW);
+  return storageOf(sessionActor, environmentId);
+}
+
+/** getEnvironmentStorage for a scope (an agent's read; no secret). */
+export async function getEnvironmentStorageFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<SafeEnvironmentStorage | null> {
+  return storageOf(scopeActor(scope), environmentId);
+}
+
+async function storageOf(
+  actor: DatabaseActor,
+  environmentId: string
+): Promise<SafeEnvironmentStorage | null> {
+  await actor.require({ environmentId }, VIEW);
   const [row] = await db
     .select()
     .from(environmentStorage)
@@ -149,7 +173,29 @@ export async function saveEnvironmentStorage(
   environmentId: string,
   input: EnvironmentStorageInput
 ): Promise<SafeEnvironmentStorage> {
-  const { session } = await requireManage(environmentId);
+  return saveStorage(sessionActor, environmentId, input);
+}
+
+/** saveEnvironmentStorage for a scope (an agent's); the activity row names it. */
+export async function saveEnvironmentStorageFor(
+  scope: AccessScope,
+  environmentId: string,
+  input: EnvironmentStorageInput,
+  via?: WriteVia
+): Promise<SafeEnvironmentStorage> {
+  return saveStorage(
+    await approvedScopeActor(scope, via),
+    environmentId,
+    input
+  );
+}
+
+async function saveStorage(
+  actor: DatabaseActor,
+  environmentId: string,
+  input: EnvironmentStorageInput
+): Promise<SafeEnvironmentStorage> {
+  const user = await requireManage(actor, environmentId);
   const location = await locationOf(input);
   await refuseBackupDestinationOverlap(location);
   const environment = await nameOf(environmentId);
@@ -195,11 +241,15 @@ export async function saveEnvironmentStorage(
   // An unchanged re-save without a new secret is no configuration change.
   if (fields.length > 0) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: user.userId,
       action: "storage.configured",
       entityType: "environment",
       entityId: environmentId,
-      data: { environment, fields: fields.join(", ") },
+      data: {
+        environment,
+        fields: fields.join(", "),
+        ...viaActivityData(actor.via),
+      },
     });
   }
   // Never restricted: the overlap check above refused those.
@@ -213,7 +263,26 @@ export async function saveEnvironmentStorage(
 export async function removeEnvironmentStorage(
   environmentId: string
 ): Promise<void> {
-  const { session } = await requireManage(environmentId);
+  await removeStorage(sessionActor, environmentId);
+}
+
+/**
+ * removeEnvironmentStorage for a scope (an agent's); the activity row names
+ * it. Whether a storage was there to remove.
+ */
+export async function removeEnvironmentStorageFor(
+  scope: AccessScope,
+  environmentId: string,
+  via?: WriteVia
+): Promise<boolean> {
+  return removeStorage(await approvedScopeActor(scope, via), environmentId);
+}
+
+async function removeStorage(
+  actor: DatabaseActor,
+  environmentId: string
+): Promise<boolean> {
+  const user = await requireManage(actor, environmentId);
   const environment = await nameOf(environmentId);
   const removed = await db.transaction(async (tx) => {
     const rows = await tx
@@ -223,14 +292,15 @@ export async function removeEnvironmentStorage(
     await drainLegacyConnections(tx, environmentId);
     return rows.length > 0;
   });
-  if (!removed) return;
+  if (!removed) return false;
   await recordActivity({
-    actorId: session.user.id,
+    actorId: user.userId,
     action: "storage.removed",
     entityType: "environment",
     entityId: environmentId,
-    data: { environment },
+    data: { environment, ...viaActivityData(actor.via) },
   });
+  return true;
 }
 
 export type EnvironmentStorageTestResult =
@@ -250,7 +320,7 @@ export async function testEnvironmentStorage(
   environmentId: string,
   input: EnvironmentStorageInput
 ): Promise<EnvironmentStorageTestResult> {
-  await requireManage(environmentId);
+  await requireManage(sessionActor, environmentId);
   const location = await locationOf(input);
   await refuseBackupDestinationOverlap(location);
   let secretKey = input.secretKey || undefined;

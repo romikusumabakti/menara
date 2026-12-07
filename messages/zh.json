@@ -5259,7 +5259,9 @@
       "applyEdits": "编辑表行",
       "commit": "提交数据库事务",
       "rollback": "回滚数据库事务",
-      "cancel": "取消正在运行的查询"
+      "cancel": "取消正在运行的查询",
+      "enableAccess": "开启数据库客户端访问",
+      "disableAccess": "关闭数据库客户端访问"
     },
     "databases": {
       "list": "列出数据库",
@@ -5299,6 +5301,32 @@
     "repositories": {
       "import": "导入仓库",
       "importOptions": "列出可导入的仓库"
+    },
+    "environments": {
+      "create": "创建环境",
+      "update": "更改环境",
+      "delete": "从 Menara 中移除环境"
+    },
+    "teardown": {
+      "get": "查看拆除",
+      "start": "永久删除环境",
+      "retry": "重试拆除",
+      "cancel": "取消拆除"
+    },
+    "domains": {
+      "get": "查看环境域名",
+      "accessPolicies": "列出域名 Access 策略",
+      "add": "设置环境域名",
+      "remove": "移除环境域名"
+    },
+    "storage": {
+      "get": "查看环境存储",
+      "update": "设置环境存储",
+      "remove": "移除环境存储"
+    },
+    "assistantDb": {
+      "enable": "开启助手数据库访问",
+      "disable": "关闭助手数据库访问"
     }
   }
 }

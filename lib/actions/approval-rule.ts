@@ -60,6 +60,17 @@ export function riskOf(
     : def.risk;
 }
 
+/** Whether the UI requires a strong sign-in for this input on `env`. */
+export function strongOf(
+  def: Pick<ActionDefinition, "strong">,
+  input: unknown,
+  env?: Pick<TargetEnvironment, "kind"> | null
+): boolean {
+  return typeof def.strong === "function"
+    ? def.strong(input, env ?? undefined)
+    : def.strong;
+}
+
 /**
  * `env` is the environment the input targets; null when none was resolved.
  * For an agentRule/dbClient action that counts as unset (fail closed); an
@@ -86,7 +97,7 @@ export function needsApproval(
   if (def.interrupts !== undefined && byInput(def.interrupts, input)) {
     reasons.add("stop");
   }
-  if (byInput(def.strong, input)) reasons.add("strong");
+  if (strongOf(def, input, env)) reasons.add("strong");
   if (def.environment === "dbClient") {
     for (const reason of dbClientReasons(env, risk, scope)) {
       reasons.add(reason);

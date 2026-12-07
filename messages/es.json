@@ -5259,7 +5259,9 @@
       "applyEdits": "Editar filas de una tabla",
       "commit": "Confirmar una transacción de base de datos",
       "rollback": "Revertir una transacción de base de datos",
-      "cancel": "Cancelar una consulta en curso"
+      "cancel": "Cancelar una consulta en curso",
+      "enableAccess": "Activar el acceso del cliente de BD",
+      "disableAccess": "Desactivar el acceso del cliente de BD"
     },
     "databases": {
       "list": "Listar bases de datos",
@@ -5299,6 +5301,32 @@
     "repositories": {
       "import": "Importar un repositorio",
       "importOptions": "Listar repositorios importables"
+    },
+    "environments": {
+      "create": "Crear un entorno",
+      "update": "Cambiar un entorno",
+      "delete": "Quitar un entorno de Menara"
+    },
+    "teardown": {
+      "get": "Ver un desmantelamiento",
+      "start": "Eliminar un entorno definitivamente",
+      "retry": "Reintentar un desmantelamiento",
+      "cancel": "Cancelar un desmantelamiento"
+    },
+    "domains": {
+      "get": "Ver el dominio de un entorno",
+      "accessPolicies": "Listar las políticas de Access del dominio",
+      "add": "Configurar el dominio de un entorno",
+      "remove": "Quitar el dominio de un entorno"
+    },
+    "storage": {
+      "get": "Ver el almacenamiento de un entorno",
+      "update": "Configurar el almacenamiento de un entorno",
+      "remove": "Quitar el almacenamiento de un entorno"
+    },
+    "assistantDb": {
+      "enable": "Activar el acceso del Asistente a la base de datos",
+      "disable": "Desactivar el acceso del Asistente a la base de datos"
     }
   }
 }

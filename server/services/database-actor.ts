@@ -1,5 +1,6 @@
 import {
   type AccessScope,
+  decideOrgAccess,
   ForbiddenError,
   type ProjectTarget,
   requireAnyProjectPermissionIn,
@@ -7,16 +8,23 @@ import {
   scopeGrantRole,
 } from "@/lib/access-scope";
 import type { WriteVia } from "@/lib/activity";
+import { consumedApproval } from "@/lib/approvals/consumed";
 import {
+  assertStrongSession,
+  orgGrantAllows,
   orgGrantRole,
   requireAnyProjectPermission,
+  requireOrgGrant,
+  requireOrgPermission,
   requireProjectPermission,
 } from "@/lib/authz";
 import {
+  canOrg,
   canOrgAccess,
   type OrgPermissions,
   type ProjectPermissions,
   type ProjectRole,
+  requiresStrongSignIn,
 } from "@/lib/permissions";
 import {
   STRONG_SIGN_IN_CODE,
@@ -28,7 +36,27 @@ import {
 // databases.ts, backups.ts and previous-copies.ts, and the deploy cores
 // (deploys.ts targets, releases.ts, deploys-import.ts), take one, so the
 // session routes keep their exact checks and the `…For(scope)` variants run
-// the same ones on the scope.
+// the same ones on the scope. The environment cores (environments.ts,
+// environment-teardown.ts, -domains, -storage, -assistant-db and
+// db-client-access.ts) also check org rights and the strong sign-in through
+// the acting user's `org` checks: a session's sign-in, or for a scope the
+// approval its call consumed (approvedScopeActor).
+
+/**
+ * The org-level checks a project action makes on top of its statement, as
+ * lib/authz makes them on a session: for a scope, a consumed approval
+ * decided with a strong sign-in is its strong sign-in.
+ */
+export type OrgChecks = {
+  /** orgGrantAllows: the role allows it, strong-only rights on a strong sign-in. */
+  allows(perms: OrgPermissions): boolean;
+  /** requireOrgGrant: 403, or the coded strong-sign-in 403. */
+  require(perms: OrgPermissions): void;
+  /** requireOrgPermission (the engineer grant counts). */
+  requirePermission(perms: OrgPermissions): Promise<void>;
+  /** assertStrongSession. */
+  requireStrong(): void;
+};
 
 /** The person a check let through. */
 export type ActingUser = {
@@ -43,6 +71,13 @@ export type ActingUser = {
    * a strong sign-in, none for a scope (lib/access-scope#scopeGrantRole).
    */
   readonly grantRole: string | null | undefined;
+  /** Org rights and the strong sign-in, checked as for a session. */
+  org: OrgChecks;
+  /**
+   * The call consumed an approval, which stands in for the typed confirms
+   * the UI asks for (a teardown's name). Never true for a session.
+   */
+  approved: boolean;
 };
 
 export type DatabaseActor = {
@@ -77,6 +112,15 @@ function sessionUser(
     get grantRole() {
       return orgGrantRole(session);
     },
+    org: {
+      allows: (perms) => orgGrantAllows(session, perms),
+      require: (perms) => requireOrgGrant(session, perms),
+      requirePermission: async (perms) => {
+        await requireOrgPermission(perms);
+      },
+      requireStrong: () => assertStrongSession(session),
+    },
+    approved: false,
   };
 }
 
@@ -98,13 +142,46 @@ export const sessionActor: DatabaseActor = {
   },
 };
 
-/** A scope (an agent's); never a strong sign-in. */
-export function scopeActor(scope: AccessScope, via?: WriteVia): DatabaseActor {
+const weakSignIn = () =>
+  new ForbiddenError(STRONG_SIGN_IN_MESSAGE, STRONG_SIGN_IN_CODE);
+
+/** A scope's org checks; `strong` when its approval stands for the sign-in. */
+function scopeOrgChecks(scope: AccessScope, strong: boolean): OrgChecks {
+  return {
+    allows: (perms) =>
+      canOrg(scope.orgRole, perms) && (strong || !requiresStrongSignIn(perms)),
+    require: (perms) => {
+      if (!canOrg(scope.orgRole, perms)) throw new ForbiddenError();
+      if (requiresStrongSignIn(perms) && !strong) throw weakSignIn();
+    },
+    requirePermission: async (perms) =>
+      decideOrgAccess(scope.orgRole, perms, strong),
+    requireStrong: () => {
+      if (!strong) throw weakSignIn();
+    },
+  };
+}
+
+/** What the approval a scope's call consumed stands in for. */
+type ScopeApproval = { approved: boolean; strong: boolean };
+
+/**
+ * A scope (an agent's). Without `approval` never a strong sign-in; with a
+ * strong one (approvedScopeActor) its grant role and org checks are those
+ * of a strong sign-in.
+ */
+export function scopeActor(
+  scope: AccessScope,
+  via?: WriteVia,
+  approval: ScopeApproval = { approved: false, strong: false }
+): DatabaseActor {
   const user = (access: { role: ProjectRole; projectId: string }) => ({
     userId: scope.userId,
     orgRole: scope.orgRole,
     ...access,
-    grantRole: scopeGrantRole(scope),
+    grantRole: approval.strong ? scope.orgRole : scopeGrantRole(scope),
+    org: scopeOrgChecks(scope, approval.strong),
+    approved: approval.approved,
   });
   return {
     via,
@@ -117,6 +194,26 @@ export function scopeActor(scope: AccessScope, via?: WriteVia): DatabaseActor {
       );
     },
   };
+}
+
+/**
+ * A scope's actor for a call that may stand on its approval: the approval
+ * `via` names, read back as the person's consumed row, is the typed confirm
+ * the UI asks for and, when it was decided with a strong sign-in, the strong
+ * sign-in. `via.approvalId` is set only by lib/actions/run-agent.ts from the
+ * approval it consumed for this very call (see requireApprovedOrgPermissionIn).
+ */
+export async function approvedScopeActor(
+  scope: AccessScope,
+  via: WriteVia | undefined
+): Promise<DatabaseActor> {
+  const approval = via?.approvalId
+    ? await consumedApproval(via.approvalId, scope.userId)
+    : null;
+  return scopeActor(scope, via, {
+    approved: approval !== null,
+    strong: approval?.strong ?? false,
+  });
 }
 
 /**

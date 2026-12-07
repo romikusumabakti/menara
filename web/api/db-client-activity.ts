@@ -26,9 +26,11 @@ export function recordDbSessionActivity(
   target: Target,
   inTransaction?: boolean | null
 ): void {
-  activity.set(keyOf(target), {
+  const key = keyOf(target);
+  // An answer that doesn't say (the object list) keeps what was known.
+  activity.set(key, {
     at: Date.now(),
-    inTransaction: inTransaction ?? null,
+    inTransaction: inTransaction ?? activity.get(key)?.inTransaction ?? null,
   });
   for (const listener of listeners) listener();
 }

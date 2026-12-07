@@ -97,7 +97,9 @@ export function reviewEdits(
   const tableMeta = {
     columns: meta.columns.map((c) => c.name),
     primaryKey: meta.primaryKey,
-    types: Object.fromEntries(meta.columns.map((c) => [c.name, c.type])),
+    types: Object.fromEntries(
+      meta.columns.map((c) => [c.name, c.baseType ?? c.type])
+    ),
   };
   return edits.map((edit) => {
     try {

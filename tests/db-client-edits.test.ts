@@ -193,3 +193,76 @@ describe("typed key parameters (fix round 1)", () => {
     ).toBe('DELETE FROM "app"."items" WHERE "id" = $1');
   });
 });
+
+describe("numeric text and typed parameters (fix round 2)", () => {
+  it("recognises numeric types only as plain scalars (no arrays, no money)", async () => {
+    const { isNumericType } = await import("@/lib/db-client/edits");
+    for (const type of [
+      "integer",
+      "bigint(20) unsigned",
+      "int(11) unsigned zerofill",
+      "numeric(10,2)",
+      "double precision",
+      "decimal(38,10)",
+      "real",
+    ]) {
+      expect(isNumericType(type), type).toBe(true);
+    }
+    for (const type of [
+      "integer[]",
+      "numeric(10,2)[]",
+      "money",
+      "smallmoney",
+      "interval",
+      "int4range",
+      "text",
+    ]) {
+      expect(isNumericType(type), type).toBe(false);
+    }
+  });
+
+  it("accepts only whole numbers for integer types, without a sign when unsigned", async () => {
+    const { numberTextFits } = await import("@/lib/db-client/edits");
+    expect(numberTextFits("bigint", "-12")).toBe(true);
+    expect(numberTextFits("bigint", "+9007199254740993")).toBe(true);
+    for (const v of ["1.5", "1e3", " 1", ""]) {
+      expect(numberTextFits("int(11)", v), v).toBe(false);
+    }
+    expect(numberTextFits("bigint(20) unsigned", "-1")).toBe(false);
+    expect(numberTextFits("bigint(20) unsigned", "1")).toBe(true);
+    expect(numberTextFits("numeric(10,2)", "-1.5e3")).toBe(true);
+    expect(numberTextFits("numeric(10,2)", "abc")).toBe(false);
+    // Not numeric: anything goes.
+    expect(numberTextFits("text", "abc")).toBe(true);
+  });
+
+  it("SQL Server: a filter value is cast to varchar(max) (never cut), or left nvarchar when it has non-ASCII text", async () => {
+    const { typedPlaceholder } = await import("@/lib/db-client/edits");
+    expect(typedPlaceholder("mssql", "varchar(5)", 1)).toBe(
+      "CAST(@p1 AS varchar(5))"
+    );
+    expect(
+      typedPlaceholder("mssql", "varchar(5)", 1, { filterValue: "abcdefgh" })
+    ).toBe("CAST(@p1 AS varchar(max))");
+    expect(
+      typedPlaceholder("mssql", "char(5)", 2, { filterValue: "abc" })
+    ).toBe("CAST(@p2 AS varchar(max))");
+    expect(
+      typedPlaceholder("mssql", "varchar(50)", 3, { filterValue: "Çé日本" })
+    ).toBe("@p3");
+  });
+
+  it("types an alias-typed key by its base type", () => {
+    expect(
+      buildEditStatement(
+        "mssql",
+        { table, op: "delete", key: { code: "a-b" } },
+        {
+          columns: ["code"],
+          primaryKey: ["code"],
+          types: { code: "varchar(20)" },
+        }
+      ).sql
+    ).toBe("DELETE FROM [app].[items] WHERE [code] = CAST(@p1 AS varchar(20))");
+  });
+});

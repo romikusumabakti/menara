@@ -304,7 +304,7 @@ describe("typed parameters and numeric values (fix round 1)", () => {
     primaryKey: ["code"],
   };
 
-  it("SQL Server compares char/varchar columns with a parameter of the column's own type", () => {
+  it("SQL Server compares char/varchar columns with a varchar parameter (keys: the column's own type)", () => {
     const plan = planTableRead("mssql", VARCHAR_KEY, {
       schema: "dbo",
       table: "t",
@@ -315,7 +315,7 @@ describe("typed parameters and numeric values (fix round 1)", () => {
       ],
     });
     expect(plan.sql).toBe(
-      "SELECT [code], [name], [note] FROM [dbo].[t] WHERE [name] >= CAST(@p1 AS char(10)) AND [note] = @p2 AND ([code] > CAST(@p3 AS varchar(20))) ORDER BY [code] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
+      "SELECT [code], [name], [note] FROM [dbo].[t] WHERE [name] >= CAST(@p1 AS varchar(max)) AND [note] = @p2 AND ([code] > CAST(@p3 AS varchar(20))) ORDER BY [code] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
     );
   });
 
@@ -395,5 +395,82 @@ describe("typed parameters and numeric values (fix round 1)", () => {
     expect(plan.sql).toBe(
       "SELECT [t].[id], CONVERT(varchar(64), [t].[amount]) AS [amount] FROM [dbo].[t] AS [t] ORDER BY [t].[amount] DESC, [t].[id] ASC OFFSET 0 ROWS FETCH NEXT 1001 ROWS ONLY"
     );
+  });
+});
+
+describe("fix round 2", () => {
+  const reason = (meta: TableReadMeta, over: Record<string, unknown>) => {
+    try {
+      planTableRead("mysql", meta, { schema: "s", table: "t", ...over });
+      return "accepted";
+    } catch (error) {
+      return (error as TableReadError).reason;
+    }
+  };
+  const INTS: TableReadMeta = {
+    columns: [
+      { name: "id", type: "bigint(20) unsigned", nullable: false },
+      { name: "n", type: "int(11)", nullable: true },
+      { name: "tags", type: "integer[]", nullable: true },
+    ],
+    primaryKey: ["id"],
+  };
+
+  it("refuses fractions and exponents for integer columns, and a sign for unsigned ones", () => {
+    for (const value of ["1.5", "1e3", "-1"]) {
+      expect(
+        reason(INTS, { filters: [{ column: "id", op: "eq", value }] }),
+        value
+      ).toBe("filterValue");
+    }
+    expect(
+      reason(INTS, { filters: [{ column: "n", op: "eq", value: "-1" }] })
+    ).toBe("accepted");
+    expect(
+      reason(INTS, { filters: [{ column: "n", op: "eq", value: "1.5" }] })
+    ).toBe("filterValue");
+    expect(reason(INTS, { after: { key: ["-1"] } })).toBe("cursor");
+  });
+
+  it("treats an array column as not numeric", () => {
+    expect(
+      reason(INTS, { filters: [{ column: "tags", op: "eq", value: "{1,2}" }] })
+    ).toBe("accepted");
+  });
+
+  it("SQL Server casts filter values to varchar(max) and keeps the key's declared length", () => {
+    const meta: TableReadMeta = {
+      columns: [{ name: "code", type: "varchar(5)", nullable: false }],
+      primaryKey: ["code"],
+    };
+    const plan = planTableRead("mssql", meta, {
+      schema: "dbo",
+      table: "t",
+      after: { key: ["abc"] },
+      filters: [{ column: "code", op: "lt", value: "abcdefghij" }],
+    });
+    expect(plan.sql).toContain(
+      "WHERE [code] < CAST(@p1 AS varchar(max)) AND ([code] > CAST(@p2 AS varchar(5)))"
+    );
+  });
+
+  it("casts an alias-typed column by its base type, showing the alias", () => {
+    const meta: TableReadMeta = {
+      columns: [
+        {
+          name: "code",
+          type: "Code",
+          baseType: "varchar(20)",
+          nullable: false,
+        },
+      ],
+      primaryKey: ["code"],
+    };
+    const plan = planTableRead("mssql", meta, {
+      schema: "dbo",
+      table: "t",
+      after: { key: ["a-b"] },
+    });
+    expect(plan.sql).toContain("([code] > CAST(@p1 AS varchar(20)))");
   });
 });

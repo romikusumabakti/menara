@@ -82,7 +82,15 @@ vi.mock("@/web/api/db-client", () => ({
   }),
   dbObjectsQuery: (target: typeof TARGET) => ({
     queryKey: ["db-client", "objects", target.environmentId, target.database],
-    queryFn: () => api.objects(target),
+    // The object list says nothing about the transaction (null).
+    queryFn: () =>
+      recorded(
+        target,
+        Promise.resolve(api.objects(target)).then((catalog) => ({
+          ...catalog,
+          inTransaction: undefined,
+        }))
+      ),
     retry: false,
   }),
   readDbTable: (target: typeof TARGET, ...rest: unknown[]) =>
@@ -90,7 +98,8 @@ vi.mock("@/web/api/db-client", () => ({
       target,
       Promise.resolve(api.read(target, ...rest)).then((page) => ({
         ...page,
-        inTransaction: api.tx,
+        // The fake transaction is app's session's.
+        inTransaction: target.database === "app" && api.tx,
       }))
     ),
   applyDbEdits: (target: typeof TARGET, ...rest: unknown[]) =>
@@ -1008,3 +1017,36 @@ async function pick(trigger: string, option: string) {
   });
   await settle();
 }
+
+describe("fix round 2", () => {
+  const BOTH = [
+    ...DATABASES,
+    {
+      name: "other",
+      isDefault: false,
+      hasPreviousCopy: false,
+      hasUnrecordedPreviousCopy: false,
+    },
+  ];
+
+  it("scopes the banner to its database: none on another one, back on return, Commit on the shown one", async () => {
+    await render({ databases: BOTH });
+    await openTable();
+    await applyOneEdit();
+    expect(countdown()).toContain("Changes applied");
+
+    await render({ databases: BOTH, database: "other" });
+    expect(api.objects).toHaveBeenLastCalledWith({
+      environmentId: ENV,
+      database: "other",
+    });
+    expect(countdown()).toBe("");
+    expect(queryButton("Commit")).toBeNull();
+
+    await render({ databases: BOTH, database: "app" });
+    expect(countdown()).toContain("Changes applied");
+    await click(button("Commit"));
+    expect(api.commit).toHaveBeenCalledTimes(1);
+    expect(api.commit).toHaveBeenCalledWith(TARGET);
+  });
+});

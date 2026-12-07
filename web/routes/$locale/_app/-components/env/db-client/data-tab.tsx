@@ -35,7 +35,10 @@ import {
   dbObjectsQuery,
   rollbackDbEdits,
 } from "@/web/api/db-client";
-import { useDbSessionActivity } from "@/web/api/db-client-activity";
+import {
+  recordDbSessionActivity,
+  useDbSessionActivity,
+} from "@/web/api/db-client-activity";
 import { AccessBadge, type DbClientAccessView } from "./access-badge";
 import { DataGrid, dbTableKey } from "./data-grid";
 import { DbClientAlert } from "./db-client-alert";
@@ -88,7 +91,10 @@ export function DataTab({
     );
   }
   return (
+    // A different database: its own objects, rows, staged changes and
+    // session (remounted, so nothing of the last one carries over).
     <DataWorkspace
+      key={database}
       environmentId={environmentId}
       environmentKind={environmentKind}
       databases={databases}
@@ -133,26 +139,17 @@ function DataWorkspace({
   // web/api/db-client-activity), and the server's idle rollback counted
   // from that last activity.
   const activity = useDbSessionActivity(target);
-  const [open, setOpen] = React.useState(false);
+  // Derived from this database's own record only: another database's
+  // session never shows (or commits) here.
+  const open = activity?.inTransaction === true;
   const [txNote, setTxNote] = React.useState<string | null>(null);
   const [ending, setEnding] = React.useState(false);
-  React.useEffect(() => {
-    if (activity?.inTransaction === true) {
-      setOpen(true);
-      setTxNote(null);
-    } else if (activity?.inTransaction === false) {
-      setOpen(false);
-    }
-  }, [activity]);
   const deadline = open && activity ? activity.at + TX_IDLE_MS : null;
-
-  // A different database: its own objects, rows and session.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on the database only
-  React.useEffect(() => {
-    setPicked(null);
-    setStaged(0);
-    setTxNote(null);
-  }, [database]);
+  // The transaction ended without our Commit / Rollback.
+  const closeHere = (note: string | null) => {
+    recordDbSessionActivity(target, false);
+    setTxNote(note);
+  };
 
   const guard = (action: () => void) => {
     if (staged > 0) setPendingSwitch(() => action);
@@ -166,17 +163,14 @@ function DataWorkspace({
     setEnding(true);
     try {
       await (commit ? commitDbEdits(target) : rollbackDbEdits(target));
-      setOpen(false);
       setTxNote(null);
       toast.success(commit ? t("committed") : t("rolledBack"));
     } catch (error) {
       const failure = failureOf(error);
       if (failure.code === "dbClientNoTransaction") {
-        setOpen(false);
-        setTxNote("ended");
+        closeHere("ended");
       } else if (failure.code === "dbClientTransactionAborted") {
-        setOpen(false);
-        setTxNote(errorText(failure));
+        closeHere(errorText(failure));
       } else {
         setTxNote(errorText(failure));
       }
@@ -214,13 +208,12 @@ function DataWorkspace({
           onCommit={() => void end(true)}
           onRollback={() => void end(false)}
           onExpire={() => {
-            setOpen(false);
-            setTxNote("idle");
+            closeHere("idle");
             void refreshRows();
           }}
         />
       ) : null}
-      {txNote ? (
+      {txNote && !open ? (
         <DbClientAlert>
           <p>
             {txNote === "idle"

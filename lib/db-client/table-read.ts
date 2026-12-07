@@ -1,6 +1,6 @@
 import type { DbColumn } from "@/lib/db-client/catalog";
 import {
-  isNumericType,
+  numberTextFits,
   placeholder,
   quoteIdent,
   typedPlaceholder,
@@ -148,7 +148,6 @@ export function keysetOrder(
     : null;
 }
 
-const NUMBER_TEXT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 const MSSQL_DECIMAL = /^(decimal|numeric)\b/i;
 
 function hexBytes(hex: unknown): Uint8Array | null {
@@ -162,11 +161,7 @@ function hexBytes(hex: unknown): Uint8Array | null {
 
 /** A key part as a parameter: wire text/numbers as they are, bytes as bytes. */
 function keyParam(cell: unknown, type: string | undefined): unknown {
-  if (
-    typeof cell === "string" &&
-    isNumericType(type) &&
-    !NUMBER_TEXT.test(cell)
-  ) {
+  if (typeof cell === "string" && !numberTextFits(type, cell)) {
     throw new TableReadError("cursor");
   }
   if (typeof cell === "string" || typeof cell === "number") return cell;
@@ -213,12 +208,11 @@ function validFilters(meta: TableReadMeta, filters: unknown): TableFilter[] {
     if (typeof f.value !== "string" || f.value.length > MAX_FILTER_VALUE) {
       throw new TableReadError("filterValue", f.column);
     }
-    const type = meta.columns.find((c) => c.name === f.column)?.type;
+    const column = meta.columns.find((c) => c.name === f.column);
     if (
       f.op !== "contains" &&
       f.op !== "startsWith" &&
-      isNumericType(type) &&
-      !NUMBER_TEXT.test(f.value)
+      !numberTextFits(column?.baseType ?? column?.type, f.value)
     ) {
       throw new TableReadError("filterValue", f.column);
     }
@@ -240,12 +234,15 @@ export function planTableRead(
   const keyset = keysetOrder(meta, sort);
   const paging: TablePaging = keyset ? "keyset" : "offset";
 
-  const types = new Map(meta.columns.map((c) => [c.name, c.type]));
+  // Parameters are typed by the base type (an alias type's underlying one).
+  const types = new Map(
+    meta.columns.map((c) => [c.name, c.baseType ?? c.type])
+  );
   // SQL Server decimal columns go out as text under their own name: the
   // column references are qualified so ORDER BY sorts the column.
   const textDecimals =
     engine === "mssql" &&
-    meta.columns.some((c) => MSSQL_DECIMAL.test(c.type.trim()));
+    meta.columns.some((c) => MSSQL_DECIMAL.test((c.baseType ?? c.type).trim()));
   const alias = quoteIdent(engine, "t");
   const qn = (name: string) => quoteIdent(engine, name);
   const q = (name: string) =>
@@ -255,9 +252,11 @@ export function planTableRead(
     params.push(value);
     return placeholder(engine, params.length);
   };
-  const typed = (column: string, value: unknown) => {
+  const typed = (column: string, value: unknown, filterValue?: string) => {
     params.push(value);
-    return typedPlaceholder(engine, types.get(column), params.length);
+    return typedPlaceholder(engine, types.get(column), params.length, {
+      filterValue,
+    });
   };
 
   const where = filters.map((f) => {
@@ -268,7 +267,7 @@ export function planTableRead(
       const like = engine === "postgres" ? "ILIKE" : "LIKE";
       return `${asText(engine, column)} ${like} ${param(likePattern(engine, f.value as string, f.op))} ESCAPE '${ESCAPE}'`;
     }
-    return `${column} ${COMPARE[f.op]} ${typed(f.column, f.value)}`;
+    return `${column} ${COMPARE[f.op]} ${typed(f.column, f.value, f.value)}`;
   });
 
   let offset = 0;
@@ -319,7 +318,7 @@ export function planTableRead(
 
   const columns = meta.columns
     .map((c) =>
-      textDecimals && MSSQL_DECIMAL.test(c.type.trim())
+      textDecimals && MSSQL_DECIMAL.test((c.baseType ?? c.type).trim())
         ? `CONVERT(varchar(64), ${q(c.name)}) AS ${qn(c.name)}`
         : q(c.name)
     )

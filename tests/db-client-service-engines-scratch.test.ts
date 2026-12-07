@@ -409,12 +409,15 @@ function engineChecks(opts: {
       filters: [{ column: "id", op: "eq", value: "9007199254740993" }],
     });
     expect(exact.rows.map((r) => r[0])).toEqual(["9007199254740993"]);
-    await expect(
-      read({ filters: [{ column: "id", op: "eq", value: "abc" }] })
-    ).rejects.toMatchObject({
-      code: "dbClientInvalidRead",
-      params: { reason: "filterValue", column: "id" },
-    });
+    for (const value of ["abc", "1.5", "1e3"]) {
+      await expect(
+        read({ filters: [{ column: "id", op: "eq", value }] }),
+        value
+      ).rejects.toMatchObject({
+        code: "dbClientInvalidRead",
+        params: { reason: "filterValue", column: "id" },
+      });
+    }
     await svc.applyEditsFor(scope("engineer"), ENV_ID, DB, [
       {
         table: { schema: opts.schema, name: "big" },
@@ -796,6 +799,47 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
         }
         expect(seen, `limit ${limit}`).toEqual(ordered);
       }
+    }, 60_000);
+
+    it("pages an alias-typed varchar key by its base type, every row exactly once", async () => {
+      const svc = await import("@/server/services/db-client");
+      const setup = await sqlcmd(
+        [
+          `USE ${DB};`,
+          "CREATE TYPE dbo.Code FROM varchar(20) NOT NULL;",
+          "GO",
+          "CREATE TABLE dbo.aliased (code dbo.Code primary key, n int);",
+          "INSERT INTO dbo.aliased VALUES ('a-b', 1), ('ab', 2), ('a b', 3), ('a''b', 4), ('a_b', 5), ('aa', 6), ('a-a', 7), ('a''a', 8);",
+          "GO",
+        ].join("\n")
+      );
+      expect(setup).toMatchObject({ code: 0 });
+      const ordered = (
+        await sqlcmd(
+          `SET NOCOUNT ON; SELECT code FROM ${DB}.dbo.aliased ORDER BY code;`
+        )
+      ).stdout
+        .split("\n")
+        .map((l) => l.trimEnd())
+        .filter(Boolean);
+      const seen: unknown[] = [];
+      let after: unknown;
+      for (let guard = 0; guard < 20; guard++) {
+        const page = await svc.readTableFor(scope("engineer"), ENV_ID, DB, {
+          schema: "dbo",
+          table: "aliased",
+          limit: 1,
+          ...(after ? { after } : {}),
+        } as never);
+        expect(page.columns[0]).toMatchObject({
+          type: "Code",
+          baseType: "varchar(20)",
+        });
+        seen.push(...page.rows.map((r) => r[0]));
+        if (!page.next) break;
+        after = page.next;
+      }
+      expect(seen).toEqual(ordered);
     }, 60_000);
 
     it("returns decimal(38,10) as exact text", async () => {

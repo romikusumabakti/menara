@@ -54,16 +54,44 @@ export function placeholder(engine: DatabaseType, n: number): string {
   return "?";
 }
 
+// A plain numeric scalar: the name, an optional (p[,s]) and MySQL's
+// attributes; never an array (integer[]) and never money (its text form
+// carries a currency symbol).
 const NUMERIC_TYPE =
-  /^(tinyint|smallint|mediumint|int|integer|bigint|int2|int4|int8|decimal|numeric|dec|fixed|float|float4|float8|double|double precision|real|money|smallmoney|smallserial|serial|bigserial)\b/i;
+  /^(tinyint|smallint|mediumint|int|integer|bigint|int2|int4|int8|decimal|numeric|dec|fixed|float|float4|float8|double|double precision|real)(\s*\(\s*\d+\s*(,\s*\d+\s*)?\))?(\s+(unsigned|signed|zerofill))*$/i;
+const INTEGER_TYPE =
+  /^(tinyint|smallint|mediumint|int|integer|bigint|int2|int4|int8)\b/i;
 const MYSQL_INTEGER = /^(tinyint|smallint|mediumint|int|integer|bigint)\b/i;
 const MYSQL_DECIMAL =
   /^(decimal|numeric|dec|fixed)\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)/i;
 const MSSQL_CHAR = /^(var)?char\s*\((\d+|max)\)$/i;
+const NUMBER_TEXT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+const SIGNED_INTEGER_TEXT = /^[+-]?\d+$/;
+const UNSIGNED_INTEGER_TEXT = /^\+?\d+$/;
 
 /** A catalog type that holds numbers (its values are compared as numbers). */
 export function isNumericType(type: string | undefined): boolean {
   return type !== undefined && NUMERIC_TYPE.test(type.trim());
+}
+
+/**
+ * Whether text is a value of the column's numeric type: a whole number for
+ * integer types (no sign when unsigned: MySQL's CAST would wrap it), any
+ * decimal or exponent number for the others. Text for a non-numeric type
+ * always fits (the engine judges it).
+ */
+export function numberTextFits(
+  type: string | undefined,
+  text: string
+): boolean {
+  if (!isNumericType(type)) return true;
+  const t = (type ?? "").trim();
+  if (INTEGER_TYPE.test(t)) {
+    return (
+      /\bunsigned\b/i.test(t) ? UNSIGNED_INTEGER_TEXT : SIGNED_INTEGER_TEXT
+    ).test(text);
+  }
+  return NUMBER_TEXT.test(text);
 }
 
 /**
@@ -74,13 +102,19 @@ export function isNumericType(type: string | undefined): boolean {
  *   integer or decimal type;
  * - SQL Server binds text as nvarchar, which turns a char/varchar column's
  *   comparison into Unicode rules (a SQL collation sorts otherwise, and the
- *   index can't seek): cast to the column's own type.
- * Postgres infers the parameter's type from the column.
+ *   index can't seek): cast to the column's own type for key parts (they
+ *   come from the column). A filter value (`filterValue`) is cast to
+ *   varchar(max), so a longer value is never cut; one with non-ASCII text
+ *   stays nvarchar, as varchar would turn characters outside the column's
+ *   code page into "?".
+ * `type` is the base type (an alias type's underlying one). Postgres infers
+ * the parameter's type from the column.
  */
 export function typedPlaceholder(
   engine: DatabaseType,
   type: string | undefined,
-  n: number
+  n: number,
+  opts: { filterValue?: string } = {}
 ): string {
   const p = placeholder(engine, n);
   const t = type?.trim() ?? "";
@@ -95,8 +129,15 @@ export function typedPlaceholder(
   }
   if (engine === "mssql") {
     const char = MSSQL_CHAR.exec(t);
-    if (char)
+    if (char) {
+      if (opts.filterValue !== undefined) {
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: ASCII range
+        return /[^\x00-\x7f]/.test(opts.filterValue)
+          ? p
+          : `CAST(${p} AS varchar(max))`;
+      }
       return `CAST(${p} AS ${char[1] ? "varchar" : "char"}(${char[2]}))`;
+    }
   }
   return p;
 }

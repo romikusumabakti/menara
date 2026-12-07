@@ -14,7 +14,15 @@ import type { DatabaseType } from "@/lib/services";
 // The primary key comes from the PRIMARY KEY constraint only (MySQL's
 // COLUMN_KEY also marks a promoted unique key, so it is not used).
 
-export type DbColumn = { name: string; type: string; nullable: boolean };
+export type DbColumn = {
+  name: string;
+  // As the catalog names it (an alias type by its own name).
+  type: string;
+  nullable: boolean;
+  // An alias type's underlying type (SQL Server), which parameters are
+  // cast to; absent when it is `type` itself.
+  baseType?: string;
+};
 
 export type DbObject = {
   name: string;
@@ -56,15 +64,19 @@ join pg_catalog.pg_namespace n on n.oid = c.relnamespace
 left join pg_catalog.pg_index i on i.indrelid = c.oid and i.indisprimary
 where a.attnum > 0 and not a.attisdropped and `;
 // The type with its length, precision or scale (varchar(20), decimal(38,10),
-// datetime2(7)), as the table read casts parameters to it.
-const MSSQL_COLUMNS = `SELECT s.name, o.name, c.name, CASE
-  WHEN x.tn IN ('varchar', 'char', 'varbinary', 'binary') THEN x.tn + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length AS varchar(10)) END + ')'
-  WHEN x.tn IN ('nvarchar', 'nchar') THEN x.tn + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length / 2 AS varchar(10)) END + ')'
-  WHEN x.tn IN ('decimal', 'numeric') THEN x.tn + '(' + CAST(c.precision AS varchar(10)) + ',' + CAST(c.scale AS varchar(10)) + ')'
-  WHEN x.tn IN ('datetime2', 'time', 'datetimeoffset') THEN x.tn + '(' + CAST(c.scale AS varchar(10)) + ')'
-  ELSE x.tn END, c.is_nullable, CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.object_id = o.object_id AND i.is_primary_key = 1 AND ic.column_id = c.column_id) THEN 1 ELSE 0 END
+// datetime2(7)), as the table read casts parameters to it; an alias type
+// (CREATE TYPE … FROM) shows its own name and adds its base type as a 7th
+// column.
+const mssqlFullType = (tn: string) => `CASE
+  WHEN ${tn} IN ('varchar', 'char', 'varbinary', 'binary') THEN ${tn} + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length AS varchar(10)) END + ')'
+  WHEN ${tn} IN ('nvarchar', 'nchar') THEN ${tn} + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length / 2 AS varchar(10)) END + ')'
+  WHEN ${tn} IN ('decimal', 'numeric') THEN ${tn} + '(' + CAST(c.precision AS varchar(10)) + ',' + CAST(c.scale AS varchar(10)) + ')'
+  WHEN ${tn} IN ('datetime2', 'time', 'datetimeoffset') THEN ${tn} + '(' + CAST(c.scale AS varchar(10)) + ')'
+  ELSE ${tn} END`;
+const MSSQL_COLUMNS = `SELECT s.name, o.name, c.name, CASE WHEN x.alias = 1 THEN x.tn ELSE ${mssqlFullType("x.tn")} END, c.is_nullable, CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id WHERE i.object_id = o.object_id AND i.is_primary_key = 1 AND ic.column_id = c.column_id) THEN 1 ELSE 0 END, CASE WHEN x.alias = 1 THEN ${mssqlFullType("x.bn")} END
 FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
-CROSS APPLY (SELECT TYPE_NAME(c.user_type_id) AS tn) x
+JOIN sys.types ut ON ut.user_type_id = c.user_type_id
+CROSS APPLY (SELECT ut.name AS tn, TYPE_NAME(c.system_type_id) AS bn, CASE WHEN ut.is_user_defined = 1 AND ut.is_assembly_type = 0 AND ut.is_table_type = 0 THEN 1 ELSE 0 END AS alias) x
 WHERE o.is_ms_shipped = 0 AND `;
 const MYSQL_COLUMNS = `SELECT c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, c.COLUMN_TYPE, c.IS_NULLABLE = 'YES', EXISTS (SELECT 1 FROM information_schema.KEY_COLUMN_USAGE k WHERE k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME AND k.CONSTRAINT_NAME = 'PRIMARY')
 FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
@@ -112,6 +124,11 @@ export function tableMetaSql(engine: DatabaseType): string {
   return TABLE_SQL[engine];
 }
 
+const baseOf = (type: unknown, base: unknown): { baseType?: string } =>
+  base === null || base === undefined || String(base) === String(type)
+    ? {}
+    : { baseType: String(base) };
+
 const truthy = (v: unknown) =>
   v === true || v === "t" || v === "1" || v === 1 || v === "true";
 
@@ -139,13 +156,14 @@ export function buildCatalog(
       primaryKey: [],
     });
   }
-  for (const [schema, table, column, type, nullable, pk] of columnRows) {
+  for (const [schema, table, column, type, nullable, pk, base] of columnRows) {
     const object = schemas.get(String(schema))?.get(String(table));
     if (!object) continue;
     object.columns.push({
       name: String(column),
       type: String(type),
       nullable: truthy(nullable),
+      ...baseOf(type, base),
     });
     if (truthy(pk)) object.primaryKey.push(String(column));
   }
@@ -173,6 +191,7 @@ export function objectMetaOf(
       name: String(r[2]),
       type: String(r[3]),
       nullable: truthy(r[4]),
+      ...baseOf(r[3], r[6]),
     })),
     primaryKey: columnRows.filter((r) => truthy(r[5])).map((r) => String(r[2])),
   };
@@ -185,7 +204,7 @@ export function tableMetaOf(columnRows: unknown[][]): EditTableMeta | null {
     columns: columnRows.map((r) => String(r[2])),
     primaryKey: columnRows.filter((r) => truthy(r[5])).map((r) => String(r[2])),
     types: Object.fromEntries(
-      columnRows.map((r) => [String(r[2]), String(r[3])])
+      columnRows.map((r) => [String(r[2]), String(r[6] ?? r[3])])
     ),
   };
 }

@@ -304,6 +304,30 @@ describe.skipIf(!enabled)("previous copies on Postgres", () => {
     expect((await getPreviousCopy(to, "two"))?.sourceBackup).toBe("k.sql");
     expect(await getPreviousCopy(from, "one")).toBeNull();
   });
+  it("leaves the copies where they are while another database service still uses the old location", async () => {
+    const { getPreviousCopy, relocatePreviousCopies, setPreviousCopy } =
+      await import("@/lib/db-restore/copies");
+    const from = { serverId, dbLocation: "service:acme-kept" };
+    const to = { serverId, dbLocation: "service:acme-renamed" };
+    await setPreviousCopy(from, "kept", copy("kept__previous", "k.sql"));
+    // Another environment's database still runs in the old service.
+    const [project] = await client`
+      insert into projects (name, key) values ('ACME Kept', 'ACMK') returning id`;
+    const [env] = await client`
+      insert into environments (project_id, name, slug)
+      values (${project?.id}::uuid, 'ACME kept', 'acme-kept') returning id`;
+    await client`insert into environment_services
+      (environment_id, role, server_id, service_type, service_name, db_type, db_name, db_backup_path)
+      values (${env?.id}::uuid, 'db', ${serverId}::uuid, 'docker', 'acme-kept', 'postgres', 'kept', '/backups')`;
+    expect(await relocatePreviousCopies(from, to)).toBe(0);
+    expect((await getPreviousCopy(from, "kept"))?.sourceBackup).toBe("k.sql");
+    expect(await getPreviousCopy(to, "kept")).toBeNull();
+    // Once no service uses it any more, the copies follow.
+    await client`delete from environments where id = ${env?.id}::uuid`;
+    expect(await relocatePreviousCopies(from, to)).toBe(1);
+    expect((await getPreviousCopy(to, "kept"))?.sourceBackup).toBe("k.sql");
+  });
+
   it("lists the swap copies of a location, and finds a copy stranded by a server move", async () => {
     const {
       previousCopiesAt,

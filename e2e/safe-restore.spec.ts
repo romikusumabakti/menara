@@ -7,8 +7,8 @@ test.use({ storageState: AUTH_FILE });
 
 // The previous-version UI of the Databases page, FULLY STUBBED at the server
 // reads. A real restore, undo or listing needs SSH to a database host, and
-// the app has no seam to fake one: SshTarget carries no port (always 22) and
-// the production build has no test hook. The database list and the
+// the app has no seam to fake one: a server row cannot set a port (always
+// 22) and the production build has no test hook. The database list and the
 // previous-copy view both probe the host over SSH in the same request that
 // reads the bookkeeping, so they cannot be split below the HTTP layer.
 //

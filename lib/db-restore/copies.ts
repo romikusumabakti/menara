@@ -285,7 +285,10 @@ type Executor = Pick<typeof db, "update">;
 /**
  * Move every copy of one location to another on the same server, for a
  * dedicated service that was renamed (its location carries the service name).
- * A copy whose database already has a row at the new location is left where
+ * Nothing moves while another dedicated database service still runs under
+ * the old name on that server: the copies are its databases' (the check
+ * strandedPreviousCopy makes; call it after the renamed row is saved). A
+ * copy whose database already has a row at the new location is left where
  * it is rather than overwriting that row. Returns how many rows moved.
  */
 export async function relocatePreviousCopies(
@@ -296,6 +299,8 @@ export async function relocatePreviousCopies(
   if (from.serverId !== to.serverId || from.dbLocation === to.dbLocation) {
     return 0;
   }
+  if (!from.dbLocation.startsWith("service:")) return 0;
+  const oldName = from.dbLocation.slice("service:".length);
   const moved = await executor
     .update(databasePreviousCopies)
     .set({ dbLocation: to.dbLocation })
@@ -308,6 +313,13 @@ export async function relocatePreviousCopies(
           where t.server_id = ${databasePreviousCopies.serverId}
             and t.db_location = ${to.dbLocation}
             and t.database = ${databasePreviousCopies.database}
+        )`,
+        sql`not exists (
+          select 1 from ${environmentServices} s
+          where s.role = 'db'
+            and s.server_id = ${from.serverId}
+            and s.service_name = ${oldName}
+            and s.db_kind is distinct from 'shared'
         )`
       )
     )

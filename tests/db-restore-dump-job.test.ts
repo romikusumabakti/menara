@@ -75,7 +75,7 @@ const lock = vi.hoisted(() => ({
   calls: [] as unknown[][],
   held: true,
 }));
-vi.mock("@/lib/db-restore/lock", () => {
+vi.mock("@/lib/db-restore/lock", async (importOriginal) => {
   const withLock = async (
     loc: unknown,
     engine: unknown,
@@ -91,6 +91,7 @@ vi.mock("@/lib/db-restore/lock", () => {
     });
   };
   return {
+    ...(await importOriginal<typeof import("@/lib/db-restore/lock")>()),
     withDatabaseLocationLock: withLock,
     withWorkerLocationLock: withLock,
   };

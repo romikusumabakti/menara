@@ -31,6 +31,7 @@ import {
   restoreNeedsReview,
 } from "@/lib/db-restore/errors";
 import {
+  databaseLocationLockKey,
   type LocationLock,
   withWorkerLocationLock,
 } from "@/lib/db-restore/lock";
@@ -1903,28 +1904,37 @@ async function handleRenameDatabase(
     const loc = dbLocationOf(db);
     await requireNotPreviousCopy(loc, db.dbType, from);
     const engine = db.dbType;
-    await withWorkerLocationLock(loc, engine, from, (fromLock) =>
-      withWorkerLocationLock(loc, engine, to, async (toLock) => {
-        const lock = bothLocks(fromLock, toLock);
-        if (engine === "mysql" || db.dbKind === "shared") {
-          if (await getPreviousCopy(loc, to)) throw previousCopyExists(to);
-          lock.assertHeld();
-          await renameLive();
-          await carryDumpCopy(db, credentials, runId, loc, from, to);
-          return;
-        }
-        const { carried } = await renameWithSwapCopy(
-          swapContext(db, credentials, runId, null, lock),
-          { engine, from, to, renameLive }
-        );
-        if (carried) {
-          await appendRunOutput(
-            runId,
-            `Previous version renamed to ${carried}`
-          );
-        }
-      })
-    );
+    // A rename that changes only the case on an engine that folds it
+    // (Sales → sales) names one lock key: take it once, not twice.
+    const sameKey =
+      databaseLocationLockKey(loc, engine, from) ===
+      databaseLocationLockKey(loc, engine, to);
+    const underBothLocks = (
+      fn: (lock: LocationLock) => Promise<void>
+    ): Promise<void> =>
+      withWorkerLocationLock(loc, engine, from, (fromLock) =>
+        sameKey
+          ? fn(fromLock)
+          : withWorkerLocationLock(loc, engine, to, (toLock) =>
+              fn(bothLocks(fromLock, toLock))
+            )
+      );
+    await underBothLocks(async (lock) => {
+      if (engine === "mysql" || db.dbKind === "shared") {
+        if (await getPreviousCopy(loc, to)) throw previousCopyExists(to);
+        lock.assertHeld();
+        await renameLive();
+        await carryDumpCopy(db, credentials, runId, loc, from, to);
+        return;
+      }
+      const { carried } = await renameWithSwapCopy(
+        swapContext(db, credentials, runId, null, lock),
+        { engine, from, to, renameLive }
+      );
+      if (carried) {
+        await appendRunOutput(runId, `Previous version renamed to ${carried}`);
+      }
+    });
 
     await appendRunOutput(runId, `✓ Database renamed: ${from} → ${to}`);
     await completeRun(runId);

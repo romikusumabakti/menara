@@ -13,7 +13,7 @@ failed restore the way back is **Undo restore** from the safety file.
 | Mechanism | Used for | What a restore does | What is kept |
 | --- | --- | --- | --- |
 | Swap | Dedicated PostgreSQL and SQL Server | Loads the backup into a scratch database `D__restoring_<stamp>` next to `D`, then renames `D` to `D__previous` and the scratch to `D`. On PostgreSQL both renames run in one transaction. | The database `D__previous` |
-| Safety dump | MySQL/MariaDB and shared PostgreSQL | Dumps `D` into the environment's backup folder first, then restores in place. If the dump fails, the restore does not start. | The file `D_previous_<stamp>.sql.gz` (`.sql` or `.bak` where the engine writes those) in the backup folder |
+| Safety dump | MySQL/MariaDB and shared PostgreSQL | Dumps `D` into the environment's backup folder first, then restores in place. If the dump fails, the restore does not start. | The file `D_previous_<stamp>.sql.gz` in the backup folder (always gzip-compressed SQL, whatever the engine) |
 
 With a swap, a restore that fails while loading drops the scratch and leaves
 `D` untouched. A restore that fails during the swap undoes its renames, or
@@ -22,18 +22,22 @@ says plainly that it could not tell which database now has which name (see
 `D` in place: if it fails part way, restore from the safety file with Undo.
 
 Scratch and half-swapped leftovers of a database that is on the server, and
-the recorded `D__previous`, are left out of the database lists, pickers and backup targets, and only recorded safety files
-(the file the bookkeeping names, in this environment's backup folder) are
-hidden from the backup list. A `D__previous` or safety-dump-shaped file that
-Menara has no record of stays visible, so it can be adopted or dealt with. The
-Assistant and MCP database tools query only the environment's configured
-database; they do not filter a list.
+the recorded `D__previous`, are left out of the database lists, pickers and
+backup targets, and only recorded safety files are hidden from the backup
+list: the file the bookkeeping names in this backup folder, recorded by any
+database location on the same server, since two locations can share a folder.
+A `D__previous` or safety-dump-shaped file that Menara has no record of stays
+visible, so it can be adopted or dealt with. The Assistant and MCP database
+tools query only the environment's configured database; they do not filter a
+list.
 
 ## One previous copy
 
 A database has at most one previous version. The next successful restore
 replaces it: the old copy is removed only after the new restore has
-succeeded, never before. Keeping an older version means taking a backup of it.
+succeeded, never before. A previous version cannot be backed up or picked as
+a backup target itself; to keep it for longer, **Undo restore** (it becomes
+the live database), take a backup of `D`, then Undo again.
 
 The copy is recorded per database location (the server and database service,
 or the shared database binding), not per environment, so two environments
@@ -94,7 +98,8 @@ restore.
 
 If a `D__previous` exists on the server but Menara has no record of it (for
 example a restore finished the swap but its bookkeeping failed), the database
-shows a note with **Keep as previous version**. Adopting records it, so Undo
+row gets the history button all the same, and its view shows a note with
+**Keep as previous version**. Adopting records it, so Undo
 and Delete work and the next restore replaces it. An unrecorded copy is never
 dropped or overwritten silently: a restore that would collide with one stops
 with `restoreNameReserved`.
@@ -122,11 +127,12 @@ suggests freeing space or deleting old backups.
 | --- | --- | --- |
 | `restoreLocationBusy` | Another restore, undo or delete of the same database is running. | Wait for it to finish, then retry. |
 | `restoreSwapBusy` | Sessions kept reconnecting through every attempt, so the restored database could not be swapped in. The live database is unchanged. | Stop the application that connects to it, or retry. |
-| `restoreSwapFailed` | The swap failed. The message states where it stopped: `restored` (renames undone, the original is live), `unchanged` (nothing was renamed), or unknown. | For the first two, retry. For unknown, check the server's databases before doing anything else. |
+| `restoreSwapFailed` | The swap failed. The message states where it stopped: `restored` (renames undone, the original is live), `unchanged` (nothing was renamed), or unknown. After a dropped connection Menara waits past the rename lock timeout and reports `unchanged` only once the swap's session is gone on the server; otherwise unknown. | For the first two, retry. For unknown, do not restore again before checking the server's databases: a new restore could replace the copy of the data as it was. |
 | `restoreUndoFailed`, `databaseRenameFailed` | The same three states, for an Undo and for a rename. | As for `restoreSwapFailed`. |
-| `restoreNeedsReview` | `D` is missing but leftovers (such as `D__previous` or a half-swapped name) are on the server. The restore did not start, so they are not buried under a new `D`. Undo is not offered meanwhile. | An engineer resolves the leftovers on the server: restore the previous version or remove them. |
+| `restoreNeedsReview` | `D` is missing but leftovers (such as `D__previous` or a half-swapped name) are on the server. The restore did not start, so they are not buried under a new `D`. Undo is not offered meanwhile. The same code also marks a run that Menara's worker stopped during (failed at the next start) or that was delivered again after such a stop: a restore, undo, delete, drop or rename runs at most once and is never repeated on its own. | An engineer resolves the leftovers on the server: restore the previous version or remove them. For a stopped run, check the database and its previous version first; after an interrupted restore, Undo restore goes back to the version saved before it. |
 | `restoreNameReserved` | Two cases. When creating or renaming a database: the name is shaped like a restore's own database (scratch or previous), which is reserved. When running a restore: a scratch or retiring database already exists, or a `D__previous` exists that Menara did not record. Nothing is overwritten. | Choose another name; or rename or remove the leftover, or adopt an unrecorded previous version. |
 | `restoreDumpUnsupported` | A hand-made dump contains `\connect`, `CREATE DATABASE` or `DROP DATABASE`, which a restore does not run. | Use a dump of a single database without those statements. |
+| `unsafeBackupFolder` | The environment's backup folder is not absolute (or is the root, or contains `..`), so a safety dump cannot be written and recorded there. Nothing changed. | Set an absolute backup path in the environment settings. |
 | `restoreSafetyNameTaken` | The safety dump's file name is already taken in the backup folder, or is the file being restored. Nothing changed. | Retry in a few seconds (the name carries a timestamp). |
 | `restoreLocationUnknown` | A shared database has no database host, so Menara cannot tell where its previous version is kept. Nothing changed. | Fix the environment's database settings. |
 | `restoreLocationLockLost` | Menara's own database connection dropped while it held the lock on the database. The restore stopped before changing anything further. | Retry. |
@@ -139,16 +145,32 @@ suggests freeing space or deleting old backups.
 
 ## What Menara never does
 
-- It drops only databases matching its own scratch pattern, and the recorded
-  previous copy. An unrecorded `D__previous` is shown for adoption, not
-  removed.
+- It drops only databases matching its own scratch pattern, the recorded
+  previous copy, and a `D__retiring` (the previous copy a swap retires) only
+  when the record proves it is the copy being replaced. An unrecorded
+  `D__previous` or `D__retiring` is shown, not removed.
+- It never runs a restore, undo, delete, drop or rename twice: a run that its
+  worker stopped during is failed for someone to check, not repeated.
 - It never blocks connections to `D` while a restore loads: it sets no
   `ALLOW_CONNECTIONS false` or connection limit on it. Only at the swap does
   it end the sessions on `D` so the renames can run; a database that keeps
   getting reconnected reports `restoreSwapBusy` and stays unchanged.
 - In a swap restore it never drops or renames the live database before the
   new version is loaded. A safety-dump restore is in place by design; its
-  safety file is written first.
+  safety file is written and recorded as the previous version before a single
+  row is loaded.
+
+## The Assistant's database login (SQL Server)
+
+The Assistant's read-only login has a database user in `D`. A swap takes that
+user along into `D__previous`; the restore drops it there right after the
+swap, so the login reaches no previous copy, and enabling the Assistant's
+access again does not count a recorded previous copy as "mapped elsewhere".
+The restored `D` has the users its backup carries, as before this feature: a
+backup of the same server keeps the Assistant's user, one from another server
+may not. After **Undo restore** on SQL Server, `D` is the previous copy whose
+user was dropped: turn the Assistant's database access off and on again to
+give the login its user back.
 
 ## Verification status
 

@@ -4,7 +4,10 @@ import type {
   DatabasePreviousCopy,
   EnvironmentWithServers,
 } from "@/lib/db/schema";
-import { restoreLocationLockLost } from "@/lib/db-restore/errors";
+import {
+  restoreLocationBusy,
+  restoreLocationLockLost,
+} from "@/lib/db-restore/errors";
 import { previousName, safetyDumpFilename } from "@/lib/db-restore/names";
 
 // The undo, delete, rename and drop jobs around a previous copy, through
@@ -89,7 +92,7 @@ const lock = vi.hoisted(() => ({
   calls: [] as unknown[][],
   held: new Set<string>(),
 }));
-vi.mock("@/lib/db-restore/lock", () => {
+vi.mock("@/lib/db-restore/lock", async (importOriginal) => {
   const withLock = async (
     loc: unknown,
     engine: unknown,
@@ -97,7 +100,10 @@ vi.mock("@/lib/db-restore/lock", () => {
     fn: (l: unknown) => Promise<unknown>
   ) => {
     lock.calls.push([loc, engine, database]);
-    const name = String(database);
+    // Keyed as the real lock keys it: SQL Server and MySQL fold case.
+    const name =
+      engine === "postgres" ? String(database) : String(database).toLowerCase();
+    if (lock.held.has(name)) throw restoreLocationBusy(String(database));
     lock.held.add(name);
     try {
       return await fn({
@@ -111,6 +117,7 @@ vi.mock("@/lib/db-restore/lock", () => {
     }
   };
   return {
+    ...(await importOriginal<typeof import("@/lib/db-restore/lock")>()),
     withDatabaseLocationLock: withLock,
     withWorkerLocationLock: withLock,
   };
@@ -437,6 +444,29 @@ describe("the rename job", () => {
       copyName: renamed,
       copyFolder: "/srv/old",
     });
+  });
+});
+
+describe("a rename that changes only the case (Sales → sales)", () => {
+  it("takes one lock where both names fold to the same key, and renames", async () => {
+    const commands: string[] = [];
+    ssh.executeRemoteCommand.mockImplementation(
+      async (_c: unknown, command: string) => {
+        commands.push(command);
+        return "";
+      }
+    );
+    await processJob(
+      job("db/database.rename.requested", {
+        environmentId: MY_ENV,
+        from: "Sales",
+        to: "sales",
+        runId: RUN,
+      })
+    );
+    expect(progress.failRun).not.toHaveBeenCalled();
+    expect(progress.completeRun).toHaveBeenCalledWith(RUN);
+    expect(lock.calls).toEqual([[LOC, "mysql", "Sales"]]);
   });
 });
 

@@ -26,6 +26,7 @@ import {
   mssqlFileListQuery,
   mssqlRenameDatabaseQuery,
   mssqlRestoreQuery,
+  mssqlTargetDirsQuery,
   mysqlBackupPipeline,
   mysqlCreateDatabaseQuery,
   mysqlDropDatabaseQuery,
@@ -34,6 +35,7 @@ import {
   mysqlRenameDatabasePipeline,
   mysqlRestorePipeline,
   parseMssqlFileList,
+  parseMssqlTargetDirs,
   pgBackupPipeline,
   pgCreateDatabaseQuery,
   pgDropDatabaseQuery,
@@ -45,7 +47,6 @@ import {
   pgRestorePipeline,
   pgSharedBackupPipeline,
   pgSharedRestorePipeline,
-  posixDirname,
   sqlBracketId,
   sqlQuoteString,
 } from "@/lib/jobs/commands";
@@ -160,28 +161,6 @@ describe("escaping", () => {
         expect(body.replace(/''/g, "")).not.toContain("'");
       }
     });
-  });
-});
-
-describe("posixDirname", () => {
-  it("returns the parent directory", () => {
-    expect(posixDirname("/var/opt/mssql/data/heron2.mdf")).toBe(
-      "/var/opt/mssql/data"
-    );
-  });
-
-  it("returns / for a path directly under root", () => {
-    expect(posixDirname("/heron2.mdf")).toBe("/");
-  });
-
-  it("returns / for a bare name with no separator", () => {
-    expect(posixDirname("heron2.mdf")).toBe("/");
-  });
-
-  it("keeps POSIX semantics regardless of Menara's platform", () => {
-    // node:path would split on `\` when Menara runs on Windows; these paths
-    // live on the remote Linux host, so a backslash is an ordinary character.
-    expect(posixDirname("C:\\data\\heron2.mdf")).toBe("/");
   });
 });
 
@@ -825,23 +804,32 @@ describe("SQL Server statements", () => {
       expect(query).toContain("WITH\n  REPLACE,\n    MOVE N'heron2'");
     });
 
-    it("flips back to MULTI_USER on the failure path too", () => {
-      // Without the CATCH branch a failed restore leaves the database wedged
-      // in single-user mode and the next attempt can't even connect.
-      const catchAt = query.indexOf("BEGIN CATCH");
-      expect(query.indexOf("SET MULTI_USER", catchAt)).toBeGreaterThan(catchAt);
+    it("runs RESTORE as a plain statement, outside TRY/CATCH", () => {
+      // Inside TRY/CATCH only ERROR_MESSAGE() — the LAST error, the generic
+      // Msg 3013 — reached the run. As a plain batch run with sqlcmd -b, every
+      // message (3634, 3156, 3119, 3013) reaches the output instead.
+      expect(query).not.toContain("BEGIN TRY");
+      expect(query).not.toContain("BEGIN CATCH");
+      expect(query).not.toContain("THROW");
+      expect(query).toContain("RESTORE DATABASE [heron3]");
     });
 
-    it("rethrows the real SQL error number and message", () => {
-      expect(query).toContain("ERROR_NUMBER()");
-      expect(query).toContain("ERROR_MESSAGE()");
-      expect(query).toContain("THROW 50000, @msg, 1;");
-    });
-
-    it("guards every DB_ID check so a fresh restore doesn't error", () => {
-      // The target may not exist yet; ALTER DATABASE on a missing name fails.
-      const guards = query.match(/IF DB_ID\(N'heron3'\) IS NOT NULL/g) ?? [];
-      expect(guards.length).toBe(3);
+    it("kicks other sessions out first and hands back MULTI_USER in the same batch", () => {
+      // RESTORE errors are statement-level, so the MULTI_USER statement still
+      // runs after a failed RESTORE, in the session that holds the single-user
+      // slot — a separate session could lose that slot to an app pool (5064).
+      expect(query).toBe(
+        "IF DB_ID(N'heron3') IS NOT NULL\n" +
+          "  ALTER DATABASE [heron3] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\n" +
+          "RESTORE DATABASE [heron3] FROM DISK = N'/b/heron2.bak' WITH\n" +
+          "  REPLACE,\n" +
+          "    MOVE N'heron2' TO N'/var/opt/mssql/data/heron3.mdf';\n" +
+          "IF DB_ID(N'heron3') IS NOT NULL\n" +
+          "  ALTER DATABASE [heron3] SET MULTI_USER;"
+      );
+      expect(query.indexOf("SET MULTI_USER")).toBeGreaterThan(
+        query.indexOf("RESTORE DATABASE")
+      );
     });
 
     it("escapes the database name in both quoting styles", () => {
@@ -849,6 +837,84 @@ describe("SQL Server statements", () => {
       expect(hostile).toContain(`DB_ID(N'o''br]ien')`);
       expect(hostile).toContain("[o'br]]ien]");
     });
+  });
+
+  describe("mssqlTargetDirsQuery", () => {
+    const query = mssqlTargetDirsQuery("heron3");
+
+    it("asks an existing target for its own data and log file first", () => {
+      // An existing database keeps its files where they are; only a new one
+      // falls back to the instance defaults.
+      const exists = query.indexOf("IF DB_ID(N'heron3') IS NOT NULL");
+      const files = query.indexOf("sys.master_files");
+      const defaults = query.indexOf(
+        "SERVERPROPERTY('InstanceDefaultDataPath')"
+      );
+      expect(exists).toBeGreaterThanOrEqual(0);
+      expect(files).toBeGreaterThan(exists);
+      expect(defaults).toBeGreaterThan(files);
+      expect(query).toContain("type = 0");
+      expect(query).toContain("type = 1");
+      expect(query).toContain("SERVERPROPERTY('InstanceDefaultLogPath')");
+    });
+
+    it("suppresses the row-count line", () => {
+      expect(query.startsWith("SET NOCOUNT ON;")).toBe(true);
+    });
+
+    it("escapes the database name", () => {
+      expect(mssqlTargetDirsQuery("o'brien")).toContain("DB_ID(N'o''brien')");
+    });
+  });
+});
+
+describe("parseMssqlTargetDirs", () => {
+  it("takes the directories of an existing target's files", () => {
+    expect(
+      parseMssqlTargetDirs(
+        "file~/var/opt/mssql/data/heron3.mdf~/var/opt/mssql/log/heron3_log.ldf"
+      )
+    ).toEqual({ data: "/var/opt/mssql/data", log: "/var/opt/mssql/log" });
+  });
+
+  it("treats the last / or \\ as the separator in a mixed path", () => {
+    // What existing databases on the incident server reported.
+    expect(
+      parseMssqlTargetDirs(
+        "file~/var/opt/mssql/data\\acme_billing.mdf~/var/opt/mssql/data\\acme_billing_log.ldf"
+      )
+    ).toEqual({ data: "/var/opt/mssql/data", log: "/var/opt/mssql/data" });
+  });
+
+  it("takes the directory of a Windows target's files", () => {
+    expect(
+      parseMssqlTargetDirs("file~D:\\SQL\\Data\\x.mdf~E:\\SQL\\Log\\x_log.ldf")
+    ).toEqual({ data: "D:\\SQL\\Data", log: "E:\\SQL\\Log" });
+  });
+
+  it("strips trailing separators from the instance defaults", () => {
+    expect(
+      parseMssqlTargetDirs("default~/var/opt/mssql/data/~/var/opt/mssql/data/")
+    ).toEqual({ data: "/var/opt/mssql/data", log: "/var/opt/mssql/data" });
+    expect(parseMssqlTargetDirs("default~C:\\Data\\~C:\\Log\\")).toEqual({
+      data: "C:\\Data",
+      log: "C:\\Log",
+    });
+  });
+
+  it("trims sqlcmd padding and skips other lines", () => {
+    expect(parseMssqlTargetDirs("\n  default ~ /d/ ~ /l/  \n\n")).toEqual({
+      data: "/d",
+      log: "/l",
+    });
+  });
+
+  it("returns null when a directory is missing, NULL or empty", () => {
+    expect(parseMssqlTargetDirs("")).toBeNull();
+    expect(parseMssqlTargetDirs("default~NULL~/l/")).toBeNull();
+    expect(parseMssqlTargetDirs("default~/d/~")).toBeNull();
+    expect(parseMssqlTargetDirs("file~heron3.mdf~/l/x.ldf")).toBeNull();
+    expect(parseMssqlTargetDirs("(1 rows affected)")).toBeNull();
   });
 });
 
@@ -907,6 +973,7 @@ describe("parseMssqlFileList", () => {
 });
 
 describe("buildMssqlMoveClauses", () => {
+  const LINUX = { data: "/var/opt/mssql/data", log: "/var/opt/mssql/log" };
   const FILES = [
     {
       logical: "heron2",
@@ -921,20 +988,63 @@ describe("buildMssqlMoveClauses", () => {
   ];
 
   it("renames files after the TARGET database, not the source", () => {
-    // This is the whole point: without it, restoring heron2's .bak into heron3
-    // fails with Msg 1834 because the stored paths point at heron2's live files.
-    expect(buildMssqlMoveClauses(FILES, "heron3")).toEqual([
+    // Without it, restoring heron2's .bak into heron3 fails with Msg 1834
+    // because the stored paths point at heron2's live files.
+    expect(buildMssqlMoveClauses(FILES, "heron3", LINUX)).toEqual([
       `  MOVE N'heron2' TO N'/var/opt/mssql/data/heron3.mdf'`,
-      `  MOVE N'heron2_log' TO N'/var/opt/mssql/data/heron3_log.ldf'`,
+      `  MOVE N'heron2_log' TO N'/var/opt/mssql/log/heron3_log.ldf'`,
     ]);
   });
 
-  it("keeps each file in its original directory", () => {
+  it("moves a Windows backup's files into a Linux target's directories", () => {
+    // The 2026-12-07 incident: the backup's own directory became `//…`.
+    const dir =
+      "C:\\Program Files\\Microsoft SQL Server\\MSSQL15.MSSQLSERVER\\MSSQL\\DATA\\";
     const clauses = buildMssqlMoveClauses(
-      [{ logical: "d", physical: "/other/place/d.mdf", type: "D" }],
-      "heron3"
+      [
+        {
+          logical: "acme_archive",
+          physical: `${dir}acme_archive.mdf`,
+          type: "D",
+        },
+        {
+          logical: "acme_archive_log",
+          physical: `${dir}acme_archive_log.ldf`,
+          type: "L",
+        },
+      ],
+      "acme_core",
+      { data: "/var/opt/mssql/data", log: "/var/opt/mssql/data" }
     );
-    expect(clauses[0]).toContain("/other/place/heron3.mdf");
+    expect(clauses).toEqual([
+      `  MOVE N'acme_archive' TO N'/var/opt/mssql/data/acme_core.mdf'`,
+      `  MOVE N'acme_archive_log' TO N'/var/opt/mssql/data/acme_core_log.ldf'`,
+    ]);
+  });
+
+  it("ignores a Linux backup's directory that the target doesn't have", () => {
+    const clauses = buildMssqlMoveClauses(
+      [
+        { logical: "d", physical: "/srv/other-host/data/d.mdf", type: "D" },
+        { logical: "l", physical: "/srv/other-host/log/l.ldf", type: "L" },
+      ],
+      "heron3",
+      LINUX
+    );
+    expect(clauses[0]).toContain("N'/var/opt/mssql/data/heron3.mdf'");
+    expect(clauses[1]).toContain("N'/var/opt/mssql/log/heron3_log.ldf'");
+    expect(clauses.join("\n")).not.toContain("/srv/other-host");
+  });
+
+  it("joins with \\ on a Windows target", () => {
+    const clauses = buildMssqlMoveClauses(FILES, "heron3", {
+      data: "D:\\SQL\\Data",
+      log: "E:\\SQL\\Log",
+    });
+    expect(clauses).toEqual([
+      `  MOVE N'heron2' TO N'D:\\SQL\\Data\\heron3.mdf'`,
+      `  MOVE N'heron2_log' TO N'E:\\SQL\\Log\\heron3_log.ldf'`,
+    ]);
   });
 
   it("gives the first data file .mdf and the rest .ndf", () => {
@@ -944,11 +1054,12 @@ describe("buildMssqlMoveClauses", () => {
         { logical: "b", physical: "/d/b.ndf", type: "D" },
         { logical: "c", physical: "/d/c.ndf", type: "D" },
       ],
-      "heron3"
+      "heron3",
+      LINUX
     );
-    expect(clauses[0]).toContain("/d/heron3.mdf");
-    expect(clauses[1]).toContain("/d/heron3_1.ndf");
-    expect(clauses[2]).toContain("/d/heron3_2.ndf");
+    expect(clauses[0]).toContain("/var/opt/mssql/data/heron3.mdf");
+    expect(clauses[1]).toContain("/var/opt/mssql/data/heron3_1.ndf");
+    expect(clauses[2]).toContain("/var/opt/mssql/data/heron3_2.ndf");
   });
 
   it("numbers additional log files without colliding", () => {
@@ -957,13 +1068,29 @@ describe("buildMssqlMoveClauses", () => {
         { logical: "l1", physical: "/d/l1.ldf", type: "L" },
         { logical: "l2", physical: "/d/l2.ldf", type: "L" },
       ],
-      "heron3"
+      "heron3",
+      LINUX
     );
-    expect(clauses[0]).toContain("/d/heron3_log.ldf");
-    expect(clauses[1]).toContain("/d/heron3_log_1.ldf");
+    expect(clauses[0]).toContain("/var/opt/mssql/log/heron3_log.ldf");
+    expect(clauses[1]).toContain("/var/opt/mssql/log/heron3_log_1.ldf");
+  });
+
+  it("puts FILESTREAM and full-text files with the data files", () => {
+    const clauses = buildMssqlMoveClauses(
+      [
+        { logical: "a", physical: "/d/a.mdf", type: "D" },
+        { logical: "s", physical: "/d/s", type: "S" },
+        { logical: "f", physical: "/d/f", type: "F" },
+      ],
+      "heron3",
+      LINUX
+    );
+    expect(clauses[1]).toContain("/var/opt/mssql/data/heron3_1.ndf");
+    expect(clauses[2]).toContain("/var/opt/mssql/data/heron3_2.ndf");
   });
 
   it("never maps two files onto the same physical path", () => {
+    const same = { data: "/d", log: "/d" };
     const clauses = buildMssqlMoveClauses(
       [
         { logical: "a", physical: "/d/a.mdf", type: "D" },
@@ -972,7 +1099,8 @@ describe("buildMssqlMoveClauses", () => {
         { logical: "l2", physical: "/d/l2.ldf", type: "L" },
         { logical: "s", physical: "/d/s.ndf", type: "S" },
       ],
-      "heron3"
+      "heron3",
+      same
     );
     const targets = clauses.map((c) => c.split(" TO ")[1]);
     expect(new Set(targets).size).toBe(clauses.length);
@@ -980,14 +1108,15 @@ describe("buildMssqlMoveClauses", () => {
 
   it("escapes quotes in the logical name and the new path", () => {
     const clauses = buildMssqlMoveClauses(
-      [{ logical: "o'brien", physical: "/d/x.mdf", type: "D" }],
-      "car'3"
+      [{ logical: "o'brien", physical: "/x/x.mdf", type: "D" }],
+      "acme'3",
+      { data: "/d", log: "/l" }
     );
-    expect(clauses[0]).toBe(`  MOVE N'o''brien' TO N'/d/car''3.mdf'`);
+    expect(clauses[0]).toBe(`  MOVE N'o''brien' TO N'/d/acme''3.mdf'`);
   });
 
   it("returns nothing for no files", () => {
-    expect(buildMssqlMoveClauses([], "heron3")).toEqual([]);
+    expect(buildMssqlMoveClauses([], "heron3", LINUX)).toEqual([]);
   });
 });
 

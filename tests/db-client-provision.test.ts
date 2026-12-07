@@ -708,3 +708,92 @@ describe("preflightLogin", () => {
     expect(JSON.stringify(await run(d))).not.toContain(LOGIN_PW);
   });
 });
+
+describe("sqlcmd for provisioning: no variable substitution", () => {
+  it("passes -x once, so a $(…) in a name or a script is never expanded", async () => {
+    const { sqlcmdStdinCommand } = await import("@/lib/jobs/commands");
+    const plain = sqlcmdStdinCommand("sa", "docker", "kestrel-db");
+    expect(plain.match(/'\\''-x'\\''/g)).toHaveLength(2);
+    // Two binaries probed, one -x each, also when the caller passes it.
+    const withX = sqlcmdStdinCommand("sa", "docker", "kestrel-db", ["-x"]);
+    expect(withX.match(/'\\''-x'\\''/g)).toHaveLength(2);
+  });
+
+  it("the grant and drop runners use it", async () => {
+    await provision.grantDbClientDatabase(
+      service({ dbType: "mssql", dbPassword: ADMIN_PW }),
+      {
+        environmentId: ENV_ID,
+        login: "menara_rw_kestrel_qa",
+        database: "cnry$(SQLCMDPASSWORD)x",
+        readLogin: null,
+      }
+    );
+    expect(ssh.calls[0]?.command).toContain("'\\''-x'\\''");
+    expect(ssh.calls[0]?.stdin).toContain("N'cnry$(SQLCMDPASSWORD)x'");
+  });
+});
+
+describe("MySQL rights on a database name that is gone", () => {
+  it("revokes the full login's and the read-only login's rights on that name", () => {
+    expect(
+      provision.mysqlRevokeDatabaseSql({
+        database: "kestrel_old",
+        fullLogin: "menara_rw_kestrel_qa",
+        readLogin: "menara_ro_kestrel_qa",
+      })
+    ).toBe(
+      [
+        "REVOKE ALL PRIVILEGES ON `kestrel\\_old`.* FROM 'menara_rw_kestrel_qa'@'%';",
+        "REVOKE SELECT ON `kestrel\\_old`.* FROM 'menara_ro_kestrel_qa'@'127.0.0.1';",
+        "REVOKE SELECT ON `kestrel\\_old`.* FROM 'menara_ro_kestrel_qa'@'%';",
+      ].join("\n")
+    );
+    expect(
+      provision.mysqlRevokeDatabaseSql({
+        database: "d",
+        fullLogin: null,
+        readLogin: null,
+      })
+    ).toBe("");
+  });
+
+  it("runs with --force; a grant that was never there is no failure, anything else is", async () => {
+    const mysqlService = service({ dbType: "mysql", dbPassword: ADMIN_PW });
+    ssh.results = [
+      {
+        code: 1,
+        stdout: "",
+        stderr:
+          "ERROR 1141 (42000) at line 2: There is no such grant defined for user 'menara_ro_kestrel_qa' on host '%'",
+      },
+    ];
+    await provision.revokeMysqlDatabaseGrants(mysqlService, {
+      database: "kestrel_old",
+      fullLogin: "menara_rw_kestrel_qa",
+      readLogin: "menara_ro_kestrel_qa",
+    });
+    expect(ssh.calls[0]?.command).toContain("--force");
+    expect(ssh.calls[0]?.stdin).toContain("REVOKE ALL PRIVILEGES ON");
+    ssh.results = [
+      { code: 1, stdout: "", stderr: `ERROR 2002: cannot connect ${ADMIN_PW}` },
+    ];
+    const failed = await provision
+      .revokeMysqlDatabaseGrants(mysqlService, {
+        database: "kestrel_old",
+        fullLogin: "menara_rw_kestrel_qa",
+        readLogin: null,
+      })
+      .catch((e: Error) => e);
+    expect(failed).toBeInstanceOf(Error);
+    expect((failed as Error).message).not.toContain(ADMIN_PW);
+    // Nothing to revoke: no server call.
+    ssh.calls = [];
+    await provision.revokeMysqlDatabaseGrants(mysqlService, {
+      database: "kestrel_old",
+      fullLogin: null,
+      readLogin: null,
+    });
+    expect(ssh.calls).toHaveLength(0);
+  });
+});

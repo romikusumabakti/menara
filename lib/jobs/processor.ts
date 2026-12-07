@@ -14,6 +14,7 @@ import {
 import { upsertBackupRecord } from "@/lib/backups/metadata";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
 import { forgetDatabaseGrantsAt } from "@/lib/db-client/grants";
+import { revokeMysqlDatabaseGrants } from "@/lib/db-client/provision";
 import { dbLocationMatches } from "@/lib/db-location";
 import {
   type DbLocation,
@@ -1044,6 +1045,34 @@ async function handleRestoreDatabaseBackup(
 }
 
 /**
+ * MySQL keeps database rights by name: after a drop (or the drop that ends
+ * a rename) the DB client's logins would still hold them on the old name,
+ * and on any database made under it later. Revokes them; a failure is
+ * logged in the run, never fails it (the database change itself is done).
+ */
+async function revokeDbClientRightsOn(
+  db: DbService,
+  runId: string,
+  database: string
+): Promise<void> {
+  if (db.dbType !== "mysql") return;
+  try {
+    await revokeMysqlDatabaseGrants(db, {
+      database,
+      fullLogin: db.dbClientLogin ?? null,
+      readLogin: db.assistantDbLogin ?? null,
+    });
+  } catch (err) {
+    // Redacted by the provisioning runner.
+    const reason = err instanceof Error ? err.message : String(err);
+    await appendRunOutput(
+      runId,
+      `⚠ The DB client's rights could not be revoked on ${database}: ${reason}`
+    );
+  }
+}
+
+/**
  * Forgets the DB client's grant records (lib/db-client/grants) of the
  * databases a job restored, swapped back, renamed or dropped, whatever its
  * outcome: their rights may be gone, and the next open in the DB client
@@ -1829,6 +1858,7 @@ async function handleDropDatabase(
     };
     await underLocks(bases);
 
+    await revokeDbClientRightsOn(db, runId, database);
     await appendRunOutput(runId, `✓ Database dropped: ${database}`);
     await completeRun(runId);
 
@@ -1966,6 +1996,7 @@ async function handleRenameDatabase(
       }
     });
 
+    await revokeDbClientRightsOn(db, runId, from);
     await appendRunOutput(runId, `✓ Database renamed: ${from} → ${to}`);
     await completeRun(runId);
 

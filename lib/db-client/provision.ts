@@ -71,6 +71,12 @@ import { CodedHTTPException } from "@/server/errors";
 //   its own thread from a second connection of the same user), no GRANT
 //   OPTION.
 //
+// MySQL residual: both logins have a `'%'` account (the read-only one next
+// to its loopback account), since the tunnel reaches the engine from the
+// container network, not its loopback: whatever reaches the engine's port
+// (the container network, or a port the stack publishes) can try their
+// generated 32-character passwords.
+//
 // Shared bindings provision nothing: their full sessions use the binding's
 // own role, the owner of its database. Passwords only travel on stdin
 // (sqlcmd/mysql: first stdin line) or as a verifier; errors never carry one.
@@ -411,6 +417,69 @@ export function mysqlDropDbClientLoginSql(input: { user: string }): string {
 export function mysqlDbClientSessionsSql(input: { user: string }): string {
   mysqlAccount(input.user, "%");
   return `SELECT ID FROM information_schema.PROCESSLIST WHERE USER = '${input.user}';`;
+}
+
+/**
+ * MySQL keeps database rights by name, so they outlive a DROP DATABASE (and
+ * the original of a rename, which copies and drops): a database created
+ * later under that name would be open to the logins. Revokes the full
+ * login's ALL and the read-only login's SELECT (both its accounts) on
+ * `database`. Empty when there is no login.
+ */
+export function mysqlRevokeDatabaseSql(input: {
+  database: string;
+  fullLogin: string | null;
+  readLogin: string | null;
+}): string {
+  const target = `${mysqlGrantDatabase(input.database)}.*`;
+  return [
+    ...(input.fullLogin
+      ? [
+          `REVOKE ALL PRIVILEGES ON ${target} FROM ${mysqlAccount(input.fullLogin, "%")};`,
+        ]
+      : []),
+    ...(input.readLogin
+      ? [
+          `REVOKE SELECT ON ${target} FROM ${mysqlAccount(input.readLogin)};`,
+          `REVOKE SELECT ON ${target} FROM ${mysqlAccount(input.readLogin, "%")};`,
+        ]
+      : []),
+  ].join("\n");
+}
+
+// "There is no such grant defined": that login never had rights there.
+const MYSQL_NO_SUCH_GRANT = 1141;
+
+/**
+ * Runs mysqlRevokeDatabaseSql as the admin, every statement even when one
+ * fails (`--force`). A grant that was never there is fine; any other error
+ * throws (redacted). No server call when there is no login.
+ */
+export async function revokeMysqlDatabaseGrants(
+  service: DbClientService,
+  opts: { database: string; fullLogin: string | null; readLogin: string | null }
+): Promise<void> {
+  const sql = mysqlRevokeDatabaseSql(opts);
+  if (!sql || service.dbType !== "mysql" || !service.dbPassword) return;
+  const admin = dbAdminUser("mysql", service.dbUser);
+  try {
+    await runProvisionCommand(
+      sshTarget(service.server),
+      mysqlStdinCommand(admin, service.serviceType, service.serviceName, [
+        "--force",
+      ]),
+      secretsOf(service, null),
+      `${service.dbPassword}\n${sql}\n`
+    );
+  } catch (error) {
+    const codes = [...messageOf(error).matchAll(/ERROR (\d+)/g)].map((m) =>
+      Number(m[1])
+    );
+    if (codes.length > 0 && codes.every((c) => c === MYSQL_NO_SUCH_GRANT)) {
+      return;
+    }
+    throw error;
+  }
 }
 
 // --- Runners -------------------------------------------------------------------

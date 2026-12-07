@@ -28,11 +28,12 @@ import {
 } from "@/lib/db-client/provision";
 import { acquireSsh } from "@/lib/db-client/ssh-pool";
 import { type DbServiceRow, resolveTarget } from "@/lib/db-client/target";
+import { isRestoreArtifactName } from "@/lib/db-restore/names";
 import {
   environmentName,
   loadEnvironmentWithServers,
 } from "@/lib/environments";
-import { encryptNullable } from "@/lib/secrets";
+import { decryptNullable, encryptNullable } from "@/lib/secrets";
 import { findService } from "@/lib/services";
 import { redactSecrets } from "@/lib/ssh";
 import { tearingDownIn } from "@/lib/teardown/guard";
@@ -40,6 +41,8 @@ import { decodeVariableValue } from "@/lib/variables/managed-env";
 import { getVariable } from "@/lib/variables/repository";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { probeServerDatabases } from "@/server/services/databases";
+import { withoutRestoreArtifacts } from "@/server/services/previous-copy-guards";
 import { teardownRunningError } from "@/server/services/teardown-runs";
 
 // DB client access per environment (spec Goal 2): off by default; only admin
@@ -385,6 +388,7 @@ export async function ensureDatabaseGrant(
   database: string,
   kind: GrantKind
 ): Promise<void> {
+  await requireEnvironmentDatabase(service, database);
   if (kind === "full" && service.dbKind === "shared") return;
   if (await isDatabaseGranted(service.id, database, kind)) return;
   const failure = await db.transaction(
@@ -396,6 +400,7 @@ export async function ensureDatabaseGrant(
           login: environmentServices.dbClientLogin,
           readEnabled: environmentServices.assistantDbEnabled,
           readLogin: environmentServices.assistantDbLogin,
+          readPassword: environmentServices.assistantDbPassword,
         })
         .from(environmentServices)
         .where(serviceRow(service.id))
@@ -423,21 +428,24 @@ export async function ensureDatabaseGrant(
         if (!(locked.readEnabled && locked.readLogin)) {
           return { code: "dbClientReadOnlyLoginMissing" };
         }
+        // The stored password as the locked row holds it (not the caller's
+        // snapshot): two first opens never set two different passwords.
+        const stored = storedPassword(locked.readPassword);
         let granted: { password: string | null };
         try {
           granted = await grantAssistantDbDatabase(service, {
             environmentId: locked.environmentId,
             login: locked.readLogin,
-            password: service.assistantDbPassword,
+            password: stored,
             database,
-            appRoles: [service.dbRole, service.dbClientLogin].filter(
-              (r): r is string => Boolean(r)
+            appRoles: [service.dbRole, locked.login].filter((r): r is string =>
+              Boolean(r)
             ),
           });
         } catch (error) {
           return grantFailure(error, service, database);
         }
-        if (granted.password !== service.assistantDbPassword) {
+        if (granted.password !== stored) {
           await tx
             .update(environmentServices)
             .set({ assistantDbPassword: encryptNullable(granted.password) })
@@ -456,6 +464,48 @@ export async function ensureDatabaseGrant(
   if (!failure) return;
   if ("teardown" in failure) throw teardownRunningError();
   return refuse(failure.status ?? 409, failure.code, failure.params);
+}
+
+/** Decrypted; null when there is none or it can't be decrypted (a new one is made). */
+function storedPassword(encrypted: string | null): string | null {
+  try {
+    return decryptNullable(encrypted);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Refuses (dbClientDatabaseNotAllowed) a database that is not one of the
+ * environment's own, before anything else: a shared binding reaches its
+ * own database only (the host holds other environments'); a dedicated one
+ * the databases its server lists, as the Databases page shows them, never
+ * a restore's own databases (previous copies, scratch, swapping, retiring),
+ * recorded or not. The configured database is always the environment's.
+ */
+async function requireEnvironmentDatabase(
+  service: ServiceWithServer,
+  database: string
+): Promise<void> {
+  const notAllowed = () =>
+    refuse(409, "dbClientDatabaseNotAllowed", { database });
+  if (database === service.dbName) return;
+  if (service.dbKind === "shared" || !service.dbType) return notAllowed();
+  if (isRestoreArtifactName(service.dbType, database)) return notAllowed();
+  const environment = await loadEnvironmentWithServers(service.environmentId);
+  if (!environment) return refuse(409, "dbClientNoDatabase");
+  let listed: { name: string }[];
+  try {
+    listed = await withoutRestoreArtifacts(
+      environment,
+      await probeServerDatabases(environment)
+    );
+  } catch (error) {
+    const reason = redactSecrets(messageOf(error), secretsOf(service));
+    console.error(`Listing the databases for the DB client failed: ${reason}`);
+    return refuse(502, "dbClientGrantFailed", { database, reason });
+  }
+  if (!listed.some((e) => e.name === database)) return notAllowed();
 }
 
 type GrantFailure = {

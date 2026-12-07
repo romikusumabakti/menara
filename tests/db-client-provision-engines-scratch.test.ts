@@ -241,6 +241,47 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
       }
     });
 
+    it("rights on a dropped database's name are revoked; a second revoke only finds no grant (1141)", async () => {
+      expect(
+        await admin(
+          [
+            "CREATE DATABASE cnry_rw_gone;",
+            provision.mysqlGrantDbClientSql({
+              database: "cnry_rw_gone",
+              user: RW,
+            }),
+            assistant.mysqlGrantReadDatabaseSql({
+              database: "cnry_rw_gone",
+              user: RO,
+              password: RO_PW,
+            }),
+            "DROP DATABASE cnry_rw_gone;",
+          ].join("\n")
+        )
+      ).toMatchObject({ code: 0 });
+      const grantsOn = async () =>
+        (
+          await admin(
+            "SELECT COUNT(*) FROM mysql.db WHERE Db = 'cnry\\\\_rw\\\\_gone';",
+            ["-N", "-B"]
+          )
+        ).stdout;
+      // MySQL kept them by name after the drop: full + 2 read accounts.
+      expect(await grantsOn()).toBe("3");
+      const revoke = provision.mysqlRevokeDatabaseSql({
+        database: "cnry_rw_gone",
+        fullLogin: RW,
+        readLogin: RO,
+      });
+      expect(await admin(revoke, ["--force"])).toMatchObject({ code: 0 });
+      expect(await grantsOn()).toBe("0");
+      // Again: every statement finds no grant, error 1141 only (what
+      // revokeMysqlDatabaseGrants accepts), whatever the client's exit code.
+      const again = await admin(revoke, ["--force"]);
+      const codes = [...again.stderr.matchAll(/ERROR (\d+)/g)].map((m) => m[1]);
+      expect(codes).toEqual(["1141", "1141", "1141"]);
+    });
+
     it("dropping removes both logins with their rights", async () => {
       expect(
         await admin(provision.mysqlDropDbClientLoginSql({ user: RW }))
@@ -291,6 +332,8 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
           "-C",
           "-b",
           "-r0",
+          // No scripting variables (as sqlcmdStdinCommand).
+          "-x",
           "-h",
           "-1",
           "-W",
@@ -477,6 +520,60 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
           })
         )
       ).toMatchObject({ code: 0 });
+    });
+
+    it("provisioning's sqlcmd never expands $(…) in a database name", async () => {
+      const { sqlcmdStdinCommand } = await import("@/lib/jobs/commands");
+      // The command the admin path runs (`docker` is the local podman shim).
+      const command = sqlcmdStdinCommand("sa", "docker", MSSQL);
+      const withoutX = command.replaceAll(" '\\''-x'\\''", "");
+      expect(withoutX).not.toBe(command);
+      const run = (cmd: string, sql: string) =>
+        new Promise<Result>((resolve) => {
+          const proc = spawn("bash", ["-c", cmd], {
+            stdio: ["pipe", "pipe", "pipe"],
+          });
+          let out = "";
+          proc.stdout.on("data", (d) => {
+            out += d;
+          });
+          proc.stderr.on("data", (d) => {
+            out += d;
+          });
+          proc.on("close", (code) =>
+            resolve({ code: code ?? 1, stdout: out, stderr: "" })
+          );
+          proc.stdin.end(`${SA_PW}\n${sql}`);
+        });
+      const users = async (name: string) =>
+        (
+          await admin(
+            `SET NOCOUNT ON; SELECT COUNT(*) FROM [${name}].sys.database_principals WHERE name = N'${RO}';`
+          )
+        ).stdout;
+      // sqlcmd 18 substitutes environment variables (not its own
+      // SQLCMDPASSWORD): without -x, `$(HOME)` becomes a path and the
+      // database is not found.
+      for (const name of ["cnry$(HOME)x", "cnry$(SQLCMDPASSWORD)x"]) {
+        expect(await admin(`CREATE DATABASE [${name}];`)).toMatchObject({
+          code: 0,
+        });
+        const grant = assistant.mssqlGrantDatabaseSql({
+          database: name,
+          login: RO,
+          role: "db_datareader",
+        });
+        if (name.includes("HOME")) {
+          const unsafe = await run(withoutX, grant);
+          expect(unsafe.code).not.toBe(0);
+          expect(unsafe.stdout).toContain("database not found");
+          expect(await users(name)).toBe("0");
+        }
+        const safe = await run(command, grant);
+        expect(safe.stdout).not.toContain(SA_PW);
+        expect(safe).toMatchObject({ code: 0 });
+        expect(await users(name)).toBe("1");
+      }
     });
 
     it("dropping removes the logins and their users in every database; tables stay", async () => {

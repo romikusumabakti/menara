@@ -863,7 +863,10 @@ export function dbStdinShellCommand(
 /**
  * sqlcmd as `user`, its password read from the first stdin line into
  * SQLCMDPASSWORD (which sqlcmd reads instead of `-P`), the script from the
- * rest of stdin. Same binary probe and flags as buildSqlcmdCommand.
+ * rest of stdin. Same binary probe and flags as buildSqlcmdCommand, plus
+ * `-x`: no scripting-variable substitution, so a `$(…)` in a database or
+ * login name (or anywhere in the script) is never expanded, least of all to
+ * an environment variable such as SQLCMDPASSWORD.
  */
 export function sqlcmdStdinCommand(
   user: string,
@@ -871,7 +874,17 @@ export function sqlcmdStdinCommand(
   serviceName: string,
   extraArgs: string[] = []
 ): string {
-  const args = ["-S", "localhost", "-U", user, "-C", "-b", "-r0", ...extraArgs]
+  const args = [
+    "-S",
+    "localhost",
+    "-U",
+    user,
+    "-C",
+    "-b",
+    "-r0",
+    ...(extraArgs.includes("-x") ? [] : ["-x"]),
+    ...extraArgs,
+  ]
     .map(shq)
     .join(" ");
   const inner =

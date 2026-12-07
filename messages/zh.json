@@ -1889,6 +1889,7 @@
     "assistantDbLoginMappedElsewhere": "登录名 {login} 在此服务器的其他数据库中也有用户，助手可能读取到此环境数据库以外的数据。请先删除该用户。",
     "assistantDbLoginRecorded": "助手在此环境的数据库上仍有只读登录名。请先在“设置 › 数据库”中关闭“允许助手查询此数据库”：这会从数据库服务器删除该登录名。",
     "dbClientNoDatabase": "此环境没有数据库。",
+    "dbClientDatabaseNotAllowed": "{database} 不是此环境的数据库：恢复产生的副本和其他环境的数据库无法在数据库客户端中打开。",
     "dbClientLoginExists": "数据库服务器上已存在名为 {login} 的登录名，且不属于此环境。{{APP_NAME}} 不会接管它：请先在服务器上删除或重命名它。",
     "dbClientUnavailable": "{reason, select, incomplete {请先设置数据库的引擎和名称（共享数据库还需设置其角色和密码变量）。} adminPasswordMissing {请先设置数据库的管理员密码。} kubernetes {数据库客户端无法连接由 Kubernetes 运行的数据库。} other {无法为此数据库开启数据库客户端。}}",
     "dbClientProvisionFailed": "数据库服务器拒绝了数据库客户端登录名：{reason}",

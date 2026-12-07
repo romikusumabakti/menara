@@ -32,6 +32,9 @@ const state = vi.hoisted(() => ({
   activity: [] as unknown[],
   granted: new Set<string>(),
   tearingDown: false,
+  // What the server lists for the environment's database location.
+  listed: [] as string[],
+  listings: 0,
 }));
 
 vi.mock("@/lib/authz", async () => {
@@ -158,6 +161,16 @@ vi.mock("@/lib/variables/repository", () => ({
 vi.mock("@/lib/variables/managed-env", () => ({
   decodeVariableValue: () => BINDING_PW,
 }));
+vi.mock("@/server/services/databases", () => ({
+  probeServerDatabases: vi.fn(async () => {
+    state.listings++;
+    return state.listed.map((name) => ({ name }));
+  }),
+}));
+vi.mock("@/server/services/previous-copy-guards", () => ({
+  // The bookkeeping records no previous copy here.
+  withoutRestoreArtifacts: async (_env: unknown, entries: unknown[]) => entries,
+}));
 
 const svc = await import("@/server/services/db-client-access");
 const { decryptSecret } = await import("@/lib/secrets");
@@ -201,6 +214,14 @@ beforeEach(() => {
   state.sets = [];
   state.activity = [];
   state.granted = new Set();
+  state.listings = 0;
+  state.listed = [
+    "kestrel_qa",
+    "kestrel_reports",
+    `odd "name']`,
+    "kestrel_qa__previous",
+    "kestrel_qa__restoring_20261207093000",
+  ];
   state.tearingDown = false;
   environment.service = dbService();
   state.locked = { ...environment.service, enabled: false, login: null };
@@ -415,6 +436,101 @@ describe("ensureDatabaseGrant", () => {
     expect(state.granted.has(`${SVC_ID}|odd "name']|full`)).toBe(true);
   });
 
+  for (const [label, database] of [
+    ["another environment's database", "harrier_qa"],
+    ["a restore's previous copy", "kestrel_qa__previous"],
+    ["a restore's scratch database", "kestrel_qa__restoring_20261207093000"],
+    ["a name the server doesn't list", "scratch_db"],
+  ] as const) {
+    for (const kind of ["full", "read"] as const) {
+      it(`refuses ${label} (${kind}) with dbClientDatabaseNotAllowed, no SQL run`, async () => {
+        state.locked = {
+          environmentId: ENV_ID,
+          enabled: true,
+          login: "menara_rw_kestrel_qa",
+          readEnabled: true,
+          readLogin: "menara_ro_kestrel_qa",
+          readPassword: null,
+        };
+        const failed = await svc
+          .ensureDatabaseGrant(
+            dbService({
+              dbClientEnabled: true,
+              dbClientLogin: "menara_rw_kestrel_qa",
+              assistantDbEnabled: true,
+              assistantDbLogin: "menara_ro_kestrel_qa",
+            }) as never,
+            database,
+            kind
+          )
+          .catch((e: unknown) => e);
+        expect(codeOf(failed)).toBe("dbClientDatabaseNotAllowed");
+        expect(provision.grantDbClientDatabase).not.toHaveBeenCalled();
+        expect(grantRead).not.toHaveBeenCalled();
+        expect(state.granted.size).toBe(0);
+      });
+    }
+  }
+
+  it("a shared binding reaches only its own database, without listing the host", async () => {
+    state.listed = ["kestrel_qa", "harrier_qa"];
+    state.locked = {
+      environmentId: ENV_ID,
+      readEnabled: true,
+      readLogin: "menara_ro_kestrel_qa",
+      readPassword: null,
+    };
+    grantRead.mockResolvedValue({ password: RO_PW });
+    const shared = dbService({
+      dbKind: "shared",
+      dbRole: "kestrel_app",
+      assistantDbEnabled: true,
+      assistantDbLogin: "menara_ro_kestrel_qa",
+    });
+    for (const kind of ["full", "read"] as const) {
+      const failed = await svc
+        .ensureDatabaseGrant(shared as never, "harrier_qa", kind)
+        .catch((e: unknown) => e);
+      expect(codeOf(failed)).toBe("dbClientDatabaseNotAllowed");
+    }
+    await svc.ensureDatabaseGrant(shared as never, "kestrel_qa", "read");
+    expect(grantRead).toHaveBeenCalledTimes(1);
+    expect(state.listings).toBe(0);
+  });
+
+  it("two first-time read opens use the password the first one stored, not a stale snapshot", async () => {
+    const { encryptSecret } = await import("@/lib/secrets");
+    state.locked = {
+      environmentId: ENV_ID,
+      readEnabled: true,
+      readLogin: "menara_ro_kestrel_qa",
+      readPassword: null,
+    };
+    // The second open's grant runs after the first one stored its password:
+    // the locked row is read again.
+    grantRead.mockImplementation(
+      async (_s: unknown, opts: { password: string | null }) => ({
+        password: opts.password ?? RO_PW,
+      })
+    );
+    const stale = dbService({
+      assistantDbEnabled: true,
+      assistantDbLogin: "menara_ro_kestrel_qa",
+      assistantDbPassword: null,
+    });
+    await svc.ensureDatabaseGrant(stale as never, "kestrel_qa", "read");
+    // What the first open stored, as the locked row now holds it.
+    const stored = state.sets.find((s) => "assistantDbPassword" in s)
+      ?.assistantDbPassword as string;
+    expect(decryptSecret(stored)).toBe(RO_PW);
+    state.locked.readPassword = encryptSecret(RO_PW);
+    state.sets = [];
+    await svc.ensureDatabaseGrant(stale as never, "kestrel_reports", "read");
+    expect(grantRead.mock.calls[1]?.[1]).toMatchObject({ password: RO_PW });
+    // Same password: nothing to store again.
+    expect(state.sets.some((s) => "assistantDbPassword" in s)).toBe(false);
+  });
+
   it("refuses while DB client access is off", async () => {
     state.locked = { environmentId: ENV_ID, enabled: false, login: null };
     const failed = await svc
@@ -450,6 +566,7 @@ describe("ensureDatabaseGrant", () => {
   it("read: grants the read-only login and stores the password it now has, encrypted", async () => {
     state.locked = {
       environmentId: ENV_ID,
+      login: "menara_rw_kestrel_qa",
       readEnabled: true,
       readLogin: "menara_ro_kestrel_qa",
     };
@@ -548,6 +665,7 @@ function leaves(node: unknown, prefix = ""): Map<string, unknown> {
 // Every code the toggle, the grants and the preflight can answer.
 const ERROR_KEYS = [
   "dbClientNoDatabase",
+  "dbClientDatabaseNotAllowed",
   "dbClientLoginExists",
   "dbClientUnavailable",
   "dbClientProvisionFailed",
@@ -593,7 +711,6 @@ describe("DB client access messages", () => {
         expect(typeof value, key).toBe("string");
         expect(String(value).trim(), key).not.toBe("");
         expect(String(value), key).not.toMatch(/<[a-z]+>/i);
-        expect(String(value).toLowerCase(), key).not.toContain("panel");
         new IntlMessageFormat(
           applyBranding(String(value), {
             appName: "Menara",

@@ -1889,6 +1889,7 @@
     "assistantDbLoginMappedElsewhere": "The login {login} also has a user in another database on this server, so the Assistant could read more than this environment's database. Remove that user first.",
     "assistantDbLoginRecorded": "The Assistant still has a read-only login on this environment's database. Turn off \"Let the Assistant query this database\" under Settings › Database first: that removes the login from the database server.",
     "dbClientNoDatabase": "This environment has no database.",
+    "dbClientDatabaseNotAllowed": "{database} isn't one of this environment's databases: a restore's copies and other environments' databases can't be opened in the DB client.",
     "dbClientLoginExists": "A login named {login} already exists on the database server and isn't this environment's. {{APP_NAME}} won't take it over: remove or rename it there first.",
     "dbClientUnavailable": "{reason, select, incomplete {Set the database's engine and name first (for a shared database, also its role and password variable).} adminPasswordMissing {Set the database's admin password first.} kubernetes {The DB client can't connect to databases run by Kubernetes.} other {The DB client can't be turned on for this database.}}",
     "dbClientProvisionFailed": "The database server refused the DB client login: {reason}",

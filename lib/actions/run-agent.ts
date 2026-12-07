@@ -5,13 +5,14 @@ import {
   ForbiddenError,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
-import { needsApproval } from "@/lib/actions/approval-rule";
+import { needsApproval, riskOf } from "@/lib/actions/approval-rule";
 import {
   actionNotFound,
   approvalAlreadyUsed,
   approvalDenied,
   approvalExpired,
   approvalMismatch,
+  targetNotFound,
 } from "@/lib/actions/errors";
 import { canonicalInputHash } from "@/lib/actions/input-hash";
 import { filterAgentOutput } from "@/lib/actions/output-filter";
@@ -91,7 +92,13 @@ export function permittedAnywhere(
   );
 }
 
-/** Ruling 2: the action's permission on the call's project or the org. */
+/**
+ * Ruling 2: the action's permission on the call's project or the org. A
+ * project action is checked on its environment's project, else on the
+ * project `projectOf` names (registration requires one of the two). Only a
+ * read whose input names no project (a listing across the visible ones)
+ * falls back to "permitted in any visible project".
+ */
 async function assertPermitted(
   def: ActionDefinition,
   scope: AccessScope,
@@ -110,9 +117,10 @@ async function assertPermitted(
     : await def.projectOf?.(input, scope);
   if (target) {
     await requireProjectPermissionIn(scope, target, permission.project);
-  } else if (!permittedAnywhere(scope, permission)) {
-    throw new ForbiddenError();
+    return;
   }
+  if (riskOf(def, input) !== "read") throw targetNotFound();
+  if (!permittedAnywhere(scope, permission)) throw new ForbiddenError();
 }
 
 export async function runAgentAction(
@@ -162,10 +170,14 @@ async function runChecked(
   }
   const input = parsed.data;
 
-  const env: { id: string; kind: EnvironmentKind | null } | null =
-    def.environment !== "none" && def.environmentOf
-      ? await def.environmentOf(input, scope)
-      : null;
+  // An environment action's target must resolve: an unknown or invisible
+  // one is not found, never "unset" (which would refuse with the wrong code,
+  // or ask an admin to approve a call on nothing).
+  let env: { id: string; kind: EnvironmentKind | null } | null = null;
+  if (def.environment !== "none") {
+    env = (await def.environmentOf?.(input, scope)) ?? null;
+    if (!env) throw targetNotFound();
+  }
   await assertPermitted(def, scope, input, env);
 
   // Throws agentEnvironmentReadOnly when the environment rule refuses.

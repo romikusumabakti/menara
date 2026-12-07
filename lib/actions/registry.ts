@@ -28,6 +28,28 @@ export function toolNamesOf(def: AnyActionDefinition): string[] {
   ];
 }
 
+/**
+ * Ruling 8: the agent runner checks a project action's permission on the
+ * call's target, so every project action names it: an environment action
+ * through `environmentOf`, any other through `projectOf`.
+ */
+function assertTargeted(def: AnyActionDefinition): void {
+  if (def.environment !== "none" && !def.environmentOf) {
+    throw new Error(
+      `Action ${def.id} has an environment rule but no environmentOf`
+    );
+  }
+  if (
+    "project" in def.permission &&
+    def.environment === "none" &&
+    !def.projectOf
+  ) {
+    throw new Error(
+      `Action ${def.id} is project-scoped but declares no projectOf`
+    );
+  }
+}
+
 export type ActionRegistry = {
   registerActions(defs: AnyActionDefinition[]): void;
   getAction(id: string): AnyActionDefinition | undefined;
@@ -45,6 +67,7 @@ export function createActionRegistry(): ActionRegistry {
       const ids = new Map(byId);
       const names = new Map(byToolName);
       for (const def of defs) {
+        assertTargeted(def);
         if (ids.has(def.id)) {
           throw new Error(`Duplicate action id "${def.id}"`);
         }

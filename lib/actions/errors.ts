@@ -28,6 +28,14 @@ export function agentEnvironmentReadOnly(
   );
 }
 
+/**
+ * The call's target (an environment or project named by the input) does not
+ * exist or is invisible: the same `notFound` a core's 404 answers.
+ */
+export function targetNotFound(): CodedHTTPException {
+  return new CodedHTTPException(404, "notFound", "Not Found");
+}
+
 /** No action answers to the tool name or id. */
 export function actionNotFound(name: string): CodedHTTPException {
   return new CodedHTTPException(404, "actionNotFound", "Unknown action", {

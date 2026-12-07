@@ -235,6 +235,7 @@ const chatOnly = defineAction({
   risk: "read",
   channels: ["assistant"],
   channelReason: "Uploads belong to an Assistant conversation.",
+  projectOf: async () => null,
   summary: () => ({ titleKey: "actions.readUpload", params: {} }),
   run: async () => ({ ok: true }),
 });
@@ -250,6 +251,7 @@ const readLogs = defineAction({
   environment: "none",
   risk: "read",
   outputFilter: { secretLines: ["log", "lines"], pii: ["log", "author"] },
+  projectOf: async () => null,
   summary: () => ({ titleKey: "actions.readLogs", params: {} }),
   run: async () => ({
     id: "DB_PASSWORD=not-a-filtered-field",
@@ -273,6 +275,7 @@ const failing = defineAction({
   strong: false,
   environment: "none",
   risk: "read",
+  projectOf: async () => null,
   summary: () => ({ titleKey: "actions.failing", params: {} }),
   run: async (_scope, input) => {
     if (input.kind === "coded") {
@@ -296,7 +299,8 @@ const deleteIssue = defineAction({
   strong: false,
   environment: "none",
   risk: "destructive",
-  projectOf: async (input) => ({ projectId: input.projectId }),
+  projectOf: async (input) =>
+    input.projectId === "missing" ? null : { projectId: input.projectId },
   summary: () => ({ titleKey: "actions.deleteIssue", params: {} }),
   run: async () => ({ deleted: true }),
 });
@@ -391,6 +395,20 @@ describe("runAgentAction: before the core", () => {
     expect(consumeApproval).not.toHaveBeenCalled();
   });
 
+  it.each(["engineer", "admin"] as const)(
+    "refuses an environment that does not resolve as not found (%s), asking nothing",
+    async (role) => {
+      expect(
+        await run(mcpCaller(scope(role)), "deploy.start", {
+          environment: "env-missing",
+        })
+      ).toEqual({ status: "refused", code: "notFound", params: {} });
+      expect(consumeApproval).not.toHaveBeenCalled();
+      expect(requestApproval).not.toHaveBeenCalled();
+      expect(deployRun).not.toHaveBeenCalled();
+    }
+  );
+
   it("refuses without an approval row when the person may not do it on the target's project (Ruling 2)", async () => {
     // A viewer on project-a may not deploy; the demo deploy would ask.
     const viewer = scope("engineer", { "project-a": "viewer" });
@@ -416,6 +434,12 @@ describe("runAgentAction: before the core", () => {
       status: "refused",
       code: "forbidden",
     });
+    // A write whose project does not resolve is not found, unasked.
+    expect(
+      await run(mcpCaller(scope("admin")), "issue.delete", {
+        projectId: "missing",
+      })
+    ).toEqual({ status: "refused", code: "notFound", params: {} });
     expect(requestApproval).not.toHaveBeenCalled();
     expect(deployRun).not.toHaveBeenCalled();
   });

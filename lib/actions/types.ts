@@ -120,7 +120,10 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   /**
    * The project the input targets when no environment names it, for the
    * agent runner's permission pre-check (an environment-targeted action is
-   * checked on its environment's project). Absent: any visible project.
+   * checked on its environment's project). Required for a project action
+   * without an environment rule (Ruling 8, checked at registration). null:
+   * the input names no project — a read then needs the permission in any
+   * visible project, any other call is not found.
    */
   projectOf?: {
     resolve(

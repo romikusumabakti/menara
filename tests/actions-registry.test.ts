@@ -22,6 +22,7 @@ function action(
     strong: false,
     environment: "none",
     risk: "write",
+    projectOf: async () => ({ projectId: "project-1" }),
     summary: () => ({ titleKey: "actions.issue.create", params: {} }),
     run: async () => null,
     ...overrides,
@@ -120,6 +121,32 @@ describe("action registry", () => {
     ).toThrow(/duplicate tool name/i);
   });
 
+  it("rejects a project action that names no target (Ruling 8)", () => {
+    const registry = createActionRegistry();
+    expect(() =>
+      registry.registerActions([action({ projectOf: undefined })])
+    ).toThrow(/projectOf/);
+    // An org action needs none.
+    registry.registerActions([
+      action({
+        id: "server.update",
+        projectOf: undefined,
+        permission: { org: { server: ["manage"] } },
+      }),
+    ]);
+    expect(registry.getAction("server.update")).toBeDefined();
+  });
+
+  it("rejects an environment action without environmentOf", () => {
+    const registry = createActionRegistry();
+    for (const environment of ["agentRule", "dbClient"] as const) {
+      expect(() => registry.registerActions([action({ environment })])).toThrow(
+        /environmentOf/
+      );
+    }
+    expect(registry.listActions()).toEqual([]);
+  });
+
   it("registers nothing from a batch that fails", () => {
     const registry = createActionRegistry();
     expect(() =>
@@ -145,6 +172,7 @@ describe("action registry", () => {
       environment: "agentRule",
       risk: "write",
       interrupts: (input) => input.action === "stop",
+      environmentOf: async () => ({ id: "env-1", kind: "dev" }),
       summary: (input) => ({
         titleKey: "actions.service.control",
         params: { action: input.action },

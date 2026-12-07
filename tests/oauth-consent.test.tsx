@@ -158,7 +158,7 @@ describe("ConsentCard", () => {
     await render(info(["read", "database:read"]));
     const row = document.querySelector('[data-scope-row="database:read"]');
     expect(row?.textContent).toContain(
-      "Query databases where Assistant database access is on"
+      "Read databases through the DB client where DB client access is on"
     );
     expect(row?.textContent).toContain(warning);
   });
@@ -179,13 +179,13 @@ describe("ConsentCard", () => {
       "Create, edit, publish and move knowledge documents as you"
     );
     expect(label("databases:write")).toBe(
-      "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval"
+      "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval. Also run SQL and edit table rows through the DB client (execute_sql, apply_table_edits, commit_transaction) at your DB client access level; destructive statements, and any change made with an admin's elevated access, wait for your approval"
     );
     expect(label("services:write")).toBe(
-      "Restart, start and stop services on dev, QA and sandbox environments as you"
+      "Restart, start and stop services as you: on dev, QA and sandbox environments directly (a stop always waits for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval"
     );
     expect(label("clock:write")).toBe(
-      "Move the mock clock on dev, QA and sandbox environments as you"
+      "Move the mock clock as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval"
     );
     await click(button("Allow"));
     expect(auth.consent).toHaveBeenCalledWith({

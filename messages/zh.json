@@ -4862,7 +4862,91 @@
       "deploy": "部署",
       "rollback": "回滚",
       "get_run": "运行",
-      "find_actions": "查找操作"
+      "find_actions": "查找操作",
+      "acknowledge_failed_runs": "确认失败的运行",
+      "adopt_environment_domain": "采用现有域名作为环境域名",
+      "adopt_previous_copy": "保留为先前版本",
+      "apply_table_edits": "编辑表行",
+      "bulk_delete_issues": "批量删除问题",
+      "bulk_update_issues": "批量修改问题",
+      "cancel_query": "取消正在运行的查询",
+      "cancel_teardown": "取消拆除",
+      "commit_transaction": "提交数据库事务",
+      "control_service": "重启、启动或停止服务",
+      "create_backup": "备份数据库",
+      "create_database": "创建数据库",
+      "create_deploy_target": "添加部署目标",
+      "create_document": "创建知识库文档",
+      "create_environment": "创建环境",
+      "create_release": "创建发布版本",
+      "create_saved_view": "保存问题视图",
+      "delete_backups": "删除备份",
+      "delete_deploy_target": "删除部署目标",
+      "delete_environment": "从 Menara 中移除环境",
+      "delete_issue": "删除问题",
+      "delete_issue_attachment": "删除问题附件",
+      "delete_previous_copy": "删除先前版本",
+      "delete_release": "删除发布版本",
+      "delete_saved_view": "删除已保存的视图",
+      "disable_assistant_db_access": "关闭助手数据库访问",
+      "disable_db_client_access": "关闭数据库客户端访问",
+      "drop_database": "删除数据库",
+      "enable_assistant_db_access": "开启助手数据库访问",
+      "enable_db_client_access": "开启数据库客户端访问",
+      "execute_sql": "在数据库上运行 SQL",
+      "fetch_more_rows": "加载更多结果行",
+      "force_unlock_deploys": "强制解锁部署",
+      "get_db_client_access": "查看数据库客户端访问权限",
+      "get_deploy_lock": "查看部署锁",
+      "get_environment_domain": "查看环境域名",
+      "get_environment_storage": "查看环境存储",
+      "get_jira_link": "查看项目的 Jira 关联",
+      "get_mock_time": "查看模拟时间",
+      "get_release_download": "获取发布版本的下载信息",
+      "get_teardown": "查看拆除",
+      "import_repository": "导入仓库",
+      "link_jira_project": "将项目关联到 Jira",
+      "list_backups": "列出备份",
+      "list_config_components": "列出仅配置的组件",
+      "list_databases": "列出数据库",
+      "list_deploy_targets": "列出部署目标",
+      "list_domain_access_policies": "列出域名 Access 策略",
+      "list_environment_runs": "列出环境的运行记录",
+      "list_importable_repositories": "列出可导入的仓库",
+      "list_issue_attachments": "列出问题附件",
+      "list_labels": "列出标签",
+      "list_previous_copies": "列出先前版本",
+      "list_release_config_environments": "列出发布版本的配置环境",
+      "list_releases": "列出发布版本",
+      "list_saved_views": "列出已保存的视图",
+      "lock_deploys": "锁定部署",
+      "move_document": "移动知识库文档",
+      "read_issue_attachment": "读取问题附件",
+      "read_table": "读取表行",
+      "record_test_run": "记录测试运行",
+      "refresh_jira_status_map": "刷新 Jira 状态映射",
+      "remove_environment_domain": "移除环境域名",
+      "remove_environment_storage": "移除环境存储",
+      "rename_database": "重命名数据库",
+      "restore_database": "恢复数据库",
+      "retry_teardown": "重试拆除",
+      "rollback_transaction": "回滚数据库事务",
+      "set_backup_note": "设置备份备注",
+      "set_environment_domain": "设置环境域名",
+      "set_environment_storage": "设置环境存储",
+      "set_issue_status": "设置问题状态",
+      "set_mock_time": "修改模拟时间",
+      "start_teardown": "永久删除环境",
+      "sync_jira_project": "与 Jira 同步项目",
+      "test_environment_storage": "测试环境存储",
+      "unacknowledge_runs": "撤销运行确认",
+      "undo_restore": "撤销恢复",
+      "unlink_jira_project": "取消项目与 Jira 的关联",
+      "unlock_deploys": "解锁部署",
+      "update_deploy_target": "更改部署目标",
+      "update_document": "修改知识库文档",
+      "update_environment": "更改环境",
+      "update_release_notes": "更改发布版本说明"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -4961,15 +5045,15 @@
     "scopesHeading": "此应用将能够：",
     "alwaysIncluded": "始终包含",
     "scopeRead": "查看你能看到的项目、问题、环境、部署、服务器、代码和知识库",
-    "scopeDatabaseRead": "查询已开启助手数据库访问的数据库",
+    "scopeDatabaseRead": "在已开启数据库客户端访问的环境中，按你的数据库客户端访问级别通过数据库客户端读取数据库：表、行和只读查询（query_database）",
     "scopeDatabaseReadWarning": "查询结果会发送给此应用使用的 AI 模型。",
-    "scopeIssuesWrite": "以你的身份创建和更新问题并添加评论",
-    "scopeDeploysWrite": "以你的身份部署和回滚，并锁定和解锁部署：开发、QA 和沙盒环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeIssuesWrite": "以你的身份创建、修改和删除问题（评论、状态、测试运行、已保存视图、附件和 Jira 关联），并确认失败的运行；删除和 Jira 关联的更改需你批准",
+    "scopeDeploysWrite": "以你的身份部署和回滚、锁定和解锁部署，并管理部署目标、发布版本和仓库导入：开发、QA 和沙盒环境直接执行（删除和强制解锁需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeKnowledgeWrite": "以你的身份创建、编辑、发布和移动知识库文档",
-    "scopeDatabasesWrite": "以你的身份备份、创建、重命名、恢复和删除数据库，以及删除备份：开发、QA 和沙盒环境直接执行（删除数据库、覆盖现有数据库的恢复以及任何删除或撤销都需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
-    "scopeServicesWrite": "以你的身份在开发、QA 和沙盒环境中重启、启动和停止服务",
-    "scopeClockWrite": "以你的身份调整开发、QA 和沙盒环境的模拟时钟",
-    "scopeEnvironmentsWrite": "以你的身份创建、更改和删除环境；有风险的更改需等待你的批准",
+    "scopeDatabasesWrite": "以你的身份备份、创建、重命名、恢复和删除数据库，以及删除备份：开发、QA 和沙盒环境直接执行（删除数据库、覆盖现有数据库的恢复以及任何删除或撤销都需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准。还可按你的数据库客户端访问级别通过数据库客户端运行 SQL 和编辑表行（execute_sql、apply_table_edits、commit_transaction）；破坏性语句以及使用管理员提升权限所做的任何更改都需你批准",
+    "scopeServicesWrite": "以你的身份重启、启动和停止服务：开发、QA 和沙盒环境直接执行（停止服务始终需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeClockWrite": "以你的身份调整模拟时钟：开发、QA 和沙盒环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeEnvironmentsWrite": "以你的身份创建、修改和移除环境及其域名、存储和数据库访问；移除、拆除和仅限管理员的更改需你批准，演示、发布和生产环境中的更改遵循与部署相同的规则",
     "footer": "你可以随时在 账户 › 已连接的应用 中撤销访问权限。",
     "allow": "允许",
     "deny": "拒绝",
@@ -5297,7 +5381,10 @@
     },
     "deploys": {
       "forceUnlock": "强制解锁部署",
-      "lockState": "查看部署锁"
+      "lockState": "查看部署锁",
+      "list": "列出部署",
+      "lock": "锁定部署",
+      "unlock": "解锁部署"
     },
     "releases": {
       "list": "列出发布版本",
@@ -5314,7 +5401,8 @@
     "environments": {
       "create": "创建环境",
       "update": "更改环境",
-      "delete": "从 Menara 中移除环境"
+      "delete": "从 Menara 中移除环境",
+      "list": "列出环境"
     },
     "teardown": {
       "get": "查看拆除",
@@ -5342,7 +5430,9 @@
     "issues": {
       "delete": "删除问题",
       "bulkDelete": "批量删除问题",
-      "setStatus": "设置问题状态"
+      "setStatus": "设置问题状态",
+      "list": "列出问题",
+      "bulkUpdate": "批量修改问题"
     },
     "savedViews": {
       "list": "列出已保存的视图",
@@ -5371,6 +5461,118 @@
     },
     "clock": {
       "get": "查看模拟时间"
+    },
+    "projects": {
+      "list": "列出项目"
+    },
+    "files": {
+      "list": "列出仓库文件"
+    },
+    "code": {
+      "search": "搜索代码"
+    },
+    "file": {
+      "read": "读取仓库文件"
+    },
+    "issue": {
+      "get": "查看问题",
+      "create": "创建问题",
+      "update": "修改问题"
+    },
+    "knowledge": {
+      "search": "搜索知识库",
+      "read": "阅读知识库文档"
+    },
+    "commits": {
+      "list": "列出提交"
+    },
+    "commit": {
+      "get": "查看提交"
+    },
+    "environmentStatus": {
+      "get": "查看环境状态"
+    },
+    "serviceLogs": {
+      "get": "查看服务日志"
+    },
+    "deploy": {
+      "get": "查看部署",
+      "run": "部署构建",
+      "rollback": "回滚部署"
+    },
+    "builds": {
+      "list": "列出构建"
+    },
+    "people": {
+      "list": "列出人员"
+    },
+    "overview": {
+      "get": "查看概览"
+    },
+    "servers": {
+      "list": "列出服务器"
+    },
+    "server": {
+      "get": "查看服务器"
+    },
+    "activity": {
+      "recent": "查看最近活动"
+    },
+    "run": {
+      "get": "查看运行"
+    },
+    "attachment": {
+      "read": "读取聊天附件"
+    },
+    "upload": {
+      "read": "读取上传的文件"
+    },
+    "brdDraft": {
+      "propose": "起草 BRD"
+    },
+    "jiraDraft": {
+      "propose": "起草 Jira 问题"
+    },
+    "pinnedFiles": {
+      "list": "列出固定来源的文件"
+    },
+    "pinnedCode": {
+      "search": "搜索固定来源"
+    },
+    "pinnedFile": {
+      "read": "读取固定来源的文件"
+    },
+    "pinnedCommits": {
+      "list": "列出固定来源的提交"
+    },
+    "pinnedCommit": {
+      "get": "查看固定来源的提交"
+    },
+    "issueComment": {
+      "add": "评论问题"
+    },
+    "testRun": {
+      "record": "记录测试运行"
+    },
+    "document": {
+      "create": "创建知识库文档",
+      "update": "修改知识库文档",
+      "move": "移动知识库文档"
+    },
+    "backup": {
+      "create": "备份数据库"
+    },
+    "backupNote": {
+      "set": "设置备份备注"
+    },
+    "database": {
+      "create": "创建数据库"
+    },
+    "service": {
+      "control": "重启、启动或停止服务"
+    },
+    "mockTime": {
+      "set": "修改模拟时间"
     }
   }
 }

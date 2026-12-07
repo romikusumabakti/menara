@@ -4862,7 +4862,91 @@
       "deploy": "Deploy",
       "rollback": "Rollback",
       "get_run": "Run",
-      "find_actions": "Cari aksi"
+      "find_actions": "Cari aksi",
+      "acknowledge_failed_runs": "Tandai run gagal sudah ditangani",
+      "adopt_environment_domain": "Adopsi domain environment",
+      "adopt_previous_copy": "Simpan sebagai versi sebelumnya",
+      "apply_table_edits": "Ubah baris tabel",
+      "bulk_delete_issues": "Hapus beberapa issue",
+      "bulk_update_issues": "Ubah beberapa issue sekaligus",
+      "cancel_query": "Hentikan kueri yang berjalan",
+      "cancel_teardown": "Batalkan pembongkaran",
+      "commit_transaction": "Commit transaksi basis data",
+      "control_service": "Restart, start, atau stop service",
+      "create_backup": "Backup database",
+      "create_database": "Buat database",
+      "create_deploy_target": "Tambah target deploy",
+      "create_document": "Buat dokumen knowledge",
+      "create_environment": "Buat environment",
+      "create_release": "Buat rilis",
+      "create_saved_view": "Simpan tampilan issue",
+      "delete_backups": "Hapus backup",
+      "delete_deploy_target": "Hapus target deploy",
+      "delete_environment": "Hapus environment dari Menara",
+      "delete_issue": "Hapus issue",
+      "delete_issue_attachment": "Hapus lampiran issue",
+      "delete_previous_copy": "Hapus versi sebelumnya",
+      "delete_release": "Hapus rilis",
+      "delete_saved_view": "Hapus tampilan tersimpan",
+      "disable_assistant_db_access": "Nonaktifkan akses database Assistant",
+      "disable_db_client_access": "Nonaktifkan akses DB client",
+      "drop_database": "Hapus database",
+      "enable_assistant_db_access": "Aktifkan akses database Assistant",
+      "enable_db_client_access": "Aktifkan akses DB client",
+      "execute_sql": "Jalankan SQL pada basis data",
+      "fetch_more_rows": "Muat baris hasil berikutnya",
+      "force_unlock_deploys": "Paksa buka kunci deploy",
+      "get_db_client_access": "Periksa akses DB client",
+      "get_deploy_lock": "Lihat kunci deploy",
+      "get_environment_domain": "Lihat domain environment",
+      "get_environment_storage": "Lihat storage environment",
+      "get_jira_link": "Lihat tautan Jira proyek",
+      "get_mock_time": "Lihat waktu tiruan",
+      "get_release_download": "Lihat detail unduhan rilis",
+      "get_teardown": "Lihat pembongkaran",
+      "import_repository": "Impor repositori",
+      "link_jira_project": "Tautkan proyek ke Jira",
+      "list_backups": "Daftar backup",
+      "list_config_components": "Lihat daftar komponen khusus konfigurasi",
+      "list_databases": "Daftar database",
+      "list_deploy_targets": "Lihat daftar target deploy",
+      "list_domain_access_policies": "Daftar kebijakan Access domain",
+      "list_environment_runs": "Daftar run environment",
+      "list_importable_repositories": "Lihat daftar repositori yang dapat diimpor",
+      "list_issue_attachments": "Daftar lampiran issue",
+      "list_labels": "Daftar label",
+      "list_previous_copies": "Daftar versi sebelumnya",
+      "list_release_config_environments": "Lihat daftar environment konfigurasi rilis",
+      "list_releases": "Lihat daftar rilis",
+      "list_saved_views": "Daftar tampilan tersimpan",
+      "lock_deploys": "Kunci deploy",
+      "move_document": "Pindahkan dokumen knowledge",
+      "read_issue_attachment": "Baca lampiran issue",
+      "read_table": "Baca baris tabel",
+      "record_test_run": "Catat test run",
+      "refresh_jira_status_map": "Muat ulang pemetaan status Jira",
+      "remove_environment_domain": "Hapus domain environment",
+      "remove_environment_storage": "Hapus storage environment",
+      "rename_database": "Ganti nama database",
+      "restore_database": "Pulihkan database",
+      "retry_teardown": "Ulangi pembongkaran",
+      "rollback_transaction": "Batalkan (rollback) transaksi basis data",
+      "set_backup_note": "Atur catatan backup",
+      "set_environment_domain": "Atur domain environment",
+      "set_environment_storage": "Atur storage environment",
+      "set_issue_status": "Ubah status issue",
+      "set_mock_time": "Ubah mock time",
+      "start_teardown": "Hapus environment secara permanen",
+      "sync_jira_project": "Sinkronkan proyek dengan Jira",
+      "test_environment_storage": "Uji storage environment",
+      "unacknowledge_runs": "Urungkan penandaan run",
+      "undo_restore": "Batalkan pemulihan",
+      "unlink_jira_project": "Lepas tautan proyek dari Jira",
+      "unlock_deploys": "Buka kunci deploy",
+      "update_deploy_target": "Ubah target deploy",
+      "update_document": "Ubah dokumen knowledge",
+      "update_environment": "Ubah environment",
+      "update_release_notes": "Ubah catatan rilis"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -4961,15 +5045,15 @@
     "scopesHeading": "Aplikasi ini akan dapat:",
     "alwaysIncluded": "Selalu disertakan",
     "scopeRead": "Melihat project, issue, environment, deploy, server, kode, dan pengetahuan yang bisa Anda lihat",
-    "scopeDatabaseRead": "Menjalankan query di basis data yang akses basis data Asisten-nya aktif",
+    "scopeDatabaseRead": "Membaca database lewat DB client di environment yang akses DB client-nya aktif, sesuai level akses DB client Anda: tabel, baris, dan query baca saja (query_database)",
     "scopeDatabaseReadWarning": "Hasil query dikirim ke model AI yang dipakai aplikasi ini.",
-    "scopeIssuesWrite": "Membuat dan memperbarui issue serta menambah komentar atas nama Anda",
-    "scopeDeploysWrite": "Men-deploy dan me-rollback, serta mengunci dan membuka kunci deploy, atas nama Anda: di environment dev, QA, dan sandbox langsung, di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
+    "scopeIssuesWrite": "Membuat, mengubah, dan menghapus issue atas nama Anda (komentar, status, test run, tampilan tersimpan, lampiran, dan tautan Jira) serta menandai run gagal sudah ditangani; penghapusan dan perubahan tautan Jira menunggu persetujuan Anda",
+    "scopeDeploysWrite": "Men-deploy dan me-rollback, mengunci dan membuka kunci deploy, serta mengelola target deploy, rilis, dan impor repository atas nama Anda: di environment dev, QA, dan sandbox langsung (penghapusan dan buka kunci paksa menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
     "scopeKnowledgeWrite": "Membuat, mengedit, menerbitkan, dan memindahkan dokumen basis pengetahuan atas nama Anda",
-    "scopeDatabasesWrite": "Mem-backup, membuat, mengganti nama, memulihkan, dan menghapus database serta menghapus backup atas nama Anda: di environment dev, QA, dan sandbox langsung (menghapus database, memulihkan yang menimpa database, serta setiap penghapusan atau pembatalan menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
-    "scopeServicesWrite": "Me-restart, menyalakan, dan menghentikan service di environment dev, QA, dan sandbox atas nama Anda",
-    "scopeClockWrite": "Mengubah mock waktu di environment dev, QA, dan sandbox atas nama Anda",
-    "scopeEnvironmentsWrite": "Membuat, mengubah, dan menghapus environment atas nama Anda; perubahan berisiko menunggu persetujuan Anda",
+    "scopeDatabasesWrite": "Mem-backup, membuat, mengganti nama, memulihkan, dan menghapus database serta menghapus backup atas nama Anda: di environment dev, QA, dan sandbox langsung (menghapus database, memulihkan yang menimpa database, serta setiap penghapusan atau pembatalan menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui. Juga menjalankan SQL dan mengubah baris tabel lewat DB client (execute_sql, apply_table_edits, commit_transaction) sesuai level akses DB client Anda; perintah yang merusak, dan setiap perubahan dengan akses admin yang dinaikkan, menunggu persetujuan Anda",
+    "scopeServicesWrite": "Me-restart, menyalakan, dan menghentikan service atas nama Anda: di environment dev, QA, dan sandbox langsung (menghentikan service selalu menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
+    "scopeClockWrite": "Mengubah mock waktu atas nama Anda: di environment dev, QA, dan sandbox langsung, di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
+    "scopeEnvironmentsWrite": "Membuat, mengubah, dan menghapus environment beserta domain, storage, dan akses database-nya atas nama Anda; penghapusan, teardown, dan perubahan khusus admin menunggu persetujuan Anda, dan perubahan di demo, release, dan production mengikuti aturan yang sama dengan deploy",
     "footer": "Anda bisa mencabut akses kapan saja di Akun › Aplikasi terhubung.",
     "allow": "Izinkan",
     "deny": "Tolak",
@@ -5297,7 +5381,10 @@
     },
     "deploys": {
       "forceUnlock": "Paksa buka kunci deploy",
-      "lockState": "Lihat kunci deploy"
+      "lockState": "Lihat kunci deploy",
+      "list": "Daftar deploy",
+      "lock": "Kunci deploy",
+      "unlock": "Buka kunci deploy"
     },
     "releases": {
       "list": "Lihat daftar rilis",
@@ -5314,7 +5401,8 @@
     "environments": {
       "create": "Buat environment",
       "update": "Ubah environment",
-      "delete": "Hapus environment dari Menara"
+      "delete": "Hapus environment dari Menara",
+      "list": "Daftar environment"
     },
     "teardown": {
       "get": "Lihat pembongkaran",
@@ -5342,7 +5430,9 @@
     "issues": {
       "delete": "Hapus issue",
       "bulkDelete": "Hapus beberapa issue",
-      "setStatus": "Ubah status issue"
+      "setStatus": "Ubah status issue",
+      "list": "Daftar issue",
+      "bulkUpdate": "Ubah beberapa issue sekaligus"
     },
     "savedViews": {
       "list": "Daftar tampilan tersimpan",
@@ -5371,6 +5461,118 @@
     },
     "clock": {
       "get": "Lihat waktu tiruan"
+    },
+    "projects": {
+      "list": "Daftar project"
+    },
+    "files": {
+      "list": "Daftar file repository"
+    },
+    "code": {
+      "search": "Cari kode"
+    },
+    "file": {
+      "read": "Baca file repository"
+    },
+    "issue": {
+      "get": "Lihat issue",
+      "create": "Buat issue",
+      "update": "Ubah issue"
+    },
+    "knowledge": {
+      "search": "Cari di knowledge",
+      "read": "Baca dokumen knowledge"
+    },
+    "commits": {
+      "list": "Daftar commit"
+    },
+    "commit": {
+      "get": "Lihat commit"
+    },
+    "environmentStatus": {
+      "get": "Lihat status environment"
+    },
+    "serviceLogs": {
+      "get": "Baca log service"
+    },
+    "deploy": {
+      "get": "Lihat deploy",
+      "run": "Deploy build",
+      "rollback": "Rollback deploy"
+    },
+    "builds": {
+      "list": "Daftar build"
+    },
+    "people": {
+      "list": "Daftar orang"
+    },
+    "overview": {
+      "get": "Lihat ringkasan"
+    },
+    "servers": {
+      "list": "Daftar server"
+    },
+    "server": {
+      "get": "Lihat server"
+    },
+    "activity": {
+      "recent": "Lihat aktivitas terbaru"
+    },
+    "run": {
+      "get": "Lihat run"
+    },
+    "attachment": {
+      "read": "Baca lampiran chat"
+    },
+    "upload": {
+      "read": "Baca file yang diunggah"
+    },
+    "brdDraft": {
+      "propose": "Susun draf BRD"
+    },
+    "jiraDraft": {
+      "propose": "Susun draf issue Jira"
+    },
+    "pinnedFiles": {
+      "list": "Daftar file sumber yang disematkan"
+    },
+    "pinnedCode": {
+      "search": "Cari di sumber yang disematkan"
+    },
+    "pinnedFile": {
+      "read": "Baca file sumber yang disematkan"
+    },
+    "pinnedCommits": {
+      "list": "Daftar commit sumber yang disematkan"
+    },
+    "pinnedCommit": {
+      "get": "Lihat commit sumber yang disematkan"
+    },
+    "issueComment": {
+      "add": "Komentari issue"
+    },
+    "testRun": {
+      "record": "Catat test run"
+    },
+    "document": {
+      "create": "Buat dokumen knowledge",
+      "update": "Ubah dokumen knowledge",
+      "move": "Pindahkan dokumen knowledge"
+    },
+    "backup": {
+      "create": "Backup database"
+    },
+    "backupNote": {
+      "set": "Atur catatan backup"
+    },
+    "database": {
+      "create": "Buat database"
+    },
+    "service": {
+      "control": "Restart, start, atau stop service"
+    },
+    "mockTime": {
+      "set": "Ubah mock time"
     }
   }
 }

@@ -15,7 +15,11 @@ import { type ScratchSshd, startScratchSshd } from "./support/scratch-sshd";
 // dbClientPermissionDenied, the data login can UPDATE, the full login can
 // CREATE TABLE, a transaction begun in SQL is seen (@@in_transaction /
 // @@TRANCOUNT) and rolled back when idle, grid edits commit, and the
-// catalog lists the primary key.
+// catalog lists the primary key. For agents (batch 12a Ruling 24): an
+// agent's query_database is enforced by the engine — on MariaDB one READ
+// ONLY transaction (a writing function called from a SELECT is refused,
+// refused outright while the agent's transaction is open), on SQL Server the
+// read-only login (dbClientReadOnlyLoginMissing while it is off).
 //
 //   DB_CLIENT_SCRATCH_DB=1 bun --bun vitest run tests/db-client-service-engines-scratch.test.ts
 const enabled = process.env.DB_CLIENT_SCRATCH_DB === "1";
@@ -36,11 +40,20 @@ const LOGINS = {
   read: { user: "menara_t4_ro", password: "T4Ro-Scratch0123456789abcdefABCD" },
 };
 
+// An MCP agent's calls: its own sessions, apart from the person's.
+const AGENT = {
+  channel: "mcp" as const,
+  client: "ACME Agent",
+  clientId: "client-engines",
+};
+
 const state = vi.hoisted(() => ({
   sshPort: 0,
   engine: "mysql" as "mysql" | "mssql",
   port: 0,
   kind: "dev",
+  // The read-only login is off (dbClientLoginName answers null for it).
+  readLoginOff: false,
   activity: [] as { action: string; data: Record<string, unknown> }[],
   // What the driver handed over before the cores cut it.
   raw: { maxCell: 0, maxBatch: 0 },
@@ -100,7 +113,9 @@ vi.mock("@/server/services/db-client-access", () => ({
   ensureDatabaseGrant: async () => {},
   // Every login is on in these suites.
   dbClientLoginName: (_s: unknown, kind: "full" | "data" | "read") =>
-    `menara_t4_${{ full: "rw", data: "dw", read: "ro" }[kind]}`,
+    kind === "read" && state.readLoginOff
+      ? null
+      : `menara_t4_${{ full: "rw", data: "dw", read: "ro" }[kind]}`,
   dbClientCredentials: async (_s: unknown, kind: "full" | "data" | "read") =>
     ({
       full: {
@@ -685,6 +700,63 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
         String((run.results[0] as { rows: unknown[][] }).rows[0]?.[0])
       ).toBe("1800");
     }, 60_000);
+
+    it("runs an agent's query_database in a READ ONLY transaction: a writing function called from a SELECT is refused by the engine", async () => {
+      const svc = await import("@/server/services/db-client");
+      const setup = await admin(
+        [
+          "CREATE TABLE ro_items (id int primary key);",
+          "INSERT INTO ro_items VALUES (1), (2);",
+          "DELIMITER //",
+          "CREATE FUNCTION purge_ro() RETURNS int MODIFIES SQL DATA BEGIN DELETE FROM ro_items WHERE id = 2; RETURN 1; END//",
+          "DELIMITER ;",
+        ].join("\n")
+      );
+      expect(setup).toMatchObject({ code: 0 });
+      const engineer = scope("engineer");
+      const read = await svc.runQueryFor(
+        engineer,
+        ENV_ID,
+        DB,
+        "SELECT purge_ro()",
+        { readsOnly: true, via: AGENT }
+      );
+      expect(read.results[0]).toMatchObject({
+        error: { code: "dbClientPermissionDenied" },
+      });
+      expect(read.inTransaction).toBe(false);
+      expect((await admin("SELECT COUNT(*) FROM ro_items;")).stdout).toBe("2");
+      // The same statement through execute_sql (no readsOnly) runs.
+      const write = await svc.runQueryFor(
+        engineer,
+        ENV_ID,
+        DB,
+        "SELECT purge_ro()",
+        { via: AGENT }
+      );
+      expect(write.results[0]).not.toHaveProperty("error");
+      expect((await admin("SELECT COUNT(*) FROM ro_items;")).stdout).toBe("1");
+    }, 60_000);
+
+    it("refuses an agent's query_database while its transaction is open, then runs it once ended", async () => {
+      const svc = await import("@/server/services/db-client");
+      const engineer = scope("engineer");
+      await svc.runQueryFor(engineer, ENV_ID, DB, "START TRANSACTION", {
+        via: AGENT,
+      });
+      await expect(
+        svc.runQueryFor(engineer, ENV_ID, DB, "SELECT 1", {
+          readsOnly: true,
+          via: AGENT,
+        })
+      ).rejects.toMatchObject({ code: "dbClientTransactionOpen" });
+      await svc.rollbackFor(engineer, ENV_ID, DB, { via: AGENT });
+      const run = await svc.runQueryFor(engineer, ENV_ID, DB, "SELECT 1", {
+        readsOnly: true,
+        via: AGENT,
+      });
+      expect((run.results[0] as { rows: unknown[][] }).rows).toEqual([[1]]);
+    }, 60_000);
   }
 );
 
@@ -823,6 +895,36 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
       useOther: "USE t4other",
       currentDatabase: "SELECT DB_NAME()",
     });
+
+    it("routes an agent's query_database to the read-only login, refused while that login is off", async () => {
+      const svc = await import("@/server/services/db-client");
+      const engineer = scope("engineer");
+      const who = async (readsOnly: boolean) => {
+        const run = await svc.runQueryFor(
+          engineer,
+          ENV_ID,
+          DB,
+          "SELECT SUSER_NAME()",
+          { readsOnly, via: AGENT }
+        );
+        return (run.results[0] as { rows: unknown[][] }).rows[0]?.[0];
+      };
+      // The engineer's level is full; query_database still reads as the
+      // read-only login, execute_sql runs on the full one.
+      expect(await who(true)).toBe(LOGINS.read.user);
+      expect(await who(false)).toBe(LOGINS.full.user);
+      state.readLoginOff = true;
+      try {
+        await expect(
+          svc.runQueryFor(engineer, ENV_ID, DB, "SELECT 1", {
+            readsOnly: true,
+            via: AGENT,
+          })
+        ).rejects.toMatchObject({ code: "dbClientReadOnlyLoginMissing" });
+      } finally {
+        state.readLoginOff = false;
+      }
+    }, 60_000);
 
     it("keeps the duplicate key value out of a unique-key error", async () => {
       const svc = await import("@/server/services/db-client");

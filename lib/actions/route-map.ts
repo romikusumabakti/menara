@@ -1,0 +1,174 @@
+// The UI route behind each agent action (spec Goal 3, Ruling 1): one central
+// map from "METHOD /path" (the path as the app registers it) to the action
+// id the MCP and Assistant adapters expose for the same capability.
+// tests/action-parity.test.ts enumerates every route of the app and requires
+// each one here or in lib/actions/exclusions.ts, so a new route fails the
+// suite until someone decides what agents may do with it.
+//
+// Several routes may map to one action (a page, its card and its counts read
+// the same data). A route that serves two actions by its body maps to the
+// first and names the other in a comment.
+
+export const routeActionMap: Readonly<Record<string, string>> = {
+  // --- Projects, people, activity (reads) ---------------------------------
+  "GET /api/project-catalog/list-projects": "projects.list",
+  "GET /api/project-catalog/list-projects-with-environments": "projects.list",
+  "GET /api/project-catalog/get-project": "projects.list",
+  "GET /api/project-catalog/get-project-with-environments": "projects.list",
+  "GET /api/project-catalog/get-project-by-key-with-environments":
+    "projects.list",
+  "GET /api/home/issue-projects": "projects.list",
+  "GET /api/users/people": "people.list",
+  "GET /api/users/:id/person": "people.list",
+  "GET /api/users/:id/card": "people.list",
+  "GET /api/users/list-assignable-users": "people.list",
+  "GET /api/users/list-assignable-users-across-projects": "people.list",
+  "GET /api/activity/list-activity": "activity.recent",
+  "GET /api/servers/get-servers": "servers.list",
+  "GET /api/servers/get-server-by-id": "server.get",
+  "GET /api/runs/get-active-runs": "overview.get",
+  "GET /api/runs/running/stream": "overview.get",
+  "GET /api/runs/get-environments-last-activity": "overview.get",
+
+  // --- Issues ---------------------------------------------------------------
+  "GET /api/issues/list-issues": "issues.list",
+  "GET /api/issues/list-all-issues": "issues.list",
+  "GET /api/issues/get-open-issue-counts": "issues.list",
+  "GET /api/issues/get-assigned-issue-counts": "issues.list",
+  "GET /api/home/my-open-issues": "issues.list",
+  "GET /api/issues/get-issue-detail": "issue.get",
+  "GET /api/issues/get-issue-card": "issue.get",
+  "GET /api/issues/resolve-issue-key": "issue.get",
+  "POST /api/issues/create-issue": "issue.create",
+  "POST /api/issues/update-issue": "issue.update",
+  // Labels are set through update_issue's labels field.
+  "POST /api/labels/set-issue-labels": "issue.update",
+  "POST /api/issues/add-comment": "issueComment.add",
+  "POST /api/issues/set-issue-status": "issues.setStatus",
+  "POST /api/issues/bulk-set-status": "issues.bulkUpdate",
+  "POST /api/issues/bulk-set-assignee": "issues.bulkUpdate",
+  "POST /api/issues/delete-issue": "issues.delete",
+  "POST /api/issues/bulk-delete-issues": "issues.bulkDelete",
+  "GET /api/labels/list-labels": "labels.list",
+  "GET /api/saved-views/list-saved-views": "savedViews.list",
+  "POST /api/saved-views/create-saved-view": "savedViews.create",
+  "POST /api/saved-views/delete-saved-view": "savedViews.delete",
+  "GET /api/issue-attachments/list-issue-attachments": "attachments.list",
+  "POST /api/issue-attachments/delete-issue-attachment": "attachments.delete",
+  "POST /api/test-runs/record-test-run": "testRun.record",
+  // An issue's test runs are runs of kind "test" on its environment.
+  "GET /api/test-runs/list-issue-test-runs": "runs.listForEnvironment",
+  "GET /api/integrations/jira/get-jira-link": "jira.get",
+  "POST /api/integrations/jira/save-jira-link": "jira.link",
+  "POST /api/integrations/jira/unlink-jira-project": "jira.unlink",
+  "POST /api/integrations/jira/sync-jira-project-now": "jira.sync",
+  "POST /api/integrations/jira/refresh-jira-status-map":
+    "jira.refreshStatusMap",
+
+  // --- Knowledge (the document actions; the rest of the area is 12b) -------
+  "GET /api/knowledge/search-knowledge": "knowledge.search",
+  "GET /api/knowledge/documents/:slug": "knowledge.read",
+  "POST /api/knowledge/create-document": "document.create",
+  "POST /api/knowledge/update-document": "document.update",
+  "POST /api/knowledge/move-document": "document.move",
+
+  // --- Environments ---------------------------------------------------------
+  "GET /api/environments/list-environments": "environments.list",
+  "GET /api/environments/get-environment-by-id": "environments.list",
+  "GET /api/environments/:id/running": "environmentStatus.get",
+  "GET /api/services/get-all-service-statuses": "environmentStatus.get",
+  "POST /api/environments/create-environment": "environments.create",
+  "POST /api/environments/update-environment": "environments.update",
+  "DELETE /api/environments/:id": "environments.delete",
+  "GET /api/environments/:id/teardown": "teardown.get",
+  "POST /api/environments/:id/teardown": "teardown.start",
+  "POST /api/environments/:id/teardown/retry": "teardown.retry",
+  "POST /api/environments/:id/teardown/cancel": "teardown.cancel",
+  "GET /api/environments/:id/domain": "domains.get",
+  "GET /api/environments/:id/domain/access-policies": "domains.accessPolicies",
+  "PUT /api/environments/:id/domain": "domains.add",
+  "POST /api/environments/:id/domain/adopt": "domains.adopt",
+  "DELETE /api/environments/:id/domain": "domains.remove",
+  "GET /api/environments/:id/storage": "storage.get",
+  "PUT /api/environments/:id/storage": "storage.update",
+  "POST /api/environments/:id/storage/test": "storage.test",
+  "DELETE /api/environments/:id/storage": "storage.remove",
+  // One switch: also assistantDb.disable (enabled: false).
+  "POST /api/environments/:id/assistant-db-access": "assistantDb.enable",
+  // One switch: also dbClient.disableAccess (enabled: false).
+  "POST /api/environments/:id/db-client-access": "dbClient.enableAccess",
+
+  // --- Services, logs, mock time, runs ---------------------------------------
+  "POST /api/services/control-service": "service.control",
+  "GET /api/environments/:environmentId/services/:role/logs/stream":
+    "serviceLogs.get",
+  "GET /api/mock-time/get-clock-state": "clock.get",
+  "GET /api/mock-time/get-clock-state-legacy": "clock.get",
+  "POST /api/mock-time/travel-clock": "mockTime.set",
+  "POST /api/mock-time/freeze-clock": "mockTime.set",
+  "POST /api/mock-time/advance-clock": "mockTime.set",
+  "POST /api/mock-time/reset-clock": "mockTime.set",
+  "POST /api/mock-time/mock-project-time-legacy": "mockTime.set",
+  "POST /api/mock-time/advance-clock-legacy": "mockTime.set",
+  "POST /api/mock-time/reset-clock-legacy": "mockTime.set",
+  "GET /api/runs/get-run-snapshot": "run.get",
+  "GET /api/runs/:id/stream": "run.get",
+  "GET /api/runs/get-environment-runs": "runs.listForEnvironment",
+  "GET /api/runs/list-environment-runs-page": "runs.listForEnvironment",
+  "GET /api/home/attention-groups": "runs.listForEnvironment",
+  "POST /api/home/acknowledge-attention-group": "runs.acknowledge",
+  "POST /api/home/unacknowledge-runs": "runs.unacknowledge",
+
+  // --- Deploys and releases --------------------------------------------------
+  "POST /api/deploys/deploy": "deploy.run",
+  "POST /api/deploys/rollback": "deploy.rollback",
+  "GET /api/deploys/targets": "deployTargets.list",
+  "POST /api/deploys/targets": "deployTargets.create",
+  "PATCH /api/deploys/targets/:id": "deployTargets.update",
+  "DELETE /api/deploys/targets/:id": "deployTargets.delete",
+  "GET /api/deploys/config-components": "deployTargets.configComponents",
+  "GET /api/deploys/import-options": "repositories.importOptions",
+  "POST /api/deploys/import-repository": "repositories.import",
+  "GET /api/environments/:id/deploy-lock": "deploys.lockState",
+  "PUT /api/environments/:id/deploy-lock": "deploys.lock",
+  "DELETE /api/environments/:id/deploy-lock": "deploys.unlock",
+  "POST /api/environments/:id/deploy-lock/force-unlock": "deploys.forceUnlock",
+  "GET /api/projects/:projectId/releases": "releases.list",
+  "POST /api/environments/:environmentId/releases": "releases.create",
+  "GET /api/environments/:environmentId/releases/config-environments":
+    "releases.configEnvironments",
+  "PATCH /api/releases/:id": "releases.updateNotes",
+  "DELETE /api/releases/:id": "releases.delete",
+
+  // --- Databases and backups -------------------------------------------------
+  "GET /api/databases/get-database-list": "databases.list",
+  "POST /api/databases/create-database": "database.create",
+  "POST /api/databases/drop-database": "databases.drop",
+  "POST /api/databases/rename-database": "databases.rename",
+  "GET /api/backups/get-backup-list": "databases.listBackups",
+  "POST /api/backups/create-database-backup": "backup.create",
+  "POST /api/backups/set-backup-note": "backupNote.set",
+  "POST /api/backups/delete-backups": "backups.delete",
+  "POST /api/backups/restore-database-backup": "databases.restore",
+  "GET /api/environments/:id/databases/:database/previous":
+    "databases.listPreviousCopies",
+  "POST /api/environments/:id/databases/:database/previous/undo":
+    "previousCopies.undo",
+  "POST /api/environments/:id/databases/:database/previous/adopt":
+    "previousCopies.adopt",
+  "DELETE /api/environments/:id/databases/:database/previous":
+    "previousCopies.delete",
+
+  // --- DB client ---------------------------------------------------------------
+  "GET /api/db-client/access": "dbClient.access",
+  "GET /api/db-client/objects": "dbClient.listObjects",
+  // One editor for every statement: dbClient.query is its read-only
+  // variant (query_database), dbClient.execute runs any plan.
+  "POST /api/db-client/run": "dbClient.execute",
+  "POST /api/db-client/table": "dbClient.readTable",
+  "POST /api/db-client/more": "dbClient.fetchMore",
+  "POST /api/db-client/edits/apply": "dbClient.applyEdits",
+  "POST /api/db-client/edits/commit": "dbClient.commit",
+  "POST /api/db-client/edits/rollback": "dbClient.rollback",
+  "POST /api/db-client/cancel": "dbClient.cancel",
+};

@@ -304,6 +304,18 @@ const failed = (
   params: Record<string, string | number> = {}
 ): ActionToolResult => ({ ok: false, error, code, params, meta });
 
+/**
+ * What the call's sources line names when the action reports no metadata of
+ * its own: the environment, else the project, its input targets (as given).
+ */
+function subjectOf(input: unknown): ToolMeta {
+  if (typeof input !== "object" || input === null) return {};
+  const { environment, project } = input as Record<string, unknown>;
+  if (typeof environment === "string") return { environment };
+  if (typeof project === "string") return { project };
+  return {};
+}
+
 type CallOptions = {
   signal?: AbortSignal;
   /** The continuation's approval for this call, when the person approved. */
@@ -335,7 +347,7 @@ export async function callAssistantAction(
       );
     }
   }
-  let meta: ToolMeta = {};
+  let meta: ToolMeta = subjectOf(input);
   try {
     const result = await runAgentAction(caller, action.def.id, input, {
       signal: opts.signal,

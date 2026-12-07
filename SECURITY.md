@@ -59,24 +59,26 @@ What the design defends against:
   (`script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none';
   frame-ancestors 'none'`). Inline scripts don't run, so the theme script is
   a static file (`public/theme-init.js`) and the client runs Zod without JIT.
-- **The Assistant reading more than it should.** Its tools act with the
-  user's own permissions, read-only. Database queries are off by default and
-  turned on per environment by an admin or infra; each enabled environment
-  gets its own login that can only `SELECT` from that environment's database
-  (never the admin account), dropped again when access is turned off, the
-  environment is torn down, or refused removal while it exists. Queries pass
-  a SQL parser that accepts one `SELECT` only, run read-only with a 10 s
-  timeout and a row cap, and are logged with their literals replaced by `?`.
-  Tool results (code, logs, query rows) are sent to the configured model
-  provider: credentials are filtered out, columns named like personal data
-  are masked, and log lines have emails, NIK, NPWP, phone and card numbers
-  replaced, all best effort. Don't enable database access on an environment
+- **An agent doing more than its person.** The Assistant and MCP clients
+  call the same actions as the UI, with the person's live permissions
+  ([`docs/agents.md`](docs/agents.md)). Anything irreversible, any change on
+  a demo, release or production environment (release and production only
+  for admins and infra) and anything the UI guards with a strong sign-in
+  waits for the person's approval on a Menara page: one call with the exact
+  arguments, 10 minutes, decided only by its owner (with a strong sign-in
+  where the UI asks for one), never by an agent. Agents never read secret
+  values. Database queries go through the DB client with the person's
+  access level; `query_database` is read-only by the engine. Tool results
+  (code, logs, query rows) are sent to the model provider the client or the
+  Assistant uses: credential lines are filtered out and log lines have
+  emails, NIK, NPWP, phone and card numbers replaced, best effort; query
+  rows are not masked. Don't give the DB client access to an environment
   with real participant data.
 - **An AI agent connected over MCP.** Menara is its own OAuth 2.1
   authorization server for agents ([`docs/mcp.md`](docs/mcp.md)). An agent acts for the
   user who approved it, with that user's live permissions (a role change or
   ban applies to its next call), and only within the scopes the user ticked;
-  deploys and rollbacks are limited to dev, QA and sandbox environments.
+  the approvals above apply.
   `/api/mcp` accepts only a bearer access token (a JWT for that resource,
   `typ: at+jwt`), never a session cookie, so it and the two endpoints agents
   call from their own process (`/api/auth/oauth2/token` and `/revoke`) are

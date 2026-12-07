@@ -4862,7 +4862,91 @@
       "deploy": "Despliegue",
       "rollback": "Reversión",
       "get_run": "Ejecución",
-      "find_actions": "Buscar acciones"
+      "find_actions": "Buscar acciones",
+      "acknowledge_failed_runs": "Reconocer ejecuciones fallidas",
+      "adopt_environment_domain": "Adoptar el dominio de un entorno",
+      "adopt_previous_copy": "Conservar como versión anterior",
+      "apply_table_edits": "Editar filas de una tabla",
+      "bulk_delete_issues": "Eliminar incidencias",
+      "bulk_update_issues": "Cambiar incidencias en bloque",
+      "cancel_query": "Cancelar una consulta en curso",
+      "cancel_teardown": "Cancelar un desmantelamiento",
+      "commit_transaction": "Confirmar una transacción de base de datos",
+      "control_service": "Reiniciar, iniciar o detener un servicio",
+      "create_backup": "Hacer una copia de seguridad de una base de datos",
+      "create_database": "Crear una base de datos",
+      "create_deploy_target": "Añadir un destino de despliegue",
+      "create_document": "Crear un documento de conocimiento",
+      "create_environment": "Crear un entorno",
+      "create_release": "Crear una release",
+      "create_saved_view": "Guardar una vista de incidencias",
+      "delete_backups": "Eliminar copias de seguridad",
+      "delete_deploy_target": "Eliminar un destino de despliegue",
+      "delete_environment": "Quitar un entorno de Menara",
+      "delete_issue": "Eliminar una incidencia",
+      "delete_issue_attachment": "Eliminar un adjunto de una incidencia",
+      "delete_previous_copy": "Eliminar una versión anterior",
+      "delete_release": "Eliminar una release",
+      "delete_saved_view": "Eliminar una vista guardada",
+      "disable_assistant_db_access": "Desactivar el acceso del Asistente a la base de datos",
+      "disable_db_client_access": "Desactivar el acceso del cliente de BD",
+      "drop_database": "Eliminar una base de datos",
+      "enable_assistant_db_access": "Activar el acceso del Asistente a la base de datos",
+      "enable_db_client_access": "Activar el acceso del cliente de BD",
+      "execute_sql": "Ejecutar SQL en una base de datos",
+      "fetch_more_rows": "Cargar más filas del resultado",
+      "force_unlock_deploys": "Forzar el desbloqueo de despliegues",
+      "get_db_client_access": "Consultar el acceso al cliente de BD",
+      "get_deploy_lock": "Ver el bloqueo de despliegues",
+      "get_environment_domain": "Ver el dominio de un entorno",
+      "get_environment_storage": "Ver el almacenamiento de un entorno",
+      "get_jira_link": "Consultar el vínculo de Jira de un proyecto",
+      "get_mock_time": "Consultar la hora simulada",
+      "get_release_download": "Ver los datos de descarga de una release",
+      "get_teardown": "Ver un desmantelamiento",
+      "import_repository": "Importar un repositorio",
+      "link_jira_project": "Vincular un proyecto con Jira",
+      "list_backups": "Listar copias de seguridad",
+      "list_config_components": "Listar componentes solo de configuración",
+      "list_databases": "Listar bases de datos",
+      "list_deploy_targets": "Listar destinos de despliegue",
+      "list_domain_access_policies": "Listar las políticas de Access del dominio",
+      "list_environment_runs": "Listar ejecuciones del entorno",
+      "list_importable_repositories": "Listar repositorios importables",
+      "list_issue_attachments": "Listar adjuntos de una incidencia",
+      "list_labels": "Listar etiquetas",
+      "list_previous_copies": "Listar versiones anteriores",
+      "list_release_config_environments": "Listar los entornos de configuración de una release",
+      "list_releases": "Listar releases",
+      "list_saved_views": "Listar vistas guardadas",
+      "lock_deploys": "Bloquear despliegues",
+      "move_document": "Mover un documento de conocimiento",
+      "read_issue_attachment": "Leer un adjunto de una incidencia",
+      "read_table": "Leer filas de una tabla",
+      "record_test_run": "Registrar una ejecución de prueba",
+      "refresh_jira_status_map": "Actualizar el mapa de estados de Jira",
+      "remove_environment_domain": "Quitar el dominio de un entorno",
+      "remove_environment_storage": "Quitar el almacenamiento de un entorno",
+      "rename_database": "Renombrar una base de datos",
+      "restore_database": "Restaurar una base de datos",
+      "retry_teardown": "Reintentar un desmantelamiento",
+      "rollback_transaction": "Revertir una transacción de base de datos",
+      "set_backup_note": "Poner una nota a una copia de seguridad",
+      "set_environment_domain": "Configurar el dominio de un entorno",
+      "set_environment_storage": "Configurar el almacenamiento de un entorno",
+      "set_issue_status": "Cambiar el estado de una incidencia",
+      "set_mock_time": "Cambiar la hora simulada",
+      "start_teardown": "Eliminar un entorno definitivamente",
+      "sync_jira_project": "Sincronizar un proyecto con Jira",
+      "test_environment_storage": "Probar el almacenamiento de un entorno",
+      "unacknowledge_runs": "Deshacer el reconocimiento de ejecuciones",
+      "undo_restore": "Deshacer una restauración",
+      "unlink_jira_project": "Desvincular un proyecto de Jira",
+      "unlock_deploys": "Desbloquear despliegues",
+      "update_deploy_target": "Cambiar un destino de despliegue",
+      "update_document": "Cambiar un documento de conocimiento",
+      "update_environment": "Cambiar un entorno",
+      "update_release_notes": "Cambiar las notas de una release"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -4961,15 +5045,15 @@
     "scopesHeading": "Esta aplicación podrá:",
     "alwaysIncluded": "Siempre incluido",
     "scopeRead": "Ver los proyectos, incidencias, entornos, despliegues, servidores, código y conocimiento que tú puedes ver",
-    "scopeDatabaseRead": "Consultar las bases de datos que tienen activado el acceso del asistente",
+    "scopeDatabaseRead": "Leer bases de datos con el cliente de base de datos donde su acceso está activado, con tu nivel de acceso: tablas, filas y consultas de solo lectura (query_database)",
     "scopeDatabaseReadWarning": "Los resultados de las consultas se envían al modelo de IA que usa esta aplicación.",
-    "scopeIssuesWrite": "Crear y actualizar incidencias y añadir comentarios en tu nombre",
-    "scopeDeploysWrite": "Desplegar y revertir, y bloquear y desbloquear despliegues, en tu nombre: en entornos de desarrollo, QA y sandbox directamente, en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
+    "scopeIssuesWrite": "Crear, cambiar y eliminar incidencias en tu nombre (comentarios, estados, ejecuciones de prueba, vistas guardadas, adjuntos y vínculos con Jira) y reconocer ejecuciones fallidas; los borrados y los cambios de vínculos con Jira esperan tu aprobación",
+    "scopeDeploysWrite": "Desplegar y revertir, bloquear y desbloquear despliegues, y gestionar destinos de despliegue, versiones e importaciones de repositorios en tu nombre: en entornos de desarrollo, QA y sandbox directamente (los borrados y los desbloqueos forzados esperan tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
     "scopeKnowledgeWrite": "Crear, editar, publicar y mover documentos de la base de conocimiento en tu nombre",
-    "scopeDatabasesWrite": "Respaldar, crear, renombrar, restaurar y eliminar bases de datos y eliminar copias de seguridad en tu nombre: en entornos de desarrollo, QA y sandbox directamente (eliminar una base de datos, restaurar sobre una existente y cualquier borrado o deshacer esperan tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
-    "scopeServicesWrite": "Reiniciar, iniciar y detener servicios en entornos de desarrollo, QA y sandbox en tu nombre",
-    "scopeClockWrite": "Mover el reloj simulado en entornos de desarrollo, QA y sandbox en tu nombre",
-    "scopeEnvironmentsWrite": "Crear, cambiar y eliminar entornos en tu nombre; los cambios arriesgados esperan tu aprobación",
+    "scopeDatabasesWrite": "Respaldar, crear, renombrar, restaurar y eliminar bases de datos y eliminar copias de seguridad en tu nombre: en entornos de desarrollo, QA y sandbox directamente (eliminar una base de datos, restaurar sobre una existente y cualquier borrado o deshacer esperan tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación. También ejecutar SQL y editar filas con el cliente de base de datos (execute_sql, apply_table_edits, commit_transaction) con tu nivel de acceso; las sentencias destructivas, y cualquier cambio con el acceso elevado de un administrador, esperan tu aprobación",
+    "scopeServicesWrite": "Reiniciar, iniciar y detener servicios en tu nombre: en entornos de desarrollo, QA y sandbox directamente (detener uno siempre espera tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
+    "scopeClockWrite": "Mover el reloj simulado en tu nombre: en entornos de desarrollo, QA y sandbox directamente, en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
+    "scopeEnvironmentsWrite": "Crear, cambiar y quitar entornos, sus dominios, su almacenamiento y su acceso a bases de datos en tu nombre; las eliminaciones, los desmantelamientos y los cambios solo para administradores esperan tu aprobación, y los cambios en demo, release y producción siguen la misma regla que los despliegues",
     "footer": "Puedes revocar el acceso cuando quieras en Cuenta › Aplicaciones conectadas.",
     "allow": "Permitir",
     "deny": "Denegar",
@@ -5297,7 +5381,10 @@
     },
     "deploys": {
       "forceUnlock": "Forzar el desbloqueo de despliegues",
-      "lockState": "Ver el bloqueo de despliegues"
+      "lockState": "Ver el bloqueo de despliegues",
+      "list": "Listar despliegues",
+      "lock": "Bloquear despliegues",
+      "unlock": "Desbloquear despliegues"
     },
     "releases": {
       "list": "Listar releases",
@@ -5314,7 +5401,8 @@
     "environments": {
       "create": "Crear un entorno",
       "update": "Cambiar un entorno",
-      "delete": "Quitar un entorno de Menara"
+      "delete": "Quitar un entorno de Menara",
+      "list": "Listar entornos"
     },
     "teardown": {
       "get": "Ver un desmantelamiento",
@@ -5342,7 +5430,9 @@
     "issues": {
       "delete": "Eliminar una incidencia",
       "bulkDelete": "Eliminar incidencias",
-      "setStatus": "Cambiar el estado de una incidencia"
+      "setStatus": "Cambiar el estado de una incidencia",
+      "list": "Listar incidencias",
+      "bulkUpdate": "Cambiar incidencias en bloque"
     },
     "savedViews": {
       "list": "Listar vistas guardadas",
@@ -5371,6 +5461,118 @@
     },
     "clock": {
       "get": "Consultar la hora simulada"
+    },
+    "projects": {
+      "list": "Listar proyectos"
+    },
+    "files": {
+      "list": "Listar archivos del repositorio"
+    },
+    "code": {
+      "search": "Buscar en el código"
+    },
+    "file": {
+      "read": "Leer un archivo del repositorio"
+    },
+    "issue": {
+      "get": "Ver una incidencia",
+      "create": "Crear una incidencia",
+      "update": "Cambiar una incidencia"
+    },
+    "knowledge": {
+      "search": "Buscar en la base de conocimiento",
+      "read": "Leer un documento de conocimiento"
+    },
+    "commits": {
+      "list": "Listar commits"
+    },
+    "commit": {
+      "get": "Ver un commit"
+    },
+    "environmentStatus": {
+      "get": "Ver el estado de un entorno"
+    },
+    "serviceLogs": {
+      "get": "Leer los registros de un servicio"
+    },
+    "deploy": {
+      "get": "Ver un despliegue",
+      "run": "Desplegar una compilación",
+      "rollback": "Revertir un despliegue"
+    },
+    "builds": {
+      "list": "Listar compilaciones"
+    },
+    "people": {
+      "list": "Listar personas"
+    },
+    "overview": {
+      "get": "Ver un resumen"
+    },
+    "servers": {
+      "list": "Listar servidores"
+    },
+    "server": {
+      "get": "Ver un servidor"
+    },
+    "activity": {
+      "recent": "Ver la actividad reciente"
+    },
+    "run": {
+      "get": "Ver una ejecución"
+    },
+    "attachment": {
+      "read": "Leer un adjunto del chat"
+    },
+    "upload": {
+      "read": "Leer un archivo subido"
+    },
+    "brdDraft": {
+      "propose": "Redactar un borrador de BRD"
+    },
+    "jiraDraft": {
+      "propose": "Redactar un borrador de incidencia de Jira"
+    },
+    "pinnedFiles": {
+      "list": "Listar archivos de las fuentes fijadas"
+    },
+    "pinnedCode": {
+      "search": "Buscar en las fuentes fijadas"
+    },
+    "pinnedFile": {
+      "read": "Leer un archivo de las fuentes fijadas"
+    },
+    "pinnedCommits": {
+      "list": "Listar commits de las fuentes fijadas"
+    },
+    "pinnedCommit": {
+      "get": "Ver un commit de las fuentes fijadas"
+    },
+    "issueComment": {
+      "add": "Comentar una incidencia"
+    },
+    "testRun": {
+      "record": "Registrar una ejecución de prueba"
+    },
+    "document": {
+      "create": "Crear un documento de conocimiento",
+      "update": "Cambiar un documento de conocimiento",
+      "move": "Mover un documento de conocimiento"
+    },
+    "backup": {
+      "create": "Hacer una copia de seguridad de una base de datos"
+    },
+    "backupNote": {
+      "set": "Poner una nota a una copia de seguridad"
+    },
+    "database": {
+      "create": "Crear una base de datos"
+    },
+    "service": {
+      "control": "Reiniciar, iniciar o detener un servicio"
+    },
+    "mockTime": {
+      "set": "Cambiar la hora simulada"
     }
   }
 }

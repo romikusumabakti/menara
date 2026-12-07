@@ -4862,7 +4862,91 @@
       "deploy": "Deploy",
       "rollback": "Rollback",
       "get_run": "Run",
-      "find_actions": "Find actions"
+      "find_actions": "Find actions",
+      "acknowledge_failed_runs": "Acknowledge failed runs",
+      "adopt_environment_domain": "Adopt an environment's domain",
+      "adopt_previous_copy": "Keep as previous version",
+      "apply_table_edits": "Edit table rows",
+      "bulk_delete_issues": "Delete issues",
+      "bulk_update_issues": "Change issues in bulk",
+      "cancel_query": "Cancel a running query",
+      "cancel_teardown": "Cancel a teardown",
+      "commit_transaction": "Commit a database transaction",
+      "control_service": "Restart, start or stop a service",
+      "create_backup": "Back up a database",
+      "create_database": "Create a database",
+      "create_deploy_target": "Add a deploy target",
+      "create_document": "Create a knowledge document",
+      "create_environment": "Create an environment",
+      "create_release": "Create a release",
+      "create_saved_view": "Save an issue view",
+      "delete_backups": "Delete backups",
+      "delete_deploy_target": "Delete a deploy target",
+      "delete_environment": "Remove an environment from Menara",
+      "delete_issue": "Delete an issue",
+      "delete_issue_attachment": "Delete an issue attachment",
+      "delete_previous_copy": "Delete a previous version",
+      "delete_release": "Delete a release",
+      "delete_saved_view": "Delete a saved view",
+      "disable_assistant_db_access": "Turn off Assistant database access",
+      "disable_db_client_access": "Turn off DB client access",
+      "drop_database": "Drop a database",
+      "enable_assistant_db_access": "Turn on Assistant database access",
+      "enable_db_client_access": "Turn on DB client access",
+      "execute_sql": "Run SQL on a database",
+      "fetch_more_rows": "Load more result rows",
+      "force_unlock_deploys": "Force-unlock deploys",
+      "get_db_client_access": "Check DB client access",
+      "get_deploy_lock": "Get the deploy lock",
+      "get_environment_domain": "Get an environment's domain",
+      "get_environment_storage": "Get an environment's storage",
+      "get_jira_link": "Get a project's Jira link",
+      "get_mock_time": "Get the mock time",
+      "get_release_download": "Get a release's download details",
+      "get_teardown": "Get a teardown",
+      "import_repository": "Import a repository",
+      "link_jira_project": "Link a project to Jira",
+      "list_backups": "List backups",
+      "list_config_components": "List config-only components",
+      "list_databases": "List databases",
+      "list_deploy_targets": "List deploy targets",
+      "list_domain_access_policies": "List domain Access policies",
+      "list_environment_runs": "List environment runs",
+      "list_importable_repositories": "List importable repositories",
+      "list_issue_attachments": "List issue attachments",
+      "list_labels": "List labels",
+      "list_previous_copies": "List previous versions",
+      "list_release_config_environments": "List a release's config environments",
+      "list_releases": "List releases",
+      "list_saved_views": "List saved views",
+      "lock_deploys": "Lock deploys",
+      "move_document": "Move a knowledge document",
+      "read_issue_attachment": "Read an issue attachment",
+      "read_table": "Read table rows",
+      "record_test_run": "Record a test run",
+      "refresh_jira_status_map": "Refresh the Jira status map",
+      "remove_environment_domain": "Remove an environment's domain",
+      "remove_environment_storage": "Remove an environment's storage",
+      "rename_database": "Rename a database",
+      "restore_database": "Restore a database",
+      "retry_teardown": "Retry a teardown",
+      "rollback_transaction": "Roll back a database transaction",
+      "set_backup_note": "Set a backup note",
+      "set_environment_domain": "Set an environment's domain",
+      "set_environment_storage": "Set an environment's storage",
+      "set_issue_status": "Set an issue status",
+      "set_mock_time": "Change the mock time",
+      "start_teardown": "Delete an environment for good",
+      "sync_jira_project": "Sync a project with Jira",
+      "test_environment_storage": "Test an environment's storage",
+      "unacknowledge_runs": "Undo a run acknowledgement",
+      "undo_restore": "Undo a restore",
+      "unlink_jira_project": "Unlink a project from Jira",
+      "unlock_deploys": "Unlock deploys",
+      "update_deploy_target": "Change a deploy target",
+      "update_document": "Change a knowledge document",
+      "update_environment": "Change an environment",
+      "update_release_notes": "Change release notes"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -4961,15 +5045,15 @@
     "scopesHeading": "This app will be able to:",
     "alwaysIncluded": "Always included",
     "scopeRead": "See projects, issues, environments, deploys, servers, code and knowledge you can see",
-    "scopeDatabaseRead": "Query databases where Assistant database access is on",
+    "scopeDatabaseRead": "Read databases through the DB client where DB client access is on, at your DB client access level: tables, rows and read-only queries (query_database)",
     "scopeDatabaseReadWarning": "Query results are sent to the AI model this app uses.",
-    "scopeIssuesWrite": "Create and update issues and add comments as you",
-    "scopeDeploysWrite": "Deploy and roll back, and lock and unlock deploys, as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval",
+    "scopeIssuesWrite": "Create, change and delete issues as you (comments, statuses, test runs, saved views, attachments and Jira links) and acknowledge failed runs; deletes and Jira link changes wait for your approval",
+    "scopeDeploysWrite": "Deploy and roll back, lock and unlock deploys, and manage deploy targets, releases and repository imports, as you: on dev, QA and sandbox environments directly (deletes and force-unlocks wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
     "scopeKnowledgeWrite": "Create, edit, publish and move knowledge documents as you",
-    "scopeDatabasesWrite": "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
-    "scopeServicesWrite": "Restart, start and stop services on dev, QA and sandbox environments as you",
-    "scopeClockWrite": "Move the mock clock on dev, QA and sandbox environments as you",
-    "scopeEnvironmentsWrite": "Create, change and remove environments as you; risky changes wait for your approval",
+    "scopeDatabasesWrite": "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval. Also run SQL and edit table rows through the DB client (execute_sql, apply_table_edits, commit_transaction) at your DB client access level; destructive statements, and any change made with an admin's elevated access, wait for your approval",
+    "scopeServicesWrite": "Restart, start and stop services as you: on dev, QA and sandbox environments directly (a stop always waits for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
+    "scopeClockWrite": "Move the mock clock as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval",
+    "scopeEnvironmentsWrite": "Create, change and remove environments, their domains, storage and database access as you; removals, teardowns and admin-only changes wait for your approval, and changes on demo, release and production follow the same rule as deploys",
     "footer": "You can revoke access any time in Account › Connected apps.",
     "allow": "Allow",
     "deny": "Deny",
@@ -5297,7 +5381,10 @@
     },
     "deploys": {
       "forceUnlock": "Force-unlock deploys",
-      "lockState": "Get the deploy lock"
+      "lockState": "Get the deploy lock",
+      "list": "List deploys",
+      "lock": "Lock deploys",
+      "unlock": "Unlock deploys"
     },
     "releases": {
       "list": "List releases",
@@ -5314,7 +5401,8 @@
     "environments": {
       "create": "Create an environment",
       "update": "Change an environment",
-      "delete": "Remove an environment from Menara"
+      "delete": "Remove an environment from Menara",
+      "list": "List environments"
     },
     "teardown": {
       "get": "Get a teardown",
@@ -5342,7 +5430,9 @@
     "issues": {
       "delete": "Delete an issue",
       "bulkDelete": "Delete issues",
-      "setStatus": "Set an issue status"
+      "setStatus": "Set an issue status",
+      "list": "List issues",
+      "bulkUpdate": "Change issues in bulk"
     },
     "savedViews": {
       "list": "List saved views",
@@ -5371,6 +5461,118 @@
     },
     "clock": {
       "get": "Get the mock time"
+    },
+    "projects": {
+      "list": "List projects"
+    },
+    "files": {
+      "list": "List repository files"
+    },
+    "code": {
+      "search": "Search code"
+    },
+    "file": {
+      "read": "Read a repository file"
+    },
+    "issue": {
+      "get": "Get an issue",
+      "create": "Create an issue",
+      "update": "Change an issue"
+    },
+    "knowledge": {
+      "search": "Search knowledge",
+      "read": "Read a knowledge document"
+    },
+    "commits": {
+      "list": "List commits"
+    },
+    "commit": {
+      "get": "Get a commit"
+    },
+    "environmentStatus": {
+      "get": "Get an environment's status"
+    },
+    "serviceLogs": {
+      "get": "Read service logs"
+    },
+    "deploy": {
+      "get": "Get a deploy",
+      "run": "Deploy a build",
+      "rollback": "Roll back a deploy"
+    },
+    "builds": {
+      "list": "List builds"
+    },
+    "people": {
+      "list": "List people"
+    },
+    "overview": {
+      "get": "Get an overview"
+    },
+    "servers": {
+      "list": "List servers"
+    },
+    "server": {
+      "get": "Get a server"
+    },
+    "activity": {
+      "recent": "Read recent activity"
+    },
+    "run": {
+      "get": "Get a run"
+    },
+    "attachment": {
+      "read": "Read a chat attachment"
+    },
+    "upload": {
+      "read": "Read an uploaded file"
+    },
+    "brdDraft": {
+      "propose": "Draft a BRD"
+    },
+    "jiraDraft": {
+      "propose": "Draft a Jira issue"
+    },
+    "pinnedFiles": {
+      "list": "List files of the pinned sources"
+    },
+    "pinnedCode": {
+      "search": "Search the pinned sources"
+    },
+    "pinnedFile": {
+      "read": "Read a file of the pinned sources"
+    },
+    "pinnedCommits": {
+      "list": "List commits of the pinned sources"
+    },
+    "pinnedCommit": {
+      "get": "Get a commit of the pinned sources"
+    },
+    "issueComment": {
+      "add": "Comment on an issue"
+    },
+    "testRun": {
+      "record": "Record a test run"
+    },
+    "document": {
+      "create": "Create a knowledge document",
+      "update": "Change a knowledge document",
+      "move": "Move a knowledge document"
+    },
+    "backup": {
+      "create": "Back up a database"
+    },
+    "backupNote": {
+      "set": "Set a backup note"
+    },
+    "database": {
+      "create": "Create a database"
+    },
+    "service": {
+      "control": "Restart, start or stop a service"
+    },
+    "mockTime": {
+      "set": "Change the mock time"
     }
   }
 }

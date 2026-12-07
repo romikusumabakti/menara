@@ -95,6 +95,23 @@ registerActions([
     summary: () => ({ titleKey: "actions.widget.poke", params: {} }),
     run: writeRuns,
   }),
+  // A read that reports no metadata of its own.
+  defineAction({
+    id: "widget.peek",
+    area: "knowledge",
+    titleKey: "actions.widget.peek",
+    description: "Peek at the widgets of an environment or a project.",
+    input: z.strictObject({
+      environment: z.string().optional(),
+      project: z.string().optional(),
+    }),
+    permission: { org: { knowledge: ["read"] } },
+    strong: false,
+    environment: "none",
+    risk: "read",
+    summary: () => ({ titleKey: "actions.widget.peek", params: {} }),
+    run: async () => ({ widgets: 0 }),
+  }),
   defineAction({
     id: "widget.shred",
     area: "databases",
@@ -317,6 +334,18 @@ describe("the write quota", () => {
         { preApproved: "approval-1" }
       )
     ).toMatchObject({ ok: true });
+  });
+
+  it("names the input's environment or project as a call's sources subject", async () => {
+    const ctx = ctxFor("qa");
+    const peek = actionNamed("qa", "peek_widget");
+    expect(
+      await callAssistantAction(ctx, peek, { environment: "ACME/dev" })
+    ).toMatchObject({ ok: true, meta: { environment: "ACME/dev" } });
+    expect(
+      await callAssistantAction(ctx, peek, { project: "ACME" })
+    ).toMatchObject({ ok: true, meta: { project: "ACME" } });
+    expect((await callAssistantAction(ctx, peek, {})).meta).toEqual({});
   });
 
   it("counts a per-input action only for an input that writes", async () => {

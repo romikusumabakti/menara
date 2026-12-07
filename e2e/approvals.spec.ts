@@ -1,8 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 import { AUTH_FILE } from "./support";
 
-// The approval page and the pending list over a stubbed approvals API: what
-// an agent's call shows its person, and Approve sending the decision. The
+// The approval flow end to end over a stubbed approvals API (no MCP client
+// or model needed): what an agent's call shows its person (the action's
+// localized title, the client, the environment, why it waits), Approve and
+// Deny sending the decision, and the list emptying once nothing waits. The
 // store and the routes have their own suites (tests/approvals-*.test.ts).
 
 const SHOTS = process.env.APPROVALS_SHOTS_DIR;
@@ -16,14 +18,16 @@ test.beforeEach(async ({ context, baseURL }) => {
   ]);
 });
 
-function approval(status: "pending" | "approved") {
+type Status = "pending" | "approved" | "denied";
+
+function approval(status: Status) {
   const now = Date.now();
   return {
     id: ID,
     status,
-    actionId: "database.drop",
+    actionId: "databases.drop",
     summary: {
-      titleKey: "actions.database.drop",
+      titleKey: "actions.databases.drop",
       params: { database: "acme_app" },
       target: "acme_app",
     },
@@ -48,8 +52,9 @@ async function stubApprovals(page: Page) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === "POST" && path.endsWith("/decide")) {
-      decisions.push(request.postDataJSON());
-      current = approval("approved");
+      const body = request.postDataJSON() as { decision: string };
+      decisions.push(body);
+      current = approval(body.decision === "deny" ? "denied" : "approved");
       return route.fulfill({ json: current });
     }
     if (path === "/api/approvals") {
@@ -69,7 +74,7 @@ test("the approval page shows the call and records Approve", async ({
   await page.goto(`/en/approvals/${ID}`);
 
   const card = page.locator("[data-slot=card]");
-  await expect(card.getByText("database.drop")).toBeVisible();
+  await expect(card.getByText("Drop a database")).toBeVisible();
   await expect(card.getByText("ACME Agent")).toBeVisible();
   await expect(card.getByText("ACME demo")).toBeVisible();
   await expect(
@@ -105,7 +110,7 @@ test("the list shows pending approvals and links to each", async ({
   await expect(
     page.getByRole("heading", { name: "Approvals", exact: true })
   ).toBeVisible();
-  const link = page.getByRole("link", { name: "database.drop" });
+  const link = page.getByRole("link", { name: "Drop a database" });
   await expect(link).toHaveAttribute("href", `/en/approvals/${ID}`);
   if (SHOTS) {
     await page.screenshot({
@@ -116,4 +121,25 @@ test("the list shows pending approvals and links to each", async ({
   }
   await link.click();
   await expect(page).toHaveURL(new RegExp(`/en/approvals/${ID}$`));
+});
+
+test("Deny from the list's page ends the call and empties the list", async ({
+  page,
+}) => {
+  const decisions = await stubApprovals(page);
+  await page.goto("/en/approvals");
+  await page.getByRole("link", { name: "Drop a database" }).click();
+  await expect(page).toHaveURL(new RegExp(`/en/approvals/${ID}$`));
+
+  const card = page.locator("[data-slot=card]");
+  await expect(card.getByText("Changes a demo environment")).toBeVisible();
+  await card.getByRole("button", { name: "Deny" }).click();
+  await expect(card.getByText("Denied", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Deny" })).toHaveCount(0);
+  expect(decisions).toEqual([{ decision: "deny" }]);
+
+  await page.goto("/en/approvals");
+  await expect(
+    page.getByText("Nothing is waiting for your approval.")
+  ).toBeVisible();
 });

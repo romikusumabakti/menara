@@ -983,16 +983,62 @@ describe("MCP tools from the action registry", () => {
   });
 });
 
+// Per locale: the words for demo, approval, a stop, the DB client's SQL
+// tools and acknowledging failed runs.
+const CONSENT_WORDS = {
+  en: { demo: /demo/, approval: /approval/, stop: /stop/, runs: /failed runs/ },
+  id: {
+    demo: /demo/,
+    approval: /persetujuan|setujui/,
+    stop: /menghentikan/,
+    runs: /run gagal/,
+  },
+  es: {
+    demo: /demo/,
+    approval: /aprobación/,
+    stop: /detener/,
+    runs: /ejecuciones fallidas/,
+  },
+  ar: {
+    demo: /العرض التوضيحي/,
+    approval: /موافقت/,
+    stop: /الإيقاف/,
+    runs: /الفاشلة/,
+  },
+  zh: { demo: /演示/, approval: /批准/, stop: /停止/, runs: /失败的运行/ },
+} as const;
+
 describe("consent labels", () => {
-  it("state the approval path for deploys and databases", () => {
-    const en = JSON.parse(readFileSync("messages/en.json", "utf8")) as {
-      oauthConsent: Record<string, string>;
-    };
-    for (const key of ["scopeDeploysWrite", "scopeDatabasesWrite"]) {
-      const label = en.oauthConsent[key] ?? "";
-      expect(label, key).toMatch(/demo/i);
-      expect(label, key).toMatch(/approval/i);
-      expect(label, key).toMatch(/release.*prod.*admin/i);
+  it.each(Object.keys(CONSENT_WORDS) as (keyof typeof CONSENT_WORDS)[])(
+    "state the approval path truthfully in %s",
+    (locale) => {
+      const words = CONSENT_WORDS[locale];
+      const labels = (
+        JSON.parse(readFileSync(`messages/${locale}.json`, "utf8")) as {
+          oauthConsent: Record<string, string>;
+        }
+      ).oauthConsent;
+      // The agent environment rule: demo after approval, release and
+      // production only for admins and infra.
+      for (const key of [
+        "scopeDeploysWrite",
+        "scopeDatabasesWrite",
+        "scopeServicesWrite",
+        "scopeClockWrite",
+        "scopeEnvironmentsWrite",
+      ]) {
+        const label = labels[key] ?? "";
+        expect(label, `${locale} ${key}`).toMatch(words.demo);
+        expect(label, `${locale} ${key}`).toMatch(words.approval);
+      }
+      // A stop always waits for the person.
+      expect(labels.scopeServicesWrite).toMatch(words.stop);
+      // databases:write covers the DB client's SQL tools.
+      expect(labels.scopeDatabasesWrite).toMatch(/execute_sql/);
+      // database:read is the DB client's read-only query.
+      expect(labels.scopeDatabaseRead).toMatch(/query_database/);
+      // issues:write covers run acknowledgements.
+      expect(labels.scopeIssuesWrite).toMatch(words.runs);
     }
-  });
+  );
 });

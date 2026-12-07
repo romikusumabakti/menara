@@ -106,7 +106,9 @@ export const environmentKindEnum = pgEnum("environment_kind", [
   "release",
   "sandbox",
   "prod",
-  // A client-facing demo copy. Agents may read it but never deploy to it.
+  // A client-facing demo copy. Agents may read it; every agent change to it
+  // (a deploy included) waits for the person's approval
+  // (lib/actions/environment-rule).
   "demo",
 ]);
 

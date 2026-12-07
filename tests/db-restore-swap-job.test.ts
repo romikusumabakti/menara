@@ -954,6 +954,63 @@ describe("restoreBySwap, SQL Server", () => {
     );
   });
 
+  it("drops the Assistant's database user from the previous copy after the swap", async () => {
+    const server = fakeServer("mssql", [D]);
+    await restoreBySwap(
+      { ...context(server), assistantLogin: "menara_ro_acme" },
+      msRestore
+    );
+    const queries = server.commands.map((c) =>
+      c.kind === "sqlcmd" ? c.query : ""
+    );
+    const drop = queries.findIndex((q) => q.includes("DROP USER"));
+    const swap = server.labels.findIndex((l) => l.startsWith("rename:"));
+    expect(drop).toBeGreaterThan(swap);
+    expect(queries[drop]).toContain(`DECLARE @db sysname = N'${MS_PREVIOUS}';`);
+    expect(queries[drop]).toContain(
+      "DECLARE @login sysname = N'menara_ro_acme';"
+    );
+    // Never in D, the scratch or anything else.
+    expect(queries.filter((q) => q.includes("DROP USER"))).toHaveLength(1);
+  });
+
+  it("succeeds when the Assistant's user cannot be dropped, and says so", async () => {
+    const server = fakeServer("mssql", [D]);
+    const original = server.exec;
+    server.exec = async (cmd, opts) => {
+      if (cmd.kind === "sqlcmd" && cmd.query.includes("DROP USER")) {
+        throw new Error("permission denied");
+      }
+      return await original(cmd, opts);
+    };
+    await expect(
+      restoreBySwap(
+        { ...context(server), assistantLogin: "menara_ro_acme" },
+        msRestore
+      )
+    ).resolves.toEqual({ previous: MS_PREVIOUS, replacedCopy: null });
+    expect(output.join("\n")).toContain(
+      `could not be removed from ${MS_PREVIOUS}`
+    );
+  });
+
+  it("drops no Assistant user without a login, nor on PostgreSQL", async () => {
+    const ms = fakeServer("mssql", [D]);
+    await restoreBySwap(context(ms), msRestore);
+    // Another location's run: start from an empty bookkeeping.
+    copies.rows.clear();
+    const pg = fakeServer("postgres", [D]);
+    await restoreBySwap(
+      { ...context(pg), assistantLogin: "menara_ro_acme" },
+      pgRestore
+    );
+    for (const c of [...ms.commands, ...pg.commands]) {
+      expect(c.kind === "sqlcmd" ? c.query : c.inner).not.toContain(
+        "DROP USER"
+      );
+    }
+  });
+
   it("compensates a failed second rename and fails with restoreSwapFailed (restored)", async () => {
     const server = fakeServer("mssql", [D]);
     server.fail[`rename:${MS_SCRATCH}->${D}`] = [

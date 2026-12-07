@@ -4946,7 +4946,8 @@
       "update_deploy_target": "Ubah target deploy",
       "update_document": "Ubah dokumen knowledge",
       "update_environment": "Ubah environment",
-      "update_release_notes": "Ubah catatan rilis"
+      "update_release_notes": "Ubah catatan rilis",
+      "list_issue_test_runs": "Test run issue"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5573,6 +5574,9 @@
     },
     "mockTime": {
       "set": "Ubah mock time"
+    },
+    "issueTestRuns": {
+      "list": "Daftar test run issue"
     }
   }
 }

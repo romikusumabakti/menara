@@ -413,7 +413,10 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     requireManageGroups: /requireOrgPermission\(\{ project: \["create"\] \}\)/,
   },
   "server/services/test-runs.ts": {
-    listIssueTestRuns: /project: \["read"\]/,
+    listIssueTestRuns:
+      /return listIssueTestRunsFor\(\s*await accessScopeFromSession\(\)/,
+    listIssueTestRunsFor:
+      /requireProjectPermissionIn\([\s\S]*project: \["read"\]/,
     recordTestRun:
       /return recordTestRunFor\(\s*await accessScopeFromSession\(\)/,
     recordTestRunFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,

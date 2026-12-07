@@ -19,7 +19,11 @@ export const routeActionMap: Readonly<Record<string, string>> = {
     "projects.list",
   "GET /api/home/issue-projects": "projects.list",
   "GET /api/users/people": "people.list",
+  // Partial: the person page adds their open issues (list_issues by
+  // assignee) and recent runs (docs/agents.md, known gaps).
   "GET /api/users/:id/person": "people.list",
+  // Partial: the card adds the bio, status, time zone and working hours,
+  // which list_people does not return (docs/agents.md, known gaps).
   "GET /api/users/:id/card": "people.list",
   "GET /api/users/list-assignable-users": "people.list",
   "GET /api/users/list-assignable-users-across-projects": "people.list",
@@ -56,8 +60,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "GET /api/issue-attachments/list-issue-attachments": "attachments.list",
   "POST /api/issue-attachments/delete-issue-attachment": "attachments.delete",
   "POST /api/test-runs/record-test-run": "testRun.record",
-  // An issue's test runs are runs of kind "test" on its environment.
-  "GET /api/test-runs/list-issue-test-runs": "runs.listForEnvironment",
+  "GET /api/test-runs/list-issue-test-runs": "issueTestRuns.list",
   "GET /api/integrations/jira/get-jira-link": "jira.get",
   "POST /api/integrations/jira/save-jira-link": "jira.link",
   "POST /api/integrations/jira/unlink-jira-project": "jira.unlink",
@@ -115,6 +118,8 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "GET /api/runs/:id/stream": "run.get",
   "GET /api/runs/get-environment-runs": "runs.listForEnvironment",
   "GET /api/runs/list-environment-runs-page": "runs.listForEnvironment",
+  // Partial: Home groups unacknowledged failures across environments;
+  // agents read them per environment (status failed, acknowledged false).
   "GET /api/home/attention-groups": "runs.listForEnvironment",
   "POST /api/home/acknowledge-attention-group": "runs.acknowledge",
   "POST /api/home/unacknowledge-runs": "runs.unacknowledge",

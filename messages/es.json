@@ -4946,7 +4946,8 @@
       "update_deploy_target": "Cambiar un destino de despliegue",
       "update_document": "Cambiar un documento de conocimiento",
       "update_environment": "Cambiar un entorno",
-      "update_release_notes": "Cambiar las notas de una release"
+      "update_release_notes": "Cambiar las notas de una release",
+      "list_issue_test_runs": "Ejecuciones de prueba de la incidencia"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5573,6 +5574,9 @@
     },
     "mockTime": {
       "set": "Cambiar la hora simulada"
+    },
+    "issueTestRuns": {
+      "list": "Listar las ejecuciones de prueba de una incidencia"
     }
   }
 }

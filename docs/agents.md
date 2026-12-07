@@ -35,7 +35,7 @@ chat.
 
 ### Parity with the UI
 
-`tests/action-parity.test.ts` lists every route of the app and fails unless
+`tests/action-parity.test.ts` lists every API route of the app and fails unless
 each one is either mapped to an action (`lib/actions/route-map.ts`) or
 excluded with a reason (`lib/actions/exclusions.ts`). A new route therefore
 fails CI until someone decides what agents may do with it. The same test
@@ -50,15 +50,20 @@ Exclusions are of two kinds:
   downloads (issue attachments, release binaries, knowledge assets, avatars,
   explorer files, raw mail); secret values (variable reveal, the env-file
   value preview, a variable import read from a server); files inside an
-  environment archive; the Assistant's own chat; the person's DB client
-  history and saved snippets; and UI plumbing (health, brand assets, slug
-  helpers, form pickers, recently-opened lists, dashboard aggregates).
+  environment archive; the Assistant's own chat; and UI plumbing (health,
+  brand assets, slug helpers, form pickers, dashboard aggregates, and the
+  person's recently-opened list, the only thing among them that changes).
 - **Until batch 12b**: the rest of knowledge (collections, tree, revisions,
   deletes), variables, servers, database hosts, Proxmox, tunnels,
   Cloudflare, S3, the file explorer and environment provisioning, people,
   roles, invitations, projects, groups, members, sources and the service
-  catalog, notifications and profile, mail, and admin and instance settings
-  (including instance backups and their acknowledgement).
+  catalog, notifications and profile, mail, admin and instance settings
+  (including instance backups and their acknowledgement), and the person's
+  DB client SQL history and saved queries.
+
+The variables listing reveals values with `reveal=1` in the UI. When batch
+12b brings variables to agents, that switch stays out of every action's
+input; the parity test fails if any action takes a `reveal` input.
 
 ## How agents find actions
 
@@ -152,10 +157,12 @@ agent calls, never to the UI:
 
 Creating an environment, creating a release and importing a repository
 change a project, not an environment, so the rule does not apply to them;
-the permission check does. Acknowledging failed runs is triage on run
-records and follows the issue permission, not the rule. The DB client keeps
-its own level rule (full, data or read access by role and environment kind),
-with an approval where the tabs ask for a typed confirm.
+the permission check does. Acknowledging failed runs (and undoing it) is
+triage on run records: it needs `run:acknowledge` on the project (MCP scope
+`issues:write`), not the rule. The DB client keeps its own level rule (full,
+data or read access by role and environment kind), with an approval where
+the tabs ask for a typed confirm; on `demo`, every non-read DB client call
+waits for an approval too.
 
 ## DB client
 
@@ -212,3 +219,11 @@ pass the personal-data filter.
   `query_database` result fail while the session's level login is off.
 - The approvals list has no link in the sidebar; people reach approvals from
   the notification or the link the agent gives them.
+- Some UI views are only partly reachable by one action:
+  - a person's hover card adds the bio, status, time zone and working
+    hours, which `list_people` does not return;
+  - a person's page adds their open issues and recent runs (open issues
+    can be read with `list_issues` by assignee);
+  - Home's attention groups gather unacknowledged failures across
+    environments; agents read them per environment with
+    `list_environment_runs` (status `failed`).

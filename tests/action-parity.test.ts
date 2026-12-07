@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
 import type { AssistantViewer } from "@/lib/assistant/viewer";
 import type { McpCaller } from "@/lib/mcp/gate";
@@ -152,6 +153,12 @@ describe("route parity", () => {
       "GET /api/environments/:id/variables",
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",
+      // Ruling 37: the person's DB client history and saved queries.
+      "GET /api/db-client/history",
+      "GET /api/db-client/saved-queries",
+      "POST /api/db-client/saved-queries",
+      "PATCH /api/db-client/saved-queries/:id",
+      "DELETE /api/db-client/saved-queries/:id",
     ]) {
       expect(deferred(key), key).toBe(true);
     }
@@ -264,6 +271,24 @@ function toolName(id: string): string {
     s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
   return `${snake(verb)}_${snake(noun)}`;
 }
+
+describe("secret values stay out of agent inputs", () => {
+  // The variables listing (batch 12b) reveals values with reveal=1 in the
+  // UI; an agent action must never take that switch (spec Goal 4).
+  it("lets no action take a reveal input", () => {
+    const revealing = listActions()
+      .filter((def) => {
+        const schema = z.toJSONSchema(def.input as z.ZodType, {
+          unrepresentable: "any",
+        }) as { properties?: Record<string, unknown> };
+        return Object.keys(schema.properties ?? {}).some((key) =>
+          /reveal/i.test(key)
+        );
+      })
+      .map((def) => def.id);
+    expect(revealing).toEqual([]);
+  });
+});
 
 describe("adapter parity", () => {
   it.each(ORG_ROLES)(

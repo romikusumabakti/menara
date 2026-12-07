@@ -581,6 +581,7 @@ const ISSUE_AREA_READS: Record<string, ProjectPermissions | "signedIn"> = {
   list_saved_views: "signedIn",
   list_labels: "signedIn",
   list_issue_attachments: { project: ["read"] },
+  list_issue_test_runs: { project: ["read"] },
   read_issue_attachment: { project: ["read"] },
   list_environment_runs: { project: ["read"] },
   get_mock_time: { project: ["read"] },

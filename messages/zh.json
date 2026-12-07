@@ -4946,7 +4946,8 @@
       "update_deploy_target": "更改部署目标",
       "update_document": "修改知识库文档",
       "update_environment": "更改环境",
-      "update_release_notes": "更改发布版本说明"
+      "update_release_notes": "更改发布版本说明",
+      "list_issue_test_runs": "问题测试运行"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5573,6 +5574,9 @@
     },
     "mockTime": {
       "set": "修改模拟时间"
+    },
+    "issueTestRuns": {
+      "list": "列出问题的测试运行"
     }
   }
 }

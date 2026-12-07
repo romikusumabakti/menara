@@ -38,6 +38,7 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_labels",
   "get_jira_link",
   "list_issue_attachments",
+  "list_issue_test_runs",
   "read_issue_attachment",
   "list_deploy_targets",
   "list_config_components",

@@ -4946,7 +4946,8 @@
       "update_deploy_target": "Change a deploy target",
       "update_document": "Change a knowledge document",
       "update_environment": "Change an environment",
-      "update_release_notes": "Change release notes"
+      "update_release_notes": "Change release notes",
+      "list_issue_test_runs": "Issue test runs"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5573,6 +5574,9 @@
     },
     "mockTime": {
       "set": "Change the mock time"
+    },
+    "issueTestRuns": {
+      "list": "List an issue's test runs"
     }
   }
 }

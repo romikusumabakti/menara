@@ -10,7 +10,12 @@
 //     app's own UI plumbing;
 //   - `until: "12b"`: areas batch 12b brings to agents (knowledge beyond the
 //     document actions, variables, servers and infrastructure, people and
-//     projects, notifications and profile, mail, admin and instance).
+//     projects, notifications and profile, mail, admin and instance, the
+//     person's DB client history and saved queries).
+//
+// Batch 12b note: the variables listing takes reveal=1 in the UI; an agent
+// action must never offer that switch (tests/action-parity.test.ts checks
+// that no action input has a reveal field).
 //
 // Capabilities without a UI route need no entry: parity is what people can
 // do in the UI (Ruling 32).
@@ -177,20 +182,8 @@ const ASSISTANT_CHAT = excluded(
   ]
 );
 
-const DB_CLIENT_EDITOR = excluded(
-  "The person's own DB client editor state (SQL history, saved snippets): agents run SQL directly with query_database and execute_sql, and their runs stay out of the person's history.",
-  null,
-  [
-    "GET /api/db-client/history",
-    "GET /api/db-client/saved-queries",
-    "POST /api/db-client/saved-queries",
-    "PATCH /api/db-client/saved-queries/:id",
-    "DELETE /api/db-client/saved-queries/:id",
-  ]
-);
-
 const UI_PLUMBING = excluded(
-  "UI plumbing: health, version, static brand assets, the manifest, slug and key helpers, form pickers, recently-opened lists and dashboard aggregates. They change nothing; the data they show comes from read actions (list_issues, list_people, list_labels, list_environment_runs, list_deploys).",
+  "UI plumbing: health, version, static brand assets, the manifest, slug and key helpers, form pickers, the person's recently-opened list and dashboard aggregates. None changes anything beyond that recently-opened list; the data they show comes from read actions (list_issues, list_people, list_labels, list_environment_runs, list_deploys).",
   null,
   [
     "GET /api/health",
@@ -432,6 +425,18 @@ const MAIL_12B = excluded(
   ]
 );
 
+const DB_CLIENT_EDITOR_12B = excluded(
+  "The person's DB client SQL history and saved queries: batch 12b. Agents run SQL with query_database and execute_sql today; their runs are not added to the person's history.",
+  "12b",
+  [
+    "GET /api/db-client/history",
+    "GET /api/db-client/saved-queries",
+    "POST /api/db-client/saved-queries",
+    "PATCH /api/db-client/saved-queries/:id",
+    "DELETE /api/db-client/saved-queries/:id",
+  ]
+);
+
 const ADMIN_12B = excluded(
   "Admin and instance settings: instance backups (incl. acknowledging their attention), updates, SSH key, branding, MCP switch, environment archives, Assistant settings, CI and Jira connections: batch 12b.",
   "12b",
@@ -493,7 +498,6 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...SECRET_VALUES,
   ...ARCHIVE_FILES,
   ...ASSISTANT_CHAT,
-  ...DB_CLIENT_EDITOR,
   ...UI_PLUMBING,
   ...MILESTONES_COMPAT,
   ...KNOWLEDGE_12B,
@@ -503,6 +507,7 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...NOTIFICATIONS_PROFILE_12B,
   ...MAIL_12B,
   ...ADMIN_12B,
+  ...DB_CLIENT_EDITOR_12B,
 ];
 
 const byKey = new Map(

@@ -63,6 +63,7 @@ import {
   deleteSavedViewFor,
   listSavedViewsFor,
 } from "@/server/services/saved-views";
+import { listIssueTestRunsFor } from "@/server/services/test-runs";
 import {
   definedParams,
   refusingCoded,
@@ -718,6 +719,32 @@ const attachmentActions = [
           mime: row.mime,
           sizeBytes: row.sizeBytes,
           createdAt: row.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+  issueAreaAction({
+    id: "issueTestRuns.list",
+    mcpName: "list_issue_test_runs",
+    mcpTitle: "List issue test runs",
+    description:
+      "List the test runs QA recorded against an issue, newest first (status pass or fail, the tester's note, when), as the issue page shows them. Record one with record_test_run.",
+    input: z.object({ key: issueKey }),
+    permission: PROJECT_READ,
+    risk: "read",
+    outputFilter: { secretLines: ["description"] },
+    target: issueTarget,
+    params: (input) => ({ issue: input.key }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      const rows = await listIssueTestRunsFor(scope, issue.id);
+      return {
+        issue: input.key,
+        testRuns: rows.map((row) => ({
+          runId: row.id,
+          status: row.status,
+          description: row.description,
+          runAt: row.runAt.toISOString(),
         })),
       };
     },

@@ -260,6 +260,7 @@ const NEW_ISSUE_AREA_TOOLS = [
   "unlink_jira_project",
   "sync_jira_project",
   "list_issue_attachments",
+  "list_issue_test_runs",
   "read_issue_attachment",
   "delete_issue_attachment",
   "list_environment_runs",

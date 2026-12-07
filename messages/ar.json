@@ -4946,7 +4946,8 @@
       "update_deploy_target": "تغيير هدف نشر",
       "update_document": "تعديل مستند معرفة",
       "update_environment": "تغيير بيئة",
-      "update_release_notes": "تغيير ملاحظات الإصدار"
+      "update_release_notes": "تغيير ملاحظات الإصدار",
+      "list_issue_test_runs": "تشغيلات اختبار المشكلة"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5573,6 +5574,9 @@
     },
     "mockTime": {
       "set": "تغيير الوقت الوهمي"
+    },
+    "issueTestRuns": {
+      "list": "عرض تشغيلات اختبار مشكلة"
     }
   }
 }

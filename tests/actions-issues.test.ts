@@ -197,6 +197,7 @@ const savedViews = await import("@/server/services/saved-views");
 const labelsService = await import("@/server/services/labels");
 const jiraService = await import("@/server/services/jira");
 const attachments = await import("@/server/services/issue-attachments");
+const issuesTestRuns = await import("@/server/services/test-runs");
 const { getAction } = await import("@/lib/actions/registry");
 const { needsApproval } = await import("@/lib/actions/approval-rule");
 const { permissionFor } = await import("@/lib/actions/permission");
@@ -662,6 +663,13 @@ const ACTIONS: Record<string, Expected> = {
     input: { key: "ACME-12" },
     params: { issue: "ACME-12" },
   },
+  "issueTestRuns.list": {
+    tool: "list_issue_test_runs",
+    permission: PROJECT_READ,
+    risk: "read",
+    input: { key: "ACME-12" },
+    params: { issue: "ACME-12" },
+  },
   "attachments.readText": {
     tool: "read_issue_attachment",
     permission: PROJECT_READ,
@@ -797,6 +805,37 @@ describe("running the issue actions", () => {
       runAgentAction(caller(qa), "issues.delete", { key: "ACME-12" })
     ).resolves.toMatchObject({ status: "refused", code: "forbidden" });
     expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("lists an issue's test runs with its key, as the issue page does", async () => {
+    state.rows.runs = [
+      {
+        id: "0197f3a0-1b2c-7def-8000-0000000000f1",
+        status: "failed",
+        description: "Login still fails on Firefox",
+        runAt: new Date("2026-12-02T03:04:05Z"),
+      },
+    ];
+    await expect(
+      runAgentAction(caller(viewer), "issueTestRuns.list", { key: "ACME-12" })
+    ).resolves.toEqual({
+      status: "ok",
+      output: {
+        issue: "ACME-12",
+        testRuns: [
+          {
+            runId: "0197f3a0-1b2c-7def-8000-0000000000f1",
+            status: "failed",
+            description: "Login still fails on Firefox",
+            runAt: "2026-12-02T03:04:05.000Z",
+          },
+        ],
+      },
+    });
+    // The issue page's own check: a project the scope can't see is not found.
+    await expect(
+      issuesTestRuns.listIssueTestRunsFor(scopeOf(null), ISSUE_ID)
+    ).rejects.toMatchObject({ status: 404 });
   });
 
   it("sets a status without an approval", async () => {

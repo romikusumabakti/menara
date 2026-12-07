@@ -166,24 +166,53 @@ const ms = vi.hoisted(() => ({
   rows: [] as unknown[][],
   failConnect: null as null | Error,
   closed: 0,
+  pools: [] as { acquire(): Promise<unknown> }[],
 }));
 
 vi.mock("mssql", async () => {
   const { EventEmitter } = await import("node:events");
+  // Like mssql 12 on tarn: connect() opens a probe connection to check the
+  // login and destroys it; the pool's own connection opens on first use and
+  // is replaced by a new one (through the connector) once it died.
+  type Conn = { dead: boolean };
   class ConnectionPool {
+    conn: Conn | null = null;
+    closed = false;
     constructor(readonly config: Record<string, unknown>) {
       ms.config.push(config);
+      ms.pools.push(this);
+    }
+    private connector() {
+      const options = this.config.options as {
+        connector: () => Promise<InstanceType<typeof EventEmitter>>;
+      };
+      return options.connector();
     }
     async connect() {
-      const options = this.config.options as {
-        connector: () => Promise<unknown>;
-      };
-      await options.connector();
+      const probe = await this.connector();
       if (ms.failConnect) throw ms.failConnect;
+      probe.emit("close");
       return this;
+    }
+    async acquire() {
+      if (this.closed) {
+        throw Object.assign(new Error("Connection is closing"), {
+          code: "ENOTOPEN",
+        });
+      }
+      if (!this.conn || this.conn.dead) {
+        const socket = await this.connector();
+        const conn: Conn = { dead: false };
+        socket.once("close", () => {
+          conn.dead = true;
+        });
+        this.conn = conn;
+      }
+      return this.conn;
     }
     async close() {
       ms.closed += 1;
+      this.closed = true;
     }
   }
   class Transaction extends EventEmitter {
@@ -193,6 +222,7 @@ vi.mock("mssql", async () => {
       ms.transactions.push(this.state);
     }
     async begin() {
+      await (this.pool as ConnectionPool).acquire();
       this.state.began += 1;
       return this;
     }
@@ -235,6 +265,18 @@ vi.mock("mssql", async () => {
         cancel: this.cancel,
       };
       ms.requests.push(this.record);
+      const pool = (
+        this.parent instanceof Transaction ? this.parent.pool : this.parent
+      ) as ConnectionPool;
+      pool.acquire().then(
+        () => this.respond(text),
+        (error: unknown) => {
+          this.emit("error", error);
+          this.emit("done", { rowsAffected: [] });
+        }
+      );
+    }
+    private respond(text: string) {
       if (text.startsWith("waitfor")) return;
       queueMicrotask(() => {
         if (text.startsWith("update")) {
@@ -418,7 +460,13 @@ beforeEach(() => {
   pg.failConnect = null;
   pg.ended = 0;
   pg.released = 0;
-  for (const list of [ms.config, ms.requests, ms.transactions, ms.rows])
+  for (const list of [
+    ms.config,
+    ms.requests,
+    ms.transactions,
+    ms.rows,
+    ms.pools,
+  ])
     list.length = 0;
   ms.failConnect = null;
   ms.closed = 0;
@@ -619,9 +667,39 @@ describe("mssql handle", () => {
       options: { encrypt: true, trustServerCertificate: false },
     });
     expect(typeof config.options.connector).toBe("function");
+    // mssql's connect probe; the session's own connection opens on first use.
     expect(ssh.opened).toEqual([{ kind: "forward", detail: "10.0.4.2:1433" }]);
+    await handle.run("update items set label = 'x'");
+    expect(ssh.opened).toEqual([
+      { kind: "forward", detail: "10.0.4.2:1433" },
+      { kind: "forward", detail: "10.0.4.2:1433" },
+    ]);
     await handle.close();
     expect(ms.closed).toBe(1);
+  });
+
+  it("keeps the session usable after mssql's connect probe closed", async () => {
+    const handle = await openDbHandle(target("mssql"), creds, client);
+    // The probe channel closed during connect; that is not the session.
+    expect(ssh.channels).toHaveLength(1);
+    const result = await handle.run("update items set label = 'x'");
+    expect(result.rowsAffected).toBe(4);
+    await handle.begin();
+    expect(handle.inTransaction).toBe(true);
+  });
+
+  it("closes the pool and opens no replacement connection once the session's socket closed", async () => {
+    const handle = await openDbHandle(target("mssql"), creds, client);
+    await handle.run("update items set label = 'x'");
+    expect(ssh.opened).toHaveLength(2);
+    ssh.channels[1]?.emit("close");
+    await expect(handle.run("select 1")).rejects.toMatchObject({
+      code: "dbClientConnectionLost",
+    });
+    expect(ms.closed).toBe(1);
+    // Whatever makes mssql reach for a new connection: no channel opens.
+    await expect(ms.pools[0]?.acquire()).rejects.toBeDefined();
+    expect(ssh.opened).toHaveLength(2);
   });
 
   it("runs unparameterized statements as a batch and parameters as @p1..@pn", async () => {
@@ -888,8 +966,9 @@ describe("a connection that ended", () => {
       ssh.channels.length = 0;
       const handle = await openDbHandle(target(engine), creds, client);
       await handle.begin();
-      // The session's own socket closes (backend terminated, SSH link gone).
-      ssh.channels[0]?.emit("close");
+      // The session's own socket closes (backend terminated, SSH link gone);
+      // for mssql the first channel was its connect probe.
+      ssh.channels.at(-1)?.emit("close");
       await expect(handle.run("select 1")).rejects.toMatchObject({
         code: "dbClientConnectionLost",
       });

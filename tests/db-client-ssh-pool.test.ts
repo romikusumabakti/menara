@@ -18,6 +18,9 @@ type FakeClient = {
 };
 type FakeSession = {
   client: FakeClient;
+  // Session channels open on this connection now, and the most ever.
+  open: number;
+  peak: number;
   connected: boolean;
   disposed: boolean;
   isConnected(): boolean;
@@ -62,18 +65,26 @@ vi.mock("@/lib/ssh-session", () => ({
             );
             return;
           }
+          session.open += 1;
+          session.peak = Math.max(session.peak, session.open);
+          let closed = false;
           const ch: FakeChannel = {
             handlers: [],
             once(_event, handler) {
               ch.handlers.push(handler);
             },
             close() {
+              if (closed) return;
+              closed = true;
+              session.open -= 1;
               for (const handler of ch.handlers.splice(0)) handler();
             },
           };
           queueMicrotask(() => cb(undefined, ch));
         },
       },
+      open: 0,
+      peak: 0,
       connected: true,
       disposed: false,
       isConnected() {
@@ -227,5 +238,64 @@ describe("acquireSsh", () => {
     expect(b.client).toBe(a.client);
     a.release();
     b.release();
+  });
+
+  it("keeps every connection within the session cap under concurrent acquires", async () => {
+    // A page load or a burst of users: all leases are handed out before any
+    // of them opens its bridge.
+    const leases = await Promise.all(
+      Array.from({ length: 20 }, () => acquireSsh("s1"))
+    );
+    const channels = await Promise.all(
+      leases.map((lease) => openExec(lease.client))
+    );
+    expect(channels).toHaveLength(20);
+    expect(state.sessions.length).toBeGreaterThanOrEqual(3);
+    for (const session of state.sessions) {
+      expect(session.peak).toBeLessThanOrEqual(SESSIONS_PER_CONNECTION);
+    }
+    for (const lease of leases) lease.release();
+  });
+
+  it("opens a holder's extra session channels on another connection once its own is full", async () => {
+    const a = await acquireSsh("s1");
+    const channels = await Promise.all(
+      Array.from({ length: 10 }, () => openExec(a.client))
+    );
+    expect(state.sessions).toHaveLength(2);
+    expect(state.sessions[0]?.open).toBe(8);
+    expect(state.sessions[1]?.open).toBe(2);
+    // An open channel keeps its connection after the lease is released.
+    a.release();
+    vi.advanceTimersByTime(SSH_IDLE_CLOSE_MS + 1);
+    expect(state.sessions[1]?.disposed).toBe(false);
+    for (const channel of channels) channel.close();
+    vi.advanceTimersByTime(SSH_IDLE_CLOSE_MS + 1);
+    expect(state.sessions[0]?.disposed).toBe(true);
+    expect(state.sessions[1]?.disposed).toBe(true);
+  });
+
+  it("does not let channels of a dead connection uncount its replacement", async () => {
+    const a = await acquireSsh("s1");
+    const old = await Promise.all(
+      Array.from({ length: 3 }, () => openExec(a.client))
+    );
+    (state.sessions[0] as FakeSession).connected = false;
+    const b = await acquireSsh("s1");
+    expect(state.sessions).toHaveLength(2);
+    const fresh = await Promise.all(
+      Array.from({ length: 8 }, () => openExec(b.client))
+    );
+    // The dead connection's channels close late; the replacement is still full.
+    for (const channel of old) channel.close();
+    const c = await acquireSsh("s1");
+    expect(c.client).not.toBe(b.client);
+    const extra = await openExec(b.client);
+    expect(state.sessions).toHaveLength(3);
+    expect(state.sessions[1]?.peak).toBe(SESSIONS_PER_CONNECTION);
+    for (const channel of [...fresh, extra]) channel.close();
+    a.release();
+    b.release();
+    c.release();
   });
 });

@@ -9,14 +9,20 @@ import { openSsh, type SshSession } from "@/lib/ssh-session";
 //
 // OpenSSH allows MaxSessions (default 10) session channels per connection;
 // exec channels (bridges, PG cancel requests over a bridge, inspects) are
-// sessions, direct-tcpip channels are not. A connection is handed out while
-// it has fewer than SESSIONS_PER_CONNECTION open session channels, else an
-// additional connection to the same server is opened. The count is taken on
-// the client's exec, so it covers whatever the holders open.
+// sessions, direct-tcpip channels are not. The cap is enforced per exec call,
+// not per lease: a lease's client is one pooled connection, but each exec on
+// it takes a slot synchronously when called and, when that connection already
+// has SESSIONS_PER_CONNECTION session channels, is opened on another
+// connection to the same server (an existing one with room, else a new one).
+// So leases acquired together, or one holder opening several channels, never
+// push a connection past the cap. A lease only prefers a connection with room
+// as its own, which keeps routing rare.
 //
-// Each connection is reference-counted and closes SSH_IDLE_CLOSE_MS after
-// its last holder released it; one that died is replaced on the next acquire
-// (holders of the dead one see their driver connection fail).
+// Each connection is reference-counted (its leases plus its open session
+// channels) and closes SSH_IDLE_CLOSE_MS after the last one went. One that
+// died is dropped from the pool and a new connection, with its own counters,
+// takes its place on the next acquire (holders of the dead one see their
+// driver connection fail; their late channel closes only touch its counters).
 
 export const SSH_IDLE_CLOSE_MS = 60_000;
 export const SESSIONS_PER_CONNECTION = 8;
@@ -27,11 +33,18 @@ const TUNING = {
   keepaliveCountMax: 3,
 };
 
+type ExecArgs = unknown[];
+type ExecCallback = (err: Error | undefined, channel: ClientChannel) => void;
+type RawExec = (...args: ExecArgs) => unknown;
+
+/** One SSH connection; a reconnect is a new Pooled, never this one reused. */
 type Pooled = {
   refs: number;
   sessions: number;
   session: SshSession | null;
   connecting: Promise<SshSession> | null;
+  // The client's own exec, before the pool's routing wrapper.
+  rawExec: RawExec | null;
   closeTimer: ReturnType<typeof setTimeout> | null;
 };
 
@@ -40,33 +53,8 @@ const pool = new Map<string, Pooled[]>();
 export type SshLease = { client: Client; release(): void };
 
 export async function acquireSsh(serverId: string): Promise<SshLease> {
-  const list = pool.get(serverId) ?? [];
-  pool.set(serverId, list);
-  const usable = (entry: Pooled) =>
-    entry.sessions < SESSIONS_PER_CONNECTION &&
-    (entry.connecting !== null || entry.session?.isConnected() === true);
-  // A connection that died is reconnected in place (its holders keep the
-  // dead client and fail on it); only when every connection is full does a
-  // new one join the list.
-  const dead = (entry: Pooled) =>
-    entry.connecting === null && entry.session?.isConnected() !== true;
-  let entry = list.find(usable) ?? list.find(dead);
-  if (!entry) {
-    entry = {
-      refs: 0,
-      sessions: 0,
-      session: null,
-      connecting: null,
-      closeTimer: null,
-    };
-    list.push(entry);
-  }
-  const held = entry;
-  if (held.closeTimer) {
-    clearTimeout(held.closeTimer);
-    held.closeTimer = null;
-  }
-  held.refs += 1;
+  const held = pickEntry(serverId);
+  hold(held);
 
   let session: SshSession;
   try {
@@ -87,13 +75,51 @@ export async function acquireSsh(serverId: string): Promise<SshLease> {
   };
 }
 
-function connected(serverId: string, entry: Pooled): Promise<SshSession> {
-  if (entry.session?.isConnected()) return Promise.resolve(entry.session);
-  if (entry.session) {
-    entry.session.dispose();
-    entry.session = null;
-    entry.sessions = 0;
+/**
+ * The server's live (or connecting) connections, after dropping the ones
+ * that died or never connected.
+ */
+function liveEntries(serverId: string): Pooled[] {
+  const list = pool.get(serverId) ?? [];
+  pool.set(serverId, list);
+  for (const entry of [...list]) {
+    if (entry.connecting !== null || entry.session?.isConnected() === true) {
+      continue;
+    }
+    entry.session?.dispose();
+    list.splice(list.indexOf(entry), 1);
   }
+  return list;
+}
+
+/** A connection with a free session slot, a new one when all are full. */
+function pickEntry(serverId: string): Pooled {
+  const list = liveEntries(serverId);
+  const free = list.find((entry) => entry.sessions < SESSIONS_PER_CONNECTION);
+  if (free) return free;
+  const entry: Pooled = {
+    refs: 0,
+    sessions: 0,
+    session: null,
+    connecting: null,
+    rawExec: null,
+    closeTimer: null,
+  };
+  list.push(entry);
+  return entry;
+}
+
+function hold(entry: Pooled): void {
+  if (entry.closeTimer) {
+    clearTimeout(entry.closeTimer);
+    entry.closeTimer = null;
+  }
+  entry.refs += 1;
+}
+
+function connected(serverId: string, entry: Pooled): Promise<SshSession> {
+  // A session that died meanwhile is handed out as is: its holder fails on it.
+  if (entry.session) return Promise.resolve(entry.session);
   if (!entry.connecting) {
     entry.connecting = (async () => {
       const target = await loadServerCredentials(serverId);
@@ -103,7 +129,7 @@ function connected(serverId: string, entry: Pooled): Promise<SshSession> {
       (session) => {
         entry.connecting = null;
         entry.session = session;
-        countSessions(session.client, entry);
+        routeSessions(serverId, session.client, entry);
         return session;
       },
       (error: unknown) => {
@@ -115,30 +141,42 @@ function connected(serverId: string, entry: Pooled): Promise<SshSession> {
   return entry.connecting;
 }
 
-type ExecCallback = (err: Error | undefined, channel: ClientChannel) => void;
-
-/** Counts the client's open session (exec) channels into `entry.sessions`. */
-function countSessions(client: Client, entry: Pooled): void {
-  const exec = client.exec.bind(client) as (...args: unknown[]) => Client;
-  (client as unknown as { exec: (...args: unknown[]) => Client }).exec = (
-    ...args: unknown[]
-  ) => {
+/**
+ * Replaces the client's exec: each call takes a session slot on this
+ * connection, or on another one of the server when this one is full, and
+ * gives it back when the channel closes (or failed to open).
+ */
+function routeSessions(serverId: string, client: Client, own: Pooled): void {
+  const raw = client.exec.bind(client) as RawExec;
+  own.rawExec = raw;
+  (client as unknown as { exec: RawExec }).exec = (...args: ExecArgs) => {
     const callback = args.at(-1) as ExecCallback;
+    const rest = args.slice(0, -1);
+    const entry =
+      own.sessions < SESSIONS_PER_CONNECTION ? own : pickEntry(serverId);
     entry.sessions += 1;
+    hold(entry);
     let counted = true;
     const uncount = () => {
       if (!counted) return;
       counted = false;
       entry.sessions = Math.max(0, entry.sessions - 1);
+      releaseRef(serverId, entry);
     };
-    return exec(
-      ...args.slice(0, -1),
-      (err: Error | undefined, channel: ClientChannel) => {
-        if (err) uncount();
-        else channel.once("close", uncount);
-        callback(err, channel);
+    const opened = (err: Error | undefined, channel: ClientChannel) => {
+      if (err) uncount();
+      else channel.once("close", uncount);
+      callback(err, channel);
+    };
+    if (entry === own) return raw(...rest, opened);
+    connected(serverId, entry).then(
+      () => (entry.rawExec as RawExec)(...rest, opened),
+      (error: unknown) => {
+        uncount();
+        callback(error as Error, undefined as unknown as ClientChannel);
       }
     );
+    return true;
   };
 }
 

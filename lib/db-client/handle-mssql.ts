@@ -1,5 +1,6 @@
 import mssql from "mssql";
 import type { Client } from "ssh2";
+import { dbClientConnectionLost } from "@/lib/db-client/errors";
 import {
   type ColumnMeta,
   type DbCredentials,
@@ -18,6 +19,13 @@ import { type DbTarget, openTargetSocket } from "@/lib/db-client/target";
 // stop at the row cap, is tedious' in-band ATTENTION, which ends the whole
 // batch: statements after a truncated one in the same batch do not run.
 // Only the first result set is returned (`moreResultSets` tells of others).
+//
+// mssql's connect() opens a probe connection to check the login and destroys
+// it; the pool's own connection opens on first use. So the session's socket
+// is the first one the connector opens after connect(). Once it closed, the
+// pool is closed and the connector refuses to open another: mssql would
+// otherwise replace the dead connection silently (a fresh session without the
+// transaction or temp tables, and another channel on the SSH connection).
 
 type MssqlColumn = {
   name: string;
@@ -33,6 +41,18 @@ export async function openMssql(
 ): Promise<EngineConnection> {
   const via = target.via;
   const main = watchMainSocket();
+  let probing = true;
+  let sessionOpened = false;
+  const connector = async () => {
+    if (probing) return openTargetSocket(ssh, via);
+    if (sessionOpened) throw dbClientConnectionLost();
+    const socket = main.track(await openTargetSocket(ssh, via));
+    sessionOpened = true;
+    socket.once("close", () => {
+      pool.close().catch(() => {});
+    });
+    return socket;
+  };
   const pool = new mssql.ConnectionPool({
     // With a connector the address is only the TLS server name.
     server: via.kind === "tunnel" ? via.host : "localhost",
@@ -49,7 +69,7 @@ export async function openMssql(
     options: {
       encrypt: true,
       trustServerCertificate: target.tls?.trustServerCertificate ?? true,
-      connector: async () => main.track(await openTargetSocket(ssh, via)),
+      connector,
     },
   } as unknown as mssql.config);
   try {
@@ -58,6 +78,7 @@ export async function openMssql(
     await pool.close().catch(() => {});
     throw error;
   }
+  probing = false;
 
   let transaction: mssql.Transaction | null = null;
   let current: mssql.Request | null = null;

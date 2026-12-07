@@ -97,13 +97,13 @@ vi.mock("@/server/services/previous-copy-guards", async (importOriginal) => ({
   >()),
   requireUnreservedName: async () => {},
   requireNotPreviousCopy: async () => {},
-  requireNoPreviousCopyFor: async () => {},
   withoutRestoreArtifacts: async (_e: unknown, rows: unknown[]) => rows,
   previousCopiesHere: async () => (state.copy ? [state.copy] : []),
 }));
 vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
-  getPreviousCopy: async () => state.copy,
+  getPreviousCopy: async (_loc: unknown, database: string) =>
+    state.copy?.database === database ? state.copy : null,
   strandedPreviousCopy: async () => null,
   deletePreviousCopyById: vi.fn(async () => {}),
   setPreviousCopy: vi.fn(async () => {}),
@@ -320,7 +320,7 @@ const CORES: Record<string, Core> = {
   adoptPreviousCopyFor: {
     needs: "database:drop",
     allowed: ["engineer"],
-    call: (s) => previousCopies.adoptPreviousCopyFor(s, ENV_ID, "acme"),
+    call: (s) => previousCopies.adoptPreviousCopyFor(s, ENV_ID, "acme", VIA),
     arrange: () => {
       state.databases.set(COPY_NAME, 100);
     },
@@ -384,6 +384,7 @@ describe("the scope cores record the agent's via", () => {
     ["deleteBackupsFor", "database.backupDeleted"],
     ["restoreDatabaseBackupFor", "database.restoreRequested"],
     ["undoRestoreFor", "database.restoreUndone"],
+    ["adoptPreviousCopyFor", "database.previousCopyAdopted"],
     ["deletePreviousCopyFor", "database.previousCopyDeleted"],
   ];
   it.each(writes)("%s writes %s with the via", async (name, action) => {
@@ -435,7 +436,7 @@ describe("the coded refusals an agent can meet", () => {
     ).resolves.toEqual({ runId: RUN_ID });
     expect(jobs.enqueue).toHaveBeenCalledWith(
       "db/restore.requested",
-      expect.objectContaining({ database: "acme_new" })
+      expect.objectContaining({ database: "acme_new", expectAbsent: true })
     );
 
     jobs.enqueue.mockClear();
@@ -449,6 +450,33 @@ describe("the coded refusals an agent can meet", () => {
       status: 409,
       code: "restoreTargetExists",
       params: { database: "acme_copy" },
+    });
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("tells the worker only a restore into a new database expects it absent", async () => {
+    await backups.restoreDatabaseBackupFor(scopeOf("engineer"), ENV_ID, {
+      filename: FILE,
+      database: "acme_copy",
+    });
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      "db/restore.requested",
+      expect.not.objectContaining({ expectAbsent: expect.anything() })
+    );
+  });
+
+  it("refuses a new database whose name still has a previous version (a dropped database's rescue)", async () => {
+    state.copy = { ...swapCopy(), database: "acme_gone" };
+    await expect(
+      backups.restoreDatabaseBackupFor(scopeOf("engineer"), ENV_ID, {
+        filename: FILE,
+        database: "acme_gone",
+        newDatabase: true,
+      })
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "previousCopyExists",
+      params: { database: "acme_gone" },
     });
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });
@@ -794,6 +822,68 @@ describe("running the database actions", () => {
       "db/database.rename.requested",
       expect.objectContaining({ from: "acme_copy", to: "acme_old" })
     );
+  });
+
+  it("refuses QA a swap copy's delete before asking anyone (database:drop)", async () => {
+    state.copy = swapCopy();
+    const caller = { scope: scopeOf("qa"), via: VIA, bindingKey: "client-1" };
+    await expect(
+      runAgentAction(caller, "previousCopies.delete", {
+        ...where,
+        database: "acme",
+      })
+    ).resolves.toMatchObject({ status: "refused", code: "forbidden" });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("asks before QA deletes a safety dump (database:backup)", async () => {
+    state.copy = {
+      ...swapCopy(),
+      mechanism: "dump",
+      copyName: "acme_previous_20261201T010000Z.sql.gz",
+      copyFolder: "/backups",
+    };
+    const caller = { scope: scopeOf("qa"), via: VIA, bindingKey: "client-1" };
+    await expect(
+      runAgentAction(caller, "previousCopies.delete", {
+        ...where,
+        database: "acme",
+      })
+    ).resolves.toMatchObject({ status: "approvalRequired" });
+  });
+
+  it("answers a delete of a missing previous copy without asking", async () => {
+    const caller = { scope: engineer, via: VIA, bindingKey: "client-1" };
+    await expect(
+      runAgentAction(caller, "previousCopies.delete", {
+        ...where,
+        database: "acme",
+      })
+    ).resolves.toMatchObject({
+      status: "refused",
+      code: "previousCopyNotFound",
+    });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("records the agent's via when it adopts a found copy", async () => {
+    state.databases.set(COPY_NAME, 100);
+    const def = action("previousCopies.adopt");
+    await def.run(
+      engineer,
+      def.input.parse({ ...where, database: "acme" }),
+      ctx()
+    );
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "database.previousCopyAdopted",
+        data: expect.objectContaining({
+          database: "acme",
+          copy: COPY_NAME,
+          viaClient: "ACME Agent",
+        }),
+      }),
+    ]);
   });
 
   it("refuses QA a drop before asking anyone (Ruling 2)", async () => {

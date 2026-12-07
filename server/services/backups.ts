@@ -56,6 +56,7 @@ import {
 } from "@/server/services/database-hosts";
 import { probeServerDatabases } from "@/server/services/databases";
 import {
+  requireNoPreviousCopyFor,
   requireNotPreviousCopy,
   requireUnreservedName,
   sameDatabaseName,
@@ -686,13 +687,17 @@ export async function restoreDatabaseBackupFor(
 
 /**
  * Refuses a "new" database whose name a restore reserves for its own copies,
- * that is the configured one, or that is already on the server.
+ * that still has a previous version (a dropped database's rescue, which the
+ * restore would bury), that is the configured one, or that is already on
+ * the server. The worker checks again under the location lock
+ * (expectAbsent): the database may appear before the run starts.
  */
 async function requireNewDatabase(
   environment: EnvironmentWithServers,
   database: string
 ): Promise<void> {
   await requireUnreservedName(environment, database);
+  await requireNoPreviousCopyFor(environment, database);
   const norm = sameDatabaseName(environment);
   const exists =
     norm(database) === norm(dbConfig(environment).dbName) ||
@@ -802,6 +807,7 @@ async function requestRestore(
     database: isDefault ? undefined : database,
     restartBackend: options.restartBackend ?? false,
     sourceEnvironmentId,
+    ...(options.newDatabase && { expectAbsent: true }),
     runId,
   });
   await recordActivity({

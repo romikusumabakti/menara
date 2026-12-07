@@ -1,4 +1,8 @@
-import type { ActionDefinition, ActionPermission } from "@/lib/actions/types";
+import type {
+  ActionDefinition,
+  ActionPermission,
+  TargetEnvironment,
+} from "@/lib/actions/types";
 
 // An action's UI permission: one statement, or one per input (Ruling 14).
 // The runner checks the statement the call's input needs; the adapters
@@ -12,11 +16,14 @@ export function permissionVariants(
   return "variants" in permission ? permission.variants : [permission];
 }
 
-/** The statement a call with `input` needs. */
+/** The statement a call with `input` (on the resolved `env`) needs. */
 export function permissionFor(
   def: Pick<ActionDefinition, "permission">,
-  input: unknown
+  input: unknown,
+  env?: TargetEnvironment | null
 ): ActionPermission {
   const { permission } = def;
-  return "variants" in permission ? permission.of(input) : permission;
+  return "variants" in permission
+    ? permission.of(input, env ?? undefined)
+    : permission;
 }

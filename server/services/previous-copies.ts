@@ -623,6 +623,27 @@ async function requestUndo(
 // --- delete --------------------------------------------------------------------
 
 /**
+ * The kind of the previous copy of `database` a delete would act on (the
+ * recorded one, else one stranded on the server the database moved from),
+ * for the agent runner's permission pre-check before it asks for an
+ * approval: a swap copy is deleted with database:drop, a safety dump with
+ * database:backup (deletePreviousCopy checks the same). The caller has
+ * resolved an environment it sees; only the kind is revealed.
+ * previousCopyNotFound (404) when there is none.
+ */
+export async function previousCopyMechanism(
+  environmentId: string,
+  database: string
+): Promise<"swap" | "dump"> {
+  const t = await target(environmentId, database, null);
+  const copy =
+    (await getPreviousCopy(t.loc, database)) ??
+    (await strandedPreviousCopy(t.loc, database, t.environment.projectId));
+  if (!copy) return await refuse(404, "previousCopyNotFound", { database });
+  return copy.mechanism;
+}
+
+/**
  * Delete the previous copy of `database`; Undo is no longer possible. A
  * swap copy is dropped by a job (database:drop); a safety dump's file is
  * removed from its recorded folder here (database:backup) — a file already
@@ -794,9 +815,10 @@ export async function adoptPreviousCopy(
 export async function adoptPreviousCopyFor(
   scope: AccessScope,
   environmentId: string,
-  database: string
+  database: string,
+  via?: WriteVia
 ): Promise<{ copyName: string }> {
-  return recordFoundCopy(scopeActor(scope), environmentId, database);
+  return recordFoundCopy(scopeActor(scope, via), environmentId, database);
 }
 
 async function recordFoundCopy(
@@ -833,5 +855,17 @@ async function recordFoundCopy(
       });
     })
   );
+  await recordActivity({
+    actorId: userId,
+    action: "database.previousCopyAdopted",
+    entityType: "environment",
+    entityId: t.environment.id,
+    data: {
+      environment: t.environment.name,
+      database,
+      copy: copyName,
+      ...viaActivityData(actor.via),
+    },
+  });
   return { copyName };
 }

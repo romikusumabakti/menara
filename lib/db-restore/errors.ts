@@ -46,6 +46,18 @@ export function restoreNameReserved(name: string): CodedRunFailure {
 }
 
 /**
+ * A restore meant to create D (an agent's restore into a new database)
+ * found D on the server under the location lock: nothing is replaced.
+ */
+export function restoreTargetExists(database: string): CodedRunFailure {
+  return new CodedRunFailure(
+    "restoreTargetExists",
+    { database },
+    `${database} already exists; a restore into a new database never replaces one`
+  );
+}
+
+/**
  * Why a run stops for someone to look:
  * - missing: D does not exist while copies or scratch databases of it do (a
  *   dropped D kept as a rescue, or a swap that stopped half way): a fresh D

@@ -1181,6 +1181,12 @@ function message(
         database: String(d.database),
         forgotten: d.forgotten === "true" ? "true" : "false",
       });
+    case "database.previousCopyAdopted":
+      return t("databasePreviousCopyAdopted", {
+        actor,
+        environment: String(d.environment),
+        database: String(d.database),
+      });
     case "database.created":
       return t("databaseCreated", {
         actor,

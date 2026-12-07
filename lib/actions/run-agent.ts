@@ -129,9 +129,9 @@ async function assertPermitted(
   def: ActionDefinition,
   scope: AccessScope,
   input: unknown,
-  env: { id: string } | null
+  env: TargetEnvironment | null
 ): Promise<void> {
-  const permission = permissionFor(def, input);
+  const permission = permissionFor(def, input, env);
   if ("org" in permission) {
     if (!canOrgAccess(scope.orgRole, permission.org)) {
       throw new ForbiddenError();

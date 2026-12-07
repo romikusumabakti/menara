@@ -48,6 +48,18 @@ describe("parseJobPayload", () => {
     ).toThrow(/db\/restore\.requested/);
   });
 
+  it("keeps a restore's expectAbsent (a restore into a new database)", () => {
+    expect(
+      parseJobPayload("db/restore.requested", {
+        environmentId: ENV_ID,
+        runId: RUN_ID,
+        filename: "acme_2026-12-01T01-00-00-000Z.sql.gz",
+        database: "acme_new",
+        expectAbsent: true,
+      })
+    ).toMatchObject({ expectAbsent: true });
+  });
+
   it("strips keys the contract doesn't declare", () => {
     const parsed = parseJobPayload("db/database.drop.requested", {
       environmentId: ENV_ID,

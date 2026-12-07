@@ -8,6 +8,7 @@ import type {
   ActionRisk,
   AgentOutputFilter,
   PerInputPermission,
+  TargetEnvironment,
 } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
 import { databaseOf } from "@/lib/backups/metadata";
@@ -42,6 +43,7 @@ import {
   adoptPreviousCopyFor,
   deletePreviousCopyFor,
   type PreviousCopyView,
+  previousCopyMechanism,
   previousCopyViewFor,
   undoRestoreFor,
 } from "@/server/services/previous-copies";
@@ -106,6 +108,11 @@ type Spec<I extends z.ZodType<Where>, O> = {
   risk: ActionRisk | ((input: z.infer<I>) => ActionRisk);
   idempotent?: boolean;
   outputFilter?: AgentOutputFilter;
+  /** What the target carries besides its id and kind (`copyMechanism`). */
+  targetDetails?: (
+    environmentId: string,
+    input: z.infer<I>
+  ) => Promise<Partial<TargetEnvironment>>;
   /** The database the call is about (named in the summary's target). */
   database?: (input: z.infer<I>) => string | undefined;
   /** Display params besides project, environment and database. */
@@ -138,7 +145,11 @@ function databaseAction<I extends z.ZodType<Where>, O>(
     ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
     environmentOf: async (input: In, scope: AccessScope) => {
       const env = await refusingCoded(() => byProjectAndSlug(scope, input));
-      return { id: env.id, kind: await environmentKindOf(env.id) };
+      return {
+        id: env.id,
+        kind: await environmentKindOf(env.id),
+        ...(await spec.targetDetails?.(env.id, input)),
+      };
     },
     summary: (input: In) => {
       const database = spec.database?.(input);
@@ -209,7 +220,7 @@ const restoreInput = z.object({
     .boolean()
     .optional()
     .describe(
-      "Create `database` from the backup instead: refused when it exists (restoreTargetExists); replaces nothing"
+      "Create `database` from the backup instead: refused when it exists or still has a previous version, also when it appears before the run starts (restoreTargetExists, previousCopyExists); replaces nothing"
     ),
   restartBackend: z
     .boolean()
@@ -479,8 +490,8 @@ export const DATABASE_ACTIONS: AnyActionDefinition[] = [
     permission: statement("drop"),
     risk: "write",
     database: (input) => input.database,
-    run: (scope, env, input) =>
-      adoptPreviousCopyFor(scope, env.id, input.database),
+    run: (scope, env, input, via) =>
+      adoptPreviousCopyFor(scope, env.id, input.database, via),
   }),
   databaseAction({
     id: "previousCopies.delete",
@@ -488,12 +499,16 @@ export const DATABASE_ACTIONS: AnyActionDefinition[] = [
     mcpTitle: "Delete previous version",
     description: `Delete the previous version a restore kept of a database; undo_restore is no longer possible. A copy kept as a database needs database:drop, a safety-dump file database:backup. Returns the run to follow with get_run, or runId null when nothing had to run. ${APPROVAL} ${AGENT_ENVIRONMENT_RULE}`,
     input: ofDatabase,
-    // Which statement depends on the copy's kind, known only to the core:
-    // the runner's pre-check takes the lesser one, the core the right one.
+    // The statement depends on the copy's kind, read with the target before
+    // any approval is asked for (unknown: the stricter one).
     permission: {
       variants: [statement("drop"), statement("backup")],
-      of: () => statement("backup"),
+      of: (_input, env) =>
+        statement(env?.copyMechanism === "dump" ? "backup" : "drop"),
     },
+    targetDetails: async (environmentId, input) => ({
+      copyMechanism: await previousCopyMechanism(environmentId, input.database),
+    }),
     risk: "destructive",
     database: (input) => input.database,
     run: async (scope, env, input, via) => {

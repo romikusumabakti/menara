@@ -3109,7 +3109,8 @@
     "approvalRequested": "{channel, select, assistant {{actor} 在助手对话中收到批准 {action} 的请求} other {{actor} 收到批准 {action} 的请求}}",
     "approvalApproved": "{actor} 为{channel, select, assistant {助手} other {{client}}}批准了 {action}",
     "approvalDenied": "{actor} 为{channel, select, assistant {助手} other {{client}}}拒绝了 {action}",
-    "approvalExpired": "{actor} 的 {action} 批准已过期（{channel, select, assistant {助手} other {{client}}}）"
+    "approvalExpired": "{actor} 的 {action} 批准已过期（{channel, select, assistant {助手} other {{client}}}）",
+    "databasePreviousCopyAdopted": "{actor} 将服务器上发现的数据库保留为 {environment} 上 {database} 的先前版本"
   },
   "jira": {
     "title": "Jira",
@@ -5027,7 +5028,8 @@
     "previousCopyExists": "{database} 已有一个由还原保留的先前版本。请先删除该先前版本，或选择其他名称。",
     "databaseIsPreviousCopy": "{database} 是还原时为 {of} 保留的先前版本。请改为在 {of} 处撤销或删除它。",
     "databaseRenameFailed": "{state, select, restored {将 {from} 重命名为 {to} 在中途失败。重命名已撤回，{from} 及其先前版本保留原名称。} unchanged {将 {from} 重命名为 {to} 失败，且尚未重命名任何数据库，{from} 及其先前版本保持不变。} other {将 {from} 重命名为 {to} 失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。检查之前请勿重试。}}",
-    "diskFullPreviousCopy": "删除上一份副本（{size}）以腾出空间。"
+    "diskFullPreviousCopy": "删除上一份副本（{size}）以腾出空间。",
+    "restoreTargetExists": "{database} 已存在，因此恢复到新数据库的操作没有开始，也没有替换任何内容。请选择一个未被占用的名称，或恢复到 {database}。"
   },
   "disk": {
     "column": "磁盘",

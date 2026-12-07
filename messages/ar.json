@@ -3109,7 +3109,8 @@
     "approvalRequested": "{channel, select, assistant {طُلب من {actor} في محادثة مع المساعد الموافقة على {action}} other {طُلب من {actor} الموافقة على {action}}}",
     "approvalApproved": "وافق {actor} على {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
     "approvalDenied": "رفض {actor} {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
-    "approvalExpired": "انتهت صلاحية موافقة على {action} لـ {actor} ({channel, select, assistant {المساعد} other {{client}}})"
+    "approvalExpired": "انتهت صلاحية موافقة على {action} لـ {actor} ({channel, select, assistant {المساعد} other {{client}}})",
+    "databasePreviousCopyAdopted": "{actor} احتفظ بقاعدة البيانات الموجودة على الخادم كإصدار سابق لـ {database} في {environment}"
   },
   "jira": {
     "title": "Jira",
@@ -5027,7 +5028,8 @@
     "previousCopyExists": "لـ {database} نسخة سابقة احتفظت بها عملية استعادة. احذف تلك النسخة السابقة أولًا أو اختر اسمًا آخر.",
     "databaseIsPreviousCopy": "{database} هي النسخة السابقة لـ {of} احتفظت بها عملية استعادة. تراجع عنها أو احذفها من {of} بدلًا من ذلك.",
     "databaseRenameFailed": "{state, select, restored {تعذّرت إعادة تسمية {from} إلى {to} في منتصف العملية. تم التراجع عن إعادة التسمية، فاحتفظت {from} ونسختها السابقة باسميهما.} unchanged {تعذّرت إعادة تسمية {from} إلى {to} قبل إعادة تسمية أي شيء، لذا لم تتغير {from} ونسختها السابقة.} other {تعذّرت إعادة تسمية {from} إلى {to}، ولم يتمكن Menara من تحديد الاسم الذي تحمله كل قاعدة بيانات الآن. افحص قواعد البيانات على الخادم قبل أي إجراء آخر. لا تحاول مرة أخرى قبل الفحص.}}",
-    "diskFullPreviousCopy": "احذف النسخة السابقة ({size}) لتوفير مساحة."
+    "diskFullPreviousCopy": "احذف النسخة السابقة ({size}) لتوفير مساحة.",
+    "restoreTargetExists": "{database} موجودة بالفعل، لذا لم تبدأ الاستعادة إلى قاعدة بيانات جديدة ولم يُستبدل شيء. اختر اسمًا غير مستخدم، أو استعد فوق {database}."
   },
   "disk": {
     "column": "القرص",

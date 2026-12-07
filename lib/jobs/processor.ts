@@ -823,6 +823,7 @@ async function handleRestoreDatabaseBackup(
     database,
     sourceEnvironmentId,
     sourceFolder,
+    expectAbsent,
   } = data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error(`Environment ${environmentId} not found`);
@@ -932,7 +933,7 @@ async function handleRestoreDatabaseBackup(
       await withWorkerLocationLock(dbLocationOf(db), engine, dbName, (lock) =>
         restoreBySwap(
           swapContext(db, credentials, runId, actor?.userId ?? null, lock),
-          { engine, d: dbName, filename, source }
+          { engine, d: dbName, filename, source, expectAbsent }
         )
       );
     } else {
@@ -997,6 +998,7 @@ async function handleRestoreDatabaseBackup(
             d: dbName,
             filename,
             undo: sourceFolder !== undefined,
+            expectAbsent,
           });
         }
       );

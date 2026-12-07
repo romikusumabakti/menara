@@ -4,6 +4,7 @@ import { getPreviousCopy, setPreviousCopy } from "@/lib/db-restore/copies";
 import {
   restoreNeedsReview,
   restoreSafetyNameTaken,
+  restoreTargetExists,
 } from "@/lib/db-restore/errors";
 import {
   parseRestoreArtifact,
@@ -80,6 +81,8 @@ export type DumpRestore = {
   filename: string;
   /** An Undo: `filename` is the recorded copy itself (checked by the caller). */
   undo?: boolean;
+  /** D must not exist (a restore into a new database): never replace it. */
+  expectAbsent?: boolean;
 };
 
 const message = (err: unknown) =>
@@ -133,7 +136,9 @@ export async function restoreWithSafetyDump(
     throw restoreNeedsReview(d, [recorded.copyName], "rerun");
   }
 
-  if (!(await ctx.databaseExists())) {
+  const exists = await ctx.databaseExists();
+  if (r.expectAbsent && exists) throw restoreTargetExists(d);
+  if (!exists) {
     // Nothing to keep: restore into a fresh D. A copy recorded for an
     // earlier D (dropped, kept as a rescue) stays recorded.
     await ctx.log(`${d} does not exist; there is no current version to save`);

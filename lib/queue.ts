@@ -53,6 +53,10 @@ export type JobMap = {
     // location as the target, so no transfer; the worker re-checks it
     // against the record.
     sourceFolder?: string;
+    // The restore creates `database` (an agent's restore into a new
+    // database, which needed no approval): the worker refuses with
+    // restoreTargetExists when the database exists by the time it runs.
+    expectAbsent?: boolean;
   };
   // Undo a swap restore (D ↔ D__previous, or D__previous → D when D is gone)
   // and delete a swap restore's previous copy (lib/jobs/previous-copy).

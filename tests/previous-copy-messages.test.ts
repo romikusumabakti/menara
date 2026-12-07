@@ -17,6 +17,7 @@ const ACTIVITY: Record<string, string[]> = {
     "{environment}",
     "{forgotten, select,",
   ],
+  databasePreviousCopyAdopted: ["{actor}", "{database}", "{environment}"],
 };
 const ACTION: Record<string, string[]> = {
   previousCopyNotFound: ["{database}"],
@@ -33,6 +34,7 @@ const RUN: Record<string, string[]> = {
   previousCopyExists: ["{database}"],
   databaseIsPreviousCopy: ["{database}", "{of}"],
   databaseRenameFailed: ["{state, select,", "{from}", "{to}"],
+  restoreTargetExists: ["{database}"],
 };
 
 describe("previous copy messages", () => {
@@ -66,5 +68,6 @@ describe("previous copy messages", () => {
     );
     expect(page).toContain('case "database.restoreUndone"');
     expect(page).toContain('case "database.previousCopyDeleted"');
+    expect(page).toContain('case "database.previousCopyAdopted"');
   });
 });

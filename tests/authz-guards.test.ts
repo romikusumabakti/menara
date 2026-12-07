@@ -483,7 +483,7 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     removePreviousCopy:
       /actor\.requireAny\([^)]*database: \["drop"\][^)]*database: \["backup"\]/s,
     adoptPreviousCopy: /return recordFoundCopy\(sessionActor,/,
-    adoptPreviousCopyFor: /return recordFoundCopy\(scopeActor\(scope\),/,
+    adoptPreviousCopyFor: /return recordFoundCopy\(scopeActor\(scope, via\),/,
     recordFoundCopy: /actor\.require\([\s\S]*database: \["drop"\]/,
   },
   "server/services/mailpit-settings.ts": {

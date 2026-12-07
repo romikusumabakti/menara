@@ -516,6 +516,36 @@ describe("restoreWithSafetyDump", () => {
     expect(f.files.has(OLD)).toBe(true);
   });
 
+  it("refuses a restore meant for a new database when D exists (restoreTargetExists), saving and replacing nothing", async () => {
+    const f = fake({ exists: true });
+    await expect(
+      restoreWithSafetyDump(f.ctx, {
+        engine: "mysql",
+        d: D,
+        filename: BACKUP,
+        expectAbsent: true,
+      })
+    ).rejects.toMatchObject({
+      code: "restoreTargetExists",
+      params: { database: D },
+    });
+    expect(f.events).toEqual(["exists?"]);
+    expect(copies.setPreviousCopy).not.toHaveBeenCalled();
+  });
+
+  it("restores a new database when D is still absent", async () => {
+    const f = fake({ exists: false });
+    await expect(
+      restoreWithSafetyDump(f.ctx, {
+        engine: "mysql",
+        d: D,
+        filename: BACKUP,
+        expectAbsent: true,
+      })
+    ).resolves.toEqual({ safetyFile: null, replacedCopy: null });
+    expect(f.events).toEqual(["exists?", "restore"]);
+  });
+
   it("does not restore when the existence check fails", async () => {
     const f = fake();
     f.ctx.databaseExists = async () => {
@@ -866,6 +896,27 @@ describe("the restore job, MySQL", () => {
       params: { reason: "unfinished", artifacts: [OLD] },
     });
     expect(copies.previousCopyRunSucceeded).toHaveBeenCalledWith("failed-run");
+    expect(commands.some(isDump)).toBe(false);
+    expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
+  });
+
+  it("refuses a restore meant for a new database once D exists, before any dump or drop", async () => {
+    const commands = server();
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: MY_ENV,
+          filename: BACKUP,
+          runId: RUN,
+          expectAbsent: true,
+        })
+      )
+    ).rejects.toMatchObject({ code: "restoreTargetExists" });
+    expect(progress.failRun).toHaveBeenCalledWith(
+      RUN,
+      expect.objectContaining({ code: "restoreTargetExists" }),
+      expect.anything()
+    );
     expect(commands.some(isDump)).toBe(false);
     expect(commands.some((c) => c.includes("DROP DATABASE"))).toBe(false);
   });

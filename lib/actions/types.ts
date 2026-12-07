@@ -135,6 +135,11 @@ export type TargetEnvironment = {
   kind: EnvironmentKind | null;
   engine?: DatabaseType | null;
   dbLogin?: DbClientLoginKind | null;
+  /**
+   * The kind of the previous copy the input names (a previous-copy action:
+   * its statement depends on it), read before any approval is asked for.
+   */
+  copyMechanism?: "swap" | "dump";
 };
 
 // A per-input risk; a DB client action also reads the target's engine
@@ -150,12 +155,15 @@ export type ActionPermission =
   | { org: OrgPermissions };
 
 /**
- * A statement per input: `of` picks the one a call needs, `variants` are
- * all it can pick (an agent is offered the action when it holds any).
+ * A statement per input: `of` picks the one a call needs (by the input, and
+ * the target `environmentOf` resolved when the action has one), `variants`
+ * are all it can pick (an agent is offered the action when it holds any).
  */
 export type PerInputPermission<I> = {
   variants: readonly ActionPermission[];
-  of: ByInput<I, ActionPermission>;
+  of: {
+    decide(input: I, env?: TargetEnvironment): ActionPermission;
+  }["decide"];
 };
 
 export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {

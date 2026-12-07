@@ -3109,7 +3109,8 @@
     "approvalRequested": "{channel, select, assistant {{actor} was asked in an Assistant chat to approve {action}} other {{actor} was asked to approve {action}}}",
     "approvalApproved": "{actor} approved {action} for {channel, select, assistant {the Assistant} other {{client}}}",
     "approvalDenied": "{actor} denied {action} for {channel, select, assistant {the Assistant} other {{client}}}",
-    "approvalExpired": "An approval of {action} for {actor} expired ({channel, select, assistant {Assistant} other {{client}}})"
+    "approvalExpired": "An approval of {action} for {actor} expired ({channel, select, assistant {Assistant} other {{client}}})",
+    "databasePreviousCopyAdopted": "{actor} kept the database found on the server as the previous version of {database} on {environment}"
   },
   "jira": {
     "title": "Jira",
@@ -5027,7 +5028,8 @@
     "previousCopyExists": "{database} already has a previous version kept by a restore. Delete that previous version first, or choose another name.",
     "databaseIsPreviousCopy": "{database} is the previous version of {of}, kept by a restore. Undo or delete it from {of} instead.",
     "databaseRenameFailed": "{state, select, restored {Renaming {from} to {to} failed half way. The renames were undone, so {from} and its previous version keep their names.} unchanged {Renaming {from} to {to} failed before anything was renamed, so {from} and its previous version are unchanged.} other {Renaming {from} to {to} failed and Menara could not tell which database now has which name. Check the server's databases before doing anything else. Do not try again before checking.}}",
-    "diskFullPreviousCopy": "Delete the previous copy ({size}) to make room."
+    "diskFullPreviousCopy": "Delete the previous copy ({size}) to make room.",
+    "restoreTargetExists": "{database} already exists, so the restore into a new database did not start and nothing was replaced. Choose a name that is not taken, or restore over {database}."
   },
   "disk": {
     "column": "Disk",

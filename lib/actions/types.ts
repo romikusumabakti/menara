@@ -77,6 +77,12 @@ export type ActionContext = {
   via: ActionVia;
   /** The approval this call consumed, recorded on its activity row. */
   approvalId?: string;
+  /**
+   * The environment the agent runner resolved and checked its rules on
+   * (Ruling 11): an environment action acts on this one rather than
+   * resolving its input again. Absent for callers without the runner.
+   */
+  environment?: { id: string; kind: EnvironmentKind | null };
   signal?: AbortSignal;
   /**
    * The Assistant turn's tool context (the chat's attachments and uploads,

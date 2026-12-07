@@ -20,7 +20,25 @@ type Row = Record<string, unknown>;
 
 const state = vi.hoisted(() => ({
   tables: new Map<unknown, Row[]>(),
+  /** Tool names whose catalog core answers an empty result here. */
+  stubbedTools: new Set<string>(),
 }));
+
+// list_people and get_overview read through many queries this database
+// stand-in cannot answer; where a test only needs "the core ran", it answers
+// for them.
+vi.mock("@/lib/assistant/tool-defs", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/assistant/tool-defs")>();
+  return {
+    ...actual,
+    runTool: vi.fn(async (name: string, ...rest: [unknown, never]) =>
+      state.stubbedTools.has(name)
+        ? { ok: true, data: { empty: name }, meta: {} }
+        : actual.runTool(name, ...rest)
+    ),
+  };
+});
 
 // A table-keyed stand-in for the database: a select resolves to the rows the
 // test put under its table, filters ignored.
@@ -105,6 +123,12 @@ vi.mock("@/server/services/services", async (importOriginal) => ({
   ...serviceCores,
 }));
 
+const issueCores = vi.hoisted(() => ({ createIssueFor: vi.fn() }));
+vi.mock("@/server/services/issues", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/issues")>()),
+  ...issueCores,
+}));
+
 const runCores = vi.hoisted(() => ({ getRunSnapshotFor: vi.fn() }));
 vi.mock("@/server/services/runs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/services/runs")>()),
@@ -158,7 +182,8 @@ const ctx: ActionContext = {
 beforeEach(() => {
   vi.clearAllMocks();
   state.tables = new Map<unknown, Row[]>([
-    [schema.environments, [{ kind: "qa" }]],
+    // One environment row answers both the kind and the project lookups.
+    [schema.environments, [{ kind: "qa", projectId: ACME_ID }]],
   ]);
 });
 
@@ -434,5 +459,135 @@ describe("running the actions", () => {
     await expect(
       actionFor("read_upload").run(engineer, { file_id: "f" }, ctx)
     ).rejects.toMatchObject({ code: "actionNotFound" });
+  });
+});
+
+describe("through the agent runner (fix round 1)", () => {
+  const staff: AccessScope = {
+    userId: USER_ID,
+    orgRole: "staff",
+    projectRoles: {},
+    seesAllProjects: false,
+  };
+  const caller = (scope: AccessScope) => ({
+    scope,
+    via: {
+      channel: "mcp" as const,
+      client: "Acme Agent",
+      clientId: "client-1",
+    },
+    bindingKey: "client-1",
+  });
+
+  it.each([
+    ["list_projects", { projects: [] }],
+    ["list_people", { empty: "list_people" }],
+    ["get_overview", { empty: "get_overview" }],
+  ])(
+    "answers %s for a person without visible projects with the core's result (Ruling 12)",
+    async (name, expected) => {
+      state.stubbedTools = new Set(["list_people", "get_overview"]);
+      const { runAgentAction } = await import("@/lib/actions/run-agent");
+      const result = await runAgentAction(
+        caller(staff),
+        actionFor(name).id,
+        {}
+      );
+      expect(result, JSON.stringify(result)).toEqual({
+        status: "ok",
+        output: expected,
+      });
+    }
+  );
+
+  it("still pre-checks a write for that person", async () => {
+    const { runAgentAction } = await import("@/lib/actions/run-agent");
+    const result = await runAgentAction(
+      caller(staff),
+      actionFor("create_issue").id,
+      { projectKey: "ACME", title: "T" }
+    );
+    expect(result.status).toBe("refused");
+  });
+
+  it("acts on the environment the runner checked (Ruling 11)", async () => {
+    serviceCores.controlServiceFor.mockResolvedValue({ runId: "run-1" });
+    const { runAgentAction } = await import("@/lib/actions/run-agent");
+    const result = await runAgentAction(
+      caller(engineer),
+      actionFor("control_service").id,
+      {
+        project: "acme",
+        environment: "qa",
+        service: "backend",
+        action: "restart",
+      }
+    );
+    expect(result, JSON.stringify(result)).toMatchObject({ status: "ok" });
+    expect(serviceCores.controlServiceFor).toHaveBeenCalledWith(
+      engineer,
+      ENV_ID,
+      "backend",
+      "restart",
+      { client: "Acme Agent", clientId: "client-1" }
+    );
+  });
+
+  it("runs an environment action on ctx.environment without resolving again", async () => {
+    const { resolveEnvironmentBySlug } = await import("@/lib/environment-slug");
+    serviceCores.controlServiceFor.mockResolvedValue({ runId: "run-2" });
+    const checked = "01900000-0000-7000-8000-000000001009";
+    const output = await actionFor("control_service").run(
+      engineer,
+      { project: "acme", environment: "qa", service: "db", action: "start" },
+      { ...ctx, environment: { id: checked, kind: "dev" } }
+    );
+    expect(resolveEnvironmentBySlug).not.toHaveBeenCalled();
+    expect(serviceCores.controlServiceFor).toHaveBeenCalledWith(
+      engineer,
+      checked,
+      "db",
+      "start",
+      { client: "Acme Agent", clientId: "client-1" }
+    );
+    expect(output).toEqual({
+      runId: "run-2",
+      runUrl: expect.stringContaining("/ACME/qa"),
+    });
+  });
+
+  it("keeps a write core's refusal message in the runner's answer", async () => {
+    issueCores.createIssueFor.mockResolvedValue({
+      success: false,
+      message: "Title too long",
+    });
+    const { runAgentAction } = await import("@/lib/actions/run-agent");
+    expect(
+      await runAgentAction(caller(engineer), actionFor("create_issue").id, {
+        projectKey: "ACME",
+        title: "T",
+      })
+    ).toEqual({
+      status: "refused",
+      code: "invalidRequest",
+      params: { message: "Title too long" },
+    });
+  });
+
+  it("puts the message next to a refusal's own params", async () => {
+    const { codedRefusal } = await import("@/lib/actions/areas/shared");
+    const { ToolRefusal } = await import("@/lib/mcp/tool-kit");
+    expect(
+      codedRefusal(new ToolRefusal("invalidRequest", "Comment not added"))
+        .params
+    ).toEqual({ message: "Comment not added" });
+    expect(
+      codedRefusal(
+        new ToolRefusal("unknownProject", "No project", {
+          name: "X",
+          valid: ["ACME"],
+        })
+      ).params
+    ).toEqual({ message: "No project", name: "X", valid: ["ACME"] });
   });
 });

@@ -444,6 +444,19 @@ describe("runAgentAction: before the core", () => {
     expect(deployRun).not.toHaveBeenCalled();
   });
 
+  it("leaves a read to its core: no pre-check, even without visible projects (Ruling 12)", async () => {
+    // Staff see no project: the read's core answers (empty), not a refusal.
+    const staff = scope("staff", {});
+    expect(await run(mcpCaller(staff), "service.readLogs", {})).toMatchObject({
+      status: "ok",
+    });
+    // A write is still pre-checked for the same person.
+    expect(
+      await run(mcpCaller(staff), "issue.delete", { projectId: "project-a" })
+    ).toMatchObject({ status: "refused" });
+    expect(requestApproval).not.toHaveBeenCalled();
+  });
+
   it("pre-checks an org permission on the job role", async () => {
     expect(
       await run(mcpCaller(scope("qa")), "server.update", {})
@@ -480,6 +493,8 @@ describe("runAgentAction: approvals", () => {
       via: { channel: "mcp", client: "ACME Agent", clientId: "client-1" },
       approvalId: undefined,
       signal: undefined,
+      // Ruling 11: the environment the rule checked, to act on.
+      environment: { id: "env-dev", kind: "dev" },
     });
   });
 
@@ -526,6 +541,7 @@ describe("runAgentAction: approvals", () => {
       via: caller.via,
       approvalId: "approval-1",
       signal,
+      environment: { id: "env-demo", kind: "demo" },
     });
 
     // The approval was used: the next identical call asks afresh.

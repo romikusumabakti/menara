@@ -93,11 +93,10 @@ export function permittedAnywhere(
 }
 
 /**
- * Ruling 2: the action's permission on the call's project or the org. A
- * project action is checked on its environment's project, else on the
- * project `projectOf` names (registration requires one of the two). Only a
- * read whose input names no project (a listing across the visible ones)
- * falls back to "permitted in any visible project".
+ * Ruling 2: a non-read action's permission on the call's project or the
+ * org (reads skip it, Ruling 12). A project action is checked on its
+ * environment's project, else on the project `projectOf` names
+ * (registration requires one of the two); naming none is not found.
  */
 async function assertPermitted(
   def: ActionDefinition,
@@ -119,8 +118,7 @@ async function assertPermitted(
     await requireProjectPermissionIn(scope, target, permission.project);
     return;
   }
-  if (riskOf(def, input) !== "read") throw targetNotFound();
-  if (!permittedAnywhere(scope, permission)) throw new ForbiddenError();
+  throw targetNotFound();
 }
 
 export async function runAgentAction(
@@ -178,7 +176,12 @@ async function runChecked(
     env = (await def.environmentOf?.(input, scope)) ?? null;
     if (!env) throw targetNotFound();
   }
-  await assertPermitted(def, scope, input, env);
+  // Ruling 12: reads never ask for an approval, so Ruling 2's pre-check has
+  // nothing to protect; the read's core scopes itself (a person without
+  // visible projects gets its empty answer, not a refusal).
+  if (riskOf(def, input) !== "read") {
+    await assertPermitted(def, scope, input, env);
+  }
 
   // Throws agentEnvironmentReadOnly when the environment rule refuses.
   const approval = needsApproval(def, input, env, scope);
@@ -218,6 +221,7 @@ async function runChecked(
     via,
     approvalId,
     signal: opts.signal,
+    ...(env && { environment: env }),
   });
   return { status: "ok", output: filterAgentOutput(output, def.outputFilter) };
 }

@@ -75,9 +75,35 @@ export function operationAction<I extends z.ZodType>(
     },
     run: (scope: AccessScope, input: z.infer<I>, ctx: ActionContext) =>
       refusingCoded(async () =>
-        def.core(scope, await def.resolve(scope, input), input, writeViaOf(ctx))
+        def.core(
+          scope,
+          await environmentFor(def, scope, input, ctx),
+          input,
+          writeViaOf(ctx)
+        )
       ),
   });
+}
+
+/**
+ * The environment the call acts on: the one the agent runner checked its
+ * rules on (Ruling 11), named for links as the input names it (an old slug
+ * still resolves there); else, for a caller without the runner, the one the
+ * input names, resolved now.
+ */
+async function environmentFor<I extends z.ZodType>(
+  def: OperationActionDef<I>,
+  scope: AccessScope,
+  input: z.infer<I>,
+  ctx: ActionContext
+): Promise<OperationEnvironment> {
+  if (!ctx.environment) return def.resolve(scope, input);
+  const where = def.where(input);
+  return {
+    id: ctx.environment.id,
+    project: where.project.trim().toUpperCase(),
+    slug: where.environment.trim().toLowerCase(),
+  };
 }
 
 /** The environment an operation tool's input names (project + slug). */

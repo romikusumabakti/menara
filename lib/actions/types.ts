@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { AccessScope } from "@/lib/access-scope";
+import type { AccessScope, ProjectTarget } from "@/lib/access-scope";
 import type { ActionVia } from "@/lib/activity";
 import type { environmentKindEnum } from "@/lib/db/schema";
 import type { OrgPermissions, ProjectPermissions } from "@/lib/permissions";
@@ -61,6 +61,17 @@ export type ApprovalSummary = {
   environment?: string;
 };
 
+/**
+ * Output keys (at any depth) whose strings are free text: under
+ * `secretLines` every string passes redactSecretLines, under `pii` then
+ * redactPii, as today's Assistant tools filter logs, files and texts. Keys
+ * not named (ids, statuses, counts) are never touched.
+ */
+export type AgentOutputFilter = {
+  secretLines?: readonly string[];
+  pii?: readonly string[];
+};
+
 export type ActionContext = {
   via: ActionVia;
   /** The approval this call consumed, recorded on its activity row. */
@@ -106,6 +117,19 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
       scope: AccessScope
     ): Promise<{ id: string; kind: EnvironmentKind | null } | null>;
   }["resolve"];
+  /**
+   * The project the input targets when no environment names it, for the
+   * agent runner's permission pre-check (an environment-targeted action is
+   * checked on its environment's project). Absent: any visible project.
+   */
+  projectOf?: {
+    resolve(
+      input: z.infer<I>,
+      scope: AccessScope
+    ): Promise<ProjectTarget | null>;
+  }["resolve"];
+  /** Free-text output fields the agent runner filters (spec Goal 1). */
+  outputFilter?: AgentOutputFilter;
   summary: ByInput<z.infer<I>, ApprovalSummary>;
   run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;
 };

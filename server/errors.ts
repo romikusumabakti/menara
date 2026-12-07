@@ -40,6 +40,30 @@ export function errorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+// A refusal without a code still gets a stable one for agents: its status,
+// by name (an unlisted status: `http<status>`).
+const STATUS_REFUSAL_CODES: Record<number, string> = {
+  400: "badRequest",
+  401: "unauthorized",
+  403: "forbidden",
+  404: "notFound",
+  409: "conflict",
+  413: "tooLarge",
+  422: "invalidRequest",
+  423: "locked",
+  429: "rateLimited",
+  503: "unavailable",
+};
+
+/** The refusal's code, else its status by name. */
+export function refusalCode(error: HTTPException): string {
+  return (
+    errorCode(error) ??
+    STATUS_REFUSAL_CODES[error.status] ??
+    `http${error.status}`
+  );
+}
+
 export function unauthorized(): never {
   throw new HTTPException(401, { message: "Unauthorized" });
 }

@@ -8,7 +8,7 @@ import { environments, issues, projectMembers, users } from "@/lib/db/schema";
 import { resolveEnvironmentBySlug } from "@/lib/environment-slug";
 import { errorSummary } from "@/lib/error-summary";
 import { issueKey } from "@/lib/issue-key";
-import { CodedHTTPException, errorCode } from "@/server/errors";
+import { CodedHTTPException, refusalCode } from "@/server/errors";
 import { resolveIssueKeyFor } from "@/server/services/issues";
 import type { McpCaller } from "./gate";
 import { logCall } from "./read-tools";
@@ -49,21 +49,6 @@ export function unknownName(
   );
 }
 
-// A refusal thrown by a core without a code still gets a stable one: its
-// status, by name. The message stays the core's, as the UI shows it.
-const STATUS_CODES: Record<number, string> = {
-  400: "badRequest",
-  401: "unauthorized",
-  403: "forbidden",
-  404: "notFound",
-  409: "conflict",
-  413: "tooLarge",
-  422: "invalidRequest",
-  423: "locked",
-  429: "rateLimited",
-  503: "unavailable",
-};
-
 export function toolError(
   code: string,
   message: string,
@@ -97,8 +82,7 @@ export function errorResult(tool: string, error: unknown): CallToolResult {
     return toolError(error.code, error.message, error.params);
   }
   if (error instanceof HTTPException) {
-    const code =
-      errorCode(error) ?? STATUS_CODES[error.status] ?? `http${error.status}`;
+    const code = refusalCode(error);
     const params =
       error instanceof CodedHTTPException ? (error.params ?? {}) : {};
     return toolError(code, error.message || code, params);

@@ -16,6 +16,9 @@ import type { TurnContext } from "@/lib/assistant/turn-store";
 // behaviour: tests/approvals-scratch.test.ts); the turn store is mocked as in
 // tests/assistant-run-turn.test.ts.
 
+// The pending turn's write-only inputs are encrypted under this key.
+process.env.SECRETS_KEY = Buffer.alloc(32, 7).toString("base64");
+
 const CONVERSATION_ID = "0198a000-0000-7000-8000-0000000000c1";
 const MESSAGE_ID = "0198a000-0000-7000-8000-000000000002";
 const USER_ID = "0198a000-0000-7000-8000-0000000000aa";
@@ -246,6 +249,24 @@ registerActions([
     risk: "destructive",
     summary: () => ({ titleKey: "actions.widget.shred", params: {} }),
     run: shredRuns,
+  }),
+]);
+
+const rotateRuns = vi.fn(async (..._args: unknown[]) => ({ rotated: true }));
+registerActions([
+  defineAction({
+    id: "vaultKey.rotate",
+    area: "databases",
+    titleKey: "actions.vaultKey.rotate",
+    description: "Rotate a vault key to a new password, for good.",
+    input: z.strictObject({ name: z.string(), password: z.string() }),
+    permission: { org: { instance: ["manage"] } },
+    strong: false,
+    environment: "none",
+    risk: "destructive",
+    writeOnlyInputs: ["password"],
+    summary: () => ({ titleKey: "actions.vaultKey.rotate", params: {} }),
+    run: rotateRuns,
   }),
 ]);
 
@@ -669,5 +690,118 @@ describe("a call that needs the person's approval", () => {
     expect(
       withDecision(denied, "a1", "approved").approvals[0]?.decision
     ).toEqual({ approved: false, reason: "approvalDenied" });
+  });
+});
+
+describe("write-only inputs (a password the agent sets)", () => {
+  const PASSWORD = "hunter2-vault";
+  const ROTATE_CALL = {
+    id: "call-rotate",
+    name: "rotate_vault_key",
+    input: { name: "acme", password: PASSWORD },
+  };
+
+  async function askToRotate() {
+    const { model } = mockModel([
+      {
+        toolCalls: [
+          {
+            id: "call-find",
+            name: "find_actions",
+            input: { query: "rotate vault key", area: null },
+          },
+        ],
+      },
+      { toolCalls: [ROTATE_CALL] },
+    ]);
+    state.turn = turnWith(null);
+    state.status = "queued";
+    await runTurn(MESSAGE_ID, deps(model));
+    const outcome = state.finished.at(-1);
+    if (!outcome?.pendingTurn) throw new Error("expected a pending turn");
+    return { outcome, pending: outcome.pendingTurn };
+  }
+
+  beforeEach(() => rotateRuns.mockClear());
+
+  it("never stores create_environment's database password in the audit or the parts", async () => {
+    const { model } = mockModel([
+      {
+        toolCalls: [
+          {
+            id: "call-find",
+            name: "find_actions",
+            input: { query: "create environment", area: null },
+          },
+        ],
+      },
+      {
+        toolCalls: [
+          {
+            id: "call-create",
+            name: "create_environment",
+            input: {
+              project: "ACME",
+              name: "ACME QA 2",
+              backendServerId: "0198a000-0000-7000-8000-0000000000e1",
+              backendServiceType: "docker",
+              backendServiceName: "acme-api",
+              dbPassword: PASSWORD,
+              backendMockTimeApiKey: PASSWORD,
+            },
+          },
+        ],
+      },
+      { text: "Could not create it." },
+    ]);
+    state.turn = turnWith(null);
+    state.status = "queued";
+    await runTurn(MESSAGE_ID, deps(model));
+    expect(state.toolCalls).toContainEqual(
+      expect.objectContaining({
+        tool: "create_environment",
+        input: expect.objectContaining({
+          name: "ACME QA 2",
+          dbPassword: "[write-only]",
+          backendMockTimeApiKey: "[write-only]",
+        }),
+      })
+    );
+    expect(JSON.stringify(state.toolCalls)).not.toContain(PASSWORD);
+    expect(JSON.stringify(state.finished)).not.toContain(PASSWORD);
+  });
+
+  it("keeps it encrypted while the turn awaits approval, then runs the exact call", async () => {
+    const { outcome, pending } = await askToRotate();
+    expect(outcome.status).toBe("awaiting_approval");
+    // Audit, parts and the stored pending turn: never the plaintext.
+    expect(state.toolCalls).toContainEqual({
+      tool: "rotate_vault_key",
+      input: { name: "acme", password: "[write-only]" },
+      resultMeta: { approval: "requested" },
+    });
+    expect(JSON.stringify(state.toolCalls)).not.toContain(PASSWORD);
+    expect(JSON.stringify(outcome.parts)).not.toContain(PASSWORD);
+    expect(JSON.stringify(pending)).not.toContain(PASSWORD);
+    expect(pending.approvals[0]?.input).toEqual({
+      name: "acme",
+      password: expect.stringMatching(/^enc:v1:/),
+    });
+
+    const [row] = store.rows;
+    if (!row) throw new Error("expected an approval");
+    row.status = "approved";
+    const { outcome: continued } = await continueWith(
+      withDecision(pending, row.id, "approved")
+    );
+    // The approved call runs with the password the agent sent.
+    expect(rotateRuns).toHaveBeenCalledTimes(1);
+    expect(rotateRuns.mock.calls[0]?.[1]).toEqual({
+      name: "acme",
+      password: PASSWORD,
+    });
+    expect(row.status).toBe("consumed");
+    expect(JSON.stringify(continued)).not.toContain(PASSWORD);
+    expect(JSON.stringify(state.toolCalls)).not.toContain(PASSWORD);
   });
 });

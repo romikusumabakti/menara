@@ -17,6 +17,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Link, useRouter } from "@/i18n/navigation";
+import {
+  SUMMARY_SECRET_CHANGED,
+  SUMMARY_VALUE_REMOVED,
+} from "@/lib/actions/types";
 import { isStrongSignIn, STRONG_SIGN_IN_CODE } from "@/lib/sign-in-method";
 import { type Approval, decideApproval } from "@/web/api/approvals";
 import { resetSession, useMe } from "@/web/api/session";
@@ -75,6 +79,13 @@ export function ApprovalCard({
     ? tRoot(titleKey as never, params as never)
     : approval.actionId;
   const entries = Object.entries(params);
+  // A write-only field shows only that it changes; a cleared one, removed.
+  const shown = (value: string | number) =>
+    value === SUMMARY_SECRET_CHANGED
+      ? t("valueChanged")
+      : value === SUMMARY_VALUE_REMOVED
+        ? t("valueRemoved")
+        : String(value);
 
   async function decide(decision: "approve" | "deny") {
     setBusy(true);
@@ -163,8 +174,9 @@ export function ApprovalCard({
               <dt className="font-mono text-xs leading-5 text-muted-foreground">
                 {key}
               </dt>
-              <dd className="min-w-0 break-words font-mono text-xs leading-5">
-                {String(value)}
+              {/* Multi-line values (a SQL script, a command) keep their lines. */}
+              <dd className="min-w-0 whitespace-pre-wrap break-words font-mono text-xs leading-5">
+                {shown(value)}
               </dd>
             </React.Fragment>
           ))}

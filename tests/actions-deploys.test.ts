@@ -4,8 +4,10 @@ import type { AccessScope } from "@/lib/access-scope";
 import type {
   ActionContext,
   ActionDefinition,
+  ApprovalSummary,
   EnvironmentKind,
 } from "@/lib/actions/types";
+import { REDACTED_LINE } from "@/lib/assistant/secret-filter";
 import type { ProjectRole } from "@/lib/permissions";
 
 // The Deploys area for agents (batch 12a Task 10): the scope-taking cores
@@ -843,7 +845,10 @@ const ACTIONS: Record<
       component: "acme-web",
       kind: "compose",
       server: "acme-app-1",
-      branch: "develop",
+      sourceBranch: "develop",
+      deployDir: "/srv/acme-web",
+      services: "web",
+      preStartCommand: REDACTED_LINE,
     },
     onQa: [],
   },
@@ -862,7 +867,8 @@ const ACTIONS: Record<
     params: {
       ...where,
       component: "acme-api",
-      fields: "autoDeploy, preStartCommand",
+      autoDeploy: "true",
+      preStartCommand: REDACTED_LINE,
     },
     onQa: [],
   },
@@ -1405,6 +1411,43 @@ describe("running the deploy actions", () => {
     expect(approvals.requestApproval).toHaveBeenCalledWith(
       expect.objectContaining({ reasons: ["demo"] })
     );
+    expect(repo.upsertTarget).not.toHaveBeenCalled();
+  });
+
+  it("shows a prod target change's new values on its approval, never a secret", async () => {
+    const caller = { scope: admin, via: VIA, bindingKey: "client-1" };
+    state.kind = "prod";
+    const input = {
+      ...where,
+      component: "acme-api",
+      sourceBranch: "release/2.0",
+      preStartCommand: "./migrate.sh --verbose && ./seed.sh",
+      healthUrl: "https://ops:t0ken@acme.example.com/health?key=hunter3",
+      healthTimeoutSeconds: 90,
+    };
+    await expect(
+      runAgentAction(caller, "deployTargets.update", input)
+    ).resolves.toMatchObject({ status: "approvalRequired" });
+    const [asked] = approvals.requestApproval.mock.calls.at(-1) as unknown as [
+      { action: { summary: (input: unknown) => ApprovalSummary } },
+    ];
+    const summary = asked.action.summary(input);
+    expect(summary.params).toEqual({
+      ...where,
+      component: "acme-api",
+      sourceBranch: "release/2.0",
+      preStartCommand: "./migrate.sh --verbose && ./seed.sh",
+      healthUrl: "https://acme.example.com/health",
+      healthTimeoutSeconds: 90,
+    });
+    expect(JSON.stringify(summary)).not.toMatch(/hunter|t0ken/);
+    // A command holding a credential shows with that line redacted.
+    expect(
+      asked.action.summary({
+        ...input,
+        preStartCommand: "DB_PASSWORD=hunter2 ./seed.sh",
+      }).params.preStartCommand
+    ).toBe(REDACTED_LINE);
     expect(repo.upsertTarget).not.toHaveBeenCalled();
   });
 

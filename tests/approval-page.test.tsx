@@ -117,6 +117,34 @@ describe("ApprovalCard", () => {
     expect(text).toMatch(/Expires in [45]:\d\d/);
   });
 
+  it("keeps a multi-line SQL script's lines and words write-only values", async () => {
+    const sql = "BEGIN;\n  UPDATE t SET x = 1 WHERE id = 1;\nCOMMIT;";
+    await render(
+      <ApprovalCard
+        approval={approval({
+          actionId: "dbClient.execute",
+          summary: {
+            titleKey: "actions.dbClient.execute",
+            params: {
+              sql,
+              dbPassword: "[changed]",
+              backendMockTimeApiKey: "[removed]",
+            },
+          },
+        })}
+      />
+    );
+    const values = [...container.querySelectorAll("dd")];
+    const script = values.find((dd) => dd.textContent === sql);
+    expect(script?.className).toContain("whitespace-pre-wrap");
+    const text = container.textContent ?? "";
+    expect(text).toContain(`dbPassword${messages.approvals.valueChanged}`);
+    expect(text).toContain(
+      `backendMockTimeApiKey${messages.approvals.valueRemoved}`
+    );
+    expect(text).not.toContain("[changed]");
+  });
+
   it("names the Assistant as the requester of an Assistant call", async () => {
     await render(
       <ApprovalCard

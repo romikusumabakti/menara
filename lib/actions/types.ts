@@ -56,6 +56,14 @@ export type ApprovalReason =
   | "demo"
   | "statement";
 
+/**
+ * A summary param's value for a write-only field the call sets (a password,
+ * an API key): never the value. The approval card words it ("changed").
+ */
+export const SUMMARY_SECRET_CHANGED = "[changed]";
+/** A summary param's value for a field the call clears (null). */
+export const SUMMARY_VALUE_REMOVED = "[removed]";
+
 /** What the approval page shows: a localized title with display params. */
 export type ApprovalSummary = {
   titleKey: string;
@@ -218,8 +226,13 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
    * what is running (a deploy, a service stop) though nothing is lost.
    */
   destructiveHint?: boolean;
-  /** `writeOnly`: may set a secret; its output never contains a value. */
-  secrets?: "none" | "writeOnly";
+  /**
+   * The top-level input fields that set a secret (a password, an API key):
+   * the approval summary shows them only as changed, the Assistant's audit
+   * and saved chat never hold their value, and an answer awaiting approval
+   * keeps them encrypted. The output never contains a secret's value.
+   */
+  writeOnlyInputs?: readonly string[];
   /** The environment the input targets (agentRule/dbClient actions). */
   environmentOf?: {
     resolve(

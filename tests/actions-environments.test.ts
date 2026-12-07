@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
-import type {
-  ActionContext,
-  ActionDefinition,
-  EnvironmentKind,
+import {
+  type ActionContext,
+  type ActionDefinition,
+  type EnvironmentKind,
+  SUMMARY_SECRET_CHANGED,
+  SUMMARY_VALUE_REMOVED,
 } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
 import type { ProjectRole } from "@/lib/permissions";
@@ -898,7 +900,17 @@ const ACTIONS: Record<
       hasDatabase: false,
       hasFrontend: false,
     },
-    params: { project: "ACME", name: "ACME QA 2", kind: "qa" },
+    params: {
+      project: "ACME",
+      name: "ACME QA 2",
+      kind: "qa",
+      backendServerId: SERVER_ID,
+      backendServiceType: "docker",
+      backendServiceName: "acme-api",
+      backendMockTimeApiKey: SUMMARY_SECRET_CHANGED,
+      hasDatabase: "false",
+      hasFrontend: "false",
+    },
     onQa: [],
   },
   "environments.update": {
@@ -908,7 +920,7 @@ const ACTIONS: Record<
     strong: [false, false],
     environment: "agentRule",
     input: { ...where, name: "ACME QA (old)", url: "https://qa.example.com" },
-    params: { ...where, fields: "name, url" },
+    params: { ...where, name: "ACME QA (old)", url: "https://qa.example.com" },
     onQa: [],
   },
   "environments.delete": {
@@ -1041,7 +1053,9 @@ const ACTIONS: Record<
       endpoint: "https://s3.example.com",
       region: "us-east-1",
       bucket: "acme-qa",
-      secretKey: "given",
+      accessKeyId: SUMMARY_SECRET_CHANGED,
+      secretKey: SUMMARY_SECRET_CHANGED,
+      forcePathStyle: "true",
     },
     onQa: ["strong"],
   },
@@ -1085,7 +1099,9 @@ const ACTIONS: Record<
       endpoint: "https://s3.example.com",
       region: "us-east-1",
       bucket: "acme-qa",
-      secretKey: "changed",
+      accessKeyId: SUMMARY_SECRET_CHANGED,
+      secretKey: SUMMARY_SECRET_CHANGED,
+      forcePathStyle: "true",
     },
     onQa: ["strong"],
   },
@@ -1206,14 +1222,35 @@ describe("the environment actions", () => {
     }
   );
 
-  it("marks the actions that take a secret as write-only", () => {
-    for (const id of [
-      "environments.create",
-      "environments.update",
-      "storage.update",
-    ]) {
-      expect(action(id).secrets, id).toBe("writeOnly");
-    }
+  it("declares the inputs that set a secret as write-only", () => {
+    const secrets = ["dbPassword", "backendMockTimeApiKey"];
+    expect(action("environments.create").writeOnlyInputs).toEqual(secrets);
+    expect(action("environments.update").writeOnlyInputs).toEqual(secrets);
+    expect(action("storage.update").writeOnlyInputs).toEqual(["secretKey"]);
+    expect(action("storage.test").writeOnlyInputs).toEqual(["secretKey"]);
+  });
+
+  it("shows a prod update's new values on its approval, secrets only as changed", () => {
+    const def = action("environments.update");
+    const summary = def.summary(
+      def.input.parse({
+        ...where,
+        kind: "prod",
+        dbUser: "acme_admin",
+        dbPassword: SECRET,
+        backendMockTimeApiUrl: "https://clock:pw@qa.example.com/mock-time",
+        backendMockTimeApiKey: null,
+      })
+    );
+    expect(summary.params).toEqual({
+      ...where,
+      kind: "prod",
+      dbUser: "acme_admin",
+      dbPassword: SUMMARY_SECRET_CHANGED,
+      backendMockTimeApiUrl: "https://qa.example.com/mock-time",
+      backendMockTimeApiKey: SUMMARY_VALUE_REMOVED,
+    });
+    expect(JSON.stringify(summary)).not.toMatch(new RegExp(`${SECRET}|pw@`));
   });
 
   it("titles every action in 5 locales", () => {

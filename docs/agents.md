@@ -68,8 +68,8 @@ input; the parity test fails if any action takes a `reveal` input.
 ## How agents find actions
 
 - **MCP** lists one tool per action the person's role may do somewhere
-  (`drop_database`, `list_releases`, …). Earlier tool names keep working as
-  aliases. The tool's annotations follow its risk; deploy, rollback and
+  (`drop_database`, `list_releases`, …). The tools keep the names MCP
+  clients already used; no tool was renamed. The tool's annotations follow its risk; deploy, rollback and
   `control_service` also carry `destructiveHint` because they change what is
   running. The scope a call needs is checked when it is called (see
   [Scopes](mcp.md#what-it-exposes)).
@@ -107,6 +107,10 @@ What an approval is:
 - **Ten minutes.** It expires after 10 minutes. A denied or expired approval
   answers `approvalDenied` or `approvalExpired` to the same call until its
   10 minutes are over; after that the call asks again.
+- **For the reasons it showed.** When the same call needs more by the time
+  it runs (its environment became production, say), the approval no longer
+  covers it: the repeat answers `approvalStale`, nothing runs, and the next
+  call asks again with the new reasons.
 - **The owner's.** Only the person it belongs to can approve or deny it, and
   not while an admin impersonates them. No agent can see or decide an
   approval.
@@ -116,8 +120,10 @@ What an approval is:
 
 The person decides on the approval page, `/approvals/<id>`, which shows who
 asked (the client's name, or Assistant), the action, its target and
-environment, and what will change (for SQL, the exact statement with
-credential lines redacted). A new approval also raises a notification
+environment, and what will change: the new value of every field the call
+sets (free text such as a pre-start command, and SQL as the exact statement,
+with credential lines redacted; URLs without their credentials; a password,
+API key or secret key only as "changed"). A new approval also raises a notification
 (in-app, and a push when the person has push on).
 
 ### Over MCP
@@ -183,7 +189,11 @@ Details: [`db-client.md`](db-client.md#agents).
 
 ## Secrets
 
-Agents may set secrets but never read their values. Variable reveal, the
+Agents may set secrets but never read their values. The Assistant keeps the
+write-only fields an agent sets (database passwords, the mock-time API key,
+a storage secret key) out of its tool-call audit and the saved chat; an
+answer waiting for an approval keeps them encrypted until it continues. MCP
+logs never record a call's input. Variable reveal, the
 env-file value preview, a variable import read from a server and archived
 environment files are excluded for good, also with an approval. Free text an
 agent receives (logs, files, run logs, SQL results, issue attachments) passes

@@ -98,22 +98,34 @@ const requestApproval = vi.fn(
 );
 
 const consumeApproval = vi.fn(
-  async (binding: {
-    userId: string;
-    channel: string;
-    bindingKey: string;
-    actionId: string;
-    inputHash: string;
-  }) => {
+  async (
+    binding: {
+      userId: string;
+      channel: string;
+      bindingKey: string;
+      actionId: string;
+      inputHash: string;
+    },
+    reasons: readonly string[]
+  ) => {
     const approved = rows.find(
       (row) => matches(row, binding) && row.status === "approved"
     );
+    // An approval covers the reasons it was asked for, no more.
+    if (approved && !reasons.every((r) => approved.reasons.includes(r))) {
+      approved.status = "expired";
+      return { status: "stale" as const, id: approved.id };
+    }
     if (approved) {
       approved.status = "consumed";
       return { status: "consumed" as const, id: approved.id };
     }
     const latest = rows.filter((row) => matches(row, binding)).at(-1);
-    if (!latest || latest.status === "consumed")
+    if (
+      !latest ||
+      latest.status === "consumed" ||
+      !reasons.every((r) => latest.reasons.includes(r))
+    )
       return { status: "none" as const };
     return {
       status: latest.status as "pending" | "denied" | "expired",
@@ -657,6 +669,38 @@ describe("runAgentAction: approvals", () => {
     });
     expect(requestApproval).toHaveBeenCalledTimes(1);
     expect(deployRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an approval given before the environment became production; nothing runs", async () => {
+    const caller = mcpCaller(scope("admin"));
+    const asked = await run(caller, "deploy.start", {
+      environment: "env-demo",
+    });
+    expect(asked).toMatchObject({ status: "approvalRequired" });
+    expect(rows[0]?.reasons).toEqual(["demo"]);
+    approve("approval-1");
+    KINDS["env-demo"] = "prod";
+    try {
+      expect(
+        await run(caller, "deploy.start", { environment: "env-demo" })
+      ).toEqual({
+        status: "refused",
+        code: "approvalStale",
+        params: { approvalId: "approval-1" },
+        message: expect.any(String),
+      });
+      expect(consumeApproval).toHaveBeenLastCalledWith(expect.anything(), [
+        "elevated",
+      ]);
+      expect(deployRun).not.toHaveBeenCalled();
+      // The next call asks afresh, with the reasons it has now.
+      expect(
+        await run(caller, "deploy.start", { environment: "env-demo" })
+      ).toMatchObject({ status: "approvalRequired", approvalId: "approval-2" });
+      expect(rows[1]?.reasons).toEqual(["elevated"]);
+    } finally {
+      KINDS["env-demo"] = "demo";
+    }
   });
 
   it("an Assistant continuation naming another approval than the one consumed is refused", async () => {

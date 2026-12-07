@@ -101,6 +101,8 @@ const mcp = {
 } as const;
 const input = { environmentId: "env-1", database: "acme_qa" };
 const hash = canonicalInputHash("database.drop", input);
+/** The reasons the call has (request() asks for these). */
+const REASONS = ["irreversible"];
 const binding = {
   userId: OWNER,
   channel: "mcp" as const,
@@ -298,17 +300,20 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
       conversationId: CONVERSATION,
     });
     expect(
-      await store.consumeApproval({
-        ...binding,
-        channel: "assistant",
-        bindingKey: CONVERSATION,
-      })
+      await store.consumeApproval(
+        {
+          ...binding,
+          channel: "assistant",
+          bindingKey: CONVERSATION,
+        },
+        REASONS
+      )
     ).toEqual({ status: "pending", id: out.id });
   });
 
   it("answers pending before the person approves", async () => {
     const out = await request();
-    expect(await store.consumeApproval(binding)).toEqual({
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
       status: "pending",
       id: out.id,
     });
@@ -317,13 +322,15 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
   it("consumes an approved row exactly once", async () => {
     const out = await request();
     await decisions.decideApproval(session(OWNER), out.id, "approve");
-    expect(await store.consumeApproval(binding)).toEqual({
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
       status: "consumed",
       id: out.id,
     });
     expect(await row(out.id)).toMatchObject({ status: "consumed" });
     expect((await row(out.id)).consumedAt).not.toBeNull();
-    expect(await store.consumeApproval(binding)).toEqual({ status: "none" });
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "none",
+    });
   });
 
   it("proves a consumed approval only to its own call, briefly", async () => {
@@ -333,7 +340,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     // Approved but not consumed yet: no proof.
     await decisions.decideApproval(session(OWNER), out.id, "approve");
     expect(await consumed.consumedApproval(proof, OWNER)).toBeNull();
-    await store.consumeApproval(binding);
+    await store.consumeApproval(binding, ["strong"]);
     expect(await consumed.consumedApproval(proof, OWNER)).toEqual({
       strong: true,
     });
@@ -361,7 +368,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     const out = await request();
     await decisions.decideApproval(session(OWNER), out.id, "approve");
     const results = await Promise.all(
-      Array.from({ length: 2 }, () => store.consumeApproval(binding))
+      Array.from({ length: 2 }, () => store.consumeApproval(binding, REASONS))
     );
     expect(results.filter((r) => r.status === "consumed")).toHaveLength(1);
     expect(results.filter((r) => r.status === "none")).toHaveLength(1);
@@ -382,7 +389,9 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
       { userId: OTHER },
       { channel: "assistant" as const },
     ]) {
-      expect(await store.consumeApproval({ ...binding, ...other })).toEqual({
+      expect(
+        await store.consumeApproval({ ...binding, ...other }, REASONS)
+      ).toEqual({
         status: "none",
       });
     }
@@ -393,7 +402,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     const out = await request();
     await decisions.decideApproval(session(OWNER), out.id, "approve");
     await lapse(out.id);
-    expect(await store.consumeApproval(binding)).toEqual({
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
       status: "expired",
       id: out.id,
     });
@@ -409,7 +418,9 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
       .update(schema.agentApprovals)
       .set({ expiresAt: sql`now() - interval '11 minutes'` })
       .where(eq(schema.agentApprovals.id, out.id));
-    expect(await store.consumeApproval(binding)).toEqual({ status: "none" });
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "none",
+    });
     const fresh = await request();
     expect(fresh.reused).toBe(false);
     expect(fresh.id).not.toBe(out.id);
@@ -419,7 +430,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     const out = await request();
     const view = await decisions.decideApproval(session(OWNER), out.id, "deny");
     expect(view).toMatchObject({ id: out.id, status: "denied" });
-    expect(await store.consumeApproval(binding)).toEqual({
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
       status: "denied",
       id: out.id,
     });
@@ -428,13 +439,59 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
       .update(schema.agentApprovals)
       .set({ decidedAt: sql`now() - interval '11 minutes'` })
       .where(eq(schema.agentApprovals.id, out.id));
-    expect(await store.consumeApproval(binding)).toEqual({ status: "none" });
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "none",
+    });
+  });
+
+  it("refuses an approval that no longer covers the call, then asks afresh", async () => {
+    const out = await request();
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    // The environment became production since: the call needs more now.
+    const now = ["irreversible", "elevated"];
+    expect(await store.peekApproval(binding, now)).toBe("none");
+    expect(await store.consumeApproval(binding, now)).toEqual({
+      status: "stale",
+      id: out.id,
+    });
+    expect(await row(out.id)).toMatchObject({
+      status: "expired",
+      consumedAt: null,
+    });
+    expect(await activity("approval.expired")).toHaveLength(1);
+    // Its expiry does not answer the call as it is now: it asks again.
+    expect(await store.consumeApproval(binding, now)).toEqual({
+      status: "none",
+    });
+    const again = await request({ reasons: now });
+    expect(again.reused).toBe(false);
+    expect(await row(again.id)).toMatchObject({
+      status: "pending",
+      reasons: now,
+    });
+  });
+
+  it("ends a pending approval asked for fewer reasons when the call asks again", async () => {
+    const out = await request();
+    const again = await request({ reasons: ["irreversible", "elevated"] });
+    expect(again).toMatchObject({ reused: false });
+    expect(again.id).not.toBe(out.id);
+    expect(await row(out.id)).toMatchObject({ status: "expired" });
+  });
+
+  it("consumes an approval asked for more reasons than the call has now", async () => {
+    const out = await request({ reasons: ["irreversible", "elevated"] });
+    await decisions.decideApproval(session(OWNER), out.id, "approve");
+    expect(await store.consumeApproval(binding, REASONS)).toEqual({
+      status: "consumed",
+      id: out.id,
+    });
   });
 
   it("opens a new row after a consumed one for the same call", async () => {
     const out = await request();
     await decisions.decideApproval(session(OWNER), out.id, "approve");
-    await store.consumeApproval(binding);
+    await store.consumeApproval(binding, REASONS);
     const next = await request();
     expect(next.reused).toBe(false);
     expect(next.id).not.toBe(out.id);

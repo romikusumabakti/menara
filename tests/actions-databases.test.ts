@@ -6,6 +6,7 @@ import type {
   ActionDefinition,
   EnvironmentKind,
 } from "@/lib/actions/types";
+import { REDACTED_LINE } from "@/lib/assistant/secret-filter";
 import type { ProjectRole } from "@/lib/permissions";
 
 // The Databases area for agents (batch 12a Task 9): the scope-taking cores
@@ -683,9 +684,18 @@ describe("the database actions", () => {
       action("backup.create").summary({ ...where, database: "acme" })
     ).toMatchObject({ params: { database: "acme" }, environment: "qa" });
     expect(
-      action("backupNote.set").summary({ ...where, backup: FILE, note: "x" })
+      action("backupNote.set").summary({
+        ...where,
+        backup: FILE,
+        note: "before the hotfix\npassword=hunter2",
+      })
     ).toMatchObject({
-      params: { database: "acme", backup: FILE },
+      // The new note shows, its credential lines redacted.
+      params: {
+        database: "acme",
+        backup: FILE,
+        note: `before the hotfix\n${REDACTED_LINE}`,
+      },
       environment: "qa",
     });
     expect(

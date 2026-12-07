@@ -153,7 +153,17 @@ export class TurnRecorder {
   /** Calls the SDK rejected (unknown tool, input not matching the schema). */
   private readonly invalidCalls = new Set<string>();
 
-  constructor(private readonly messageId: string) {}
+  /**
+   * `maskInput` hides what a part must never hold (an action's write-only
+   * inputs) before the input is summarized.
+   */
+  constructor(
+    private readonly messageId: string,
+    private readonly maskInput: (tool: string, input: unknown) => unknown = (
+      _tool,
+      input
+    ) => input
+  ) {}
 
   get parts(): AssistantPart[] {
     return this.list;
@@ -194,7 +204,10 @@ export class TurnRecorder {
       }
       case "tool-call": {
         if (part.invalid) this.invalidCalls.add(part.toolCallId);
-        const input = summarizeToolInput(part.toolName, part.input);
+        const input = summarizeToolInput(
+          part.toolName,
+          this.maskInput(part.toolName, part.input)
+        );
         this.toolIndex.set(part.toolCallId, this.list.length);
         this.list.push({
           type: "dynamic-tool",
@@ -366,7 +379,10 @@ export class TurnRecorder {
     input: unknown;
     approval: { id: string; approved: boolean; reason?: string };
   }): UIMessageChunk[] {
-    const input = summarizeToolInput(call.toolName, call.input);
+    const input = summarizeToolInput(
+      call.toolName,
+      this.maskInput(call.toolName, call.input)
+    );
     this.toolIndex.set(call.toolCallId, this.list.length);
     this.list.push({
       type: "dynamic-tool",

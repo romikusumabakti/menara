@@ -24,6 +24,7 @@ import { toWireRows } from "@/lib/db-client/wire";
 import { resolveOperationEnvironment } from "@/lib/mcp/tools/operations";
 import type { DatabaseType } from "@/lib/services";
 import { uuidSchema } from "@/lib/validation";
+import { verifiedApproval } from "@/server/services/database-actor";
 import {
   applyEditsFor,
   cancelQueryFor,
@@ -178,6 +179,21 @@ async function environmentIdOf(
     (await environmentOfRef(scope, input.environment, false))?.id;
   if (!id) throw targetNotFound();
   return id;
+}
+
+/**
+ * The typed confirm the UI asks for, given by the approval the call
+ * consumed: only when the store confirms that proof for this call
+ * (server/services/database-actor verifiedApproval, as every core checks
+ * it), never on an approval id alone.
+ */
+async function approvedConfirm(
+  scope: AccessScope,
+  ctx: ActionContext,
+  database: string
+): Promise<{ confirmDatabase?: string }> {
+  const approval = await verifiedApproval(scope, writeViaOf(ctx));
+  return approval ? { confirmDatabase: database } : {};
 }
 
 /** The call's target: its environment and database (default: configured). */
@@ -377,8 +393,7 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
       const { environmentId, database } = await targetOf(scope, input, ctx);
       return wireRun(
         await runQueryFor(scope, environmentId, database, input.sql, {
-          // The approval the person gave is the typed confirm.
-          ...(ctx.approvalId && { confirmDatabase: database }),
+          ...(await approvedConfirm(scope, ctx, database)),
           via: writeViaOf(ctx),
         })
       );
@@ -471,7 +486,7 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
         database,
         input.edits as GridEdit[],
         {
-          ...(ctx.approvalId && { confirmDatabase: database }),
+          ...(await approvedConfirm(scope, ctx, database)),
           via: writeViaOf(ctx),
         }
       );

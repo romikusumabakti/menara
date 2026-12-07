@@ -203,7 +203,7 @@ export function scopeActor(
  * (ActionContext.approval → WriteVia.approvalId + approvalProof); an id
  * without its proof, or a proof the store does not confirm, is no approval.
  */
-async function verifiedApproval(
+export async function verifiedApproval(
   scope: AccessScope,
   via: WriteVia | undefined
 ): Promise<{ strong: boolean } | null> {

@@ -1,12 +1,15 @@
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { AccessScope } from "@/lib/access-scope";
-import type {
-  ActionContext,
-  ApprovalSummary,
-  EnvironmentKind,
+import {
+  type ActionContext,
+  type ApprovalSummary,
+  type EnvironmentKind,
+  SUMMARY_SECRET_CHANGED,
+  SUMMARY_VALUE_REMOVED,
 } from "@/lib/actions/types";
 import { createAutoToolContext } from "@/lib/assistant/auto-context";
+import { redactSecretLines } from "@/lib/assistant/secret-filter";
 import type { ToolContext } from "@/lib/assistant/tool-defs";
 import { buildAssistantViewer } from "@/lib/assistant/viewer";
 import { db } from "@/lib/db";
@@ -117,6 +120,55 @@ export function definedParams(
   return Object.fromEntries(
     Object.entries(params).filter(([, value]) => value !== undefined)
   ) as Record<string, string | number>;
+}
+
+/**
+ * How an approval summary shows a field's new value: as given (`plain`),
+ * as free text through the secret-line filter (`text`, e.g. a pre-start
+ * command), only as changed (`secret`, a write-only field), or formatted
+ * (a URL without its credentials).
+ */
+export type SummaryValue =
+  | "plain"
+  | "text"
+  | "secret"
+  | ((value: string) => string);
+
+/**
+ * The new value of every listed field the input sets, as an approval shows
+ * what will change: null clears the field, arrays join with ", ", objects
+ * show as JSON; a secret never shows its value. Fields the input leaves out
+ * are absent.
+ */
+export function newValues(
+  input: Record<string, unknown>,
+  fields: Readonly<Record<string, SummaryValue>>
+): Record<string, string | number> {
+  const shown: Record<string, string | number> = {};
+  for (const [field, how] of Object.entries(fields)) {
+    const value = input[field];
+    if (value === undefined) continue;
+    if (value === null) shown[field] = SUMMARY_VALUE_REMOVED;
+    else if (how === "secret") shown[field] = SUMMARY_SECRET_CHANGED;
+    else if (typeof value === "number") shown[field] = value;
+    else {
+      const text =
+        typeof value === "string"
+          ? value
+          : Array.isArray(value)
+            ? value.map(String).join(", ")
+            : typeof value === "object"
+              ? JSON.stringify(value)
+              : String(value);
+      shown[field] =
+        how === "text"
+          ? redactSecretLines(text).text
+          : typeof how === "function"
+            ? how(text)
+            : text;
+    }
+  }
+  return shown;
 }
 
 /**

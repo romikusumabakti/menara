@@ -104,6 +104,13 @@ const consumeApproval = vi.fn(async (binding: Binding) => {
 });
 
 vi.mock("@/lib/auth-session", () => ({ requireSession: vi.fn() }));
+// The store's answer for an approval proof (lib/approvals/consumed).
+const consumed = vi.hoisted(() => ({
+  consumedApproval: vi.fn(
+    async (): Promise<{ strong: boolean } | null> => ({ strong: false })
+  ),
+}));
+vi.mock("@/lib/approvals/consumed", () => consumed);
 vi.mock("@/lib/approvals/store", () => ({
   requestApproval,
   consumeApproval,
@@ -245,6 +252,7 @@ const approve = (id: string) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  consumed.consumedApproval.mockResolvedValue({ strong: false });
   state.kind = "dev";
   state.login = undefined;
   state.rows = [];
@@ -443,6 +451,21 @@ describe("execute_sql", () => {
           approvalProof: proofOf("dbClient.execute"),
         },
       }
+    );
+  });
+
+  it("gives no confirm for an approval id the store does not prove", async () => {
+    const caller = mcp(scope("engineer"));
+    const first = await runAgentAction(caller, "dbClient.execute", deleteAll);
+    approve((first as { approvalId: string }).approvalId);
+    consumed.consumedApproval.mockResolvedValue(null);
+    await runAgentAction(caller, "dbClient.execute", deleteAll);
+    expect(consumed.consumedApproval).toHaveBeenCalledWith(
+      { id: "approval-1", ...proofOf("dbClient.execute") },
+      caller.scope.userId
+    );
+    expect(cores.runQueryFor.mock.calls[0]?.[4]).not.toHaveProperty(
+      "confirmDatabase"
     );
   });
 

@@ -64,8 +64,10 @@ import { byProjectAndSlug, environmentOfCall } from "./operation";
 import {
   definedParams,
   environmentKindOf,
+  newValues,
   parsedOrRefused,
   refusingCoded,
+  type SummaryValue,
   toolRefused,
   viewerRef,
   writeViaOf,
@@ -115,7 +117,7 @@ type EnvSpec<I extends z.ZodType<Where>, O> = {
   risk: ActionRisk | ((input: z.infer<I>) => ActionRisk);
   strong?: StrongSpec<z.infer<I>>;
   idempotent?: boolean;
-  secrets?: "writeOnly";
+  writeOnlyInputs?: readonly string[];
   outputFilter?: AgentOutputFilter;
   /** Display params besides project and environment (never a secret). */
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
@@ -145,7 +147,7 @@ function environmentAction<I extends z.ZodType<Where>, O>(
     mcpName: spec.mcpName,
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
-    ...(spec.secrets && { secrets: spec.secrets }),
+    ...(spec.writeOnlyInputs && { writeOnlyInputs: spec.writeOnlyInputs }),
     ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
     environmentOf: async (input: In, scope: AccessScope) => {
       const env = await refusingCoded(() => byProjectAndSlug(scope, input));
@@ -236,7 +238,26 @@ const updateInput = z.object({
 
 type UpdateInput = z.infer<typeof updateInput>;
 
-/** The update's fields an agent names (the approval lists them, never values). */
+/** The environment form's write-only fields (passwords, the mock-time key). */
+const ENVIRONMENT_SECRETS = ["dbPassword", "backendMockTimeApiKey"] as const;
+
+/**
+ * How the approval shows each field an update or create may set: its new
+ * value, URLs without their credentials, the write-only ones as changed.
+ */
+const ENVIRONMENT_SUMMARY_FIELDS = {
+  moveToProject: "plain",
+  ...Object.fromEntries(
+    Object.keys(UPDATE_FIELDS).map((field) => [field, "plain" as const])
+  ),
+  url: withoutCredentials,
+  backendMockTimeApiUrl: withoutCredentials,
+  ...Object.fromEntries(
+    ENVIRONMENT_SECRETS.map((field) => [field, "secret" as const])
+  ),
+} satisfies Record<string, SummaryValue>;
+
+/** The update's fields an agent names. */
 const updatedFields = (input: UpdateInput) =>
   Object.keys(input).filter(
     (key) =>
@@ -321,18 +342,17 @@ const createEnvironment = defineAction({
   strong: false,
   environment: "none",
   risk: "write",
-  secrets: "writeOnly",
+  writeOnlyInputs: ENVIRONMENT_SECRETS,
   projectOf: async (input, scope) =>
     refusingCoded(async () => ({
       projectId: (await resolveProject(viewerRef(scope), input.project)).id,
     })),
   summary: (input) => ({
     titleKey: "actions.environments.create",
-    params: definedParams({
+    params: {
       project: input.project,
-      name: input.name,
-      kind: input.kind ?? undefined,
-    }),
+      ...newValues(input, ENVIRONMENT_SUMMARY_FIELDS),
+    },
     target: input.project,
   }),
   run: (scope, input, ctx) =>
@@ -547,13 +567,20 @@ const storageInput = z.object({
   ),
 });
 
-/** Where the storage settings point (never a credential). */
-const storageParams = (input: z.infer<typeof storageInput>) => ({
-  endpoint: withoutCredentials(input.endpoint),
-  region: input.region,
-  bucket: input.bucket,
-  keyPrefix: input.keyPrefix ?? undefined,
-});
+/** The storage settings as the approval shows them (the secret as changed). */
+const storageParams = (input: z.infer<typeof storageInput>) =>
+  newValues(input, {
+    ...Object.fromEntries(
+      Object.keys(environmentStorageSchema.shape).map((field) => [
+        field,
+        "plain" as const,
+      ])
+    ),
+    endpoint: withoutCredentials,
+    // The key pair is a credential: shown only as changed.
+    accessKeyId: "secret",
+    secretKey: "secret",
+  });
 
 // --- the access toggles ---------------------------------------------------------
 
@@ -594,8 +621,8 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     risk: "write",
     strong: updateNeedsStrong,
     idempotent: true,
-    secrets: "writeOnly",
-    params: (input) => ({ fields: updatedFields(input).join(", ") }),
+    writeOnlyInputs: ENVIRONMENT_SECRETS,
+    params: (input) => newValues(input, ENVIRONMENT_SUMMARY_FIELDS),
     run: async (scope, env, input, via) => {
       const {
         project: _key,
@@ -766,7 +793,7 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     params: (input) => ({
       hostname: input.hostname,
       tunnel: input.tunnel,
-      service: input.service,
+      service: withoutCredentials(input.service),
     }),
     run: async (scope, env, input, via) =>
       adoptEnvironmentDomainFor(
@@ -815,11 +842,8 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     risk: "write",
     strong: true,
     idempotent: true,
-    secrets: "writeOnly",
-    params: (input) => ({
-      ...storageParams(input),
-      secretKey: input.secretKey ? "changed" : undefined,
-    }),
+    writeOnlyInputs: ["secretKey"],
+    params: storageParams,
     run: (scope, env, input, via) => {
       const { project: _key, environment: _slug, ...storage } = input;
       return saveEnvironmentStorageFor(scope, env.id, storage, via);
@@ -838,12 +862,9 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     risk: "write",
     strong: true,
     idempotent: true,
-    secrets: "writeOnly",
+    writeOnlyInputs: ["secretKey"],
     outputFilter: { secretLines: ["message"] },
-    params: (input) => ({
-      ...storageParams(input),
-      secretKey: input.secretKey ? "given" : undefined,
-    }),
+    params: storageParams,
     run: (scope, env, input, via) => {
       const { project: _key, environment: _slug, ...storage } = input;
       return testEnvironmentStorageFor(scope, env.id, storage, via);

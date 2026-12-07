@@ -91,6 +91,11 @@ import {
   viewerSees,
   visibleProjects,
 } from "./viewer";
+import {
+  maskWriteOnly,
+  sealPendingTurn,
+  unsealPendingTurn,
+} from "./write-only";
 
 /**
  * Model requests (steps) per turn. The last one is sent with tool choice
@@ -589,7 +594,8 @@ const DRAFT_AUDIT_CHARS = 120;
 /**
  * The input stored with a tool call in the audit log. A draft tool's input is
  * the whole draft (kept with the chat, its id in the result metadata), so only
- * its kind and a truncated title or summary are recorded.
+ * its kind and a truncated title or summary are recorded; an action's
+ * write-only inputs are masked.
  */
 function auditInput(tool: string, input: unknown): Record<string, unknown> {
   const record =
@@ -605,7 +611,7 @@ function auditInput(tool: string, input: unknown): Record<string, unknown> {
         typeof value === "string" ? value.slice(0, DRAFT_AUDIT_CHARS) : null,
     };
   }
-  return record ?? { input };
+  return record ? (maskWriteOnly(tool, record) as typeof record) : { input };
 }
 
 /**
@@ -649,8 +655,12 @@ export async function runTurn(
     return;
   }
   if (turn.status !== "queued" || !(await claimMessage(messageId))) return;
+  // Stored with its write-only inputs encrypted; replayed as they were sent.
+  if (turn.continuation) {
+    turn.continuation = unsealPendingTurn(turn.continuation);
+  }
 
-  const recorder = new TurnRecorder(messageId);
+  const recorder = new TurnRecorder(messageId, maskWriteOnly);
   const channel = chunkChannel();
   const publish = deps.publishStream ?? publishTurnStream;
   // Postgres keeps the durable copy: a publish failure never fails or delays
@@ -828,7 +838,7 @@ async function awaitApproval(
       status: "awaiting_approval",
       content: recorder.answerText(),
       parts: recorder.parts,
-      pendingTurn: pending,
+      pendingTurn: sealPendingTurn(pending),
     },
     now()
   );

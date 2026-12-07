@@ -55,6 +55,7 @@ import {
 import {
   definedParams,
   environmentKindOf,
+  newValues,
   refusingCoded,
   toolRefused,
   writeViaOf,
@@ -294,6 +295,8 @@ export const DATABASE_ACTIONS: AnyActionDefinition[] = [
     params: (input) => ({
       database: databaseOf(input.backup) || undefined,
       backup: input.backup,
+      // The new note, free text through the secret-line filter.
+      ...newValues(input, { note: "text" }),
     }),
   }),
   operationAction({

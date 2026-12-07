@@ -91,8 +91,10 @@ import {
 import {
   definedParams,
   environmentKindOf,
+  newValues,
   parsedOrRefused,
   refusingCoded,
+  type SummaryValue,
   viewerRef,
   writeViaOf,
 } from "./shared";
@@ -293,8 +295,18 @@ const UPDATE_FIELDS = [
   "backupBeforeDeploy",
 ] as const satisfies readonly (keyof z.infer<typeof updateInput>)[];
 
-const changedFields = (input: z.infer<typeof updateInput>) =>
-  UPDATE_FIELDS.filter((field) => input[field] !== undefined);
+/**
+ * How the approval shows a target's settings: their new values, the
+ * pre-start command through the secret-line filter, the health URL as
+ * origin and path only.
+ */
+const TARGET_SUMMARY_FIELDS = {
+  ...Object.fromEntries(
+    UPDATE_FIELDS.map((field) => [field, "plain" as const])
+  ),
+  preStartCommand: "text",
+  healthUrl: (url: string) => loggableHealthUrl(url) ?? "",
+} satisfies Record<string, SummaryValue>;
 
 /** Only the fields given: the target schemas are strict per kind. */
 function given<T extends Record<string, unknown>>(fields: T): Partial<T> {
@@ -467,8 +479,7 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
     component: (input) => input.component,
     params: (input) => ({
       kind: input.kind ?? "compose",
-      server: input.server,
-      branch: input.sourceBranch,
+      ...newValues(input, TARGET_SUMMARY_FIELDS),
     }),
     run: async (scope, env, input, via) => {
       const { project, environment, component, server, ...fields } = input;
@@ -498,7 +509,7 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
     idempotent: true,
     outputFilter: TARGET_OUTPUT_FILTER,
     component: (input) => input.component,
-    params: (input) => ({ fields: changedFields(input).join(", ") }),
+    params: (input) => newValues(input, TARGET_SUMMARY_FIELDS),
     run: async (scope, env, input, via) => {
       const {
         project,

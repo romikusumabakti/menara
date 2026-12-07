@@ -12,6 +12,7 @@ import {
   approvalDenied,
   approvalExpired,
   approvalMismatch,
+  approvalStale,
   targetNotFound,
 } from "@/lib/actions/errors";
 import { canonicalInputHash } from "@/lib/actions/input-hash";
@@ -262,7 +263,7 @@ async function runChecked(
   if (approval.needed) {
     const binding = bindingOfCall(caller, call);
     inputHash = binding.inputHash;
-    const found = await consumeApproval(binding);
+    const found = await consumeApproval(binding, approval.reasons);
     const { preApproved } = opts;
     switch (found.status) {
       case "consumed":
@@ -275,6 +276,8 @@ async function runChecked(
         throw approvalDenied(found.id);
       case "expired":
         throw approvalExpired(found.id);
+      case "stale":
+        throw approvalStale(found.id);
       case "none":
         // A decided approval the continuation names is gone: used already.
         if (preApproved) throw approvalAlreadyUsed(preApproved);
@@ -314,7 +317,10 @@ export async function previewAgentAction(
   try {
     const call = await checkCall(caller, actionId, rawInput);
     if ("status" in call || !call.approval.needed) return "run";
-    const found = await peekApproval(bindingOfCall(caller, call));
+    const found = await peekApproval(
+      bindingOfCall(caller, call),
+      call.approval.reasons
+    );
     return found === "pending" || found === "none" ? "approval" : "run";
   } catch (error) {
     if (error instanceof HTTPException) return "run";

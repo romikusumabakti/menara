@@ -20,7 +20,7 @@ test.beforeEach(async ({ context, baseURL }) => {
 
 type Status = "pending" | "approved" | "denied";
 
-function approval(status: Status) {
+function approval(status: Status, overrides: Record<string, unknown> = {}) {
   const now = Date.now();
   return {
     id: ID,
@@ -41,20 +41,27 @@ function approval(status: Status) {
     expiresAt: new Date(now + 9 * 60_000).toISOString(),
     decidedAt: status === "pending" ? null : new Date(now).toISOString(),
     consumedAt: null,
+    ...overrides,
   };
 }
 
 /** Stubs the approvals API; returns the decisions it received. */
-async function stubApprovals(page: Page) {
+async function stubApprovals(
+  page: Page,
+  overrides: Record<string, unknown> = {}
+) {
   const decisions: unknown[] = [];
-  let current = approval("pending");
+  let current = approval("pending", overrides);
   await page.route("**/api/approvals**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === "POST" && path.endsWith("/decide")) {
       const body = request.postDataJSON() as { decision: string };
       decisions.push(body);
-      current = approval(body.decision === "deny" ? "denied" : "approved");
+      current = approval(
+        body.decision === "deny" ? "denied" : "approved",
+        overrides
+      );
       return route.fulfill({ json: current });
     }
     if (path === "/api/approvals") {
@@ -142,4 +149,41 @@ test("Deny from the list's page ends the call and empties the list", async ({
   await expect(
     page.getByText("Nothing is waiting for your approval.")
   ).toBeVisible();
+});
+
+test("the approval page shows what will change: new values, a script's lines, secrets as changed", async ({
+  page,
+}, testInfo) => {
+  const sql = "BEGIN;\nUPDATE accounts SET plan = 'pro' WHERE id = 7;\nCOMMIT;";
+  await stubApprovals(page, {
+    actionId: "dbClient.execute",
+    summary: {
+      titleKey: "actions.dbClient.execute",
+      params: {
+        sql,
+        sourceBranch: "release/2.0",
+        dbPassword: "[changed]",
+        healthUrl: "[removed]",
+      },
+    },
+    reasons: ["statement"],
+  });
+  await page.goto(`/en/approvals/${ID}`);
+
+  const card = page.locator("[data-slot=card]");
+  await expect(card.getByText("release/2.0")).toBeVisible();
+  const script = card.locator("dd", { hasText: "UPDATE accounts" });
+  await expect(script).toHaveCSS("white-space", "pre-wrap");
+  // The script keeps its three lines (20px each), not one run-on line.
+  const box = await script.boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(58);
+  await expect(card.locator("dd", { hasText: /^changed$/ })).toBeVisible();
+  await expect(card.locator("dd", { hasText: /^removed$/ })).toBeVisible();
+  await expect(card.getByText("[changed]")).toHaveCount(0);
+  if (SHOTS) {
+    await page.screenshot({
+      path: `${SHOTS}/${testInfo.project.name}-approval-values.png`,
+      animations: "disabled",
+    });
+  }
 });

@@ -13,6 +13,7 @@ export type ActionErrorCode =
   | "approvalExpired"
   | "approvalAlreadyUsed"
   | "approvalMismatch"
+  | "approvalStale"
   | "approvalAlreadyDecided"
   | "approvalImpersonation";
 
@@ -89,6 +90,20 @@ export function approvalMismatch(approvalId: string): CodedHTTPException {
     409,
     "approvalMismatch",
     "The approval does not match this call",
+    { approvalId }
+  );
+}
+
+/**
+ * The approval was given for fewer reasons than the call needs now (its
+ * environment became production since, say): it no longer covers the call,
+ * which asks again.
+ */
+export function approvalStale(approvalId: string): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "approvalStale",
+    "The approval no longer covers this call (it now needs more); repeat the call to ask again",
     { approvalId }
   );
 }

@@ -1,4 +1,14 @@
-import { and, desc, eq, gt, inArray, lte, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  lte,
+  not,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { AccessScope } from "@/lib/access-scope";
 import type {
   ActionDefinition,
@@ -33,6 +43,11 @@ import { ORG_ROLES } from "@/lib/permissions";
 // for one more lifetime: a denial for ten minutes after the decision, an
 // expiry for ten minutes after it lapsed. Then the call asks afresh, so an
 // agent retrying later is not refused forever.
+//
+// An approval covers the reasons it showed the person. When the same call
+// needs more by the time it runs (its environment became production, say),
+// the approval no longer answers it: an open one ends (expired), an approved
+// one refuses that run as stale, and the call asks afresh with its reasons.
 
 export const APPROVAL_TTL_MS = 10 * 60 * 1000;
 const TTL = sql.raw(`interval '${APPROVAL_TTL_MS / 1000} seconds'`);
@@ -111,6 +126,33 @@ function bindingWhere(binding: ApprovalBinding): SQL | undefined {
   );
 }
 
+/** The approval row's reasons include every one of `reasons`. */
+const covers = (reasons: readonly string[]): SQL =>
+  sql`${agentApprovals.reasons} @> ${`{${reasons.join(",")}}`}::text[]`;
+
+/**
+ * Ends the call's open approvals that do not cover its reasons now (as
+ * lapsed, audited and continued as every expiry is): what each was.
+ */
+async function endUncovered(
+  binding: ApprovalBinding,
+  reasons: readonly string[]
+): Promise<{ id: string; status: ApprovalStatus }[]> {
+  const ended = await db
+    .update(agentApprovals)
+    .set({ expiresAt: sql`now()` })
+    .where(
+      and(
+        bindingWhere(binding),
+        inArray(agentApprovals.status, OPEN),
+        not(covers(reasons))
+      )
+    )
+    .returning({ id: agentApprovals.id, status: agentApprovals.status });
+  if (ended.length > 0) await expireStaleApprovals();
+  return ended;
+}
+
 /**
  * Opens the approval an agent call waits for, or reuses the open one of the
  * same call (no second notification). A new one notifies its person (inbox
@@ -136,8 +178,10 @@ export async function requestApproval(input: {
     inputHash: input.inputHash,
   };
   const clientName = channel === "mcp" ? (input.via.client ?? null) : null;
-  // A lapsed open row of this call would block the new one.
+  // A lapsed open row of this call would block the new one, and so would
+  // one asked for fewer reasons than the call has now.
   await expireStaleApprovals();
+  await endUncovered(binding, input.reasons);
 
   // A concurrent consume or sweep may end the open row between the insert
   // and the read; then the next round inserts.
@@ -221,15 +265,18 @@ async function announceRequest(
 
 /**
  * The agent's repeat of an approved call takes its approval: exactly once
- * (one atomic UPDATE), within its lifetime. Otherwise what the call's latest
- * approval says: still `pending`, `denied` or `expired` (for one lifetime
- * after it ended), or `none` (never asked, already used, or long over).
+ * (one atomic UPDATE), within its lifetime, when it covers the call's
+ * `reasons` now. An approved one that does not is ended and answers
+ * `stale`. Otherwise what the call's latest approval says: still `pending`,
+ * `denied` or `expired` (for one lifetime after it ended), or `none` (never
+ * asked, already used, long over, or asked for fewer reasons).
  */
 export async function consumeApproval(
-  binding: ApprovalBinding
+  binding: ApprovalBinding,
+  reasons: readonly string[]
 ): Promise<
   | { status: "consumed"; id: string }
-  | { status: "pending" | "denied" | "expired"; id: string }
+  | { status: "pending" | "denied" | "expired" | "stale"; id: string }
   | { status: "none" }
 > {
   for (let round = 0; round < 2; round++) {
@@ -240,17 +287,24 @@ export async function consumeApproval(
         and(
           bindingWhere(binding),
           eq(agentApprovals.status, "approved"),
-          gt(agentApprovals.expiresAt, sql`now()`)
+          gt(agentApprovals.expiresAt, sql`now()`),
+          covers(reasons)
         )
       )
       .returning({ id: agentApprovals.id });
     if (consumed) return { status: "consumed", id: consumed.id };
+
+    const stale = (await endUncovered(binding, reasons)).find(
+      (row) => row.status === "approved"
+    );
+    if (stale) return { status: "stale", id: stale.id };
 
     await expireStaleApprovals();
     const [latest] = await db
       .select({
         id: agentApprovals.id,
         status: agentApprovals.status,
+        covers: covers(reasons).mapWith(Boolean),
         recent: sql<boolean>`case ${agentApprovals.status}
           when 'denied' then ${agentApprovals.decidedAt} > now() - ${TTL}
           when 'expired' then ${agentApprovals.expiresAt} > now() - ${TTL}
@@ -260,7 +314,8 @@ export async function consumeApproval(
       .where(bindingWhere(binding))
       .orderBy(desc(agentApprovals.createdAt), desc(agentApprovals.id))
       .limit(1);
-    if (!latest) return { status: "none" };
+    // A decision on fewer reasons does not answer the call as it is now.
+    if (!latest?.covers) return { status: "none" };
     switch (latest.status) {
       case "pending":
         return { status: "pending", id: latest.id };
@@ -283,13 +338,16 @@ export async function consumeApproval(
  * What consumeApproval would find for the call, without changing anything
  * (no consume, no expiry sweep): the Assistant asks it before a tool call
  * to know whether the call waits for the person. An open row past its
- * lifetime reads as expired.
+ * lifetime reads as expired; one asked for fewer reasons than `reasons`,
+ * as none.
  */
 export async function peekApproval(
-  binding: ApprovalBinding
+  binding: ApprovalBinding,
+  reasons: readonly string[]
 ): Promise<"approved" | "pending" | "denied" | "expired" | "none"> {
   const [latest] = await db
     .select({
+      covers: covers(reasons).mapWith(Boolean),
       status: sql<ApprovalStatus>`case
         when ${agentApprovals.status} in ('pending', 'approved')
           and ${agentApprovals.expiresAt} <= now() then 'expired'
@@ -307,7 +365,8 @@ export async function peekApproval(
     .where(bindingWhere(binding))
     .orderBy(desc(agentApprovals.createdAt), desc(agentApprovals.id))
     .limit(1);
-  if (!latest) return "none";
+  // Asked for fewer reasons: the call asks afresh (the request ends it).
+  if (!latest?.covers) return "none";
   switch (latest.status) {
     case "approved":
     case "pending":

@@ -107,6 +107,7 @@ const ERROR_CODES = [
   "approvalExpired",
   "approvalAlreadyUsed",
   "approvalMismatch",
+  "approvalStale",
   "approvalAlreadyDecided",
   "approvalImpersonation",
 ] as const;

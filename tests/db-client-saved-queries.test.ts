@@ -360,6 +360,25 @@ describe.skipIf(!enabled)(
       expect(page.nextBefore).toBe(page.entries.at(-1)?.id);
     });
 
+    it("prunes at most a bounded batch of expired runs per write", async () => {
+      await sql`delete from db_client_history`;
+      await sql`insert into db_client_history
+      (user_id, environment_id, database, text, kinds, duration_ms, outcome, created_at)
+      select ${TESTER}, ${ENV}, 'acme_qa', 'old ' || g, '{read}', 1, 'ok',
+        now() - interval '100 days'
+      from generate_series(1, ${svc.HISTORY_PRUNE_BATCH * 3}) g`;
+      const expired = async () =>
+        (
+          await sql<{ n: number }[]>`select count(*)::int as n
+          from db_client_history where created_at < now() - interval '90 days'`
+        )[0]?.n;
+      await run({ script: "select 'one'" });
+      expect(await expired()).toBe(svc.HISTORY_PRUNE_BATCH * 2);
+      await run({ script: "select 'two'" });
+      await run({ script: "select 'three'" });
+      expect(await expired()).toBe(0);
+    });
+
     it("never lists a run past 90 days, even before it is pruned", async () => {
       await sql`delete from db_client_history`;
       await sql`insert into db_client_history
@@ -441,6 +460,19 @@ describe.skipIf(!enabled)(
       expect(
         await refusal(svc.updateSavedQueryFor(admin, shared.id, { text: "x" }))
       ).toEqual({ status: 403, code: "dbClientSavedQueryReadOnly" });
+      // No existence oracle: someone who sees the project but lacks
+      // database:query gets the same 404 for a private query as for none,
+      // and the plain 403 for a shared one.
+      expect(
+        (await refusal(svc.updateSavedQueryFor(viewer, own.id, { name: "X" })))
+          .status
+      ).toBe(404);
+      expect(
+        (await refusal(svc.deleteSavedQueryFor(viewer, own.id))).status
+      ).toBe(404);
+      expect(
+        await refusal(svc.updateSavedQueryFor(viewer, shared.id, { name: "X" }))
+      ).toEqual({ status: 403, code: undefined });
 
       await svc.updateSavedQueryFor(author, shared.id, {
         name: "Open orders (v2)",
@@ -481,6 +513,34 @@ describe.skipIf(!enabled)(
           })
         )
       ).toEqual({ status: 409, code: "dbClientSavedQueryLimit" });
+    });
+
+    it("holds the cap under parallel creates", async () => {
+      await sql`delete from db_client_saved_queries`;
+      await sql`insert into db_client_saved_queries
+      (user_id, project_id, environment_id, name, text)
+      select ${AUTHOR}, ${PROJECT}, ${ENV}, 'q' || g, 'select 1'
+      from generate_series(1, ${svc.SAVED_QUERIES_PER_USER - 2}) g`;
+      const results = await Promise.allSettled(
+        Array.from({ length: 6 }, (_, i) =>
+          svc.createSavedQueryFor(author, {
+            environmentId: ENV,
+            database: null,
+            name: `Parallel ${i}`,
+            text: "select 1",
+            shared: false,
+          })
+        )
+      );
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+      for (const r of results.filter((r) => r.status === "rejected")) {
+        expect(codeOf((r as PromiseRejectedResult).reason)).toBe(
+          "dbClientSavedQueryLimit"
+        );
+      }
+      const [held] = await sql<{ n: number }[]>`select count(*)::int as n
+      from db_client_saved_queries where user_id = ${AUTHOR}`;
+      expect(held?.n).toBe(svc.SAVED_QUERIES_PER_USER);
     });
 
     it("keeps a saved query when its environment goes", async () => {

@@ -49,6 +49,9 @@ export const EDITS_BODY_LIMIT = 8 * 1024 * 1024;
 // A saved query's text is cut at 100,000 characters by the service.
 export const SAVED_QUERY_BODY_LIMIT = 1024 * 1024;
 
+// The calls that carry only the target (and a cursor id).
+export const SMALL_BODY_LIMIT = 16 * 1024;
+
 const runBodyLimit = bodyLimit({
   maxSize: RUN_BODY_LIMIT,
   onError: () => {
@@ -74,6 +77,12 @@ const gridEdit = z.object({
   values: z.record(z.string().max(256), z.unknown()).optional(),
 });
 
+const smallBodyLimit = bodyLimit({
+  maxSize: SMALL_BODY_LIMIT,
+  onError: () => {
+    throw dbClientRequestTooLarge(SMALL_BODY_LIMIT);
+  },
+});
 const savedQueryBodyLimit = bodyLimit({
   maxSize: SAVED_QUERY_BODY_LIMIT,
   onError: () => {
@@ -131,7 +140,7 @@ export const dbClientRouter = sessionRouter()
       });
     }
   )
-  .post("/cancel", json(target), async (c) => {
+  .post("/cancel", smallBodyLimit, json(target), async (c) => {
     const { environmentId, database } = c.req.valid("json");
     return c.json(
       await cancelQueryFor(
@@ -142,16 +151,21 @@ export const dbClientRouter = sessionRouter()
     );
   })
   /** The next page of a result's kept rows. */
-  .post("/more", json(target.extend({ cursorId: uuidSchema })), async (c) => {
-    const { environmentId, database, cursorId } = c.req.valid("json");
-    const page = await fetchMoreFor(
-      await accessScopeFromSession(),
-      environmentId,
-      database,
-      cursorId
-    );
-    return c.json({ ...page, rows: toWireRows(page.rows) });
-  })
+  .post(
+    "/more",
+    smallBodyLimit,
+    json(target.extend({ cursorId: uuidSchema })),
+    async (c) => {
+      const { environmentId, database, cursorId } = c.req.valid("json");
+      const page = await fetchMoreFor(
+        await accessScopeFromSession(),
+        environmentId,
+        database,
+        cursorId
+      );
+      return c.json({ ...page, rows: toWireRows(page.rows) });
+    }
+  )
   /** Grid edits in the session's transaction, kept open until commit/rollback. */
   .post(
     "/edits/apply",
@@ -171,13 +185,13 @@ export const dbClientRouter = sessionRouter()
       );
     }
   )
-  .post("/edits/commit", json(target), async (c) => {
+  .post("/edits/commit", smallBodyLimit, json(target), async (c) => {
     const { environmentId, database } = c.req.valid("json");
     return c.json(
       await commitFor(await accessScopeFromSession(), environmentId, database)
     );
   })
-  .post("/edits/rollback", json(target), async (c) => {
+  .post("/edits/rollback", smallBodyLimit, json(target), async (c) => {
     const { environmentId, database } = c.req.valid("json");
     return c.json(
       await rollbackFor(await accessScopeFromSession(), environmentId, database)

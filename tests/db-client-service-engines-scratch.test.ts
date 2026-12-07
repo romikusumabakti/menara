@@ -564,6 +564,54 @@ describe.skipIf(!(enabled && hasImage(MSSQL_IMAGE)))(
       expect(JSON.stringify(run.results)).not.toMatch(/\(1\)|Jane Roe/);
     }, 60_000);
 
+    it("returns datetime2(7) as the engine's text and edits a row keyed on it", async () => {
+      const svc = await import("@/server/services/db-client");
+      const tz = process.env.TZ;
+      process.env.TZ = "Asia/Jakarta";
+      try {
+        const setup = await sqlcmd(
+          [
+            `USE ${DB};`,
+            "CREATE TABLE dbo.stamps (at datetime2(7) primary key, d date, t time(3), label nvarchar(20));",
+            "INSERT INTO dbo.stamps VALUES ('2026-01-02 03:04:05.1234567', '2026-01-02', '13:14:15.678', N'a');",
+            "GO",
+          ].join("\n")
+        );
+        expect(setup).toMatchObject({ code: 0 });
+        const run = await svc.runQueryFor(
+          scope("qa"),
+          ENV_ID,
+          DB,
+          "SELECT at, d, t FROM dbo.stamps"
+        );
+        const rows = (run.results[0] as { rows: unknown[][] }).rows;
+        expect(rows[0]).toEqual([
+          "2026-01-02 03:04:05.1234567",
+          "2026-01-02",
+          "13:14:15.678",
+        ]);
+        const applied = await svc.applyEditsFor(scope("qa"), ENV_ID, DB, [
+          {
+            table: { schema: "dbo", name: "stamps" },
+            op: "update",
+            key: { at: rows[0]?.[0] },
+            values: { label: "edited" },
+          },
+        ]);
+        expect(
+          applied.results.map((r) => ("rowsAffected" in r ? r.rowsAffected : r))
+        ).toEqual([1]);
+        await svc.commitFor(scope("qa"), ENV_ID, DB);
+        expect(
+          (await sqlcmd(`SET NOCOUNT ON; SELECT label FROM ${DB}.dbo.stamps;`))
+            .stdout
+        ).toContain("edited");
+      } finally {
+        if (tz === undefined) delete process.env.TZ;
+        else process.env.TZ = tz;
+      }
+    }, 60_000);
+
     it("runs GO batches as one request each, variables shared inside one", async () => {
       const svc = await import("@/server/services/db-client");
       const run = await svc.runQueryFor(

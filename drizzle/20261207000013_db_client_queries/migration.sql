@@ -34,6 +34,7 @@ CREATE INDEX "db_client_history_environment_idx" ON "db_client_history" ("enviro
 CREATE INDEX "db_client_saved_queries_project_user_idx" ON "db_client_saved_queries" ("project_id","user_id");--> statement-breakpoint
 CREATE INDEX "db_client_saved_queries_project_shared_idx" ON "db_client_saved_queries" ("project_id") WHERE "shared";--> statement-breakpoint
 CREATE INDEX "db_client_saved_queries_environment_idx" ON "db_client_saved_queries" ("environment_id");--> statement-breakpoint
+CREATE INDEX "db_client_saved_queries_user_idx" ON "db_client_saved_queries" ("user_id");--> statement-breakpoint
 ALTER TABLE "db_client_history" ADD CONSTRAINT "db_client_history_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "db_client_history" ADD CONSTRAINT "db_client_history_environment_id_fkey" FOREIGN KEY ("environment_id") REFERENCES "environments"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "db_client_saved_queries" ADD CONSTRAINT "db_client_saved_queries_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE;--> statement-breakpoint

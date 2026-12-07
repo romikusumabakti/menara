@@ -284,6 +284,50 @@ vi.mock("mssql", async () => {
           this.emit("done", { rowsAffected: [4] });
           return;
         }
+        if (text.startsWith("select dates")) {
+          // As tedious with useUTC: the wall clock in the UTC fields, the
+          // digits past the millisecond in nanosecondsDelta (seconds).
+          const at = (iso: string, delta = 0) =>
+            Object.defineProperty(new Date(iso), "nanosecondsDelta", {
+              value: delta,
+              enumerable: false,
+            });
+          this.emit("recordset", [
+            {
+              index: 0,
+              name: "d2",
+              scale: 7,
+              type: { declaration: "datetime2" },
+            },
+            { index: 1, name: "d", type: { declaration: "date" } },
+            { index: 2, name: "t", scale: 3, type: { declaration: "time" } },
+            {
+              index: 3,
+              name: "dt",
+              scale: 3,
+              type: { declaration: "datetime" },
+            },
+            { index: 4, name: "sdt", type: { declaration: "smalldatetime" } },
+            {
+              index: 5,
+              name: "dto",
+              scale: 7,
+              type: { declaration: "datetimeoffset" },
+            },
+            { index: 6, name: "n", type: { declaration: "int" } },
+          ]);
+          this.emit("row", [
+            at("2026-01-02T03:04:05.123Z", 0.0000456),
+            at("2026-01-02T00:00:00.000Z"),
+            at("1970-01-01T13:14:15.678Z"),
+            at("2026-01-02T03:04:05.127Z"),
+            at("2026-01-02T03:04:00.000Z"),
+            at("2026-01-01T20:04:05.100Z", 0.0000002),
+            7,
+          ]);
+          this.emit("done", { rowsAffected: [1] });
+          return;
+        }
         const second = () => {
           this.emit("recordset", [
             { index: 0, name: "total", type: { declaration: "int" } },
@@ -805,6 +849,53 @@ describe("mssql handle", () => {
     ).rejects.toMatchObject({
       code: "dbClientAuthFailed",
     });
+  });
+});
+
+describe("engine text for dates and times", () => {
+  it("postgres.js returns date, time, timetz, timestamp and timestamptz as the engine's text", async () => {
+    await openDbHandle(target("postgres"), creds, client);
+    const options = pg.options[0] as {
+      types?: Record<
+        string,
+        { from?: number[]; parse?: (x: string) => unknown }
+      >;
+    };
+    const types = Object.values(options.types ?? {});
+    for (const oid of [1082, 1083, 1114, 1184, 1266]) {
+      const type = types.find((t) => t.from?.includes(oid));
+      expect(type, String(oid)).toBeDefined();
+      expect(type?.parse?.("2026-01-02 03:04:05.123456")).toBe(
+        "2026-01-02 03:04:05.123456"
+      );
+    }
+  });
+
+  it("SQL Server dates and times come back as the engine's text, to the column's scale", async () => {
+    const handle = await openDbHandle(target("mssql"), creds, client);
+    expect(
+      (ms.config.at(-1) as { options: Record<string, unknown> }).options
+    ).toMatchObject({ useUTC: true });
+    const result = await handle.run("select dates");
+    expect(result.rows[0]).toEqual([
+      "2026-01-02 03:04:05.1230456",
+      "2026-01-02",
+      "13:14:15.678",
+      "2026-01-02 03:04:05.127",
+      "2026-01-02 03:04:00",
+      "2026-01-01 20:04:05.1000002 +00:00",
+      7,
+    ]);
+    expect(result.columns.map((c) => c.type)).toEqual([
+      "datetime2",
+      "date",
+      "time",
+      "datetime",
+      "smalldatetime",
+      "datetimeoffset",
+      "int",
+    ]);
+    await handle.close();
   });
 });
 

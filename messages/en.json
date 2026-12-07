@@ -1927,7 +1927,7 @@
     "dbClientStatementFailed": "The statement failed ({engineCode}): {message}",
     "dbClientCancelled": "The statement was cancelled.",
     "dbClientStatementTimeout": "The statement ran longer than {seconds} seconds and was stopped.",
-    "dbClientRequestTooLarge": "The request is too large (more than {max} MiB).",
+    "dbClientRequestTooLarge": "The request is too large (more than {max} KiB).",
     "dbClientSavedQueryInvalid": "The saved query can't be saved: {reason, select, name {give it a name of at most {max} characters} text {its SQL must not be empty or longer than {max} characters} database {the database name must not be empty or longer than {max} characters} other {a field is invalid}}.",
     "dbClientSavedQueryReadOnly": "Only the author of this saved query can change it.",
     "dbClientSavedQueryLimit": "You already have {max} saved queries in this project. Delete some first.",

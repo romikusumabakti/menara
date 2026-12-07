@@ -10,6 +10,10 @@ import {
   watchMainSocket,
 } from "@/lib/db-client/pager";
 import { type DbTarget, openTargetSocket } from "@/lib/db-client/target";
+import {
+  MSSQL_TEMPORAL_TYPES,
+  mssqlTemporalText,
+} from "@/lib/db-client/temporal";
 
 // SQL Server: mssql (tedious) with the `connector` option and the socket
 // shim, one pooled connection kept open for the session. Statements without
@@ -30,6 +34,7 @@ import { type DbTarget, openTargetSocket } from "@/lib/db-client/target";
 type MssqlColumn = {
   name: string;
   nullable?: boolean;
+  scale?: number;
   type?: { declaration?: string; name?: string };
 };
 
@@ -74,6 +79,9 @@ export async function openMssql(
     options: {
       encrypt: true,
       trustServerCertificate: target.tls?.trustServerCertificate ?? true,
+      // Naive dates and times in the Date's UTC fields, whatever the
+      // process's time zone (lib/db-client/temporal makes them text).
+      useUTC: true,
       connector,
     },
   } as unknown as mssql.config);
@@ -99,6 +107,8 @@ export async function openMssql(
         request.input(`p${i + 1}`, value);
       });
       let columns: ColumnMeta[] = [];
+      // Per column: the temporal type and scale to print as engine text.
+      let temporal: ([string, number | undefined] | null)[] = [];
       // Result sets seen so far; only the first one's rows are read.
       let recordsets = 0;
       let affected = 0;
@@ -114,6 +124,10 @@ export async function openMssql(
       request.on("recordset", (cols: MssqlColumn[]) => {
         recordsets += 1;
         if (recordsets > 1) return;
+        temporal = cols.map((c) => {
+          const type = c.type?.declaration ?? c.type?.name ?? "";
+          return MSSQL_TEMPORAL_TYPES.has(type) ? [type, c.scale] : null;
+        });
         columns = cols.map((c) => ({
           name: c.name,
           type: c.type?.declaration ?? c.type?.name ?? "unknown",
@@ -122,7 +136,13 @@ export async function openMssql(
       });
       request.on("row", (row: unknown[]) => {
         if (truncating || recordsets > 1) return;
-        if (!pager.push(row)) {
+        const cells = temporal.some(Boolean)
+          ? row.map((value, i) => {
+              const t = temporal[i];
+              return t ? mssqlTemporalText(t[0], t[1], value) : value;
+            })
+          : row;
+        if (!pager.push(cells)) {
           truncating = true;
           request.cancel();
         }

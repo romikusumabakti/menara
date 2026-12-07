@@ -1927,7 +1927,7 @@
     "dbClientStatementFailed": "Pernyataan gagal ({engineCode}): {message}",
     "dbClientCancelled": "Pernyataan dibatalkan.",
     "dbClientStatementTimeout": "Pernyataan berjalan lebih dari {seconds} detik dan dihentikan.",
-    "dbClientRequestTooLarge": "Permintaannya terlalu besar (lebih dari {max} MiB).",
+    "dbClientRequestTooLarge": "Permintaannya terlalu besar (lebih dari {max} KiB).",
     "dbClientSavedQueryInvalid": "Kueri tidak dapat disimpan: {reason, select, name {beri nama paling banyak {max} karakter} text {SQL-nya tidak boleh kosong atau lebih dari {max} karakter} database {nama basis data tidak boleh kosong atau lebih dari {max} karakter} other {ada isian yang tidak valid}}.",
     "dbClientSavedQueryReadOnly": "Hanya pembuat kueri tersimpan ini yang dapat mengubahnya.",
     "dbClientSavedQueryLimit": "Anda sudah punya {max} kueri tersimpan di proyek ini. Hapus beberapa terlebih dahulu.",

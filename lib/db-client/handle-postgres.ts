@@ -72,6 +72,21 @@ const PG_TYPES: Record<number, string> = {
 
 type PgColumn = { name: string; type: number };
 
+// Dates and times as the engine's own text: postgres.js would parse date,
+// timestamp and timestamptz into a JS Date, which reads a naive timestamp
+// in the process's time zone and drops the microseconds; the grid sends key
+// values back, so they must stay exact. date, time, timetz, timestamp,
+// timestamptz (their arrays parse element by element through these).
+const ENGINE_TEXT_TYPES = {
+  engineTextTemporal: {
+    to: 1114,
+    from: [1082, 1083, 1114, 1184, 1266],
+    parse: (text: string) => text,
+    serialize: (value: unknown) =>
+      value instanceof Date ? value.toISOString() : String(value),
+  },
+};
+
 export async function openPostgres(
   target: DbTarget,
   creds: DbCredentials,
@@ -97,6 +112,7 @@ export async function openPostgres(
     keep_alive: null,
     backoff: false,
     onnotice: false,
+    types: ENGINE_TEXT_TYPES,
     // The first socket is the session's own; later ones carry cancel
     // requests.
     socket: async (_options: unknown, host: string, port: number) =>

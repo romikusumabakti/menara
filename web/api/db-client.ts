@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { parseResponse } from "hono/client";
+import { type InferRequestType, parseResponse } from "hono/client";
 import { api, NO_REFETCH, type PostJson } from "@/web/api/client";
 import { queryClient, REMOTE_PROBE } from "@/web/query-client";
 
@@ -156,15 +156,12 @@ export async function createSavedQuery(input: Body<"saved-queries">) {
   return saved;
 }
 
-export async function updateSavedQuery(
-  id: string,
-  patch: {
-    name?: string;
-    text?: string;
-    database?: string | null;
-    shared?: boolean;
-  }
-) {
+/** The fields a saved-query change may carry, as the route takes them. */
+export type SavedQueryPatch = InferRequestType<
+  (typeof routes)["saved-queries"][":id"]["$patch"]
+>["json"];
+
+export async function updateSavedQuery(id: string, patch: SavedQueryPatch) {
   const saved = await parseResponse(
     routes["saved-queries"][":id"].$patch(
       { param: { id }, json: patch },

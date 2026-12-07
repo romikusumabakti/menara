@@ -89,7 +89,7 @@ vi.mock("@/server/services/db-client-queries", async (importOriginal) => ({
 }));
 
 const { app } = await import("@/server/app");
-const { RUN_BODY_LIMIT, EDITS_BODY_LIMIT } = await import(
+const { RUN_BODY_LIMIT, EDITS_BODY_LIMIT, SMALL_BODY_LIMIT } = await import(
   "@/server/routes/db-client"
 );
 
@@ -405,6 +405,39 @@ describe("grid edits", () => {
     });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: "dbClientNoTransaction" });
+  });
+});
+
+describe("small bodies", () => {
+  it("refuses cancel, more, commit and rollback bodies past 16 KiB by code", async () => {
+    expect(SMALL_BODY_LIMIT).toBe(16 * 1024);
+    const pad = "x".repeat(SMALL_BODY_LIMIT);
+    for (const path of [
+      "/cancel",
+      "/more",
+      "/edits/commit",
+      "/edits/rollback",
+    ]) {
+      const res = await post(path, {
+        environmentId: ENV_ID,
+        database: DB,
+        cursorId: QUERY_ID,
+        pad,
+      });
+      expect(res.status, path).toBe(413);
+      expect(await res.json(), path).toMatchObject({
+        code: "dbClientRequestTooLarge",
+        params: { max: 16 },
+      });
+    }
+    for (const fn of [
+      cores.cancelQueryFor,
+      cores.fetchMoreFor,
+      cores.commitFor,
+      cores.rollbackFor,
+    ]) {
+      expect(fn).not.toHaveBeenCalled();
+    }
   });
 });
 

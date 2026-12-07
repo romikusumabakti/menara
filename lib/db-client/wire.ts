@@ -5,7 +5,9 @@
 // - binary (bytea, varbinary, BLOB) → `{ bytes: "<hex>" }` (a string cell
 //   is always text);
 // - bigint, NaN and ±Infinity → their text (JSON has no such numbers);
-// - dates → ISO 8601 text;
+// - dates and times already arrive as the engine's text (postgres.js
+//   parsers, tedious via lib/db-client/temporal, mysql2 dateStrings); a
+//   Date that still gets here → ISO 8601 text;
 // - anything structured was already made JSON text by the cores.
 
 export type WireCell = string | number | boolean | null | { bytes: string };

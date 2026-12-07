@@ -207,13 +207,13 @@ export function dbClientScriptTooLarge(max: number): CodedHTTPException {
   );
 }
 
-/** A request body past the route's limit (`max` in MiB), before it is parsed. */
+/** A request body past the route's limit (`max` in KiB), before it is parsed. */
 export function dbClientRequestTooLarge(maxBytes: number): CodedHTTPException {
-  const max = Math.floor(maxBytes / (1024 * 1024));
+  const max = Math.floor(maxBytes / 1024);
   return new CodedHTTPException(
     413,
     "dbClientRequestTooLarge",
-    `The request is larger than ${max} MiB`,
+    `The request is larger than ${max} KiB`,
     { max }
   );
 }

@@ -4045,6 +4045,8 @@ export const dbClientSavedQueries = pgTable(
       .on(t.projectId)
       .where(sql`${t.shared}`),
     index("db_client_saved_queries_environment_idx").on(t.environmentId),
+    // The user's cascade on delete.
+    index("db_client_saved_queries_user_idx").on(t.userId),
   ]
 );
 

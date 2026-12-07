@@ -1927,7 +1927,7 @@
     "dbClientStatementFailed": "语句执行失败（{engineCode}）：{message}",
     "dbClientCancelled": "语句已取消。",
     "dbClientStatementTimeout": "语句运行超过 {seconds} 秒，已被停止。",
-    "dbClientRequestTooLarge": "请求过大（超过 {max} MiB）。",
+    "dbClientRequestTooLarge": "请求过大（超过 {max} KiB）。",
     "dbClientSavedQueryInvalid": "无法保存查询：{reason, select, name {名称最多 {max} 个字符且不能为空} text {SQL 不能为空且不能超过 {max} 个字符} database {数据库名称不能为空且不能超过 {max} 个字符} other {有字段无效}}。",
     "dbClientSavedQueryReadOnly": "只有此已保存查询的作者才能修改它。",
     "dbClientSavedQueryLimit": "你在此项目中已有 {max} 个已保存查询。请先删除一些。",

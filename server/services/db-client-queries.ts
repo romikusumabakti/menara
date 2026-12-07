@@ -1,4 +1,15 @@
-import { and, asc, count, desc, eq, gt, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
 import {
   type AccessScope,
   requireProjectPermissionIn,
@@ -30,7 +41,8 @@ import type { RecordedRun } from "@/server/services/db-client";
 // (never results). Runs that were refused before anything ran (the typed
 // confirm, a busy session, no access, a teardown) are not history: nothing
 // ran, and the editor still holds the text. Private to its author; kept 90
-// days and the newest 500 runs per user per database, pruned on write.
+// days and the newest 500 runs per user per database, pruned on write (the
+// expired runs in batches of HISTORY_PRUNE_BATCH; the list never shows them).
 //
 // Saved queries: their author's; `shared` ones are visible to the project's
 // members who hold database:query (the same permission every route here
@@ -43,6 +55,9 @@ export const HISTORY_MAX_RUNS = 500;
 // The start of a longer script is kept (textTruncated).
 export const HISTORY_TEXT_LIMIT = 100_000;
 export const HISTORY_PAGE = 50;
+// Expired runs (anyone's) deleted per write, at most: a backlog drains over
+// the next writes without one write paying for all of it.
+export const HISTORY_PRUNE_BATCH = 200;
 export const SAVED_QUERY_NAME_LIMIT = 200;
 export const SAVED_QUERY_TEXT_LIMIT = 100_000;
 const DATABASE_NAME_LIMIT = 256;
@@ -88,9 +103,17 @@ export async function recordDbClientHistory(run: RecordedRun): Promise<void> {
       errorCode: run.errorCode,
       rowsAffected: run.rowsAffected,
     });
+    // Rows another write is pruning are skipped, not waited for.
+    const expired = tx
+      .select({ id: dbClientHistory.id })
+      .from(dbClientHistory)
+      .where(lt(dbClientHistory.createdAt, retentionStart))
+      .orderBy(asc(dbClientHistory.createdAt))
+      .limit(HISTORY_PRUNE_BATCH)
+      .for("update", { skipLocked: true });
     await tx
       .delete(dbClientHistory)
-      .where(lt(dbClientHistory.createdAt, retentionStart));
+      .where(inArray(dbClientHistory.id, expired));
     // The newest 500 by id (uuidv7: creation order); none to cut while
     // there are fewer (the subquery is null).
     const cutoff = tx
@@ -300,30 +323,38 @@ export async function createSavedQueryFor(
     text: input.text,
     database: input.database,
   });
-  const [held] = await db
-    .select({ n: count() })
-    .from(dbClientSavedQueries)
-    .where(
-      and(
-        eq(dbClientSavedQueries.projectId, projectId),
-        eq(dbClientSavedQueries.userId, scope.userId)
-      )
+  // The count and the insert under one lock per user and project, so
+  // parallel saves can't pass the cap together.
+  const row = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`db_client_saved_queries|${scope.userId}|${projectId}`}, 0))`
     );
-  if ((held?.n ?? 0) >= SAVED_QUERIES_PER_USER) {
-    throw dbClientSavedQueryLimit(SAVED_QUERIES_PER_USER);
-  }
-  const [row] = await db
-    .insert(dbClientSavedQueries)
-    .values({
-      userId: scope.userId,
-      projectId,
-      environmentId: input.environmentId,
-      database: fields.database ?? null,
-      name: fields.name as string,
-      text: fields.text as string,
-      shared: input.shared,
-    })
-    .returning();
+    const [held] = await tx
+      .select({ n: count() })
+      .from(dbClientSavedQueries)
+      .where(
+        and(
+          eq(dbClientSavedQueries.projectId, projectId),
+          eq(dbClientSavedQueries.userId, scope.userId)
+        )
+      );
+    if ((held?.n ?? 0) >= SAVED_QUERIES_PER_USER) {
+      throw dbClientSavedQueryLimit(SAVED_QUERIES_PER_USER);
+    }
+    const [inserted] = await tx
+      .insert(dbClientSavedQueries)
+      .values({
+        userId: scope.userId,
+        projectId,
+        environmentId: input.environmentId,
+        database: fields.database ?? null,
+        name: fields.name as string,
+        text: fields.text as string,
+        shared: input.shared,
+      })
+      .returning();
+    return inserted;
+  });
   if (!row) throw new Error("Saving the query returned no row");
   return viewOf(scope, row, await authorNameOf(scope.userId));
 }
@@ -338,8 +369,8 @@ async function authorNameOf(userId: string): Promise<string | null> {
 }
 
 /**
- * A saved query the caller can see: its project visible with
- * database:query (else 404/403) and the query theirs or shared (else 404).
+ * A saved query the caller can see: theirs or shared (else 404), in a
+ * project visible to them with database:query (else 404/403).
  */
 async function visibleSavedQuery(
   scope: AccessScope,
@@ -351,9 +382,10 @@ async function visibleSavedQuery(
     .from(dbClientSavedQueries)
     .where(eq(dbClientSavedQueries.id, id))
     .limit(1);
-  if (!row) notFound();
+  // Someone else's private query doesn't exist for the caller, whatever
+  // their access to its project (no existence oracle by status).
+  if (!row || (row.userId !== scope.userId && !row.shared)) notFound();
   await requireProjectPermissionIn(scope, { projectId: row.projectId }, QUERY);
-  if (row.userId !== scope.userId && !row.shared) notFound();
   return row;
 }
 

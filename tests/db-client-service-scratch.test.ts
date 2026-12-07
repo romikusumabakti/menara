@@ -336,6 +336,53 @@ describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
     expect(JSON.stringify(state.activity)).not.toContain("Edited Label");
   }, 30_000);
 
+  it("returns dates and times as the engine's text and edits a row keyed on a timestamp(6)", async () => {
+    // A process clock far from UTC: a Date in between would shift the wall
+    // clock and drop the microseconds.
+    const tz = process.env.TZ;
+    process.env.TZ = "Asia/Jakarta";
+    try {
+      expect(new Date("2026-01-02T00:00:00Z").getTimezoneOffset()).toBe(-420);
+      psql(
+        DB,
+        `create table stamps (at timestamp(6) primary key, d date, t time(6), tz timestamptz(6), label text);
+         insert into stamps values ('2026-01-02 03:04:05.123456', '2026-01-02', '13:14:15.654321', '2026-01-02 03:04:05.123456+00', 'a');
+         grant select, insert, update, delete on stamps to ${LOGINS.data.user}, ${LOGINS.full.user};
+         grant select on stamps to ${LOGINS.read.user};`
+      );
+      state.kind = "dev";
+      const run = await svc.runQueryFor(
+        scope("qa"),
+        ENV_ID,
+        DB,
+        "set timezone = 'UTC'; select at, d, t, tz from stamps"
+      );
+      const result = run.results[1] as { rows: unknown[][] };
+      expect(result.rows[0]).toEqual([
+        "2026-01-02 03:04:05.123456",
+        "2026-01-02",
+        "13:14:15.654321",
+        "2026-01-02 03:04:05.123456+00",
+      ]);
+      const applied = await svc.applyEditsFor(scope("qa"), ENV_ID, DB, [
+        {
+          table: { schema: "public", name: "stamps" },
+          op: "update",
+          key: { at: result.rows[0]?.[0] },
+          values: { label: "edited" },
+        },
+      ]);
+      expect(
+        applied.results.map((r) => ("rowsAffected" in r ? r.rowsAffected : r))
+      ).toEqual([1]);
+      await svc.commitFor(scope("qa"), ENV_ID, DB);
+      expect(psql(DB, "select label from stamps")).toBe("edited");
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  }, 30_000);
+
   it("rolls an idle transaction back after the (shortened) idle time and records it", async () => {
     await svc.resetDbClientSessionsForTests({ txIdleMs: 700 });
     state.kind = "dev";

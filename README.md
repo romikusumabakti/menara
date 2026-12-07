@@ -55,7 +55,8 @@ Work is organised as **projects**, each with **environments** (Dev, QA, Demo,
 - A setup wizard that prepares the server, database and address, then deploys
   the first build. It can also start from a copy of another environment.
 - Services with their logs and actions, variables (secrets encrypted at rest),
-  and databases with backup, restore and provisioning.
+  and databases with backup, restore (keeping the previous version, with Undo,
+  see [`docs/database-restore.md`](docs/database-restore.md)) and provisioning.
 - Mail capture through Mailpit, mock time, and a history of everything done to
   the environment.
 
@@ -227,6 +228,8 @@ If the plan looks right, run it again without `--dry-run`.
 
 - [`docs/deploy.md`](docs/deploy.md): deploys, locks, health checks, rollback,
   and what CI has to send
+- [`docs/database-restore.md`](docs/database-restore.md): how a restore keeps
+  the previous version, Undo, disk needs and the restore errors
 - [`docs/time-mocking-api.md`](docs/time-mocking-api.md): the clock contract
   and how to implement it
 - [`docs/jira.md`](docs/jira.md): Jira sync

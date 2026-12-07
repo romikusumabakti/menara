@@ -593,6 +593,70 @@ exit 0
     });
   });
 
+  describe("pgRestorePipeline dump guard", () => {
+    // The real pipeline's reader + guard + role filter, psql swapped for a
+    // sink that reports what reached it.
+    function load(dump: string, gzip = false) {
+      const dir = mkdtempSync(join(tmpdir(), "pg-dump-guard-"));
+      const source = join(dir, gzip ? "dump.sql.gz" : "dump.sql");
+      writeFileSync(
+        source,
+        gzip
+          ? (spawnSync("gzip", ["-c"], { input: dump }).stdout as Buffer)
+          : dump
+      );
+      const cmd = pgRestorePipeline("heron2", source, gzip)
+        .replace(/roles=\$\(psql [^)]*\)/, "roles=$(printf '%s\\n' postgres)")
+        .replace(/ \| psql .*$/, " | { cat; echo REACHED; }");
+      const out = spawnSync("bash", ["-c", cmd], { encoding: "utf8" });
+      rmSync(dir, { recursive: true });
+      return out;
+    }
+
+    for (const line of [
+      "\\connect other",
+      "\\c other",
+      "  \\C other",
+      "CREATE DATABASE other;",
+      "create   database other;",
+      "\tDROP DATABASE IF EXISTS other;",
+    ]) {
+      it(`refuses ${JSON.stringify(line)}`, () => {
+        for (const gzip of [false, true]) {
+          const out = load(`SELECT 1;\n${line}\nSELECT 2;\n`, gzip);
+          expect(out.status).toBe(3);
+          expect(out.stderr).toMatch(
+            /restoreDumpUnsupported: (\\connect|CREATE DATABASE|DROP DATABASE)/
+          );
+          // psql only ever saw what came before the line.
+          expect(out.stdout).not.toContain("SELECT 2;");
+          expect(out.stdout).not.toContain(line.trim());
+        }
+      });
+    }
+
+    it("passes Menara's own dumps, \\copy, COPY data and look-alikes", () => {
+      const dump = [
+        "SET statement_timeout = 0;",
+        "\\restrict abc",
+        "DROP TABLE IF EXISTS public.t;",
+        "CREATE TABLE public.t (v text);",
+        "COPY public.t (v) FROM stdin;",
+        "\\connect inside copy data",
+        "CREATE DATABASE inside copy data",
+        "\\.",
+        "\\copy public.t to stdout",
+        "SELECT 'DROP DATABASE x';",
+        "CREATE DATABASES_LOOKALIKE;",
+        "\\unrestrict abc",
+        "",
+      ].join("\n");
+      const out = load(dump);
+      expect(out.status).toBe(0);
+      expect(out.stdout).toBe(`${dump}REACHED\n`);
+    });
+  });
+
   describe("pgRestorePipeline role filter", () => {
     // Run the real pipeline's reader + awk stage against a dump fixture, with
     // psql swapped for the role list and for a sink, so the test exercises the

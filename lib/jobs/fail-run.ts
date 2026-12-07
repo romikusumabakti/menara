@@ -7,6 +7,7 @@ import {
   isDiskFullOutput,
 } from "@/lib/disk/errors";
 import type { CodedRunError } from "@/lib/disk/types";
+import { CodedRunFailure } from "@/lib/jobs/coded-run-failure";
 import { RemoteCommandError } from "@/lib/remote-command-error";
 import { failRun } from "@/lib/run-progress";
 
@@ -30,8 +31,8 @@ export async function serverLabel(target: FailTarget): Promise<string> {
 
 /**
  * What to store for a failed run: a coded `diskFull` failure when the error is
- * a DiskFullError or a remote command whose output says the disk is full,
- * otherwise the plain message. Output is checked in full, before any caller
+ * a DiskFullError or a remote command whose output says the disk is full, the
+ * code of a CodedRunFailure, otherwise the plain message. Output is checked in full, before any caller
  * shortens it to one line.
  */
 export async function runFailureFrom(
@@ -39,6 +40,9 @@ export async function runFailureFrom(
   target?: FailTarget
 ): Promise<string | CodedRunError> {
   if (err instanceof DiskFullError) {
+    return { message: err.message, code: err.code, params: { ...err.params } };
+  }
+  if (err instanceof CodedRunFailure) {
     return { message: err.message, code: err.code, params: { ...err.params } };
   }
   const message = err instanceof Error ? err.message : String(err);

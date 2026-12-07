@@ -148,7 +148,15 @@ function DatabasesContent({
   const allProjects = useSuspenseQuery(listEnvironmentsQuery()).data;
   const databases = dbResult.success
     ? dbResult.data
-    : [{ name: dbService(environment).dbName ?? "", isDefault: true }];
+    : [
+        {
+          name: dbService(environment).dbName ?? "",
+          isDefault: true,
+          hasPreviousCopy: false,
+          hasUnrecordedPreviousCopy: false,
+        },
+      ];
+  const orphanedCopies = dbResult.success ? dbResult.orphanedCopies : [];
   const listError = dbResult.success ? null : dbResult.error;
   const backups = backupResult.success ? backupResult.data : [];
   const backupListError = backupResult.success ? null : backupResult.error;
@@ -157,6 +165,7 @@ function DatabasesContent({
     <DatabasesTabs
       environment={environment}
       databases={databases}
+      orphanedCopies={orphanedCopies}
       backups={backups}
       allProjects={allProjects}
       listError={listError}

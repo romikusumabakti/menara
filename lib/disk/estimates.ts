@@ -274,21 +274,17 @@ export function backupNeededBytes(estimate: number | null): number {
 
 /**
  * Data directory for a restore: max(2 GiB, 3 × a `.gz` file or 1.2 × a `.sql`
- * / `.bak` file, minus the current size of the database being replaced, which
- * frees its space); 2 GiB when the file's size is unknown. An unknown current
- * size subtracts nothing.
+ * / `.bak` file); 2 GiB when the file's size is unknown. Nothing is
+ * subtracted for the database being replaced: a restore loads next to it and
+ * the live database (and its previous copy) stay until the swap succeeds.
  */
 export function restoreNeededBytes(
   filename: string,
-  fileBytes: number | null,
-  replacedBytes: number | null = null
+  fileBytes: number | null
 ): number {
   if (fileBytes === null) return RESTORE_MIN_BYTES;
   const factor = filename.endsWith(".gz") ? 3 : 1.2;
-  return Math.max(
-    RESTORE_MIN_BYTES,
-    Math.ceil(fileBytes * factor) - (replacedBytes ?? 0)
-  );
+  return Math.max(RESTORE_MIN_BYTES, Math.ceil(fileBytes * factor));
 }
 
 /** Target backup folder of a cross-environment transfer: file + 1 GiB. */

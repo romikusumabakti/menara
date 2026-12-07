@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { safetyDumpFilename } from "@/lib/db-restore/names";
 
 // A shared database binding lives in a Postgres container that other
 // environments use too. A caller without org server:manage (a project
@@ -133,6 +134,13 @@ const ssh = vi.hoisted(() => ({
   streamRemoteCommand: vi.fn(),
 }));
 vi.mock("@/lib/ssh", () => ssh);
+// No previous copy is recorded anywhere (lib/db-restore/copies).
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  recordedSwapCopies: async () => [],
+  recordedDumpCopiesOnServer: async () => [],
+  getPreviousCopy: async () => null,
+}));
 
 const { createDatabase, dropDatabase, getDatabaseList, renameDatabase } =
   await import("@/server/services/databases");
@@ -261,6 +269,20 @@ describe("database operations on a shared binding (maintainer)", () => {
     await expect(createDatabaseBackup(ENV_ID)).resolves.toEqual({
       runId: "run-1",
     });
+  });
+
+  it("restores from the safety dump of its own database, never another's", async () => {
+    const at = new Date("2026-12-05T10:20:30Z");
+    await expect(
+      restoreDatabaseBackup(ENV_ID, {
+        filename: safetyDumpFilename("cnry_sandbox1", at, "sql.gz"),
+      })
+    ).resolves.toEqual({ runId: "run-1" });
+    await expect(
+      restoreDatabaseBackup(ENV_ID, {
+        filename: safetyDumpFilename("hris_acme", at, "sql.gz"),
+      })
+    ).rejects.toMatchObject(forbidden);
   });
 
   it("refuses a backup or restore with 409 teardownRunning while the environment is being deleted", async () => {

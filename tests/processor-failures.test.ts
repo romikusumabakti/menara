@@ -17,6 +17,7 @@ const progress = vi.hoisted(() => ({
   appendRunOutput: vi.fn(async () => {}),
   completeRun: vi.fn(async () => {}),
   failRun: vi.fn(async () => true),
+  claimRun: vi.fn(async () => true),
 }));
 vi.mock("@/lib/run-progress", () => progress);
 
@@ -65,6 +66,30 @@ const environments: Record<string, EnvironmentWithServers> = {
 };
 vi.mock("@/lib/environments", () => ({
   loadEnvironmentWithServers: async (id: string) => environments[id],
+}));
+
+// The swap restore's bookkeeping, location lock and run actor.
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  getPreviousCopy: async () => null,
+  setPreviousCopy: async () => null,
+}));
+vi.mock("@/lib/db-restore/lock", async (importOriginal) => {
+  const withLock = async (
+    _loc: unknown,
+    _engine: unknown,
+    _database: unknown,
+    fn: (lock: unknown) => Promise<unknown>
+  ) => await fn({ held: () => true, assertHeld: () => {} });
+  return {
+    ...(await importOriginal<typeof import("@/lib/db-restore/lock")>()),
+    withDatabaseLocationLock: withLock,
+    withWorkerLocationLock: withLock,
+  };
+});
+vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),
+  getRunActor: async () => null,
 }));
 
 const { processJob } = await import("@/lib/jobs/processor");

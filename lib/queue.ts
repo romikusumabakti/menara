@@ -48,6 +48,23 @@ export type JobMap = {
     // an environment sharing the target's DB location (see dbLocationMatches), so
     // the target DB server reaches the source's backup dir without a file transfer.
     sourceEnvironmentId?: string;
+    // Worker-only: the folder of a safety dump being restored by Undo, from
+    // the previous-copy record (never from a client). Same server and
+    // location as the target, so no transfer; the worker re-checks it
+    // against the record.
+    sourceFolder?: string;
+  };
+  // Undo a swap restore (D ↔ D__previous, or D__previous → D when D is gone)
+  // and delete a swap restore's previous copy (lib/jobs/previous-copy).
+  "db/previous-copy.undo.requested": {
+    environmentId: string;
+    database: string;
+    runId: string;
+  };
+  "db/previous-copy.delete.requested": {
+    environmentId: string;
+    database: string;
+    runId: string;
   };
   "db/database.create.requested": {
     environmentId: string;

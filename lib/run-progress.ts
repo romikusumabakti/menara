@@ -76,6 +76,24 @@ export async function appendRunOutput(
 }
 
 /**
+ * Appends `line` only when the run is still `started` with nothing logged
+ * yet, as one statement: true for the one delivery of a job that may run
+ * its work, false for any later one (a job redelivered after the worker
+ * stopped during it, or a run already closed).
+ */
+export async function claimRun(runId: string, line: string): Promise<boolean> {
+  const formatted = `[${new Date().toISOString()}] ${line}\n`;
+  const claimed = await db
+    .update(runs)
+    .set({ output: formatted })
+    .where(
+      and(eq(runs.id, runId), eq(runs.status, "started"), eq(runs.output, ""))
+    )
+    .returning({ id: runs.id });
+  return claimed.length > 0;
+}
+
+/**
  * `onlyIfStarted` makes the transition conditional on the run still being
  * `started`, so a job redelivered after the run was closed (provision runs)
  * can't flip a failed run to success or vice versa.

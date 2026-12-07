@@ -14,7 +14,8 @@ vi.mock("@/lib/ssh", () => ({
   executeRemoteCommand: async (creds: { run?: string }, command: string) => {
     calls.push(command);
     runs.push(creds.run);
-    return "";
+    // The safety dump's name is free.
+    return command.includes("echo present") ? "absent\n" : "";
   },
   downloadRemoteFile: async (creds: { run?: string }) => {
     runs.push(creds.run);
@@ -32,6 +33,8 @@ const db = (dbKind: string | null, dbName: string) => ({
   dbName,
   dbRole: dbKind === "shared" ? dbName : null,
   dbKind,
+  databaseHostId:
+    dbKind === "shared" ? "0197f3a0-1b2c-7def-8000-0123456789d1" : null,
   dbBackupPath: "/var/lib/postgresql/backups",
   serviceType: "docker",
   serviceName: "acme-postgres",
@@ -59,6 +62,31 @@ vi.mock("@/lib/run-progress", () => ({
   appendRunOutput: async () => {},
   completeRun: async () => {},
   failRun: async () => {},
+  claimRun: async () => true,
+}));
+
+// The swap restore's bookkeeping, location lock and run actor.
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  getPreviousCopy: async () => null,
+  setPreviousCopy: async () => null,
+}));
+vi.mock("@/lib/db-restore/lock", async (importOriginal) => {
+  const withLock = async (
+    _loc: unknown,
+    _engine: unknown,
+    _database: unknown,
+    fn: (lock: unknown) => Promise<unknown>
+  ) => await fn({ held: () => true, assertHeld: () => {} });
+  return {
+    ...(await importOriginal<typeof import("@/lib/db-restore/lock")>()),
+    withDatabaseLocationLock: withLock,
+    withWorkerLocationLock: withLock,
+  };
+});
+vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),
+  getRunActor: async () => null,
 }));
 
 const { processJob } = await import("@/lib/jobs/processor");

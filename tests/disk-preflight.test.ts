@@ -226,11 +226,10 @@ describe("thresholds", () => {
     expect(restoreNeededBytes("acme.bak", null)).toBe(2 * GiB);
   });
 
-  it("restore subtracts the size of the database it replaces", () => {
-    // 30 GiB .bak over an existing 30 GiB database: 36 - 30 = 6 GiB.
-    expect(restoreNeededBytes("acme.bak", 30 * GiB, 30 * GiB)).toBe(6 * GiB);
-    expect(restoreNeededBytes("acme.sql.gz", 2 * GiB, 5 * GiB)).toBe(2 * GiB);
-    expect(restoreNeededBytes("acme.bak", 30 * GiB, null)).toBe(36 * GiB);
+  it("restore subtracts nothing: the live database stays until the swap", () => {
+    // 30 GiB .bak over an existing 30 GiB database still needs 36 GiB.
+    expect(restoreNeededBytes("acme.bak", 30 * GiB)).toBe(36 * GiB);
+    expect(restoreNeededBytes.length).toBe(2);
   });
 
   it("a transfer target needs the file plus 1 GiB", () => {

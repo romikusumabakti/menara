@@ -1,0 +1,429 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "457d8b85-f3f4-495e-860c-fff81c9f612a",
+  "prevIds": [
+    "c67c8617-1b09-4aa7-89ec-53c8d195f9cf"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "database_previous_copies"
+      ],
+      "writes": [
+        "s|tbl|public.database_previous_copies",
+        "n|tbl|public.database_previous_copies",
+        "e|tbl|public.database_previous_copies",
+        "n|rel|public.database_previous_copies",
+        "n|type|public.database_previous_copies",
+        "n|rel|public.database_previous_copies_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "database_previous_copies",
+        "database_previous_copies_location_database_idx"
+      ],
+      "writes": [
+        "s|idx|public.database_previous_copies_location_database_idx",
+        "n|idx|public.database_previous_copies_location_database_idx",
+        "e|idx|public.database_previous_copies_location_database_idx",
+        "n|rel|public.database_previous_copies_location_database_idx"
+      ],
+      "reads": [
+        "n|tbl|public.database_previous_copies",
+        "n|sch|public",
+        "n|col|public.database_previous_copies.server_id",
+        "n|col|public.database_previous_copies.db_location",
+        "n|col|public.database_previous_copies.database"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "database_previous_copies"
+      ],
+      "writes": [
+        "s|fk|public.database_previous_copies.database_previous_copies_server_id_fkey",
+        "n|fk|public.database_previous_copies.database_previous_copies_server_id_fkey",
+        "e|fk|public.database_previous_copies.database_previous_copies_server_id_fkey",
+        "n|con|public.database_previous_copies.database_previous_copies_server_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.database_previous_copies",
+        "n|sch|public",
+        "n|tbl|public.servers",
+        "n|sch|public",
+        "n|col|public.database_previous_copies.server_id",
+        "n|col|public.servers.id",
+        "e|uniqueness|public.servers.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "database_previous_copies"
+      ],
+      "writes": [
+        "s|fk|public.database_previous_copies.database_previous_copies_run_id_fkey",
+        "n|fk|public.database_previous_copies.database_previous_copies_run_id_fkey",
+        "e|fk|public.database_previous_copies.database_previous_copies_run_id_fkey",
+        "n|con|public.database_previous_copies.database_previous_copies_run_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.database_previous_copies",
+        "n|sch|public",
+        "n|tbl|public.runs",
+        "n|sch|public",
+        "n|col|public.database_previous_copies.run_id",
+        "n|col|public.runs.id",
+        "e|uniqueness|public.runs.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "database_previous_copies"
+      ],
+      "writes": [
+        "s|fk|public.database_previous_copies.database_previous_copies_restored_by_fkey",
+        "n|fk|public.database_previous_copies.database_previous_copies_restored_by_fkey",
+        "e|fk|public.database_previous_copies.database_previous_copies_restored_by_fkey",
+        "n|con|public.database_previous_copies.database_previous_copies_restored_by_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.database_previous_copies",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.database_previous_copies.restored_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "database_previous_copies",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "server_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "db_location",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "database",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "mechanism",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "copy_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "size_bytes",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "source_backup",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "run_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "restored_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "created_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "database_previous_copies_location_database_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "server_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "db_location",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "database",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "database_previous_copies_server_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "server_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "servers",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "database_previous_copies_run_id_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "run_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "runs",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "database_previous_copies_restored_by_fkey",
+        "nameExplicit": true,
+        "columns": [
+          "restored_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "database_previous_copies_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "database_previous_copies_mechanism_check",
+        "value": "\"mechanism\" in ('swap', 'dump')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

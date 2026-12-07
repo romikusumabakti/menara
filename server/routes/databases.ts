@@ -7,7 +7,13 @@ import {
   getDatabaseList,
   renameDatabase,
 } from "@/server/services/databases";
-import { json, query } from "@/server/validation";
+import {
+  adoptPreviousCopy,
+  deletePreviousCopy,
+  getPreviousCopyFor,
+  undoRestore,
+} from "@/server/services/previous-copies";
+import { json, param, query } from "@/server/validation";
 
 export const databasesRouter = sessionRouter()
   // A synchronous SSH probe of the DB server: slow, so the client caches it
@@ -57,3 +63,28 @@ export const databasesRouter = sessionRouter()
       return c.json(await renameDatabase(environmentId, options));
     }
   );
+
+// The previous copy a restore kept of one database, mounted at
+// /api/environments. The name is bounded here and validated by the service
+// (the configured database may predate the identifier rule).
+const previousParam = param(
+  z.object({ id: uuidSchema, database: z.string().min(1).max(255) })
+);
+
+export const previousCopiesRouter = sessionRouter()
+  .get("/:id/databases/:database/previous", previousParam, async (c) => {
+    const { id, database } = c.req.valid("param");
+    return c.json(await getPreviousCopyFor(id, database));
+  })
+  .post("/:id/databases/:database/previous/undo", previousParam, async (c) => {
+    const { id, database } = c.req.valid("param");
+    return c.json(await undoRestore(id, database));
+  })
+  .post("/:id/databases/:database/previous/adopt", previousParam, async (c) => {
+    const { id, database } = c.req.valid("param");
+    return c.json(await adoptPreviousCopy(id, database));
+  })
+  .delete("/:id/databases/:database/previous", previousParam, async (c) => {
+    const { id, database } = c.req.valid("param");
+    return c.json(await deletePreviousCopy(id, database));
+  });

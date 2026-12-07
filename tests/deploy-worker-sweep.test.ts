@@ -13,6 +13,9 @@ const teardown = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/teardown/repository", () => teardown);
 vi.mock("@/lib/jobs/processor", () => ({ processJob: vi.fn() }));
+vi.mock("@/lib/db-restore/runs", () => ({
+  failInterruptedDatabaseRuns: vi.fn(async () => 0),
+}));
 const queue = vi.hoisted(() => ({
   TASKS_QUEUE: "test",
   createRedisConnection: vi.fn(),
@@ -37,6 +40,7 @@ vi.mock("bullmq", () => ({
   Worker: class {
     on() {}
     async close() {}
+    async run() {}
   },
 }));
 

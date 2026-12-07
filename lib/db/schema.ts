@@ -3833,3 +3833,58 @@ export const databaseBackups = pgTable(
     ),
   ]
 );
+
+// The single previous copy a safe restore keeps per database location: the
+// database `D__previous` (swap) or the safety dump file (dump) that holds what
+// the live database was before the last restore. Keyed by where the database
+// physically lives, not by environment, so two environments pointing at the
+// same database see the same row. db_location is `service:<serviceName>` for a
+// dedicated database and `binding:<databaseHostId>` for a shared one.
+export const databasePreviousCopies = pgTable(
+  "database_previous_copies",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    serverId: uuid("server_id")
+      .notNull()
+      .references(() => servers.id, {
+        name: "database_previous_copies_server_id_fkey",
+        onDelete: "cascade",
+      }),
+    dbLocation: text("db_location").notNull(),
+    database: text("database").notNull(),
+    // "swap" keeps a database, "dump" keeps a file.
+    mechanism: text("mechanism", { enum: ["swap", "dump"] }).notNull(),
+    // The previous database's name (swap) or the safety dump's file name (dump).
+    copyName: text("copy_name").notNull(),
+    // The absolute backup folder the safety dump was written to (dump); null
+    // for a swap copy. Environments sharing a database can have different
+    // backup folders, and a folder can be changed after the dump.
+    copyFolder: text("copy_folder"),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    // The backup file that was restored over the live database.
+    sourceBackup: text("source_backup").notNull(),
+    // set null keeps the row when runs are pruned or the user is removed.
+    runId: uuid("run_id").references(() => runs.id, {
+      name: "database_previous_copies_run_id_fkey",
+      onDelete: "set null",
+    }),
+    restoredBy: uuid("restored_by").references(() => users.id, {
+      name: "database_previous_copies_restored_by_fkey",
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("database_previous_copies_location_database_idx").on(
+      t.serverId,
+      t.dbLocation,
+      t.database
+    ),
+    check(
+      "database_previous_copies_mechanism_check",
+      sql`${t.mechanism} in ('swap', 'dump')`
+    ),
+  ]
+);
+
+export type DatabasePreviousCopy = typeof databasePreviousCopies.$inferSelect;

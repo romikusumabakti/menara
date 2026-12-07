@@ -17,7 +17,10 @@ import { brandRouter } from "@/server/routes/brand";
 import { ciConnectionsRouter } from "@/server/routes/ci-connections";
 import { cloudflareAccountRouter } from "@/server/routes/cloudflare-account";
 import { databaseHostsRouter } from "@/server/routes/database-hosts";
-import { databasesRouter } from "@/server/routes/databases";
+import {
+  databasesRouter,
+  previousCopiesRouter,
+} from "@/server/routes/databases";
 import { deployHooksRouter } from "@/server/routes/deploy-hooks";
 import { deployLocksRouter } from "@/server/routes/deploy-locks";
 import { deploysRouter } from "@/server/routes/deploys";
@@ -147,6 +150,7 @@ export const app = createBaseApp()
   .route("/api/environments", provisioningRouter)
   .route("/api/environments", environmentDomainsRouter)
   .route("/api/environments", environmentStorageRouter)
+  .route("/api/environments", previousCopiesRouter)
   .route("/api/remote-tunnels", remoteTunnelsRouter)
   .route("/api/services", servicesRouter)
   .route("/api/runs", runsRouter)

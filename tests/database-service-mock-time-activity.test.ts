@@ -56,6 +56,13 @@ vi.mock("@/server/services/teardown-runs", () => ({
   createRunOrRefuse: async () => RUN_ID,
 }));
 vi.mock("@/lib/run-progress", () => ({ createRun: async () => RUN_ID }));
+// No previous copy is recorded anywhere (lib/db-restore/copies).
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  recordedSwapCopies: async () => [],
+  recordedDumpCopiesOnServer: async () => [],
+  getPreviousCopy: async () => null,
+}));
 vi.mock("@/lib/db", () => ({
   db: { insert: () => ({ values: async () => {} }) },
 }));

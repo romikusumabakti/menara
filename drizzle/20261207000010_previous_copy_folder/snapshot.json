@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "5451022c-c309-471c-a942-ebecea4de652",
+  "prevIds": [
+    "457d8b85-f3f4-495e-860c-fff81c9f612a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "database_previous_copies",
+        "copy_folder"
+      ],
+      "writes": [
+        "s|col|public.database_previous_copies.copy_folder",
+        "n|col|public.database_previous_copies.copy_folder",
+        "e|col|public.database_previous_copies.copy_folder"
+      ],
+      "reads": [
+        "n|tbl|public.database_previous_copies",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_previous_copies",
+        "name": "copy_folder",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

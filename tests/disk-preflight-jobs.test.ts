@@ -18,6 +18,7 @@ const progress = vi.hoisted(() => ({
   appendRunOutput: vi.fn(async () => {}),
   completeRun: vi.fn(async () => {}),
   failRun: vi.fn(async () => true),
+  claimRun: vi.fn(async () => true),
 }));
 vi.mock("@/lib/run-progress", () => progress);
 
@@ -39,6 +40,33 @@ const diskRepo = vi.hoisted(() => ({
   ),
 }));
 vi.mock("@/lib/disk/monitor-repository", () => diskRepo);
+
+const copies = vi.hoisted(() => ({
+  getPreviousCopy: vi.fn(async (): Promise<unknown> => null),
+  setPreviousCopy: vi.fn(async () => null),
+}));
+vi.mock("@/lib/db-restore/copies", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db-restore/copies")>()),
+  ...copies,
+}));
+vi.mock("@/lib/deploy/repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/deploy/repository")>()),
+  getRunActor: async () => null,
+}));
+
+vi.mock("@/lib/db-restore/lock", async (importOriginal) => {
+  const withLock = async (
+    _loc: unknown,
+    _engine: unknown,
+    _database: unknown,
+    fn: (lock: unknown) => Promise<unknown>
+  ) => await fn({ held: () => true, assertHeld: () => {} });
+  return {
+    ...(await importOriginal<typeof import("@/lib/db-restore/lock")>()),
+    withDatabaseLocationLock: withLock,
+    withWorkerLocationLock: withLock,
+  };
+});
 
 const queue = vi.hoisted(() => ({
   runExclusive: vi.fn(
@@ -152,6 +180,7 @@ const failure = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  copies.getPreviousCopy.mockResolvedValue(null);
   replies = {};
   commands = [];
   ssh.executeRemoteCommand.mockImplementation(async (creds, command) =>
@@ -289,24 +318,61 @@ describe("restore preflight", () => {
     expect(JSON.stringify(failure() ?? null)).not.toContain("diskFull");
   });
 
-  it("allows a 30 GiB .bak over an existing 30 GiB database with 20 GiB free", async () => {
+  it("refuses a 30 GiB .bak over an existing 30 GiB database with 20 GiB free", async () => {
+    // The live database stays until the swap: nothing is subtracted.
     replies = {
       fileSize: String(30 * GiB),
       dbSize: String(30 * GiB),
       dataDir: "/var/opt/mssql/data/",
       free: [20 * GiB],
     };
-    await processJob(
-      job("db/restore.requested", {
-        environmentId: MSSQL,
-        filename: "acme.bak",
-        runId,
-      })
-    ).catch(() => {});
-    expect(
-      commands.some((c) => c.command.includes("RESTORE FILELISTONLY"))
-    ).toBe(true);
-    expect(JSON.stringify(failure() ?? null)).not.toContain("diskFull");
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: MSSQL,
+          filename: "acme.bak",
+          runId,
+        })
+      )
+    ).rejects.toThrow();
+    expect(failure()).toMatchObject({
+      code: "diskFull",
+      params: { neededBytes: Math.ceil(30 * GiB * 1.2) },
+    });
+    expect(JSON.stringify(failure())).not.toContain("previousCopyBytes");
+  });
+
+  it("names the size of the previous copy when one exists", async () => {
+    copies.getPreviousCopy.mockResolvedValue({
+      mechanism: "swap",
+      copyName: "acme__previous",
+      sizeBytes: 7 * GiB,
+    });
+    replies = {
+      fileSize: String(30 * GiB),
+      dataDir: "/var/opt/mssql/data/",
+      free: [20 * GiB],
+    };
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: MSSQL,
+          filename: "acme.bak",
+          runId,
+        })
+      )
+    ).rejects.toThrow();
+    expect(failure()).toMatchObject({
+      code: "diskFull",
+      params: {
+        path: "/var/opt/mssql/data/",
+        previousCopyBytes: 7 * GiB,
+      },
+    });
+    expect(copies.getPreviousCopy).toHaveBeenCalledWith(
+      { serverId: "s4", dbLocation: "service:acme-db" },
+      "acme"
+    );
   });
 
   it("refuses the same .bak when there is no database to replace", async () => {

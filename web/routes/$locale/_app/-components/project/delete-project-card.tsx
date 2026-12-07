@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import { useTransition } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
@@ -21,7 +21,9 @@ export function DeleteProjectCard({
   const tCommon = useTranslations("common");
   const dialog = useDialog();
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  // Not a transition: a confirm opened from inside an async transition is held
+  // back until the transition ends, which waits for the answer.
+  const [isPending, setPending] = useState(false);
   // Only admins with integration:manage may delete escrowed variables too.
   const canDeleteEscrowed = canOrg(useMe()?.orgRole, {
     integration: ["manage"],
@@ -44,7 +46,8 @@ export function DeleteProjectCard({
     });
     if (!ok) return;
 
-    startTransition(async () => {
+    setPending(true);
+    try {
       let result = await removeProject(project.id);
       if (!result.success && result.escrowed && canDeleteEscrowed) {
         const confirmed = await dialog.confirm({
@@ -63,7 +66,9 @@ export function DeleteProjectCard({
       }
       toast.success(t("deletedSuccess", { name: project.name }));
       router.push("/projects");
-    });
+    } finally {
+      setPending(false);
+    }
   }
 
   return (

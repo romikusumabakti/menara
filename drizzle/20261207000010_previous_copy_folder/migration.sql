@@ -1,0 +1,1 @@
+ALTER TABLE "database_previous_copies" ADD COLUMN "copy_folder" text;

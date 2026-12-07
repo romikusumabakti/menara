@@ -8,6 +8,7 @@ import { recordActivity, type WriteVia } from "@/lib/activity";
 import { requireSession } from "@/lib/auth-session";
 import { orgGrantRole, requireProjectPermission } from "@/lib/authz";
 import type { EnvironmentWithServers } from "@/lib/db/schema";
+import { previousName } from "@/lib/db-restore/names";
 import { loadEnvironmentWithServers } from "@/lib/environments";
 import { enqueue } from "@/lib/queue";
 import {
@@ -25,6 +26,14 @@ import {
   filterAllowedDatabaseNames,
   requireUnconfined,
 } from "@/server/services/database-hosts";
+import {
+  previousCopiesHere,
+  requireNoPreviousCopyFor,
+  requireNotPreviousCopy,
+  requireUnreservedName,
+  sameDatabaseName,
+  withoutRestoreArtifacts,
+} from "@/server/services/previous-copy-guards";
 import { createRunOrRefuse } from "@/server/services/teardown-runs";
 
 export interface DatabaseEntry {
@@ -34,21 +43,55 @@ export interface DatabaseEntry {
   // measure it (e.g. the injected default db, or a size column that failed to
   // parse). The UI simply omits the badge when absent.
   sizeBytes?: number;
+  // Whether a restore kept a previous copy of it (from the bookkeeping, no
+  // server call): the page fetches that copy only for these.
+  hasPreviousCopy: boolean;
+  // Its D__previous is on the server but no record names it (a swap engine
+  // only): a restore of it is refused until someone adopts or removes that
+  // copy, so the page opens the copy's view for these too (Adopt).
+  hasUnrecordedPreviousCopy: boolean;
+}
+
+/**
+ * A previous copy whose database is no longer on the server (dropped, kept
+ * as a rescue): the page offers "Restore previous version as D".
+ */
+export interface OrphanedCopy {
+  database: string;
+  mechanism: "swap" | "dump";
 }
 
 type DatabaseListResult =
-  | { success: true; data: DatabaseEntry[] }
+  | { success: true; data: DatabaseEntry[]; orphanedCopies: OrphanedCopy[] }
   | { success: false; error: string };
+
+type ListedDatabase = Omit<
+  DatabaseEntry,
+  "hasPreviousCopy" | "hasUnrecordedPreviousCopy"
+>;
 
 // The actual SSH probe, with no session/request state. Throws on any failure.
 async function probeDatabaseList(
   environment: EnvironmentWithServers
-): Promise<DatabaseEntry[]> {
+): Promise<ListedDatabase[]> {
+  const dbSvc = dbConfig(environment);
+  return withDefaultDatabase(
+    await probeServerDatabases(environment),
+    dbSvc.dbName
+  );
+}
+
+/**
+ * Every database the server reports, a restore's own ones included, and
+ * nothing added: the configured database is missing when it is.
+ */
+export async function probeServerDatabases(
+  environment: EnvironmentWithServers
+): Promise<{ name: string; sizeBytes?: number }[]> {
   const dbSvc = dbConfig(environment);
   const cmd = buildDatabaseListCommand(environment);
-
   const output = await executeRemoteCommand(sshTarget(dbSvc.server), cmd);
-  return parseDatabaseList(output, dbSvc.dbName);
+  return parseDatabaseList(output);
 }
 
 // Per-engine listing command. Each emits one `name|sizeBytes` line per database
@@ -118,13 +161,12 @@ function buildDatabaseListCommand(environment: EnvironmentWithServers): string {
 }
 
 function parseDatabaseList(
-  output: string,
-  defaultDbName: string
-): DatabaseEntry[] {
+  output: string
+): { name: string; sizeBytes?: number }[] {
   // Each line is `name|sizeBytes`. Split on the first `|` only — validated
   // database names never contain one, and a line with no `|` (older query, or
   // a size that failed to compute) still yields a usable name.
-  const entries = output
+  return output
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
@@ -141,6 +183,12 @@ function parseDatabaseList(
             : undefined,
       };
     });
+}
+
+function withDefaultDatabase(
+  entries: { name: string; sizeBytes?: number }[],
+  defaultDbName: string
+): ListedDatabase[] {
   // Always surface the configured database, even if the enumeration somehow
   // missed it (permissions, race), and mark it as the default.
   if (!entries.some((e) => e.name === defaultDbName)) {
@@ -171,13 +219,41 @@ export async function getDatabaseList(
     const environment = await loadEnvironmentWithServers(environmentId);
     if (!environment) throw new Error("Environment not found");
     // A shared host lists every environment's databases; show only the ones
-    // the caller may act on.
+    // the caller may act on. A restore's previous copies and leftovers are
+    // shown with their database, not as databases of their own.
+    const listed = await probeDatabaseList(environment);
+    // Previous copies come from the bookkeeping, with no server call.
+    const copies = await previousCopiesHere(environment);
+    const norm = sameDatabaseName(environment);
+    const withCopy = new Set(copies.map((c) => norm(c.database)));
+    const present = new Set(listed.map((e) => norm(e.name)));
+    // From the listing already read: a D__previous no swap record names.
+    const engine = swapEngineOf(environment);
+    const recordedNames = new Set(
+      copies.filter((c) => c.mechanism === "swap").map((c) => norm(c.copyName))
+    );
+    const unrecordedCopy = (name: string) => {
+      if (!engine) return false;
+      const previous = norm(previousName(engine, name));
+      return present.has(previous) && !recordedNames.has(previous);
+    };
     const data = filterAllowedDatabaseNames(
       environment,
       orgGrantRole(session),
-      await probeDatabaseList(environment)
-    );
-    return { success: true, data };
+      await withoutRestoreArtifacts(environment, listed)
+    ).map((e) => ({
+      ...e,
+      hasPreviousCopy: withCopy.has(norm(e.name)),
+      hasUnrecordedPreviousCopy: unrecordedCopy(e.name),
+    }));
+    const orphanedCopies = filterAllowedDatabaseNames(
+      environment,
+      orgGrantRole(session),
+      copies
+        .filter((c) => !present.has(norm(c.database)))
+        .map((c) => ({ name: c.database, mechanism: c.mechanism }))
+    ).map((c) => ({ database: c.name, mechanism: c.mechanism }));
+    return { success: true, data, orphanedCopies };
   } catch (error) {
     // Don't surface raw SSH stderr (paths, hostnames) to the client. "Environment
     // not found" / the mssql-password message are safe and stay verbatim.
@@ -194,6 +270,19 @@ export async function getDatabaseList(
     );
     return { success: false, error: "Failed to list databases" };
   }
+}
+
+// The engines that keep a previous copy as a database (dedicated
+// PostgreSQL, SQL Server); null for the safety-dump ones.
+function swapEngineOf(
+  environment: EnvironmentWithServers
+): "postgres" | "mssql" | null {
+  const dbSvc = dbConfig(environment);
+  if (dbSvc.dbType === "mssql") return "mssql";
+  if (dbSvc.dbType === "postgres" && dbSvc.dbKind !== "shared") {
+    return "postgres";
+  }
+  return null;
 }
 
 export async function createDatabase(
@@ -250,6 +339,7 @@ async function requestDatabaseCreate(
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error("Environment not found");
   await requireUnconfined(environment, grantRole);
+  await requireUnreservedName(environment, database);
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
@@ -301,6 +391,9 @@ export async function dropDatabase(
   if (database === dbConfig(environment).dbName) {
     throw new Error("Cannot drop the environment's configured database");
   }
+  // Dropping a database keeps its previous copy (a rescue); the copy itself
+  // is deleted as the previous version of its database.
+  await requireNotPreviousCopy(environment, [database]);
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,
@@ -355,6 +448,11 @@ export async function renameDatabase(
   if (from === dbConfig(environment).dbName) {
     throw new Error("Cannot rename the environment's configured database");
   }
+  // The previous copy of `from` follows the rename (the worker); `to` may
+  // not look like a restore's database or already have a copy of its own.
+  await requireNotPreviousCopy(environment, [from]);
+  await requireUnreservedName(environment, to);
+  await requireNoPreviousCopyFor(environment, to);
 
   const runId = await createRunOrRefuse({
     environmentId: environment.id,

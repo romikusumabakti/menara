@@ -64,6 +64,7 @@ import {
   servers,
   users as userTable,
 } from "@/lib/db/schema";
+import { dbLocationOf, relocatePreviousCopies } from "@/lib/db-restore/copies";
 import { pgErrorCode } from "@/lib/domains/errors";
 import {
   projectSlugsInUse,
@@ -1469,6 +1470,21 @@ export async function updateEnvironment(
               eq(environmentServices.role, role)
             )
           );
+      }
+      // A dedicated database's previous copies are keyed by its service name:
+      // follow a rename on the same server. A server change is left to the
+      // reconciliation that finds the copies on the new host.
+      const storedDb = findService(stored, "db");
+      const dbPatch = patchesToApply.find((p) => p.role === "db")?.patch;
+      if (storedDb && dbPatch) {
+        const next = { ...storedDb, ...dbPatch };
+        if (storedDb.dbKind !== "shared" && next.dbKind !== "shared") {
+          await relocatePreviousCopies(
+            dbLocationOf(storedDb),
+            dbLocationOf(next),
+            tx
+          );
+        }
       }
       // Silent, first-wins, like the auto-add on target create: the target
       // project gets each target's service and any default branch it is

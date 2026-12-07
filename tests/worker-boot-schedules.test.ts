@@ -14,6 +14,16 @@ vi.mock("@/lib/teardown/repository", () => ({
   failStaleTeardownRuns: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/jobs/processor", () => ({ processJob: vi.fn() }));
+const boot = vi.hoisted(() => ({
+  order: [] as string[],
+  options: [] as unknown[],
+}));
+vi.mock("@/lib/db-restore/runs", () => ({
+  failInterruptedDatabaseRuns: vi.fn(async () => {
+    boot.order.push("sweep");
+    return 0;
+  }),
+}));
 vi.mock("@/lib/deploy/lock-release", () => ({
   sweepExpiredLocks: vi.fn(async () => 0),
 }));
@@ -41,8 +51,14 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("bullmq", () => ({
   Worker: class {
+    constructor(_queue: string, _fn: unknown, options: unknown) {
+      boot.options.push(options);
+    }
     on() {}
     async close() {}
+    async run() {
+      boot.order.push("run");
+    }
   },
 }));
 
@@ -64,5 +80,11 @@ describe("startWorker schedules", () => {
       expect(queue.scheduleJiraSweep).toHaveBeenCalledWith("p-1");
       expect(queue.scheduleJiraSweep).toHaveBeenCalledWith("p-2");
     });
+  });
+
+  it("fails interrupted database runs before the worker takes any job (Ruling 27)", async () => {
+    // startWorker ran in the test above (one worker per process).
+    await vi.waitFor(() => expect(boot.order).toEqual(["sweep", "run"]));
+    expect(boot.options[0]).toMatchObject({ autorun: false });
   });
 });

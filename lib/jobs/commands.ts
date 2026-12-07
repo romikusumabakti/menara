@@ -77,19 +77,6 @@ export function mysqlQuoteId(value: string): string {
   return `\`${value.replace(/`/g, "``")}\``;
 }
 
-// --- Paths -----------------------------------------------------------------
-
-/**
- * `dirname` for a remote POSIX path. Not `node:path` — that would follow the
- * Menara's platform, and these paths live on the remote host (or inside the
- * Linux container), so Menara on Windows must not turn `/var/opt/x` into `\`.
- * Keeps a file in the same directory it was backed up from when we relocate it.
- */
-export function posixDirname(p: string): string {
-  const i = p.lastIndexOf("/");
-  return i <= 0 ? "/" : p.slice(0, i);
-}
-
 /**
  * Redirect `producer`'s stdout into `target` without ever leaving a half-written
  * file there: the dump goes to `<target>.partial` and is renamed into place only
@@ -608,34 +595,90 @@ export function parseMssqlFileList(output: string): MssqlBackupFile[] {
   return files;
 }
 
+/** Where the TARGET instance keeps data and log files for `database`. */
+export type MssqlTargetDirs = { data: string; log: string };
+
+/**
+ * Ask the target instance where `database`'s files belong: the directories of
+ * its current data (type 0) and log (type 1) file when it exists, else the
+ * instance defaults. One row, `~`-separated (run with MSSQL_FILE_LIST_FLAGS):
+ * `file~<data file>~<log file>` or `default~<data dir>~<log dir>`.
+ */
+export function mssqlTargetDirsQuery(database: string): string {
+  const dbLit = sqlQuoteString(database);
+  const files = (type: number) =>
+    `(SELECT TOP 1 physical_name FROM sys.master_files ` +
+    `WHERE database_id = DB_ID(N'${dbLit}') AND type = ${type} ORDER BY file_id)`;
+  return (
+    `SET NOCOUNT ON;\n` +
+    `IF DB_ID(N'${dbLit}') IS NOT NULL\n` +
+    `  SELECT 'file', ${files(0)}, ${files(1)};\n` +
+    `ELSE\n` +
+    `  SELECT 'default', ` +
+    `CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(4000)), ` +
+    `CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS NVARCHAR(4000));`
+  );
+}
+
+// Last `/` or `\`: SQL Server on Linux reports mixed paths such as
+// `/var/opt/mssql/data\x.mdf`, and a Windows target uses `\` only.
+function lastSeparator(p: string): number {
+  return Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+}
+
+/**
+ * Parse mssqlTargetDirsQuery's row into directories, or null when either one
+ * is missing — the caller must then fail rather than guess.
+ */
+export function parseMssqlTargetDirs(output: string): MssqlTargetDirs | null {
+  for (const line of output.split("\n")) {
+    const [source, data, log] = line.split("~").map((s) => s.trim());
+    if (source !== "file" && source !== "default") continue;
+    const dir = (value: string | undefined): string => {
+      if (!value || value.toUpperCase() === "NULL") return "";
+      if (source === "default") return value.replace(/[\\/]+$/, "");
+      const i = lastSeparator(value);
+      return i > 0 ? value.slice(0, i) : "";
+    };
+    const dirs = { data: dir(data), log: dir(log) };
+    return dirs.data && dirs.log ? dirs : null;
+  }
+  return null;
+}
+
 /**
  * Map each logical file in the backup to a fresh physical path named after the
- * TARGET database. Without this, restoring one DB's backup into a differently
- * named DB (e.g. heron2's .bak into heron3) fails with Msg 1834/3156, because the
- * backup's stored paths point at the source DB's live, in-use files. First data
- * file → .mdf, extra data files → .ndf, logs → .ldf, all kept in their original
- * directory.
+ * TARGET database, inside the TARGET instance's directories. Without the rename,
+ * restoring one DB's backup into a differently named DB (e.g. heron2's .bak into
+ * heron3) fails with Msg 1834/3156, because the backup's stored paths point at
+ * the source DB's live, in-use files. The backup's own directory is never used:
+ * it may not exist on the target, or be a Windows path on a Linux server.
+ * First data file → .mdf, extra data files → .ndf, logs → .ldf.
  */
 export function buildMssqlMoveClauses(
   files: MssqlBackupFile[],
-  database: string
+  database: string,
+  dirs: MssqlTargetDirs
 ): string[] {
   let dataIdx = 0;
   let logIdx = 0;
   return files.map((f) => {
-    const dir = posixDirname(f.physical);
+    let dir: string;
     let name: string;
     if (f.type === "L") {
+      dir = dirs.log;
       name = `${database}_log${logIdx ? `_${logIdx}` : ""}.ldf`;
       logIdx++;
     } else if (dataIdx === 0) {
+      dir = dirs.data;
       name = `${database}.mdf`;
       dataIdx++;
     } else {
+      dir = dirs.data;
       name = `${database}_${dataIdx}.ndf`;
       dataIdx++;
     }
-    const newPath = `${dir}/${name}`;
+    const newPath = `${dir}${dir.includes("/") ? "/" : "\\"}${name}`;
     return `  MOVE N'${sqlQuoteString(f.logical)}' TO N'${sqlQuoteString(newPath)}'`;
   });
 }
@@ -644,11 +687,14 @@ export function buildMssqlMoveClauses(
  * Restore a .bak into `database`, relocating its files onto the target's own
  * paths (see buildMssqlMoveClauses).
  *
- * TRY/CATCH so a failed restore still flips back to MULTI_USER instead of
- * leaving the database wedged in single-user mode. The DB_ID guards handle a
- * target that doesn't exist yet (a fresh restore). THROW surfaces the real SQL
- * error number and message through sqlcmd's non-zero exit, instead of the
- * generic "terminating abnormally".
+ * A plain batch, no TRY/CATCH: CATCH sees only the LAST error (the generic
+ * Msg 3013), while sqlcmd -b passes every message (3634, 3156, 3119, 3013) on
+ * to the run's error. The DB_ID guards handle a target that doesn't exist yet.
+ * RESTORE errors are statement-level, so the trailing MULTI_USER still runs
+ * after a failed RESTORE, in the session that holds the single-user slot (a
+ * separate session could lose that slot to an app's connection pool, Msg 5064).
+ * The caller's separate mssqlMultiUserQuery call is only a safety net, e.g.
+ * after an SSH-side timeout.
  */
 export function mssqlRestoreQuery(
   database: string,
@@ -661,19 +707,17 @@ export function mssqlRestoreQuery(
   return (
     `IF DB_ID(N'${dbLit}') IS NOT NULL\n` +
     `  ALTER DATABASE [${dbId}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\n` +
-    `BEGIN TRY\n` +
-    `  RESTORE DATABASE [${dbId}] FROM DISK = N'${sqlQuoteString(source)}' WITH\n  ${restoreOptions};\n` +
-    `END TRY\n` +
-    `BEGIN CATCH\n` +
-    `  DECLARE @err NVARCHAR(MAX) = ERROR_MESSAGE();\n` +
-    `  DECLARE @num INT = ERROR_NUMBER();\n` +
-    `  IF DB_ID(N'${dbLit}') IS NOT NULL\n` +
-    `    ALTER DATABASE [${dbId}] SET MULTI_USER;\n` +
-    `  DECLARE @msg NVARCHAR(2048) = CONCAT('Restore failed (Msg ', @num, '): ', @err);\n` +
-    `  THROW 50000, @msg, 1;\n` +
-    `END CATCH;\n` +
+    `RESTORE DATABASE [${dbId}] FROM DISK = N'${sqlQuoteString(source)}' WITH\n  ${restoreOptions};\n` +
     `IF DB_ID(N'${dbLit}') IS NOT NULL\n` +
     `  ALTER DATABASE [${dbId}] SET MULTI_USER;`
+  );
+}
+
+/** Hand `database` back to MULTI_USER after a restore attempt, if it exists. */
+export function mssqlMultiUserQuery(database: string): string {
+  return (
+    `IF DB_ID(N'${sqlQuoteString(database)}') IS NOT NULL\n` +
+    `  ALTER DATABASE [${sqlBracketId(database)}] SET MULTI_USER;`
   );
 }
 

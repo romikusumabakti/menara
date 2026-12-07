@@ -13,7 +13,7 @@ import { loadEnvironmentWithServers } from "@/lib/environments";
 import { runInstanceBackup } from "@/lib/instance-backup/archive";
 import { pushComment, pushIssue } from "@/lib/jira/push";
 import { pullProject, syncIssueById } from "@/lib/jira/sync";
-import type { MssqlBackupFile } from "@/lib/jobs/commands";
+import type { MssqlBackupFile, MssqlTargetDirs } from "@/lib/jobs/commands";
 import {
   buildExtractCommand,
   buildMssqlMoveClauses,
@@ -27,8 +27,10 @@ import {
   mssqlCreateDatabaseQuery,
   mssqlDropDatabaseQuery,
   mssqlFileListQuery,
+  mssqlMultiUserQuery,
   mssqlRenameDatabaseQuery,
   mssqlRestoreQuery,
+  mssqlTargetDirsQuery,
   mysqlBackupPipeline,
   mysqlCreateDatabaseQuery,
   mysqlDropDatabaseQuery,
@@ -36,6 +38,7 @@ import {
   mysqlRenameDatabasePipeline,
   mysqlRestorePipeline,
   parseMssqlFileList,
+  parseMssqlTargetDirs,
   pgBackupPipeline,
   pgCreateDatabaseQuery,
   pgDropDatabaseQuery,
@@ -663,7 +666,7 @@ async function handleRestoreDatabaseBackup(
       // RESTORE DATABASE ... WITH REPLACE overwrites in place, so there is no
       // separate recreate step.
       await tracked(runId, `Restoring ${dbName} from ${filename}`, async () => {
-        await runMssqlRestore(environment, dbName, source, credentials);
+        await runMssqlRestore(environment, dbName, source, credentials, runId);
       });
     } else if (db.dbType === "postgres" && db.dbKind === "shared") {
       // A shared database is never dropped or recreated, and the dump is
@@ -890,31 +893,92 @@ async function getMssqlBackupFileList(
   return files;
 }
 
+// Where the target instance keeps `database`'s files (see
+// mssqlTargetDirsQuery). Never falls back to the backup's own directory: that
+// may not exist here, or be a Windows path on a Linux server (Msg 3634/3156).
+async function getMssqlTargetDirs(
+  data: EnvironmentWithServers,
+  database: string,
+  credentials: SshTarget
+): Promise<MssqlTargetDirs> {
+  const dbSvc = dbConfig(data);
+  const auth = dbAuth(dbSvc, "restores (sqlcmd needs it)");
+  const cmd = buildSqlcmdCommand(
+    mssqlTargetDirsQuery(database),
+    auth.user,
+    auth.password,
+    dbSvc.serviceType,
+    dbSvc.serviceName,
+    MSSQL_FILE_LIST_FLAGS
+  );
+  const failure = `Could not determine the target data directory for ${database} on the SQL Server instance`;
+  let output: string;
+  try {
+    output = await executeRemoteCommand(credentials, cmd);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`${failure}: ${message}`);
+  }
+  const dirs = parseMssqlTargetDirs(output);
+  if (!dirs) {
+    throw new Error(`${failure}: the query returned no data or log directory`);
+  }
+  return dirs;
+}
+
 async function runMssqlRestore(
   data: EnvironmentWithServers,
   database: string,
   source: string,
-  credentials: SshTarget
+  credentials: SshTarget,
+  runId: string
 ): Promise<void> {
   const dbSvc = dbConfig(data);
   const auth = dbAuth(dbSvc, "restores (sqlcmd needs it)");
-  // Relocate the backup's logical files onto the target DB's own paths so a
-  // cross-database restore (backup of DB A into DB B) doesn't collide with the
-  // source DB's in-use files.
+  const sqlcmd = (query: string) =>
+    buildSqlcmdCommand(
+      query,
+      auth.user,
+      auth.password,
+      dbSvc.serviceType,
+      dbSvc.serviceName
+    );
+  // Relocate the backup's logical files onto the target DB's own names, in the
+  // target instance's own directories, so neither a cross-database restore
+  // (backup of DB A into DB B) nor a backup from another server collides with
+  // in-use files or points at a path that doesn't exist here.
   const files = await getMssqlBackupFileList(data, source, credentials);
+  const dirs = await getMssqlTargetDirs(data, database, credentials);
   const query = mssqlRestoreQuery(
     database,
     source,
-    buildMssqlMoveClauses(files, database)
+    buildMssqlMoveClauses(files, database, dirs)
   );
-  const cmd = buildSqlcmdCommand(
-    query,
-    auth.user,
-    auth.password,
-    dbSvc.serviceType,
-    dbSvc.serviceName
-  );
-  await executeRemoteCommand(credentials, cmd, DATA_COMMAND_TIMEOUT_MS);
+  try {
+    await executeRemoteCommand(
+      credentials,
+      sqlcmd(query),
+      DATA_COMMAND_TIMEOUT_MS
+    );
+  } finally {
+    // Safety net: the restore batch already hands the database back to
+    // MULTI_USER, but not when the SSH side times out mid-RESTORE. Best-effort:
+    // its own failure is logged and never replaces the restore's error.
+    try {
+      await executeRemoteCommand(
+        credentials,
+        sqlcmd(mssqlMultiUserQuery(database)),
+        60000
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`MULTI_USER reset of ${database} failed:`, message);
+      await appendRunOutput(
+        runId,
+        `⚠ Could not set ${database} back to MULTI_USER — ${message}`
+      ).catch(() => {});
+    }
+  }
 }
 
 async function handleCreateDatabase(

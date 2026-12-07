@@ -48,7 +48,7 @@ const PREFIXES: Record<ActivityArea, readonly string[]> = {
   ],
   people: ["user.", "member.", "profile.", "auth."],
   projects: ["project.", "projectGroup."],
-  instance: ["instance.", "mcp.", "assistant."],
+  instance: ["instance.", "mcp.", "assistant.", "approval."],
   knowledge: ["knowledge."],
   integrations: [
     "ciConnection.",

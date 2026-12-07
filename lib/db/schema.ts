@@ -1913,6 +1913,7 @@ export const NOTIFICATION_TYPES = [
   "issue_status_changed",
   "server_disk_low",
   "server_disk_recovered",
+  "approval_requested",
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -4054,3 +4055,96 @@ export type DbClientHistoryEntry = typeof dbClientHistory.$inferSelect;
 export type DbClientSavedQuery = typeof dbClientSavedQueries.$inferSelect;
 
 export type DatabasePreviousCopy = typeof databasePreviousCopies.$inferSelect;
+
+// An agent's call waiting for, or carrying, its person's approval (spec
+// Goal 3). Bound to the person, the channel and its MCP client or Assistant
+// conversation (`coalesce(client_id, conversation_id)`, the binding key), the
+// action and the hash of its canonical input. pending → approved | denied |
+// expired; approved → consumed (exactly once) | expired. At most one open
+// (pending or approved) row per binding. `summary` is what the approval page
+// shows (redacted by the action); `decided_by` is the owner who decided.
+export const AGENT_APPROVAL_STATUSES = [
+  "pending",
+  "approved",
+  "denied",
+  "expired",
+  "consumed",
+] as const;
+
+export const agentApprovals = pgTable(
+  "agent_approvals",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, {
+        name: "agent_approvals_user_id_fkey",
+        onDelete: "cascade",
+      }),
+    channel: text("channel", { enum: ["mcp", "assistant"] }).notNull(),
+    clientId: text("client_id"),
+    clientName: text("client_name"),
+    conversationId: uuid("conversation_id"),
+    actionId: text("action_id").notNull(),
+    inputHash: text("input_hash").notNull(),
+    summary: jsonb("summary")
+      .$type<{
+        titleKey: string;
+        params: Record<string, string | number>;
+        target?: string;
+        environment?: string;
+      }>()
+      .notNull(),
+    reasons: text("reasons").array().notNull(),
+    strong: boolean("strong").notNull(),
+    environmentId: uuid("environment_id").references(() => environments.id, {
+      name: "agent_approvals_environment_id_fkey",
+      onDelete: "set null",
+    }),
+    status: text("status", { enum: AGENT_APPROVAL_STATUSES })
+      .notNull()
+      .default("pending"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    expiresAt: timestamp("expires_at").notNull(),
+    decidedAt: timestamp("decided_at"),
+    decidedBy: uuid("decided_by").references(() => users.id, {
+      name: "agent_approvals_decided_by_fkey",
+      onDelete: "set null",
+    }),
+    consumedAt: timestamp("consumed_at"),
+  },
+  (t) => [
+    index("agent_approvals_user_status_created_idx").on(
+      t.userId,
+      t.status,
+      t.createdAt
+    ),
+    // One open approval per binding: a repeated call reuses it.
+    uniqueIndex("agent_approvals_open_binding_idx")
+      .on(
+        t.userId,
+        t.channel,
+        sql`coalesce(${t.clientId}, ${t.conversationId}::text)`,
+        t.actionId,
+        t.inputHash
+      )
+      .where(sql`${t.status} in ('pending', 'approved')`),
+    // The expiry sweep, which runs on every read.
+    index("agent_approvals_open_expires_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.status} in ('pending', 'approved')`),
+    // The cascades on delete.
+    index("agent_approvals_environment_idx").on(t.environmentId),
+    index("agent_approvals_decided_by_idx").on(t.decidedBy),
+    check(
+      "agent_approvals_status_check",
+      sql`${t.status} in ('pending', 'approved', 'denied', 'expired', 'consumed')`
+    ),
+    check(
+      "agent_approvals_channel_check",
+      sql`${t.channel} in ('mcp', 'assistant')`
+    ),
+  ]
+);
+
+export type AgentApproval = typeof agentApprovals.$inferSelect;

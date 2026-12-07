@@ -195,6 +195,7 @@
     "issue_status_changed": "{key}-{number} pasó a {status, select, open {Abierta} in_progress {En curso} resolved {Resuelta} closed {Cerrada} other {{status}}} · {title}",
     "server_disk_low": "El disco de {server} está {status, select, critical {casi lleno} other {bajo de espacio}}",
     "server_disk_recovered": "El disco de {server} volvió a la normalidad",
+    "approval_requested": "{channel, select, assistant {El Asistente pide tu aprobación} other {{client} pide tu aprobación}}",
     "settings": "Ajustes de notificaciones",
     "test_title": "Notificación de prueba",
     "test_body": "Las notificaciones push funcionan en este dispositivo."
@@ -1445,7 +1446,8 @@
         "issues": "Incidencias",
         "runs": "Tareas",
         "jira": "Jira",
-        "servers": "Servidores"
+        "servers": "Servidores",
+        "approvals": "Aprobaciones"
       },
       "kinds": {
         "issue_assigned": "Me asignan una incidencia",
@@ -1456,7 +1458,8 @@
         "run_succeeded": "Mi tarea se completa",
         "jira_push_failed": "Mi cambio no se pudo enviar a Jira",
         "server_disk_low": "Un servidor se queda sin espacio en disco",
-        "server_disk_recovered": "El disco de un servidor vuelve a la normalidad"
+        "server_disk_recovered": "El disco de un servidor vuelve a la normalidad",
+        "approval_requested": "Un agente pide mi aprobación"
       },
       "device": {
         "title": "Este dispositivo",
@@ -2116,7 +2119,16 @@
     "databaseIsPreviousCopy": "{database} es la versión anterior de {of}, guardada por una restauración. Deshágala o elimínela desde {of}.",
     "restoreNameReserved": "{name} es un nombre que las restauraciones usan para sus propias copias. Elija otro nombre.",
     "previousCopyNotAdoptable": "{database} guarda su versión anterior como volcado de seguridad en la carpeta de copias, así que no hay ninguna base de datos que registrar.",
-    "restoreLocationBusy": "Hay otra restauración, deshacer o eliminación de {database} en curso. Vuelva a intentarlo cuando termine."
+    "restoreLocationBusy": "Hay otra restauración, deshacer o eliminación de {database} en curso. Vuelva a intentarlo cuando termine.",
+    "agentEnvironmentReadOnly": "Los agentes solo pueden cambiar entornos dev, QA y sandbox, y los de demo con tu aprobación. Este {kind, select, release {es un entorno de release} prod {es un entorno de producción} other {no tiene tipo asignado}}, así que usa la aplicación web para él.",
+    "actionNotFound": "No existe ninguna acción llamada {name}.",
+    "approvalRequired": "Esta llamada necesita tu aprobación. Apruébala y el agente podrá repetir la misma llamada.",
+    "approvalDenied": "Esta llamada fue rechazada.",
+    "approvalExpired": "Esta aprobación caducó a los 10 minutos. El agente tiene que volver a pedirla.",
+    "approvalAlreadyUsed": "Esta aprobación ya la usó una llamada anterior.",
+    "approvalMismatch": "Esta aprobación pertenece a otra llamada.",
+    "approvalAlreadyDecided": "Esta aprobación ya se decidió.",
+    "approvalImpersonation": "Las aprobaciones no se pueden decidir mientras suplantas a un usuario."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -3086,7 +3098,11 @@
     "proxmoxConnectionDeleted": "{actor} eliminó la conexión de Proxmox {connection}",
     "proxmoxConnectionCertificateTrusted": "{actor} confió en un nuevo certificado de la conexión de Proxmox {connection} (antes {previous}, ahora {fingerprint})",
     "databaseRestoreUndone": "{actor} solicitó deshacer la restauración de {database} en {environment}",
-    "databasePreviousCopyDeleted": "{actor} eliminó la versión anterior de {database} en {environment}{forgotten, select, true { (solo su registro: la copia sigue en el servidor del que se movió la base de datos)} other {}}"
+    "databasePreviousCopyDeleted": "{actor} eliminó la versión anterior de {database} en {environment}{forgotten, select, true { (solo su registro: la copia sigue en el servidor del que se movió la base de datos)} other {}}",
+    "approvalRequested": "{channel, select, assistant {Se pidió a {actor} en un chat del Asistente que aprobara {action}} other {Se pidió a {actor} que aprobara {action}}}",
+    "approvalApproved": "{actor} aprobó {action} para {channel, select, assistant {el Asistente} other {{client}}}",
+    "approvalDenied": "{actor} rechazó {action} para {channel, select, assistant {el Asistente} other {{client}}}",
+    "approvalExpired": "Caducó una aprobación de {action} para {actor} ({channel, select, assistant {Asistente} other {{client}}})"
   },
   "jira": {
     "title": "Jira",

@@ -195,6 +195,7 @@
     "issue_status_changed": "{key}-{number} moved to {status, select, open {Open} in_progress {In progress} resolved {Resolved} closed {Closed} other {{status}}} · {title}",
     "server_disk_low": "Disk on {server} is {status, select, critical {critically low} other {running low}}",
     "server_disk_recovered": "Disk on {server} is back to normal",
+    "approval_requested": "{channel, select, assistant {The Assistant asks for your approval} other {{client} asks for your approval}}",
     "settings": "Notification settings",
     "test_title": "Test notification",
     "test_body": "Push notifications work on this device."
@@ -1445,7 +1446,8 @@
         "issues": "Issues",
         "runs": "Tasks",
         "jira": "Jira",
-        "servers": "Servers"
+        "servers": "Servers",
+        "approvals": "Approvals"
       },
       "kinds": {
         "issue_assigned": "An issue is assigned to me",
@@ -1456,7 +1458,8 @@
         "run_succeeded": "My task succeeds",
         "jira_push_failed": "My change could not be sent to Jira",
         "server_disk_low": "A server is running low on disk",
-        "server_disk_recovered": "A server's disk is back to normal"
+        "server_disk_recovered": "A server's disk is back to normal",
+        "approval_requested": "An agent asks for my approval"
       },
       "device": {
         "title": "This device",
@@ -2116,7 +2119,16 @@
     "databaseIsPreviousCopy": "{database} is the previous version of {of}, kept by a restore. Undo or delete it from {of} instead.",
     "restoreNameReserved": "{name} is a name restores use for their own copies. Choose another name.",
     "previousCopyNotAdoptable": "{database} keeps its previous version as a safety dump in the backup folder, so there is no database to record.",
-    "restoreLocationBusy": "Another restore, undo or delete of {database} is running. Try again when it has finished."
+    "restoreLocationBusy": "Another restore, undo or delete of {database} is running. Try again when it has finished.",
+    "agentEnvironmentReadOnly": "Agents can change only dev, QA and sandbox environments, and demo ones with your approval. This one {kind, select, release {is a release environment} prod {is a production environment} other {has no kind set}}, so use the web app for it.",
+    "actionNotFound": "There is no action called {name}.",
+    "approvalRequired": "This call needs your approval. Approve it, then the agent can repeat the same call.",
+    "approvalDenied": "This call was denied.",
+    "approvalExpired": "This approval expired after 10 minutes. The agent has to ask again.",
+    "approvalAlreadyUsed": "This approval was already used by an earlier call.",
+    "approvalMismatch": "This approval belongs to a different call.",
+    "approvalAlreadyDecided": "This approval was already decided.",
+    "approvalImpersonation": "Approvals can't be decided while impersonating a user."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -3086,7 +3098,11 @@
     "proxmoxConnectionDeleted": "{actor} deleted the Proxmox connection {connection}",
     "proxmoxConnectionCertificateTrusted": "{actor} trusted a new certificate for the Proxmox connection {connection} (was {previous}, now {fingerprint})",
     "databaseRestoreUndone": "{actor} requested undoing the restore of {database} on {environment}",
-    "databasePreviousCopyDeleted": "{actor} deleted the previous version of {database} on {environment}{forgotten, select, true { (only its record: the copy stays on the server the database moved from)} other {}}"
+    "databasePreviousCopyDeleted": "{actor} deleted the previous version of {database} on {environment}{forgotten, select, true { (only its record: the copy stays on the server the database moved from)} other {}}",
+    "approvalRequested": "{channel, select, assistant {{actor} was asked in an Assistant chat to approve {action}} other {{actor} was asked to approve {action}}}",
+    "approvalApproved": "{actor} approved {action} for {channel, select, assistant {the Assistant} other {{client}}}",
+    "approvalDenied": "{actor} denied {action} for {channel, select, assistant {the Assistant} other {{client}}}",
+    "approvalExpired": "An approval of {action} for {actor} expired ({channel, select, assistant {Assistant} other {{client}}})"
   },
   "jira": {
     "title": "Jira",

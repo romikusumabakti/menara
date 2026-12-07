@@ -226,6 +226,11 @@ describe("parseJobPayload", () => {
     expect(parseJobPayload("deploy/lock-sweep", {})).toEqual({});
   });
 
+  it("approval expiry payload is empty", () => {
+    expect(parseJobPayload("approvals/expire", {})).toEqual({});
+    expect(() => parseJobPayload("approvals/expire", { all: true })).toThrow();
+  });
+
   it("assistant temporary chat prune payload is empty", () => {
     expect(parseJobPayload("assistant/temporary.prune", {})).toEqual({});
     expect(() =>

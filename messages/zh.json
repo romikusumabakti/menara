@@ -195,6 +195,7 @@
     "issue_status_changed": "{key}-{number} 已变为{status, select, open {打开} in_progress {进行中} resolved {已解决} closed {已关闭} other {{status}}} · {title}",
     "server_disk_low": "{server} 的磁盘{status, select, critical {空间严重不足} other {空间不足}}",
     "server_disk_recovered": "{server} 的磁盘已恢复正常",
+    "approval_requested": "{channel, select, assistant {助手请求你的批准} other {{client} 请求你的批准}}",
     "settings": "通知设置",
     "test_title": "测试通知",
     "test_body": "此设备可以接收推送通知。"
@@ -1445,7 +1446,8 @@
         "issues": "问题",
         "runs": "任务",
         "jira": "Jira",
-        "servers": "服务器"
+        "servers": "服务器",
+        "approvals": "批准"
       },
       "kinds": {
         "issue_assigned": "有问题分配给我",
@@ -1456,7 +1458,8 @@
         "run_succeeded": "我的任务成功",
         "jira_push_failed": "我的更改未能发送到 Jira",
         "server_disk_low": "服务器磁盘空间不足",
-        "server_disk_recovered": "服务器磁盘恢复正常"
+        "server_disk_recovered": "服务器磁盘恢复正常",
+        "approval_requested": "有智能体请求我的批准"
       },
       "device": {
         "title": "此设备",
@@ -2116,7 +2119,16 @@
     "databaseIsPreviousCopy": "{database} 是还原时为 {of} 保留的先前版本。请改为在 {of} 处撤销或删除它。",
     "restoreNameReserved": "{name} 是还原用于其自身副本的名称。请选择其他名称。",
     "previousCopyNotAdoptable": "{database} 的先前版本以安全转储的形式保存在备份文件夹中，因此没有可登记的数据库。",
-    "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。"
+    "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。",
+    "agentEnvironmentReadOnly": "智能体只能更改开发、测试和沙盒环境，以及经你批准后的演示环境。此环境{kind, select, release {是发布环境} prod {是生产环境} other {尚未设置类型}}，请改用网页应用操作。",
+    "actionNotFound": "没有名为 {name} 的操作。",
+    "approvalRequired": "此调用需要你的批准。批准后，智能体即可重复同一调用。",
+    "approvalDenied": "此调用已被拒绝。",
+    "approvalExpired": "此批准已在 10 分钟后过期。智能体需要重新请求。",
+    "approvalAlreadyUsed": "此批准已被之前的调用使用。",
+    "approvalMismatch": "此批准属于另一个调用。",
+    "approvalAlreadyDecided": "此批准已经处理过。",
+    "approvalImpersonation": "模拟其他用户时无法处理批准。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -3086,7 +3098,11 @@
     "proxmoxConnectionDeleted": "{actor} 删除了 Proxmox 连接 {connection}",
     "proxmoxConnectionCertificateTrusted": "{actor} 信任了 Proxmox 连接 {connection} 的新证书（原为 {previous}，现为 {fingerprint}）",
     "databaseRestoreUndone": "{actor} 请求撤销 {environment} 上 {database} 的还原",
-    "databasePreviousCopyDeleted": "{actor} 删除了 {environment} 上 {database} 的先前版本{forgotten, select, true {（仅删除记录：副本仍在数据库迁出的服务器上）} other {}}"
+    "databasePreviousCopyDeleted": "{actor} 删除了 {environment} 上 {database} 的先前版本{forgotten, select, true {（仅删除记录：副本仍在数据库迁出的服务器上）} other {}}",
+    "approvalRequested": "{channel, select, assistant {{actor} 在助手对话中收到批准 {action} 的请求} other {{actor} 收到批准 {action} 的请求}}",
+    "approvalApproved": "{actor} 为{channel, select, assistant {助手} other {{client}}}批准了 {action}",
+    "approvalDenied": "{actor} 为{channel, select, assistant {助手} other {{client}}}拒绝了 {action}",
+    "approvalExpired": "{actor} 的 {action} 批准已过期（{channel, select, assistant {助手} other {{client}}}）"
   },
   "jira": {
     "title": "Jira",

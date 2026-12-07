@@ -13,6 +13,7 @@ describe("pushEnabled", () => {
         "run_failed",
         "jira_push_failed",
         "server_disk_low",
+        "approval_requested",
       ].sort()
     );
     for (const kind of [

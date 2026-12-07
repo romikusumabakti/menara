@@ -27,6 +27,7 @@ const queue = vi.hoisted(() => ({
   scheduleEnvironmentArchivePrune: vi.fn(async () => {}),
   scheduleAssistantUploadPrune: vi.fn(async () => {}),
   scheduleAssistantTemporaryPrune: vi.fn(async () => {}),
+  scheduleApprovalExpiry: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/queue", () => queue);
 const locks = vi.hoisted(() => ({ sweepExpiredLocks: vi.fn(async () => 0) }));
@@ -237,6 +238,31 @@ describe("startWorker assistant upload prune", () => {
       )
     );
     expect(queue.scheduleAssistantUploadPrune).toHaveBeenCalledTimes(1);
+
+    errors.mockRestore();
+    once.mockRestore();
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("startWorker approval expiry", () => {
+  it("schedules the approval expiry every minute, and survives a failure", async () => {
+    const startWorker = await freshStartWorker();
+    vi.stubEnv("REDIS_URL", "redis://test:6379");
+    const once = vi.spyOn(process, "once").mockImplementation(() => process);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    deploy.failStaleDeployments.mockResolvedValue(undefined);
+    teardown.failStaleTeardownRuns.mockResolvedValue(0);
+    queue.scheduleApprovalExpiry.mockRejectedValue(new Error("redis down"));
+
+    expect(startWorker()).not.toBeNull();
+    await vi.waitFor(() =>
+      expect(errors).toHaveBeenCalledWith(
+        "Failed to schedule the approval expiry:",
+        expect.any(Error)
+      )
+    );
+    expect(queue.scheduleApprovalExpiry).toHaveBeenCalledTimes(1);
 
     errors.mockRestore();
     once.mockRestore();

@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Job } from "bullmq";
+import { expireStaleApprovals } from "@/lib/approvals/store";
 import {
   pruneTemporaryConversations,
   pruneUnsentUploads,
@@ -2203,6 +2204,9 @@ export async function processJob(job: Job): Promise<unknown> {
     case "assistant/temporary.prune":
       parseJobPayload(name, raw);
       return pruneTemporaryConversations();
+    case "approvals/expire":
+      parseJobPayload(name, raw);
+      return expireStaleApprovals();
     // Delivered on their own queue (lib/notifications/worker), never here.
     case "notifications/push":
     case "notifications/push.summary":

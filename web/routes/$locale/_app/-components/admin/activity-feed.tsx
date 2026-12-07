@@ -545,6 +545,35 @@ function message(
         client: String(d.client),
         userName: String(d.userName),
       });
+    // An agent's call waiting for its person's approval (lib/approvals):
+    // asked, decided on the approval page, or lapsed after ten minutes.
+    case "approval.requested":
+      return t("approvalRequested", {
+        actor,
+        action: String(d.action),
+        channel: String(d.channel),
+      });
+    case "approval.approved":
+      return t("approvalApproved", {
+        actor,
+        action: String(d.action),
+        channel: String(d.channel),
+        client: String(d.client ?? ""),
+      });
+    case "approval.denied":
+      return t("approvalDenied", {
+        actor,
+        action: String(d.action),
+        channel: String(d.channel),
+        client: String(d.client ?? ""),
+      });
+    case "approval.expired":
+      return t("approvalExpired", {
+        actor,
+        action: String(d.action),
+        channel: String(d.channel),
+        client: String(d.client ?? ""),
+      });
     case "mailpit.configured":
       return t("mailpitConfigured", {
         actor,

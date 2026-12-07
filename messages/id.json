@@ -195,6 +195,7 @@
     "issue_status_changed": "{key}-{number} pindah ke {status, select, open {Open} in_progress {In progress} resolved {Resolved} closed {Closed} other {{status}}} · {title}",
     "server_disk_low": "Disk di {server} {status, select, critical {hampir penuh} other {mulai menipis}}",
     "server_disk_recovered": "Disk di {server} sudah normal kembali",
+    "approval_requested": "{channel, select, assistant {Asisten meminta persetujuan Anda} other {{client} meminta persetujuan Anda}}",
     "settings": "Pengaturan notifikasi",
     "test_title": "Notifikasi uji",
     "test_body": "Notifikasi push berfungsi di perangkat ini."
@@ -1445,7 +1446,8 @@
         "issues": "Isu",
         "runs": "Tugas",
         "jira": "Jira",
-        "servers": "Server"
+        "servers": "Server",
+        "approvals": "Persetujuan"
       },
       "kinds": {
         "issue_assigned": "Isu ditugaskan kepada saya",
@@ -1456,7 +1458,8 @@
         "run_succeeded": "Tugas saya berhasil",
         "jira_push_failed": "Perubahan saya tidak dapat dikirim ke Jira",
         "server_disk_low": "Disk server hampir penuh",
-        "server_disk_recovered": "Disk server kembali normal"
+        "server_disk_recovered": "Disk server kembali normal",
+        "approval_requested": "Agen meminta persetujuan saya"
       },
       "device": {
         "title": "Perangkat ini",
@@ -2116,7 +2119,16 @@
     "databaseIsPreviousCopy": "{database} adalah versi sebelumnya dari {of} yang disimpan oleh restore. Batalkan atau hapus dari {of}.",
     "restoreNameReserved": "{name} adalah nama yang dipakai restore untuk salinannya sendiri. Pilih nama lain.",
     "previousCopyNotAdoptable": "{database} menyimpan versi sebelumnya sebagai dump pengaman di folder backup, jadi tidak ada database yang bisa dicatat.",
-    "restoreLocationBusy": "Restore, pembatalan, atau penghapusan lain untuk {database} sedang berjalan. Coba lagi setelah selesai."
+    "restoreLocationBusy": "Restore, pembatalan, atau penghapusan lain untuk {database} sedang berjalan. Coba lagi setelah selesai.",
+    "agentEnvironmentReadOnly": "Agen hanya dapat mengubah lingkungan dev, QA, dan sandbox, serta lingkungan demo dengan persetujuan Anda. Lingkungan ini {kind, select, release {adalah lingkungan rilis} prod {adalah lingkungan produksi} other {belum memiliki jenis}}, jadi gunakan aplikasi web untuknya.",
+    "actionNotFound": "Tidak ada aksi bernama {name}.",
+    "approvalRequired": "Panggilan ini memerlukan persetujuan Anda. Setujui, lalu agen dapat mengulang panggilan yang sama.",
+    "approvalDenied": "Panggilan ini ditolak.",
+    "approvalExpired": "Persetujuan ini kedaluwarsa setelah 10 menit. Agen harus meminta lagi.",
+    "approvalAlreadyUsed": "Persetujuan ini sudah dipakai oleh panggilan sebelumnya.",
+    "approvalMismatch": "Persetujuan ini milik panggilan lain.",
+    "approvalAlreadyDecided": "Persetujuan ini sudah diputuskan.",
+    "approvalImpersonation": "Persetujuan tidak dapat diputuskan saat menyamar sebagai pengguna lain."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -3086,7 +3098,11 @@
     "proxmoxConnectionDeleted": "{actor} menghapus koneksi Proxmox {connection}",
     "proxmoxConnectionCertificateTrusted": "{actor} memercayai sertifikat baru untuk koneksi Proxmox {connection} (sebelumnya {previous}, sekarang {fingerprint})",
     "databaseRestoreUndone": "{actor} meminta pembatalan restore {database} di {environment}",
-    "databasePreviousCopyDeleted": "{actor} menghapus versi sebelumnya dari {database} di {environment}{forgotten, select, true { (hanya catatannya: salinannya tetap di server asal database dipindahkan)} other {}}"
+    "databasePreviousCopyDeleted": "{actor} menghapus versi sebelumnya dari {database} di {environment}{forgotten, select, true { (hanya catatannya: salinannya tetap di server asal database dipindahkan)} other {}}",
+    "approvalRequested": "{channel, select, assistant {{actor} diminta menyetujui {action} di obrolan Asisten} other {{actor} diminta menyetujui {action}}}",
+    "approvalApproved": "{actor} menyetujui {action} untuk {channel, select, assistant {Asisten} other {{client}}}",
+    "approvalDenied": "{actor} menolak {action} untuk {channel, select, assistant {Asisten} other {{client}}}",
+    "approvalExpired": "Persetujuan {action} untuk {actor} kedaluwarsa ({channel, select, assistant {Asisten} other {{client}}})"
   },
   "jira": {
     "title": "Jira",

@@ -12,7 +12,9 @@ export type ActionErrorCode =
   | "approvalDenied"
   | "approvalExpired"
   | "approvalAlreadyUsed"
-  | "approvalMismatch";
+  | "approvalMismatch"
+  | "approvalAlreadyDecided"
+  | "approvalImpersonation";
 
 /** The environment rule refused an agent's non-read call (spec Goal 5). */
 export function agentEnvironmentReadOnly(
@@ -79,6 +81,26 @@ export function approvalMismatch(approvalId: string): CodedHTTPException {
     409,
     "approvalMismatch",
     "The approval does not match this call",
+    { approvalId }
+  );
+}
+
+/** The approval was already approved, denied or used: decided once only. */
+export function approvalAlreadyDecided(approvalId: string): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "approvalAlreadyDecided",
+    "This approval was already decided",
+    { approvalId }
+  );
+}
+
+/** Only the person decides: never an admin acting as them. */
+export function approvalImpersonation(approvalId: string): CodedHTTPException {
+  return new CodedHTTPException(
+    403,
+    "approvalImpersonation",
+    "Approvals cannot be decided while impersonating a user",
     { approvalId }
   );
 }

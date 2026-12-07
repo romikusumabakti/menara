@@ -195,6 +195,7 @@
     "issue_status_changed": "انتقلت {key}-{number} إلى {status, select, open {مفتوحة} in_progress {قيد التنفيذ} resolved {تم الحل} closed {مغلقة} other {{status}}} · {title}",
     "server_disk_low": "القرص على {server} {status, select, critical {شبه ممتلئ} other {يوشك على الامتلاء}}",
     "server_disk_recovered": "عاد القرص على {server} إلى وضعه الطبيعي",
+    "approval_requested": "{channel, select, assistant {يطلب المساعد موافقتك} other {يطلب {client} موافقتك}}",
     "settings": "إعدادات الإشعارات",
     "test_title": "إشعار تجريبي",
     "test_body": "الإشعارات الفورية تعمل على هذا الجهاز."
@@ -1445,7 +1446,8 @@
         "issues": "المشكلات",
         "runs": "المهام",
         "jira": "Jira",
-        "servers": "الخوادم"
+        "servers": "الخوادم",
+        "approvals": "الموافقات"
       },
       "kinds": {
         "issue_assigned": "إسناد مشكلة إليّ",
@@ -1456,7 +1458,8 @@
         "run_succeeded": "نجاح مهمتي",
         "jira_push_failed": "تعذّر إرسال تغييري إلى Jira",
         "server_disk_low": "انخفاض المساحة على قرص خادم",
-        "server_disk_recovered": "عودة قرص خادم إلى وضعه الطبيعي"
+        "server_disk_recovered": "عودة قرص خادم إلى وضعه الطبيعي",
+        "approval_requested": "وكيل يطلب موافقتي"
       },
       "device": {
         "title": "هذا الجهاز",
@@ -2116,7 +2119,16 @@
     "databaseIsPreviousCopy": "{database} هي النسخة السابقة لـ {of} احتفظت بها عملية استعادة. تراجع عنها أو احذفها من {of} بدلًا من ذلك.",
     "restoreNameReserved": "{name} اسم تستخدمه عمليات الاستعادة لنسخها الخاصة. اختر اسمًا آخر.",
     "previousCopyNotAdoptable": "تحتفظ {database} بنسختها السابقة كتفريغ أمان في مجلد النسخ الاحتياطية، لذا لا توجد قاعدة بيانات لتسجيلها.",
-    "restoreLocationBusy": "توجد عملية استعادة أو تراجع أو حذف أخرى لـ {database} قيد التشغيل. أعد المحاولة بعد انتهائها."
+    "restoreLocationBusy": "توجد عملية استعادة أو تراجع أو حذف أخرى لـ {database} قيد التشغيل. أعد المحاولة بعد انتهائها.",
+    "agentEnvironmentReadOnly": "لا يمكن للوكلاء تغيير سوى بيئات التطوير واختبار الجودة والبيئات التجريبية، وبيئات العرض التوضيحي بموافقتك. هذه البيئة {kind, select, release {بيئة إصدار} prod {بيئة إنتاج} other {بلا نوع محدد}}، لذا استخدم تطبيق الويب لها.",
+    "actionNotFound": "لا يوجد إجراء باسم {name}.",
+    "approvalRequired": "يحتاج هذا الاستدعاء إلى موافقتك. وافق عليه، ثم يمكن للوكيل تكرار الاستدعاء نفسه.",
+    "approvalDenied": "تم رفض هذا الاستدعاء.",
+    "approvalExpired": "انتهت صلاحية هذه الموافقة بعد 10 دقائق. على الوكيل أن يطلبها من جديد.",
+    "approvalAlreadyUsed": "استُخدمت هذه الموافقة بالفعل في استدعاء سابق.",
+    "approvalMismatch": "تخص هذه الموافقة استدعاءً آخر.",
+    "approvalAlreadyDecided": "تم البت في هذه الموافقة بالفعل.",
+    "approvalImpersonation": "لا يمكن البت في الموافقات أثناء انتحال صفة مستخدم."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -3086,7 +3098,11 @@
     "proxmoxConnectionDeleted": "حذف {actor} اتصال Proxmox ‏{connection}",
     "proxmoxConnectionCertificateTrusted": "وثق {actor} بشهادة جديدة لاتصال Proxmox ‏{connection} ‏(كانت {previous}، وأصبحت {fingerprint})",
     "databaseRestoreUndone": "{actor} طلب التراجع عن استعادة {database} في {environment}",
-    "databasePreviousCopyDeleted": "{actor} حذف النسخة السابقة لـ {database} في {environment}{forgotten, select, true { (السجل فقط: تبقى النسخة على الخادم الذي نُقلت منه قاعدة البيانات)} other {}}"
+    "databasePreviousCopyDeleted": "{actor} حذف النسخة السابقة لـ {database} في {environment}{forgotten, select, true { (السجل فقط: تبقى النسخة على الخادم الذي نُقلت منه قاعدة البيانات)} other {}}",
+    "approvalRequested": "{channel, select, assistant {طُلب من {actor} في محادثة مع المساعد الموافقة على {action}} other {طُلب من {actor} الموافقة على {action}}}",
+    "approvalApproved": "وافق {actor} على {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
+    "approvalDenied": "رفض {actor} {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
+    "approvalExpired": "انتهت صلاحية موافقة على {action} لـ {actor} ({channel, select, assistant {المساعد} other {{client}}})"
   },
   "jira": {
     "title": "Jira",

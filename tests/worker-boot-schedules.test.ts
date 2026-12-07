@@ -38,6 +38,7 @@ const queue = vi.hoisted(() => ({
   scheduleEnvironmentArchivePrune: vi.fn(async () => {}),
   scheduleAssistantUploadPrune: vi.fn(async () => {}),
   scheduleAssistantTemporaryPrune: vi.fn(async () => {}),
+  scheduleApprovalExpiry: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/queue", () => queue);
 vi.mock("@/lib/db", () => ({
@@ -77,6 +78,7 @@ describe("startWorker schedules", () => {
       expect(queue.scheduleEnvironmentArchivePrune).toHaveBeenCalledTimes(1);
       expect(queue.scheduleAssistantUploadPrune).toHaveBeenCalledTimes(1);
       expect(queue.scheduleAssistantTemporaryPrune).toHaveBeenCalledTimes(1);
+      expect(queue.scheduleApprovalExpiry).toHaveBeenCalledTimes(1);
       expect(queue.scheduleJiraSweep).toHaveBeenCalledWith("p-1");
       expect(queue.scheduleJiraSweep).toHaveBeenCalledWith("p-2");
     });

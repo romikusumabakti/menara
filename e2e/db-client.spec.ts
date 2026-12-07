@@ -112,24 +112,26 @@ const TABLE_PAGE = {
   inTransaction: false,
 };
 
-/** Answers the DB client's routes; returns the bodies it got. */
-async function stubDbClient(page: Page) {
+/**
+ * Answers the DB client's routes; returns the bodies it got. Each database
+ * has its own transaction state, as each has its own session.
+ */
+async function stubDbClient(page: Page, databases: string[] = ["app"]) {
   const runs: { script: string; confirmDatabase?: string }[] = [];
   const calls: { path: string; body: unknown }[] = [];
-  let inTransaction = false;
+  const open = new Map<string, boolean>();
+  const inTransactionOf = (database: string) => open.get(database) ?? false;
   await page.route("**/api/databases/get-database-list**", (route) =>
     route.fulfill({
       json: {
         success: true,
-        data: [
-          {
-            name: "app",
-            isDefault: true,
-            sizeBytes: 1024,
-            hasPreviousCopy: false,
-            hasUnrecordedPreviousCopy: false,
-          },
-        ],
+        data: databases.map((name, i) => ({
+          name,
+          isDefault: i === 0,
+          sizeBytes: 1024,
+          hasPreviousCopy: false,
+          hasUnrecordedPreviousCopy: false,
+        })),
         orphanedCopies: [],
       },
     })
@@ -139,7 +141,8 @@ async function stubDbClient(page: Page) {
   );
   await page.route("**/api/db-client/**", async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     if (path.endsWith("/access")) {
       return route.fulfill({
         json: {
@@ -147,11 +150,15 @@ async function stubDbClient(page: Page) {
           login: "full",
           elevated: true,
           engine: "postgres",
-          database: "app",
+          database: url.searchParams.get("database") ?? databases[0],
         },
       });
     }
     if (path.endsWith("/objects")) {
+      calls.push({
+        path: "objects",
+        body: { database: url.searchParams.get("database") },
+      });
       return route.fulfill({
         json: {
           schemas: [
@@ -176,16 +183,20 @@ async function stubDbClient(page: Page) {
       });
     }
     if (path.endsWith("/table")) {
-      calls.push({ path: "table", body: request.postDataJSON() });
-      return route.fulfill({ json: { ...TABLE_PAGE, inTransaction } });
+      const body = request.postDataJSON() as { database: string };
+      calls.push({ path: "table", body });
+      return route.fulfill({
+        json: { ...TABLE_PAGE, inTransaction: inTransactionOf(body.database) },
+      });
     }
     if (path.endsWith("/edits/apply")) {
-      calls.push({ path: "apply", body: request.postDataJSON() });
-      inTransaction = true;
+      const body = request.postDataJSON() as { database: string };
+      calls.push({ path: "apply", body });
+      open.set(body.database, true);
       return route.fulfill({
         json: {
           runId: "run-edits",
-          inTransaction,
+          inTransaction: true,
           results: [
             {
               index: 0,
@@ -197,9 +208,10 @@ async function stubDbClient(page: Page) {
       });
     }
     if (path.endsWith("/edits/commit")) {
-      calls.push({ path: "commit", body: request.postDataJSON() });
-      inTransaction = false;
-      return route.fulfill({ json: { inTransaction } });
+      const body = request.postDataJSON() as { database: string };
+      calls.push({ path: "commit", body });
+      open.set(body.database, false);
+      return route.fulfill({ json: { inTransaction: false } });
     }
     if (path.endsWith("/history")) {
       return route.fulfill({ json: { entries: [], nextBefore: null } });
@@ -334,7 +346,7 @@ test("the Data tab browses a table and commits a grid edit", async ({
   await expect(
     page.getByRole("button", { name: "Delete row" }).first()
   ).toBeInViewport();
-  expect(stub.calls[0]).toEqual({
+  expect(stub.calls.find((c) => c.path === "table")).toEqual({
     path: "table",
     body: {
       environmentId: expect.any(String),
@@ -392,4 +404,81 @@ test("the Data tab browses a table and commits a grid edit", async ({
   await banner.getByRole("button", { name: "Commit" }).click();
   await expect(banner).toBeHidden();
   expect(stub.calls.some((c) => c.path === "commit")).toBe(true);
+});
+
+test("the open transaction's banner stays with its database across a database switch", async ({
+  page,
+}) => {
+  const data = await seed(page);
+  const stub = await stubDbClient(page, ["app", "other"]);
+
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
+  const tree = page.getByRole("navigation", { name: "Tables and views" });
+  await tree.getByRole("button", { name: /users/ }).click();
+  await page.getByRole("button", { name: "ada@example.com" }).dblclick();
+  const editor = page.getByLabel("New value for email");
+  await editor.fill("grace@example.com");
+  await editor.press("Enter");
+  await page.getByRole("button", { name: "Review changes (1)" }).click();
+  const review = page.getByRole("dialog");
+  await review.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(review).toBeHidden();
+  const banner = page.locator('[data-slot="db-transaction-banner"]');
+  await expect(banner).toContainText("Changes applied in an open transaction.");
+  // The Data tab's picker is locked while app's transaction is open.
+  await expect(page.locator("#db-client-data-database")).toBeDisabled();
+
+  // Switch to `other` on the SQL tab, then back to the Data tab.
+  async function pickOnSqlTab(database: string) {
+    await page.getByRole("tab", { name: "SQL" }).click();
+    await page.locator("#db-client-database").click();
+    await page
+      .getByRole("option", { name: new RegExp(`^${database}\\b`) })
+      .click();
+    await page.getByRole("tab", { name: "Data" }).click();
+  }
+  // No banner, no Commit for `other`: app's transaction isn't its own.
+  // Twice: the second visit finds `other`'s access already loaded, so the
+  // workspace isn't rebuilt by a loading state in between.
+  for (let visit = 0; visit < 2; visit += 1) {
+    await pickOnSqlTab("other");
+    await expect(page).toHaveURL(/[?&]db=other/);
+    await expect
+      .poll(() =>
+        stub.calls.some(
+          (c) =>
+            c.path === "objects" &&
+            (c.body as { database: string }).database === "other"
+        )
+      )
+      .toBe(true);
+    await expect(
+      page.getByRole("navigation", { name: "Tables and views" })
+    ).toBeVisible();
+    // Let a carried-over banner render before checking it's absent.
+    await page.waitForTimeout(500);
+    await expect(banner).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Commit" })).toHaveCount(0);
+    // A fresh workspace: app's open table isn't read against `other`.
+    expect(
+      stub.calls.filter(
+        (c) =>
+          c.path === "table" &&
+          (c.body as { database: string }).database === "other"
+      )
+    ).toEqual([]);
+
+    await pickOnSqlTab("app");
+    await expect(banner).toContainText(
+      "Changes applied in an open transaction."
+    );
+  }
+  await banner.getByRole("button", { name: "Commit" }).click();
+  await expect(banner).toBeHidden();
+  const commits = stub.calls.filter((c) => c.path === "commit");
+  expect(commits).toHaveLength(1);
+  expect(commits[0]?.body).toEqual({
+    environmentId: expect.any(String),
+    database: "app",
+  });
 });

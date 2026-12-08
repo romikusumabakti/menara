@@ -13,6 +13,7 @@ import { MAIL_ACTIONS } from "./areas/mail";
 import { PEOPLE_ACTIONS } from "./areas/people";
 import { PROFILE_ACTIONS } from "./areas/profile";
 import { PROJECT_ACTIONS } from "./areas/projects";
+import { PROXMOX_ACTIONS } from "./areas/proxmox";
 import { READ_ACTIONS } from "./areas/read";
 import { RUN_ACTIONS } from "./areas/runs";
 import { SERVER_ACTIONS } from "./areas/servers";
@@ -41,6 +42,7 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...MAIL_ACTIONS,
   ...PEOPLE_ACTIONS,
   ...PROJECT_ACTIONS,
+  ...PROXMOX_ACTIONS,
   ...SERVER_ACTIONS,
 ];
 

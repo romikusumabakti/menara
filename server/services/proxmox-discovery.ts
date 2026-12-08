@@ -2,8 +2,9 @@ import { isIP } from "node:net";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
-import { requireOrgPermission } from "@/lib/authz";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import {
   proxmoxConnections,
@@ -12,6 +13,7 @@ import {
   servers,
 } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/people/names";
+import type { OrgPermissions } from "@/lib/permissions";
 import type { AddressCandidate } from "@/lib/proxmox/addresses";
 import { computeLinks, type LinkSuggestion } from "@/lib/proxmox/matching";
 import { serverAddrs } from "@/lib/proxmox/resolve";
@@ -22,11 +24,12 @@ import type { ActionResponse } from "@/lib/types";
 import { type ServerInput, uuidSchema } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 import {
   insertServer,
   prepareNewServer,
   recordServerCreated,
-  updateServer,
+  updateServerFor,
 } from "@/server/services/servers";
 
 /**
@@ -35,7 +38,10 @@ import {
  * servers, and taking a server's address from its guest. Proxmox itself is
  * never called here: everything reads what the sync stored.
  *
- * Every exported function checks org server:manage itself, before any read.
+ * Every exported function checks org server:manage itself (a strong org
+ * right), before any read. The `…For(scope)` cores are the agent actions' too:
+ * the UI's strong sign-in, an agent's strong-read grant for a read, or its
+ * strong approval for a write.
  */
 
 type DiscoveryErrorCode =
@@ -74,7 +80,7 @@ function refuse(code: DiscoveryErrorCode): never {
   throw new CodedHTTPException(STATUS[code], code, MESSAGES[code]);
 }
 
-const manage = () => requireOrgPermission({ server: ["manage"] });
+const MANAGE: OrgPermissions = { server: ["manage"] };
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -169,6 +175,8 @@ export type DiscoveredGuest = {
   hiddenAt: Date | null;
 };
 
+type DiscoveredOptions = { connectionId?: string; includeHidden?: boolean };
+
 export const listDiscoveredSchema = z.object({
   connectionId: uuidSchema.optional(),
   includeHidden: z
@@ -182,9 +190,18 @@ export const listDiscoveredSchema = z.object({
  * excluded; hidden ones only with `includeHidden`.
  */
 export async function listDiscovered(
-  options: { connectionId?: string; includeHidden?: boolean } = {}
+  options: DiscoveredOptions = {}
 ): Promise<DiscoveredGuest[]> {
-  await manage();
+  return listDiscoveredFor(await accessScopeFromSession(), options);
+}
+
+/** listDiscovered for an explicit scope: a strong read. */
+export async function listDiscoveredFor(
+  scope: AccessScope,
+  options: DiscoveredOptions = {},
+  via?: WriteVia
+): Promise<DiscoveredGuest[]> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   return db
     .select({
       id: proxmoxGuests.id,
@@ -226,34 +243,47 @@ export async function listDiscovered(
 }
 
 async function setHidden(
+  scope: AccessScope,
   id: string,
-  hidden: boolean
+  hidden: boolean,
+  via: WriteVia | undefined
 ): Promise<{ id: string; hiddenAt: Date | null }> {
-  const session = await manage();
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const guest = await findGuest(db, id);
   const [saved] = await db
     .update(proxmoxGuests)
     .set(
       hidden
-        ? { hiddenAt: new Date(), hiddenBy: session.user.id }
+        ? { hiddenAt: new Date(), hiddenBy: scope.userId }
         : { hiddenAt: null, hiddenBy: null }
     )
     .where(eq(proxmoxGuests.id, id))
     .returning({ id: proxmoxGuests.id, hiddenAt: proxmoxGuests.hiddenAt });
   if (!saved) return refuse("proxmoxGuestNotFound");
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: hidden ? "proxmox.guest.hidden" : "proxmox.guest.unhidden",
     entityType: "proxmox_guest",
     entityId: id,
-    data: guestData(guest),
+    data: { ...guestData(guest), ...viaActivityData(via) },
   });
   return saved;
 }
 
 /** Hide a guest from the discovered list for everyone. */
-export const hideGuest = (id: string) => setHidden(id, true);
-export const unhideGuest = (id: string) => setHidden(id, false);
+export const hideGuest = async (id: string) =>
+  hideGuestFor(await accessScopeFromSession(), id);
+export const unhideGuest = async (id: string) =>
+  unhideGuestFor(await accessScopeFromSession(), id);
+
+/** hideGuest and unhideGuest for an explicit scope: strong writes. */
+export const hideGuestFor = (scope: AccessScope, id: string, via?: WriteVia) =>
+  setHidden(scope, id, true, via);
+export const unhideGuestFor = (
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+) => setHidden(scope, id, false, via);
 
 export type AdoptDefaults = {
   name: string;
@@ -265,7 +295,16 @@ export type AdoptDefaults = {
 
 /** What the adopt form starts with. */
 export async function adoptDefaults(guestId: string): Promise<AdoptDefaults> {
-  await manage();
+  return adoptDefaultsFor(await accessScopeFromSession(), guestId);
+}
+
+/** adoptDefaults for an explicit scope: a strong read. */
+export async function adoptDefaultsFor(
+  scope: AccessScope,
+  guestId: string,
+  via?: WriteVia
+): Promise<AdoptDefaults> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const guest = await findGuest(db, guestId);
   const [last] = await db
     .select({ username: servers.username })
@@ -291,7 +330,17 @@ export async function adoptGuest(
   guestId: string,
   input: ServerInput
 ): Promise<ActionResponse<Server>> {
-  const session = await manage();
+  return adoptGuestFor(await accessScopeFromSession(), guestId, input);
+}
+
+/** adoptGuest for an explicit scope: a strong write. */
+export async function adoptGuestFor(
+  scope: AccessScope,
+  guestId: string,
+  input: ServerInput,
+  via?: WriteVia
+): Promise<ActionResponse<Server>> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const prepared = await prepareNewServer(input);
   if (!prepared.success) return prepared;
   const t = await getServerTranslator("actionErrors");
@@ -316,13 +365,17 @@ export async function adoptGuest(
     return { success: false, message: t("serverCreateFailed") };
   }
   const { created, guest } = adopted;
-  await recordServerCreated(session.user.id, created);
+  await recordServerCreated(scope.userId, created, via);
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "proxmox.guest.adopted",
     entityType: "server",
     entityId: created.id,
-    data: { server: created.name, ...guestData(guest) },
+    data: {
+      server: created.name,
+      ...guestData(guest),
+      ...viaActivityData(via),
+    },
   });
   return { success: true, data: created, message: t("serverCreated") };
 }
@@ -357,7 +410,16 @@ export type ServerLinkSuggestion = {
 export async function linkSuggestions(
   serverId?: string
 ): Promise<ServerLinkSuggestion[]> {
-  await manage();
+  return linkSuggestionsFor(await accessScopeFromSession(), serverId);
+}
+
+/** linkSuggestions for an explicit scope: a strong read. */
+export async function linkSuggestionsFor(
+  scope: AccessScope,
+  serverId?: string,
+  via?: WriteVia
+): Promise<ServerLinkSuggestion[]> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const inputs = await loadLinkInputs();
   if (inputs.guests.length === 0) return [];
   // Always over every server, as the sync computes: whether a match is
@@ -428,7 +490,17 @@ export async function linkServer(
   serverId: string,
   guestId: string
 ): Promise<{ serverId: string; guestId: string }> {
-  const session = await manage();
+  return linkServerFor(await accessScopeFromSession(), serverId, guestId);
+}
+
+/** linkServer for an explicit scope: a strong write. */
+export async function linkServerFor(
+  scope: AccessScope,
+  serverId: string,
+  guestId: string,
+  via?: WriteVia
+): Promise<{ serverId: string; guestId: string }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   let linked: {
     server: { name: string };
     guest: FoundGuest;
@@ -464,7 +536,7 @@ export async function linkServer(
   }
   if (linked)
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "server.proxmoxLinked",
       entityType: "server",
       entityId: serverId,
@@ -474,6 +546,7 @@ export async function linkServer(
         server: linked.server.name,
         ...guestData(linked.guest),
         ...(linked.previous ? fromData(linked.previous) : {}),
+        ...viaActivityData(via),
       },
     });
   return { serverId, guestId };
@@ -483,7 +556,16 @@ export async function linkServer(
 export async function unlinkServer(
   serverId: string
 ): Promise<{ serverId: string }> {
-  const session = await manage();
+  return unlinkServerFor(await accessScopeFromSession(), serverId);
+}
+
+/** unlinkServer for an explicit scope: a strong write. */
+export async function unlinkServerFor(
+  scope: AccessScope,
+  serverId: string,
+  via?: WriteVia
+): Promise<{ serverId: string }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const unlinked = await db.transaction(async (tx) => {
     const server = await lockServer(tx, serverId);
     if (!server.proxmoxGuestId) refuse("proxmoxNotLinked");
@@ -495,11 +577,15 @@ export async function unlinkServer(
     return { server, guest };
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "server.proxmoxUnlinked",
     entityType: "server",
     entityId: serverId,
-    data: { server: unlinked.server.name, ...guestData(unlinked.guest) },
+    data: {
+      server: unlinked.server.name,
+      ...guestData(unlinked.guest),
+      ...viaActivityData(via),
+    },
   });
   return { serverId };
 }
@@ -512,7 +598,19 @@ export async function unlinkServer(
 export async function updateServerAddressFromGuest(
   serverId: string
 ): Promise<ActionResponse> {
-  await manage();
+  return updateServerAddressFromGuestFor(
+    await accessScopeFromSession(),
+    serverId
+  );
+}
+
+/** updateServerAddressFromGuest for an explicit scope: a strong write. */
+export async function updateServerAddressFromGuestFor(
+  scope: AccessScope,
+  serverId: string,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const [server] = await db
     .select({ host: servers.host, proxmoxGuestId: servers.proxmoxGuestId })
     .from(servers)
@@ -526,5 +624,5 @@ export async function updateServerAddressFromGuest(
   const config = guest.addresses.filter((a) => a.source === "config");
   const [only] = config;
   if (config.length !== 1 || !only) return refuse("proxmoxNoConfigAddress");
-  return updateServer(serverId, { host: only.address });
+  return updateServerFor(scope, serverId, { host: only.address }, via);
 }

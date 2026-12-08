@@ -68,7 +68,7 @@ import { definedParams, newValues, writeViaOf } from "./shared";
 // carries one.
 
 const SERVER_READ: ActionPermission = { org: { server: ["read"] } };
-const SERVER_MANAGE: ActionPermission = { org: { server: ["manage"] } };
+export const SERVER_MANAGE: ActionPermission = { org: { server: ["manage"] } };
 const PROJECT_READ: ActionPermission = { project: { project: ["read"] } };
 
 /** The refusals of the cores, by code (each is an `actionErrors` key). */
@@ -108,7 +108,10 @@ export const REFUSALS: Record<string, ContentfulStatusCode> = {
  * A server core's answer: its data, or its refusal as a coded one (`failed`
  * when the answer names no code the catalog knows).
  */
-function unwrap<T>(response: ActionResponse<T>, failed: string): T | undefined {
+export function unwrap<T>(
+  response: ActionResponse<T>,
+  failed: string
+): T | undefined {
   if (response.success) return (response as { data?: T }).data;
   const code =
     response.code !== undefined && response.code in REFUSALS
@@ -132,7 +135,7 @@ const password = z
   .max(1024)
   .describe("The SSH password (write-only: never shown or stored in logs)");
 
-type ServerSpec<I extends z.ZodType, O> = {
+export type ServerSpec<I extends z.ZodType, O> = {
   id: `${string}.${string}`;
   mcpName: string;
   mcpTitle: string;
@@ -155,7 +158,7 @@ type ServerSpec<I extends z.ZodType, O> = {
   run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;
 };
 
-function serverAction<I extends z.ZodType, O>(
+export function serverAction<I extends z.ZodType, O>(
   spec: ServerSpec<I, O>
 ): AnyActionDefinition {
   return defineAction({

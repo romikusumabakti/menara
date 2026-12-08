@@ -54,7 +54,7 @@ Exclusions are of two kinds:
   environment archive; the Assistant's own chat; and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
-- **Until batch 12b**: Proxmox, tunnels,
+- **Until batch 12b**: tunnels,
   Cloudflare, S3, the file explorer and environment provisioning, the service
   catalog, and admin and instance settings (including instance backups and
   their acknowledgement).
@@ -257,6 +257,22 @@ write-only. `check_server_disk` takes either of the UI's paths: any role on a
 project with an environment on the server runs it at once; `asServerManager`
 checks as a server manager instead (`server:manage`, a strong approval), also
 for a server no project uses.
+
+Proxmox (`servers:write` for the changes) is all `server:manage`, a strong org
+right: `list_proxmox_connections`, `preview_proxmox_connection` (it opens a TLS
+connection to the URL given, to read the certificate's fingerprint),
+`test_proxmox_connection`, `list_discovered_proxmox_guests`,
+`suggest_proxmox_links` and `get_proxmox_adopt_defaults` read under a
+strong-read grant; `create_proxmox_connection`, `update_proxmox_connection`,
+`trust_proxmox_certificate`, `adopt_proxmox_guest`, `hide_proxmox_guest`,
+`unhide_proxmox_guest`, `link_server_to_proxmox_guest`,
+`unlink_server_from_proxmox_guest`, `update_server_address_from_proxmox` and
+`sync_proxmox` wait for a strong approval each call; `delete_proxmox_connection`
+is irreversible and waits for one too. The token secret
+(`create_proxmox_connection`, `update_proxmox_connection`) and the adopted
+server's password are write-only; connections come back as the safe row
+(`hasToken`, never the secret). `sync_proxmox` shares its lock with the
+one-minute sync and answers `running: true` while one runs.
 
 The person's own notifications and profile (`profile:write`) act on the
 signed-in person alone: no input names another person, so another person's

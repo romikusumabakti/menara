@@ -225,26 +225,9 @@ const LIVE_STREAMS_AND_IMPORTS = excluded(
 // --- Batch 12b ---------------------------------------------------------------
 
 const INFRASTRUCTURE_12B = excluded(
-  "Proxmox, tunnels, Cloudflare, S3, the file explorer and environment provisioning on servers: batch 12b (server commands and file writes need approval).",
+  "Tunnels, Cloudflare, S3, the file explorer and environment provisioning on servers: batch 12b (server commands and file writes need approval).",
   "12b",
   [
-    "GET /api/proxmox/connections",
-    "POST /api/proxmox/connections",
-    "PATCH /api/proxmox/connections/:id",
-    "DELETE /api/proxmox/connections/:id",
-    "POST /api/proxmox/connections/preview",
-    "POST /api/proxmox/connections/:id/test",
-    "POST /api/proxmox/connections/:id/trust-certificate",
-    "GET /api/proxmox/discovered",
-    "GET /api/proxmox/suggestions",
-    "GET /api/proxmox/guests/:id/adopt-defaults",
-    "POST /api/proxmox/guests/:id/adopt",
-    "POST /api/proxmox/guests/:id/hide",
-    "POST /api/proxmox/guests/:id/unhide",
-    "POST /api/proxmox/servers/:id/link",
-    "POST /api/proxmox/servers/:id/unlink",
-    "POST /api/proxmox/servers/:id/update-address",
-    "POST /api/proxmox/sync",
     "GET /api/tunnels/get-tunnels",
     "GET /api/tunnels/get-tunnel",
     "GET /api/tunnels/get-tunnel-routes",

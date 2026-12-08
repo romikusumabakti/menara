@@ -847,6 +847,24 @@ const SERVER_MANAGE_TOOLS = [
   "create_database_host",
   "set_database_host_network",
   "delete_database_host",
+  // Proxmox (every one is server:manage).
+  "list_proxmox_connections",
+  "preview_proxmox_connection",
+  "test_proxmox_connection",
+  "list_discovered_proxmox_guests",
+  "suggest_proxmox_links",
+  "get_proxmox_adopt_defaults",
+  "create_proxmox_connection",
+  "update_proxmox_connection",
+  "trust_proxmox_certificate",
+  "delete_proxmox_connection",
+  "sync_proxmox",
+  "adopt_proxmox_guest",
+  "hide_proxmox_guest",
+  "unhide_proxmox_guest",
+  "link_server_to_proxmox_guest",
+  "unlink_server_from_proxmox_guest",
+  "update_server_address_from_proxmox",
 ];
 
 function serversListing(scope: AccessScope): string[] {

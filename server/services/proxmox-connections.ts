@@ -1,8 +1,9 @@
 import { eq, getTableColumns, sql } from "drizzle-orm";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
-import { requireOrgPermission } from "@/lib/authz";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import {
   type ProxmoxConnection,
@@ -10,6 +11,7 @@ import {
   proxmoxGuests,
 } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/people/names";
+import type { OrgPermissions } from "@/lib/permissions";
 import {
   fetchCertificateFingerprint,
   getPermissions,
@@ -27,14 +29,20 @@ import {
 } from "@/lib/queue";
 import { encryptSecret } from "@/lib/secrets";
 import { CodedHTTPException, notFound } from "@/server/errors";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 /**
  * Proxmox connections: one per node or cluster Menara reads guests from. The
  * token secret is write-only (stored encrypted, reduced to `hasToken` on
  * read); the certificate is pinned by the fingerprint the admin confirmed.
  *
- * Every exported function checks org server:manage itself.
+ * Every exported function checks org server:manage itself (a strong org
+ * right). The `…For(scope)` cores are the agent actions' too: the UI's strong
+ * sign-in, an agent's strong-read grant for a read, or its strong approval for
+ * a write.
  */
+
+const MANAGE: OrgPermissions = { server: ["manage"] };
 
 export type SafeProxmoxConnection = Omit<ProxmoxConnection, "tokenSecret"> & {
   hasToken: boolean;
@@ -207,10 +215,18 @@ export const trustCertificateSchema = z.object({
   fingerprint: z.string().max(200),
 });
 
-export async function listConnections(): Promise<
-  Array<SafeProxmoxConnection & { guestCount: number }>
-> {
-  await requireOrgPermission({ server: ["manage"] });
+export type ConnectionRow = SafeProxmoxConnection & { guestCount: number };
+
+export async function listConnections(): Promise<ConnectionRow[]> {
+  return listConnectionsFor(await accessScopeFromSession());
+}
+
+/** The connections for an explicit scope: a strong read. */
+export async function listConnectionsFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<ConnectionRow[]> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const rows = await db
     .select({
       ...getTableColumns(proxmoxConnections),
@@ -232,7 +248,16 @@ export async function listConnections(): Promise<
 export async function previewConnection(
   input: z.infer<typeof previewConnectionSchema>
 ): Promise<{ fingerprint: string }> {
-  await requireOrgPermission({ server: ["manage"] });
+  return previewConnectionFor(await accessScopeFromSession(), input);
+}
+
+/** previewConnection for an explicit scope: a strong read. */
+export async function previewConnectionFor(
+  scope: AccessScope,
+  input: z.infer<typeof previewConnectionSchema>,
+  via?: WriteVia
+): Promise<{ fingerprint: string }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const apiUrl = normalizeApiUrl(input.apiUrl);
   return {
     fingerprint: await callProxmox(() => fetchCertificateFingerprint(apiUrl)),
@@ -242,7 +267,16 @@ export async function previewConnection(
 export async function createConnection(
   input: z.infer<typeof createConnectionSchema>
 ): Promise<SafeProxmoxConnection> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return createConnectionFor(await accessScopeFromSession(), input);
+}
+
+/** createConnection for an explicit scope: a strong write. */
+export async function createConnectionFor(
+  scope: AccessScope,
+  input: z.infer<typeof createConnectionSchema>,
+  via?: WriteVia
+): Promise<SafeProxmoxConnection> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const apiUrl = normalizeApiUrl(input.apiUrl);
   checkTokenId(input.tokenId);
   checkTokenSecret(input.tokenSecret);
@@ -265,7 +299,7 @@ export async function createConnection(
         tokenId: input.tokenId,
         tokenSecret: encryptSecret(input.tokenSecret),
         fingerprint,
-        createdBy: session.user.id,
+        createdBy: scope.userId,
       })
       .returning();
   } catch (error) {
@@ -275,11 +309,16 @@ export async function createConnection(
   if (!saved) throw new Error("Proxmox connection was not saved");
 
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "proxmox.connection.created",
     entityType: "proxmox_connection",
     entityId: saved.id,
-    data: { connection: saved.name, apiUrl, tokenId: input.tokenId },
+    data: {
+      connection: saved.name,
+      apiUrl,
+      tokenId: input.tokenId,
+      ...viaActivityData(via),
+    },
   });
   return toSafe(saved);
 }
@@ -288,7 +327,17 @@ export async function updateConnection(
   id: string,
   input: z.infer<typeof updateConnectionSchema>
 ): Promise<SafeProxmoxConnection> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return updateConnectionFor(await accessScopeFromSession(), id, input);
+}
+
+/** updateConnection for an explicit scope: a strong write. */
+export async function updateConnectionFor(
+  scope: AccessScope,
+  id: string,
+  input: z.infer<typeof updateConnectionSchema>,
+  via?: WriteVia
+): Promise<SafeProxmoxConnection> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const current = await findConnection(id);
   const newSecret = input.tokenSecret || undefined;
   const newTokenId =
@@ -342,11 +391,15 @@ export async function updateConnection(
 
   // Field names only: the secret's value is never logged.
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "proxmox.connection.updated",
     entityType: "proxmox_connection",
     entityId: id,
-    data: { connection: saved.name, fields: fields.join(", ") },
+    data: {
+      connection: saved.name,
+      fields: fields.join(", "),
+      ...viaActivityData(via),
+    },
   });
   return toSafe(saved);
 }
@@ -356,18 +409,27 @@ export async function updateConnection(
  * lose the link (on delete set null).
  */
 export async function deleteConnection(id: string): Promise<{ id: string }> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return deleteConnectionFor(await accessScopeFromSession(), id);
+}
+
+/** deleteConnection for an explicit scope: a strong write. */
+export async function deleteConnectionFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<{ id: string }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const [deleted] = await db
     .delete(proxmoxConnections)
     .where(eq(proxmoxConnections.id, id))
     .returning({ id: proxmoxConnections.id, name: proxmoxConnections.name });
   if (!deleted) return notFound();
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "proxmox.connection.deleted",
     entityType: "proxmox_connection",
     entityId: id,
-    data: { connection: deleted.name },
+    data: { connection: deleted.name, ...viaActivityData(via) },
   });
   return { id };
 }
@@ -381,7 +443,17 @@ export async function trustCertificate(
   id: string,
   input: z.infer<typeof trustCertificateSchema>
 ): Promise<SafeProxmoxConnection> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return trustCertificateFor(await accessScopeFromSession(), id, input);
+}
+
+/** trustCertificate for an explicit scope: a strong write. */
+export async function trustCertificateFor(
+  scope: AccessScope,
+  id: string,
+  input: z.infer<typeof trustCertificateSchema>,
+  via?: WriteVia
+): Promise<SafeProxmoxConnection> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const current = await findConnection(id);
   const fingerprint = canonicalFingerprint(input.fingerprint);
   await confirmPresented(current.apiUrl, fingerprint);
@@ -402,7 +474,7 @@ export async function trustCertificate(
   if (!saved) return notFound();
 
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "proxmox.connection.certificateTrusted",
     entityType: "proxmox_connection",
     entityId: id,
@@ -410,6 +482,7 @@ export async function trustCertificate(
       connection: saved.name,
       previous: current.fingerprint,
       fingerprint,
+      ...viaActivityData(via),
     },
   });
   return toSafe(saved);
@@ -424,7 +497,16 @@ export type ConnectionTest = {
 
 /** What the stored token can see, and which privileges it lacks. */
 export async function testConnection(id: string): Promise<ConnectionTest> {
-  await requireOrgPermission({ server: ["manage"] });
+  return testConnectionFor(await accessScopeFromSession(), id);
+}
+
+/** testConnection for an explicit scope: a strong read. */
+export async function testConnectionFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<ConnectionTest> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const creds = connectionCreds(await findConnection(id));
   const [guests, permissions] = await callProxmox(async () => [
     await listGuests(creds),
@@ -447,7 +529,15 @@ export type SyncNowResult =
  * a sync runs it answers `{ running: true }` at once instead of waiting.
  */
 export async function syncNow(): Promise<SyncNowResult> {
-  await requireOrgPermission({ server: ["manage"] });
+  return syncNowFor(await accessScopeFromSession());
+}
+
+/** syncNow for an explicit scope: a strong write, under the same lock. */
+export async function syncNowFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<SyncNowResult> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   let results: Awaited<ReturnType<typeof syncAll>> = [];
   const ran = await runExclusive(
     PROXMOX_SYNC_LOCK_KEY,

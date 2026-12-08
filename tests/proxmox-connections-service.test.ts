@@ -23,18 +23,18 @@ vi.mock("@/lib/auth-session", () => ({
   requireSession: vi.fn(async () => ({ user: { id: "user-1" } })),
 }));
 
-vi.mock("@/lib/authz", async () => {
-  const { canOrg } = await import("@/lib/permissions");
-  const { HTTPException } = await import("hono/http-exception");
-  return {
-    requireOrgPermission: vi.fn(async (perms: Parameters<typeof canOrg>[1]) => {
-      if (!canOrg(state.role as "admin", perms)) {
-        throw new HTTPException(403, { message: "Forbidden" });
-      }
-      return { user: { id: "user-1", role: state.role } };
-    }),
-  };
-});
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  // The signed-in admin's scope, on a strong sign-in; the real strong seam
+  // (requireStrongOrgPermissionIn) decides what the role may do.
+  accessScopeFromSession: vi.fn(async () => ({
+    userId: "user-1",
+    orgRole: state.role,
+    projectRoles: {},
+    seesAllProjects: false,
+    strongSignIn: true,
+  })),
+}));
 
 const activity = vi.hoisted(() => ({ record: vi.fn() }));
 vi.mock("@/lib/activity", () => ({ recordActivity: activity.record }));

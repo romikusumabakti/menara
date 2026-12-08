@@ -183,6 +183,26 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "PATCH /api/database-hosts/:id": "databaseHosts.updateNetwork",
   "DELETE /api/database-hosts/:id": "databaseHosts.delete",
 
+  // --- Proxmox ---------------------------------------------------------------
+  "GET /api/proxmox/connections": "proxmox.listConnections",
+  "POST /api/proxmox/connections": "proxmox.createConnection",
+  "POST /api/proxmox/connections/preview": "proxmox.previewConnection",
+  "PATCH /api/proxmox/connections/:id": "proxmox.updateConnection",
+  "DELETE /api/proxmox/connections/:id": "proxmox.deleteConnection",
+  "POST /api/proxmox/connections/:id/test": "proxmox.testConnection",
+  "POST /api/proxmox/connections/:id/trust-certificate":
+    "proxmox.trustCertificate",
+  "GET /api/proxmox/discovered": "proxmox.discovered",
+  "GET /api/proxmox/suggestions": "proxmox.suggestions",
+  "GET /api/proxmox/guests/:id/adopt-defaults": "proxmox.adoptDefaults",
+  "POST /api/proxmox/guests/:id/adopt": "proxmox.adoptGuest",
+  "POST /api/proxmox/guests/:id/hide": "proxmox.hideGuest",
+  "POST /api/proxmox/guests/:id/unhide": "proxmox.unhideGuest",
+  "POST /api/proxmox/servers/:id/link": "proxmox.linkServer",
+  "POST /api/proxmox/servers/:id/unlink": "proxmox.unlinkServer",
+  "POST /api/proxmox/servers/:id/update-address": "proxmox.updateServerAddress",
+  "POST /api/proxmox/sync": "proxmox.sync",
+
   // --- Environment mail (Mailpit) --------------------------------------------
   "GET /api/mail/configured": "mail.configured",
   "GET /api/mail/list-mail": "mail.list",

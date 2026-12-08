@@ -378,6 +378,25 @@ const NEW_SERVER_TOOLS = [
   "set_database_host_network",
   "delete_database_host",
 ];
+const NEW_PROXMOX_TOOLS = [
+  "list_proxmox_connections",
+  "preview_proxmox_connection",
+  "test_proxmox_connection",
+  "list_discovered_proxmox_guests",
+  "suggest_proxmox_links",
+  "get_proxmox_adopt_defaults",
+  "create_proxmox_connection",
+  "update_proxmox_connection",
+  "trust_proxmox_certificate",
+  "delete_proxmox_connection",
+  "sync_proxmox",
+  "adopt_proxmox_guest",
+  "hide_proxmox_guest",
+  "unhide_proxmox_guest",
+  "link_server_to_proxmox_guest",
+  "unlink_server_from_proxmox_guest",
+  "update_server_address_from_proxmox",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -401,7 +420,7 @@ describe("the existing agent tools as actions", () => {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
     // The 45, the new DB client, database, deploy, environment, issue, run,
-    // clock, knowledge, variable, people, project and server tools, and the
+    // clock, knowledge, variable, people, project, server and Proxmox tools, and the
     // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
@@ -416,6 +435,7 @@ describe("the existing agent tools as actions", () => {
         NEW_PEOPLE_TOOLS.length +
         NEW_PROJECT_TOOLS.length +
         NEW_SERVER_TOOLS.length +
+        NEW_PROXMOX_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -588,7 +608,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_PROFILE_MAIL_TOOLS.includes(a.mcpName) &&
           !NEW_PEOPLE_TOOLS.includes(a.mcpName) &&
           !NEW_PROJECT_TOOLS.includes(a.mcpName) &&
-          !NEW_SERVER_TOOLS.includes(a.mcpName)
+          !NEW_SERVER_TOOLS.includes(a.mcpName) &&
+          !NEW_PROXMOX_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

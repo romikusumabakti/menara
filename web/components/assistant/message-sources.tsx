@@ -89,6 +89,12 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "suggest_server_entry_port",
   "get_server_preflight",
   "list_database_hosts",
+  "list_proxmox_connections",
+  "preview_proxmox_connection",
+  "test_proxmox_connection",
+  "list_discovered_proxmox_guests",
+  "suggest_proxmox_links",
+  "get_proxmox_adopt_defaults",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

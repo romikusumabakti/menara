@@ -596,13 +596,15 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     createEnvironmentSetup: /checkSetup\(input, "throw"\)/,
     getCopySource: /project: \["read"\]/,
   },
+  // The scope cores the routes and the agent actions share.
   "server/services/variables.ts": {
-    listVariables: /variable: \["read"\]/,
-    putVariable: /variable: \["write"\]/,
-    deleteVariable: /variable: \["write"\]/,
-    regenerateVariable: /variable: \["write"\]/,
-    applyTemplate: /variable: \["write"\]/,
-    setEnvFileManaged: /variable: \["write"\], deploy: \["configure"\]/,
+    listVariablesFor: /variable: \["read"\]/,
+    putVariableFor: /variable: \["write"\]/,
+    deleteVariableFor: /variable: \["write"\]/,
+    regenerateVariableFor: /variable: \["write"\]/,
+    applyTemplateFor: /variable: \["write"\]/,
+    setEnvFileManagedFor: /variable: \["write"\], deploy: \["configure"\]/,
+    previewEnvFile: /variable: \["read"\], deploy: \["configure"\]/,
   },
   "server/services/assistant.ts": {
     // Not project-scoped: the global gate (on, a key, ≥ 1 visible project).
@@ -876,10 +878,10 @@ describe("access changes are recorded in the activity log", () => {
 
 // Revealing secret values leaves a trail the activity page can render.
 describe("revealing variables is recorded in the activity log", () => {
-  it("listVariables records variables.revealed and the page renders it", () => {
+  it("listVariablesFor records variables.revealed and the page renders it", () => {
     const code = body(
       readFileSync("server/services/variables.ts", "utf8"),
-      "listVariables"
+      "listVariablesFor"
     );
     expect(code).toMatch(/if \(reveal\) \{\s*await recordActivity\(/);
     expect(code).toContain('action: "variables.revealed"');

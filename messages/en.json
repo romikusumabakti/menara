@@ -4962,7 +4962,17 @@
       "move_knowledge_collection": "Reorder a knowledge collection",
       "restore_document_revision": "Restore a document revision",
       "delete_knowledge_collection": "Delete a knowledge collection",
-      "delete_document": "Delete a knowledge document"
+      "delete_document": "Delete a knowledge document",
+      "list_variables": "List environment variables",
+      "set_variable": "Set an environment variable",
+      "regenerate_variable": "Regenerate a generated variable",
+      "apply_variable_templates": "Fill variables from the service templates",
+      "import_variables": "Import variables from .env text",
+      "set_env_file_managed": "Switch whether the environment's .env is managed",
+      "delete_variable": "Delete an environment variable",
+      "list_variable_templates": "List a service's variable templates",
+      "set_variable_template": "Set a service's variable template",
+      "delete_variable_template": "Delete a service's variable template"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5624,6 +5634,20 @@
     },
     "issueTestRuns": {
       "list": "List an issue's test runs"
+    },
+    "variables": {
+      "list": "List environment variables",
+      "set": "Set an environment variable",
+      "regenerate": "Regenerate a generated variable",
+      "applyTemplate": "Fill variables from the service templates",
+      "import": "Import variables from .env text",
+      "setEnvFileManaged": "Switch whether the environment's .env is managed",
+      "delete": "Delete an environment variable"
+    },
+    "variableTemplates": {
+      "list": "List a service's variable templates",
+      "put": "Set a service's variable template",
+      "delete": "Delete a service's variable template"
     }
   }
 }

@@ -4962,7 +4962,17 @@
       "move_knowledge_collection": "调整知识库集合的顺序",
       "restore_document_revision": "恢复文档的历史版本",
       "delete_knowledge_collection": "删除知识库集合",
-      "delete_document": "删除知识库文档"
+      "delete_document": "删除知识库文档",
+      "list_variables": "列出环境变量",
+      "set_variable": "设置环境变量",
+      "regenerate_variable": "重新生成自动生成的变量",
+      "apply_variable_templates": "从服务模板填充变量",
+      "import_variables": "从 .env 文本导入变量",
+      "set_env_file_managed": "切换是否托管环境的 .env",
+      "delete_variable": "删除环境变量",
+      "list_variable_templates": "列出服务的变量模板",
+      "set_variable_template": "设置服务的变量模板",
+      "delete_variable_template": "删除服务的变量模板"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5624,6 +5634,20 @@
     },
     "issueTestRuns": {
       "list": "列出问题的测试运行"
+    },
+    "variables": {
+      "list": "列出环境变量",
+      "set": "设置环境变量",
+      "regenerate": "重新生成自动生成的变量",
+      "applyTemplate": "从服务模板填充变量",
+      "import": "从 .env 文本导入变量",
+      "setEnvFileManaged": "切换是否托管环境的 .env",
+      "delete": "删除环境变量"
+    },
+    "variableTemplates": {
+      "list": "列出服务的变量模板",
+      "put": "设置服务的变量模板",
+      "delete": "删除服务的变量模板"
     }
   }
 }

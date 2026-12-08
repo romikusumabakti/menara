@@ -4962,7 +4962,17 @@
       "move_knowledge_collection": "Atur ulang urutan koleksi knowledge",
       "restore_document_revision": "Pulihkan revisi dokumen",
       "delete_knowledge_collection": "Hapus koleksi knowledge",
-      "delete_document": "Hapus dokumen knowledge"
+      "delete_document": "Hapus dokumen knowledge",
+      "list_variables": "Daftar variabel environment",
+      "set_variable": "Atur variabel environment",
+      "regenerate_variable": "Buat ulang variabel generated",
+      "apply_variable_templates": "Isi variabel dari template layanan",
+      "import_variables": "Impor variabel dari teks .env",
+      "set_env_file_managed": "Atur apakah .env environment dikelola",
+      "delete_variable": "Hapus variabel environment",
+      "list_variable_templates": "Daftar template variabel layanan",
+      "set_variable_template": "Atur template variabel layanan",
+      "delete_variable_template": "Hapus template variabel layanan"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5624,6 +5634,20 @@
     },
     "issueTestRuns": {
       "list": "Daftar test run issue"
+    },
+    "variables": {
+      "list": "Daftar variabel environment",
+      "set": "Atur variabel environment",
+      "regenerate": "Buat ulang variabel generated",
+      "applyTemplate": "Isi variabel dari template layanan",
+      "import": "Impor variabel dari teks .env",
+      "setEnvFileManaged": "Atur apakah .env environment dikelola",
+      "delete": "Hapus variabel environment"
+    },
+    "variableTemplates": {
+      "list": "Daftar template variabel layanan",
+      "put": "Atur template variabel layanan",
+      "delete": "Hapus template variabel layanan"
     }
   }
 }

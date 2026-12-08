@@ -4962,7 +4962,17 @@
       "move_knowledge_collection": "إعادة ترتيب مجموعة معرفة",
       "restore_document_revision": "استعادة نسخة سابقة من مستند",
       "delete_knowledge_collection": "حذف مجموعة معرفة",
-      "delete_document": "حذف مستند معرفة"
+      "delete_document": "حذف مستند معرفة",
+      "list_variables": "عرض متغيرات البيئة",
+      "set_variable": "تعيين متغير بيئة",
+      "regenerate_variable": "إعادة توليد متغير مُولَّد",
+      "apply_variable_templates": "تعبئة المتغيرات من قوالب الخدمة",
+      "import_variables": "استيراد المتغيرات من نص ‎.env",
+      "set_env_file_managed": "تبديل إدارة ملف ‎.env للبيئة",
+      "delete_variable": "حذف متغير بيئة",
+      "list_variable_templates": "عرض قوالب متغيرات الخدمة",
+      "set_variable_template": "تعيين قالب متغير للخدمة",
+      "delete_variable_template": "حذف قالب متغير من الخدمة"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5624,6 +5634,20 @@
     },
     "issueTestRuns": {
       "list": "عرض تشغيلات اختبار مشكلة"
+    },
+    "variables": {
+      "list": "عرض متغيرات البيئة",
+      "set": "تعيين متغير بيئة",
+      "regenerate": "إعادة توليد متغير مُولَّد",
+      "applyTemplate": "تعبئة المتغيرات من قوالب الخدمة",
+      "import": "استيراد المتغيرات من نص ‎.env",
+      "setEnvFileManaged": "تبديل إدارة ملف ‎.env للبيئة",
+      "delete": "حذف متغير بيئة"
+    },
+    "variableTemplates": {
+      "list": "عرض قوالب متغيرات الخدمة",
+      "put": "تعيين قالب متغير للخدمة",
+      "delete": "حذف قالب متغير من الخدمة"
     }
   }
 }

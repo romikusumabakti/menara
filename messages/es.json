@@ -4962,7 +4962,17 @@
       "move_knowledge_collection": "Reordenar una colección de conocimiento",
       "restore_document_revision": "Restaurar una revisión de un documento",
       "delete_knowledge_collection": "Eliminar una colección de conocimiento",
-      "delete_document": "Eliminar un documento de conocimiento"
+      "delete_document": "Eliminar un documento de conocimiento",
+      "list_variables": "Listar variables de entorno",
+      "set_variable": "Definir una variable de entorno",
+      "regenerate_variable": "Regenerar una variable generada",
+      "apply_variable_templates": "Rellenar variables desde las plantillas del servicio",
+      "import_variables": "Importar variables desde texto .env",
+      "set_env_file_managed": "Cambiar si se gestiona el .env del entorno",
+      "delete_variable": "Eliminar una variable de entorno",
+      "list_variable_templates": "Listar las plantillas de variables de un servicio",
+      "set_variable_template": "Definir una plantilla de variable de un servicio",
+      "delete_variable_template": "Eliminar una plantilla de variable de un servicio"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5624,6 +5634,20 @@
     },
     "issueTestRuns": {
       "list": "Listar las ejecuciones de prueba de una incidencia"
+    },
+    "variables": {
+      "list": "Listar variables de entorno",
+      "set": "Definir una variable de entorno",
+      "regenerate": "Regenerar una variable generada",
+      "applyTemplate": "Rellenar variables desde las plantillas del servicio",
+      "import": "Importar variables desde texto .env",
+      "setEnvFileManaged": "Cambiar si se gestiona el .env del entorno",
+      "delete": "Eliminar una variable de entorno"
+    },
+    "variableTemplates": {
+      "list": "Listar las plantillas de variables de un servicio",
+      "put": "Definir una plantilla de variable de un servicio",
+      "delete": "Eliminar una plantilla de variable de un servicio"
     }
   }
 }

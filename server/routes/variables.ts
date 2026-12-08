@@ -1,5 +1,6 @@
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { accessScopeFromSession } from "@/lib/access-scope";
 import { componentKeySchema } from "@/lib/deploy/validation";
 import { uuidSchema } from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
@@ -10,20 +11,20 @@ import {
   importSaveInputSchema,
   previewTextImport,
   readServerImport,
-  saveImport,
+  saveImportFor,
 } from "@/server/services/variable-import";
 import {
-  applyTemplate,
+  applyTemplateFor,
   applyTemplateInputSchema,
-  deleteVariable,
-  deleteVariableTemplate,
-  listVariables,
-  listVariableTemplates,
+  deleteVariableFor,
+  deleteVariableTemplateFor,
+  listVariablesFor,
+  listVariableTemplatesFor,
   previewEnvFile,
-  putVariable,
-  putVariableTemplate,
-  regenerateVariable,
-  setEnvFileManaged,
+  putVariableFor,
+  putVariableTemplateFor,
+  regenerateVariableFor,
+  setEnvFileManagedFor,
   templateInputSchema,
   variableInputSchema,
 } from "@/server/services/variables";
@@ -49,7 +50,9 @@ const importBodyLimit = bodyLimit({
 
 /**
  * An environment's variables, mounted at /api/environments. Each service
- * function checks `variable:read` / `variable:write` (owner-aware) itself.
+ * core checks `variable:read` / `variable:write` itself, on the caller's
+ * scope (the agent actions in lib/actions/areas/variables call the same
+ * cores; the listing's reveal stays the UI's).
  */
 export const environmentVariablesRouter = sessionRouter()
   .get(
@@ -58,7 +61,11 @@ export const environmentVariablesRouter = sessionRouter()
     query(z.object({ reveal: z.enum(["0", "1"]).optional() })),
     async (c) => {
       const reveal = c.req.valid("query").reveal === "1";
-      const result = await listVariables(c.req.valid("param").id, { reveal });
+      const result = await listVariablesFor(
+        await accessScopeFromSession(),
+        c.req.valid("param").id,
+        { reveal }
+      );
       return c.json(result, 200, reveal ? NO_STORE : undefined);
     }
   )
@@ -68,7 +75,13 @@ export const environmentVariablesRouter = sessionRouter()
     envParam,
     json(applyTemplateInputSchema),
     async (c) =>
-      c.json(await applyTemplate(c.req.valid("param").id, c.req.valid("json")))
+      c.json(
+        await applyTemplateFor(
+          await accessScopeFromSession(),
+          c.req.valid("param").id,
+          c.req.valid("json")
+        )
+      )
   )
   // Import .env: the review of the deploy dirs' live files (SSH reads), the
   // review of pasted or uploaded text, and the save of either.
@@ -96,7 +109,13 @@ export const environmentVariablesRouter = sessionRouter()
     importBodyLimit,
     json(importSaveInputSchema),
     async (c) =>
-      c.json(await saveImport(c.req.valid("param").id, c.req.valid("json")))
+      c.json(
+        await saveImportFor(
+          await accessScopeFromSession(),
+          c.req.valid("param").id,
+          c.req.valid("json")
+        )
+      )
   )
   .put(
     "/:id/variables/:name",
@@ -104,17 +123,26 @@ export const environmentVariablesRouter = sessionRouter()
     json(variableInputSchema),
     async (c) => {
       const { id, name } = c.req.valid("param");
-      return c.json(await putVariable(id, name, c.req.valid("json")));
+      return c.json(
+        await putVariableFor(
+          await accessScopeFromSession(),
+          id,
+          name,
+          c.req.valid("json")
+        )
+      );
     }
   )
   .delete("/:id/variables/:name", variableParam, async (c) => {
     const { id, name } = c.req.valid("param");
-    await deleteVariable(id, name);
+    await deleteVariableFor(await accessScopeFromSession(), id, name);
     return c.json({ ok: true });
   })
   .post("/:id/variables/:name/regenerate", variableParam, async (c) => {
     const { id, name } = c.req.valid("param");
-    return c.json(await regenerateVariable(id, name));
+    return c.json(
+      await regenerateVariableFor(await accessScopeFromSession(), id, name)
+    );
   })
   // The managed .env the next deploy would install, diffed per dir against
   // the live file (SSH reads; no-store like the import review).
@@ -136,9 +164,12 @@ export const environmentVariablesRouter = sessionRouter()
     async (c) => {
       const { enabled, acknowledgedChanges } = c.req.valid("json");
       return c.json(
-        await setEnvFileManaged(c.req.valid("param").id, enabled, {
-          acknowledgedChanges,
-        })
+        await setEnvFileManagedFor(
+          await accessScopeFromSession(),
+          c.req.valid("param").id,
+          enabled,
+          { acknowledgedChanges }
+        )
       );
     }
   );
@@ -154,7 +185,12 @@ const templateParam = param(
  */
 export const variableTemplatesRouter = sessionRouter()
   .get("/:componentKey/variable-templates", serviceParam, async (c) =>
-    c.json(await listVariableTemplates(c.req.valid("param").componentKey))
+    c.json(
+      await listVariableTemplatesFor(
+        await accessScopeFromSession(),
+        c.req.valid("param").componentKey
+      )
+    )
   )
   .put(
     "/:componentKey/variable-templates/:name",
@@ -163,7 +199,12 @@ export const variableTemplatesRouter = sessionRouter()
     async (c) => {
       const { componentKey, name } = c.req.valid("param");
       return c.json(
-        await putVariableTemplate(componentKey, name, c.req.valid("json"))
+        await putVariableTemplateFor(
+          await accessScopeFromSession(),
+          componentKey,
+          name,
+          c.req.valid("json")
+        )
       );
     }
   )
@@ -172,7 +213,11 @@ export const variableTemplatesRouter = sessionRouter()
     templateParam,
     async (c) => {
       const { componentKey, name } = c.req.valid("param");
-      await deleteVariableTemplate(componentKey, name);
+      await deleteVariableTemplateFor(
+        await accessScopeFromSession(),
+        componentKey,
+        name
+      );
       return c.json({ ok: true });
     }
   );

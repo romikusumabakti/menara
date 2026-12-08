@@ -64,6 +64,8 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_recent_knowledge",
   "list_knowledge_backlinks",
   "list_document_revisions",
+  "list_variables",
+  "list_variable_templates",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

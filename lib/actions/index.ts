@@ -9,6 +9,7 @@ import { KNOWLEDGE_ACTIONS } from "./areas/knowledge";
 import { READ_ACTIONS } from "./areas/read";
 import { RUN_ACTIONS } from "./areas/runs";
 import { SERVICE_ACTIONS } from "./areas/services";
+import { VARIABLE_ACTIONS } from "./areas/variables";
 import { type AnyActionDefinition, registerActions } from "./registry";
 
 // Every action, registered once on import: the agent adapters import this
@@ -26,6 +27,7 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...SERVICE_ACTIONS,
   ...CLOCK_ACTIONS,
   ...RUN_ACTIONS,
+  ...VARIABLE_ACTIONS,
 ];
 
 registerActions([...AGENT_ACTIONS]);

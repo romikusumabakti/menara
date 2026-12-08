@@ -86,6 +86,27 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/knowledge/update-document": "document.update",
   "POST /api/knowledge/move-document": "document.move",
 
+  // --- Variables (write-only) -------------------------------------------------
+  // The listing without its reveal=1: list_variables never takes the switch
+  // and answers no value (the reveal stays the UI's, lib/actions/exclusions).
+  "GET /api/environments/:id/variables": "variables.list",
+  "PUT /api/environments/:id/variables/:name": "variables.set",
+  "DELETE /api/environments/:id/variables/:name": "variables.delete",
+  "POST /api/environments/:id/variables/:name/regenerate":
+    "variables.regenerate",
+  "POST /api/environments/:id/variables/apply-template":
+    "variables.applyTemplate",
+  // The text source only: a server-source save needs the server review,
+  // which shows values read from servers (excluded for good).
+  "POST /api/environments/:id/variables/import": "variables.import",
+  "PATCH /api/environments/:id/env-file-managed": "variables.setEnvFileManaged",
+  "GET /api/service-catalog/:componentKey/variable-templates":
+    "variableTemplates.list",
+  "PUT /api/service-catalog/:componentKey/variable-templates/:name":
+    "variableTemplates.put",
+  "DELETE /api/service-catalog/:componentKey/variable-templates/:name":
+    "variableTemplates.delete",
+
   // --- Environments ---------------------------------------------------------
   "GET /api/environments/list-environments": "environments.list",
   "GET /api/environments/get-environment-by-id": "environments.list",

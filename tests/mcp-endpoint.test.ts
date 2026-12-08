@@ -419,6 +419,12 @@ const WRITE_TOOLS = [
   "update_document",
   "move_document",
   "restore_document_revision",
+  "set_variable",
+  "regenerate_variable",
+  "apply_variable_templates",
+  "import_variables",
+  "set_env_file_managed",
+  "delete_variable",
   "deploy",
   "rollback",
   "lock_deploys",
@@ -487,6 +493,9 @@ const ADMIN_WRITE_TOOLS = [
   "move_knowledge_collection",
   "delete_knowledge_collection",
   "delete_document",
+  // integration:manage (variable templates) is admin-only.
+  "set_variable_template",
+  "delete_variable_template",
 ];
 
 const callBody = (name: string, id = 1) => ({

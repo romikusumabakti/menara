@@ -69,26 +69,33 @@ vi.mock("@/lib/auth-session", () => ({
   })),
 }));
 
-vi.mock("@/lib/authz", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/authz")>();
+// The routes call the scope cores with the session's scope (lib/access-scope);
+// the role and the sign-in in `state` decide.
+vi.mock("@/lib/access-scope", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/access-scope")>();
   const { canProject } = await import("@/lib/permissions");
+  const { isStrongSignIn } = await import("@/lib/sign-in-method");
   const { HTTPException } = await import("hono/http-exception");
   return {
     ...real,
-    requireProjectPermission: vi.fn(
-      async (_scope: unknown, perms: Parameters<typeof canProject>[1]) => {
+    accessScopeFromSession: vi.fn(async () => ({
+      userId: "0197f3a0-1b2c-7def-8000-0123456789a1",
+      orgRole: "engineer",
+      projectRoles: state.role ? { "project-1": state.role } : {},
+      seesAllProjects: false,
+      strongSignIn: isStrongSignIn(state.signInMethod),
+    })),
+    requireProjectPermissionIn: vi.fn(
+      async (
+        _scope: unknown,
+        _target: unknown,
+        perms: Parameters<typeof canProject>[1]
+      ) => {
         if (!state.role) throw new HTTPException(404, { message: "Not Found" });
         if (!canProject(state.role as "viewer", perms)) {
-          throw new HTTPException(403, { message: "Forbidden" });
+          throw new real.ForbiddenError();
         }
-        return {
-          session: {
-            user: { id: "0197f3a0-1b2c-7def-8000-0123456789a1", name: "Romi" },
-            session: { signInMethod: state.signInMethod },
-          },
-          role: state.role,
-          projectId: "project-1",
-        };
+        return { role: state.role, projectId: "project-1" };
       }
     ),
   };
@@ -180,7 +187,7 @@ vi.mock("@/lib/variables/repository", () => {
 const { app } = await import("@/server/app");
 const repository = await import("@/lib/variables/repository");
 const serverEnv = await import("@/lib/variables/server-env");
-const authz = await import("@/lib/authz");
+const accessScope = await import("@/lib/access-scope");
 const { encryptSecret, decryptSecret } = await import("@/lib/secrets");
 const { IMPORT_BODY_LIMIT } = await import("@/server/services/variable-import");
 
@@ -719,7 +726,7 @@ describe("POST import/preview (text source)", () => {
     });
     expect(save.status).toBe(413);
     // Refused by the cap itself: the service never ran.
-    expect(authz.requireProjectPermission).not.toHaveBeenCalled();
+    expect(accessScope.requireProjectPermissionIn).not.toHaveBeenCalled();
   });
 });
 

@@ -53,16 +53,17 @@ Exclusions are of two kinds:
   environment archive; the Assistant's own chat; and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
-- **Until batch 12b**: variables, servers, database hosts, Proxmox, tunnels,
+- **Until batch 12b**: servers, database hosts, Proxmox, tunnels,
   Cloudflare, S3, the file explorer and environment provisioning, people,
   roles, invitations, projects, groups, members, sources and the service
   catalog, notifications and profile, mail, admin and instance settings
   (including instance backups and their acknowledgement), and the person's
   DB client SQL history and saved queries.
 
-The variables listing reveals values with `reveal=1` in the UI. When batch
-12b brings variables to agents, that switch stays out of every action's
-input; the parity test fails if any action takes a `reveal` input.
+The variables listing reveals values with `reveal=1` in the UI. Its route
+maps to `list_variables`, which never takes that switch and answers no value
+(not even a plain one); the parity test fails if any action takes a `reveal`
+input.
 
 ## How agents find actions
 
@@ -190,7 +191,8 @@ Details: [`db-client.md`](db-client.md#agents).
 
 Agents may set secrets but never read their values. The Assistant keeps the
 write-only fields an agent sets (database passwords, the mock-time API key,
-a storage secret key) out of its tool-call audit and the saved chat; an
+a storage secret key, a variable's value, imported `.env` text) out of its
+tool-call audit and the saved chat; an
 answer waiting for an approval keeps them encrypted until it continues. MCP
 logs never record a call's input. Variable reveal, the
 env-file value preview, a variable import read from a server and archived
@@ -198,6 +200,18 @@ environment files are excluded for good, also with an approval. Free text an
 agent receives (logs, files, run logs, SQL results, issue attachments) passes
 the secret-line filter; service logs, commits and issue attachments also
 pass the personal-data filter.
+
+Environment variables (`variables:write`): `list_variables` answers names,
+kinds, escrow flags and who changed each when; `set_variable`,
+`regenerate_variable`, `apply_variable_templates` and `set_env_file_managed`
+follow the environment rule; `delete_variable` waits for an approval;
+`import_variables` takes `.env` text and the rows to import (the review the
+UI shows first stays the UI's) and waits for a strong approval each call, as
+does clearing an escrow flag with `set_variable`. A service's variable
+templates are org `integration:manage`, which the UI asks a strong sign-in
+for: `list_variable_templates` reads under a strong-read grant (a secret
+template's default is never shown), `set_variable_template` and
+`delete_variable_template` wait for a strong approval each call.
 
 ## Limits and audit
 

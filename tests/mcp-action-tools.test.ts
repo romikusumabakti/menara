@@ -619,6 +619,46 @@ function knowledgeListing(scope: AccessScope): string[] {
     .map(([name]) => name);
 }
 
+// Batch 12b's variable tools: the environment's project statements (reads
+// also by the org role, as the environment reads); the service templates
+// are org integration:manage (strong), listed for the role like the Jira
+// link tools.
+const VARIABLE_READS: Record<string, ProjectPermissions> = {
+  list_variables: { variable: ["read"] },
+};
+const VARIABLE_WRITES: Record<string, ProjectPermissions> = {
+  set_variable: { variable: ["write"] },
+  regenerate_variable: { variable: ["write"] },
+  apply_variable_templates: { variable: ["write"] },
+  import_variables: { variable: ["read", "write"] },
+  set_env_file_managed: { variable: ["write"], deploy: ["configure"] },
+  delete_variable: { variable: ["write"] },
+};
+const VARIABLE_TEMPLATE_TOOLS = [
+  "list_variable_templates",
+  "set_variable_template",
+  "delete_variable_template",
+];
+
+function variableListing(scope: AccessScope): string[] {
+  const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
+    Object.values(scope.projectRoles).some((role) =>
+      canProject(role, statement)
+    ) ||
+    (orgRoleToo && canProject(projectRoleForOrgRole(scope.orgRole), statement));
+  return [
+    ...Object.entries(VARIABLE_READS)
+      .filter(([, statement]) => held(statement, true))
+      .map(([name]) => name),
+    ...Object.entries(VARIABLE_WRITES)
+      .filter(([, statement]) => held(statement, false))
+      .map(([name]) => name),
+    ...(canOrgAccess(scope.orgRole, { integration: ["manage"] })
+      ? VARIABLE_TEMPLATE_TOOLS
+      : []),
+  ];
+}
+
 // The Jira link card's tools: org integration admins (Ruling 33); the
 // changes need a strong sign-in, as the strong org writes are listed.
 const JIRA_LINK_TOOLS = [
@@ -663,6 +703,7 @@ function previousListing(scope: AccessScope): string[] {
     ...environmentListing(scope),
     ...issueAreaListing(scope),
     ...knowledgeListing(scope),
+    ...variableListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

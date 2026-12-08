@@ -294,6 +294,20 @@ export async function requireStrongOrgPermissionIn(
 }
 
 /**
+ * assertStrongSession for a scope-taking core, where the UI asks for a
+ * strong sign-in without a strong org right (a variable import): the same
+ * strength the strong seam reads, by `via` and `mode`. The coded
+ * strong-sign-in 403 when it is missing.
+ */
+export async function requireStrongSignInIn(
+  scope: AccessScope,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<void> {
+  if (!(await signedInStrongly(scope, via, mode))) throw weakSignIn();
+}
+
+/**
  * requireStrongOrgPermissionIn for one target: a restricted one (an
  * infra-only server, the instance backup bucket) takes the org role alone,
  * without the engineer grant (lib/permissions#canOrgAccessTarget).

@@ -8,13 +8,14 @@
 //     inbound webhooks, the terminal ticket, binary uploads and downloads,
 //     secret values, archive file reads, the Assistant chat itself and the
 //     app's own UI plumbing;
-//   - `until: "12b"`: areas batch 12b brings to agents (variables, servers and
+//   - `until: "12b"`: areas batch 12b brings to agents (servers and
 //     infrastructure, people and projects, notifications and profile, mail,
 //     admin and instance, the person's DB client history and saved queries).
 //
-// Batch 12b note: the variables listing takes reveal=1 in the UI; an agent
-// action must never offer that switch (tests/action-parity.test.ts checks
-// that no action input has a reveal field).
+// The variables listing takes reveal=1 in the UI; its route maps to
+// list_variables, which never offers that switch (tests/action-parity.test.ts
+// checks that no action input has a reveal field), so the reveal stays
+// excluded for agents for good (spec Goal 4).
 //
 // Capabilities without a UI route need no entry: parity is what people can
 // do in the UI (Ruling 32).
@@ -212,23 +213,6 @@ const MILESTONES_COMPAT = excluded(
 );
 
 // --- Batch 12b ---------------------------------------------------------------
-
-const VARIABLES_12B = excluded(
-  "Environment variables and variable templates: batch 12b, write-only for secrets (the listing's reveal=1 stays excluded for good).",
-  "12b",
-  [
-    "GET /api/environments/:id/variables",
-    "PUT /api/environments/:id/variables/:name",
-    "DELETE /api/environments/:id/variables/:name",
-    "POST /api/environments/:id/variables/:name/regenerate",
-    "POST /api/environments/:id/variables/apply-template",
-    "POST /api/environments/:id/variables/import",
-    "PATCH /api/environments/:id/env-file-managed",
-    "GET /api/service-catalog/:componentKey/variable-templates",
-    "PUT /api/service-catalog/:componentKey/variable-templates/:name",
-    "DELETE /api/service-catalog/:componentKey/variable-templates/:name",
-  ]
-);
 
 const INFRASTRUCTURE_12B = excluded(
   "Servers, database hosts, Proxmox, tunnels, Cloudflare, S3, the file explorer and environment provisioning on servers: batch 12b (server commands and file writes need approval).",
@@ -482,7 +466,6 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...ASSISTANT_CHAT,
   ...UI_PLUMBING,
   ...MILESTONES_COMPAT,
-  ...VARIABLES_12B,
   ...INFRASTRUCTURE_12B,
   ...PEOPLE_PROJECTS_12B,
   ...NOTIFICATIONS_PROFILE_12B,

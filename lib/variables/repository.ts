@@ -156,6 +156,16 @@ export async function listVariables(
   }));
 }
 
+/** The name a variable written by `userId` shows as its last writer. */
+export async function userNameOf(userId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row?.name ?? null;
+}
+
 export async function getVariable(
   environmentId: string,
   name: string

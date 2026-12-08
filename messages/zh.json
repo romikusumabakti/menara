@@ -1878,6 +1878,9 @@
     "noServerAvailable": "此项目没有可用的服务器。请让管理员设置默认服务器或开放一台服务器。"
   },
   "actionErrors": {
+    "unknownUser": "未知用户",
+    "cannotOffboardSelf": "不能移除自己的访问权限",
+    "cannotOffboardLastAdmin": "不能移除最后一位管理员",
     "jira_unavailable": "Jira 目前不可用。",
     "knowledgeVisibilityInvalid": "只能选择列表中的角色。管理员始终可以查看所有集合。",
     "environmentKindProductionAdminOnly": "只有管理员可以将环境标记为生产环境，或更改生产环境的类型。",

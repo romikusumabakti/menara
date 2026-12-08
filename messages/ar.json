@@ -1878,6 +1878,9 @@
     "noServerAvailable": "لا يتوفر خادم لهذا المشروع. اطلب من المسؤول تعيين خادم افتراضي أو فتح خادم."
   },
   "actionErrors": {
+    "unknownUser": "مستخدم غير معروف",
+    "cannotOffboardSelf": "لا يمكنك إلغاء وصولك بنفسك",
+    "cannotOffboardLastAdmin": "لا يمكن إزالة آخر مسؤول",
     "jira_unavailable": "Jira غير متاح حاليًا.",
     "knowledgeVisibilityInvalid": "اختر الأدوار من القائمة فقط. يرى المسؤولون جميع المجموعات دائمًا.",
     "environmentKindProductionAdminOnly": "يمكن للمسؤول فقط تمييز بيئة على أنها بيئة إنتاج أو تغيير نوع بيئة إنتاج.",

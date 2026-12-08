@@ -568,23 +568,18 @@ export async function deleteUserFor(
     .from(userTable)
     .where(eq(userTable.id, userId))
     .limit(1);
+  if (!target) return refusedPeople("unknownUser");
 
   const ctx = await auth.$context;
   await deleteUserWithUploads(ctx, userId);
 
-  if (target) {
-    await recordActivity({
-      actorId: scope.userId,
-      action: "user.deleted",
-      entityType: "access",
-      entityId: userId,
-      data: {
-        user: target.name,
-        email: target.email,
-        ...viaActivityData(via),
-      },
-    });
-  }
+  await recordActivity({
+    actorId: scope.userId,
+    action: "user.deleted",
+    entityType: "access",
+    entityId: userId,
+    data: { user: target.name, email: target.email, ...viaActivityData(via) },
+  });
 
   return { ok: true };
 }

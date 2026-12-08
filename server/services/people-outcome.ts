@@ -7,7 +7,7 @@ import { getServerTranslator } from "@/server/i18n";
 // as a coded refusal (lib/actions/areas/people). Keeping the wording out of
 // the cores is what lets one core serve both.
 
-/** Why a people core refused; each is an `actionErrors` key, or an `access` one. */
+/** Why a people core refused; each is an `actionErrors` key (and the agent code). */
 export type PeopleRefusal =
   | "invalidInput"
   | "nameAndEmailRequired"
@@ -22,7 +22,7 @@ export type PeopleRefusal =
   | "nameTooLong"
   | "nameTaken"
   | "errorGeneric"
-  // The `access` namespace (offboarding).
+  // Offboarding.
   | "unknownUser"
   | "cannotOffboardSelf"
   | "cannotOffboardLastAdmin";
@@ -43,17 +43,10 @@ export const refusedPeople = (
   params?: Record<string, string | number>
 ): PeopleRefused => ({ ok: false, error, ...(params && { params }) });
 
-const ACCESS_KEYS: Partial<Record<PeopleRefusal, string>> = {
-  unknownUser: "errorInvalidUser",
-  cannotOffboardSelf: "errorSelf",
-  cannotOffboardLastAdmin: "errorLastAdmin",
-};
-
 /** How the UI words a refusal. */
 export async function refusalMessage(refused: PeopleRefused): Promise<string> {
-  const accessKey = ACCESS_KEYS[refused.error];
-  const t = await getServerTranslator(accessKey ? "access" : "actionErrors");
-  return t(accessKey ?? refused.error, refused.params);
+  const t = await getServerTranslator("actionErrors");
+  return t(refused.error, refused.params);
 }
 
 /**

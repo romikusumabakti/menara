@@ -1878,6 +1878,9 @@
     "noServerAvailable": "Tidak ada server yang tersedia untuk proyek ini. Minta admin menetapkan server default atau membuka satu server."
   },
   "actionErrors": {
+    "unknownUser": "Pengguna tidak dikenal",
+    "cannotOffboardSelf": "Kamu tidak bisa meng-offboard diri sendiri",
+    "cannotOffboardLastAdmin": "Admin terakhir tidak bisa dihapus",
     "jira_unavailable": "Jira sedang tidak tersedia.",
     "knowledgeVisibilityInvalid": "Pilih hanya role dari daftar. Admin selalu bisa melihat semua koleksi.",
     "environmentKindProductionAdminOnly": "Hanya admin yang bisa menandai environment sebagai produksi atau mengubah jenis environment produksi.",

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import type { OrgRole } from "@/lib/permissions";
@@ -187,6 +188,7 @@ const approvals = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/approvals/store", () => approvals);
 
+const { REFUSALS } = await import("@/lib/actions/areas/people");
 const { getAction } = await import("@/lib/actions/registry");
 const { needsApproval } = await import("@/lib/actions/approval-rule");
 const { actionScope } = await import("@/lib/mcp/tool-access");
@@ -825,5 +827,29 @@ describe("another person's profile", () => {
     await expect(
       profile.adminRemoveAvatarFor(weakAdminUi, { userId: ANA })
     ).rejects.toMatchObject({ code: "strong_sign_in_required" });
+  });
+});
+
+describe("the refusal codes", () => {
+  it.each(["ar", "en", "es", "id", "zh"])(
+    "words every code the people actions can emit in %s",
+    (locale) => {
+      const messages = JSON.parse(
+        readFileSync(`messages/${locale}.json`, "utf8")
+      ) as { actionErrors?: Record<string, unknown> };
+      for (const code of Object.keys(REFUSALS)) {
+        expect(messages.actionErrors?.[code], `${locale} ${code}`).toBeTypeOf(
+          "string"
+        );
+      }
+    }
+  );
+
+  it("refuses to delete an unknown person without deleting", async () => {
+    approved(true);
+    expect(
+      await runAgentAction(caller(admin), "people.delete", { userId: ANA })
+    ).toMatchObject({ status: "refused", code: "unknownUser" });
+    expect(state.deleted).toEqual([]);
   });
 });

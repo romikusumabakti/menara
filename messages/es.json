@@ -1878,6 +1878,9 @@
     "noServerAvailable": "No hay ningún servidor disponible para este proyecto. Pida a un administrador que defina un servidor predeterminado o abra uno."
   },
   "actionErrors": {
+    "unknownUser": "Usuario desconocido",
+    "cannotOffboardSelf": "No puedes darte de baja a ti mismo",
+    "cannotOffboardLastAdmin": "No se puede quitar al último administrador",
     "jira_unavailable": "Jira no está disponible ahora.",
     "knowledgeVisibilityInvalid": "Elige solo roles de la lista. Los administradores siempre ven todas las colecciones.",
     "environmentKindProductionAdminOnly": "Solo un administrador puede marcar un entorno como producción o cambiar el tipo de un entorno de producción.",

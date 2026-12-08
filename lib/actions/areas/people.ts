@@ -53,7 +53,7 @@ const USER_DELETE: ActionPermission = { org: { user: ["delete"] } };
 const USER_OFFBOARD: ActionPermission = { org: { user: ["offboard"] } };
 
 /** The refusal of a core, as a coded one (its code is the actionErrors key). */
-const REFUSALS: Record<PeopleRefusal, [ContentfulStatusCode, string]> = {
+export const REFUSALS: Record<PeopleRefusal, [ContentfulStatusCode, string]> = {
   invalidInput: [422, "The input is invalid"],
   nameAndEmailRequired: [422, "A name and an email are required"],
   domainNotAllowed: [422, "Only emails of the allowed domain can be invited"],

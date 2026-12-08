@@ -1878,6 +1878,9 @@
     "noServerAvailable": "No server is available for this project. Ask an admin to set a default server or open one."
   },
   "actionErrors": {
+    "unknownUser": "Unknown user",
+    "cannotOffboardSelf": "You can't offboard yourself",
+    "cannotOffboardLastAdmin": "The last admin can't be removed",
     "jira_unavailable": "Jira is not available right now.",
     "knowledgeVisibilityInvalid": "Choose only roles from the list. Admins always see every collection.",
     "environmentKindProductionAdminOnly": "Only an admin can mark an environment as production or change a production environment's kind.",

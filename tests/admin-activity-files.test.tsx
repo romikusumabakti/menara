@@ -404,12 +404,20 @@ describe("activity page backup destination events", () => {
         endpoint: "",
         bucket: "",
       }),
+      row("3", "instance.backupDestinationTested", {
+        endpoint: "https://objects.example.test",
+        bucket: "fictional-menara-backups",
+        ok: "false",
+      }),
     ]);
     expect(text).toContain(
       "Rina set the backup destination to fictional-menara-backups at https://objects.example.test"
     );
     expect(text).toContain(
       "Rina removed the backup destination; backups stay on this server"
+    );
+    expect(text).toContain(
+      "Rina tested the backup destination fictional-menara-backups at https://objects.example.test: it failed"
     );
     expect(text).not.toContain("instance.");
   });

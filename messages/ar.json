@@ -2267,7 +2267,8 @@
     "documentHasHiddenText": "جزء من هذا المستند مخفي عن الوكلاء، لذا لا يمكن تعديل نصه هنا: عدّله في تطبيق الويب.",
     "editNoMatch": "أحد التعديلات لا يطابق أي نص في المستند. لم يتغيّر شيء.",
     "editAmbiguous": "أحد التعديلات يطابق أكثر من موضع: اقتبس نصًا أطول. لم يتغيّر شيء.",
-    "editEmpty": "أحد التعديلات لا يحتوي على نص للاستبدال. لم يتغيّر شيء."
+    "editEmpty": "أحد التعديلات لا يحتوي على نص للاستبدال. لم يتغيّر شيء.",
+    "assistantSettingsSaveFailed": "تعذّر حفظ إعدادات المساعد. لم يتغيّر شيء."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -3027,6 +3028,7 @@
     "storageRemoved": "أزال {actor} تخزين البيئة {environment}",
     "backupDestinationSet": "{actor} عيّن وجهة النسخ الاحتياطي إلى {bucket} على {endpoint}",
     "backupDestinationCleared": "{actor} أزال وجهة النسخ الاحتياطي؛ تبقى النسخ على هذا الخادم",
+    "backupDestinationTested": "اختبر {actor} وجهة النسخ الاحتياطي {bucket} على {endpoint}: {ok, select, true {نجح الاختبار} other {فشل الاختبار}}",
     "instanceBrandingChanged": "قام {actor} بتحديث هوية المثيل{hasFields, select, true {: {fields}} other {}}",
     "instanceBrandingField": {
       "name": "الاسم",

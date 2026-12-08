@@ -2267,7 +2267,8 @@
     "documentHasHiddenText": "Sebagian dokumen ini tersembunyi dari agen, jadi teksnya tidak dapat disunting di sini: sunting di aplikasi web.",
     "editNoMatch": "Sebuah suntingan tidak cocok dengan teks apa pun di dokumen. Tidak ada yang berubah.",
     "editAmbiguous": "Sebuah suntingan cocok dengan lebih dari satu tempat: kutip teks lebih banyak. Tidak ada yang berubah.",
-    "editEmpty": "Sebuah suntingan tidak punya teks yang diganti. Tidak ada yang berubah."
+    "editEmpty": "Sebuah suntingan tidak punya teks yang diganti. Tidak ada yang berubah.",
+    "assistantSettingsSaveFailed": "Pengaturan Asisten tidak dapat disimpan. Tidak ada yang berubah."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -3027,6 +3028,7 @@
     "storageRemoved": "{actor} menghapus storage {environment}",
     "backupDestinationSet": "{actor} mengatur tujuan backup ke {bucket} di {endpoint}",
     "backupDestinationCleared": "{actor} menghapus tujuan backup; backup tetap di server ini",
+    "backupDestinationTested": "{actor} menguji tujuan backup {bucket} di {endpoint}: {ok, select, true {berhasil} other {gagal}}",
     "instanceBrandingChanged": "{actor} memperbarui branding instance{hasFields, select, true {: {fields}} other {}}",
     "instanceBrandingField": {
       "name": "nama",

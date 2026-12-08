@@ -252,7 +252,12 @@ export async function saveAssistantSettingsFor(
       .where(eq(instanceSettings.id, 1));
   } catch (error) {
     console.error("Failed to save assistant settings:", error);
-    return { success: false, message: "Failed to save assistant settings" };
+    const t = await getServerTranslator("actionErrors");
+    return {
+      success: false,
+      message: t("assistantSettingsSaveFailed"),
+      code: "assistantSettingsSaveFailed",
+    };
   }
   const row = await loadRow();
   const changed = (a: unknown, b: unknown) => String(a !== b);

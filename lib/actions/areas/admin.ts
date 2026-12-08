@@ -130,6 +130,7 @@ export const REFUSALS: Record<string, ContentfulStatusCode> = {
   keyJobRunning: 409,
   invalidFrom: 400,
   assistantSettingsIncomplete: 400,
+  assistantSettingsSaveFailed: 502,
   ciUnavailable: 502,
   ciTokenMissing: 409,
   ciTokenRequiredForUrlChange: 400,

@@ -222,5 +222,18 @@ export async function testBackupDestinationFor(
     }
     secretKey = decryptSecret(stored.secretKey);
   }
-  return testS3Connection({ ...location, secretKey });
+  const result = await testS3Connection({ ...location, secretKey });
+  // A secret, typed or stored, went to the endpoint the call named.
+  await recordActivity({
+    actorId: scope.userId,
+    action: "instance.backupDestinationTested",
+    entityType: "instance",
+    data: {
+      endpoint: location.endpoint,
+      bucket: location.bucket,
+      ok: String(result.ok),
+      ...viaActivityData(via),
+    },
+  });
+  return result;
 }

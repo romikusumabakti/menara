@@ -2267,7 +2267,8 @@
     "documentHasHiddenText": "此文档的部分内容对代理隐藏，因此无法在此编辑其文本：请在网页应用中编辑。",
     "editNoMatch": "有一处编辑与文档中的任何文本都不匹配。未作任何更改。",
     "editAmbiguous": "有一处编辑匹配多个位置：请引用更多文本。未作任何更改。",
-    "editEmpty": "有一处编辑没有要替换的文本。未作任何更改。"
+    "editEmpty": "有一处编辑没有要替换的文本。未作任何更改。",
+    "assistantSettingsSaveFailed": "无法保存助手设置。未作任何更改。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -3027,6 +3028,7 @@
     "storageRemoved": "{actor} 移除了 {environment} 的存储",
     "backupDestinationSet": "{actor} 将备份目标设为 {endpoint} 上的 {bucket}",
     "backupDestinationCleared": "{actor} 移除了备份目标；备份保存在本服务器",
+    "backupDestinationTested": "{actor} 测试了位于 {endpoint} 的备份目标 {bucket}：{ok, select, true {连接成功} other {连接失败}}",
     "instanceBrandingChanged": "{actor} 更新了实例品牌{hasFields, select, true {：{fields}} other {}}",
     "instanceBrandingField": {
       "name": "名称",

@@ -2267,7 +2267,8 @@
     "documentHasHiddenText": "Part of this document is hidden from agents, so its text cannot be edited here: edit it in the web app.",
     "editNoMatch": "An edit matches no text in the document. Nothing was changed.",
     "editAmbiguous": "An edit matches more than one place: quote more text. Nothing was changed.",
-    "editEmpty": "An edit has no text to replace. Nothing was changed."
+    "editEmpty": "An edit has no text to replace. Nothing was changed.",
+    "assistantSettingsSaveFailed": "The Assistant settings could not be saved. Nothing was changed."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -3027,6 +3028,7 @@
     "storageRemoved": "{actor} removed the storage of {environment}",
     "backupDestinationSet": "{actor} set the backup destination to {bucket} at {endpoint}",
     "backupDestinationCleared": "{actor} removed the backup destination; backups stay on this server",
+    "backupDestinationTested": "{actor} tested the backup destination {bucket} at {endpoint}: {ok, select, true {it answered} other {it failed}}",
     "instanceBrandingChanged": "{actor} updated the instance branding{hasFields, select, true {: {fields}} other {}}",
     "instanceBrandingField": {
       "name": "name",

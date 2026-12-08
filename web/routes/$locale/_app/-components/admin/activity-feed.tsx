@@ -497,6 +497,14 @@ function message(
             bucket: String(d.bucket),
             endpoint: String(d.endpoint),
           });
+    // Admin › Instance › Backups: a destination probed (with a secret).
+    case "instance.backupDestinationTested":
+      return t("backupDestinationTested", {
+        actor,
+        bucket: String(d.bucket),
+        endpoint: String(d.endpoint),
+        ok: String(d.ok),
+      });
     // Admin › Instance › Branding: which fields changed, never the logo.
     case "instance.brandingChanged": {
       const fields = BRANDING_FIELDS.filter(

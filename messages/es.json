@@ -2267,7 +2267,8 @@
     "documentHasHiddenText": "Parte de este documento está oculta a los agentes, así que su texto no se puede editar aquí: edítalo en la aplicación web.",
     "editNoMatch": "Una edición no coincide con ningún texto del documento. No se cambió nada.",
     "editAmbiguous": "Una edición coincide con más de un lugar: cita más texto. No se cambió nada.",
-    "editEmpty": "Una edición no tiene texto que reemplazar. No se cambió nada."
+    "editEmpty": "Una edición no tiene texto que reemplazar. No se cambió nada.",
+    "assistantSettingsSaveFailed": "No se pudo guardar la configuración del Asistente. No se cambió nada."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -3027,6 +3028,7 @@
     "storageRemoved": "{actor} quitó el almacenamiento de {environment}",
     "backupDestinationSet": "{actor} fijó el destino de las copias en {bucket} de {endpoint}",
     "backupDestinationCleared": "{actor} quitó el destino de las copias; se quedan en este servidor",
+    "backupDestinationTested": "{actor} probó el destino de las copias {bucket} de {endpoint}: {ok, select, true {respondió} other {falló}}",
     "instanceBrandingChanged": "{actor} actualizó la imagen de marca de la instancia{hasFields, select, true {: {fields}} other {}}",
     "instanceBrandingField": {
       "name": "nombre",

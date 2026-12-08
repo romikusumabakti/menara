@@ -39,6 +39,8 @@ const state = vi.hoisted(() => ({
   scheduled: [] as string[],
   jira: [] as Record<string, unknown>[],
   s3: [] as Record<string, unknown>[],
+  /** The next update fails as a lost database would. */
+  failUpdate: false,
 }));
 
 vi.mock("@/lib/auth-session", () => ({
@@ -124,6 +126,9 @@ vi.mock("@/lib/db", async () => {
     };
     const answer = async () => {
       const rows = state.tables.get(name) ?? [];
+      if (op === "update" && state.failUpdate) {
+        throw new Error("connection terminated");
+      }
       if (op === "update") {
         const merged = rows.map((row) => ({
           ...row,
@@ -338,6 +343,7 @@ const ciRow = (extra: Row = {}): Row => ({
 beforeEach(() => {
   vi.clearAllMocks();
   state.activity = [];
+  state.failUpdate = false;
   state.tables = new Map([["instance_settings", [settingsRow()]]]);
   state.writes = [];
   state.enqueued = [];
@@ -868,6 +874,20 @@ describe("strong writes", () => {
         secretKey: "decrypted:stored-ciphertext",
       }),
     ]);
+    // The probe sent a secret: recorded with the agent and its approval.
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "instance.backupDestinationTested",
+        data: expect.objectContaining({
+          bucket: "acme-backups",
+          ok: "true",
+          viaChannel: "mcp",
+          approvalId: "approval-7",
+        }),
+      }),
+    ]);
+    expect(JSON.stringify(state.activity)).not.toContain("stored-ciphertext");
+    state.activity.length = 0;
     expect(
       await runAgentAction(
         caller(admin),
@@ -1001,6 +1021,18 @@ describe("strong writes", () => {
         enabled: true,
       })
     ).toMatchObject({ status: "refused", code: "assistantSettingsIncomplete" });
+  });
+
+  it("answers a failed Assistant settings save with its code", async () => {
+    approved(true);
+    state.failUpdate = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(
+      await runAgentAction(caller(admin), "admin.saveAssistantSettings", {
+        dailyCapUsd: 10,
+      })
+    ).toMatchObject({ status: "refused", code: "assistantSettingsSaveFailed" });
+    expect(state.activity).toEqual([]);
   });
 
   it("changes a CI connection's tokens as changed or removed, never their values", async () => {

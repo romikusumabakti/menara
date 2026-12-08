@@ -2181,7 +2181,18 @@
     "proxmoxBadResponse": "Proxmox 节点返回了意外的响应。",
     "proxmoxInvalidUrl": "请按 https://HOST:8006 的格式输入 API URL。",
     "proxmoxInvalidToken": "请按 user@realm!name 的格式输入 API 令牌及其密钥。",
-    "proxmoxInvalidFingerprint": "请输入证书的 SHA-256 指纹（64 位十六进制数字）。"
+    "proxmoxInvalidFingerprint": "请输入证书的 SHA-256 指纹（64 位十六进制数字）。",
+    "zoneInUse": "仍有隧道在使用此区域。请先移除或修改该隧道。",
+    "cloudflareApiError": "Cloudflare 拒绝了该请求。",
+    "cloudflareTokenRequired": "请输入 API 令牌。",
+    "cloudflareTokenRequiredForAccountChange": "更改账户 ID 时，请重新输入 API 令牌。",
+    "cloudflareNotConfigured": "尚未设置 Cloudflare 账户。",
+    "serverUnknown": "未找到服务器。",
+    "tunnelUnknown": "Cloudflare 账户中没有此 ID 的隧道。",
+    "tunnelNotRemote": "只能注册远程管理的隧道：此隧道为本地配置。",
+    "tunnelServerTaken": "此服务器已注册隧道。",
+    "tunnelAlreadyRegistered": "此隧道已为某台服务器注册。",
+    "tunnelBound": "仍有环境在使用此隧道。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -5101,7 +5112,32 @@
       "unhide_proxmox_guest": "重新显示已隐藏的 Proxmox 客户机",
       "link_server_to_proxmox_guest": "将服务器关联到 Proxmox 客户机",
       "unlink_server_from_proxmox_guest": "取消服务器与其 Proxmox 客户机的关联",
-      "update_server_address_from_proxmox": "从服务器的 Proxmox 客户机获取其地址"
+      "update_server_address_from_proxmox": "从服务器的 Proxmox 客户机获取其地址",
+      "list_tunnels": "列出已注册的隧道",
+      "get_tunnel": "获取已注册的隧道",
+      "get_tunnel_routes": "获取隧道已发布的主机名",
+      "list_tunnel_origin_candidates": "列出隧道可发布的容器",
+      "list_cloudflare_zones": "列出 Cloudflare 区域",
+      "get_s3_connection_location": "查找 S3 连接的存储位置",
+      "list_remote_tunnels": "列出已注册的远程隧道",
+      "get_cloudflare_account": "获取 Cloudflare 账户",
+      "verify_cloudflare_account": "验证 Cloudflare 账户的令牌",
+      "list_cloudflare_account_tunnels": "列出 Cloudflare 账户中的隧道",
+      "list_cloudflare_access_policies": "列出 Cloudflare Access 策略",
+      "list_cloudflare_identity_providers": "列出 Cloudflare Access 身份提供商",
+      "test_cloudflare_zone": "测试 Cloudflare 区域的 API 令牌",
+      "create_tunnel": "注册隧道",
+      "update_tunnel": "更改已注册的隧道",
+      "create_tunnel_route": "在隧道上发布主机名",
+      "attach_tunnel_network": "将隧道连接到 Docker 网络",
+      "create_cloudflare_zone": "添加 Cloudflare 区域",
+      "update_cloudflare_zone": "更改 Cloudflare 区域",
+      "register_remote_tunnel": "注册远程隧道",
+      "save_cloudflare_account": "保存 Cloudflare 账户",
+      "delete_tunnel": "移除隧道的注册",
+      "delete_tunnel_route": "从隧道撤回主机名",
+      "delete_cloudflare_zone": "移除 Cloudflare 区域",
+      "delete_remote_tunnel": "移除远程隧道的注册"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5889,6 +5925,39 @@
       "linkServer": "将服务器关联到 Proxmox 客户机",
       "unlinkServer": "取消服务器与其 Proxmox 客户机的关联",
       "updateServerAddress": "从服务器的 Proxmox 客户机获取其地址"
+    },
+    "tunnels": {
+      "list": "列出已注册的隧道",
+      "get": "获取已注册的隧道",
+      "routes": "获取隧道已发布的主机名",
+      "originCandidates": "列出隧道可发布的容器",
+      "cloudflareZones": "列出 Cloudflare 区域",
+      "testCloudflareZone": "测试 Cloudflare 区域的 API 令牌",
+      "create": "注册隧道",
+      "update": "更改已注册的隧道",
+      "createRoute": "在隧道上发布主机名",
+      "attachNetwork": "将隧道连接到 Docker 网络",
+      "createCloudflareZone": "添加 Cloudflare 区域",
+      "updateCloudflareZone": "更改 Cloudflare 区域",
+      "delete": "移除隧道的注册",
+      "deleteRoute": "从隧道撤回主机名",
+      "deleteCloudflareZone": "移除 Cloudflare 区域"
+    },
+    "s3": {
+      "connectionLocation": "查找 S3 连接的存储位置"
+    },
+    "remoteTunnels": {
+      "list": "列出已注册的远程隧道",
+      "register": "注册远程隧道",
+      "delete": "移除远程隧道的注册"
+    },
+    "cloudflareAccount": {
+      "get": "获取 Cloudflare 账户",
+      "verify": "验证 Cloudflare 账户的令牌",
+      "tunnels": "列出 Cloudflare 账户中的隧道",
+      "accessPolicies": "列出 Cloudflare Access 策略",
+      "identityProviders": "列出 Cloudflare Access 身份提供商",
+      "save": "保存 Cloudflare 账户"
     }
   }
 }

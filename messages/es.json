@@ -2181,7 +2181,18 @@
     "proxmoxBadResponse": "El nodo de Proxmox respondió algo inesperado.",
     "proxmoxInvalidUrl": "Introduce la URL de la API como https://HOST:8006.",
     "proxmoxInvalidToken": "Introduce el token de API como usuario@realm!nombre y su secreto.",
-    "proxmoxInvalidFingerprint": "Introduce la huella SHA-256 del certificado (64 dígitos hexadecimales)."
+    "proxmoxInvalidFingerprint": "Introduce la huella SHA-256 del certificado (64 dígitos hexadecimales).",
+    "zoneInUse": "Un túnel todavía usa esta zona. Quita o cambia antes ese túnel.",
+    "cloudflareApiError": "Cloudflare rechazó la solicitud.",
+    "cloudflareTokenRequired": "Introduce el token de API.",
+    "cloudflareTokenRequiredForAccountChange": "Vuelve a introducir el token de API al cambiar el id de la cuenta.",
+    "cloudflareNotConfigured": "La cuenta de Cloudflare todavía no está configurada.",
+    "serverUnknown": "Servidor no encontrado.",
+    "tunnelUnknown": "La cuenta de Cloudflare no tiene un túnel con este id.",
+    "tunnelNotRemote": "Solo se pueden registrar túneles gestionados de forma remota: este túnel se configura localmente.",
+    "tunnelServerTaken": "Este servidor ya tiene un túnel registrado.",
+    "tunnelAlreadyRegistered": "Este túnel ya está registrado para un servidor.",
+    "tunnelBound": "Todavía hay entornos que usan este túnel."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -5101,7 +5112,32 @@
       "unhide_proxmox_guest": "Mostrar de nuevo un invitado de Proxmox oculto",
       "link_server_to_proxmox_guest": "Vincular un servidor a un invitado de Proxmox",
       "unlink_server_from_proxmox_guest": "Desvincular un servidor de su invitado de Proxmox",
-      "update_server_address_from_proxmox": "Tomar la dirección de un servidor de su invitado de Proxmox"
+      "update_server_address_from_proxmox": "Tomar la dirección de un servidor de su invitado de Proxmox",
+      "list_tunnels": "Listar los túneles registrados",
+      "get_tunnel": "Obtener un túnel registrado",
+      "get_tunnel_routes": "Obtener los nombres de host publicados de un túnel",
+      "list_tunnel_origin_candidates": "Listar los contenedores que un túnel podría publicar",
+      "list_cloudflare_zones": "Listar las zonas de Cloudflare",
+      "get_s3_connection_location": "Encontrar dónde está el almacenamiento de una conexión S3",
+      "list_remote_tunnels": "Listar los túneles remotos registrados",
+      "get_cloudflare_account": "Obtener la cuenta de Cloudflare",
+      "verify_cloudflare_account": "Verificar el token de la cuenta de Cloudflare",
+      "list_cloudflare_account_tunnels": "Listar los túneles de la cuenta de Cloudflare",
+      "list_cloudflare_access_policies": "Listar las políticas de Cloudflare Access",
+      "list_cloudflare_identity_providers": "Listar los proveedores de identidad de Cloudflare Access",
+      "test_cloudflare_zone": "Probar el token de API de una zona de Cloudflare",
+      "create_tunnel": "Registrar un túnel",
+      "update_tunnel": "Cambiar un túnel registrado",
+      "create_tunnel_route": "Publicar un nombre de host en un túnel",
+      "attach_tunnel_network": "Conectar un túnel a una red de Docker",
+      "create_cloudflare_zone": "Añadir una zona de Cloudflare",
+      "update_cloudflare_zone": "Cambiar una zona de Cloudflare",
+      "register_remote_tunnel": "Registrar un túnel remoto",
+      "save_cloudflare_account": "Guardar la cuenta de Cloudflare",
+      "delete_tunnel": "Quitar el registro de un túnel",
+      "delete_tunnel_route": "Retirar un nombre de host de un túnel",
+      "delete_cloudflare_zone": "Quitar una zona de Cloudflare",
+      "delete_remote_tunnel": "Quitar el registro de un túnel remoto"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5889,6 +5925,39 @@
       "linkServer": "Vincular un servidor a un invitado de Proxmox",
       "unlinkServer": "Desvincular un servidor de su invitado de Proxmox",
       "updateServerAddress": "Tomar la dirección de un servidor de su invitado de Proxmox"
+    },
+    "tunnels": {
+      "list": "Listar los túneles registrados",
+      "get": "Obtener un túnel registrado",
+      "routes": "Obtener los nombres de host publicados de un túnel",
+      "originCandidates": "Listar los contenedores que un túnel podría publicar",
+      "cloudflareZones": "Listar las zonas de Cloudflare",
+      "testCloudflareZone": "Probar el token de API de una zona de Cloudflare",
+      "create": "Registrar un túnel",
+      "update": "Cambiar un túnel registrado",
+      "createRoute": "Publicar un nombre de host en un túnel",
+      "attachNetwork": "Conectar un túnel a una red de Docker",
+      "createCloudflareZone": "Añadir una zona de Cloudflare",
+      "updateCloudflareZone": "Cambiar una zona de Cloudflare",
+      "delete": "Quitar el registro de un túnel",
+      "deleteRoute": "Retirar un nombre de host de un túnel",
+      "deleteCloudflareZone": "Quitar una zona de Cloudflare"
+    },
+    "s3": {
+      "connectionLocation": "Encontrar dónde está el almacenamiento de una conexión S3"
+    },
+    "remoteTunnels": {
+      "list": "Listar los túneles remotos registrados",
+      "register": "Registrar un túnel remoto",
+      "delete": "Quitar el registro de un túnel remoto"
+    },
+    "cloudflareAccount": {
+      "get": "Obtener la cuenta de Cloudflare",
+      "verify": "Verificar el token de la cuenta de Cloudflare",
+      "tunnels": "Listar los túneles de la cuenta de Cloudflare",
+      "accessPolicies": "Listar las políticas de Cloudflare Access",
+      "identityProviders": "Listar los proveedores de identidad de Cloudflare Access",
+      "save": "Guardar la cuenta de Cloudflare"
     }
   }
 }

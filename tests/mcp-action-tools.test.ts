@@ -867,6 +867,58 @@ const SERVER_MANAGE_TOOLS = [
   "update_server_address_from_proxmox",
 ];
 
+const TUNNEL_READ_TOOLS = [
+  "list_tunnels",
+  "get_tunnel",
+  "get_tunnel_routes",
+  "list_tunnel_origin_candidates",
+  "list_cloudflare_zones",
+];
+const TUNNEL_MANAGE_TOOLS = [
+  "test_cloudflare_zone",
+  "create_tunnel",
+  "update_tunnel",
+  "create_tunnel_route",
+  "attach_tunnel_network",
+  "create_cloudflare_zone",
+  "update_cloudflare_zone",
+  "delete_tunnel",
+  "delete_tunnel_route",
+  "delete_cloudflare_zone",
+];
+// The remote tunnel registry and the Cloudflare account are server:manage.
+const CLOUDFLARE_MANAGE_TOOLS = [
+  "list_remote_tunnels",
+  "register_remote_tunnel",
+  "delete_remote_tunnel",
+  "get_cloudflare_account",
+  "verify_cloudflare_account",
+  "list_cloudflare_account_tunnels",
+  "list_cloudflare_access_policies",
+  "list_cloudflare_identity_providers",
+  "save_cloudflare_account",
+];
+
+function tunnelsListing(scope: AccessScope): string[] {
+  const projectRead = (role: ProjectRole) =>
+    canProject(role, { project: ["read"] });
+  return [
+    ...(canOrgAccess(scope.orgRole, { tunnel: ["read"] })
+      ? TUNNEL_READ_TOOLS
+      : []),
+    ...(canOrgAccess(scope.orgRole, { tunnel: ["manage"] })
+      ? TUNNEL_MANAGE_TOOLS
+      : []),
+    ...(canOrgAccess(scope.orgRole, { server: ["manage"] })
+      ? CLOUDFLARE_MANAGE_TOOLS
+      : []),
+    ...(Object.values(scope.projectRoles).some(projectRead) ||
+    projectRead(projectRoleForOrgRole(scope.orgRole))
+      ? ["get_s3_connection_location"]
+      : []),
+  ];
+}
+
 function serversListing(scope: AccessScope): string[] {
   const manages = canOrgAccess(scope.orgRole, { server: ["manage"] });
   const projectRead = (role: ProjectRole) =>
@@ -898,6 +950,7 @@ function previousListing(scope: AccessScope): string[] {
     ...peopleListing(scope),
     ...projectsListing(scope),
     ...serversListing(scope),
+    ...tunnelsListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

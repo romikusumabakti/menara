@@ -59,6 +59,8 @@ vi.mock("@/lib/access-scope", async (importOriginal) => ({
     orgRole: "admin",
     projectRoles: {},
     seesAllProjects: true,
+    // The tunnel and Cloudflare cores take the strong seam.
+    strongSignIn: true,
   }),
   requireProjectPermissionIn: async () => ({
     role: "engineer",

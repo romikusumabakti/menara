@@ -1,6 +1,10 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { type AccessScope, roleOn } from "@/lib/access-scope";
+import {
+  type AccessScope,
+  type ProjectTarget,
+  roleOn,
+} from "@/lib/access-scope";
 import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
 import type {
@@ -152,7 +156,7 @@ export type ServerSpec<I extends z.ZodType, O> = {
   projectOf?: (
     input: z.infer<I>,
     scope: AccessScope
-  ) => Promise<{ projectId: string } | null>;
+  ) => Promise<ProjectTarget | null>;
   /** Display params for the approval page. */
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
   run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;

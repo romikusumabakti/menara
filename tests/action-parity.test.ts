@@ -134,12 +134,8 @@ describe("route parity", () => {
       const exclusion = exclusionFor(key);
       return exclusion !== undefined && exclusion.until === undefined;
     };
-    // 12b: tunnels, Cloudflare, S3, explorer, terminal,
-    // the service catalog, admin and instance.
+    // 12b: explorer, terminal, the service catalog, admin and instance.
     for (const key of [
-      "GET /api/tunnels/get-tunnels",
-      "PUT /api/cloudflare-account",
-      "GET /api/s3-connections/get-s3-connection-location",
       "GET /api/explorer/list-entries",
       "POST /api/service-catalog/:componentKey/build",
       "PUT /api/instance/branding",

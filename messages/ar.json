@@ -2181,7 +2181,18 @@
     "proxmoxBadResponse": "ردّت عقدة Proxmox بشيء غير متوقع.",
     "proxmoxInvalidUrl": "أدخل عنوان API بصيغة https://HOST:8006.",
     "proxmoxInvalidToken": "أدخل رمز API بصيغة user@realm!name مع سرّه.",
-    "proxmoxInvalidFingerprint": "أدخل بصمة SHA-256 للشهادة (64 رقمًا سداسيًا عشريًا)."
+    "proxmoxInvalidFingerprint": "أدخل بصمة SHA-256 للشهادة (64 رقمًا سداسيًا عشريًا).",
+    "zoneInUse": "ما زال نفق يستخدم هذا النطاق. أزل ذلك النفق أو غيّره أولًا.",
+    "cloudflareApiError": "رفضت Cloudflare الطلب.",
+    "cloudflareTokenRequired": "أدخل رمز API.",
+    "cloudflareTokenRequiredForAccountChange": "أعد إدخال رمز API عند تغيير معرّف الحساب.",
+    "cloudflareNotConfigured": "لم يُعدّ حساب Cloudflare بعد.",
+    "serverUnknown": "الخادم غير موجود.",
+    "tunnelUnknown": "لا يوجد في حساب Cloudflare نفق بهذا المعرّف.",
+    "tunnelNotRemote": "لا يمكن تسجيل سوى الأنفاق المُدارة عن بُعد: هذا النفق مُعدّ محليًا.",
+    "tunnelServerTaken": "لهذا الخادم نفق مسجّل بالفعل.",
+    "tunnelAlreadyRegistered": "هذا النفق مسجّل بالفعل لخادم.",
+    "tunnelBound": "ما زالت بيئات تستخدم هذا النفق."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -5101,7 +5112,32 @@
       "unhide_proxmox_guest": "إظهار ضيف Proxmox المخفي مجددًا",
       "link_server_to_proxmox_guest": "ربط خادم بضيف Proxmox",
       "unlink_server_from_proxmox_guest": "فك ارتباط خادم بضيف Proxmox الخاص به",
-      "update_server_address_from_proxmox": "أخذ عنوان الخادم من ضيف Proxmox الخاص به"
+      "update_server_address_from_proxmox": "أخذ عنوان الخادم من ضيف Proxmox الخاص به",
+      "list_tunnels": "عرض الأنفاق المسجّلة",
+      "get_tunnel": "جلب نفق مسجّل",
+      "get_tunnel_routes": "جلب أسماء المضيف المنشورة لنفق",
+      "list_tunnel_origin_candidates": "عرض الحاويات التي يمكن لنفق نشرها",
+      "list_cloudflare_zones": "عرض نطاقات Cloudflare",
+      "get_s3_connection_location": "معرفة مكان تخزين اتصال S3",
+      "list_remote_tunnels": "عرض الأنفاق البعيدة المسجّلة",
+      "get_cloudflare_account": "جلب حساب Cloudflare",
+      "verify_cloudflare_account": "التحقق من رمز حساب Cloudflare",
+      "list_cloudflare_account_tunnels": "عرض الأنفاق في حساب Cloudflare",
+      "list_cloudflare_access_policies": "عرض سياسات Cloudflare Access",
+      "list_cloudflare_identity_providers": "عرض موفّري الهوية في Cloudflare Access",
+      "test_cloudflare_zone": "اختبار رمز API لنطاق Cloudflare",
+      "create_tunnel": "تسجيل نفق",
+      "update_tunnel": "تغيير نفق مسجّل",
+      "create_tunnel_route": "نشر اسم مضيف على نفق",
+      "attach_tunnel_network": "ربط نفق بشبكة Docker",
+      "create_cloudflare_zone": "إضافة نطاق Cloudflare",
+      "update_cloudflare_zone": "تغيير نطاق Cloudflare",
+      "register_remote_tunnel": "تسجيل نفق بعيد",
+      "save_cloudflare_account": "حفظ حساب Cloudflare",
+      "delete_tunnel": "إزالة تسجيل نفق",
+      "delete_tunnel_route": "سحب اسم مضيف من نفق",
+      "delete_cloudflare_zone": "إزالة نطاق Cloudflare",
+      "delete_remote_tunnel": "إزالة تسجيل نفق بعيد"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5889,6 +5925,39 @@
       "linkServer": "ربط خادم بضيف Proxmox",
       "unlinkServer": "فك ارتباط خادم بضيف Proxmox الخاص به",
       "updateServerAddress": "أخذ عنوان الخادم من ضيف Proxmox الخاص به"
+    },
+    "tunnels": {
+      "list": "عرض الأنفاق المسجّلة",
+      "get": "جلب نفق مسجّل",
+      "routes": "جلب أسماء المضيف المنشورة لنفق",
+      "originCandidates": "عرض الحاويات التي يمكن لنفق نشرها",
+      "cloudflareZones": "عرض نطاقات Cloudflare",
+      "testCloudflareZone": "اختبار رمز API لنطاق Cloudflare",
+      "create": "تسجيل نفق",
+      "update": "تغيير نفق مسجّل",
+      "createRoute": "نشر اسم مضيف على نفق",
+      "attachNetwork": "ربط نفق بشبكة Docker",
+      "createCloudflareZone": "إضافة نطاق Cloudflare",
+      "updateCloudflareZone": "تغيير نطاق Cloudflare",
+      "delete": "إزالة تسجيل نفق",
+      "deleteRoute": "سحب اسم مضيف من نفق",
+      "deleteCloudflareZone": "إزالة نطاق Cloudflare"
+    },
+    "s3": {
+      "connectionLocation": "معرفة مكان تخزين اتصال S3"
+    },
+    "remoteTunnels": {
+      "list": "عرض الأنفاق البعيدة المسجّلة",
+      "register": "تسجيل نفق بعيد",
+      "delete": "إزالة تسجيل نفق بعيد"
+    },
+    "cloudflareAccount": {
+      "get": "جلب حساب Cloudflare",
+      "verify": "التحقق من رمز حساب Cloudflare",
+      "tunnels": "عرض الأنفاق في حساب Cloudflare",
+      "accessPolicies": "عرض سياسات Cloudflare Access",
+      "identityProviders": "عرض موفّري الهوية في Cloudflare Access",
+      "save": "حفظ حساب Cloudflare"
     }
   }
 }

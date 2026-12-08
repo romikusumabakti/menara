@@ -28,18 +28,18 @@ vi.mock("@/lib/auth-session", () => ({
   })),
 }));
 
-vi.mock("@/lib/authz", async () => {
-  const { canOrg } = await import("@/lib/permissions");
-  const { HTTPException } = await import("hono/http-exception");
-  return {
-    requireOrgPermission: vi.fn(async (perms: Parameters<typeof canOrg>[1]) => {
-      if (!canOrg(state.orgRole as "admin", perms)) {
-        throw new HTTPException(403, { message: "Forbidden" });
-      }
-      return { user: { id: "user-1", role: state.orgRole } };
-    }),
-  };
-});
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  // The signed-in person's scope, on a strong sign-in; the real strong seam
+  // (requireStrongOrgPermissionIn) decides what the role may do.
+  accessScopeFromSession: vi.fn(async () => ({
+    userId: "user-1",
+    orgRole: state.orgRole,
+    projectRoles: {},
+    seesAllProjects: false,
+    strongSignIn: true,
+  })),
+}));
 
 vi.mock("@/server/services/cloudflare-account", async (importOriginal) => ({
   ...(await importOriginal<

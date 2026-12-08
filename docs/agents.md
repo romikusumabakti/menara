@@ -54,8 +54,7 @@ Exclusions are of two kinds:
   environment archive; the Assistant's own chat; and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
-- **Until batch 12b**: tunnels,
-  Cloudflare, S3, the file explorer and environment provisioning, the service
+- **Until batch 12b**: the file explorer and environment provisioning, the service
   catalog, and admin and instance settings (including instance backups and
   their acknowledgement).
 
@@ -273,6 +272,31 @@ is irreversible and waits for one too. The token secret
 server's password are write-only; connections come back as the safe row
 (`hasToken`, never the secret). `sync_proxmox` shares its lock with the
 one-minute sync and answers `running: true` while one runs.
+
+Tunnels (`servers:write` for the changes) publish hostnames to the public
+internet, so managing them is the strong org right `tunnel:manage`.
+`list_tunnels`, `get_tunnel`, `get_tunnel_routes` (it reads the tunnel's
+config.yml over SSH), `list_tunnel_origin_candidates` and
+`list_cloudflare_zones` need only `tunnel:read`.
+`get_s3_connection_location` maps an old `/storage/<id>` link to its
+environment and needs `project:read` there. `test_cloudflare_zone` (a token
+probe that stores nothing) reads under a strong-read grant; `create_tunnel`,
+`update_tunnel`, `create_tunnel_route`, `attach_tunnel_network`,
+`create_cloudflare_zone` and `update_cloudflare_zone` wait for a strong approval
+each call; `delete_tunnel` (the registration only: the tunnel keeps serving),
+`delete_tunnel_route` and `delete_cloudflare_zone` are irreversible and wait for
+one too. `create_tunnel_route` and `delete_tunnel_route` edit the config on the
+host, apply it, wait for the tunnel to be healthy and restore the old file if it
+is not; the DNS record follows the ingress change, never precedes it. The
+remote tunnel registry and the Cloudflare account are `server:manage`:
+`list_remote_tunnels`, `get_cloudflare_account`, `verify_cloudflare_account`,
+`list_cloudflare_account_tunnels`, `list_cloudflare_access_policies` and
+`list_cloudflare_identity_providers` read under a strong-read grant;
+`register_remote_tunnel` and `save_cloudflare_account` wait for a strong
+approval; `delete_remote_tunnel` is irreversible and waits for one too. The API
+token (`create_cloudflare_zone`, `update_cloudflare_zone`,
+`test_cloudflare_zone`, `save_cloudflare_account`) is write-only; zones and the
+account come back as the safe rows (`hasToken`, never the token).
 
 The person's own notifications and profile (`profile:write`) act on the
 signed-in person alone: no input names another person, so another person's

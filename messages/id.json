@@ -2181,7 +2181,18 @@
     "proxmoxBadResponse": "Node Proxmox menjawab dengan sesuatu yang tidak terduga.",
     "proxmoxInvalidUrl": "Isi URL API dengan format https://HOST:8006.",
     "proxmoxInvalidToken": "Isi token API dengan format user@realm!nama beserta secret-nya.",
-    "proxmoxInvalidFingerprint": "Isi fingerprint SHA-256 sertifikat (64 digit heksadesimal)."
+    "proxmoxInvalidFingerprint": "Isi fingerprint SHA-256 sertifikat (64 digit heksadesimal).",
+    "zoneInUse": "Masih ada tunnel yang memakai zone ini. Hapus atau ubah tunnel itu dulu.",
+    "cloudflareApiError": "Cloudflare menolak permintaan.",
+    "cloudflareTokenRequired": "Isi token API.",
+    "cloudflareTokenRequiredForAccountChange": "Isi lagi token API saat mengubah id akun.",
+    "cloudflareNotConfigured": "Akun Cloudflare belum disiapkan.",
+    "serverUnknown": "Server tidak ditemukan.",
+    "tunnelUnknown": "Akun Cloudflare tidak memiliki tunnel dengan id ini.",
+    "tunnelNotRemote": "Hanya tunnel yang dikelola jarak jauh yang dapat didaftarkan: tunnel ini dikonfigurasi secara lokal.",
+    "tunnelServerTaken": "Server ini sudah memiliki tunnel terdaftar.",
+    "tunnelAlreadyRegistered": "Tunnel ini sudah didaftarkan untuk sebuah server.",
+    "tunnelBound": "Masih ada environment yang memakai tunnel ini."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -5101,7 +5112,32 @@
       "unhide_proxmox_guest": "Tampilkan lagi guest Proxmox yang disembunyikan",
       "link_server_to_proxmox_guest": "Tautkan server ke guest Proxmox",
       "unlink_server_from_proxmox_guest": "Lepas tautan server dari guest Proxmox-nya",
-      "update_server_address_from_proxmox": "Ambil alamat server dari guest Proxmox-nya"
+      "update_server_address_from_proxmox": "Ambil alamat server dari guest Proxmox-nya",
+      "list_tunnels": "Daftar tunnel terdaftar",
+      "get_tunnel": "Ambil tunnel terdaftar",
+      "get_tunnel_routes": "Ambil hostname yang dipublikasikan sebuah tunnel",
+      "list_tunnel_origin_candidates": "Daftar container yang dapat dipublikasikan sebuah tunnel",
+      "list_cloudflare_zones": "Daftar zone Cloudflare",
+      "get_s3_connection_location": "Cari lokasi penyimpanan koneksi S3",
+      "list_remote_tunnels": "Daftar tunnel remote terdaftar",
+      "get_cloudflare_account": "Ambil akun Cloudflare",
+      "verify_cloudflare_account": "Verifikasi token akun Cloudflare",
+      "list_cloudflare_account_tunnels": "Daftar tunnel di akun Cloudflare",
+      "list_cloudflare_access_policies": "Daftar kebijakan Cloudflare Access",
+      "list_cloudflare_identity_providers": "Daftar identity provider Cloudflare Access",
+      "test_cloudflare_zone": "Uji token API zone Cloudflare",
+      "create_tunnel": "Daftarkan tunnel",
+      "update_tunnel": "Ubah tunnel terdaftar",
+      "create_tunnel_route": "Publikasikan hostname di sebuah tunnel",
+      "attach_tunnel_network": "Hubungkan tunnel ke jaringan Docker",
+      "create_cloudflare_zone": "Tambah zone Cloudflare",
+      "update_cloudflare_zone": "Ubah zone Cloudflare",
+      "register_remote_tunnel": "Daftarkan tunnel remote",
+      "save_cloudflare_account": "Simpan akun Cloudflare",
+      "delete_tunnel": "Hapus pendaftaran tunnel",
+      "delete_tunnel_route": "Tarik hostname dari sebuah tunnel",
+      "delete_cloudflare_zone": "Hapus zone Cloudflare",
+      "delete_remote_tunnel": "Hapus pendaftaran tunnel remote"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5889,6 +5925,39 @@
       "linkServer": "Tautkan server ke guest Proxmox",
       "unlinkServer": "Lepas tautan server dari guest Proxmox-nya",
       "updateServerAddress": "Ambil alamat server dari guest Proxmox-nya"
+    },
+    "tunnels": {
+      "list": "Daftar tunnel terdaftar",
+      "get": "Ambil tunnel terdaftar",
+      "routes": "Ambil hostname yang dipublikasikan sebuah tunnel",
+      "originCandidates": "Daftar container yang dapat dipublikasikan sebuah tunnel",
+      "cloudflareZones": "Daftar zone Cloudflare",
+      "testCloudflareZone": "Uji token API zone Cloudflare",
+      "create": "Daftarkan tunnel",
+      "update": "Ubah tunnel terdaftar",
+      "createRoute": "Publikasikan hostname di sebuah tunnel",
+      "attachNetwork": "Hubungkan tunnel ke jaringan Docker",
+      "createCloudflareZone": "Tambah zone Cloudflare",
+      "updateCloudflareZone": "Ubah zone Cloudflare",
+      "delete": "Hapus pendaftaran tunnel",
+      "deleteRoute": "Tarik hostname dari sebuah tunnel",
+      "deleteCloudflareZone": "Hapus zone Cloudflare"
+    },
+    "s3": {
+      "connectionLocation": "Cari lokasi penyimpanan koneksi S3"
+    },
+    "remoteTunnels": {
+      "list": "Daftar tunnel remote terdaftar",
+      "register": "Daftarkan tunnel remote",
+      "delete": "Hapus pendaftaran tunnel remote"
+    },
+    "cloudflareAccount": {
+      "get": "Ambil akun Cloudflare",
+      "verify": "Verifikasi token akun Cloudflare",
+      "tunnels": "Daftar tunnel di akun Cloudflare",
+      "accessPolicies": "Daftar kebijakan Cloudflare Access",
+      "identityProviders": "Daftar identity provider Cloudflare Access",
+      "save": "Simpan akun Cloudflare"
     }
   }
 }

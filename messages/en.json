@@ -2181,7 +2181,18 @@
     "proxmoxBadResponse": "The Proxmox node answered with something unexpected.",
     "proxmoxInvalidUrl": "Enter the API URL as https://HOST:8006.",
     "proxmoxInvalidToken": "Enter the API token as user@realm!name and its secret.",
-    "proxmoxInvalidFingerprint": "Enter the certificate's SHA-256 fingerprint (64 hex digits)."
+    "proxmoxInvalidFingerprint": "Enter the certificate's SHA-256 fingerprint (64 hex digits).",
+    "zoneInUse": "A tunnel still uses this zone. Remove or change that tunnel first.",
+    "cloudflareApiError": "Cloudflare rejected the request.",
+    "cloudflareTokenRequired": "Enter the API token.",
+    "cloudflareTokenRequiredForAccountChange": "Enter the API token again when changing the account id.",
+    "cloudflareNotConfigured": "The Cloudflare account is not set up yet.",
+    "serverUnknown": "Server not found.",
+    "tunnelUnknown": "The Cloudflare account has no tunnel with this id.",
+    "tunnelNotRemote": "Only remotely-managed tunnels can be registered: this tunnel is configured locally.",
+    "tunnelServerTaken": "This server already has a registered tunnel.",
+    "tunnelAlreadyRegistered": "This tunnel is already registered for a server.",
+    "tunnelBound": "Environments still use this tunnel."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -5101,7 +5112,32 @@
       "unhide_proxmox_guest": "Show a hidden Proxmox guest again",
       "link_server_to_proxmox_guest": "Link a server to a Proxmox guest",
       "unlink_server_from_proxmox_guest": "Unlink a server from its Proxmox guest",
-      "update_server_address_from_proxmox": "Take a server's address from its Proxmox guest"
+      "update_server_address_from_proxmox": "Take a server's address from its Proxmox guest",
+      "list_tunnels": "List the registered tunnels",
+      "get_tunnel": "Get a registered tunnel",
+      "get_tunnel_routes": "Get a tunnel's published hostnames",
+      "list_tunnel_origin_candidates": "List the containers a tunnel could publish",
+      "list_cloudflare_zones": "List the Cloudflare zones",
+      "get_s3_connection_location": "Find where an S3 connection's storage lives",
+      "list_remote_tunnels": "List the registered remote tunnels",
+      "get_cloudflare_account": "Get the Cloudflare account",
+      "verify_cloudflare_account": "Verify the Cloudflare account's token",
+      "list_cloudflare_account_tunnels": "List the tunnels of the Cloudflare account",
+      "list_cloudflare_access_policies": "List the Cloudflare Access policies",
+      "list_cloudflare_identity_providers": "List the Cloudflare Access identity providers",
+      "test_cloudflare_zone": "Test a Cloudflare zone's API token",
+      "create_tunnel": "Register a tunnel",
+      "update_tunnel": "Change a registered tunnel",
+      "create_tunnel_route": "Publish a hostname on a tunnel",
+      "attach_tunnel_network": "Attach a tunnel to a Docker network",
+      "create_cloudflare_zone": "Add a Cloudflare zone",
+      "update_cloudflare_zone": "Change a Cloudflare zone",
+      "register_remote_tunnel": "Register a remote tunnel",
+      "save_cloudflare_account": "Save the Cloudflare account",
+      "delete_tunnel": "Remove a tunnel's registration",
+      "delete_tunnel_route": "Withdraw a hostname from a tunnel",
+      "delete_cloudflare_zone": "Remove a Cloudflare zone",
+      "delete_remote_tunnel": "Remove a remote tunnel's registration"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5889,6 +5925,39 @@
       "linkServer": "Link a server to a Proxmox guest",
       "unlinkServer": "Unlink a server from its Proxmox guest",
       "updateServerAddress": "Take a server's address from its Proxmox guest"
+    },
+    "tunnels": {
+      "list": "List the registered tunnels",
+      "get": "Get a registered tunnel",
+      "routes": "Get a tunnel's published hostnames",
+      "originCandidates": "List the containers a tunnel could publish",
+      "cloudflareZones": "List the Cloudflare zones",
+      "testCloudflareZone": "Test a Cloudflare zone's API token",
+      "create": "Register a tunnel",
+      "update": "Change a registered tunnel",
+      "createRoute": "Publish a hostname on a tunnel",
+      "attachNetwork": "Attach a tunnel to a Docker network",
+      "createCloudflareZone": "Add a Cloudflare zone",
+      "updateCloudflareZone": "Change a Cloudflare zone",
+      "delete": "Remove a tunnel's registration",
+      "deleteRoute": "Withdraw a hostname from a tunnel",
+      "deleteCloudflareZone": "Remove a Cloudflare zone"
+    },
+    "s3": {
+      "connectionLocation": "Find where an S3 connection's storage lives"
+    },
+    "remoteTunnels": {
+      "list": "List the registered remote tunnels",
+      "register": "Register a remote tunnel",
+      "delete": "Remove a remote tunnel's registration"
+    },
+    "cloudflareAccount": {
+      "get": "Get the Cloudflare account",
+      "verify": "Verify the Cloudflare account's token",
+      "tunnels": "List the tunnels of the Cloudflare account",
+      "accessPolicies": "List the Cloudflare Access policies",
+      "identityProviders": "List the Cloudflare Access identity providers",
+      "save": "Save the Cloudflare account"
     }
   }
 }

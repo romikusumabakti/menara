@@ -95,6 +95,19 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_discovered_proxmox_guests",
   "suggest_proxmox_links",
   "get_proxmox_adopt_defaults",
+  "list_tunnels",
+  "get_tunnel",
+  "get_tunnel_routes",
+  "list_tunnel_origin_candidates",
+  "list_cloudflare_zones",
+  "get_s3_connection_location",
+  "list_remote_tunnels",
+  "get_cloudflare_account",
+  "verify_cloudflare_account",
+  "list_cloudflare_account_tunnels",
+  "list_cloudflare_access_policies",
+  "list_cloudflare_identity_providers",
+  "test_cloudflare_zone",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

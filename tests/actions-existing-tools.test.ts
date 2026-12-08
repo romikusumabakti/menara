@@ -397,6 +397,33 @@ const NEW_PROXMOX_TOOLS = [
   "unlink_server_from_proxmox_guest",
   "update_server_address_from_proxmox",
 ];
+const NEW_TUNNEL_TOOLS = [
+  "list_tunnels",
+  "get_tunnel",
+  "get_tunnel_routes",
+  "list_tunnel_origin_candidates",
+  "list_cloudflare_zones",
+  "get_s3_connection_location",
+  "list_remote_tunnels",
+  "get_cloudflare_account",
+  "verify_cloudflare_account",
+  "list_cloudflare_account_tunnels",
+  "list_cloudflare_access_policies",
+  "list_cloudflare_identity_providers",
+  "test_cloudflare_zone",
+  "create_tunnel",
+  "update_tunnel",
+  "create_tunnel_route",
+  "attach_tunnel_network",
+  "create_cloudflare_zone",
+  "update_cloudflare_zone",
+  "register_remote_tunnel",
+  "save_cloudflare_account",
+  "delete_tunnel",
+  "delete_tunnel_route",
+  "delete_cloudflare_zone",
+  "delete_remote_tunnel",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -420,7 +447,7 @@ describe("the existing agent tools as actions", () => {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
     // The 45, the new DB client, database, deploy, environment, issue, run,
-    // clock, knowledge, variable, people, project, server and Proxmox tools, and the
+    // clock, knowledge, variable, people, project, server, Proxmox and tunnel tools, and the
     // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
@@ -436,6 +463,7 @@ describe("the existing agent tools as actions", () => {
         NEW_PROJECT_TOOLS.length +
         NEW_SERVER_TOOLS.length +
         NEW_PROXMOX_TOOLS.length +
+        NEW_TUNNEL_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -609,7 +637,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_PEOPLE_TOOLS.includes(a.mcpName) &&
           !NEW_PROJECT_TOOLS.includes(a.mcpName) &&
           !NEW_SERVER_TOOLS.includes(a.mcpName) &&
-          !NEW_PROXMOX_TOOLS.includes(a.mcpName)
+          !NEW_PROXMOX_TOOLS.includes(a.mcpName) &&
+          !NEW_TUNNEL_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

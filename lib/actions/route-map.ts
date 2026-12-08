@@ -203,6 +203,35 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/proxmox/servers/:id/update-address": "proxmox.updateServerAddress",
   "POST /api/proxmox/sync": "proxmox.sync",
 
+  // --- Tunnels, Cloudflare and S3 --------------------------------------------
+  "GET /api/tunnels/get-tunnels": "tunnels.list",
+  "GET /api/tunnels/get-tunnel": "tunnels.get",
+  "GET /api/tunnels/get-tunnel-routes": "tunnels.routes",
+  "GET /api/tunnels/get-origin-candidates": "tunnels.originCandidates",
+  "GET /api/tunnels/get-cloudflare-zones": "tunnels.cloudflareZones",
+  "POST /api/tunnels/create-tunnel": "tunnels.create",
+  "POST /api/tunnels/update-tunnel": "tunnels.update",
+  "POST /api/tunnels/delete-tunnel": "tunnels.delete",
+  "POST /api/tunnels/create-tunnel-route": "tunnels.createRoute",
+  "POST /api/tunnels/delete-tunnel-route": "tunnels.deleteRoute",
+  "POST /api/tunnels/attach-tunnel-network": "tunnels.attachNetwork",
+  "POST /api/tunnels/create-cloudflare-zone": "tunnels.createCloudflareZone",
+  "POST /api/tunnels/update-cloudflare-zone": "tunnels.updateCloudflareZone",
+  "POST /api/tunnels/delete-cloudflare-zone": "tunnels.deleteCloudflareZone",
+  "POST /api/tunnels/test-cloudflare-zone": "tunnels.testCloudflareZone",
+  "GET /api/remote-tunnels": "remoteTunnels.list",
+  "POST /api/remote-tunnels": "remoteTunnels.register",
+  "DELETE /api/remote-tunnels/:id": "remoteTunnels.delete",
+  "GET /api/cloudflare-account": "cloudflareAccount.get",
+  "PUT /api/cloudflare-account": "cloudflareAccount.save",
+  "POST /api/cloudflare-account/verify": "cloudflareAccount.verify",
+  "GET /api/cloudflare-account/tunnels": "cloudflareAccount.tunnels",
+  "GET /api/cloudflare-account/access-policies":
+    "cloudflareAccount.accessPolicies",
+  "GET /api/cloudflare-account/identity-providers":
+    "cloudflareAccount.identityProviders",
+  "GET /api/s3-connections/get-s3-connection-location": "s3.connectionLocation",
+
   // --- Environment mail (Mailpit) --------------------------------------------
   "GET /api/mail/configured": "mail.configured",
   "GET /api/mail/list-mail": "mail.list",

@@ -201,21 +201,27 @@ test("a long service name ends in an ellipsis on one line", async ({
     .filter({ hasText: "api-long-" })
     .locator('[data-slot="item-description"]');
   await expect(description).toBeVisible();
-  const m = await description.evaluate((el) => ({
-    clipped:
-      el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
-    lines: Math.round(
-      el.getBoundingClientRect().height /
-        Number.parseFloat(getComputedStyle(el).lineHeight)
-    ),
-    overflow: getComputedStyle(el).overflow,
-    docOverflow:
-      document.documentElement.scrollWidth >
-      document.documentElement.clientWidth,
-  }));
+  const m = await description.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      clipped:
+        el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+      // Line-height may be "normal", so compare with the font size instead:
+      // one line is well under two font sizes tall.
+      oneLine: el.clientHeight < 2 * Number.parseFloat(style.fontSize),
+      // The ellipsis comes from a one-line clamp; `truncate` next to a
+      // two-line clamp (the old classes) leaves it at 2.
+      lineClamp: style.getPropertyValue("-webkit-line-clamp"),
+      overflow: style.overflow,
+      docOverflow:
+        document.documentElement.scrollWidth >
+        document.documentElement.clientWidth,
+    };
+  });
   expect(m).toEqual({
     clipped: true,
-    lines: 1,
+    oneLine: true,
+    lineClamp: "1",
     overflow: "hidden",
     docOverflow: false,
   });

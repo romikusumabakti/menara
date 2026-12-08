@@ -110,8 +110,10 @@ edits run at once on `dev`, `qa` and `sandbox` environments. Reads never ask.
 What an approval is:
 
 - **One call.** It is bound to the person, the channel (the MCP client, or
-  the Assistant conversation), the action and a hash of the exact input. It
-  runs that call once; different arguments need a new approval.
+  the Assistant conversation), the action and a hash of the exact input
+  (an HMAC keyed from `SECRETS_KEY`, so the secrets an input carries cannot
+  be guessed from a database or backup copy). It runs that call once;
+  different arguments need a new approval.
 - **Ten minutes.** It expires after 10 minutes. A denied or expired approval
   answers `approvalDenied` or `approvalExpired` to the same call until its
   10 minutes are over; after that the call asks again.

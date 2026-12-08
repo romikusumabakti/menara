@@ -1,3 +1,4 @@
+import { createHash, createHmac, hkdfSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define";
@@ -218,10 +219,22 @@ describe("action registry", () => {
 });
 
 describe("canonicalInputHash", () => {
-  it("is a sha256 hex digest", () => {
-    expect(canonicalInputHash("issue.create", { title: "A" })).toMatch(
-      /^[0-9a-f]{64}$/
+  it("is an HMAC-SHA256 hex digest keyed from the secrets key, not a plain sha256", () => {
+    const hash = canonicalInputHash("issue.create", { title: "A" });
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    const message = JSON.stringify(["issue.create", { title: "A" }]);
+    // Without the secrets key, the stored hash cannot be recomputed.
+    expect(hash).not.toBe(createHash("sha256").update(message).digest("hex"));
+    const key = Buffer.from(
+      hkdfSync(
+        "sha256",
+        Buffer.from(String(process.env.SECRETS_KEY), "base64"),
+        Buffer.alloc(0),
+        "agent-approval-input-hash-v1",
+        32
+      )
     );
+    expect(hash).toBe(createHmac("sha256", key).update(message).digest("hex"));
   });
 
   it("is stable across key order, also nested", () => {

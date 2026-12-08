@@ -7,10 +7,12 @@ import messages from "../messages/en.json";
 
 const api = vi.hoisted(() => ({
   decide: vi.fn(),
+  revoke: vi.fn(),
   signInMethod: "password" as string | null,
 }));
 vi.mock("@/web/api/approvals", () => ({
   decideApproval: api.decide,
+  revokeApproval: api.revoke,
 }));
 vi.mock("@/web/api/session", () => ({
   useMe: () => ({
@@ -20,7 +22,8 @@ vi.mock("@/web/api/session", () => ({
   resetSession: vi.fn(async () => {}),
 }));
 vi.mock("@/web/sign-out", () => ({ signOut: vi.fn(async () => {}) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children, ...rest }: React.ComponentProps<"a">) => (
     <a href={href} {...rest}>
@@ -61,6 +64,8 @@ async function render(ui: React.ReactNode) {
 beforeEach(() => {
   api.signInMethod = "password";
   api.decide.mockReset();
+  api.revoke.mockReset();
+  toast.success.mockReset();
 });
 
 afterEach(() => {
@@ -91,8 +96,26 @@ function approval(overrides: Partial<Approval> = {}): Approval {
     expiresAt: new Date(now + 5 * MINUTE).toISOString(),
     decidedAt: null,
     consumedAt: null,
+    kind: "call",
+    revokedAt: null,
     ...overrides,
   } as Approval;
+}
+
+/** A strong-read grant (batch 12b), pending unless overridden. */
+function grant(overrides: Partial<Approval> = {}): Approval {
+  return approval({
+    actionId: "grant.strongReads",
+    kind: "strongReads",
+    summary: {
+      titleKey: "approvals.grant.strongReads",
+      params: { minutes: 30 },
+    },
+    reasons: ["strongRead"],
+    strong: true,
+    environment: null,
+    ...overrides,
+  });
 }
 
 function button(name: string): HTMLButtonElement | undefined {
@@ -231,6 +254,107 @@ describe("ApprovalCard", () => {
       container.querySelector("[data-slot=card]")?.getAttribute("data-size")
     ).toBe("sm");
     expect(button("Approve")).toBeDefined();
+  });
+});
+
+describe("ApprovalCard for a strong-read grant", () => {
+  const scopeText = (client = "ACME Agent") =>
+    messages.approvals.grant.scope
+      .replace("{minutes}", "30")
+      .replace(
+        "{channel, select, assistant {the Assistant in this chat} other {{client}}}",
+        client
+      );
+
+  it("states what it allows: reads that need a strong sign-in, for 30 minutes", async () => {
+    api.signInMethod = "passkey";
+    await render(<ApprovalCard approval={grant()} />);
+    const text = container.textContent ?? "";
+    expect(text).toContain(
+      "Allow reads that need a strong sign-in for 30 minutes"
+    );
+    expect(text).toContain(scopeText());
+    expect(text).toContain(messages.approvals.reasons.strongRead);
+    // Its minutes are worded by the scope text, not listed as a param.
+    expect(
+      [...container.querySelectorAll("dt")].map((dt) => dt.textContent)
+    ).not.toContain("minutes");
+    expect(button("Approve")).toBeDefined();
+    expect(button("Revoke")).toBeUndefined();
+  });
+
+  it("says once approved how long the reads may run", async () => {
+    api.signInMethod = "passkey";
+    const decided = grant({
+      status: "approved",
+      expiresAt: new Date(Date.now() + 30 * MINUTE).toISOString(),
+    });
+    api.decide.mockResolvedValue({ success: true, approval: decided });
+    await render(<ApprovalCard approval={grant()} />);
+    await act(async () => button("Approve")?.click());
+    expect(toast.success).toHaveBeenCalledWith(
+      messages.approvals.grant.approved.replace("{minutes}", "30")
+    );
+  });
+
+  it("shows an active grant's time left and revokes it", async () => {
+    const active = grant({
+      status: "approved",
+      decidedAt: new Date(Date.now() - 2 * MINUTE).toISOString(),
+      expiresAt: new Date(Date.now() + 28 * MINUTE).toISOString(),
+    });
+    const revoked = grant({
+      status: "revoked",
+      revokedAt: new Date().toISOString(),
+    });
+    api.revoke.mockResolvedValue({ success: true, approval: revoked });
+    const onDecided = vi.fn();
+    // Revoking needs no strong sign-in: the weak session gets the button.
+    await render(<ApprovalCard approval={active} onDecided={onDecided} />);
+    expect(container.textContent).toMatch(/Active, 2[78]:\d\d left/);
+    expect(container.textContent).toContain(scopeText());
+    expect(button("Approve")).toBeUndefined();
+    await act(async () => button("Revoke")?.click());
+    expect(api.revoke).toHaveBeenCalledWith(active.id);
+    expect(onDecided).toHaveBeenCalledWith(revoked);
+    expect(toast.success).toHaveBeenCalledWith(messages.approvals.revoked);
+  });
+
+  it("offers no Revoke once the grant ended", async () => {
+    for (const ended of [
+      grant({
+        status: "approved",
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+      }),
+      grant({ status: "revoked", revokedAt: new Date().toISOString() }),
+      grant({ status: "denied" }),
+    ]) {
+      await render(<ApprovalCard approval={ended} />);
+      expect(button("Revoke"), ended.status).toBeUndefined();
+      const label =
+        ended.status === "approved"
+          ? messages.approvals.status.expired
+          : messages.approvals.status[ended.status as "revoked" | "denied"];
+      expect(container.textContent).toContain(label);
+      act(() => root.unmount());
+      container.remove();
+    }
+    await render(<span />);
+  });
+
+  it("names the Assistant's chat as the reader of an Assistant grant", async () => {
+    await render(
+      <ApprovalCard
+        approval={grant({
+          channel: "assistant",
+          clientName: null,
+          conversationId: "c1",
+        })}
+      />
+    );
+    expect(container.textContent).toContain(
+      scopeText("the Assistant in this chat")
+    );
   });
 });
 

@@ -10,7 +10,8 @@ import type {
 import { isAdminInfra, isDisposableKind } from "@/lib/db-client/access";
 
 // When an agent call waits for the person (spec Goal 1, Romi 2026-12-07:
-// irreversible only). Reads never ask. A non-read call asks when it is
+// irreversible only). Reads never ask for an approval (a strong read runs
+// under a strong-read grant instead, strongReadOf). A non-read call asks when it is
 //   (a) destructive: irreversible loss (`irreversible`), or for a DB client
 //       action a statement the classifier marks destructive (`statement`);
 //   (b) a stop of a running service (`stop`);
@@ -69,6 +70,19 @@ export function strongOf(
   return typeof def.strong === "function"
     ? def.strong(input, env ?? undefined)
     : def.strong;
+}
+
+/**
+ * A strong read (batch 12b): a read whose UI requires a strong sign-in. It
+ * never asks for a one-shot approval; an agent runs it under the binding's
+ * active strong-read grant (lib/approvals/store#activeStrongReadGrant).
+ */
+export function strongReadOf(
+  def: ActionDefinition,
+  input: unknown,
+  env?: Pick<TargetEnvironment, "kind" | "engine"> | null
+): boolean {
+  return riskOf(def, input, env) === "read" && strongOf(def, input, env);
 }
 
 /**

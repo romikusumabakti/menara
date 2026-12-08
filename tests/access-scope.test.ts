@@ -108,9 +108,11 @@ describe("accessScopeForUser matches accessScopeFromSession", () => {
   for (const id of ["admin", "observer", "engineer", "qa"]) {
     it(`for ${id}`, async () => {
       state.sessionUserId = id;
-      expect(await accessScopeForUser(id)).toEqual(
-        await accessScopeFromSession()
-      );
+      // The session scope adds the sign-in's strength (UI only).
+      expect({
+        ...(await accessScopeForUser(id)),
+        strongSignIn: false,
+      }).toEqual(await accessScopeFromSession());
     });
   }
 

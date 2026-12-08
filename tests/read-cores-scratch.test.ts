@@ -277,7 +277,10 @@ describe.skipIf(!enabled)("read cores match their session wrappers", () => {
     for (const person of people) {
       session.user = { id: person.id, role: person.role ?? "qa" };
       const scope = await accessScopeForUser(person.id);
-      expect(scope).toEqual(await accessScopeFromSession());
+      // The session scope adds the sign-in strength (UI only).
+      expect({ ...scope, strongSignIn: true }).toEqual(
+        await accessScopeFromSession()
+      );
 
       // Environments list (scoped; sorted by the user's own recency).
       expect(await envs.listEnvironmentsFor(scope)).toEqual(

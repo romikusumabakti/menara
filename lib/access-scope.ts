@@ -23,6 +23,7 @@ import {
   seesAllProjects,
 } from "@/lib/permissions";
 import {
+  isStrongSignIn,
   STRONG_SIGN_IN_CODE,
   STRONG_SIGN_IN_MESSAGE,
 } from "@/lib/sign-in-method";
@@ -46,6 +47,13 @@ export type AccessScope = {
   projectRoles: Record<string, ProjectRole>;
   /** True when the job role sees every project (list queries skip the filter). */
   seesAllProjects: boolean;
+  /**
+   * The request's session signed in strongly (a passkey, Microsoft, or a
+   * password and TOTP): set only by accessScopeFromSession, for the UI
+   * routes. An agent's scope never carries it (the strong seam in
+   * server/services/database-actor reads its approval or grant instead).
+   */
+  strongSignIn?: boolean;
 };
 
 export type ProjectAccess = {
@@ -140,10 +148,16 @@ export const getProjectAccess = requestCache(
   }
 );
 
-/** The signed-in caller's scope; a 401 without a session. */
+/**
+ * The signed-in caller's scope, with the strength of their sign-in; a 401
+ * without a session.
+ */
 export async function accessScopeFromSession(): Promise<AccessScope> {
   const session = await requireSession();
-  return scopeFromAccess(session.user, await getProjectAccess());
+  return {
+    ...scopeFromAccess(session.user, await getProjectAccess()),
+    strongSignIn: isStrongSignIn(session.session.signInMethod),
+  };
 }
 
 /** A ban without an expiry, or one that has not expired yet, is in force. */

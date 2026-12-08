@@ -2133,6 +2133,7 @@
     "approvalImpersonation": "Approvals can't be decided while impersonating a user.",
     "assistantWriteLimited": "Too many changes from this chat. Try again in {retryAfterSeconds} seconds.",
     "approvalNotNeeded": "This change needs no approval.",
+    "approvalNotRevocable": "Only active read access can be revoked.",
     "databaseIsConfigured": "{database} is the environment's configured database, so it cannot be dropped or renamed.",
     "databaseRenameSameName": "The new name must differ from {database}.",
     "restoreTargetExists": "{database} already exists. Restore over it, or choose a name that is not taken for a new database.",
@@ -3125,6 +3126,7 @@
     "approvalApproved": "{actor} approved {action} for {channel, select, assistant {the Assistant} other {{client}}}",
     "approvalDenied": "{actor} denied {action} for {channel, select, assistant {the Assistant} other {{client}}}",
     "approvalExpired": "An approval of {action} for {actor} expired ({channel, select, assistant {Assistant} other {{client}}})",
+    "approvalRevoked": "{actor} revoked {action} for {channel, select, assistant {the Assistant} other {{client}}}",
     "databasePreviousCopyAdopted": "{actor} kept the database found on the server as the previous version of {database} on {environment}"
   },
   "jira": {
@@ -5056,6 +5058,14 @@
     "scopeServicesWrite": "Restart, start and stop services as you: on dev, QA and sandbox environments directly (a stop always waits for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
     "scopeClockWrite": "Move the mock clock as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval",
     "scopeEnvironmentsWrite": "Create, change and remove environments, their domains, storage and database access as you; removals, teardowns and admin-only changes wait for your approval, and changes on demo, release and production follow the same rule as deploys",
+    "scopeVariablesWrite": "Set, regenerate, import and delete environment variables and variable templates as you, without ever reading their values; deletes, imports and template changes wait for your approval, and changes on demo, release and production follow the same rule as deploys",
+    "scopeServersWrite": "Add, change and remove servers, database hosts, Proxmox connections, tunnels, and Cloudflare and S3 connections as you; every change that needs a strong sign-in waits for your approval",
+    "scopeFilesWrite": "Save, create, rename, move, copy, compress and delete files on servers and in storage as you; every change waits for your approval",
+    "scopeCommandsRun": "Run shell commands on servers as you, each with a time limit; every command waits for your approval",
+    "scopePeopleWrite": "Invite and manage people, projects, project groups, members and sources as you; removals and changes that need a strong sign-in wait for your approval",
+    "scopeProfileWrite": "Change your own profile, notifications and preferences",
+    "scopeMailWrite": "Delete captured emails and change the email sandbox settings of environments as you; deletes wait for your approval, and changes on demo, release and production follow the same rule as deploys",
+    "scopeAdminWrite": "Change instance settings, CI and Jira connections, Assistant settings and the service catalog as you; every change waits for your approval",
     "footer": "You can revoke access any time in Account › Connected apps.",
     "allow": "Allow",
     "deny": "Deny",
@@ -5334,7 +5344,8 @@
       "approved": "Approved",
       "denied": "Denied",
       "expired": "Expired",
-      "consumed": "Used"
+      "consumed": "Used",
+      "revoked": "Revoked"
     },
     "reasons": {
       "irreversible": "Removes or overwrites data for good",
@@ -5342,8 +5353,18 @@
       "strong": "Needs a strong sign-in",
       "elevated": "Changes a release, production or unclassified environment",
       "demo": "Changes a demo environment",
-      "statement": "Runs a database statement that can lose data"
-    }
+      "statement": "Runs a database statement that can lose data",
+      "strongRead": "Reads what needs a strong sign-in"
+    },
+    "grant": {
+      "strongReads": "Allow reads that need a strong sign-in for {minutes} minutes",
+      "scope": "For {minutes} minutes after you approve, {channel, select, assistant {the Assistant in this chat} other {{client}}} can read, as you, what needs a strong sign-in (such as server files, settings and connections). It can't change anything: every change still asks for your approval. You can revoke this at any time.",
+      "activeFor": "Active, {time} left",
+      "approved": "Approved. For {minutes} minutes the agent can read what needs a strong sign-in."
+    },
+    "revoke": "Revoke",
+    "revoked": "Revoked. The agent has to ask again.",
+    "revokeFailed": "Could not revoke the access."
   },
   "actions": {
     "dbClient": {

@@ -22,7 +22,11 @@ import {
   SUMMARY_VALUE_REMOVED,
 } from "@/lib/actions/types";
 import { isStrongSignIn, STRONG_SIGN_IN_CODE } from "@/lib/sign-in-method";
-import { type Approval, decideApproval } from "@/web/api/approvals";
+import {
+  type Approval,
+  decideApproval,
+  revokeApproval,
+} from "@/web/api/approvals";
 import { resetSession, useMe } from "@/web/api/session";
 import { signOut } from "@/web/sign-out";
 
@@ -32,12 +36,16 @@ import { signOut } from "@/web/sign-out";
 // (`compact`) all render this. Approve/Deny only while it is pending and
 // unexpired; a `strong` approval on a weak session shows the strong sign-in
 // guidance in place of Approve (the server refuses it anyway).
+//
+// A strong-read grant (kind `strongReads`) says what it allows (reads that
+// need a strong sign-in, for 30 minutes, nothing else) and, once approved,
+// how long it stays active, with Revoke while it is.
 
 const TICK_MS = 1000;
 
 export type ApprovalCardProps = {
   approval: Approval;
-  /** Called with the decided approval after Approve or Deny succeeds. */
+  /** Called with the decided approval after Approve, Deny or Revoke succeeds. */
   onDecided?: (approval: Approval) => void;
   /** The chat's smaller card. */
   compact?: boolean;
@@ -66,10 +74,18 @@ export function ApprovalCard({
   const [strongRefused, setStrongRefused] = React.useState(false);
 
   const pending = approval.status === "pending";
-  const now = useNow({ updateInterval: pending ? TICK_MS : undefined });
+  const grant = approval.kind === "strongReads";
+  // An approved grant runs until its expiry (the decision plus 30 minutes).
+  const granted =
+    grant && approval.status === "approved" && !approval.revokedAt;
+  const now = useNow({
+    updateInterval: pending || granted ? TICK_MS : undefined,
+  });
   const left = new Date(approval.expiresAt).getTime() - now.getTime();
-  const lapsed = pending && left <= 0;
+  const lapsed = (pending || granted) && left <= 0;
+  const active = granted && !lapsed;
   const status = lapsed ? "expired" : approval.status;
+  const minutes = Number(approval.summary.params.minutes ?? 30);
   const needsStrongSignIn =
     strongRefused ||
     (approval.strong && !isStrongSignIn(me?.session.signInMethod));
@@ -78,7 +94,8 @@ export function ApprovalCard({
   const title = tRoot.has(titleKey as never)
     ? tRoot(titleKey as never, params as never)
     : approval.actionId;
-  const entries = Object.entries(params);
+  // A grant's only param (its minutes) is worded by its scope text.
+  const entries = grant ? [] : Object.entries(params);
   // A write-only field shows only that it changes; a cleared one, removed.
   const shown = (value: string | number) =>
     value === SUMMARY_SECRET_CHANGED
@@ -92,7 +109,13 @@ export function ApprovalCard({
     try {
       const result = await decideApproval(approval.id, decision);
       if (result.success) {
-        toast.success(t(decision === "approve" ? "approved" : "denied"));
+        toast.success(
+          decision === "deny"
+            ? t("denied")
+            : grant
+              ? t("grant.approved", { minutes })
+              : t("approved")
+        );
         onDecided?.(result.approval);
         return;
       }
@@ -104,6 +127,25 @@ export function ApprovalCard({
         result.code && tErrors.has(result.code as never)
           ? tErrors(result.code as never, result.params as never)
           : result.message || t("decideFailed")
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke() {
+    setBusy(true);
+    try {
+      const result = await revokeApproval(approval.id);
+      if (result.success) {
+        toast.success(t("revoked"));
+        onDecided?.(result.approval);
+        return;
+      }
+      toast.error(
+        result.code && tErrors.has(result.code as never)
+          ? tErrors(result.code as never, result.params as never)
+          : result.message || t("revokeFailed")
       );
     } finally {
       setBusy(false);
@@ -138,6 +180,10 @@ export function ApprovalCard({
             <Badge variant="outline" className="tabular-nums">
               {t("expiresIn", { time: countdown(left) })}
             </Badge>
+          ) : active ? (
+            <Badge variant="secondary" className="tabular-nums">
+              {t("grant.activeFor", { time: countdown(left) })}
+            </Badge>
           ) : (
             <Badge
               variant={status === "approved" ? "secondary" : "outline"}
@@ -153,6 +199,15 @@ export function ApprovalCard({
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        {grant ? (
+          <p className="text-pretty">
+            {t("grant.scope", {
+              minutes,
+              channel: approval.channel,
+              client: approval.clientName ?? "",
+            })}
+          </p>
+        ) : null}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
           {approval.environment ? (
             <>
@@ -222,6 +277,17 @@ export function ApprovalCard({
               {t("approve")}
             </Button>
           )}
+        </CardFooter>
+      ) : active ? (
+        <CardFooter className="justify-end gap-2">
+          <Button
+            variant="destructive"
+            size={compact ? "sm" : "default"}
+            disabled={busy}
+            onClick={revoke}
+          >
+            {t("revoke")}
+          </Button>
         </CardFooter>
       ) : null}
     </Card>

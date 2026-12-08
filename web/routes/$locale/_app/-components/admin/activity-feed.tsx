@@ -574,6 +574,14 @@ function message(
         channel: String(d.channel),
         client: String(d.client ?? ""),
       });
+    // Its owner ended an active strong-read grant early.
+    case "approval.revoked":
+      return t("approvalRevoked", {
+        actor,
+        action: String(d.action),
+        channel: String(d.channel),
+        client: String(d.client ?? ""),
+      });
     case "mailpit.configured":
       return t("mailpitConfigured", {
         actor,

@@ -30,6 +30,12 @@ export type ActionArea =
   | "projects"
   | "people"
   | "servers"
+  | "variables"
+  | "files"
+  | "commands"
+  | "profile"
+  | "mail"
+  | "admin"
   | "assistant"
   | "read";
 
@@ -47,14 +53,19 @@ export type ActionEnvironment = "none" | "agentRule" | "dbClient";
 
 export type AgentChannel = "mcp" | "assistant";
 
-/** Why an agent call waits for the person (spec Goal 1 a–f). */
+/**
+ * Why an agent call waits for the person (spec Goal 1 a–f). `strongRead`
+ * marks a strong-read grant: a read whose UI needs a strong sign-in waits
+ * for one (batch 12b), never for a one-shot approval.
+ */
 export type ApprovalReason =
   | "irreversible"
   | "stop"
   | "strong"
   | "elevated"
   | "demo"
-  | "statement";
+  | "statement"
+  | "strongRead";
 
 /**
  * A summary param's value for a write-only field the call sets (a password,

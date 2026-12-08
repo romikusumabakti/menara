@@ -94,7 +94,7 @@ describe("MCP tool access", () => {
       "environments:write"
     );
     expect(actionScope(def("environments", "read"))).toBe("read");
-    expect(() => actionScope(def("people", "write"))).toThrow(/no scope/);
+    expect(() => actionScope(def("assistant", "write"))).toThrow(/no scope/);
   });
 
   it("lists the missing scopes once each", () => {

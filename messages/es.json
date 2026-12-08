@@ -2133,6 +2133,7 @@
     "approvalImpersonation": "Las aprobaciones no se pueden decidir mientras suplantas a un usuario.",
     "assistantWriteLimited": "Demasiados cambios desde este chat. Inténtalo de nuevo en {retryAfterSeconds} segundos.",
     "approvalNotNeeded": "Este cambio no necesita aprobación.",
+    "approvalNotRevocable": "Solo se puede revocar un acceso de lectura activo.",
     "databaseIsConfigured": "{database} es la base de datos configurada del entorno, así que no se puede eliminar ni renombrar.",
     "databaseRenameSameName": "El nombre nuevo debe ser distinto de {database}.",
     "restoreTargetExists": "{database} ya existe. Restaura sobre ella o elige un nombre libre para una base de datos nueva.",
@@ -3125,6 +3126,7 @@
     "approvalApproved": "{actor} aprobó {action} para {channel, select, assistant {el Asistente} other {{client}}}",
     "approvalDenied": "{actor} rechazó {action} para {channel, select, assistant {el Asistente} other {{client}}}",
     "approvalExpired": "Caducó una aprobación de {action} para {actor} ({channel, select, assistant {Asistente} other {{client}}})",
+    "approvalRevoked": "{actor} revocó {action} para {channel, select, assistant {el Asistente} other {{client}}}",
     "databasePreviousCopyAdopted": "{actor} conservó la base de datos encontrada en el servidor como versión anterior de {database} en {environment}"
   },
   "jira": {
@@ -5056,6 +5058,14 @@
     "scopeServicesWrite": "Reiniciar, iniciar y detener servicios en tu nombre: en entornos de desarrollo, QA y sandbox directamente (detener uno siempre espera tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
     "scopeClockWrite": "Mover el reloj simulado en tu nombre: en entornos de desarrollo, QA y sandbox directamente, en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
     "scopeEnvironmentsWrite": "Crear, cambiar y quitar entornos, sus dominios, su almacenamiento y su acceso a bases de datos en tu nombre; las eliminaciones, los desmantelamientos y los cambios solo para administradores esperan tu aprobación, y los cambios en demo, release y producción siguen la misma regla que los despliegues",
+    "scopeVariablesWrite": "Definir, regenerar, importar y eliminar variables de entorno y plantillas de variables en tu nombre, sin leer nunca sus valores; los borrados, las importaciones y los cambios de plantillas esperan tu aprobación, y los cambios en demo, release y producción siguen la misma regla que los despliegues",
+    "scopeServersWrite": "Añadir, cambiar y quitar servidores, hosts de bases de datos, conexiones de Proxmox, túneles y conexiones de Cloudflare y S3 en tu nombre; cada cambio que requiere un inicio de sesión fuerte espera tu aprobación",
+    "scopeFilesWrite": "Guardar, crear, renombrar, mover, copiar, comprimir y eliminar archivos en servidores y en el almacenamiento en tu nombre; cada cambio espera tu aprobación",
+    "scopeCommandsRun": "Ejecutar comandos de shell en servidores en tu nombre, cada uno con un límite de tiempo; cada comando espera tu aprobación",
+    "scopePeopleWrite": "Invitar y gestionar personas, proyectos, grupos de proyectos, miembros y fuentes en tu nombre; las eliminaciones y los cambios que requieren un inicio de sesión fuerte esperan tu aprobación",
+    "scopeProfileWrite": "Cambiar tu propio perfil, tus notificaciones y tus preferencias",
+    "scopeMailWrite": "Eliminar correos capturados y cambiar la configuración del sandbox de correo de los entornos en tu nombre; los borrados esperan tu aprobación, y los cambios en demo, release y producción siguen la misma regla que los despliegues",
+    "scopeAdminWrite": "Cambiar la configuración de la instancia, las conexiones de CI y Jira, la configuración del Asistente y el catálogo de servicios en tu nombre; cada cambio espera tu aprobación",
     "footer": "Puedes revocar el acceso cuando quieras en Cuenta › Aplicaciones conectadas.",
     "allow": "Permitir",
     "deny": "Denegar",
@@ -5334,7 +5344,8 @@
       "approved": "Aprobado",
       "denied": "Denegado",
       "expired": "Caducado",
-      "consumed": "Usado"
+      "consumed": "Usado",
+      "revoked": "Revocado"
     },
     "reasons": {
       "irreversible": "Elimina o sobrescribe datos de forma definitiva",
@@ -5342,8 +5353,18 @@
       "strong": "Requiere un inicio de sesión fuerte",
       "elevated": "Cambia un entorno de release, de producción o sin tipo",
       "demo": "Cambia un entorno de demo",
-      "statement": "Ejecuta una sentencia de base de datos que puede perder datos"
-    }
+      "statement": "Ejecuta una sentencia de base de datos que puede perder datos",
+      "strongRead": "Lee datos que requieren un inicio de sesión fuerte"
+    },
+    "grant": {
+      "strongReads": "Permitir lecturas que requieren un inicio de sesión fuerte durante {minutes} minutos",
+      "scope": "Durante {minutes} minutos después de que apruebes, {channel, select, assistant {el Asistente de este chat} other {{client}}} puede leer en tu nombre lo que requiere un inicio de sesión fuerte (como archivos de servidores, configuraciones y conexiones). No puede cambiar nada: cada cambio sigue pidiendo tu aprobación. Puedes revocarlo en cualquier momento.",
+      "activeFor": "Activo, quedan {time}",
+      "approved": "Aprobado. Durante {minutes} minutos el agente puede leer lo que requiere un inicio de sesión fuerte."
+    },
+    "revoke": "Revocar",
+    "revoked": "Revocado. El agente tiene que volver a pedirlo.",
+    "revokeFailed": "No se pudo revocar el acceso."
   },
   "actions": {
     "dbClient": {

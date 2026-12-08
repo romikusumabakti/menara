@@ -2133,6 +2133,7 @@
     "approvalImpersonation": "模拟其他用户时无法处理批准。",
     "assistantWriteLimited": "此聊天的更改过多。请在 {retryAfterSeconds} 秒后重试。",
     "approvalNotNeeded": "此更改无需批准。",
+    "approvalNotRevocable": "只能撤销仍然有效的读取访问权限。",
     "databaseIsConfigured": "{database} 是该环境配置的数据库，因此不能删除或重命名。",
     "databaseRenameSameName": "新名称必须与 {database} 不同。",
     "restoreTargetExists": "{database} 已存在。请恢复到该数据库，或为新数据库选择一个未被占用的名称。",
@@ -3125,6 +3126,7 @@
     "approvalApproved": "{actor} 为{channel, select, assistant {助手} other {{client}}}批准了 {action}",
     "approvalDenied": "{actor} 为{channel, select, assistant {助手} other {{client}}}拒绝了 {action}",
     "approvalExpired": "{actor} 的 {action} 批准已过期（{channel, select, assistant {助手} other {{client}}}）",
+    "approvalRevoked": "{actor} 为{channel, select, assistant {助手} other {{client}}}撤销了 {action}",
     "databasePreviousCopyAdopted": "{actor} 将服务器上发现的数据库保留为 {environment} 上 {database} 的先前版本"
   },
   "jira": {
@@ -5056,6 +5058,14 @@
     "scopeServicesWrite": "以你的身份重启、启动和停止服务：开发、QA 和沙盒环境直接执行（停止服务始终需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeClockWrite": "以你的身份调整模拟时钟：开发、QA 和沙盒环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeEnvironmentsWrite": "以你的身份创建、修改和移除环境及其域名、存储和数据库访问；移除、拆除和仅限管理员的更改需你批准，演示、发布和生产环境中的更改遵循与部署相同的规则",
+    "scopeVariablesWrite": "以你的身份设置、重新生成、导入和删除环境变量及变量模板，但永远不读取它们的值；删除、导入和模板更改需你批准，演示、发布和生产环境中的更改遵循与部署相同的规则",
+    "scopeServersWrite": "以你的身份添加、修改和移除服务器、数据库主机、Proxmox 连接、隧道以及 Cloudflare 和 S3 连接；每项需要强登录的更改都需你批准",
+    "scopeFilesWrite": "以你的身份在服务器和存储中保存、创建、重命名、移动、复制、压缩和删除文件；每项更改都需你批准",
+    "scopeCommandsRun": "以你的身份在服务器上运行 shell 命令，每条命令都有时间限制；每条命令都需你批准",
+    "scopePeopleWrite": "以你的身份邀请和管理人员、项目、项目组、成员和来源；移除以及需要强登录的更改需你批准",
+    "scopeProfileWrite": "修改你自己的个人资料、通知和偏好设置",
+    "scopeMailWrite": "以你的身份删除捕获的邮件并修改环境的邮件沙盒设置；删除需你批准，演示、发布和生产环境中的更改遵循与部署相同的规则",
+    "scopeAdminWrite": "以你的身份修改实例设置、CI 和 Jira 连接、助手设置以及服务目录；每项更改都需你批准",
     "footer": "你可以随时在 账户 › 已连接的应用 中撤销访问权限。",
     "allow": "允许",
     "deny": "拒绝",
@@ -5334,7 +5344,8 @@
       "approved": "已批准",
       "denied": "已拒绝",
       "expired": "已过期",
-      "consumed": "已使用"
+      "consumed": "已使用",
+      "revoked": "已撤销"
     },
     "reasons": {
       "irreversible": "永久删除或覆盖数据",
@@ -5342,8 +5353,18 @@
       "strong": "需要强登录",
       "elevated": "更改发布、生产或未分类的环境",
       "demo": "更改演示环境",
-      "statement": "执行可能丢失数据的数据库语句"
-    }
+      "statement": "执行可能丢失数据的数据库语句",
+      "strongRead": "读取需要强登录的内容"
+    },
+    "grant": {
+      "strongReads": "在 {minutes} 分钟内允许需要强登录的读取",
+      "scope": "在你批准后的 {minutes} 分钟内，{channel, select, assistant {此对话中的助手} other {{client}}} 可以以你的身份读取需要强登录的内容（例如服务器文件、设置和连接）。它不能更改任何内容：每项更改仍需你批准。你可以随时撤销。",
+      "activeFor": "生效中，剩余 {time}",
+      "approved": "已批准。在 {minutes} 分钟内，智能体可以读取需要强登录的内容。"
+    },
+    "revoke": "撤销",
+    "revoked": "已撤销。智能体需要重新申请。",
+    "revokeFailed": "无法撤销该访问权限。"
   },
   "actions": {
     "dbClient": {

@@ -86,12 +86,13 @@ const MCP_ENDPOINT = excluded(
 );
 
 const APPROVALS = excluded(
-  "Approval decisions and the person's approval inbox: only the owner decides, an agent can never see or decide an approval.",
+  "Approval decisions, grant revocations and the person's approval inbox: only the owner decides or revokes, an agent can never see, decide or revoke an approval.",
   null,
   [
     "GET /api/approvals",
     "GET /api/approvals/:id",
     "POST /api/approvals/:id/decide",
+    "POST /api/approvals/:id/revoke",
   ]
 );
 

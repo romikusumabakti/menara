@@ -3,7 +3,7 @@ import { parseResponse } from "hono/client";
 import { api, orFailure } from "@/web/api/client";
 
 // The person's approvals of agent calls (server/routes/approvals.ts): the
-// pending list, one approval, and the decision.
+// pending list, one approval, the decision, and revoking a strong-read grant.
 
 const routes = api.api.approvals;
 
@@ -52,6 +52,29 @@ export async function decideApproval(
       success: true,
       approval: await parseResponse(
         routes[":id"].decide.$post({ param: { id }, json: { decision } })
+      ),
+    }),
+    (message, error) => ({
+      success: false,
+      message,
+      code: error.code,
+      params: error.params,
+    })
+  );
+}
+
+/**
+ * Revokes an active strong-read grant; a refusal keeps its code and params
+ * (`approvalNotRevocable`, `approvalImpersonation`).
+ */
+export async function revokeApproval(
+  id: string
+): Promise<DecideApprovalResult> {
+  return orFailure<DecideApprovalResult>(
+    async () => ({
+      success: true,
+      approval: await parseResponse(
+        routes[":id"].revoke.$post({ param: { id } })
       ),
     }),
     (message, error) => ({

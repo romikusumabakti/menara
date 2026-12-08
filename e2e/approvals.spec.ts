@@ -187,3 +187,80 @@ test("the approval page shows what will change: new values, a script's lines, se
     });
   }
 });
+
+test("a strong-read grant states its 30 minutes, is approved, then revoked while active", async ({
+  page,
+}, testInfo) => {
+  const now = Date.now();
+  const base = {
+    ...approval("pending"),
+    actionId: "grant.strongReads",
+    kind: "strongReads",
+    summary: {
+      titleKey: "approvals.grant.strongReads",
+      params: { minutes: 30 },
+    },
+    reasons: ["strongRead"],
+    strong: true,
+    environment: null,
+    revokedAt: null,
+  };
+  let current: Record<string, unknown> = base;
+  const calls: string[] = [];
+  await page.route("**/api/approvals**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path.endsWith("/decide")) {
+      calls.push("decide");
+      current = {
+        ...base,
+        status: "approved",
+        decidedAt: new Date(now).toISOString(),
+        // Active for 30 minutes from the decision.
+        expiresAt: new Date(now + 30 * 60_000).toISOString(),
+      };
+      return route.fulfill({ json: current });
+    }
+    if (request.method() === "POST" && path.endsWith("/revoke")) {
+      calls.push("revoke");
+      current = {
+        ...current,
+        status: "revoked",
+        revokedAt: new Date().toISOString(),
+      };
+      return route.fulfill({ json: current });
+    }
+    return route.fulfill({ json: current });
+  });
+  await page.goto(`/en/approvals/${ID}`);
+
+  const card = page.locator("[data-slot=card]");
+  await expect(
+    card.getByText("Allow reads that need a strong sign-in for 30 minutes")
+  ).toBeVisible();
+  await expect(
+    card.getByText(
+      /For 30 minutes after you approve, ACME Agent can read, as you, what needs a strong sign-in/
+    )
+  ).toBeVisible();
+  await expect(
+    card.getByText("Reads what needs a strong sign-in")
+  ).toBeVisible();
+  await expect(card.getByRole("button", { name: "Revoke" })).toHaveCount(0);
+
+  await card.getByRole("button", { name: "Approve" }).click();
+  await expect(card.getByText(/^Active, (30:00|29:\d\d) left$/)).toBeVisible();
+  const revoke = card.getByRole("button", { name: "Revoke" });
+  await expect(revoke).toBeVisible();
+  if (SHOTS) {
+    await page.screenshot({
+      path: `${SHOTS}/${testInfo.project.name}-grant-active.png`,
+      animations: "disabled",
+    });
+  }
+
+  await revoke.click();
+  await expect(card.getByText("Revoked", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Revoke" })).toHaveCount(0);
+  expect(calls).toEqual(["decide", "revoke"]);
+});

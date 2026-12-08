@@ -33,6 +33,19 @@ const WRITE_SCOPES: Partial<Record<ActionArea, McpScope>> = {
   services: "services:write",
   clock: "clock:write",
   environments: "environments:write",
+  variables: "variables:write",
+  // Servers, database hosts, Proxmox, tunnels, Cloudflare and S3.
+  servers: "servers:write",
+  files: "files:write",
+  commands: "commands:run",
+  // People, invitations, projects, groups, members and sources.
+  people: "people:write",
+  projects: "people:write",
+  // The person's own profile, notifications and preferences.
+  profile: "profile:write",
+  mail: "mail:write",
+  // Instance, CI, Jira, Assistant settings and the service catalog.
+  admin: "admin:write",
   // Acknowledging a failed run is triage (run:acknowledge, held by the same
   // QA and engineer roles as issue:write); it changes no running system.
   runs: "issues:write",

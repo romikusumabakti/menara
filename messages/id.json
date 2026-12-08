@@ -2133,6 +2133,7 @@
     "approvalImpersonation": "Persetujuan tidak dapat diputuskan saat menyamar sebagai pengguna lain.",
     "assistantWriteLimited": "Terlalu banyak perubahan dari chat ini. Coba lagi dalam {retryAfterSeconds} detik.",
     "approvalNotNeeded": "Perubahan ini tidak memerlukan persetujuan.",
+    "approvalNotRevocable": "Hanya akses baca yang masih aktif yang dapat dicabut.",
     "databaseIsConfigured": "{database} adalah database yang dikonfigurasi untuk environment ini, jadi tidak bisa dihapus atau diganti namanya.",
     "databaseRenameSameName": "Nama baru harus berbeda dari {database}.",
     "restoreTargetExists": "{database} sudah ada. Pulihkan ke database itu, atau pilih nama yang belum dipakai untuk database baru.",
@@ -3125,6 +3126,7 @@
     "approvalApproved": "{actor} menyetujui {action} untuk {channel, select, assistant {Asisten} other {{client}}}",
     "approvalDenied": "{actor} menolak {action} untuk {channel, select, assistant {Asisten} other {{client}}}",
     "approvalExpired": "Persetujuan {action} untuk {actor} kedaluwarsa ({channel, select, assistant {Asisten} other {{client}}})",
+    "approvalRevoked": "{actor} mencabut {action} untuk {channel, select, assistant {Asisten} other {{client}}}",
     "databasePreviousCopyAdopted": "{actor} menyimpan database yang ditemukan di server sebagai versi sebelumnya dari {database} di {environment}"
   },
   "jira": {
@@ -5056,6 +5058,14 @@
     "scopeServicesWrite": "Me-restart, menyalakan, dan menghentikan service atas nama Anda: di environment dev, QA, dan sandbox langsung (menghentikan service selalu menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
     "scopeClockWrite": "Mengubah mock waktu atas nama Anda: di environment dev, QA, dan sandbox langsung, di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
     "scopeEnvironmentsWrite": "Membuat, mengubah, dan menghapus environment beserta domain, storage, dan akses database-nya atas nama Anda; penghapusan, teardown, dan perubahan khusus admin menunggu persetujuan Anda, dan perubahan di demo, release, dan production mengikuti aturan yang sama dengan deploy",
+    "scopeVariablesWrite": "Mengatur, membuat ulang, mengimpor, dan menghapus variabel environment serta template variabel atas nama Anda, tanpa pernah membaca nilainya; penghapusan, impor, dan perubahan template menunggu persetujuan Anda, dan perubahan di demo, release, dan production mengikuti aturan yang sama dengan deploy",
+    "scopeServersWrite": "Menambah, mengubah, dan menghapus server, host database, koneksi Proxmox, tunnel, serta koneksi Cloudflare dan S3 atas nama Anda; setiap perubahan yang memerlukan sign-in yang kuat menunggu persetujuan Anda",
+    "scopeFilesWrite": "Menyimpan, membuat, mengganti nama, memindahkan, menyalin, mengompres, dan menghapus file di server dan storage atas nama Anda; setiap perubahan menunggu persetujuan Anda",
+    "scopeCommandsRun": "Menjalankan perintah shell di server atas nama Anda, masing-masing dengan batas waktu; setiap perintah menunggu persetujuan Anda",
+    "scopePeopleWrite": "Mengundang dan mengelola orang, proyek, grup proyek, anggota, dan sumber atas nama Anda; penghapusan dan perubahan yang memerlukan sign-in yang kuat menunggu persetujuan Anda",
+    "scopeProfileWrite": "Mengubah profil, notifikasi, dan preferensi Anda sendiri",
+    "scopeMailWrite": "Menghapus email yang tertangkap dan mengubah pengaturan sandbox email environment atas nama Anda; penghapusan menunggu persetujuan Anda, dan perubahan di demo, release, dan production mengikuti aturan yang sama dengan deploy",
+    "scopeAdminWrite": "Mengubah pengaturan instance, koneksi CI dan Jira, pengaturan Asisten, dan katalog layanan atas nama Anda; setiap perubahan menunggu persetujuan Anda",
     "footer": "Anda bisa mencabut akses kapan saja di Akun › Aplikasi terhubung.",
     "allow": "Izinkan",
     "deny": "Tolak",
@@ -5334,7 +5344,8 @@
       "approved": "Disetujui",
       "denied": "Ditolak",
       "expired": "Kedaluwarsa",
-      "consumed": "Sudah dipakai"
+      "consumed": "Sudah dipakai",
+      "revoked": "Dicabut"
     },
     "reasons": {
       "irreversible": "Menghapus atau menimpa data secara permanen",
@@ -5342,8 +5353,18 @@
       "strong": "Memerlukan sign-in yang kuat",
       "elevated": "Mengubah lingkungan release, produksi, atau tanpa jenis",
       "demo": "Mengubah lingkungan demo",
-      "statement": "Menjalankan perintah database yang dapat menghilangkan data"
-    }
+      "statement": "Menjalankan perintah database yang dapat menghilangkan data",
+      "strongRead": "Membaca data yang memerlukan sign-in yang kuat"
+    },
+    "grant": {
+      "strongReads": "Izinkan pembacaan yang memerlukan sign-in yang kuat selama {minutes} menit",
+      "scope": "Selama {minutes} menit setelah Anda setujui, {channel, select, assistant {Asisten di chat ini} other {{client}}} dapat membaca, atas nama Anda, data yang memerlukan sign-in yang kuat (misalnya file server, pengaturan, dan koneksi). Akses ini tidak dapat mengubah apa pun: setiap perubahan tetap meminta persetujuan Anda. Anda dapat mencabutnya kapan saja.",
+      "activeFor": "Aktif, sisa {time}",
+      "approved": "Disetujui. Selama {minutes} menit agen dapat membaca data yang memerlukan sign-in yang kuat."
+    },
+    "revoke": "Cabut",
+    "revoked": "Dicabut. Agen harus meminta lagi.",
+    "revokeFailed": "Akses tidak dapat dicabut."
   },
   "actions": {
     "dbClient": {

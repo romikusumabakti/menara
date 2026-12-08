@@ -20,7 +20,7 @@ export const MASKED_VALUE = "••••";
 const KEY =
   "[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]*";
 // A quoted value (its quotes kept) or a bare word up to a quote, a space
-// or a shell separator (a bare word with `$` or a backtick stays shown).
+// or a shell separator; masked only when it is a plain token (TOKEN_SAFE).
 const VALUE = `'[^'\\n]*'|"[^"\\n]*"|[^\\s'";|&<>()]+`;
 
 /** `NAME=value`, `name: value`, `"name": "value"`, `--name=value`. */
@@ -33,29 +33,30 @@ const OPTION = new RegExp(`(--?${KEY})([ \\t]+)(${VALUE})`, "gi");
 /** `Bearer …`, `Basic …`, `Token …`. */
 const AUTH_SCHEME = /\b(Bearer|Basic|Token)([ \t]+)([A-Za-z0-9._~+/=-]{8,})/g;
 /** The password of `scheme://user:password@host` (a plain one only). */
-const URL_PASSWORD = /(:\/\/[^\s:/@]+:)([^\s@/$`;|&<>()'"]+)(@)/g;
+const URL_PASSWORD = /(:\/\/[^\s:/@]+:)([A-Za-z0-9._~+=%-]+)(@)/g;
 const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const PEM_END = /-----END [A-Z ]*PRIVATE KEY-----/;
 const PEM_MARKER = /-----(?:BEGIN|END) [A-Z ]*PRIVATE KEY-----/g;
 const BASE64_LINE = /^[ \t]*[A-Za-z0-9+/=]{16,}[ \t]*$/;
 
 /**
- * Text a shell may act on: an expansion or substitution ($, backtick), a
- * separator, pipe or redirection. A value holding any of it is shown whole,
- * whatever its quotes (single quotes nest in a double-quoted `sh -c`): a
- * mask must never hide something that runs.
+ * The characters a credential is made of. A value holding anything else (a
+ * quote of either kind, a backslash, whitespace, `$`, a backtick, a
+ * separator, …) is shown whole, whatever its own quotes: quotes nest and
+ * close across words, so only a plain token is sure to hide nothing that
+ * runs.
  */
-const SHELL_ACTIVE = /[$`;|&<>\n]/;
+const TOKEN_SAFE = /^[A-Za-z0-9._~+/=:@%-]+$/;
 
 /** A key naming where a secret lives (a file, a folder), not the secret. */
 const LOCATION_KEY = /[_.-](?:file|dir|path)$/i;
 
-/** A quoted value keeps its quotes; a value the shell acts on stays shown. */
+/** A quoted value keeps its quotes; only a plain token is masked. */
 function maskValue(key: string, value: string): string {
   if (LOCATION_KEY.test(key)) return value;
   const quote = value[0] === "'" || value[0] === '"' ? value[0] : "";
   const inner = quote ? value.slice(1, -1) : value;
-  if (inner === "" || SHELL_ACTIVE.test(inner)) return value;
+  if (!TOKEN_SAFE.test(inner)) return value;
   return `${quote}${MASKED_VALUE}${quote}`;
 }
 

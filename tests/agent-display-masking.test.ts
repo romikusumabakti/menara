@@ -76,6 +76,13 @@ describe("the command masker", () => {
     "PASSWORD=abc`id` ./run",
     'export SECRET="a;rm -rf /srv"',
     "git clone https://ops:$(cat /etc/shadow)@git.example.com/x.git",
+    // A quote inside the value closes across words: the rest runs.
+    `env "TOKEN='x" reboot "'"`,
+    `sudo -u app "PASSWORD='x" systemctl stop app "'"`,
+    `find /tmp -name "TOKEN='x" -exec reboot {} + -name "'"`,
+    'PASSWORD="a\\" reboot \\"b" ./run',
+    "TOKEN=a\\ reboot",
+    'export API_KEY="two words"',
   ])("never hides shell-active text: %s stays as it is", (command) => {
     expect(maskSecretValues(command)).toBe(command);
   });

@@ -14,8 +14,9 @@ const ROW = /^(.+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+%|-)\s+(\S.*)$/;
 
 export const MOUNTS_MARKER = "#menara-mounts";
 
-// Without a mounts section (older output), read-only image filesystems are
-// recognised by name: they always report 100% used and cannot be written.
+// Without a mounts section (older output, or `/proc/self/mounts` unreadable),
+// read-only image filesystems are recognised by name: they always report
+// 100% used and cannot be written.
 const READ_ONLY_FILESYSTEMS = new Set([
   "composefs",
   "squashfs",
@@ -41,35 +42,46 @@ function readOnlyMounts(section: string): Map<string, boolean> {
 
 /**
  * Parses `dfCommand` output. The header, pseudo-filesystem rows that report
- * "-" for sizes, error lines, repeated mounts and read-only filesystems (a
- * composefs root reports 100% used and can never fill) are skipped. "Free" is
- * the Available column, not Used.
+ * "-" for sizes, error lines and repeated mounts are skipped; read-only
+ * filesystems (a composefs root reports 100% used and can never fill) are
+ * returned apart in `readOnly`. Without a mounts section, or with an empty
+ * one, read-only image filesystems are recognised by name. "Free" is the
+ * Available column, not Used.
  */
-export function parseDf(output: string): DfMount[] {
+export function parseDfRows(output: string): {
+  mounts: DfMount[];
+  readOnly: DfMount[];
+} {
   const markerAt = output.indexOf(MOUNTS_MARKER);
   const dfPart = markerAt < 0 ? output : output.slice(0, markerAt);
-  const readOnly =
+  const listed =
     markerAt < 0
       ? null
       : readOnlyMounts(output.slice(markerAt + MOUNTS_MARKER.length));
+  const readOnlyFlags = listed && listed.size > 0 ? listed : null;
   const mounts: DfMount[] = [];
+  const readOnly: DfMount[] = [];
   for (const raw of dfPart.split("\n")) {
     const match = ROW.exec(raw.replace(/\r$/, "").trim());
     if (!match) continue;
     const [, filesystem = "", total = "", , free = "", mount = ""] = match;
-    if (mounts.some((m) => m.mount === mount)) continue;
-    const isReadOnly = readOnly
-      ? readOnly.get(mount) === true
+    if ([...mounts, ...readOnly].some((m) => m.mount === mount)) continue;
+    const isReadOnly = readOnlyFlags
+      ? readOnlyFlags.get(mount) === true
       : READ_ONLY_FILESYSTEMS.has(filesystem);
-    if (isReadOnly) continue;
-    mounts.push({
+    (isReadOnly ? readOnly : mounts).push({
       filesystem,
       totalBytes: Number(total),
       freeBytes: Number(free),
       mount,
     });
   }
-  return mounts;
+  return { mounts, readOnly };
+}
+
+/** The writable mounts of `dfCommand` output (see parseDfRows). */
+export function parseDf(output: string): DfMount[] {
+  return parseDfRows(output).mounts;
 }
 
 /**

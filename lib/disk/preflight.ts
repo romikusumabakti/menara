@@ -1,4 +1,4 @@
-import { type DfMount, MOUNTS_MARKER, parseDf } from "@/lib/disk/df";
+import { type DfMount, MOUNTS_MARKER, parseDfRows } from "@/lib/disk/df";
 import { DiskFullError } from "@/lib/disk/errors";
 import { GiB } from "@/lib/disk/status";
 import type { ServerDiskMount } from "@/lib/disk/types";
@@ -122,18 +122,26 @@ export function freeSpaceSections(output: string, count: number): string[] {
 }
 
 /**
- * The df row of each check (null when it could not be measured) and the
- * mounts they landed on, one entry per mount with every path on it. A mount
- * seen from inside a Docker container is named `<container>:<mount>`: its
- * `/` is the container's own filesystem, not the host's.
+ * The df row of each check (null when it could not be measured or sits on a
+ * read-only filesystem) and the mounts they landed on, one entry per mount
+ * with every path on it. `readOnly` tells which checks landed on a read-only
+ * filesystem. A mount seen from inside a Docker container is named
+ * `<container>:<mount>`: its `/` is the container's own filesystem, not the
+ * host's.
  */
 export function measuredMounts(
   checks: FreeSpaceCheck[],
   output: string,
   checkedAt: string
-): { rows: (DfMount | null)[]; mounts: ServerDiskMount[] } {
-  const rows = freeSpaceSections(output, checks.length).map(
-    (text) => parseDf(text)[0] ?? null
+): {
+  rows: (DfMount | null)[];
+  readOnly: boolean[];
+  mounts: ServerDiskMount[];
+} {
+  const parsed = freeSpaceSections(output, checks.length).map(parseDfRows);
+  const rows = parsed.map((p) => p.mounts[0] ?? null);
+  const readOnly = parsed.map(
+    (p) => p.mounts.length === 0 && p.readOnly.length > 0
   );
   const mounts: ServerDiskMount[] = [];
   checks.forEach((check, i) => {
@@ -156,7 +164,7 @@ export function measuredMounts(
       checkedAt,
     });
   });
-  return { rows, mounts };
+  return { rows, readOnly, mounts };
 }
 
 /**

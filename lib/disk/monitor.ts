@@ -21,7 +21,7 @@ import { openSsh, type SshTarget } from "@/lib/ssh";
 import { HostKeyMismatchError } from "@/lib/ssh-connect";
 
 // Disk monitoring (every 15 minutes, and "Check now" on a server): one SSH
-// session per server measures `/`, Docker's root dir, /deployments and the
+// session per server measures `/`, /var, Docker's root dir, /deployments and the
 // backup folders of the environments whose DB service runs there. Results are
 // stored in `servers.disk`, merged per mount with what job preflights measure.
 
@@ -61,11 +61,14 @@ function unknown(error: DiskCheckError, checkedAt: string): ServerDisk {
  * Merges measured mounts into the stored document: per mount the newer
  * `checkedAt` wins, mounts unmeasured for a day are dropped and the status is
  * recomputed. A stored failure newer than every measurement stays.
+ * `probedAt` is when a successful probe ran: it counts as a measurement even
+ * when every probed path was read-only (no mounts), which reads as "ok".
  */
 export function mergeDisk(
   stored: ServerDisk | null,
   measured: ServerDiskMount[],
-  now: Date
+  now: Date,
+  probedAt?: string
 ): ServerDisk {
   const byMount = new Map((stored?.mounts ?? []).map((m) => [m.mount, m]));
   for (const m of measured) {
@@ -77,7 +80,10 @@ export function mergeDisk(
   const mounts = [...byMount.values()].filter(
     (m) => time(m.checkedAt) >= cutoff
   );
-  const newest = Math.max(0, ...measured.map((m) => time(m.checkedAt)));
+  const newest = Math.max(
+    probedAt ? time(probedAt) : 0,
+    ...measured.map((m) => time(m.checkedAt))
+  );
   if (stored?.error && time(stored.checkedAt) > newest) {
     return { ...stored, mounts };
   }
@@ -87,7 +93,11 @@ export function mergeDisk(
   return {
     checkedAt,
     status:
-      mounts.length > 0 ? worstStatus(mounts.map(mountStatus)) : "unknown",
+      mounts.length > 0
+        ? worstStatus(mounts.map(mountStatus))
+        : probedAt
+          ? "ok"
+          : "unknown",
     mounts,
   };
 }
@@ -95,10 +105,11 @@ export function mergeDisk(
 /** Stores measured mounts on the server (see mergeDisk). */
 export async function mergeServerDisk(
   serverId: string,
-  measured: ServerDiskMount[]
+  measured: ServerDiskMount[],
+  probedAt?: string
 ): Promise<ServerDisk | null> {
   return updateServerDisk(serverId, (stored) =>
-    mergeDisk(stored, measured, new Date())
+    mergeDisk(stored, measured, new Date(), probedAt)
   );
 }
 
@@ -312,6 +323,9 @@ export async function probeServerDisk(serverId: string): Promise<ServerDisk> {
     );
     const checks = dedupe([
       { path: "/", neededBytes: 0 },
+      // On an image-based host (Fedora atomic: a read-only composefs `/`)
+      // /var is the writable disk; elsewhere it shares `/`'s mount.
+      { path: "/var", neededBytes: 0 },
       ...(discovery.dockerRoot
         ? [{ path: discovery.dockerRoot, neededBytes: 0 }]
         : []),
@@ -322,8 +336,10 @@ export async function probeServerDisk(serverId: string): Promise<ServerDisk> {
     ]);
     const output = await run(session, freeSpaceCommand(checks, target));
     const checkedAt = new Date().toISOString();
-    const { mounts } = measuredMounts(checks, output, checkedAt);
-    if (mounts.length === 0) return unknown("probeFailed", checkedAt);
+    const { mounts, readOnly } = measuredMounts(checks, output, checkedAt);
+    // Every path on a read-only filesystem: nothing here can fill up.
+    if (mounts.length === 0 && !readOnly.every(Boolean))
+      return unknown("probeFailed", checkedAt);
     return {
       checkedAt,
       status: worstStatus(mounts.map(mountStatus)),
@@ -350,7 +366,7 @@ export async function checkServerDisk(
   const startedAt = Date.now();
   const probed = await probeServerDisk(serverId);
   const { error } = probed;
-  if (!error) return mergeServerDisk(serverId, probed.mounts);
+  if (!error) return mergeServerDisk(serverId, probed.mounts, probed.checkedAt);
   // A result stored after this probe started (a concurrent Check now) is
   // newer than this failure and stays.
   return updateServerDisk(serverId, (stored) =>

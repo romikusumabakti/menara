@@ -50,6 +50,18 @@ describe("parseDf read-only filtering", () => {
     expect(parseDf(out).map((m) => m.mount)).toEqual(["/var", "/data"]);
   });
 
+  it("falls back to the filesystem name when the mounts section is empty", () => {
+    // The marker printed but `cat /proc/self/mounts` produced nothing.
+    const out = [
+      HEADER,
+      "composefs 26431488 26431488 0 100% /",
+      "/dev/sda3 100 10 90 10% /var",
+      MARK,
+      "",
+    ].join("\n");
+    expect(parseDf(out).map((m) => m.mount)).toEqual(["/var"]);
+  });
+
   it("falls back to the filesystem name without a mounts section", () => {
     for (const fs of ["composefs", "squashfs", "erofs", "iso9660"]) {
       const out = [HEADER, `${fs} 100 100 0 100% /`].join("\n");

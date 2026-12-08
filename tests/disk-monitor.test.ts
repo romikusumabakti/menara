@@ -191,6 +191,7 @@ describe("probeServerDisk", () => {
     const s = session(
       serverReplies(discovery, [
         row("/dev/sda1", "/", 40 * GiB),
+        row("/dev/sda1", "/", 40 * GiB),
         row("/dev/sdb1", "/var/lib/docker", 3 * GiB, 10 * GiB),
         row("/dev/sda1", "/", 40 * GiB),
         row("/dev/sdc1", "/srv", 80 * GiB),
@@ -225,7 +226,7 @@ describe("probeServerDisk", () => {
     ).toEqual([
       {
         mount: "/",
-        paths: ["/", "/deployments", "/var/lib/postgresql/backups"],
+        paths: ["/", "/var", "/deployments", "/var/lib/postgresql/backups"],
         freeBytes: 40 * GiB,
       },
       {
@@ -249,6 +250,59 @@ describe("probeServerDisk", () => {
     expect(s.execCommand.mock.calls[1]?.[0]).not.toContain("/deployments");
     expect(disk.mounts.map((m) => m.mount)).toEqual(["/"]);
     expect(disk.status).toBe("ok");
+  });
+
+  it("measures /var on a composefs host without Docker", async () => {
+    // Fedora atomic: `/` is a read-only composefs image, /var the real disk.
+    const mounts = [
+      "#menara-mounts",
+      "composefs / composefs ro,relatime 0 0",
+      "/dev/sda3 /var btrfs rw,relatime 0 0",
+    ].join("\n");
+    const s = session(
+      serverReplies("__menara_docker_root__\n__menara_deployments__\n", [
+        `composefs 26431488 26431488 0 100% /\n${mounts}`,
+        `${row("/dev/sda3", "/var", 70 * GiB)}\n${mounts}`,
+      ])
+    );
+    ssh.openSsh.mockResolvedValue(s);
+    const disk = await probeServerDisk("s1");
+    expect(disk.error).toBeUndefined();
+    expect(disk.status).toBe("ok");
+    expect(disk.mounts.map(({ mount, paths }) => ({ mount, paths }))).toEqual([
+      { mount: "/var", paths: ["/var"] },
+    ]);
+  });
+
+  it("reports a host whose every measured mount is read-only as ok with no mounts", async () => {
+    const readOnly = (mount: string) =>
+      [
+        `composefs 100 100 0 100% ${mount}`,
+        "#menara-mounts",
+        `composefs ${mount} composefs ro 0 0`,
+      ].join("\n");
+    const s = session(
+      serverReplies("__menara_docker_root__\n__menara_deployments__\n", [
+        readOnly("/"),
+        readOnly("/var"),
+      ])
+    );
+    ssh.openSsh.mockResolvedValue(s);
+    const disk = await probeServerDisk("s1");
+    expect(disk).toMatchObject({ status: "ok", mounts: [] });
+    expect(disk.error).toBeUndefined();
+  });
+
+  it("still reports probeFailed when nothing could be measured", async () => {
+    const s = session(
+      serverReplies("__menara_docker_root__\n__menara_deployments__\n", [
+        null,
+        null,
+      ])
+    );
+    ssh.openSsh.mockResolvedValue(s);
+    const disk = await probeServerDisk("s1");
+    expect(disk).toMatchObject({ status: "unknown", error: "probeFailed" });
   });
 
   it("reports a rejected sign-in as authFailed without the SSH text", async () => {
@@ -371,6 +425,36 @@ describe("checkServerDisk", () => {
       error: "timeout",
       mounts: stored.mounts,
     });
+  });
+});
+
+describe("checkServerDisk on a host with only read-only mounts", () => {
+  it("clears a stored failure with an ok result", async () => {
+    const stored: ServerDisk = {
+      checkedAt: "2026-12-03T00:00:00.000Z",
+      status: "unknown",
+      mounts: [],
+      error: "probeFailed",
+    };
+    repo.updateServerDisk.mockImplementation(async (_id, update) =>
+      update(stored)
+    );
+    const readOnly = (mount: string) =>
+      `composefs 100 100 0 100% ${mount}\n#menara-mounts\ncomposefs ${mount} composefs ro 0 0`;
+    ssh.openSsh.mockResolvedValue(
+      session(
+        serverReplies("__menara_docker_root__\n__menara_deployments__\n", [
+          readOnly("/"),
+          readOnly("/var"),
+        ])
+      )
+    );
+    const disk = await checkServerDisk("s1");
+    expect(disk).toMatchObject({ status: "ok", mounts: [] });
+    expect(disk?.error).toBeUndefined();
+    expect(Date.parse(disk?.checkedAt ?? "")).toBeGreaterThan(
+      Date.parse(stored.checkedAt)
+    );
   });
 });
 

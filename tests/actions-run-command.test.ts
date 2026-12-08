@@ -309,12 +309,17 @@ describe("the run_command action", () => {
     expect(state.commands).toEqual([]);
   });
 
-  it("keeps an infra-only server's commands with the org role's own right", async () => {
-    approved(true);
+  it("refuses an engineer an infra-only server's commands before any approval", async () => {
     state.rows = [serverRow({ infraOnly: true })];
     const result = await run({ command: "uptime" }, engineer);
     expect(result).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(approvals.requestStrongReadGrant).not.toHaveBeenCalled();
+    expect(approvals.consumeApproval).not.toHaveBeenCalled();
     expect(state.commands).toEqual([]);
+    // The org role's own right reaches it: an admin is asked as usual.
+    await run({ command: "uptime" }, admin);
+    expect(approvals.requestApproval).toHaveBeenCalledTimes(1);
   });
 
   it("answers a failing command's exit code and redacted output, recorded with the agent", async () => {

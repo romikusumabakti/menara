@@ -15,6 +15,7 @@ import { AGENT_WITHHELD_MESSAGE, isAgentWithheldPath } from "@/lib/agent-files";
 import { redactSecretLines } from "@/lib/assistant/secret-filter";
 import type { ExplorerSource } from "@/lib/explorer";
 import {
+  assertExplorerTargetReachableIn,
   ENVIRONMENT_STORAGE_RIGHTS,
   type ExplorerIntent,
 } from "@/lib/restricted-targets";
@@ -164,6 +165,10 @@ function fileAction<I extends z.ZodType<Sourced>, O>(
     description: spec.description,
     input: spec.input,
     permission,
+    // An infra-only server or a storage in the backup destination is
+    // refused before any grant or approval is asked for.
+    targetCheck: (input: Sourced, scope: AccessScope) =>
+      assertExplorerTargetReachableIn(scope, input.source),
     // Every file explorer call needs a strong sign-in.
     strong: true,
     // A storage is an environment's; a server is none.

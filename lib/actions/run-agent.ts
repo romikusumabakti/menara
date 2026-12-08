@@ -51,8 +51,8 @@ import { CodedHTTPException, refusalCode } from "@/server/errors";
 // The one path every agent call takes (spec Goals 1, 3, 5), whichever
 // adapter (MCP, Assistant) it came through:
 //   the action → its channel → the input (zod) → the environment it targets
-//   → the person's permission on the target (Ruling 2: before any approval
-//   row exists) → the agent environment rule and the approval rule → the
+//   → the person's permission on the target and the target's own
+//   restriction (Ruling 2: before any approval row exists) → the agent environment rule and the approval rule → the
 //   call's approval (consumed before a new one is asked for), or for a
 //   strong read the binding's active strong-read grant (asked for when
 //   there is none) → the core → the output filter.
@@ -276,6 +276,9 @@ async function checkCall(
   const strongRead = strongReadOf(def, input, env);
   if (strongRead || riskOf(def, input, env) !== "read") {
     await assertPermitted(def, scope, input, env);
+    // A restricted target (an infra-only server) refuses here too, so no
+    // one approves a call that can never run.
+    await def.targetCheck?.(input, scope);
   }
 
   // Throws agentEnvironmentReadOnly when the environment rule refuses.

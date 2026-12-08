@@ -638,13 +638,59 @@ describe("rights", () => {
     expect(approvals.requestApproval).not.toHaveBeenCalled();
   });
 
-  it("keeps an infra-only server's files with the org role's own right", async () => {
+  it("refuses an engineer an infra-only server's files before any grant or approval", async () => {
+    state.rows.servers = [serverRow({ infraOnly: true })];
+    for (const [id, input] of [
+      ["serverFiles.list", { source: sftp }],
+      ["serverFiles.delete", { source: sftp, path: "tmp/old.log" }],
+    ] as const) {
+      const result = await runAgentAction(caller(engineer), id, input);
+      expect(result, id).toMatchObject({
+        status: "refused",
+        code: "forbidden",
+      });
+    }
+    expect(approvals.requestStrongReadGrant).not.toHaveBeenCalled();
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(state.ops).toEqual([]);
+    // The org role's own right reaches it: an admin is asked as usual.
+    await runAgentAction(caller(admin), "serverFiles.delete", {
+      source: sftp,
+      path: "tmp/old.log",
+    });
+    expect(approvals.requestApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an infra-only server's files with the org role's own right in the core too", async () => {
     state.rows.servers = [serverRow({ infraOnly: true })];
     grant();
     const result = await runAgentAction(caller(engineer), "serverFiles.list", {
       source: sftp,
     });
     expect(result).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(state.ops).toEqual([]);
+  });
+
+  it("refuses an engineer a storage inside the backup destination before any grant or approval", async () => {
+    state.rows.instance_settings = [
+      {
+        endpoint: "https://backups.example.test",
+        bucket: "acme-files",
+        keyPrefix: null,
+      },
+    ];
+    for (const [id, input] of [
+      ["serverFiles.list", { source: s3 }],
+      ["serverFiles.createFolder", { source: s3, name: "exports" }],
+    ] as const) {
+      const result = await runAgentAction(caller(engineer), id, input);
+      expect(result, id).toMatchObject({
+        status: "refused",
+        code: "forbidden",
+      });
+    }
+    expect(approvals.requestStrongReadGrant).not.toHaveBeenCalled();
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
     expect(state.ops).toEqual([]);
   });
 

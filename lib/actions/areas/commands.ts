@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
+import { assertServerTargetReachableIn } from "@/lib/restricted-targets";
 import { uuidSchema } from "@/lib/validation";
 import {
   commandForDisplay,
@@ -59,6 +60,14 @@ const run = defineAction({
       ),
   }),
   permission: { org: { server: ["terminal"] } },
+  // An infra-only server takes the org role's own right: refused before
+  // the approval is asked for.
+  targetCheck: (input, scope) =>
+    assertServerTargetReachableIn(
+      scope,
+      { server: ["terminal"] },
+      input.serverId
+    ),
   strong: true,
   environment: "none",
   risk: "write",

@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import {
   type AccessScope,
   accessScopeFromSession,
+  ForbiddenError,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import type { WriteVia } from "@/lib/activity";
@@ -110,6 +111,45 @@ async function isRestrictedServer(serverId: string): Promise<boolean> {
     .where(eq(servers.id, serverId))
     .limit(1);
   return row?.infraOnly ?? false;
+}
+
+/**
+ * The restricted-target part of a server's rights, for the agent runner's
+ * pre-check (before any approval or strong-read grant is asked for): an
+ * infra-only server takes the org role's own `perms`, never the engineer
+ * grant (as requireStrongTargetIn rules in the core). An unknown server
+ * passes: the core answers it as not found. Throws ForbiddenError.
+ */
+export async function assertServerTargetReachableIn(
+  scope: AccessScope,
+  perms: OrgPermissions,
+  serverId: string
+): Promise<void> {
+  if (canOrg(scope.orgRole, perms)) return;
+  if (await isRestrictedServer(serverId)) throw new ForbiddenError();
+}
+
+/**
+ * The restricted-target part of an explorer source's rights, for the agent
+ * runner's pre-check: an infra-only server (org `server:files` of the role's
+ * own), a storage reaching into the backup destination (org `storage:files`
+ * of the role's own). The source's visibility and environment rights are
+ * the runner's own checks; the core still runs them all
+ * (authorizeExplorerSourceIn). Throws ForbiddenError.
+ */
+export async function assertExplorerTargetReachableIn(
+  scope: AccessScope,
+  source: ExplorerSource
+): Promise<void> {
+  if (source.kind === "sftp") {
+    await assertServerTargetReachableIn(scope, SERVER_FILES, source.serverId);
+    return;
+  }
+  if (canOrg(scope.orgRole, STORAGE_FILES)) return;
+  const location = await environmentStorageLocation(source.environmentId);
+  if (location && (await overlapsBackupDestination(location))) {
+    throw new ForbiddenError();
+  }
 }
 
 /**

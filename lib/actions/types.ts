@@ -306,6 +306,16 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
       scope: AccessScope
     ): Promise<ProjectTarget | null>;
   }["resolve"];
+  /**
+   * The target's own restriction beyond the permission statement (an
+   * infra-only server, a storage in the backup destination: what the
+   * engineer grant does not reach), checked by the agent runner after the
+   * permission and before any approval or strong-read grant is asked for.
+   * Throws the core's refusal; the core still checks it.
+   */
+  targetCheck?: {
+    check(input: z.infer<I>, scope: AccessScope): Promise<void>;
+  }["check"];
   /** Free-text output fields the agent runner filters (spec Goal 1). */
   outputFilter?: AgentOutputFilter;
   /** What the Assistant's model is shown, when not the defaults (Ruling 13). */

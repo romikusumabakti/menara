@@ -68,9 +68,7 @@ function KnowledgeLayout() {
                   {t("newDocument")}
                 </Button>
               )}
-              {collections.length > 0 && (
-                <KnowledgeSearchTrigger variant="sidebar" />
-              )}
+              {collections.length > 0 && <KnowledgeSearchTrigger />}
               <div className="flex items-center justify-between gap-2 px-2">
                 <h2 className="font-medium text-muted-foreground text-xs">
                   {t("collectionsHeading")}

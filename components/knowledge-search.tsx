@@ -20,7 +20,6 @@ import {
 } from "@/components/ui/command";
 import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import { useRouter } from "@/i18n/navigation";
-import { cn } from "@/lib/utils";
 import { searchKnowledge } from "@/web/api/knowledge";
 
 // Must match HL_START / HL_STOP in lib/knowledge.ts. Control chars, so the
@@ -169,11 +168,7 @@ export function KnowledgeSearchProvider({ children }: { children: ReactNode }) {
 
 // Looks like the assistant's "Search chats" field, but opens the dialog. The
 // button is the one accessible control; the icon and "/" hint forward clicks.
-export function KnowledgeSearchTrigger({
-  variant,
-}: {
-  variant: "sidebar" | "hero";
-}) {
+export function KnowledgeSearchTrigger() {
   const t = useTranslations("knowledge");
   const { open } = useKnowledgeSearch();
 
@@ -195,12 +190,7 @@ export function KnowledgeSearchTrigger({
   }, [open]);
 
   return (
-    <InputGroup
-      className={cn(
-        "cursor-pointer",
-        variant === "hero" ? "mx-auto h-12 w-full rounded-xl" : "shrink-0"
-      )}
-    >
+    <InputGroup className="shrink-0 cursor-pointer">
       <InputGroupAddon onClick={open}>
         <Search />
       </InputGroupAddon>

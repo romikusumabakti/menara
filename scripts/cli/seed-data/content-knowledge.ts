@@ -56,7 +56,8 @@ Langkah rinci deploy ke QA ada di [Alur rilis ke environment QA](/knowledge/demo
     docType: "doc",
     author: "gita",
     project: "NPCP",
-    daysAgo: 6,
+    // After NPCP-14 (opened 2 days ago), which it links to.
+    daysAgo: 1,
     published: true,
     content: () => `# Hasil uji regresi rilis 2.1
 
@@ -64,7 +65,7 @@ Uji regresi kandidat rilis **2.1.0-rc.2** selesai di environment QA.
 
 - 48 skenario dijalankan: 45 lulus, 2 gagal, 1 ditunda.
 - Dua skenario yang gagal sudah dibuatkan issue dan ditautkan ke milestone rilis.
-- Laporan lengkap terlampir di issue uji regresi rilis 2.1.
+- Cakupan dan lembar hasil per skenario ada di issue [NPCP-14 Uji regresi portal sebelum rilis 2.1](/NPCP/issues/14).
 
 Checklist yang dipakai ada di [Checklist uji regresi portal peserta](/knowledge/demo-checklist-uji-regresi-portal).`,
   },

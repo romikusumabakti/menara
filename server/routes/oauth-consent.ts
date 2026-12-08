@@ -6,7 +6,7 @@ import { requireSession } from "@/lib/auth-session";
 import { signedOAuthParams, toQueryString } from "@/lib/mcp/oauth-query";
 import { isMcpScope } from "@/lib/mcp/scopes";
 import { CodedHTTPException } from "@/server/errors";
-import { agentImpersonation } from "@/server/impersonation";
+import { refuseWhileImpersonating } from "@/server/impersonation";
 import { sessionRouter } from "@/server/router";
 import { query } from "@/server/validation";
 
@@ -48,6 +48,7 @@ export const oauthConsentRouter = sessionRouter().get(
   "/consent-info",
   query(searchSchema),
   async (c) => {
+    await refuseWhileImpersonating();
     const signed = signedOAuthParams(c.req.valid("query"));
     if (!signed) invalid();
     const oauthQuery = toQueryString(signed);
@@ -71,7 +72,6 @@ export const oauthConsentRouter = sessionRouter().get(
 
     const requested = (params.get("scope") ?? "").split(" ").filter(Boolean);
     const session = await requireSession();
-    if (session.session.impersonatedBy) throw agentImpersonation();
     c.header("Cache-Control", "private, no-store");
     return c.json({
       client: {

@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 // An admin impersonating a person must not be able to set an agent to work
 // as them: no Assistant turn and no MCP grant in an impersonated session, so
 // every agent scope derives from the person's own sign-in (batch 12b Task 4).
+// The route guards run through the app in tests/assistant-api.test.ts.
 
 const state = vi.hoisted(() => ({ impersonatedBy: null as string | null }));
 vi.mock("@/lib/auth-session", () => ({
@@ -14,6 +14,9 @@ vi.mock("@/lib/auth-session", () => ({
 }));
 
 const { refuseWhileImpersonating } = await import("@/server/impersonation");
+const { refuseImpersonatedOAuth, usesBrowserSession } = await import(
+  "@/lib/oauth-impersonation"
+);
 
 describe("refuseWhileImpersonating", () => {
   it("lets a person's own session through", async () => {
@@ -30,38 +33,61 @@ describe("refuseWhileImpersonating", () => {
   });
 });
 
-describe("the guards are wired", () => {
-  it("refuses the Assistant's turn starters", () => {
-    const source = readFileSync("server/routes/assistant.ts", "utf8");
+describe("the OAuth provider guard", () => {
+  const refuse = (): never => {
+    throw new Error("refused");
+  };
+  const session = (impersonatedBy: string | null) => async () => ({
+    session: { impersonatedBy },
+  });
+
+  it.each(["/oauth2/authorize", "/oauth2/consent", "/oauth2/continue"])(
+    "refuses %s in an impersonated session and passes a normal one",
+    async (path) => {
+      await expect(
+        refuseImpersonatedOAuth(path, session("admin-1"), refuse)
+      ).rejects.toThrow("refused");
+      await expect(
+        refuseImpersonatedOAuth(path, session(null), refuse)
+      ).resolves.toBeUndefined();
+      // No session at all: the endpoint sends the browser to sign in.
+      await expect(
+        refuseImpersonatedOAuth(path, async () => null, refuse)
+      ).resolves.toBeUndefined();
+    }
+  );
+
+  it("refuses every other endpoint that reads the browser session", async () => {
+    await expect(
+      refuseImpersonatedOAuth("/oauth2/get-client", session("a"), refuse)
+    ).rejects.toThrow("refused");
+  });
+
+  it("leaves the endpoints a client calls with its own credentials alone", async () => {
+    const lookup = vi.fn(session("admin-1"));
     for (const path of [
-      "/send-message",
-      "/retry-answer",
-      "/edit-last-question",
+      "/oauth2/token",
+      "/oauth2/introspect",
+      "/oauth2/revoke",
+      "/oauth2/userinfo",
+      "/oauth2/register",
+      "/sign-in/email",
     ]) {
-      expect(source).toMatch(
-        new RegExp(
-          `\\.use\\("${path}", async \\(_c, next\\) => \\{\\s*await refuseWhileImpersonating\\(\\)`
-        )
-      );
+      expect(usesBrowserSession(path), path).toBe(false);
+      await refuseImpersonatedOAuth(path, lookup, refuse);
     }
+    expect(lookup).not.toHaveBeenCalled();
   });
 
-  it("refuses MCP authorize and consent in an impersonated session", () => {
-    const hook = readFileSync("lib/auth.ts", "utf8");
-    expect(hook).toMatch(
-      /ctx\.path === "\/oauth2\/authorize" \|\|\s*ctx\.path === "\/oauth2\/consent"[\s\S]*?session\?\.session\.impersonatedBy[\s\S]*?agent_impersonation/
-    );
-    expect(readFileSync("server/routes/oauth-consent.ts", "utf8")).toMatch(
-      /session\.session\.impersonatedBy\) throw agentImpersonation\(\)/
-    );
-  });
-
-  it("words the refusal in every locale", () => {
-    for (const locale of ["ar", "en", "es", "id", "zh"]) {
-      const messages = JSON.parse(
-        readFileSync(`messages/${locale}.json`, "utf8")
-      );
-      expect(messages.actionErrors.agentImpersonation, locale).toBeTruthy();
-    }
+  it("fails closed when the session lookup fails", async () => {
+    await expect(
+      refuseImpersonatedOAuth(
+        "/oauth2/continue",
+        async () => {
+          throw new Error("lookup failed");
+        },
+        refuse
+      )
+    ).rejects.toThrow("lookup failed");
   });
 });

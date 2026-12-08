@@ -51,6 +51,7 @@ import {
   MCP_SCOPES,
 } from "./mcp/config";
 import { recordGrantApproved } from "./mcp/grants";
+import { refuseImpersonatedOAuth } from "./oauth-impersonation";
 import { nameTaken, pickFreeName } from "./people/names";
 import { orgAc, orgRoles } from "./permissions";
 import {
@@ -286,15 +287,16 @@ export const auth = betterAuth({
       }
       // No MCP grant is issued in an impersonated session: the agent would
       // act as the user for an admin.
-      if (ctx.path === "/oauth2/authorize" || ctx.path === "/oauth2/consent") {
-        const session = await getSessionFromCtx(ctx).catch(() => null);
-        if (session?.session.impersonatedBy) {
+      await refuseImpersonatedOAuth(
+        ctx.path,
+        () => getSessionFromCtx(ctx),
+        () => {
           throw APIError.from("FORBIDDEN", {
             message: "Agents cannot act while an admin impersonates a user",
-            code: "agent_impersonation",
+            code: "agentImpersonation",
           });
         }
-      }
+      );
       // Name and image are written only by actions/profile.ts and
       // lib/avatars, which validate, keep names unique and only ever store
       // our own /api/avatars URL. better-auth's generic user-update endpoints

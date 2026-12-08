@@ -591,7 +591,7 @@ describe("notifications are the caller's own", () => {
 });
 
 describe("the person's own profile", () => {
-  it("runs with no session and no impersonation: the scope's user id is all it uses", async () => {
+  it("runs with no session: the scope's user id is all it uses", async () => {
     const result = await run("profile.setLocale", { locale: "id" });
     expect(result).toMatchObject({ status: "ok", output: { locale: "id" } });
     expect(requireSession).not.toHaveBeenCalled();
@@ -1021,13 +1021,17 @@ describe("the DB client's saved queries and history", () => {
       text: "select * from orders where status = 'open'",
     });
     expect(result).toMatchObject({ status: "ok" });
-    expect(editor.createSavedQueryFor).toHaveBeenCalledWith(engineer, {
-      environmentId: ENV_ID,
-      database: null,
-      name: "Open orders",
-      text: "select * from orders where status = 'open'",
-      shared: false,
-    });
+    expect(editor.createSavedQueryFor).toHaveBeenCalledWith(
+      engineer,
+      {
+        environmentId: ENV_ID,
+        database: null,
+        name: "Open orders",
+        text: "select * from orders where status = 'open'",
+        shared: false,
+      },
+      { channel: "mcp", client: "ACME Agent", clientId: "client-1" }
+    );
     expect(approvals.requestApproval).not.toHaveBeenCalled();
   });
 
@@ -1038,7 +1042,8 @@ describe("the DB client's saved queries and history", () => {
     expect(editor.updateSavedQueryFor).toHaveBeenCalledWith(
       engineer,
       QUERY_ID,
-      { shared: true }
+      { shared: true },
+      VIA
     );
     expect(
       await run("dbClient.updateSavedQuery", { id: QUERY_ID })
@@ -1074,7 +1079,11 @@ describe("the DB client's saved queries and history", () => {
     expect(
       await run("dbClient.deleteSavedQuery", { id: QUERY_ID })
     ).toMatchObject({ status: "ok", output: { id: QUERY_ID } });
-    expect(editor.deleteSavedQueryFor).toHaveBeenCalledWith(engineer, QUERY_ID);
+    expect(editor.deleteSavedQueryFor).toHaveBeenCalledWith(
+      engineer,
+      QUERY_ID,
+      expect.objectContaining({ ...VIA, approvalId: "approval-7" })
+    );
   });
 
   it("filters secrets out of saved SQL text", async () => {

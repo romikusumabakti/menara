@@ -14,6 +14,8 @@ import {
   type AccessScope,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import {
   type DbClientSavedQuery,
@@ -311,7 +313,8 @@ export async function listSavedQueriesFor(
 /** Saves a query in the environment's project (dbClientSavedQueryLimit past 500). */
 export async function createSavedQueryFor(
   scope: AccessScope,
-  input: SavedQueryInput
+  input: SavedQueryInput,
+  via?: WriteVia
 ): Promise<SavedQueryView> {
   const { projectId } = await requireProjectPermissionIn(
     scope,
@@ -356,7 +359,25 @@ export async function createSavedQueryFor(
     return inserted;
   });
   if (!row) throw new Error("Saving the query returned no row");
+  await recordSavedQuery(scope, "created", row.id, row.name, via);
   return viewOf(scope, row, await authorNameOf(scope.userId));
+}
+
+/** One activity row per change of a saved query (the UI's and an agent's alike). */
+async function recordSavedQuery(
+  scope: AccessScope,
+  change: "created" | "updated" | "deleted",
+  id: string,
+  name: string,
+  via?: WriteVia
+): Promise<void> {
+  await recordActivity({
+    actorId: scope.userId,
+    action: `dbClient.savedQuery${change[0]?.toUpperCase()}${change.slice(1)}`,
+    entityType: "dbClientSavedQuery",
+    entityId: id,
+    data: { name, ...viaActivityData(via) },
+  });
 }
 
 async function authorNameOf(userId: string): Promise<string | null> {
@@ -410,7 +431,8 @@ export async function savedQueryProjectIdOf(
 export async function updateSavedQueryFor(
   scope: AccessScope,
   id: string,
-  patch: SavedQueryPatch
+  patch: SavedQueryPatch,
+  via?: WriteVia
 ): Promise<SavedQueryView> {
   const row = await visibleSavedQuery(scope, id);
   if (!savedQueryRights(scope, row).edit) throw dbClientSavedQueryReadOnly();
@@ -434,16 +456,19 @@ export async function updateSavedQueryFor(
     )
     .returning();
   if (!updated) notFound();
+  await recordSavedQuery(scope, "updated", updated.id, updated.name, via);
   return viewOf(scope, updated, await authorNameOf(updated.userId));
 }
 
 /** Deletes a saved query: the author's own, or a shared one by an org admin. */
 export async function deleteSavedQueryFor(
   scope: AccessScope,
-  id: string
+  id: string,
+  via?: WriteVia
 ): Promise<{ id: string }> {
   const row = await visibleSavedQuery(scope, id);
   if (!savedQueryRights(scope, row).delete) throw dbClientSavedQueryReadOnly();
   await db.delete(dbClientSavedQueries).where(eq(dbClientSavedQueries.id, id));
+  await recordSavedQuery(scope, "deleted", id, row.name, via);
   return { id };
 }

@@ -21,6 +21,7 @@ const PREFIXES: Record<ActivityArea, readonly string[]> = {
     "storage.",
     "mailpit.",
     "mail.",
+    "dbClient.",
     "variable.",
     "variables.",
     "variableTemplate.",

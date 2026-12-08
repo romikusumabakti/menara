@@ -2158,7 +2158,8 @@
     "mailMessageNotFound": "That message no longer exists.",
     "mailpitRequestFailed": "Mailpit could not complete the request: {message}",
     "mailpitSettingsRejected": "The Mailpit settings were not saved: {message}",
-    "mailpitConnectionFailed": "The Mailpit connection test failed: {message}"
+    "mailpitConnectionFailed": "The Mailpit connection test failed: {message}",
+    "agentImpersonation": "Agents cannot act while an admin impersonates a user."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -3136,7 +3137,10 @@
     "approvalExpired": "An approval of {action} for {actor} expired ({channel, select, assistant {Assistant} other {{client}}})",
     "approvalRevoked": "{actor} revoked {action} for {channel, select, assistant {the Assistant} other {{client}}}",
     "approvalGrantEnded": "The read access that needs a strong sign-in, given by {actor} to {channel, select, assistant {the Assistant} other {{client}}}, ended",
-    "databasePreviousCopyAdopted": "{actor} kept the database found on the server as the previous version of {database} on {environment}"
+    "databasePreviousCopyAdopted": "{actor} kept the database found on the server as the previous version of {database} on {environment}",
+    "savedQueryCreated": "{actor} saved the SQL query \"{name}\"",
+    "savedQueryUpdated": "{actor} changed the saved SQL query \"{name}\"",
+    "savedQueryDeleted": "{actor} deleted the saved SQL query \"{name}\""
   },
   "jira": {
     "title": "Jira",

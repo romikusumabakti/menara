@@ -2158,7 +2158,8 @@
     "mailMessageNotFound": "هذه الرسالة لم تعد موجودة.",
     "mailpitRequestFailed": "تعذّر على Mailpit إكمال الطلب: {message}",
     "mailpitSettingsRejected": "لم تُحفظ إعدادات Mailpit: {message}",
-    "mailpitConnectionFailed": "فشل اختبار اتصال Mailpit: {message}"
+    "mailpitConnectionFailed": "فشل اختبار اتصال Mailpit: {message}",
+    "agentImpersonation": "لا يمكن للوكلاء العمل أثناء انتحال مسؤول لهوية مستخدم."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -3136,7 +3137,10 @@
     "approvalExpired": "انتهت صلاحية موافقة على {action} لـ {actor} ({channel, select, assistant {المساعد} other {{client}}})",
     "approvalRevoked": "ألغى {actor} {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
     "approvalGrantEnded": "انتهى وصول القراءة الذي يتطلب تسجيل دخول قويًا، والذي منحه {actor} لـ {channel, select, assistant {المساعد} other {{client}}}",
-    "databasePreviousCopyAdopted": "{actor} احتفظ بقاعدة البيانات الموجودة على الخادم كإصدار سابق لـ {database} في {environment}"
+    "databasePreviousCopyAdopted": "{actor} احتفظ بقاعدة البيانات الموجودة على الخادم كإصدار سابق لـ {database} في {environment}",
+    "savedQueryCreated": "حفظ {actor} استعلام SQL «{name}»",
+    "savedQueryUpdated": "غيّر {actor} استعلام SQL المحفوظ «{name}»",
+    "savedQueryDeleted": "حذف {actor} استعلام SQL المحفوظ «{name}»"
   },
   "jira": {
     "title": "Jira",

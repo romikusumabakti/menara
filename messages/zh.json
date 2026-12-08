@@ -2158,7 +2158,8 @@
     "mailMessageNotFound": "该邮件已不存在。",
     "mailpitRequestFailed": "Mailpit 无法完成请求：{message}",
     "mailpitSettingsRejected": "未保存 Mailpit 设置：{message}",
-    "mailpitConnectionFailed": "Mailpit 连接测试失败：{message}"
+    "mailpitConnectionFailed": "Mailpit 连接测试失败：{message}",
+    "agentImpersonation": "管理员正在模拟用户时，代理无法操作。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -3136,7 +3137,10 @@
     "approvalExpired": "{actor} 的 {action} 批准已过期（{channel, select, assistant {助手} other {{client}}}）",
     "approvalRevoked": "{actor} 为{channel, select, assistant {助手} other {{client}}}撤销了 {action}",
     "approvalGrantEnded": "{actor} 授予{channel, select, assistant {助手} other {{client}}}的需要强登录的读取访问权限已结束",
-    "databasePreviousCopyAdopted": "{actor} 将服务器上发现的数据库保留为 {environment} 上 {database} 的先前版本"
+    "databasePreviousCopyAdopted": "{actor} 将服务器上发现的数据库保留为 {environment} 上 {database} 的先前版本",
+    "savedQueryCreated": "{actor} 保存了 SQL 查询“{name}”",
+    "savedQueryUpdated": "{actor} 修改了已保存的 SQL 查询“{name}”",
+    "savedQueryDeleted": "{actor} 删除了已保存的 SQL 查询“{name}”"
   },
   "jira": {
     "title": "Jira",

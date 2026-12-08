@@ -937,6 +937,12 @@ function message(
         component: String(d.component),
         version: String(d.version),
       });
+    case "dbClient.savedQueryCreated":
+      return t("savedQueryCreated", { actor, name: String(d.name) });
+    case "dbClient.savedQueryUpdated":
+      return t("savedQueryUpdated", { actor, name: String(d.name) });
+    case "dbClient.savedQueryDeleted":
+      return t("savedQueryDeleted", { actor, name: String(d.name) });
     case "mailpit.removed":
       return t("mailpitRemoved", { actor, environment: String(d.environment) });
     case "mail.deleted":

@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { getSuggestions } from "@/lib/assistant/suggestions";
 import { uuidSchema } from "@/lib/validation";
+import { refuseWhileImpersonating } from "@/server/impersonation";
 import { sessionRouter } from "@/server/router";
 import {
   conversationIdInputSchema,
@@ -42,6 +43,19 @@ import { json, query } from "@/server/validation";
 
 /** The assistant's chats. Each service function authorizes the caller. */
 export const assistantRouter = sessionRouter()
+  // An impersonating admin starts no turn: its tools would act as the user.
+  .use("/send-message", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
+  .use("/retry-answer", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
+  .use("/edit-last-question", async (_c, next) => {
+    await refuseWhileImpersonating();
+    await next();
+  })
   .get("/allowance", async (c) => c.json(await getAllowance()))
   // Starter questions from the caller's own activity (scoped by the queries).
   .get("/suggestions", async (c) => c.json({ items: await getSuggestions() }))

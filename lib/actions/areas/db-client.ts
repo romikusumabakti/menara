@@ -10,6 +10,7 @@ import type {
   AgentOutputFilter,
   TargetEnvironment,
 } from "@/lib/actions/types";
+import type { WriteVia } from "@/lib/activity";
 import { redactSecretLines } from "@/lib/assistant/secret-filter";
 import { planRun } from "@/lib/db-client/access";
 import type { StatementKind } from "@/lib/db-client/classify";
@@ -657,7 +658,7 @@ type EditorSpec<I extends z.ZodType, O> = {
   outputFilter?: AgentOutputFilter;
   projectOf: ActionDefinition<I>["projectOf"];
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
-  run(scope: AccessScope, input: z.infer<I>): Promise<O>;
+  run(scope: AccessScope, input: z.infer<I>, via?: WriteVia): Promise<O>;
 };
 
 function editorAction<I extends z.ZodType, O>(
@@ -682,7 +683,8 @@ function editorAction<I extends z.ZodType, O>(
       titleKey: `actions.${spec.id}`,
       params: definedParams(spec.params?.(input) ?? {}),
     }),
-    run: (scope: AccessScope, input: z.infer<I>) => spec.run(scope, input),
+    run: (scope: AccessScope, input: z.infer<I>, ctx: ActionContext) =>
+      spec.run(scope, input, writeViaOf(ctx)),
   });
 }
 
@@ -754,14 +756,18 @@ export const DB_CLIENT_EDITOR_ACTIONS: AnyActionDefinition[] = [
     risk: "write",
     projectOf: projectOfEnvironment,
     params: (input) => ({ name: input.name, environment: input.environment }),
-    run: async (scope, input) =>
-      createSavedQueryFor(scope, {
-        environmentId: await editorEnvironmentId(scope, input),
-        database: input.database ?? null,
-        name: input.name,
-        text: input.text,
-        shared: input.shared ?? false,
-      }),
+    run: async (scope, input, via) =>
+      createSavedQueryFor(
+        scope,
+        {
+          environmentId: await editorEnvironmentId(scope, input),
+          database: input.database ?? null,
+          name: input.name,
+          text: input.text,
+          shared: input.shared ?? false,
+        },
+        via
+      ),
   }),
   editorAction({
     id: "dbClient.updateSavedQuery",
@@ -789,9 +795,9 @@ export const DB_CLIENT_EDITOR_ACTIONS: AnyActionDefinition[] = [
     idempotent: true,
     projectOf: projectOfSavedQuery,
     params: (input) => ({ id: input.id }),
-    run: async (scope, input) => {
+    run: async (scope, input, via) => {
       const { id, ...patch } = input;
-      return updateSavedQueryFor(scope, id, patch);
+      return updateSavedQueryFor(scope, id, patch, via);
     },
   }),
   editorAction({
@@ -804,6 +810,6 @@ export const DB_CLIENT_EDITOR_ACTIONS: AnyActionDefinition[] = [
     risk: "destructive",
     projectOf: projectOfSavedQuery,
     params: (input) => ({ id: input.id }),
-    run: async (scope, input) => deleteSavedQueryFor(scope, input.id),
+    run: async (scope, input, via) => deleteSavedQueryFor(scope, input.id, via),
   }),
 ];

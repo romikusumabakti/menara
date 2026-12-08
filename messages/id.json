@@ -2158,7 +2158,8 @@
     "mailMessageNotFound": "Pesan itu sudah tidak ada.",
     "mailpitRequestFailed": "Mailpit tidak dapat menyelesaikan permintaan: {message}",
     "mailpitSettingsRejected": "Pengaturan Mailpit tidak disimpan: {message}",
-    "mailpitConnectionFailed": "Uji koneksi Mailpit gagal: {message}"
+    "mailpitConnectionFailed": "Uji koneksi Mailpit gagal: {message}",
+    "agentImpersonation": "Agen tidak dapat bekerja selama admin sedang meniru pengguna."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -3136,7 +3137,10 @@
     "approvalExpired": "Persetujuan {action} untuk {actor} kedaluwarsa ({channel, select, assistant {Asisten} other {{client}}})",
     "approvalRevoked": "{actor} mencabut {action} untuk {channel, select, assistant {Asisten} other {{client}}}",
     "approvalGrantEnded": "Akses baca yang memerlukan sign-in yang kuat, yang diberikan {actor} kepada {channel, select, assistant {Asisten} other {{client}}}, telah berakhir",
-    "databasePreviousCopyAdopted": "{actor} menyimpan database yang ditemukan di server sebagai versi sebelumnya dari {database} di {environment}"
+    "databasePreviousCopyAdopted": "{actor} menyimpan database yang ditemukan di server sebagai versi sebelumnya dari {database} di {environment}",
+    "savedQueryCreated": "{actor} menyimpan query SQL \"{name}\"",
+    "savedQueryUpdated": "{actor} mengubah query SQL tersimpan \"{name}\"",
+    "savedQueryDeleted": "{actor} menghapus query SQL tersimpan \"{name}\""
   },
   "jira": {
     "title": "Jira",

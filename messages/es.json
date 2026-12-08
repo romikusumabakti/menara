@@ -2158,7 +2158,8 @@
     "mailMessageNotFound": "Ese mensaje ya no existe.",
     "mailpitRequestFailed": "Mailpit no pudo completar la solicitud: {message}",
     "mailpitSettingsRejected": "No se guardaron los ajustes de Mailpit: {message}",
-    "mailpitConnectionFailed": "La prueba de conexión de Mailpit falló: {message}"
+    "mailpitConnectionFailed": "La prueba de conexión de Mailpit falló: {message}",
+    "agentImpersonation": "Los agentes no pueden actuar mientras un administrador suplanta a un usuario."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -3136,7 +3137,10 @@
     "approvalExpired": "Caducó una aprobación de {action} para {actor} ({channel, select, assistant {Asistente} other {{client}}})",
     "approvalRevoked": "{actor} revocó {action} para {channel, select, assistant {el Asistente} other {{client}}}",
     "approvalGrantEnded": "Terminó el acceso de lectura que requiere un inicio de sesión fuerte, concedido por {actor} a {channel, select, assistant {el Asistente} other {{client}}}",
-    "databasePreviousCopyAdopted": "{actor} conservó la base de datos encontrada en el servidor como versión anterior de {database} en {environment}"
+    "databasePreviousCopyAdopted": "{actor} conservó la base de datos encontrada en el servidor como versión anterior de {database} en {environment}",
+    "savedQueryCreated": "{actor} guardó la consulta SQL \"{name}\"",
+    "savedQueryUpdated": "{actor} cambió la consulta SQL guardada \"{name}\"",
+    "savedQueryDeleted": "{actor} eliminó la consulta SQL guardada \"{name}\""
   },
   "jira": {
     "title": "Jira",

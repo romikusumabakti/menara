@@ -48,8 +48,10 @@ import { definedParams, plainSummary, writeViaOf } from "./shared";
 // another person's rows (an unknown or foreign notification id is a plain
 // not-found). No permission beyond the sign-in, no environment, no approval
 // (except removing the avatar, which cannot be undone). Agent scopes carry no
-// impersonation: an agent acts for the person who consented, so the locale
-// switch the UI refuses while impersonating has no agent counterpart to guard.
+// impersonation because none exists: the Assistant answers no turn and no MCP
+// grant is issued while a session is impersonated (server/impersonation, the
+// consent hook in lib/auth), so the locale switch the UI refuses while
+// impersonating needs no agent-side guard.
 // An agent's profile change is recorded on the activity feed with its channel.
 
 type OwnSpec<I extends z.ZodType, O> = {

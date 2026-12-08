@@ -2,16 +2,14 @@
 // (spec Goal 3). tests/action-parity.test.ts requires every route to be in
 // lib/actions/route-map.ts or here, so a route is never left out silently.
 //
-// Two kinds:
-//   - permanent (no `until`): what agents must never do or cannot use —
-//     sign-in and sessions, OAuth consent, approval decisions, push devices,
-//     inbound webhooks, the terminal ticket, binary uploads and downloads,
-//     secret values, archive file reads, the Assistant chat itself, live
-//     event streams, the Microsoft photo import, the old-link redirect
-//     helper, the instance restore and update requests, the secrets-key
-//     check, the Jira webhook URL and the app's own UI plumbing;
-//   - `until: "12b"`: areas batch 12b brings to agents (servers and
-//     infrastructure, people and projects, admin and instance).
+// Every entry is permanent (batch 12b closed parity; nothing is pending):
+// what agents must never do or cannot use — sign-in and sessions, OAuth
+// consent, approval decisions, push devices, inbound webhooks, the terminal
+// ticket, binary uploads and downloads, secret values, archive file reads,
+// the Assistant chat itself, live event streams, the Microsoft photo
+// import, the old-link redirect helper, the instance restore and update
+// requests, the secrets-key check, the Jira webhook URL and the app's own
+// UI plumbing.
 //
 // The variables listing takes reveal=1 in the UI; its route maps to
 // list_variables, which never offers that switch (tests/action-parity.test.ts
@@ -25,22 +23,16 @@ export type RouteExclusion = {
   method: string;
   path: string;
   reason: string;
-  until?: "12b";
 };
 
 /** Entries for `keys` ("METHOD /path") sharing one reason. */
-function excluded(
-  reason: string,
-  until: "12b" | null,
-  keys: readonly string[]
-): RouteExclusion[] {
+function excluded(reason: string, keys: readonly string[]): RouteExclusion[] {
   return keys.map((key) => {
     const space = key.indexOf(" ");
     return {
       method: key.slice(0, space),
       path: key.slice(space + 1),
       reason,
-      ...(until && { until }),
     };
   });
 }
@@ -49,7 +41,6 @@ function excluded(
 
 const SIGN_IN = excluded(
   "Sign-in, sessions, passkeys, TOTP and onboarding: an agent acts as a signed-in person and never signs in, enrols or resets a factor itself.",
-  null,
   [
     "GET /api/auth/*",
     "POST /api/auth/*",
@@ -65,7 +56,6 @@ const SIGN_IN = excluded(
 
 const OAUTH = excluded(
   "OAuth discovery, consent and connected-app grants: the grant is the person's decision about agents, so no agent reads or changes it.",
-  null,
   [
     "GET /.well-known/oauth-authorization-server",
     "GET /.well-known/oauth-authorization-server/api/auth",
@@ -82,13 +72,11 @@ const OAUTH = excluded(
 
 const MCP_ENDPOINT = excluded(
   "The MCP endpoint itself: the transport agents call actions through, not an action.",
-  null,
   ["GET /api/mcp", "POST /api/mcp", "DELETE /api/mcp"]
 );
 
 const APPROVALS = excluded(
   "Approval decisions, grant revocations and the person's approval inbox: only the owner decides or revokes, an agent can never see, decide or revoke an approval.",
-  null,
   [
     "GET /api/approvals",
     "GET /api/approvals/:id",
@@ -99,7 +87,6 @@ const APPROVALS = excluded(
 
 const PUSH_DEVICES = excluded(
   "Push device registration and test pushes: a browser registers itself; an agent has no device.",
-  null,
   [
     "GET /api/notifications/vapid-public-key",
     "POST /api/notifications/subscriptions",
@@ -110,19 +97,16 @@ const PUSH_DEVICES = excluded(
 
 const WEBHOOKS = excluded(
   "Inbound webhooks: CI and Jira call these with a signed token; they are not a person's action.",
-  null,
   ["POST /api/deploy-hooks/builds", "POST /api/jira/webhook/:token"]
 );
 
 const TERMINAL_TICKET = excluded(
   "The terminal ticket opens an interactive shell for a browser; agents get no interactive terminal.",
-  null,
   ["POST /api/terminal/ticket"]
 );
 
 const BINARY = excluded(
   "Binary uploads and downloads (files, images, archives, raw mail): an agent works with text; the text tools read what can be read (read_issue_attachment, get_release_download for a release's download details).",
-  null,
   [
     "POST /api/issues/:id/attachments",
     "GET /api/issues/attachments/:id",
@@ -146,7 +130,6 @@ const BINARY = excluded(
 
 const SECRET_VALUES = excluded(
   "Secret values in plain text (the env-file value preview, a variable import read from a server): agents may set secrets but never read their values.",
-  null,
   [
     "GET /api/environments/:id/env-file/preview",
     "GET /api/environments/:id/variables/import",
@@ -156,13 +139,11 @@ const SECRET_VALUES = excluded(
 
 const ARCHIVE_FILES = excluded(
   "Files inside an environment archive: whole env files and dumps of a deleted environment, secrets included; never read by an agent.",
-  null,
   ["GET /api/instance/environment-archives/:id/files/:name"]
 );
 
 const ASSISTANT_CHAT = excluded(
   "The Assistant's own chat (conversations, answers, drafts and what it may attach): agents act through actions, not by driving the person's chat. A Jira draft becomes an issue only when the person creates it (Ruling 20).",
-  null,
   [
     "GET /api/assistant/allowance",
     "GET /api/assistant/suggestions",
@@ -186,7 +167,6 @@ const ASSISTANT_CHAT = excluded(
 
 const UI_PLUMBING = excluded(
   "UI plumbing: health, version, static brand assets, the manifest, slug and key helpers, form pickers, the person's recently-opened list and dashboard aggregates. None changes anything beyond that recently-opened list; the data they show comes from read actions (list_issues, list_people, list_labels, list_environment_runs, list_deploys).",
-  null,
   [
     "GET /api/health",
     "GET /api/about",
@@ -209,13 +189,11 @@ const UI_PLUMBING = excluded(
 
 const MILESTONES_COMPAT = excluded(
   "Compatibility shim for clients from before milestones were dropped; removed with it.",
-  null,
   ["GET /api/milestones/list-milestones"]
 );
 
 const LIVE_STREAMS_AND_IMPORTS = excluded(
   "Live feeds and a third-party import: the notification bell's and the mail inbox's server-sent event streams only push \"something changed\" to an open browser tab (the list actions cover the data a request/response call can read), and importing the Microsoft photo uses the person's Microsoft sign-in token in a browser flow (an avatar upload is excluded as a binary upload).",
-  null,
   [
     "GET /api/notifications/stream",
     "GET /api/environments/:environmentId/mail/events",
@@ -225,13 +203,11 @@ const LIVE_STREAMS_AND_IMPORTS = excluded(
 
 const LEGACY_LINKS = excluded(
   "An old-link redirect helper: it maps a retired app URL to its services so the UI can redirect; agents address services by key (list_service_catalog).",
-  null,
   ["GET /api/service-catalog/legacy-apps/:appKey"]
 );
 
 const INSTANCE_RESTORE_AND_UPDATE = excluded(
   "Restoring an instance backup, applying an update and restoring the safety backup replace Menara's own database and files and restart it through the host updater: a person does this in the web UI, never an agent, also with an approval.",
-  null,
   [
     "POST /api/instance/backups/:id/restore",
     "POST /api/instance/updates/apply",
@@ -241,7 +217,6 @@ const INSTANCE_RESTORE_AND_UPDATE = excluded(
 
 const INSTANCE_CREDENTIALS = excluded(
   "Credentials an agent must never handle: verifying the secrets key takes the instance's master key as input (it would pass through transcripts and tool logs), and the Jira webhook URL's path is the webhook's secret (list_jira_connections answers hasWebhook instead).",
-  null,
   [
     "POST /api/instance/backups/verify-key",
     "GET /api/integrations/jira/get-jira-webhook-url",

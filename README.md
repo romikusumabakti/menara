@@ -94,8 +94,9 @@ Work is organised as **projects**, each with **environments** (Dev, QA, Demo,
 - Answers members' questions about the projects they can see. It reads the
   source at the commits an environment runs (or at the project's branches),
   issues, deploys and, through the DB client, the environment's database.
-- Does what the person can do in the UI, as them: the same actions MCP
-  clients get, with the person's approval before anything irreversible, on
+- Does everything the person can do in the UI, as them (servers, files,
+  commands, people and instance settings included; only restoring Menara
+  itself and secret values stay UI-only): the same actions MCP clients get, with the person's approval before anything irreversible, on
   a demo, release or production environment, or guarded by a strong sign-in
   ([`docs/agents.md`](docs/agents.md)). Secret values are never shown to the
   model.

@@ -42,7 +42,9 @@ fails CI until someone decides what agents may do with it. The same test
 checks that MCP and the Assistant offer every role the same actions and that
 every action has a title in all five languages.
 
-Exclusions are of two kinds:
+Batch 12b closed the gap: every area of the app is now an agent action, and
+every exclusion is permanent (the parity test fails on any exclusion that
+carries a pending marker). What agents never do:
 
 - **Permanent**: sign-in, sessions, passkeys and TOTP; OAuth consent and
   connected-app grants; deciding approvals; push device registration;
@@ -57,7 +59,12 @@ Exclusions are of two kinds:
   webhook URL (credentials); and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
-- **Until batch 12b**: the file explorer.
+  The UI-only list for the instance is: instance backup restore, update
+  apply, safety-backup restore, the backup secrets-key check, the Jira
+  webhook URL, the server-sent event streams, the Microsoft avatar import
+  and the old-link service-catalog redirect.
+- A person who is impersonated by an admin cannot use the Assistant or
+  grant MCP access in that session, and cannot decide an approval.
 
 The variables listing reveals values with `reveal=1` in the UI. Its route
 maps to `list_variables`, which never takes that switch and answers no value
@@ -92,7 +99,9 @@ An agent call waits for the person's approval when it:
 4. changes anything on a `demo` environment, or on a `release`, `prod` or
    unclassified environment (admins and infra only, see below);
 5. runs, through the DB client, a statement the classifier marks
-   destructive, or any change under an admin's elevated access.
+   destructive, or any change under an admin's elevated access;
+6. runs a command on a server (`run_command`) or writes, moves, deletes or
+   saves a file there: always, on every environment kind.
 
 Nothing else asks: deploys, rollbacks, deploy locks, the mock clock,
 restarts, backups and notes, creating databases, and issue and knowledge
@@ -124,6 +133,50 @@ sets (free text such as a pre-start command, and SQL as the exact statement,
 with credential lines redacted; URLs without their credentials; a password,
 API key or secret key only as "changed"). A new approval also raises a notification
 (in-app, and a push when the person has push on).
+
+### Strong-read grants
+
+Some reads need a strong sign-in in the UI (the server file explorer and
+other sensitive listings). An agent runs such a read only under
+an active **strong-read grant**:
+
+- It is an approval of its own kind, bound to the person, the channel and
+  the MCP client or the Assistant conversation (not to one action or one
+  input), decided on the approval page with a strong sign-in.
+- It is valid for 30 minutes from the decision, covers reads only, can be
+  revoked by its owner on the approval page, and is audited like any
+  approval.
+- Without a grant the read answers `approvalRequired` with the grant's URL;
+  once the person approves it, the same call runs. A denied grant is not
+  asked again at once.
+- A grant never authorizes a write. A strong write needs its own one-shot
+  strong approval each time.
+
+### Commands and server files
+
+`run_command` (scope `commands:run`) runs a command on a server and always
+waits for a strong approval, on every call:
+
+- The approval page shows the command verbatim. It is stored encrypted and
+  only its owner sees it; the activity row keeps a redacted copy.
+- It needs the org's server terminal right and the same restricted-target
+  rule as the terminal. The working directory resolves the way the
+  terminal's does.
+- The timeout is 60 seconds unless the call sets one, at most 600 seconds,
+  and is enforced on the server (`timeout --kill-after=5s`), so a runaway
+  command is killed remotely, and locally too.
+- Output (stdout and stderr together) is capped at 64 KiB with a truncation
+  flag, secret lines are redacted, and the exit code comes back. When the
+  connection drops after the command started, the outcome is `unknown`: the
+  command may still have run, so check before repeating it.
+
+The server file tools (`files:write` for changes) read text only: a read is
+capped at 128 KiB for agents, a binary file is refused, and withheld paths
+(`.env` files, private keys, `.git` and the like) are refused by name.
+Every write, move, delete and save needs an approval (strong; delete and
+save also count as irreversible). Known residual risk: the withheld-path
+check is by name, so a symlink to a withheld file is not resolved and could
+be read through its link name.
 
 ### Over MCP
 
@@ -189,7 +242,12 @@ Details: [`db-client.md`](db-client.md#agents).
 
 ## Secrets
 
-Agents may set secrets but never read their values. The Assistant keeps the
+Agents may set secrets but never read their values. The write-only inputs
+are a database or server password, a token secret, an API token, a forge
+token, a storage secret key, a provider API key, a mail password, a
+variable's value and imported `.env` text. A variable that is escrowed
+cannot be changed, regenerated or deleted by an agent, and clearing the flag
+is an admin's strong approval. The Assistant keeps the
 write-only fields an agent sets (database passwords, the mock-time API key,
 a storage secret key, a variable's value, imported `.env` text) out of its
 tool-call audit and the saved chat; an
@@ -416,7 +474,8 @@ agents are not added to the person's history.
 
 ## Known gaps
 
-- Batch 12b areas are not yet available to agents (see Parity with the UI).
+- A symlink to a withheld file is not resolved by the file tools (see
+  Commands and server files).
 - Some refusals come only after the approval: an unknown Cloudflare zone or
   tunnel for a domain, an unknown Jira site or project. The approval is
   spent without a change.

@@ -298,7 +298,7 @@ const settingsRow = (extra: Row = {}): Row => ({
   backupS3KeyPrefix: null,
   mcpEnabled: true,
   assistantEnabled: true,
-  assistantProvider: "anthropic",
+  assistantProvider: "openai",
   assistantApiKey: "llm-ciphertext",
   assistantBaseUrl: null,
   assistantModel: "acme-model",
@@ -434,7 +434,6 @@ describe("the admin actions' definitions", () => {
     ]) {
       const exclusion = exclusionFor(key);
       expect(exclusion, key).toBeDefined();
-      expect(exclusion?.until, key).toBeUndefined();
       expect(exclusion?.reason.length, key).toBeGreaterThan(40);
       expect(routeActionMap[key], key).toBeUndefined();
     }

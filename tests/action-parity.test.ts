@@ -129,12 +129,14 @@ describe("route parity", () => {
   });
 
   it("brings the 12b areas to agents and keeps the permanent exclusions permanent", () => {
+    // Every exclusion is permanent: none carries a pending marker.
     const permanent = (key: string) => {
       const exclusion = exclusionFor(key);
-      return exclusion !== undefined && exclusion.until === undefined;
+      return exclusion !== undefined && !("until" in exclusion);
     };
-    // Batch 12b is done: nothing waits for it any more.
-    expect(routeExclusions.filter((e) => e.until === "12b")).toEqual([]);
+    expect(
+      routeExclusions.filter((e) => "until" in e).map((e) => e.path)
+    ).toEqual([]);
     // Admin and instance (batch 12b): actions now.
     for (const key of [
       "PUT /api/instance/branding",

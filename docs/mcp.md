@@ -44,7 +44,17 @@ secret and personal-data filters and limits.
 | `clock:write` | `set_mock_time` (travel, freeze, advance or reset the mock clock; durations are ISO-8601 with D, H, M and S units only, such as `PT90M` or `P3D` (weeks, months and years are refused); an environment on the legacy clock refuses freeze) |
 | `profile:write` | the person's own notifications and profile: `mark_notification_read`, `mark_all_notifications_read`, `set_notification_preferences`, `update_my_profile`, `set_my_status`, `clear_my_status`, `set_my_accent_color`, `set_my_motif`, `set_my_time_zone`, `set_my_locale`, `remove_my_avatar` (waits for an approval); the reads (`list_notifications`, `get_unread_notification_count`, `get_notification_preferences`, `get_my_profile`) are `read` |
 | `mail:write` | `delete_mail` (waits for an approval), `save_mailpit_settings` (the password is write-only; an empty URL disconnects and waits for an approval) and `test_mailpit_connection`; the reads (`is_mail_configured`, `list_mail`, `get_mail`, `get_mail_source`, `get_mailpit_settings`) are `read` and follow the project's `mail:read` |
+| `variables:write` | an environment's variables: set, regenerate, apply a template, import, delete, switch `.env` management, and the project's variable templates. Values are write-only and never returned; an escrowed variable cannot be changed or deleted by an agent |
+| `servers:write` | servers (create, update, delete, bulk delete, connection tests, SSH key moves, host-key trust, preflight and disk checks), database hosts, Proxmox, tunnels, Cloudflare and S3 connections; the reads are `read` |
+| `files:write` | the server file explorer's changes: save, create folder, rename, move, copy, compress and delete. Every change waits for a strong approval; reads (`list`, `read`) follow `read` and the strong-read grant |
+| `commands:run` | `run_command`: a command on a server. Every call waits for a strong approval (see [Commands and server files](agents.md#commands-and-server-files)) |
+| `people:write` | people and projects: invitations, role changes, profile edits by an admin, offboarding and deleting people; project add, edit and remove, groups, members and sources. Resetting someone's two-factor stays UI-only |
+| `admin:write` | instance settings: backups (run, schedule, destination, acknowledge), update settings and checks, the instance SSH key, branding, the MCP switch, Assistant settings, and CI and Jira connections. Restoring a backup, applying an update, restoring the safety backup, the secrets-key check and the Jira webhook URL are UI-only |
 | `environments:write` | `create_environment`, `update_environment`, `delete_environment`, `start_teardown`, `retry_teardown`, `cancel_teardown`, `set_environment_domain`, `adopt_environment_domain`, `remove_environment_domain`, `set_environment_storage`, `test_environment_storage`, `remove_environment_storage`, `enable_db_client_access`, `disable_db_client_access`, `enable_assistant_db_access`, `disable_assistant_db_access` |
+
+Setup and provisioning (the setup wizard, service provisioning) use
+`environments:write`; the DB client's saved queries and history use
+`database:read`.
 
 Clients may also ask for `offline_access` (refresh tokens). Every write runs
 the same permission check as the matching UI action, respects deploy locks,
@@ -88,6 +98,19 @@ An approval is good for one call with exactly the same arguments, from the
 same client, and expires after 10 minutes. Approving one the UI guards with
 a strong sign-in needs a strong sign-in. A denied or expired approval answers
 `approvalDenied` or `approvalExpired`.
+
+### Strong reads
+
+A read that needs a strong sign-in in the UI runs over MCP only under a
+strong-read grant for the person and the client: the first call answers
+`approvalRequired` with the grant's URL, the person approves it with a
+strong sign-in, and for the next 30 minutes the client's strong reads run.
+A grant covers reads only and can be revoked on its approval page; every
+strong write still needs its own approval. See
+[Strong-read grants](agents.md#strong-read-grants).
+
+An admin who is impersonating a user cannot connect MCP clients for that
+user: no grant is issued while a session is impersonated.
 
 ### Knowledge edits
 

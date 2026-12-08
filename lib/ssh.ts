@@ -179,7 +179,7 @@ export async function runRemoteScript(
 }
 
 export type CappedRemoteResult = {
-  /** The exit code; null when the command was cut off locally. */
+  /** The exit code; null when the command was cut off or the link lost. */
   code: number | null;
   /** stdout and stderr as they arrived, at most `maxBytes` of them. */
   output: string;
@@ -187,16 +187,24 @@ export type CappedRemoteResult = {
   truncated: boolean;
   /** The local wall clock ran out before the command ended. */
   timedOut: boolean;
+  /**
+   * The connection failed after the command had started: it may have run,
+   * in whole or in part, and its outcome is unknown.
+   */
+  lost: boolean;
+  /** Milliseconds from the command's start to its end (or cut-off). */
+  elapsedMs: number;
 };
 
 /**
  * Runs `command` and collects its stdout and stderr together, in arrival
  * order, keeping at most `maxBytes` (the rest is read and discarded, so a
  * flood never sits in memory nor stalls the remote writer). Never throws on
- * a non-zero exit nor on the local timeout: it answers what arrived so far
- * with `timedOut` and code null, and closes the connection. Closing does not
- * stop the remote process (no pty, no signal): bound it remotely too (a
- * `timeout` wrapper). Connection errors throw; nothing is logged.
+ * a non-zero exit, on the local timeout, nor on a connection lost once the
+ * command started (`lost`): it answers what arrived so far and closes the
+ * connection. Closing does not stop the remote process (no pty, no
+ * signal): bound it remotely too (a `timeout` wrapper). A failure before
+ * the command started throws; nothing is logged.
  */
 export async function runRemoteCommandCapped(
   target: SshTarget,
@@ -220,36 +228,47 @@ export async function runRemoteCommandCapped(
 
   let ssh: SshSession | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let startedAt: number | null = null;
   try {
     ssh = await openSsh(target, { readyTimeout: 5000 }, options.connect ?? {});
     const { client } = ssh;
-    const ended = await new Promise<{ code: number | null } | "timeout">(
-      (resolve, reject) => {
-        client.on("error", reject);
-        timer = setTimeout(() => resolve("timeout"), timeoutMs);
-        client.exec(command, (err, channel) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          let code: number | null = null;
-          // Every listener goes on before anything else: ssh2 can emit the
-          // exit status in the same tick as this callback.
-          channel.on("data", keep);
-          channel.stderr.on("data", keep);
-          channel.on("exit", (exitCode?: number | null) => {
-            code = typeof exitCode === "number" ? exitCode : null;
-          });
-          channel.on("close", () => resolve({ code }));
-          // No input: the command reads an immediate end of file.
-          channel.end();
+    const ended = await new Promise<
+      { code: number | null } | "timeout" | "lost"
+    >((resolve, reject) => {
+      client.on("error", (error: Error) =>
+        startedAt === null ? reject(error) : resolve("lost")
+      );
+      timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      client.exec(command, (err, channel) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        startedAt = Date.now();
+        let code: number | null = null;
+        // Every listener goes on before anything else: ssh2 can emit the
+        // exit status in the same tick as this callback.
+        channel.on("data", keep);
+        channel.stderr.on("data", keep);
+        channel.on("exit", (exitCode?: number | null) => {
+          code = typeof exitCode === "number" ? exitCode : null;
         });
-      }
-    );
-    if (ended === "timeout") {
-      return { code: null, output: output(), truncated, timedOut: true };
+        channel.on("close", () => resolve({ code }));
+        // No input: the command reads an immediate end of file.
+        channel.end();
+      });
+    });
+    const elapsedMs = startedAt === null ? 0 : Date.now() - startedAt;
+    const base = { output: output(), truncated, elapsedMs };
+    if (ended === "timeout" || ended === "lost") {
+      return {
+        ...base,
+        code: null,
+        timedOut: ended === "timeout",
+        lost: ended === "lost",
+      };
     }
-    return { code: ended.code, output: output(), truncated, timedOut: false };
+    return { ...base, code: ended.code, timedOut: false, lost: false };
   } finally {
     clearTimeout(timer);
     ssh?.dispose();

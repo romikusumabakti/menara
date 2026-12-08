@@ -117,11 +117,12 @@ describe.skipIf(!enabled)("run_command on a real sshd", async () => {
 
   it("answers a failing command's exit code and its stderr", async () => {
     const result = await run("echo oops >&2; exit 3", 5);
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       code: 3,
       output: "oops\n",
       truncated: false,
       timedOut: false,
+      lost: false,
     });
   }, 30_000);
 

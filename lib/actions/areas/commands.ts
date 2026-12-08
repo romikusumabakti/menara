@@ -8,6 +8,7 @@ import {
   SERVER_COMMAND_DEFAULT_TIMEOUT_SECONDS,
   SERVER_COMMAND_MAX_LENGTH,
   SERVER_COMMAND_MAX_TIMEOUT_SECONDS,
+  serverForDisplay,
 } from "@/server/services/server-commands";
 import { definedParams, writeViaOf } from "./shared";
 
@@ -15,7 +16,8 @@ import { definedParams, writeViaOf } from "./shared";
 // counterpart of the terminal (server/services/server-commands), with its
 // rights (org server:terminal, an infra-only server the org role's own).
 // Every call waits for its own strong approval (reasons `strong` and
-// `command`), which shows the command with its credential lines replaced.
+// `command`), which names the server and shows the whole command with only
+// its secret values masked; the Assistant's saved calls hold it the same way.
 
 /** The refusals of the core, by code (each is an `actionErrors` key). */
 export const REFUSALS = [
@@ -24,6 +26,7 @@ export const REFUSALS = [
   "serverNotFound",
   "hostKeyMismatch",
   "unreachable",
+  "commandOutcomeUnknown",
 ] as const;
 
 const run = defineAction({
@@ -63,6 +66,7 @@ const run = defineAction({
   destructiveHint: true,
   mcpName: "run_command",
   mcpTitle: "Run a command on a server",
+  inputDisplay: { command: commandForDisplay },
   summary: (input) => ({
     titleKey: "actions.commands.run",
     params: definedParams({
@@ -73,6 +77,7 @@ const run = defineAction({
         input.timeoutSeconds ?? SERVER_COMMAND_DEFAULT_TIMEOUT_SECONDS,
     }),
   }),
+  summaryTarget: (input) => serverForDisplay(input.serverId),
   run: (scope, input, ctx) =>
     runServerCommandFor(scope, input, writeViaOf(ctx)),
 });

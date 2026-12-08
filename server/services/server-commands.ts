@@ -6,6 +6,7 @@ import { redactSecretLines } from "@/lib/assistant/secret-filter";
 import { db } from "@/lib/db";
 import { servers } from "@/lib/db/schema";
 import { canOrgAccess, type OrgPermissions } from "@/lib/permissions";
+import { maskSecretValues } from "@/lib/secret-values";
 import { decryptNullable } from "@/lib/secrets";
 import { shq } from "@/lib/sh";
 import { runRemoteCommandCapped } from "@/lib/ssh";
@@ -21,8 +22,10 @@ import { requireStrongTargetIn } from "./database-actor";
 // `sh -c`, bounded on the server (`timeout`, which signals the command's
 // whole process group, then kills it 5 s later) and here (10 s after that).
 // What it prints, stdout and stderr together, is capped at 64 KiB and every
-// line that holds a credential is replaced, as is the command on its
-// activity row.
+// line that holds a credential is replaced; the command shows on its
+// approval and its activity row with only its secret values masked. A
+// command whose connection breaks after it started is still recorded, its
+// outcome unknown.
 
 const TERMINAL: OrgPermissions = { server: ["terminal"] };
 
@@ -67,9 +70,25 @@ export function remoteCommandLine(
   return `timeout --kill-after=${KILL_AFTER_SECONDS}s ${timeoutSeconds}s sh -c ${shq(script)}`;
 }
 
-/** A command as approvals and activity rows show it: credential lines replaced. */
+/**
+ * A command as approvals, activity rows and the Assistant's saved calls show
+ * it: whole, with only its secret values masked in place
+ * (lib/secret-values), so a credential never hides what runs.
+ */
 export function commandForDisplay(command: string): string {
-  return redactSecretLines(command).text;
+  return maskSecretValues(command);
+}
+
+/** How an approval names a server: its name and host; null when gone. */
+export async function serverForDisplay(
+  serverId: string
+): Promise<string | null> {
+  const [row] = await db
+    .select({ name: servers.name, host: servers.host })
+    .from(servers)
+    .where(eq(servers.id, serverId))
+    .limit(1);
+  return row ? `${row.name} (${row.host})` : null;
 }
 
 const refuse = (status: 400 | 404 | 409 | 502, code: string) =>
@@ -104,7 +123,6 @@ export async function runServerCommandFor(
   const cwd = resolveTerminalCwd(server.sftpRoot, input.cwd);
   if (!cwd.ok) throw refuse(400, "invalidPath");
 
-  const started = Date.now();
   let result: Awaited<ReturnType<typeof runRemoteCommandCapped>>;
   try {
     result = await runRemoteCommandCapped(
@@ -120,7 +138,8 @@ export async function runServerCommandFor(
     if (error instanceof HostKeyMismatchError) {
       throw refuse(409, "hostKeyMismatch");
     }
-    // The connection failed: nothing ran, nothing is recorded.
+    // The connection failed before the command started: nothing ran,
+    // nothing is recorded.
     console.error("Server command could not connect:", error);
     throw refuse(502, "unreachable");
   }
@@ -130,7 +149,8 @@ export async function runServerCommandFor(
     result.timedOut ||
     (result.code !== null &&
       TIMEOUT_EXIT_CODES.has(result.code) &&
-      Date.now() - started >= timeoutSeconds * 1000);
+      result.elapsedMs >= timeoutSeconds * 1000);
+  const outcome = result.lost ? "unknown" : timedOut ? "timedOut" : "done";
 
   await recordActivity({
     actorId: scope.userId,
@@ -142,10 +162,19 @@ export async function runServerCommandFor(
       command: commandForDisplay(input.command),
       ...(cwd.cwd && { cwd: cwd.cwd }),
       ...(result.code !== null && { exitCode: result.code }),
-      ...(timedOut && { timedOut: "true" }),
+      outcome,
       ...viaActivityData(via),
     },
   });
+  // The command started, then the connection broke: it may have run.
+  if (result.lost) {
+    throw new CodedHTTPException(
+      502,
+      "commandOutcomeUnknown",
+      "The connection to the server was lost while the command ran: it may have run, in whole or in part.",
+      { server: server.name }
+    );
+  }
   return {
     exitCode: result.code,
     output: redactSecretLines(result.output).text,

@@ -212,7 +212,7 @@ export async function requestApproval(input: {
     binding,
     {
       clientName,
-      summary: input.action.summary(input.input),
+      summary: await summaryOf(input.action, input.input),
       reasons: input.reasons,
       strong: input.strong,
       environmentId: input.environmentId ?? null,
@@ -220,6 +220,16 @@ export async function requestApproval(input: {
     },
     input.via
   );
+}
+
+/** The action's approval summary, with the target it looks up (if any). */
+async function summaryOf(
+  action: ActionDefinition,
+  input: unknown
+): Promise<ApprovalSummary> {
+  const summary = action.summary(input);
+  const target = await action.summaryTarget?.(input);
+  return target ? { ...summary, target } : summary;
 }
 
 type OpenedApproval = {

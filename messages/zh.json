@@ -2194,7 +2194,8 @@
     "tunnelAlreadyRegistered": "此隧道已为某台服务器注册。",
     "tunnelBound": "仍有环境在使用此隧道。",
     "fileWithheld": "此文件不提供给代理：它可能包含凭据。",
-    "fileTooLargeForAgent": "此文件太大，代理无法读取（最多 128 KiB）。"
+    "fileTooLargeForAgent": "此文件太大，代理无法读取（最多 128 KiB）。",
+    "commandOutcomeUnknown": "命令运行时与服务器的连接已断开：命令可能已经运行。再次运行前请先检查。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -3177,7 +3178,7 @@
     "savedQueryUpdated": "{actor} 修改了已保存的 SQL 查询“{name}”",
     "savedQueryDeleted": "{actor} 删除了已保存的 SQL 查询“{name}”",
     "proxmoxSynced": "{actor} 同步了 Proxmox 连接（{connections} 个连接，{guests} 个客户机，{failed} 个失败）",
-    "serverCommand": "{actor} 在 {server} 上运行了命令{timedOut, select, true {（因达到时间限制而被停止）} other {}}：{command}"
+    "serverCommand": "{actor} 在 {server} 上运行了命令{outcome, select, timedOut {（因达到时间限制而被停止）} unknown {（连接已断开：结果未知）} other {}}：{command}"
   },
   "jira": {
     "title": "Jira",

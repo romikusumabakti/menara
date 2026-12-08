@@ -2194,7 +2194,8 @@
     "tunnelAlreadyRegistered": "Este túnel ya está registrado para un servidor.",
     "tunnelBound": "Todavía hay entornos que usan este túnel.",
     "fileWithheld": "Este archivo no se entrega a los agentes: puede contener credenciales.",
-    "fileTooLargeForAgent": "Este archivo es demasiado grande para que lo lea un agente (128 KiB como máximo)."
+    "fileTooLargeForAgent": "Este archivo es demasiado grande para que lo lea un agente (128 KiB como máximo).",
+    "commandOutcomeUnknown": "Se perdió la conexión con el servidor mientras se ejecutaba el comando: puede que se haya ejecutado. Compruébalo antes de volver a ejecutarlo."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -3177,7 +3178,7 @@
     "savedQueryUpdated": "{actor} cambió la consulta SQL guardada \"{name}\"",
     "savedQueryDeleted": "{actor} eliminó la consulta SQL guardada \"{name}\"",
     "proxmoxSynced": "{actor} sincronizó las conexiones de Proxmox ({connections} conexiones, {guests} invitados, {failed} con error)",
-    "serverCommand": "{actor} ejecutó un comando en {server}{timedOut, select, true { (detenido al agotar su tiempo límite)} other {}}: {command}"
+    "serverCommand": "{actor} ejecutó un comando en {server}{outcome, select, timedOut { (detenido al agotar su tiempo límite)} unknown { (se perdió la conexión: su resultado es desconocido)} other {}}: {command}"
   },
   "jira": {
     "title": "Jira",

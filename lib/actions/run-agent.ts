@@ -204,7 +204,29 @@ type CheckedCall = {
   strongRead: boolean;
 };
 
+/** A refine's issue carrying `params.refusal`: that coded refusal. */
+const INPUT_REFUSAL = "refusal";
+
 const invalidInput = (
+  error: z.ZodError
+): Extract<AgentRunResult, { status: "refused" }> => {
+  const coded = error.issues.find(
+    (issue) =>
+      issue.code === "custom" &&
+      typeof issue.params?.[INPUT_REFUSAL] === "string"
+  );
+  if (coded?.code === "custom") {
+    return {
+      status: "refused",
+      code: String(coded.params?.[INPUT_REFUSAL]),
+      params: {},
+      message: coded.message,
+    };
+  }
+  return schemaMismatch(error);
+};
+
+const schemaMismatch = (
   error: z.ZodError
 ): Extract<AgentRunResult, { status: "refused" }> => ({
   status: "refused",

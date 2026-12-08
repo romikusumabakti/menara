@@ -262,6 +262,13 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
    * keeps them encrypted. The output never contains a secret's value.
    */
   writeOnlyInputs?: readonly string[];
+  /**
+   * Top-level text inputs the Assistant's audit and saved chat hold only
+   * through this filter (a command with its secret values masked, a file's
+   * content with its credential lines replaced); an answer awaiting
+   * approval keeps them encrypted, as it keeps write-only values.
+   */
+  inputDisplay?: Readonly<Record<string, (value: string) => string>>;
   /** The environment the input targets (agentRule/dbClient actions). */
   environmentOf?: {
     resolve(
@@ -288,5 +295,12 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   /** What the Assistant's model is shown, when not the defaults (Ruling 13). */
   assistant?: AssistantToolSpec;
   summary: ByInput<z.infer<I>, ApprovalSummary>;
+  /**
+   * The approval page's target when it names a row the input only refers
+   * to by id (a server's name and host); replaces the summary's `target`.
+   */
+  summaryTarget?: {
+    resolve(input: z.infer<I>): Promise<string | null>;
+  }["resolve"];
   run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;
 };

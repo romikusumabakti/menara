@@ -81,7 +81,7 @@ async function renderEvents(events: ReturnType<typeof row>[]) {
 }
 
 describe("activity page server commands", () => {
-  it("names the actor, the server, the redacted command and the agent", async () => {
+  it("names the actor, the server, the masked command and the agent", async () => {
     const text = await renderEvents([
       row(
         "1",
@@ -99,7 +99,24 @@ describe("activity page server commands", () => {
       row(
         "2",
         "server.command",
-        { server: "acme-node", command: "sleep 900", timedOut: "true" },
+        { server: "acme-node", command: "sleep 900", outcome: "timedOut" },
+        "Admin One"
+      ),
+      row(
+        "3",
+        "server.command",
+        {
+          server: "acme-node",
+          command: "PGPASSWORD=•••• psql -c 'select 1'",
+          outcome: "unknown",
+        },
+        "Admin One"
+      ),
+      // A row recorded before outcome existed.
+      row(
+        "4",
+        "server.command",
+        { server: "acme-node", command: "sleep 901", timedOut: "true" },
         "Admin One"
       ),
     ]);
@@ -107,6 +124,12 @@ describe("activity page server commands", () => {
     expect(text).toContain("ACME Agent");
     expect(text).toContain(
       "Admin One ran a command on acme-node (stopped at its time limit): sleep 900"
+    );
+    expect(text).toContain(
+      "Admin One ran a command on acme-node (the connection was lost: its outcome is unknown): PGPASSWORD=•••• psql -c 'select 1'"
+    );
+    expect(text).toContain(
+      "Admin One ran a command on acme-node (stopped at its time limit): sleep 901"
     );
     expect(text).not.toContain("did something");
   });

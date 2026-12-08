@@ -11,11 +11,14 @@ import type {
   TargetEnvironment,
 } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
+import { AGENT_WITHHELD_MESSAGE, isAgentWithheldPath } from "@/lib/agent-files";
+import { redactSecretLines } from "@/lib/assistant/secret-filter";
 import type { ExplorerSource } from "@/lib/explorer";
 import {
   ENVIRONMENT_STORAGE_RIGHTS,
   type ExplorerIntent,
 } from "@/lib/restricted-targets";
+import { maskSecretValues } from "@/lib/secret-values";
 import type { ActionResponse } from "@/lib/types";
 import {
   explorerEolSchema,
@@ -94,10 +97,25 @@ function unwrap<T = undefined>(
 const source = explorerSourceSchema.describe(
   'Where the files are: { "kind": "sftp", "serverId" } for a server (from list_servers), or { "kind": "s3", "environmentId" } for an environment\'s object storage (from list_environments)'
 );
-const path = explorerPathSchema.describe(
+// A path or name an agent may not touch (lib/agent-files) is refused by the
+// input check (the runner answers its code), before any grant or approval
+// is asked for.
+const allowed = <T extends z.ZodType<string>>(schema: T) =>
+  schema.refine((value) => !isAgentWithheldPath(value), {
+    message: AGENT_WITHHELD_MESSAGE,
+    params: { refusal: "fileWithheld" },
+  });
+const path = allowed(explorerPathSchema).describe(
   "The path: on a server relative to its file root, on a storage the object key; a folder ends with /"
 );
-const folder = explorerPathSchema
+const folder = allowed(explorerPathSchema)
+  .optional()
+  .describe("A folder path ending with /; absent = the root");
+const name = (description: string) =>
+  allowed(explorerNameSchema).describe(description);
+
+/** A folder to list or count: listing a withheld folder shows names only. */
+const listedFolder = explorerPathSchema
   .optional()
   .describe("A folder path ending with /; absent = the root");
 
@@ -108,6 +126,9 @@ const sourceParams = (input: Sourced) =>
   input.source.kind === "sftp"
     ? { serverId: input.source.serverId }
     : { environmentId: input.source.environmentId };
+
+/** How much of a saved file's content its approval shows. */
+const SAVE_PREVIEW_CHARS = 2000;
 
 type FileSpec<I extends z.ZodType<Sourced>, O> = {
   id: `serverFiles.${string}`;
@@ -120,6 +141,7 @@ type FileSpec<I extends z.ZodType<Sourced>, O> = {
   risk: ActionRisk;
   idempotent?: boolean;
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
+  inputDisplay?: Readonly<Record<string, (value: string) => string>>;
   run(
     scope: AccessScope,
     input: z.infer<I>,
@@ -164,6 +186,7 @@ function fileAction<I extends z.ZodType<Sourced>, O>(
     mcpName: spec.mcpName,
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
+    ...(spec.inputDisplay && { inputDisplay: spec.inputDisplay }),
     summary: (input: z.infer<I>) => ({
       titleKey: `actions.${spec.id}`,
       params: definedParams({
@@ -184,7 +207,7 @@ const list = fileAction({
   mcpTitle: "List a server's or a storage's files",
   description:
     "List one folder of a server (over SFTP, under its file root) or of an environment's object storage: per entry its name, path, type (file or dir), size and modification time. Reads under your strong-read grant; needs server:files for a server, the environment's variable:read for a storage.",
-  input: z.object({ source, path: folder }),
+  input: z.object({ source, path: listedFolder }),
   intent: "read",
   risk: "read",
   run: async (scope, input, via) => ({
@@ -198,7 +221,7 @@ const folderStats = fileAction({
   mcpTitle: "Count what a folder holds",
   description:
     "Walk a folder of a server or a storage and count its files, folders and bytes (refused, treeTooLarge, past 20,000 entries). Reads under your strong-read grant.",
-  input: z.object({ source, path: folder }),
+  input: z.object({ source, path: listedFolder }),
   intent: "read",
   risk: "read",
   run: async (scope, input, via) =>
@@ -245,10 +268,13 @@ const save = fileAction({
   // A save may replace a file that exists: irreversible.
   risk: "destructive",
   idempotent: true,
+  // The content as the approver reads it: its start, secret values masked.
   params: (input) => ({
     path: input.path,
     bytes: Buffer.byteLength(input.content, "utf8"),
+    content: maskSecretValues(input.content.slice(0, SAVE_PREVIEW_CHARS)),
   }),
+  inputDisplay: { content: (value) => redactSecretLines(value).text },
   run: async (scope, input, via) => {
     unwrap(
       await saveFileTextFor(
@@ -275,7 +301,7 @@ const createFolder = fileAction({
   input: z.object({
     source,
     parentPath: folder,
-    name: explorerNameSchema.describe("The new folder's name (no slashes)"),
+    name: name("The new folder's name (no slashes)"),
   }),
   intent: "write",
   risk: "write",
@@ -295,7 +321,7 @@ const rename = fileAction({
   input: z.object({
     source,
     path,
-    newName: explorerNameSchema.describe("The new name (no slashes)"),
+    newName: name("The new name (no slashes)"),
   }),
   intent: "write",
   risk: "write",
@@ -347,12 +373,12 @@ const compress = fileAction({
   input: z.object({
     source,
     paths: z
-      .array(explorerPathSchema)
+      .array(allowed(explorerPathSchema))
       .min(1)
       .max(1000)
       .describe("The files and folders to zip"),
     destDir: folder,
-    name: explorerNameSchema.describe("The archive's name (.zip is added)"),
+    name: name("The archive's name (.zip is added)"),
   }),
   intent: "write",
   risk: "write",

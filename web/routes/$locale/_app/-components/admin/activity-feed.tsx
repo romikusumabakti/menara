@@ -1095,13 +1095,13 @@ function message(
       });
     case "terminal.open":
       return t("terminalOpened", { actor, server: String(d.server) });
-    // An agent's run_command; the command has its credential lines replaced.
+    // An agent's run_command; the command has its secret values masked.
     case "server.command":
       return t("serverCommand", {
         actor,
         server: String(d.server),
         command: String(d.command),
-        timedOut: d.timedOut === "true" ? "true" : "false",
+        outcome: commandOutcome(d),
       });
     case "terminal.close":
       return t("terminalClosed", {
@@ -1693,4 +1693,10 @@ function ActivityFilterBar({
       ) : null}
     </div>
   );
+}
+
+/** A server.command row's outcome (rows before it was recorded: timedOut). */
+function commandOutcome(d: Record<string, unknown>): string {
+  if (d.outcome === "timedOut" || d.outcome === "unknown") return d.outcome;
+  return d.timedOut === "true" ? "timedOut" : "done";
 }

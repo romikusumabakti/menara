@@ -103,8 +103,8 @@ async function open(
   };
 }
 
-// An agent never moves a withheld path (lib/agent-files) under a name the
-// filter would let it read.
+// An agent never reads, writes, deletes or moves a withheld path
+// (lib/agent-files); the actions' input check refuses it first.
 function withheldForAgent(
   via: WriteVia | undefined,
   paths: readonly string[]
@@ -298,6 +298,9 @@ export async function saveFileTextFor(
     return refusal(t, "invalidInput");
   }
   if (!parsedContent.success) return refusal(t, "fileTooLarge");
+  if (withheldForAgent(via, [parsedPath.data])) {
+    return refusal(t, "fileWithheld");
+  }
   try {
     await writeTextFile(
       opened.backend,
@@ -356,6 +359,9 @@ export async function deleteEntryFor(
   if (!opened.ok) return opened.refusal;
   const parsedPath = explorerPathSchema.safeParse(input.path);
   if (!parsedPath.success || !parsedPath.data) return refusal(t, "invalidPath");
+  if (withheldForAgent(via, [parsedPath.data])) {
+    return refusal(t, "fileWithheld");
+  }
   try {
     await opened.backend.remove(parsedPath.data);
     await recordFileAction(

@@ -2194,7 +2194,8 @@
     "tunnelAlreadyRegistered": "Tunnel ini sudah didaftarkan untuk sebuah server.",
     "tunnelBound": "Masih ada environment yang memakai tunnel ini.",
     "fileWithheld": "File ini tidak diberikan ke agen karena bisa berisi kredensial.",
-    "fileTooLargeForAgent": "File ini terlalu besar untuk dibaca agen (maksimal 128 KiB)."
+    "fileTooLargeForAgent": "File ini terlalu besar untuk dibaca agen (maksimal 128 KiB).",
+    "commandOutcomeUnknown": "Koneksi ke server terputus saat perintah berjalan: perintah itu mungkin sudah dijalankan. Periksa dulu sebelum menjalankannya lagi."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -3177,7 +3178,7 @@
     "savedQueryUpdated": "{actor} mengubah query SQL tersimpan \"{name}\"",
     "savedQueryDeleted": "{actor} menghapus query SQL tersimpan \"{name}\"",
     "proxmoxSynced": "{actor} menyinkronkan koneksi Proxmox ({connections} koneksi, {guests} guest, {failed} gagal)",
-    "serverCommand": "{actor} menjalankan perintah di {server}{timedOut, select, true { (dihentikan saat batas waktunya habis)} other {}}: {command}"
+    "serverCommand": "{actor} menjalankan perintah di {server}{outcome, select, timedOut { (dihentikan saat batas waktunya habis)} unknown { (koneksi terputus: hasilnya tidak diketahui)} other {}}: {command}"
   },
   "jira": {
     "title": "Jira",

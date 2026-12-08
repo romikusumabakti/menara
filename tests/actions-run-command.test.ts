@@ -8,7 +8,8 @@ import type { OrgRole } from "@/lib/permissions";
 // run_command (batch 12b Task 10): a command on a server for agents, with
 // the terminal's rights (server:terminal; an infra-only server only to the
 // org role's own) and always a strong approval (reasons strong + command)
-// that shows the command with credential lines replaced. The command runs
+// that shows the command with only its secret values masked, and the
+// server's name and host. The command runs
 // under a remote `timeout` and a local one, its stdout and stderr are capped
 // at 64 KiB together and redacted, and a failing command is an answer, not
 // an error. SSH is a fake ssh2 client (openSsh mocked) that records the
@@ -29,6 +30,8 @@ type Script = {
   code?: number | null;
   /** Never close the channel (the local timeout ends the call). */
   hang?: boolean;
+  /** The connection breaks after the output (the command had started). */
+  lose?: boolean;
 };
 
 const state = vi.hoisted(() => ({
@@ -80,7 +83,12 @@ vi.mock("@/lib/ssh-session", () => ({
       channel.stderr = new EventEmitter();
       channel.end = () => {};
       cb(undefined, channel);
-      const { chunks = [], code = 0, hang = false } = state.script;
+      const {
+        chunks = [],
+        code = 0,
+        hang = false,
+        lose = false,
+      } = state.script;
       queueMicrotask(() => {
         for (const [stream, text] of chunks) {
           (stream === "stdout" ? channel : channel.stderr).emit(
@@ -89,6 +97,10 @@ vi.mock("@/lib/ssh-session", () => ({
           );
         }
         if (hang) return;
+        if (lose) {
+          client.emit("error", new Error("read ECONNRESET"));
+          return;
+        }
         channel.emit("exit", code);
         channel.emit("close");
       });
@@ -132,6 +144,8 @@ const { needsApproval } = await import("@/lib/actions/approval-rule");
 const { actionScope } = await import("@/lib/mcp/tool-access");
 const { runAgentAction } = await import("@/lib/actions/run-agent");
 const { REDACTED_LINE } = await import("@/lib/assistant/secret-filter");
+const { canonicalInputHash } = await import("@/lib/actions/input-hash");
+const { MASKED_VALUE } = await import("@/lib/secret-values");
 const { runRemoteCommandCapped } = await import("@/lib/ssh");
 const { remoteCommandLine } = await import("@/server/services/server-commands");
 
@@ -203,9 +217,9 @@ describe("the run_command action", () => {
     ).toEqual(["strong", "command"]);
   });
 
-  it("asks the approval with the command's credential lines replaced, running nothing", async () => {
+  it("asks the approval with only the command's secret values masked, running nothing", async () => {
     const result = await run({
-      command: `PASSWORD=${SECRET} psql -c 'select 1'`,
+      command: `PGPASSWORD=${SECRET} psql -c 'select 1'`,
     });
     expect(result.status).toBe("approvalRequired");
     expect(approvals.requestApproval).toHaveBeenCalledWith(
@@ -213,15 +227,54 @@ describe("the run_command action", () => {
     );
     const summary = def().summary({
       serverId: SERVER,
-      command: `PASSWORD=${SECRET} psql -c 'select 1'`,
+      command: `PGPASSWORD=${SECRET} psql -c 'select 1'\nsystemctl restart app`,
     });
     expect(summary.params).toEqual({
       serverId: SERVER,
-      command: REDACTED_LINE,
+      command: `PGPASSWORD=${MASKED_VALUE} psql -c 'select 1'\nsystemctl restart app`,
       timeoutSeconds: 60,
     });
     expect(JSON.stringify(summary)).not.toContain(SECRET);
     expect(state.commands).toEqual([]);
+  });
+
+  it("names the server and its host as the approval's target", async () => {
+    expect(
+      await def().summaryTarget?.({ serverId: SERVER, command: "uptime" })
+    ).toBe("acme-node (10.0.0.5)");
+    state.rows = [];
+    expect(
+      await def().summaryTarget?.({ serverId: SERVER, command: "uptime" })
+    ).toBeNull();
+  });
+
+  it("binds the approval to the raw command, folder, time limit: any change is a new approval", async () => {
+    const base = { serverId: SERVER, command: `PGPASSWORD=${SECRET} psql` };
+    const hashOf = (input: Record<string, unknown>) =>
+      canonicalInputHash("commands.run", def().input.parse(input));
+    const variants = [
+      { ...base, command: "PGPASSWORD=other psql" },
+      { ...base, cwd: "logs" },
+      { ...base, timeoutSeconds: 61 },
+    ];
+    // The masked command is the same for the first variant: the hash is not.
+    expect(def().summary(def().input.parse(variants[0])).params.command).toBe(
+      def().summary(def().input.parse(base)).params.command
+    );
+    for (const variant of variants) {
+      expect(hashOf(variant), JSON.stringify(variant)).not.toBe(hashOf(base));
+    }
+    // The runner asks for the approval bound to this exact input's hash.
+    await run({ command: base.command });
+    await run({ command: base.command, timeoutSeconds: 61 });
+    const hashes = approvals.consumeApproval.mock.calls.map(
+      (call) => ((call as unknown[])[0] as { inputHash: string }).inputHash
+    );
+    expect(hashes).toEqual([
+      hashOf(base),
+      hashOf({ ...base, timeoutSeconds: 61 }),
+    ]);
+    expect(hashes[0]).not.toBe(hashes[1]);
   });
 
   it("refuses a role without server:terminal before any approval", async () => {
@@ -277,8 +330,9 @@ describe("the run_command action", () => {
         entityId: SERVER,
         data: expect.objectContaining({
           server: "acme-node",
-          command: REDACTED_LINE,
+          command: `PASSWORD=${MASKED_VALUE} ./migrate.sh`,
           exitCode: 3,
+          outcome: "done",
           approvalId: "approval-7",
           viaChannel: "mcp",
         }),
@@ -357,6 +411,28 @@ describe("the run_command action", () => {
     clock.mockRestore();
   });
 
+  it("records a command whose connection broke after it started, outcome unknown, and refuses with a code saying it may have run", async () => {
+    approved(true);
+    state.script = { chunks: [["stdout", "migrating\n"]], lose: true };
+    const result = await run({ command: "./migrate.sh" });
+    expect(result).toMatchObject({
+      status: "refused",
+      code: "commandOutcomeUnknown",
+    });
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "server.command",
+        data: expect.objectContaining({
+          server: "acme-node",
+          command: "./migrate.sh",
+          outcome: "unknown",
+          approvalId: "approval-7",
+        }),
+      }),
+    ]);
+    expect(state.disposed).toBe(1);
+  });
+
   it("answers an unreachable server as a coded refusal, recording nothing", async () => {
     approved(true);
     state.connectError = new Error("connect ECONNREFUSED");
@@ -401,6 +477,8 @@ describe("the capped remote run", () => {
         output: "partial\n",
         truncated: false,
         timedOut: true,
+        lost: false,
+        elapsedMs: 12_000,
       });
       expect(state.disposed).toBe(1);
     } finally {

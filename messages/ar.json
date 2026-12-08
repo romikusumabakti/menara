@@ -2194,7 +2194,8 @@
     "tunnelAlreadyRegistered": "هذا النفق مسجّل بالفعل لخادم.",
     "tunnelBound": "ما زالت بيئات تستخدم هذا النفق.",
     "fileWithheld": "هذا الملف محجوب عن الوكلاء: قد يحتوي على بيانات اعتماد.",
-    "fileTooLargeForAgent": "هذا الملف أكبر من أن يقرأه وكيل (128 كيلوبايت كحد أقصى)."
+    "fileTooLargeForAgent": "هذا الملف أكبر من أن يقرأه وكيل (128 كيلوبايت كحد أقصى).",
+    "commandOutcomeUnknown": "انقطع الاتصال بالخادم أثناء تشغيل الأمر: ربما نُفّذ. تحقّق قبل إعادة تشغيله."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -3177,7 +3178,7 @@
     "savedQueryUpdated": "غيّر {actor} استعلام SQL المحفوظ «{name}»",
     "savedQueryDeleted": "حذف {actor} استعلام SQL المحفوظ «{name}»",
     "proxmoxSynced": "زامن {actor} اتصالات Proxmox ({connections} اتصالات، {guests} ضيوف، {failed} فاشلة)",
-    "serverCommand": "شغّل {actor} أمرًا على {server}{timedOut, select, true { (أُوقف عند انتهاء مهلته)} other {}}: {command}"
+    "serverCommand": "شغّل {actor} أمرًا على {server}{outcome, select, timedOut { (أُوقف عند انتهاء مهلته)} unknown { (انقطع الاتصال: نتيجته غير معروفة)} other {}}: {command}"
   },
   "jira": {
     "title": "Jira",

@@ -153,6 +153,8 @@ const { needsApproval } = await import("@/lib/actions/approval-rule");
 const { actionScope } = await import("@/lib/mcp/tool-access");
 const { runAgentAction } = await import("@/lib/actions/run-agent");
 const { REDACTED_LINE } = await import("@/lib/assistant/secret-filter");
+const { canonicalInputHash } = await import("@/lib/actions/input-hash");
+const { MASKED_VALUE } = await import("@/lib/secret-values");
 const explorer = await import("@/server/services/explorer");
 
 function scopeOf(
@@ -503,8 +505,7 @@ describe("changing files", () => {
     expect(state.ops).toEqual([]);
   });
 
-  it("never moves a withheld path under another name", async () => {
-    approved(true);
+  it("refuses a withheld path, name or folder before any approval", async () => {
     for (const [id, input] of [
       [
         "serverFiles.rename",
@@ -522,27 +523,80 @@ describe("changing files", () => {
         "serverFiles.compress",
         { source: sftp, paths: ["a.txt", ".env"], name: "bundle" },
       ],
+      // A folder that holds withheld files, and a name that would make one.
+      ["serverFiles.rename", { source: sftp, path: ".git/", newName: "g" }],
+      ["serverFiles.copy", { source: sftp, path: "app/node_modules/" }],
+      ["serverFiles.rename", { source: sftp, path: "a.txt", newName: ".env" }],
+      ["serverFiles.move", { source: sftp, path: "a.txt", destDir: ".git/" }],
+      [
+        "serverFiles.save",
+        { source: sftp, path: "app/.env.local", content: "x" },
+      ],
+      ["serverFiles.delete", { source: sftp, path: "certs/site.key" }],
+      [
+        "serverFiles.createFolder",
+        { source: sftp, parentPath: "app/", name: ".git" },
+      ],
     ] as const) {
       const result = await runAgentAction(caller(admin), id, input);
-      expect(result, id).toMatchObject({
+      expect(result, `${id} ${JSON.stringify(input)}`).toMatchObject({
         status: "refused",
         code: "fileWithheld",
       });
     }
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(approvals.consumeApproval).not.toHaveBeenCalled();
     expect(state.ops).toEqual([]);
   });
 
-  it("shows the path and size but never the content on the approval", () => {
+  it("still lists a folder that holds withheld files (names only)", async () => {
+    grant();
+    const result = await runAgentAction(caller(admin), "serverFiles.list", {
+      source: sftp,
+      path: ".git/",
+    });
+    expect(result).toMatchObject({ status: "ok" });
+  });
+
+  it("shows the path, the size and the content's start with only secret values masked on the approval", () => {
+    const content = `host=db\nPASSWORD=${SECRET}\nport=5432\n`;
     const summary = action("serverFiles.save").summary({
       source: sftp,
       path: "etc/app.conf",
-      content: `PASSWORD=${SECRET}\n`,
+      content,
     });
     expect(summary.params).toEqual({
       serverId: SERVER,
       path: "etc/app.conf",
-      bytes: Buffer.byteLength(`PASSWORD=${SECRET}\n`),
+      bytes: Buffer.byteLength(content),
+      content: `host=db\nPASSWORD=${MASKED_VALUE}\nport=5432\n`,
     });
+    expect(
+      String(
+        action("serverFiles.save").summary({
+          source: sftp,
+          path: "big.txt",
+          content: "a".repeat(5000),
+        }).params.content
+      )
+    ).toHaveLength(2000);
+  });
+
+  it("binds the save's approval to the full content: any change is a new approval", () => {
+    const hashOf = (content: string) =>
+      canonicalInputHash(
+        "serverFiles.save",
+        action("serverFiles.save").input.parse({
+          source: sftp,
+          path: "etc/app.conf",
+          content,
+        })
+      );
+    // Beyond the preview, and behind a masked value: still a different hash.
+    expect(hashOf(`${"a".repeat(3000)}x`)).not.toBe(
+      hashOf(`${"a".repeat(3000)}y`)
+    );
+    expect(hashOf("PASSWORD=one")).not.toBe(hashOf("PASSWORD=two"));
   });
 });
 

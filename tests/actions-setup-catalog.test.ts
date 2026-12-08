@@ -17,6 +17,7 @@ const ME = "0197f3a0-1b2c-7def-8000-0123456789a9";
 const P = "0197f3a0-1b2c-7def-8000-0123456789f1";
 const ENV = "0197f3a0-1b2c-7def-8000-0123456789e1";
 const OTHER_ENV = "0197f3a0-1b2c-7def-8000-0123456789e2";
+const SERVER = "0197f3a0-1b2c-7def-8000-0123456789d1";
 const CI = "0197f3a0-1b2c-7def-8000-0123456789c1";
 const VIA = {
   channel: "mcp" as const,
@@ -28,6 +29,8 @@ type Row = Record<string, unknown>;
 
 const state = vi.hoisted(() => ({
   activity: [] as Record<string, unknown>[],
+  /** The next activity write throws (the feed's database is down). */
+  activityFails: false,
   /** Rows per table name; the fake ignores `where`. */
   tables: {} as Record<string, Record<string, unknown>[]>,
 }));
@@ -40,6 +43,7 @@ vi.mock("@/lib/auth-session", () => ({
 }));
 vi.mock("@/lib/activity", () => ({
   recordActivity: async (input: Record<string, unknown>) => {
+    if (state.activityFails) throw new Error("activity insert failed");
     state.activity.push(input);
   },
 }));
@@ -174,6 +178,42 @@ const approvals = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/approvals/store", () => approvals);
 
+// The create cores run for real unless a test stands one in (the checks
+// before them are what most tests are about).
+const cores = vi.hoisted(() => ({
+  createNewEnvironmentFor: vi.fn(),
+  previewNewEnvironmentFor: vi.fn(),
+  createEnvironmentSetupFor: vi.fn(),
+}));
+vi.mock("@/server/services/new-environment", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@/server/services/new-environment")>();
+  cores.createNewEnvironmentFor.mockImplementation(
+    real.createNewEnvironmentFor
+  );
+  cores.previewNewEnvironmentFor.mockImplementation(
+    real.previewNewEnvironmentFor
+  );
+  return {
+    ...real,
+    createNewEnvironmentFor: cores.createNewEnvironmentFor,
+    previewNewEnvironmentFor: cores.previewNewEnvironmentFor,
+  };
+});
+vi.mock("@/server/services/environment-setup", async (importOriginal) => {
+  const real =
+    await importOriginal<
+      typeof import("@/server/services/environment-setup")
+    >();
+  cores.createEnvironmentSetupFor.mockImplementation(
+    real.createEnvironmentSetupFor
+  );
+  return {
+    ...real,
+    createEnvironmentSetupFor: cores.createEnvironmentSetupFor,
+  };
+});
+
 await import("@/lib/actions");
 const setupArea = await import("@/lib/actions/areas/setup");
 const catalogArea = await import("@/lib/actions/areas/services-catalog");
@@ -183,6 +223,9 @@ const { actionScope } = await import("@/lib/mcp/tool-access");
 const { runAgentAction } = await import("@/lib/actions/run-agent");
 const { getCopySourceFor } = await import(
   "@/server/services/environment-setup"
+);
+const { maskWriteOnly, sealPendingTurn, unsealPendingTurn } = await import(
+  "@/lib/assistant/write-only"
 );
 
 function scopeOf(
@@ -256,6 +299,7 @@ const component = (over: Row = {}): Row => ({
 beforeEach(() => {
   vi.clearAllMocks();
   state.activity = [];
+  state.activityFails = false;
   state.tables = {};
   approvals.consumeApproval.mockResolvedValue({ status: "none" });
   approvals.activeStrongReadGrant.mockResolvedValue(null);
@@ -340,23 +384,103 @@ describe("the definitions", () => {
         services: [{ pipelineMode: "generated" }],
       })
     ).toEqual(["strong"]);
+    // A create reaches no environment it names: the rule weighs the kind
+    // the call reaches (here a dev one).
+    const dev = { kind: "dev" as const };
     expect(
-      reasons("setup.newEnvironment", {
-        projectId: P,
-        advanced: { pipelines: [{ repoFullName: "acme/web" }] },
-      })
+      needsApproval(
+        action("setup.newEnvironment"),
+        {
+          projectId: P,
+          advanced: { pipelines: [{ repoFullName: "acme/web" }] },
+        },
+        dev,
+        admin
+      ).reasons
     ).toEqual(["strong"]);
-    expect(reasons("setup.newEnvironment", { projectId: P })).toEqual([]);
-    expect(reasons("setup.create", { projectId: P })).toEqual([]);
+    expect(
+      needsApproval(
+        action("setup.newEnvironment"),
+        { projectId: P },
+        dev,
+        admin
+      ).reasons
+    ).toEqual([]);
+    expect(
+      needsApproval(action("setup.create"), { projectId: P }, dev, engineer)
+        .reasons
+    ).toEqual([]);
   });
 
   it("keeps the inputs' variable values write-only", () => {
     for (const id of ["setup.preview", "setup.create"]) {
-      expect(action(id).writeOnlyInputs, id).toEqual(["variables"]);
+      expect(action(id).writeOnlyInputs, id).toEqual(["variables[].value"]);
     }
     for (const id of ["setup.newEnvironmentPreview", "setup.newEnvironment"]) {
-      expect(action(id).writeOnlyInputs, id).toEqual(["advanced"]);
+      expect(action(id).writeOnlyInputs, id).toEqual([
+        "advanced.variables[].value",
+      ]);
     }
+  });
+
+  it("masks only the variable values in the Assistant's audit", () => {
+    const input = {
+      projectId: P,
+      name: "Acme dev",
+      advanced: {
+        kind: "prod",
+        variables: [
+          { name: "DB_PASSWORD", kind: "secret", value: "s3cr3t" },
+          { name: "TOKEN", kind: "generated" },
+        ],
+      },
+    };
+    const masked = maskWriteOnly("create_new_environment", input);
+    expect(masked).toEqual({
+      ...input,
+      advanced: {
+        kind: "prod",
+        variables: [
+          { name: "DB_PASSWORD", kind: "secret", value: "[write-only]" },
+          { name: "TOKEN", kind: "generated" },
+        ],
+      },
+    });
+    expect(
+      maskWriteOnly("create_environment_setup", {
+        variables: [{ name: "API_KEY", kind: "secret", value: "k3y" }],
+      })
+    ).toEqual({
+      variables: [{ name: "API_KEY", kind: "secret", value: "[write-only]" }],
+    });
+  });
+
+  it("seals the nested values of an answer awaiting approval and opens them again", () => {
+    const input = {
+      advanced: { kind: "dev", variables: [{ name: "A", value: "s3cr3t" }] },
+    };
+    const turn = {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolName: "create_new_environment",
+              input,
+            },
+          ],
+        },
+      ],
+      approvals: [],
+    } as unknown as Parameters<typeof sealPendingTurn>[0];
+    const sealed = sealPendingTurn(turn);
+    const sealedInput = (
+      sealed.messages[0] as { content: { input: typeof input }[] }
+    ).content[0]?.input;
+    expect(sealedInput?.advanced.variables[0]?.value).toBe("enc:s3cr3t");
+    expect(sealedInput?.advanced.kind).toBe("dev");
+    expect(unsealPendingTurn(sealed)).toEqual(turn);
   });
 });
 
@@ -485,6 +609,7 @@ describe("a New environment that chooses a pipeline", () => {
     address: null,
     repos: [{ ciConnectionId: CI, repoFullName: "acme/web", branch: "main" }],
     advanced: {
+      kind: "dev" as const,
       pipelines: [{ repoFullName: "acme/web", mode: "custom" as const }],
     },
   };
@@ -530,8 +655,261 @@ describe("a New environment that chooses a pipeline", () => {
   it("asks nothing without a pipeline choice", async () => {
     const { advanced: _advanced, ...plain } = input;
     expect(
-      needsApproval(action("setup.newEnvironment"), plain, null, engineer)
+      needsApproval(
+        action("setup.newEnvironment"),
+        plain,
+        { kind: "dev" },
+        engineer
+      )
     ).toEqual({ needed: false, reasons: [] });
+  });
+});
+
+describe("what an agent's create reaches", () => {
+  const newInput = (over: Row = {}) => ({
+    projectId: P,
+    name: "Acme qa",
+    needsDatabase: false,
+    address: null,
+    services: [{ componentKey: "acme-web", branch: "main" }],
+    advanced: { kind: "dev" },
+    ...over,
+  });
+  const setupInput = (over: Row = {}) => ({
+    projectId: P,
+    name: "Acme qa",
+    kind: "dev",
+    server: { serverId: SERVER },
+    targets: [
+      {
+        componentKey: "acme-web",
+        sourceBranch: "main",
+        deployDir: "/deployments/acme-qa",
+        services: ["web"],
+      },
+    ],
+    services: [{ role: "backend", serviceName: "acme-qa-web-1" }],
+    database: { kind: "none" },
+    domain: { kind: "none" },
+    ...over,
+  });
+  const created = { environmentId: OTHER_ENV, runId: "run-1" };
+
+  beforeEach(() => {
+    environment("dev");
+  });
+
+  it("refuses an engineer before anything is created when a first build deploys to production", async () => {
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: OTHER_ENV, kind: "prod", deploysBuild: true },
+    ]);
+    expect(
+      await run(engineer, "setup.newEnvironment", newInput())
+    ).toMatchObject({ status: "refused", code: "agentEnvironmentReadOnly" });
+    expect(apps.environmentsBuiltFrom).toHaveBeenCalledWith("acme-web", "main");
+    expect(cores.createNewEnvironmentFor).not.toHaveBeenCalled();
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    // An admin may, behind an elevated approval.
+    expect(await run(admin, "setup.newEnvironment", newInput())).toMatchObject({
+      status: "approvalRequired",
+    });
+    expect(approvals.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ reasons: ["elevated"] })
+    );
+    expect(cores.createNewEnvironmentFor).not.toHaveBeenCalled();
+  });
+
+  it("asks for an approval when a first build deploys to a demo", async () => {
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: OTHER_ENV, kind: "demo", deploysBuild: true },
+    ]);
+    expect(
+      await run(engineer, "setup.newEnvironment", newInput())
+    ).toMatchObject({ status: "approvalRequired" });
+    expect(approvals.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ reasons: ["demo"] })
+    );
+  });
+
+  it("weighs the copy source's targets when nothing is picked", async () => {
+    state.tables.deploy_targets = [
+      { componentKey: "acme-api", branch: "release" },
+    ];
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: OTHER_ENV, kind: "release", deploysBuild: true },
+    ]);
+    expect(
+      await run(
+        engineer,
+        "setup.newEnvironment",
+        newInput({ services: [], copyFromEnvironmentId: ENV })
+      )
+    ).toMatchObject({ status: "refused", code: "agentEnvironmentReadOnly" });
+    expect(apps.environmentsBuiltFrom).toHaveBeenCalledWith(
+      "acme-api",
+      "release"
+    );
+  });
+
+  it("creates on dev without an approval, ignoring targets that do not deploy the build", async () => {
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: OTHER_ENV, kind: "prod", deploysBuild: false },
+    ]);
+    cores.createNewEnvironmentFor.mockResolvedValueOnce(created);
+    expect(await run(engineer, "setup.newEnvironment", newInput())).toEqual({
+      status: "ok",
+      output: created,
+    });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(cores.createNewEnvironmentFor).toHaveBeenCalledWith(
+      engineer,
+      expect.objectContaining({ projectId: P }),
+      expect.objectContaining({ channel: "mcp", client: "ACME Agent" })
+    );
+  });
+
+  it.each([
+    [
+      "setup.newEnvironment",
+      (kind: unknown) => newInput({ advanced: { kind } }),
+    ],
+    ["setup.create", (kind: unknown) => setupInput({ kind })],
+  ] as const)(
+    "%s follows the rule on the new environment's kind (its provisioning starts)",
+    async (id, input) => {
+      for (const kind of ["prod", "release", null]) {
+        expect(
+          await run(engineer, id, input(kind)),
+          String(kind)
+        ).toMatchObject({
+          status: "refused",
+          code: "agentEnvironmentReadOnly",
+        });
+      }
+      expect(await run(admin, id, input("prod"))).toMatchObject({
+        status: "approvalRequired",
+      });
+      expect(approvals.requestApproval).toHaveBeenLastCalledWith(
+        expect.objectContaining({ reasons: ["elevated"] })
+      );
+      expect(await run(engineer, id, input("demo"))).toMatchObject({
+        status: "approvalRequired",
+      });
+      expect(approvals.requestApproval).toHaveBeenLastCalledWith(
+        expect.objectContaining({ reasons: ["demo"] })
+      );
+      expect(cores.createNewEnvironmentFor).not.toHaveBeenCalled();
+      expect(cores.createEnvironmentSetupFor).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ["setup.newEnvironment", newInput({ copyFromEnvironmentId: ENV })],
+    ["setup.create", setupInput({ copyFromEnvironmentId: ENV })],
+  ] as const)(
+    "%s weighs the copy source like a write to it",
+    async (id, input) => {
+      environment("prod");
+      expect(await run(engineer, id, input)).toMatchObject({
+        status: "refused",
+        code: "agentEnvironmentReadOnly",
+      });
+      expect(await run(admin, id, input)).toMatchObject({
+        status: "approvalRequired",
+      });
+      expect(approvals.requestApproval).toHaveBeenLastCalledWith(
+        expect.objectContaining({ reasons: ["elevated"] })
+      );
+      environment("demo");
+      expect(await run(engineer, id, input)).toMatchObject({
+        status: "approvalRequired",
+      });
+      expect(approvals.requestApproval).toHaveBeenLastCalledWith(
+        expect.objectContaining({ reasons: ["demo"] })
+      );
+      // A source the person does not see is not found.
+      expect(await run(scopeOf("engineer"), id, input)).toMatchObject({
+        status: "refused",
+        code: "notFound",
+      });
+      expect(cores.createNewEnvironmentFor).not.toHaveBeenCalled();
+      expect(cores.createEnvironmentSetupFor).not.toHaveBeenCalled();
+    }
+  );
+
+  it("creates a setup on dev from a dev source without an approval", async () => {
+    cores.createEnvironmentSetupFor.mockResolvedValueOnce(created);
+    expect(
+      await run(
+        engineer,
+        "setup.create",
+        setupInput({ copyFromEnvironmentId: ENV })
+      )
+    ).toEqual({ status: "ok", output: created });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("shows the approver the kind and the variable names, never a value", () => {
+    const def = action("setup.newEnvironment");
+    const summary = def.summary(
+      def.input.parse(
+        newInput({
+          advanced: {
+            kind: "prod",
+            variables: [
+              { name: "DB_PASSWORD", kind: "secret", value: "s3cr3t" },
+            ],
+          },
+        })
+      ) as never
+    );
+    expect(summary.params).toMatchObject({
+      kind: "prod",
+      variables: "DB_PASSWORD",
+    });
+    expect(JSON.stringify(summary)).not.toContain("s3cr3t");
+  });
+
+  it("previews a plan without variable values", async () => {
+    cores.previewNewEnvironmentFor.mockResolvedValueOnce({
+      plan: {
+        registrations: [],
+        issues: [],
+        setup: {
+          name: "Acme qa",
+          variables: [
+            {
+              name: "API_URL",
+              kind: "plain",
+              value: "https://api.acme.example",
+            },
+            { name: "DB_PASSWORD", kind: "secret", value: "s3cr3t" },
+          ],
+        },
+      },
+      preview: null,
+    });
+    const result = await run(
+      engineer,
+      "setup.newEnvironmentPreview",
+      newInput()
+    );
+    expect(result).toMatchObject({
+      status: "ok",
+      output: {
+        plan: {
+          setup: {
+            name: "Acme qa",
+            variables: [
+              { name: "API_URL", kind: "plain" },
+              { name: "DB_PASSWORD", kind: "secret" },
+            ],
+          },
+        },
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("api.acme.example");
+    expect(JSON.stringify(result)).not.toContain("s3cr3t");
   });
 });
 
@@ -575,6 +953,23 @@ describe("rotating a notify secret", () => {
       }),
     ]);
     expect(JSON.stringify(state.activity)).not.toContain(secret);
+  });
+
+  it("answers a done rotation even when its activity row cannot be written", async () => {
+    approved(true);
+    state.activityFails = true;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(
+      await run(admin, "serviceCatalog.rotateSecret", {
+        componentKey: "acme-web",
+      })
+    ).toEqual({ status: "ok", output: { rotated: true } });
+    expect(apps.setNotifySecret).toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(
+      "Failed to record serviceCatalog.secretRotated activity:",
+      expect.any(Error)
+    );
+    errors.mockRestore();
   });
 
   it("refuses an approval decided without a strong sign-in, and an engineer", async () => {
@@ -716,6 +1111,17 @@ describe("starting a build", () => {
       output: { number: 12 },
     });
     expect(provider.triggerPipeline).toHaveBeenCalledWith("7", "release/9");
+    // The build's activity row names the approval it stood on.
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "app.build.trigger",
+        data: expect.objectContaining({
+          branch: "release/9",
+          viaChannel: "mcp",
+          approvalId: "approval-7",
+        }),
+      }),
+    ]);
   });
 });
 

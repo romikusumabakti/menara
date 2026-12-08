@@ -8,7 +8,6 @@ import type {
   ActionContext,
   ActionPermission,
   ActionRisk,
-  EnvironmentKind,
   PerInputPermission,
   TargetEnvironment,
 } from "@/lib/actions/types";
@@ -29,7 +28,7 @@ import {
   rotateNotifySecretFor,
   triggerComponentBuildFor,
 } from "@/server/services/apps";
-import { definedParams, writeViaOf } from "./shared";
+import { definedParams, strictestKind, writeViaOf } from "./shared";
 
 // The service catalog as actions (batch 12b), on the scope-taking cores the
 // service catalog routes call. Listing services is for everyone who works
@@ -255,12 +254,6 @@ const register = catalogAction({
     registerServicesFor(scope, input, writeViaOf(ctx)),
 });
 
-/** The strictest kind first: refused for most (release, prod, unset), demo. */
-function strictness(kind: EnvironmentKind | null): number {
-  if (kind === null || kind === "release" || kind === "prod") return 2;
-  return kind === "demo" ? 1 : 0;
-}
-
 /**
  * The environment a build's input names, as the agent environment rule sees
  * it: the named one (it must deploy the service from that branch), with the
@@ -277,13 +270,11 @@ async function buildEnvironment(
   const reached = await environmentsBuiltFrom(input.componentKey, input.branch);
   const named = reached.find((e) => e.environmentId === environmentId);
   if (!named) return null;
-  let kind = named.kind;
-  for (const env of reached) {
-    if (env.deploysBuild && strictness(env.kind) > strictness(kind)) {
-      kind = env.kind;
-    }
-  }
-  return { id: environmentId, kind };
+  const kind = strictestKind([
+    named.kind,
+    ...reached.filter((e) => e.deploysBuild).map((e) => e.kind),
+  ]);
+  return { id: environmentId, kind: kind ?? null };
 }
 
 const buildInput = z.object({

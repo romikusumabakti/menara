@@ -8,9 +8,11 @@ import type {
   ActionEnvironment,
   ActionPermission,
   ActionRisk,
+  EnvironmentKind,
   PerInputPermission,
   TargetEnvironment,
 } from "@/lib/actions/types";
+import { environmentsBuiltFrom } from "@/lib/apps";
 import { branchSchema } from "@/lib/deploy/validation";
 import { SETUP_PERMISSIONS } from "@/lib/permissions";
 import {
@@ -30,6 +32,7 @@ import {
 import {
   createNewEnvironmentFor,
   detectSetupRepo,
+  firstBuildBranches,
   previewNewEnvironmentFor,
   searchSetupRepos,
 } from "@/server/services/new-environment";
@@ -37,14 +40,25 @@ import {
   getProvisioningFor,
   startProvisioningFor,
 } from "@/server/services/provisioning";
-import { definedParams, environmentKindOf, writeViaOf } from "./shared";
+import {
+  definedParams,
+  environmentKindOf,
+  strictestKind,
+  writeViaOf,
+} from "./shared";
 
 // The setup wizard and provisioning as actions (batch 12b): the scope-taking
 // cores the setup and provisioning routes call. Provisioning acts on an
 // environment, so the agent environment rule guards its start (a run writes
-// DNS, Access and the server); creating an environment is project-level
-// (like creating one directly) and needs the setup's project rights
-// (environment:create, deploy:configure and run, variable:write). Detecting
+// DNS, Access and the server). Creating an environment needs the setup's
+// project rights (environment:create, deploy:configure and run,
+// variable:write); the record alone would be project-level (Ruling 27 of
+// 12a), but a create also starts the new environment's provisioning, may
+// copy another environment's variables (secrets included) and, on the New
+// environment page, starts first builds that deploy wherever their branch
+// auto-deploys. So an agent's create follows the agent environment rule on
+// the strictest kind it reaches: the new environment's, the copy source's
+// and those of the environments its first builds deploy to. Detecting
 // a repository and searching the CI server's repositories is for whoever may
 // register services (admins and the engineer-set roles). Choosing a
 // pipeline on the New environment page (`advanced.pipelines`) also needs the
@@ -129,6 +143,40 @@ async function environmentById(
   };
 }
 
+/**
+ * What an agent's create reaches, as the agent environment rule weighs it
+ * (no environment is named: the permission stays the project's): the new
+ * environment's kind (its provisioning starts with the create), the copy
+ * source's (its variables move into the new one) and, for first builds, the
+ * kind of every environment a build of the branch deploys to. A copy
+ * source the person does not see is not found.
+ */
+async function createReach(
+  scope: AccessScope,
+  input: {
+    kind?: EnvironmentKind | null;
+    copyFromEnvironmentId?: string | null;
+  },
+  builds: readonly { componentKey: string; branch: string }[] = []
+): Promise<TargetEnvironment | null> {
+  const kinds: (EnvironmentKind | null)[] = [input.kind ?? null];
+  const source = input.copyFromEnvironmentId;
+  if (source) {
+    if (!(await projectRoleIn(scope, { environmentId: source }))) return null;
+    kinds.push(await environmentKindOf(source));
+  }
+  const seen = new Set<string>();
+  for (const { componentKey, branch } of builds) {
+    const key = `${componentKey}\n${branch}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const env of await environmentsBuiltFrom(componentKey, branch)) {
+      if (env.deploysBuild) kinds.push(env.kind);
+    }
+  }
+  return { id: null, kind: strictestKind(kinds) ?? null };
+}
+
 type SetupSpec<I extends z.ZodType, O> = {
   id: `${string}.${string}`;
   mcpName: string;
@@ -138,8 +186,16 @@ type SetupSpec<I extends z.ZodType, O> = {
   permission: ActionPermission | PerInputPermission<z.infer<I>>;
   strong?: (input: z.infer<I>) => boolean;
   risk: ActionRisk;
-  /** The environment the input names (agent environment rule). */
-  environment?: true;
+  /**
+   * The agent environment rule: on the environment the input names (true),
+   * or on what the call reaches (a create).
+   */
+  environment?:
+    | true
+    | ((
+        input: z.infer<I>,
+        scope: AccessScope
+      ) => Promise<TargetEnvironment | null>);
   /** The project the input names; absent = none. */
   projectOf?: (input: z.infer<I>) => { projectId: string };
   writeOnlyInputs?: readonly string[];
@@ -156,6 +212,7 @@ function setupAction<I extends z.ZodType, O>(
     ? "agentRule"
     : "none";
   const target = spec.projectOf;
+  const reach = spec.environment;
   return defineAction({
     id: spec.id,
     area: "environments",
@@ -170,9 +227,11 @@ function setupAction<I extends z.ZodType, O>(
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
     ...(spec.writeOnlyInputs && { writeOnlyInputs: spec.writeOnlyInputs }),
-    ...(spec.environment && {
+    ...(reach && {
       environmentOf: (input: In, scope: AccessScope) =>
-        environmentById(input as { environmentId: string }, scope),
+        reach === true
+          ? environmentById(input as { environmentId: string }, scope)
+          : reach(input, scope),
     }),
     projectOf: async (input: In) => target?.(input) ?? null,
     summary: (input: In) => ({
@@ -227,6 +286,9 @@ const newEnvironmentParams = (
 ) => ({
   projectId: input.projectId,
   name: input.name,
+  kind: input.advanced?.kind ?? undefined,
+  serverId: input.serverId ?? undefined,
+  ownerId: input.advanced?.ownerId ?? undefined,
   services:
     input.services.map((s) => `${s.componentKey}@${s.branch}`).join(", ") ||
     undefined,
@@ -238,7 +300,27 @@ const newEnvironmentParams = (
     input.advanced?.pipelines
       ?.map((p) => `${p.repoFullName}: ${p.mode}`)
       .join(", ") || undefined,
+  variables:
+    input.advanced?.variables?.map((v) => v.name).join(", ") || undefined,
 });
+
+/** What an agent's New environment create reaches (createReach). */
+async function newEnvironmentReach(
+  input: z.infer<typeof newEnvironmentInputSchema>,
+  scope: AccessScope
+): Promise<TargetEnvironment | null> {
+  return createReach(
+    scope,
+    {
+      kind: input.advanced?.kind,
+      copyFromEnvironmentId: input.copyFromEnvironmentId,
+    },
+    await firstBuildBranches(input)
+  );
+}
+
+const CREATE_RULE =
+  "Follows the agent environment rule on the strictest kind the create reaches: the new environment's (an environment without a kind counts as unset, so give dev, qa or sandbox), the copy source's";
 
 const NEW_ENVIRONMENT_INPUT =
   "The New environment page's short input: projectId, name, the registered services (componentKey + branch) and/or CI repositories (ciConnectionId + repoFullName + branch; an unregistered one is registered as a new service) to deploy, needsDatabase, address (null: none; label '' = <project key>-<slug>), and optionally slug, copyFromEnvironmentId, serverId and advanced overrides. advanced.pipelines (a repository's pipeline mode and build spec) needs integration:manage.";
@@ -379,7 +461,7 @@ const preview = setupAction({
   permission: SETUP,
   risk: "read",
   projectOf: ofProject,
-  writeOnlyInputs: ["variables"],
+  writeOnlyInputs: ["variables[].value"],
   run: async (scope, input, ctx) =>
     previewEnvironmentSetupFor(scope, input, writeViaOf(ctx)),
 });
@@ -388,12 +470,13 @@ const create = setupAction({
   id: "setup.create",
   mcpName: "create_environment_setup",
   mcpTitle: "Create an environment from a setup",
-  description: `Create an environment with its deploy targets, containers, variables, database binding and domain in one step, then start its provisioning (runId; provisioningError when it did not start). Refused with the first issue preview_environment_setup reports. Needs environment:create, deploy:configure and run, and variable:write on the project. ${SETUP_INPUT_DESCRIPTION}`,
+  description: `Create an environment with its deploy targets, containers, variables, database binding and domain in one step, then start its provisioning (runId; provisioningError when it did not start). Refused with the first issue preview_environment_setup reports. Needs environment:create, deploy:configure and run, and variable:write on the project. ${CREATE_RULE}. ${SETUP_INPUT_DESCRIPTION}`,
   input: environmentSetupInputSchema,
   permission: SETUP,
   risk: "write",
+  environment: (input, scope) => createReach(scope, input),
   projectOf: ofProject,
-  writeOnlyInputs: ["variables"],
+  writeOnlyInputs: ["variables[].value"],
   params: (input) => ({
     projectId: input.projectId,
     name: input.name,
@@ -416,7 +499,7 @@ const newEnvironmentPreview = setupAction({
   strong: choosesPipelines,
   risk: "read",
   projectOf: ofProject,
-  writeOnlyInputs: ["advanced"],
+  writeOnlyInputs: ["advanced.variables[].value"],
   run: async (scope, input, ctx) => {
     const { plan, preview: setup } = await previewNewEnvironmentFor(
       scope,
@@ -431,13 +514,14 @@ const newEnvironment = setupAction({
   id: "setup.newEnvironment",
   mcpName: "create_new_environment",
   mcpTitle: "Create a new environment",
-  description: `Create an environment from the New environment page's input: registers the new repositories as services (committing a generated pipeline file), adds the environment's branch to generated services, creates the environment, starts its provisioning and the first builds. Partial failures come back in buildFailures and pipelineFileFailures. Choosing a pipeline (advanced.pipelines) waits for a strong approval. ${NEW_ENVIRONMENT_INPUT}`,
+  description: `Create an environment from the New environment page's input: registers the new repositories as services (committing a generated pipeline file), adds the environment's branch to generated services, creates the environment, starts its provisioning and the first builds. Partial failures come back in buildFailures and pipelineFileFailures. Choosing a pipeline (advanced.pipelines) waits for a strong approval. ${CREATE_RULE} and those of the environments the first builds deploy to (every environment whose target auto-deploys a service's branch). ${NEW_ENVIRONMENT_INPUT}`,
   input: newEnvironmentInputSchema,
   permission: newEnvironmentPermission,
   strong: choosesPipelines,
   risk: "write",
+  environment: newEnvironmentReach,
   projectOf: ofProject,
-  writeOnlyInputs: ["advanced"],
+  writeOnlyInputs: ["advanced.variables[].value"],
   params: newEnvironmentParams,
   run: async (scope, input, ctx) =>
     createNewEnvironmentFor(scope, input, writeViaOf(ctx)),

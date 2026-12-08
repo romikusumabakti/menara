@@ -17,6 +17,7 @@ import { CiProviderError, type CiRepo } from "@/lib/ci/types";
 import { db } from "@/lib/db";
 import {
   databaseHosts,
+  deployTargets,
   environmentServices,
   projects,
   servers,
@@ -213,6 +214,54 @@ function componentOfRepo(
           c.repoFullName === repo.fullName)
     )
   );
+}
+
+/**
+ * The registered services and branches a create of `input` starts first
+ * builds of (and adds its branch to), read before anything is written: the
+ * advanced targets, else the picked services and the registered repos'
+ * services, else (neither picked) the copy source's targets. A repository
+ * registered by the create is a new service no other environment deploys,
+ * so it is left out. Never narrower than the plan's targets
+ * (resolveNewEnvironment): the agent environment rule weighs the
+ * environments these branches deploy to.
+ */
+export async function firstBuildBranches(
+  input: NewEnvironmentInput
+): Promise<{ componentKey: string; branch: string }[]> {
+  const advancedTargets = input.advanced?.targets;
+  if (advancedTargets) {
+    return advancedTargets.map((t) => ({
+      componentKey: t.componentKey,
+      branch: t.sourceBranch,
+    }));
+  }
+  const pairs = input.services.map((s) => ({
+    componentKey: s.componentKey,
+    branch: s.branch,
+  }));
+  if (input.repos.length > 0) {
+    const components = await listServices();
+    for (const repo of input.repos) {
+      const component = componentOfRepo(components, repo.ciConnectionId, {
+        fullName: repo.repoFullName,
+      });
+      if (component) {
+        pairs.push({ componentKey: component.key, branch: repo.branch });
+      }
+    }
+  }
+  if (pairs.length === 0 && input.copyFromEnvironmentId) {
+    const sourceTargets = await db
+      .select({
+        componentKey: deployTargets.componentKey,
+        branch: deployTargets.sourceBranch,
+      })
+      .from(deployTargets)
+      .where(eq(deployTargets.environmentId, input.copyFromEnvironmentId));
+    pairs.push(...sourceTargets);
+  }
+  return pairs;
 }
 
 /** Database, role and user names a new shared database must not overlap. */

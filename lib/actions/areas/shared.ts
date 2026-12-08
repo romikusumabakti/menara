@@ -107,6 +107,31 @@ export async function environmentKindOf(
   return row?.kind ?? null;
 }
 
+/**
+ * How strictly the agent environment rule treats a kind: release, prod and
+ * unset refuse most agents, demo asks for an approval, the rest are open.
+ */
+function strictness(kind: EnvironmentKind | null): number {
+  if (kind === null || kind === "release" || kind === "prod") return 2;
+  return kind === "demo" ? 1 : 0;
+}
+
+/**
+ * The kind the agent environment rule weighs for a call that reaches all of
+ * `kinds`: the strictest (the first of equals). Undefined when none.
+ */
+export function strictestKind(
+  kinds: readonly (EnvironmentKind | null)[]
+): EnvironmentKind | null | undefined {
+  let strictest: EnvironmentKind | null | undefined;
+  for (const kind of kinds) {
+    if (strictest === undefined || strictness(kind) > strictness(strictest)) {
+      strictest = kind;
+    }
+  }
+  return strictest;
+}
+
 /** The approval-page summary of an action without display params. */
 export const plainSummary = (id: string) => (): ApprovalSummary => ({
   titleKey: `actions.${id}`,

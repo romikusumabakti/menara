@@ -141,7 +141,7 @@ export function permittedAnywhere(
  * Ruling 2: a non-read action's permission (the statement its input
  * needs, Ruling 14) on the call's project or the org (reads skip it,
  * Ruling 12). A project action is checked on its
- * environment's project, else on the project `projectOf` names
+ * environment's project (one it names: `id`), else on the project `projectOf` names
  * (registration requires one of the two); naming none is not found.
  */
 async function assertPermitted(
@@ -163,7 +163,7 @@ async function assertPermitted(
     }
     return;
   }
-  const target = env
+  const target = env?.id
     ? { environmentId: env.id }
     : await def.projectOf?.(input, scope);
   if (target) {
@@ -369,7 +369,7 @@ async function runChecked(
         approval: { id: approvalId, actionId: def.id, inputHash },
       }),
     signal: opts.signal,
-    ...(env && { environment: env }),
+    ...(env?.id && { environment: { ...env, id: env.id } }),
     ...(opts.toolContext && { toolContext: opts.toolContext }),
     ...(opts.reportMeta && { reportMeta: opts.reportMeta }),
   });
@@ -493,7 +493,7 @@ async function askFor(
     inputHash,
     reasons,
     strong: reasons.includes("strong"),
-    environmentId: call.env?.id,
+    environmentId: call.env?.id ?? undefined,
   });
   return {
     status: "approvalRequired",

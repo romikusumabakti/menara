@@ -139,6 +139,21 @@ export async function requireRegistrant(scope?: Registrant): Promise<void> {
   }
 }
 
+/**
+ * The activity row of a change already made outside Menara's database (a
+ * repository activated, a secret rotated, a file committed): a failed write
+ * is logged, never answered as a failure the caller would retry.
+ */
+async function recordAfterTheFact(
+  input: Parameters<typeof recordActivity>[0]
+): Promise<void> {
+  try {
+    await recordActivity(input);
+  } catch (error) {
+    console.error(`Failed to record ${input.action} activity:`, error);
+  }
+}
+
 function newNotifySecret(): string {
   return randomBytes(32).toString("hex");
 }
@@ -526,7 +541,7 @@ export async function registerServicesFor(
   );
   for (const service of services) {
     if (!service) continue;
-    await recordActivity({
+    await recordAfterTheFact({
       actorId: scope.userId,
       action: "serviceCatalog.added",
       entityType: "service",
@@ -871,7 +886,7 @@ export async function rotateNotifySecretFor(
       "notifySecretOutOfSync"
     );
   }
-  await recordActivity({
+  await recordAfterTheFact({
     actorId: scope.userId,
     action: "serviceCatalog.secretRotated",
     entityType: "service",
@@ -933,7 +948,7 @@ export async function retryPipelineFileCommitFor(
       notifySecretName: component.notifySecretName,
     })
   );
-  await recordActivity({
+  await recordAfterTheFact({
     actorId: scope.userId,
     action: "serviceCatalog.pipelineFileCommitted",
     entityType: "service",

@@ -167,7 +167,14 @@ type ByInput<I, R> = { decide(input: I): R }["decide"];
  * refuses).
  */
 export type TargetEnvironment = {
-  id: string;
+  /**
+   * null: the call names no environment it acts on but reaches some (it
+   * creates one and starts its provisioning, copies from one, or starts a
+   * build that deploys to others). The rule weighs `kind`, the strictest
+   * kind the call reaches; the permission is checked where `projectOf`
+   * (or the org statement) says, and no environment is handed to the run.
+   */
+  id: string | null;
   kind: EnvironmentKind | null;
   engine?: DatabaseType | null;
   dbLogin?: DbClientLoginKind | null;
@@ -263,8 +270,10 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
    */
   destructiveHint?: boolean;
   /**
-   * The top-level input fields that set a secret (a password, an API key):
-   * the approval summary shows them only as changed, the Assistant's audit
+   * The input fields that set a secret (a password, an API key): a
+   * top-level key, or a path into one (`variables[].value`: `[]` maps an
+   * array, `.` enters an object) whose string leaves are the secrets. The
+   * approval summary shows them only as changed, the Assistant's audit
    * and saved chat never hold their value, and an answer awaiting approval
    * keeps them encrypted. The output never contains a secret's value.
    */

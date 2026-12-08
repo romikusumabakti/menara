@@ -31,10 +31,12 @@ export function defineAction<I extends z.ZodType, O>(
       `Action ${def.id} restricts its channels without a channelReason`
     );
   }
-  // A write-only field is a top-level input key (masked by name).
+  // A write-only field is a top-level input key, or a path into one
+  // (`variables[].value`), masked by name.
   const shape = (def.input as { shape?: Record<string, unknown> }).shape;
   for (const field of def.writeOnlyInputs ?? []) {
-    if (!shape || !(field in shape)) {
+    const key = field.split(".")[0]?.replace(/\[\]$/, "") ?? "";
+    if (!shape || !(key in shape)) {
       throw new Error(
         `Action ${def.id} declares write-only input "${field}" its input lacks`
       );

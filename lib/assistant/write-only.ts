@@ -15,7 +15,10 @@ import type { PendingTurn } from "./turn-approvals";
 /** What the audit and the chat parts hold in place of a write-only value. */
 export const WRITE_ONLY_MASK = "[write-only]";
 
-/** The write-only input fields of the action the Assistant offers as `tool`. */
+/**
+ * The write-only input fields of the action the Assistant offers as `tool`:
+ * top-level keys or paths into one (`variables[].value`).
+ */
 export function writeOnlyInputsOf(tool: string): readonly string[] {
   const def = listActions().find(
     (action) =>
@@ -53,12 +56,40 @@ function mapWriteOnly(
     ...(sealed ? Object.keys(inputDisplayOf(tool)) : []),
   ];
   if (fields.length === 0 || !isRecord(input)) return input;
-  const out = { ...input };
-  for (const field of fields) {
-    const value = out[field];
-    if (typeof value === "string" && value !== "") out[field] = map(value);
-  }
+  let out: unknown = input;
+  for (const field of fields) out = mapPath(out, pathOf(field), map);
   return out;
+}
+
+/**
+ * A write-only field's path: `variables[].value` is
+ * `["variables", "[]", "value"]` (`[]` maps an array's items).
+ */
+function pathOf(field: string): string[] {
+  return field
+    .split(".")
+    .flatMap((segment) =>
+      segment.endsWith("[]") ? [segment.slice(0, -2), "[]"] : [segment]
+    );
+}
+
+/** `value` with `map` applied to the non-empty strings at `path`. */
+function mapPath(
+  value: unknown,
+  path: readonly string[],
+  map: (value: string) => string
+): unknown {
+  const [head, ...rest] = path;
+  if (head === undefined) {
+    return typeof value === "string" && value !== "" ? map(value) : value;
+  }
+  if (head === "[]") {
+    return Array.isArray(value)
+      ? value.map((item) => mapPath(item, rest, map))
+      : value;
+  }
+  if (!isRecord(value) || !(head in value)) return value;
+  return { ...value, [head]: mapPath(value[head], rest, map) };
 }
 
 /**

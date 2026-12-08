@@ -159,7 +159,8 @@ agent calls, never to the UI:
 | `release`, `prod`, not set | yes | refused with `agentEnvironmentReadOnly`; org admins and infra may proceed behind an approval |
 
 Creating an environment, creating a release and importing a repository
-change a project, not an environment, so the rule does not apply to them;
+change a project, not an environment, so the rule does not apply to them
+(the setup wizard's creates are the exception: see below);
 the permission check does. Acknowledging failed runs (and undoing it) is
 triage on run records: it needs `run:acknowledge` on the project (MCP scope
 `issues:write`), not the rule. The DB client keeps its own level rule (full,
@@ -309,8 +310,15 @@ from its plan; the variables of `preview_environment_setup` and
 actions are write-only. Choosing a pipeline (`advanced.pipelines`) is the
 strong org right `integration:manage`: `preview_new_environment` reads under a
 strong-read grant and `create_new_environment` waits for a strong approval.
-Creating an environment changes a project, so the environment rule does not
-apply to it.
+Unlike `create_environment`, `create_environment_setup` and
+`create_new_environment` also start the new environment's provisioning, may
+copy another environment's variables (secrets included) and, on the New
+environment page, start first builds that deploy wherever their branch
+auto-deploys. So they follow the environment rule on the strictest kind the
+call reaches: the new environment's (without a kind it counts as unset, so an
+engineer's agent gives `dev`, `qa` or `sandbox`), the copy source's, and the
+kind of every environment a first build deploys to. The permission stays the
+project's.
 
 The service catalog (`admin:write` for the changes) is org-wide:
 `list_service_catalog` needs a project role, `preview_service_pipeline` and

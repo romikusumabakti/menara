@@ -42,8 +42,7 @@ fails CI until someone decides what agents may do with it. The same test
 checks that MCP and the Assistant offer every role the same actions and that
 every action has a title in all five languages.
 
-Batch 12b closed the gap: every area of the app is now an agent action, and
-every exclusion is permanent (the parity test fails on any exclusion that
+Every area of the app is an agent action, and every exclusion is permanent (the parity test fails on any exclusion that
 carries a pending marker). What agents never do:
 
 - **Permanent**: sign-in, sessions, passkeys and TOTP; OAuth consent and
@@ -51,8 +50,8 @@ carries a pending marker). What agents never do:
   inbound webhooks (CI, Jira); the terminal ticket; binary uploads and
   downloads (issue attachments, release binaries, knowledge assets, avatars,
   explorer files, raw mail); the live feeds (the notification bell's and the
-  mail inbox's event streams) and the Microsoft photo import; secret values (variable reveal, the env-file
-  value preview, a variable import read from a server); files inside an
+  mail inbox's event streams) and the Microsoft photo import; secret values
+  (variable reveal, the env-file value preview, a variable import read from a server); files inside an
   environment archive; the Assistant's own chat; restoring an instance
   backup, applying an update and restoring the safety backup (they replace
   and restart Menara itself); verifying the secrets key and reading the Jira
@@ -75,8 +74,8 @@ input.
 
 - **MCP** lists one tool per action the person's role may do somewhere
   (`drop_database`, `list_releases`, …). The tools keep the names MCP
-  clients already used; no tool was renamed. The tool's annotations follow its risk; deploy, rollback and
-  `control_service` also carry `destructiveHint` because they change what is
+  clients already used; no tool was renamed. The tool's annotations follow
+  its risk; deploy, rollback and `control_service` also carry `destructiveHint` because they change what is
   running. The scope a call needs is checked when it is called (see
   [Scopes](mcp.md#what-it-exposes)).
 - **The Assistant** starts every turn with a fixed set of about 30 tools
@@ -398,8 +397,8 @@ environment's project and follows the environment rule of the strictest
 environment the branch's build deploys to (auto-deploy or deploy-next-build),
 so a branch that reaches `prod` is refused like a deploy there; without one,
 only a service with no deploy target yet can be built (its first build, by a
-registrant role within an hour of its registration). `asIntegrationManager: true` takes the integration
-manager's path (any branch) behind a strong approval, or a strong-read grant
+registrant role within an hour of its registration).
+`asIntegrationManager: true` takes the integration manager's path (any branch) behind a strong approval, or a strong-read grant
 for the read. Registering, rotating and committing a pipeline file show on the
 activity feed.
 

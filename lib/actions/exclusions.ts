@@ -2,7 +2,8 @@
 // (spec Goal 3). tests/action-parity.test.ts requires every route to be in
 // lib/actions/route-map.ts or here, so a route is never left out silently.
 //
-// Every entry is permanent (batch 12b closed parity; nothing is pending):
+// Every entry is permanent (parity is complete, and the parity test refuses
+// a pending marker):
 // what agents must never do or cannot use — sign-in and sessions, OAuth
 // consent, approval decisions, push devices, inbound webhooks, the terminal
 // ticket, binary uploads and downloads, secret values, archive file reads,
@@ -17,7 +18,7 @@
 // excluded for agents for good (spec Goal 4).
 //
 // Capabilities without a UI route need no entry: parity is what people can
-// do in the UI (Ruling 32).
+// do in the UI.
 
 export type RouteExclusion = {
   method: string;

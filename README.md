@@ -74,9 +74,9 @@ Work is organised as **projects**, each with **environments** (Dev, QA, Demo,
 **Issues and knowledge**
 
 - Issues with comments and milestones per project, with optional Jira sync
-  and opt-in push back to Jira ([`docs/jira.md`](docs/jira.md)). They let testers see an environment's
-  open problems next to its deploys. They are not meant to replace a full
-  tracker.
+  and opt-in push back to Jira ([`docs/jira.md`](docs/jira.md)). They let
+  testers see an environment's open problems next to its deploys. They are
+  not meant to replace a full tracker.
 - A knowledge base with revisions, per-role visibility and a Markdown import.
 
 <picture>
@@ -96,8 +96,9 @@ Work is organised as **projects**, each with **environments** (Dev, QA, Demo,
   issues, deploys and, through the DB client, the environment's database.
 - Does everything the person can do in the UI, as them (servers, files,
   commands, people and instance settings included; only restoring Menara
-  itself and secret values stay UI-only): the same actions MCP clients get, with the person's approval before anything irreversible, on
-  a demo, release or production environment, or guarded by a strong sign-in
+  itself and secret values stay UI-only): the same actions MCP clients get,
+  with the person's approval before anything irreversible, on a demo,
+  release or production environment, or guarded by a strong sign-in
   ([`docs/agents.md`](docs/agents.md)). Secret values are never shown to the
   model.
 - Turns a conversation into a BRD section or a Jira issue draft.

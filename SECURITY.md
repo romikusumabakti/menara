@@ -82,8 +82,8 @@ What the design defends against:
   capped at 128 KiB, refuse binary files and withhold `.env` files, keys
   and `.git`. Restoring an instance, applying an update, restoring the
   safety backup and checking the secrets key are UI-only. An impersonated
-  session can neither use the Assistant nor grant MCP access. Database queries go through the DB client with the person's
-  access level; `query_database` is read-only by the engine. Tool results
+  session can neither use the Assistant nor grant MCP access. Database
+  queries go through the DB client with the person's access level; `query_database` is read-only by the engine. Tool results
   (code, logs, query rows) are sent to the model provider the client or the
   Assistant uses: credential lines are filtered out and log lines have
   emails, NIK, NPWP, phone and card numbers replaced, best effort; query

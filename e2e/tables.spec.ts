@@ -15,8 +15,9 @@ test("a short table hugs its rows and renders no pager", async ({ page }) => {
     expect(res.ok()).toBe(true);
   }
 
-  // Only this spec's own project, so earlier specs' issues cannot fill the list.
-  await page.goto("/en/issues?iss_q=Short%20issue");
+  // Only this spec's own project (the toolbar's `project` filter, which the
+  // server applies), so earlier specs' issues cannot fill the list.
+  await page.goto(`/en/issues?project=${project.data.id}`);
   await expect(
     page.getByRole("row", { name: /Short issue one/ })
   ).toBeVisible();
@@ -60,15 +61,12 @@ test("a long list is virtualised, loads on scroll and keeps a pinned header", as
     expect(res.ok()).toBe(true);
   }
 
-  await page.goto("/en/issues");
+  // Only this spec's own project: other specs' issues would sort around the
+  // seeded ones and push "Seed issue 001" away from the end of the list.
+  await page.goto(`/en/issues?project=${project.data.id}`);
   const count = page.locator('[data-slot="table-count"]');
-  // Other specs seed issues too, so the total is at least what this one made.
-  await expect(count).toHaveText(/^\d[\d,]* issues$/);
-  const total = Number.parseInt(
-    ((await count.textContent()) ?? "").replace(/,/g, ""),
-    10
-  );
-  expect(total).toBeGreaterThanOrEqual(SEEDED);
+  await expect(count).toHaveText(`${SEEDED} issues`);
+  const total = SEEDED;
 
   await expect(page.getByText("Rows per page")).toHaveCount(0);
   await expect(page.getByText(/^Showing /)).toHaveCount(0);
@@ -113,8 +111,7 @@ test("a long list is virtualised, loads on scroll and keeps a pinned header", as
     .toBeGreaterThan(0);
   await expect(last.first()).toBeVisible();
   // The window reached the very end of the list: the last row's index is the
-  // last of all `total` rows (older issues from other specs may sort below
-  // the first seeded one).
+  // last of all `total` rows.
   await expect(rows.last()).toHaveAttribute("data-index", String(total - 1));
 
   // Windowing holds with every page loaded.
@@ -177,7 +174,7 @@ test('status "In progress" is not clipped', async ({ page }) => {
   expect(issue.ok()).toBe(true);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/en/issues?iss_q=Status%20width%20probe");
+  await page.goto(`/en/issues?project=${project.data.id}`);
   const row = page.getByRole("row", { name: /Status width probe/ });
   await expect(row).toBeVisible();
   const cell = row.getByRole("cell").filter({ hasText: "In progress" });

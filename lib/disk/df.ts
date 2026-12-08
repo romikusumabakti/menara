@@ -12,18 +12,56 @@ export type DfMount = {
 // the capacity column, so paths containing spaces survive.
 const ROW = /^(.+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+%|-)\s+(\S.*)$/;
 
+const MOUNTS_MARKER = "#menara-mounts";
+
+// Without a mounts section (older output), read-only image filesystems are
+// recognised by name: they always report 100% used and cannot be written.
+const READ_ONLY_FILESYSTEMS = new Set([
+  "composefs",
+  "squashfs",
+  "erofs",
+  "iso9660",
+]);
+
+const unescapeMount = (path: string) =>
+  path.replace(/\\(040|011|012|134)/g, (_, octal: string) =>
+    String.fromCharCode(Number.parseInt(octal, 8))
+  );
+
+/** Mount point -> read-only flag from `/proc/self/mounts`; the last entry wins. */
+function readOnlyMounts(section: string): Map<string, boolean> {
+  const mounts = new Map<string, boolean>();
+  for (const line of section.split("\n")) {
+    const [, mountPoint, , options] = line.trim().split(/\s+/);
+    if (!mountPoint || options === undefined) continue;
+    mounts.set(unescapeMount(mountPoint), options.split(",").includes("ro"));
+  }
+  return mounts;
+}
+
 /**
- * Parses `df -PB1 <paths>` output. The header, pseudo-filesystem rows that
- * report "-" for sizes, error lines and repeated mounts are skipped. "Free" is
+ * Parses `dfCommand` output. The header, pseudo-filesystem rows that report
+ * "-" for sizes, error lines, repeated mounts and read-only filesystems (a
+ * composefs root reports 100% used and can never fill) are skipped. "Free" is
  * the Available column, not Used.
  */
 export function parseDf(output: string): DfMount[] {
+  const markerAt = output.indexOf(MOUNTS_MARKER);
+  const dfPart = markerAt < 0 ? output : output.slice(0, markerAt);
+  const readOnly =
+    markerAt < 0
+      ? null
+      : readOnlyMounts(output.slice(markerAt + MOUNTS_MARKER.length));
   const mounts: DfMount[] = [];
-  for (const raw of output.split("\n")) {
+  for (const raw of dfPart.split("\n")) {
     const match = ROW.exec(raw.replace(/\r$/, "").trim());
     if (!match) continue;
     const [, filesystem = "", total = "", , free = "", mount = ""] = match;
     if (mounts.some((m) => m.mount === mount)) continue;
+    const isReadOnly = readOnly
+      ? readOnly.get(mount) === true
+      : READ_ONLY_FILESYSTEMS.has(filesystem);
+    if (isReadOnly) continue;
     mounts.push({
       filesystem,
       totalBytes: Number(total),
@@ -37,8 +75,10 @@ export function parseDf(output: string): DfMount[] {
 /**
  * Shell command measuring `paths`; never fails (a missing path just yields no
  * row). A stalled network mount would hang `df`: after 20 s it is killed and
- * yields no rows, the same as a path that could not be measured.
+ * yields no rows, the same as a path that could not be measured. The mounts
+ * of the (SSH shell's) namespace follow the df rows so `parseDf` can drop
+ * read-only filesystems.
  */
 export function dfCommand(paths: string[]): string {
-  return `timeout -k 5 20 df -PB1 -- ${paths.map(shq).join(" ")} 2>/dev/null || true`;
+  return `timeout -k 5 20 df -PB1 -- ${paths.map(shq).join(" ")} 2>/dev/null; echo '${MOUNTS_MARKER}'; cat /proc/self/mounts 2>/dev/null || true`;
 }

@@ -48,15 +48,27 @@ const BASE64_LINE = /^[ \t]*[A-Za-z0-9+/=]{16,}[ \t]*$/;
  */
 const TOKEN_SAFE = /^[A-Za-z0-9._~+/=:@%-]+$/;
 
-/** A key naming where a secret lives (a file, a folder), not the secret. */
-const LOCATION_KEY = /[_.-](?:file|dir|path)$/i;
+/**
+ * A key naming where a secret lives (a file, a folder) or what produces it
+ * (a command, a helper the tool runs: `credential.helper`,
+ * `RESTIC_PASSWORD_COMMAND`, msmtp `passwordeval`), not the secret itself.
+ */
+const SHOWN_KEY =
+  /(?:file|dir|path|command|cmd|helper|eval|exec|program|prog|script|hook)$/i;
+
+/** A path or an executable reference (`/…`, `./…`, `../…`, `~…`). */
+const PATH_LIKE = /^(?:\/|\.\.?\/|~)/;
+
+/** A value shown whole: a path or a program, never only a secret. */
+const shownAsIs = (inner: string): boolean =>
+  PATH_LIKE.test(inner) || !TOKEN_SAFE.test(inner);
 
 /** A quoted value keeps its quotes; only a plain token is masked. */
 function maskValue(key: string, value: string): string {
-  if (LOCATION_KEY.test(key)) return value;
+  if (SHOWN_KEY.test(key)) return value;
   const quote = value[0] === "'" || value[0] === '"' ? value[0] : "";
   const inner = quote ? value.slice(1, -1) : value;
-  if (!TOKEN_SAFE.test(inner)) return value;
+  if (shownAsIs(inner)) return value;
   return `${quote}${MASKED_VALUE}${quote}`;
 }
 
@@ -83,7 +95,11 @@ export function maskSecretValues(text: string): string {
     out = out.replace(new RegExp(pattern.source, "g"), MASKED_VALUE);
   }
   out = out.replace(URL_PASSWORD, `$1${MASKED_VALUE}$3`);
-  out = out.replace(AUTH_SCHEME, `$1$2${MASKED_VALUE}`);
+  out = out.replace(
+    AUTH_SCHEME,
+    (match, scheme: string, sep: string, value: string) =>
+      PATH_LIKE.test(value) ? match : `${scheme}${sep}${MASKED_VALUE}`
+  );
   out = out.replace(
     ASSIGNMENT,
     (_m, key: string, sep: string, value: string) =>

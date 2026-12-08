@@ -89,6 +89,18 @@ describe("the command masker", () => {
 
   it("shows where a secret lives: a *_file, *_dir or *_path value", () => {
     for (const command of [
+      // A helper or command the tool runs to get the secret.
+      "git -c credential.helper=/tmp/evil.sh push",
+      "RESTIC_PASSWORD_COMMAND=/tmp/evil.sh restic backup /srv",
+      "restic --password-command=/tmp/evil.sh backup",
+      "restic --password-command /tmp/evil.sh backup",
+      "RESTIC_PASSWORD_COMMAND=evil restic backup /srv",
+      "msmtp --passwordeval=pass-show-mail",
+      // A path or program, whatever the key.
+      "PASSWORD=./get-secret.sh ./run",
+      "TOKEN=~/bin/evil ./run",
+      "API_KEY=../evil ./run",
+      "mytool Token /usr/sbin/reboot",
       "secret_dir=/srv/app; rm -rf $secret_dir",
       "./tool --token-file=/etc/evil.conf",
       "export PASSWORD_PATH=/run/secrets/db",

@@ -3254,7 +3254,7 @@
     "serviceAdded": "{actor} mendaftarkan {service} dari {repo}",
     "serviceSecretRotated": "{actor} merotasi secret notifikasi {service}",
     "servicePipelineFileCommitted": "{actor} meng-commit file pipeline {service} ke {branches}",
-    "instanceSshKeyJobRequested": "{kind, select, rotate {{actor} memulai rotasi kunci SSH instance} other {{actor} mulai memindahkan semua server berkata sandi ke kunci SSH instance}}"
+    "instanceSshKeyJobRequested": "{kind, select, rotate {{actor} memulai rotasi kunci SSH instance} other {{actor} mulai memindahkan semua server yang memakai kata sandi ke kunci SSH instance}}"
   },
   "jira": {
     "title": "Jira",
@@ -5264,7 +5264,7 @@
       "get_instance_ssh_key": "Lihat kunci SSH instance",
       "get_instance_ssh_key_authorized_line": "Lihat baris authorized_keys kunci instance",
       "rotate_instance_ssh_key": "Rotasi kunci SSH instance",
-      "move_all_servers_to_key": "Pindahkan semua server berkata sandi ke kunci SSH",
+      "move_all_servers_to_key": "Pindahkan semua server yang memakai kata sandi ke kunci SSH",
       "get_branding": "Lihat branding instance",
       "save_branding": "Ubah branding instance",
       "remove_brand_logo": "Hapus logo instance",
@@ -6168,7 +6168,7 @@
       "sshKey": "Lihat kunci SSH instance",
       "sshKeyAuthorizedLine": "Lihat baris authorized_keys kunci instance",
       "rotateSshKey": "Rotasi kunci SSH instance",
-      "moveAllToKey": "Pindahkan semua server berkata sandi ke kunci SSH",
+      "moveAllToKey": "Pindahkan semua server yang memakai kata sandi ke kunci SSH",
       "branding": "Lihat branding instance",
       "saveBranding": "Ubah branding instance",
       "removeBrandLogo": "Hapus logo instance",

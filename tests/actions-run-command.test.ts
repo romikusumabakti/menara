@@ -32,6 +32,10 @@ type Script = {
   hang?: boolean;
   /** The connection breaks after the output (the command had started). */
   lose?: boolean;
+  /** The channel closes with no exit status (a clean disconnect). */
+  noExit?: boolean;
+  /** The connection breaks after the exec request, before its answer. */
+  loseBeforeAnswer?: boolean;
 };
 
 const state = vi.hoisted(() => ({
@@ -76,6 +80,11 @@ vi.mock("@/lib/ssh-session", () => ({
     };
     client.exec = (command, cb) => {
       state.commands.push(command);
+      if (state.script.loseBeforeAnswer) {
+        client.emit("error", new Error("read ECONNRESET"));
+        cb(new Error("No response from server"), undefined);
+        return;
+      }
       const channel = new EventEmitter() as EventEmitter & {
         stderr: EventEmitter;
         end: () => void;
@@ -99,6 +108,12 @@ vi.mock("@/lib/ssh-session", () => ({
         if (hang) return;
         if (lose) {
           client.emit("error", new Error("read ECONNRESET"));
+          return;
+        }
+        if (state.script.noExit) {
+          // ssh2 emits the client's close, then closes the open channels.
+          client.emit("close");
+          channel.emit("close");
           return;
         }
         channel.emit("exit", code);
@@ -431,6 +446,27 @@ describe("the run_command action", () => {
       }),
     ]);
     expect(state.disposed).toBe(1);
+  });
+
+  it("records a channel closed without an exit status, or a link broken before the exec's answer, as outcome unknown", async () => {
+    for (const script of [{ noExit: true }, { loseBeforeAnswer: true }]) {
+      approved(true);
+      state.activity = [];
+      state.script = script;
+      expect(
+        await run({ command: "reboot" }),
+        JSON.stringify(script)
+      ).toMatchObject({
+        status: "refused",
+        code: "commandOutcomeUnknown",
+      });
+      expect(state.activity).toEqual([
+        expect.objectContaining({
+          action: "server.command",
+          data: expect.objectContaining({ outcome: "unknown" }),
+        }),
+      ]);
+    }
   });
 
   it("answers an unreachable server as a coded refusal, recording nothing", async () => {

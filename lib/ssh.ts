@@ -188,8 +188,9 @@ export type CappedRemoteResult = {
   /** The local wall clock ran out before the command ended. */
   timedOut: boolean;
   /**
-   * The connection failed after the command had started: it may have run,
-   * in whole or in part, and its outcome is unknown.
+   * The connection broke, or the channel closed without an exit status,
+   * after the exec request was sent: the command may have run, in whole or
+   * in part, and its outcome is unknown.
    */
   lost: boolean;
   /** Milliseconds from the command's start to its end (or cut-off). */
@@ -200,11 +201,12 @@ export type CappedRemoteResult = {
  * Runs `command` and collects its stdout and stderr together, in arrival
  * order, keeping at most `maxBytes` (the rest is read and discarded, so a
  * flood never sits in memory nor stalls the remote writer). Never throws on
- * a non-zero exit, on the local timeout, nor on a connection lost once the
- * command started (`lost`): it answers what arrived so far and closes the
- * connection. Closing does not stop the remote process (no pty, no
- * signal): bound it remotely too (a `timeout` wrapper). A failure before
- * the command started throws; nothing is logged.
+ * a non-zero exit, on the local timeout, nor on a connection that broke or
+ * ended without an exit status once the exec request was sent (`lost`): it
+ * answers what arrived so far and closes the connection. Closing does not
+ * stop the remote process (no pty, no signal): bound it remotely too (a
+ * `timeout` wrapper). A failure before the request (connect, handshake) or
+ * the server refusing the session throws; nothing is logged.
  */
 export async function runRemoteCommandCapped(
   target: SshTarget,
@@ -228,6 +230,9 @@ export async function runRemoteCommandCapped(
 
   let ssh: SshSession | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // `sent`: the exec request left; from then on a broken connection may
+  // have run the command (its outcome is unknown, never "nothing ran").
+  let sent = false;
   let startedAt: number | null = null;
   try {
     ssh = await openSsh(target, { readyTimeout: 5000 }, options.connect ?? {});
@@ -236,24 +241,34 @@ export async function runRemoteCommandCapped(
       { code: number | null } | "timeout" | "lost"
     >((resolve, reject) => {
       client.on("error", (error: Error) =>
-        startedAt === null ? reject(error) : resolve("lost")
+        sent ? resolve("lost") : reject(error)
       );
+      // ssh2 emits the client's close before it closes the open channels.
+      client.on("close", () => {
+        if (sent) resolve("lost");
+      });
       timer = setTimeout(() => resolve("timeout"), timeoutMs);
+      sent = true;
       client.exec(command, (err, channel) => {
         if (err) {
+          // The server refused the session: nothing ran.
           reject(err);
           return;
         }
         startedAt = Date.now();
+        // No exit status nor signal before the close: a disconnect (ssh2
+        // closes open channels when the connection ends), outcome unknown.
+        let exited = false;
         let code: number | null = null;
         // Every listener goes on before anything else: ssh2 can emit the
         // exit status in the same tick as this callback.
         channel.on("data", keep);
         channel.stderr.on("data", keep);
         channel.on("exit", (exitCode?: number | null) => {
+          exited = true;
           code = typeof exitCode === "number" ? exitCode : null;
         });
-        channel.on("close", () => resolve({ code }));
+        channel.on("close", () => resolve(exited ? { code } : "lost"));
         // No input: the command reads an immediate end of file.
         channel.end();
       });

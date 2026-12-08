@@ -582,6 +582,34 @@ describe("changing files", () => {
     ).toHaveLength(2000);
   });
 
+  it("masks a private key crossing the preview's cut: no body line shows", () => {
+    const body = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0t${String(i).padStart(4, "0")}`
+    );
+    const content = [
+      ...Array.from({ length: 200 }, (_, i) => `line ${i}`),
+      "-----BEGIN RSA PRIVATE KEY-----",
+      ...body,
+      "-----END RSA PRIVATE KEY-----",
+      "",
+    ].join("\n");
+    const begin = content.indexOf("-----BEGIN");
+    expect(begin).toBeLessThan(2000);
+    expect(content.indexOf("-----END")).toBeGreaterThan(2000);
+    const preview = String(
+      action("serverFiles.save").summary({
+        source: sftp,
+        path: "deploy/key.pem.txt",
+        content,
+      }).params.content
+    );
+    expect(preview.length).toBeLessThanOrEqual(2000);
+    expect(preview).toContain(`line 199\n${MASKED_VALUE}\n${MASKED_VALUE}`);
+    expect(preview).not.toContain("MIIE");
+  });
+
   it("binds the save's approval to the full content: any change is a new approval", () => {
     const hashOf = (content: string) =>
       canonicalInputHash(

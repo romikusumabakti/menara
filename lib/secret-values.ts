@@ -19,7 +19,8 @@ export const MASKED_VALUE = "••••";
 
 const KEY =
   "[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[A-Za-z0-9_.-]*";
-// A quoted value (its quotes kept) or a bare word up to a shell separator.
+// A quoted value (its quotes kept) or a bare word up to a quote, a space
+// or a shell separator (a bare word with `$` or a backtick stays shown).
 const VALUE = `'[^'\\n]*'|"[^"\\n]*"|[^\\s'";|&<>()]+`;
 
 /** `NAME=value`, `name: value`, `"name": "value"`, `--name=value`. */
@@ -31,18 +32,30 @@ const ASSIGNMENT = new RegExp(
 const OPTION = new RegExp(`(--?${KEY})([ \\t]+)(${VALUE})`, "gi");
 /** `Bearer …`, `Basic …`, `Token …`. */
 const AUTH_SCHEME = /\b(Bearer|Basic|Token)([ \t]+)([A-Za-z0-9._~+/=-]{8,})/g;
-/** The password of `scheme://user:password@host`. */
-const URL_PASSWORD = /(:\/\/[^\s:/@]+:)([^\s@/]+)(@)/g;
+/** The password of `scheme://user:password@host` (a plain one only). */
+const URL_PASSWORD = /(:\/\/[^\s:/@]+:)([^\s@/$`;|&<>()'"]+)(@)/g;
 const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const PEM_END = /-----END [A-Z ]*PRIVATE KEY-----/;
 const PEM_MARKER = /-----(?:BEGIN|END) [A-Z ]*PRIVATE KEY-----/g;
 const BASE64_LINE = /^[ \t]*[A-Za-z0-9+/=]{16,}[ \t]*$/;
 
-/** A quoted value keeps its quotes; a reference ($VAR, ${VAR}) is no value. */
-function maskValue(value: string): string {
+/**
+ * Text a shell may act on: an expansion or substitution ($, backtick), a
+ * separator, pipe or redirection. A value holding any of it is shown whole,
+ * whatever its quotes (single quotes nest in a double-quoted `sh -c`): a
+ * mask must never hide something that runs.
+ */
+const SHELL_ACTIVE = /[$`;|&<>\n]/;
+
+/** A key naming where a secret lives (a file, a folder), not the secret. */
+const LOCATION_KEY = /[_.-](?:file|dir|path)$/i;
+
+/** A quoted value keeps its quotes; a value the shell acts on stays shown. */
+function maskValue(key: string, value: string): string {
+  if (LOCATION_KEY.test(key)) return value;
   const quote = value[0] === "'" || value[0] === '"' ? value[0] : "";
   const inner = quote ? value.slice(1, -1) : value;
-  if (inner === "" || inner.startsWith("$")) return value;
+  if (inner === "" || SHELL_ACTIVE.test(inner)) return value;
   return `${quote}${MASKED_VALUE}${quote}`;
 }
 
@@ -73,12 +86,12 @@ export function maskSecretValues(text: string): string {
   out = out.replace(
     ASSIGNMENT,
     (_m, key: string, sep: string, value: string) =>
-      `${key}${sep}${maskValue(value)}`
+      `${key}${sep}${maskValue(key, value)}`
   );
   out = out.replace(OPTION, (_m, key: string, sep: string, value: string) =>
     value.startsWith("-")
       ? `${key}${sep}${value}`
-      : `${key}${sep}${maskValue(value)}`
+      : `${key}${sep}${maskValue(key, value)}`
   );
   return out;
 }

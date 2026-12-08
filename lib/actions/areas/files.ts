@@ -272,7 +272,8 @@ const save = fileAction({
   params: (input) => ({
     path: input.path,
     bytes: Buffer.byteLength(input.content, "utf8"),
-    content: maskSecretValues(input.content.slice(0, SAVE_PREVIEW_CHARS)),
+    // Masked whole, then cut: a key crossing the cut still has its END.
+    content: maskSecretValues(input.content).slice(0, SAVE_PREVIEW_CHARS),
   }),
   inputDisplay: { content: (value) => redactSecretLines(value).text },
   run: async (scope, input, via) => {

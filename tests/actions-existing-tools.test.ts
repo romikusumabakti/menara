@@ -293,6 +293,36 @@ const NEW_VARIABLE_TOOLS = [
   "set_variable_template",
   "delete_variable_template",
 ];
+const NEW_PROFILE_MAIL_TOOLS = [
+  "list_notifications",
+  "get_unread_notification_count",
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "get_notification_preferences",
+  "set_notification_preferences",
+  "get_my_profile",
+  "update_my_profile",
+  "set_my_status",
+  "clear_my_status",
+  "set_my_accent_color",
+  "set_my_motif",
+  "set_my_time_zone",
+  "set_my_locale",
+  "remove_my_avatar",
+  "is_mail_configured",
+  "list_mail",
+  "get_mail",
+  "get_mail_source",
+  "delete_mail",
+  "get_mailpit_settings",
+  "save_mailpit_settings",
+  "test_mailpit_connection",
+  "list_db_client_history",
+  "list_saved_queries",
+  "create_saved_query",
+  "update_saved_query",
+  "delete_saved_query",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -327,6 +357,7 @@ describe("the existing agent tools as actions", () => {
         NEW_ISSUE_AREA_TOOLS.length +
         NEW_KNOWLEDGE_TOOLS.length +
         NEW_VARIABLE_TOOLS.length +
+        NEW_PROFILE_MAIL_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -495,7 +526,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_ENVIRONMENT_TOOLS.includes(a.mcpName) &&
           !NEW_ISSUE_AREA_TOOLS.includes(a.mcpName) &&
           !NEW_KNOWLEDGE_TOOLS.includes(a.mcpName) &&
-          !NEW_VARIABLE_TOOLS.includes(a.mcpName)
+          !NEW_VARIABLE_TOOLS.includes(a.mcpName) &&
+          !NEW_PROFILE_MAIL_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

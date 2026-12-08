@@ -2151,7 +2151,14 @@
     "unknownServer": "No hay ningún servidor \"{name}\" en este entorno.",
     "unknownTunnel": "No hay ningún túnel remoto \"{name}\".",
     "unknownZone": "No hay ninguna zona \"{name}\".",
-    "variableEscrowedForAgents": "{name} está en custodia, así que los agentes no pueden cambiarla. Un administrador puede quitar la marca en la aplicación web."
+    "variableEscrowedForAgents": "{name} está en custodia, así que los agentes no pueden cambiarla. Un administrador puede quitar la marca en la aplicación web.",
+    "notificationNotFound": "No existe esa notificación.",
+    "notificationUpdateFailed": "No se pudieron actualizar las notificaciones.",
+    "mailNotConfigured": "Mailpit no está configurado para este entorno.",
+    "mailMessageNotFound": "Ese mensaje ya no existe.",
+    "mailpitRequestFailed": "Mailpit no pudo completar la solicitud: {message}",
+    "mailpitSettingsRejected": "No se guardaron los ajustes de Mailpit: {message}",
+    "mailpitConnectionFailed": "La prueba de conexión de Mailpit falló: {message}"
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -4973,7 +4980,35 @@
       "delete_variable": "Eliminar una variable de entorno",
       "list_variable_templates": "Listar las plantillas de variables de un servicio",
       "set_variable_template": "Definir una plantilla de variable de un servicio",
-      "delete_variable_template": "Eliminar una plantilla de variable de un servicio"
+      "delete_variable_template": "Eliminar una plantilla de variable de un servicio",
+      "list_notifications": "Listar mis notificaciones",
+      "get_unread_notification_count": "Contar mis notificaciones sin leer",
+      "mark_notification_read": "Marcar una notificación como leída",
+      "mark_all_notifications_read": "Marcar todas mis notificaciones como leídas",
+      "get_notification_preferences": "Consultar mis preferencias de notificación",
+      "set_notification_preferences": "Definir mis preferencias de notificación",
+      "get_my_profile": "Consultar mi perfil",
+      "update_my_profile": "Actualizar mi perfil",
+      "set_my_status": "Definir mi estado",
+      "clear_my_status": "Borrar mi estado",
+      "set_my_accent_color": "Definir mi color de acento",
+      "set_my_motif": "Definir mi motivo de fondo",
+      "set_my_time_zone": "Definir mi zona horaria",
+      "set_my_locale": "Definir mi idioma",
+      "remove_my_avatar": "Quitar mi avatar",
+      "is_mail_configured": "Comprobar si se captura el correo",
+      "list_mail": "Listar el correo capturado",
+      "get_mail": "Leer un mensaje capturado",
+      "get_mail_source": "Leer el código fuente de un mensaje capturado",
+      "delete_mail": "Eliminar correo capturado",
+      "get_mailpit_settings": "Consultar la conexión de Mailpit",
+      "save_mailpit_settings": "Guardar la conexión de Mailpit",
+      "test_mailpit_connection": "Probar una conexión de Mailpit",
+      "list_db_client_history": "Listar mi historial de ejecuciones SQL",
+      "list_saved_queries": "Listar consultas SQL guardadas",
+      "create_saved_query": "Guardar una consulta SQL",
+      "update_saved_query": "Cambiar una consulta SQL guardada",
+      "delete_saved_query": "Eliminar una consulta SQL guardada"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5072,7 +5107,7 @@
     "scopesHeading": "Esta aplicación podrá:",
     "alwaysIncluded": "Siempre incluido",
     "scopeRead": "Ver los proyectos, incidencias, entornos, despliegues, servidores, código y conocimiento que tú puedes ver",
-    "scopeDatabaseRead": "Leer bases de datos con el cliente de base de datos donde su acceso está activado, con tu nivel de acceso: tablas, filas y consultas de solo lectura (query_database)",
+    "scopeDatabaseRead": "Leer bases de datos con el cliente de base de datos donde su acceso está activado, con tu nivel de acceso: tablas, filas y consultas de solo lectura (query_database); también tu historial de ejecuciones SQL y tus consultas guardadas, que puede guardar, cambiar y eliminar (una eliminación espera tu aprobación)",
     "scopeDatabaseReadWarning": "Los resultados de las consultas se envían al modelo de IA que usa esta aplicación.",
     "scopeIssuesWrite": "Crear, cambiar y eliminar incidencias en tu nombre (comentarios, estados, ejecuciones de prueba, vistas guardadas, adjuntos y vínculos con Jira) y reconocer ejecuciones fallidas; los borrados y los cambios de vínculos con Jira esperan tu aprobación",
     "scopeDeploysWrite": "Desplegar y revertir, bloquear y desbloquear despliegues, y gestionar destinos de despliegue, versiones e importaciones de repositorios en tu nombre: en entornos de desarrollo, QA y sandbox directamente (los borrados y los desbloqueos forzados esperan tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
@@ -5402,7 +5437,12 @@
       "rollback": "Revertir una transacción de base de datos",
       "cancel": "Cancelar una consulta en curso",
       "enableAccess": "Activar el acceso del cliente de BD",
-      "disableAccess": "Desactivar el acceso del cliente de BD"
+      "disableAccess": "Desactivar el acceso del cliente de BD",
+      "history": "Listar mi historial de ejecuciones SQL",
+      "listSavedQueries": "Listar consultas SQL guardadas",
+      "createSavedQuery": "Guardar una consulta SQL",
+      "updateSavedQuery": "Cambiar una consulta SQL guardada",
+      "deleteSavedQuery": "Eliminar una consulta SQL guardada"
     },
     "databases": {
       "list": "Listar bases de datos",
@@ -5649,6 +5689,37 @@
       "list": "Listar las plantillas de variables de un servicio",
       "put": "Definir una plantilla de variable de un servicio",
       "delete": "Eliminar una plantilla de variable de un servicio"
+    },
+    "notifications": {
+      "list": "Listar mis notificaciones",
+      "unreadCount": "Contar mis notificaciones sin leer",
+      "markRead": "Marcar una notificación como leída",
+      "markAllRead": "Marcar todas mis notificaciones como leídas",
+      "getPreferences": "Consultar mis preferencias de notificación",
+      "setPreferences": "Definir mis preferencias de notificación"
+    },
+    "profile": {
+      "account": "Consultar mi perfil",
+      "update": "Actualizar mi perfil",
+      "setStatus": "Definir mi estado",
+      "clearStatus": "Borrar mi estado",
+      "setAccentColor": "Definir mi color de acento",
+      "setMotif": "Definir mi motivo de fondo",
+      "setTimeZone": "Definir mi zona horaria",
+      "setLocale": "Definir mi idioma",
+      "removeAvatar": "Quitar mi avatar"
+    },
+    "mail": {
+      "configured": "Comprobar si se captura el correo",
+      "list": "Listar el correo capturado",
+      "get": "Leer un mensaje capturado",
+      "source": "Leer el código fuente de un mensaje capturado",
+      "delete": "Eliminar correo capturado"
+    },
+    "mailpitSettings": {
+      "get": "Consultar la conexión de Mailpit",
+      "save": "Guardar la conexión de Mailpit",
+      "test": "Probar una conexión de Mailpit"
     }
   }
 }

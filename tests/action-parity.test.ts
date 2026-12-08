@@ -135,8 +135,7 @@ describe("route parity", () => {
       return exclusion !== undefined && exclusion.until === undefined;
     };
     // 12b: servers, Proxmox, tunnels, Cloudflare, S3, explorer, terminal,
-    // people and roles, projects and members, notifications, profile, mail,
-    // admin and instance.
+    // people and roles, projects and members, admin and instance.
     for (const key of [
       "POST /api/servers/create-server",
       "POST /api/proxmox/sync",
@@ -146,17 +145,8 @@ describe("route parity", () => {
       "GET /api/explorer/list-entries",
       "POST /api/users/invite-user",
       "POST /api/project-members/add-project-member",
-      "GET /api/notifications/list-notifications",
-      "POST /api/profile/update-profile",
-      "GET /api/mail/list-mail",
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",
-      // Ruling 37: the person's DB client history and saved queries.
-      "GET /api/db-client/history",
-      "GET /api/db-client/saved-queries",
-      "POST /api/db-client/saved-queries",
-      "PATCH /api/db-client/saved-queries/:id",
-      "DELETE /api/db-client/saved-queries/:id",
     ]) {
       expect(deferred(key), key).toBe(true);
     }
@@ -170,6 +160,10 @@ describe("route parity", () => {
       "POST /api/approvals/:id/decide",
       "POST /api/notifications/subscriptions",
       "POST /api/jira/webhook/:token",
+      // Live feeds and the Microsoft photo import (batch 12b).
+      "GET /api/notifications/stream",
+      "GET /api/environments/:environmentId/mail/events",
+      "POST /api/avatars/microsoft",
       "POST /api/deploy-hooks/builds",
       "POST /api/terminal/ticket",
       "POST /api/issues/:id/attachments",

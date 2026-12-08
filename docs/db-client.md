@@ -283,6 +283,8 @@ the Data and SQL tabs, as the person they act for:
 | `read_table`, `fetch_more_rows` | A table page; the next rows of a result | `database:read` |
 | `cancel_query` | Cancels the agent's running statement | `database:read` |
 | `rollback_transaction` | Rolls back the agent's own open transaction (never asks) | `database:read` |
+| `list_db_client_history` | The person's own SQL run history on a database (90 days, 50 a page) | `database:read` |
+| `list_saved_queries`, `create_saved_query`, `update_saved_query`, `delete_saved_query` | The saved queries of a project (own and shared); they change no database, so they need no DB client access and no environment rule; a delete asks for an approval | `database:read` |
 | `execute_sql` | Any statement | `databases:write` |
 | `apply_table_edits`, `commit_transaction` | Grid edits in a held transaction, and its commit | `databases:write` |
 

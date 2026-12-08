@@ -389,6 +389,23 @@ async function visibleSavedQuery(
   return row;
 }
 
+/**
+ * The project a saved query belongs to, for an agent call's permission
+ * pre-check; null when there is no such row. Reveals nothing by itself: the
+ * cores still refuse a private query of someone else (404).
+ */
+export async function savedQueryProjectIdOf(
+  id: string
+): Promise<string | null> {
+  if (!uuidSchema.safeParse(id).success) return null;
+  const [row] = await db
+    .select({ projectId: dbClientSavedQueries.projectId })
+    .from(dbClientSavedQueries)
+    .where(eq(dbClientSavedQueries.id, id))
+    .limit(1);
+  return row?.projectId ?? null;
+}
+
 /** Changes the caller's own saved query (dbClientSavedQueryReadOnly otherwise). */
 export async function updateSavedQueryFor(
   scope: AccessScope,

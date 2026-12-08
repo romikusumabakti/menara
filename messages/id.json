@@ -2151,7 +2151,14 @@
     "unknownServer": "Tidak ada server \"{name}\" di environment ini.",
     "unknownTunnel": "Tidak ada remote tunnel \"{name}\".",
     "unknownZone": "Tidak ada zona \"{name}\".",
-    "variableEscrowedForAgents": "{name} di-escrow, jadi agen tidak dapat mengubahnya. Admin dapat menghapus tanda tersebut di aplikasi web."
+    "variableEscrowedForAgents": "{name} di-escrow, jadi agen tidak dapat mengubahnya. Admin dapat menghapus tanda tersebut di aplikasi web.",
+    "notificationNotFound": "Notifikasi tidak ditemukan.",
+    "notificationUpdateFailed": "Notifikasi tidak dapat diperbarui.",
+    "mailNotConfigured": "Mailpit belum disiapkan untuk environment ini.",
+    "mailMessageNotFound": "Pesan itu sudah tidak ada.",
+    "mailpitRequestFailed": "Mailpit tidak dapat menyelesaikan permintaan: {message}",
+    "mailpitSettingsRejected": "Pengaturan Mailpit tidak disimpan: {message}",
+    "mailpitConnectionFailed": "Uji koneksi Mailpit gagal: {message}"
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -4973,7 +4980,35 @@
       "delete_variable": "Hapus variabel environment",
       "list_variable_templates": "Daftar template variabel layanan",
       "set_variable_template": "Atur template variabel layanan",
-      "delete_variable_template": "Hapus template variabel layanan"
+      "delete_variable_template": "Hapus template variabel layanan",
+      "list_notifications": "Daftar notifikasi saya",
+      "get_unread_notification_count": "Hitung notifikasi saya yang belum dibaca",
+      "mark_notification_read": "Tandai notifikasi sebagai dibaca",
+      "mark_all_notifications_read": "Tandai semua notifikasi saya sebagai dibaca",
+      "get_notification_preferences": "Lihat preferensi notifikasi saya",
+      "set_notification_preferences": "Atur preferensi notifikasi saya",
+      "get_my_profile": "Lihat profil saya",
+      "update_my_profile": "Perbarui profil saya",
+      "set_my_status": "Atur status saya",
+      "clear_my_status": "Hapus status saya",
+      "set_my_accent_color": "Atur warna aksen saya",
+      "set_my_motif": "Atur motif latar saya",
+      "set_my_time_zone": "Atur zona waktu saya",
+      "set_my_locale": "Atur bahasa saya",
+      "remove_my_avatar": "Hapus avatar saya",
+      "is_mail_configured": "Periksa apakah email ditangkap",
+      "list_mail": "Daftar email yang tertangkap",
+      "get_mail": "Baca pesan yang tertangkap",
+      "get_mail_source": "Baca sumber pesan yang tertangkap",
+      "delete_mail": "Hapus email yang tertangkap",
+      "get_mailpit_settings": "Lihat koneksi Mailpit",
+      "save_mailpit_settings": "Simpan koneksi Mailpit",
+      "test_mailpit_connection": "Uji koneksi Mailpit",
+      "list_db_client_history": "Daftar riwayat eksekusi SQL saya",
+      "list_saved_queries": "Daftar query SQL tersimpan",
+      "create_saved_query": "Simpan query SQL",
+      "update_saved_query": "Ubah query SQL tersimpan",
+      "delete_saved_query": "Hapus query SQL tersimpan"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5072,7 +5107,7 @@
     "scopesHeading": "Aplikasi ini akan dapat:",
     "alwaysIncluded": "Selalu disertakan",
     "scopeRead": "Melihat project, issue, environment, deploy, server, kode, dan pengetahuan yang bisa Anda lihat",
-    "scopeDatabaseRead": "Membaca database lewat DB client di environment yang akses DB client-nya aktif, sesuai level akses DB client Anda: tabel, baris, dan query baca saja (query_database)",
+    "scopeDatabaseRead": "Membaca database lewat DB client di environment yang akses DB client-nya aktif, sesuai level akses DB client Anda: tabel, baris, dan query baca saja (query_database); juga riwayat eksekusi SQL dan query tersimpan Anda, yang dapat disimpan, diubah, dan dihapus (penghapusan menunggu persetujuan Anda)",
     "scopeDatabaseReadWarning": "Hasil query dikirim ke model AI yang dipakai aplikasi ini.",
     "scopeIssuesWrite": "Membuat, mengubah, dan menghapus issue atas nama Anda (komentar, status, test run, tampilan tersimpan, lampiran, dan tautan Jira) serta menandai run gagal sudah ditangani; penghapusan dan perubahan tautan Jira menunggu persetujuan Anda",
     "scopeDeploysWrite": "Men-deploy dan me-rollback, mengunci dan membuka kunci deploy, serta mengelola target deploy, rilis, dan impor repository atas nama Anda: di environment dev, QA, dan sandbox langsung (penghapusan dan buka kunci paksa menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
@@ -5402,7 +5437,12 @@
       "rollback": "Batalkan (rollback) transaksi basis data",
       "cancel": "Hentikan kueri yang berjalan",
       "enableAccess": "Aktifkan akses DB client",
-      "disableAccess": "Nonaktifkan akses DB client"
+      "disableAccess": "Nonaktifkan akses DB client",
+      "history": "Daftar riwayat eksekusi SQL saya",
+      "listSavedQueries": "Daftar query SQL tersimpan",
+      "createSavedQuery": "Simpan query SQL",
+      "updateSavedQuery": "Ubah query SQL tersimpan",
+      "deleteSavedQuery": "Hapus query SQL tersimpan"
     },
     "databases": {
       "list": "Daftar database",
@@ -5649,6 +5689,37 @@
       "list": "Daftar template variabel layanan",
       "put": "Atur template variabel layanan",
       "delete": "Hapus template variabel layanan"
+    },
+    "notifications": {
+      "list": "Daftar notifikasi saya",
+      "unreadCount": "Hitung notifikasi saya yang belum dibaca",
+      "markRead": "Tandai notifikasi sebagai dibaca",
+      "markAllRead": "Tandai semua notifikasi saya sebagai dibaca",
+      "getPreferences": "Lihat preferensi notifikasi saya",
+      "setPreferences": "Atur preferensi notifikasi saya"
+    },
+    "profile": {
+      "account": "Lihat profil saya",
+      "update": "Perbarui profil saya",
+      "setStatus": "Atur status saya",
+      "clearStatus": "Hapus status saya",
+      "setAccentColor": "Atur warna aksen saya",
+      "setMotif": "Atur motif latar saya",
+      "setTimeZone": "Atur zona waktu saya",
+      "setLocale": "Atur bahasa saya",
+      "removeAvatar": "Hapus avatar saya"
+    },
+    "mail": {
+      "configured": "Periksa apakah email ditangkap",
+      "list": "Daftar email yang tertangkap",
+      "get": "Baca pesan yang tertangkap",
+      "source": "Baca sumber pesan yang tertangkap",
+      "delete": "Hapus email yang tertangkap"
+    },
+    "mailpitSettings": {
+      "get": "Lihat koneksi Mailpit",
+      "save": "Simpan koneksi Mailpit",
+      "test": "Uji koneksi Mailpit"
     }
   }
 }

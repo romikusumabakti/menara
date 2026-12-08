@@ -66,6 +66,17 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_document_revisions",
   "list_variables",
   "list_variable_templates",
+  "list_notifications",
+  "get_unread_notification_count",
+  "get_notification_preferences",
+  "get_my_profile",
+  "is_mail_configured",
+  "list_mail",
+  "get_mail",
+  "get_mail_source",
+  "get_mailpit_settings",
+  "list_db_client_history",
+  "list_saved_queries",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

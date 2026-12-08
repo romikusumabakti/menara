@@ -1,11 +1,16 @@
 import { ASSISTANT_ACTIONS } from "./areas/assistant";
 import { CLOCK_ACTIONS } from "./areas/clock";
 import { DATABASE_ACTIONS } from "./areas/databases";
-import { DB_CLIENT_AGENT_ACTIONS } from "./areas/db-client";
+import {
+  DB_CLIENT_AGENT_ACTIONS,
+  DB_CLIENT_EDITOR_ACTIONS,
+} from "./areas/db-client";
 import { DEPLOY_ACTIONS } from "./areas/deploys";
 import { ENVIRONMENT_ACTIONS } from "./areas/environments";
 import { ISSUE_ACTIONS } from "./areas/issues";
 import { KNOWLEDGE_ACTIONS } from "./areas/knowledge";
+import { MAIL_ACTIONS } from "./areas/mail";
+import { PROFILE_ACTIONS } from "./areas/profile";
 import { READ_ACTIONS } from "./areas/read";
 import { RUN_ACTIONS } from "./areas/runs";
 import { SERVICE_ACTIONS } from "./areas/services";
@@ -23,11 +28,14 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...DEPLOY_ACTIONS,
   ...DATABASE_ACTIONS,
   ...DB_CLIENT_AGENT_ACTIONS,
+  ...DB_CLIENT_EDITOR_ACTIONS,
   ...ENVIRONMENT_ACTIONS,
   ...SERVICE_ACTIONS,
   ...CLOCK_ACTIONS,
   ...RUN_ACTIONS,
   ...VARIABLE_ACTIONS,
+  ...PROFILE_ACTIONS,
+  ...MAIL_ACTIONS,
 ];
 
 registerActions([...AGENT_ACTIONS]);

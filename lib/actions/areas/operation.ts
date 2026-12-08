@@ -156,7 +156,8 @@ export type EnvironmentActionSpec<I extends z.ZodType<Where>, O> = {
   description: string;
   input: I;
   permission: ActionPermission;
-  risk: ActionRisk;
+  /** Per input when the input decides (a save that deletes when it empties). */
+  risk: ActionRisk | ((input: z.infer<I>) => ActionRisk);
   /** The UI requires a strong sign-in (per input); absent = never. */
   strong?: ActionDefinition<I>["strong"];
   /** Top-level input fields that set a secret (ActionDefinition). */

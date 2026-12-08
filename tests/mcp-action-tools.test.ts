@@ -659,6 +659,62 @@ function variableListing(scope: AccessScope): string[] {
   ];
 }
 
+// Batch 12b's own-data tools (every signed-in person), mail (project mail
+// statements; the connection settings are environment:update, read by the org
+// role too like the other reads) and the DB client's editor data (project
+// database:query, reads also by the org role).
+const OWN_DATA_TOOLS = [
+  "list_notifications",
+  "get_unread_notification_count",
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "get_notification_preferences",
+  "set_notification_preferences",
+  "get_my_profile",
+  "update_my_profile",
+  "set_my_status",
+  "clear_my_status",
+  "set_my_accent_color",
+  "set_my_motif",
+  "set_my_time_zone",
+  "set_my_locale",
+  "remove_my_avatar",
+];
+const MAIL_READS: Record<string, ProjectPermissions> = {
+  is_mail_configured: { mail: ["read"] },
+  list_mail: { mail: ["read"] },
+  get_mail: { mail: ["read"] },
+  get_mail_source: { mail: ["read"] },
+  get_mailpit_settings: { environment: ["update"] },
+  list_db_client_history: { database: ["query"] },
+  list_saved_queries: { database: ["query"] },
+};
+const MAIL_WRITES: Record<string, ProjectPermissions> = {
+  delete_mail: { mail: ["delete"] },
+  save_mailpit_settings: { environment: ["update"] },
+  test_mailpit_connection: { environment: ["update"] },
+  create_saved_query: { database: ["query"] },
+  update_saved_query: { database: ["query"] },
+  delete_saved_query: { database: ["query"] },
+};
+
+function profileMailListing(scope: AccessScope): string[] {
+  const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
+    Object.values(scope.projectRoles).some((role) =>
+      canProject(role, statement)
+    ) ||
+    (orgRoleToo && canProject(projectRoleForOrgRole(scope.orgRole), statement));
+  return [
+    ...OWN_DATA_TOOLS,
+    ...Object.entries(MAIL_READS)
+      .filter(([, statement]) => held(statement, true))
+      .map(([name]) => name),
+    ...Object.entries(MAIL_WRITES)
+      .filter(([, statement]) => held(statement, false))
+      .map(([name]) => name),
+  ];
+}
+
 // The Jira link card's tools: org integration admins (Ruling 33); the
 // changes need a strong sign-in, as the strong org writes are listed.
 const JIRA_LINK_TOOLS = [
@@ -704,6 +760,7 @@ function previousListing(scope: AccessScope): string[] {
     ...issueAreaListing(scope),
     ...knowledgeListing(scope),
     ...variableListing(scope),
+    ...profileMailListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

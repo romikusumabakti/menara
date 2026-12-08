@@ -540,10 +540,29 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     adoptPreviousCopyFor: /return recordFoundCopy\(scopeActor\(scope, via\),/,
     recordFoundCopy: /actor\.require\([\s\S]*database: \["drop"\]/,
   },
+  // The session wrappers and the agents' scope cores share one core each.
   "server/services/mailpit-settings.ts": {
-    getMailpitSettings: /environment: \["update"\]/,
-    saveMailpitSettings: /environment: \["update"\]/,
-    testMailpitConnection: /environment: \["update"\]/,
+    getMailpitSettings:
+      /return getMailpitSettingsFor\(\s*await accessScopeFromSession\(\)/,
+    getMailpitSettingsFor: /environment: \["update"\]/,
+    saveMailpitSettings:
+      /return saveMailpitSettingsFor\(\s*await accessScopeFromSession\(\)/,
+    saveMailpitSettingsFor: /environment: \["update"\]/,
+    testMailpitConnection:
+      /return testMailpitConnectionFor\(\s*await accessScopeFromSession\(\)/,
+    testMailpitConnectionFor: /environment: \["update"\]/,
+  },
+  "server/services/mail.ts": {
+    listMail: /return listMailFor\(await accessScopeFromSession\(\)/,
+    getMail: /return getMailFor\(await accessScopeFromSession\(\)/,
+    getMailSource:
+      /return getMailSourceFor\(\s*await accessScopeFromSession\(\)/,
+    deleteMail: /return deleteMailFor\(await accessScopeFromSession\(\)/,
+    listMailFor: /requireMail\(scope, environmentId\)/,
+    getMailFor: /requireMail\(scope, environmentId\)/,
+    getMailSourceFor: /requireMail\(scope, environmentId\)/,
+    deleteMailFor:
+      /requireMail\(scope, environmentId, \{ mail: \["delete"\] \}\)/,
   },
   // The session routes and the agents' scope cores share one core each
   // (database-actor's actors; an agent's org rights and strong sign-in
@@ -1348,10 +1367,16 @@ describe("API routers reach a guard", () => {
     expect(handler).toMatch(
       /resolveEnvByKeySlug\([\s\S]*requireProjectPage\(\{ environmentId \}\)/
     );
-    const mail = readFileSync("server/routes/mail.ts", "utf8");
-    const configured = mail.slice(mail.indexOf('"/configured"'));
+    const route = readFileSync("server/routes/mail.ts", "utf8");
+    expect(route.slice(route.indexOf('"/configured"'))).toMatch(
+      /isMailConfiguredFor\(\s*await accessScopeFromSession\(\)/
+    );
+    const configured = body(
+      readFileSync("server/services/mail.ts", "utf8"),
+      "isMailConfiguredFor"
+    );
     const guard = configured.search(
-      /requireProjectPage\(\{ environmentId \}, \{ mail: \["read"\] \}\)/
+      /requireProjectPermissionIn\(\s*scope,\s*\{ environmentId \},\s*\{ mail: \["read"\] \}/
     );
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(configured.indexOf("loadMailpitConfig("));

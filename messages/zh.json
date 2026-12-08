@@ -2151,7 +2151,14 @@
     "unknownServer": "此环境中没有名为“{name}”的服务器。",
     "unknownTunnel": "没有名为“{name}”的远程隧道。",
     "unknownZone": "没有名为“{name}”的区域。",
-    "variableEscrowedForAgents": "{name} 已托管，代理无法更改它。管理员可以在 Web 应用中清除该标记。"
+    "variableEscrowedForAgents": "{name} 已托管，代理无法更改它。管理员可以在 Web 应用中清除该标记。",
+    "notificationNotFound": "没有这条通知。",
+    "notificationUpdateFailed": "无法更新通知。",
+    "mailNotConfigured": "此环境尚未配置 Mailpit。",
+    "mailMessageNotFound": "该邮件已不存在。",
+    "mailpitRequestFailed": "Mailpit 无法完成请求：{message}",
+    "mailpitSettingsRejected": "未保存 Mailpit 设置：{message}",
+    "mailpitConnectionFailed": "Mailpit 连接测试失败：{message}"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -4973,7 +4980,35 @@
       "delete_variable": "删除环境变量",
       "list_variable_templates": "列出服务的变量模板",
       "set_variable_template": "设置服务的变量模板",
-      "delete_variable_template": "删除服务的变量模板"
+      "delete_variable_template": "删除服务的变量模板",
+      "list_notifications": "列出我的通知",
+      "get_unread_notification_count": "统计我的未读通知",
+      "mark_notification_read": "将通知标为已读",
+      "mark_all_notifications_read": "将我的所有通知标为已读",
+      "get_notification_preferences": "查看我的通知偏好",
+      "set_notification_preferences": "设置我的通知偏好",
+      "get_my_profile": "查看我的个人资料",
+      "update_my_profile": "更新我的个人资料",
+      "set_my_status": "设置我的状态",
+      "clear_my_status": "清除我的状态",
+      "set_my_accent_color": "设置我的强调色",
+      "set_my_motif": "设置我的背景图案",
+      "set_my_time_zone": "设置我的时区",
+      "set_my_locale": "设置我的语言",
+      "remove_my_avatar": "移除我的头像",
+      "is_mail_configured": "检查是否捕获邮件",
+      "list_mail": "列出已捕获的邮件",
+      "get_mail": "读取已捕获的邮件",
+      "get_mail_source": "读取已捕获邮件的源码",
+      "delete_mail": "删除已捕获的邮件",
+      "get_mailpit_settings": "查看 Mailpit 连接",
+      "save_mailpit_settings": "保存 Mailpit 连接",
+      "test_mailpit_connection": "测试 Mailpit 连接",
+      "list_db_client_history": "列出我的 SQL 运行历史",
+      "list_saved_queries": "列出已保存的 SQL 查询",
+      "create_saved_query": "保存 SQL 查询",
+      "update_saved_query": "修改已保存的 SQL 查询",
+      "delete_saved_query": "删除已保存的 SQL 查询"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5072,7 +5107,7 @@
     "scopesHeading": "此应用将能够：",
     "alwaysIncluded": "始终包含",
     "scopeRead": "查看你能看到的项目、问题、环境、部署、服务器、代码和知识库",
-    "scopeDatabaseRead": "在已开启数据库客户端访问的环境中，按你的数据库客户端访问级别通过数据库客户端读取数据库：表、行和只读查询（query_database）",
+    "scopeDatabaseRead": "在已开启数据库客户端访问的环境中，按你的数据库客户端访问级别通过数据库客户端读取数据库：表、行和只读查询（query_database）；以及你的 SQL 运行历史和已保存的查询，它可以保存、修改和删除（删除需等待你的批准）",
     "scopeDatabaseReadWarning": "查询结果会发送给此应用使用的 AI 模型。",
     "scopeIssuesWrite": "以你的身份创建、修改和删除问题（评论、状态、测试运行、已保存视图、附件和 Jira 关联），并确认失败的运行；删除和 Jira 关联的更改需你批准",
     "scopeDeploysWrite": "以你的身份部署和回滚、锁定和解锁部署，并管理部署目标、发布版本和仓库导入：开发、QA 和沙盒环境直接执行（删除和强制解锁需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
@@ -5402,7 +5437,12 @@
       "rollback": "回滚数据库事务",
       "cancel": "取消正在运行的查询",
       "enableAccess": "开启数据库客户端访问",
-      "disableAccess": "关闭数据库客户端访问"
+      "disableAccess": "关闭数据库客户端访问",
+      "history": "列出我的 SQL 运行历史",
+      "listSavedQueries": "列出已保存的 SQL 查询",
+      "createSavedQuery": "保存 SQL 查询",
+      "updateSavedQuery": "修改已保存的 SQL 查询",
+      "deleteSavedQuery": "删除已保存的 SQL 查询"
     },
     "databases": {
       "list": "列出数据库",
@@ -5649,6 +5689,37 @@
       "list": "列出服务的变量模板",
       "put": "设置服务的变量模板",
       "delete": "删除服务的变量模板"
+    },
+    "notifications": {
+      "list": "列出我的通知",
+      "unreadCount": "统计我的未读通知",
+      "markRead": "将通知标为已读",
+      "markAllRead": "将我的所有通知标为已读",
+      "getPreferences": "查看我的通知偏好",
+      "setPreferences": "设置我的通知偏好"
+    },
+    "profile": {
+      "account": "查看我的个人资料",
+      "update": "更新我的个人资料",
+      "setStatus": "设置我的状态",
+      "clearStatus": "清除我的状态",
+      "setAccentColor": "设置我的强调色",
+      "setMotif": "设置我的背景图案",
+      "setTimeZone": "设置我的时区",
+      "setLocale": "设置我的语言",
+      "removeAvatar": "移除我的头像"
+    },
+    "mail": {
+      "configured": "检查是否捕获邮件",
+      "list": "列出已捕获的邮件",
+      "get": "读取已捕获的邮件",
+      "source": "读取已捕获邮件的源码",
+      "delete": "删除已捕获的邮件"
+    },
+    "mailpitSettings": {
+      "get": "查看 Mailpit 连接",
+      "save": "保存 Mailpit 连接",
+      "test": "测试 Mailpit 连接"
     }
   }
 }

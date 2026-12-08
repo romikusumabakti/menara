@@ -425,6 +425,25 @@ const WRITE_TOOLS = [
   "import_variables",
   "set_env_file_managed",
   "delete_variable",
+  // Batch 12b: the person's own notifications, profile, mail, settings and
+  // saved queries.
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "set_notification_preferences",
+  "update_my_profile",
+  "set_my_status",
+  "clear_my_status",
+  "set_my_accent_color",
+  "set_my_motif",
+  "set_my_time_zone",
+  "set_my_locale",
+  "remove_my_avatar",
+  "delete_mail",
+  "save_mailpit_settings",
+  "test_mailpit_connection",
+  "create_saved_query",
+  "update_saved_query",
+  "delete_saved_query",
   "deploy",
   "rollback",
   "lock_deploys",
@@ -470,7 +489,22 @@ const WRITE_TOOLS = [
   "unacknowledge_runs",
 ];
 // What the UI asks only a session for (the person's own saved views).
-const SIGNED_IN_WRITE_TOOLS = ["create_saved_view", "delete_saved_view"];
+const SIGNED_IN_WRITE_TOOLS = [
+  "create_saved_view",
+  "delete_saved_view",
+  // The person's own notifications and profile (batch 12b).
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "set_notification_preferences",
+  "update_my_profile",
+  "set_my_status",
+  "clear_my_status",
+  "set_my_accent_color",
+  "set_my_motif",
+  "set_my_time_zone",
+  "set_my_locale",
+  "remove_my_avatar",
+];
 // The org admins' strong writes: not in WRITE_TOOLS, which the
 // default engineer must be listed (they need integration:manage or
 // server:manage); checked for an admin below.

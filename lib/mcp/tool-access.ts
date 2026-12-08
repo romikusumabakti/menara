@@ -1,5 +1,6 @@
 import type { ScopeChallengeHandler } from "@modelcontextprotocol/server";
 import "@/lib/actions/index";
+import { EDITOR_DATA_WRITE_IDS } from "@/lib/actions/areas/db-client";
 import { mayWrite, offeredTo } from "@/lib/actions/offer";
 import {
   type AnyActionDefinition,
@@ -52,10 +53,19 @@ const WRITE_SCOPES: Partial<Record<ActionArea, McpScope>> = {
 };
 
 /**
+ * DB client actions that write only the person's own editor data (saved
+ * queries): they change no database, so they need `database:read`, not
+ * `databases:write`.
+ */
+const EDITOR_DATA_WRITES: ReadonlySet<string> = new Set(EDITOR_DATA_WRITE_IDS);
+
+/**
  * The scope a call of the action needs: `read` for a read, except a DB
- * client read (`database:read`); its area's write scope otherwise.
+ * client read (`database:read`); its area's write scope otherwise (a saved
+ * query's write: `database:read`).
  */
 export function actionScope(def: AnyActionDefinition): McpScope {
+  if (EDITOR_DATA_WRITES.has(def.id)) return "database:read";
   if (!mayWrite(def)) {
     return def.area === "dbClient" ? "database:read" : "read";
   }

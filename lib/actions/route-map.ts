@@ -107,6 +107,35 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "DELETE /api/service-catalog/:componentKey/variable-templates/:name":
     "variableTemplates.delete",
 
+  // --- Notifications and the person's own profile --------------------------
+  "GET /api/notifications/list-notifications": "notifications.list",
+  "GET /api/notifications/get-unread-notification-count":
+    "notifications.unreadCount",
+  "POST /api/notifications/mark-notification-read": "notifications.markRead",
+  "POST /api/notifications/mark-all-notifications-read":
+    "notifications.markAllRead",
+  "GET /api/notifications/preferences": "notifications.getPreferences",
+  "PUT /api/notifications/preferences": "notifications.setPreferences",
+  "GET /api/profile/account": "profile.account",
+  "POST /api/profile/update-profile": "profile.update",
+  "POST /api/profile/set-status": "profile.setStatus",
+  "POST /api/profile/clear-status": "profile.clearStatus",
+  "POST /api/profile/set-accent-color": "profile.setAccentColor",
+  "POST /api/profile/set-motif": "profile.setMotif",
+  "POST /api/profile/set-my-time-zone": "profile.setTimeZone",
+  "PUT /api/profile/locale": "profile.setLocale",
+  "DELETE /api/avatars": "profile.removeAvatar",
+
+  // --- Environment mail (Mailpit) --------------------------------------------
+  "GET /api/mail/configured": "mail.configured",
+  "GET /api/mail/list-mail": "mail.list",
+  "GET /api/mail/get-mail": "mail.get",
+  "GET /api/mail/get-mail-source": "mail.source",
+  "POST /api/mail/delete-mail": "mail.delete",
+  "GET /api/mailpit-settings/get-mailpit-settings": "mailpitSettings.get",
+  "POST /api/mailpit-settings/save-mailpit-settings": "mailpitSettings.save",
+  "POST /api/mailpit-settings/test-mailpit-connection": "mailpitSettings.test",
+
   // --- Environments ---------------------------------------------------------
   "GET /api/environments/list-environments": "environments.list",
   "GET /api/environments/get-environment-by-id": "environments.list",
@@ -208,4 +237,10 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/db-client/edits/commit": "dbClient.commit",
   "POST /api/db-client/edits/rollback": "dbClient.rollback",
   "POST /api/db-client/cancel": "dbClient.cancel",
+  // The person's editor data: run history and saved queries.
+  "GET /api/db-client/history": "dbClient.history",
+  "GET /api/db-client/saved-queries": "dbClient.listSavedQueries",
+  "POST /api/db-client/saved-queries": "dbClient.createSavedQuery",
+  "PATCH /api/db-client/saved-queries/:id": "dbClient.updateSavedQuery",
+  "DELETE /api/db-client/saved-queries/:id": "dbClient.deleteSavedQuery",
 };

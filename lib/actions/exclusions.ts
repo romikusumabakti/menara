@@ -6,11 +6,11 @@
 //   - permanent (no `until`): what agents must never do or cannot use —
 //     sign-in and sessions, OAuth consent, approval decisions, push devices,
 //     inbound webhooks, the terminal ticket, binary uploads and downloads,
-//     secret values, archive file reads, the Assistant chat itself and the
-//     app's own UI plumbing;
+//     secret values, archive file reads, the Assistant chat itself, live
+//     event streams, the Microsoft photo import and the app's own UI
+//     plumbing;
 //   - `until: "12b"`: areas batch 12b brings to agents (servers and
-//     infrastructure, people and projects, notifications and profile, mail,
-//     admin and instance, the person's DB client history and saved queries).
+//     infrastructure, people and projects, admin and instance).
 //
 // The variables listing takes reveal=1 in the UI; its route maps to
 // list_variables, which never offers that switch (tests/action-parity.test.ts
@@ -212,6 +212,16 @@ const MILESTONES_COMPAT = excluded(
   ["GET /api/milestones/list-milestones"]
 );
 
+const LIVE_STREAMS_AND_IMPORTS = excluded(
+  "Live feeds and a third-party import: the notification bell's and the mail inbox's server-sent event streams only push \"something changed\" to an open browser tab (the list actions cover the data a request/response call can read), and importing the Microsoft photo uses the person's Microsoft sign-in token in a browser flow (an avatar upload is excluded as a binary upload).",
+  null,
+  [
+    "GET /api/notifications/stream",
+    "GET /api/environments/:environmentId/mail/events",
+    "POST /api/avatars/microsoft",
+  ]
+);
+
 // --- Batch 12b ---------------------------------------------------------------
 
 const INFRASTRUCTURE_12B = excluded(
@@ -351,58 +361,6 @@ const PEOPLE_PROJECTS_12B = excluded(
   ]
 );
 
-const NOTIFICATIONS_PROFILE_12B = excluded(
-  "The person's notifications, notification preferences and profile: batch 12b.",
-  "12b",
-  [
-    "GET /api/notifications/list-notifications",
-    "GET /api/notifications/get-unread-notification-count",
-    "GET /api/notifications/stream",
-    "GET /api/notifications/preferences",
-    "PUT /api/notifications/preferences",
-    "POST /api/notifications/mark-notification-read",
-    "POST /api/notifications/mark-all-notifications-read",
-    "GET /api/profile/account",
-    "POST /api/profile/update-profile",
-    "POST /api/profile/set-status",
-    "POST /api/profile/clear-status",
-    "POST /api/profile/set-accent-color",
-    "POST /api/profile/set-motif",
-    "POST /api/profile/set-my-time-zone",
-    "PUT /api/profile/locale",
-    "POST /api/avatars/microsoft",
-    "DELETE /api/avatars",
-  ]
-);
-
-const MAIL_12B = excluded(
-  "Environment mail (Mailpit): reading and deleting captured mail and its settings: batch 12b.",
-  "12b",
-  [
-    "GET /api/mail/configured",
-    "GET /api/mail/list-mail",
-    "GET /api/mail/get-mail",
-    "GET /api/mail/get-mail-source",
-    "POST /api/mail/delete-mail",
-    "GET /api/environments/:environmentId/mail/events",
-    "GET /api/mailpit-settings/get-mailpit-settings",
-    "POST /api/mailpit-settings/save-mailpit-settings",
-    "POST /api/mailpit-settings/test-mailpit-connection",
-  ]
-);
-
-const DB_CLIENT_EDITOR_12B = excluded(
-  "The person's DB client SQL history and saved queries: batch 12b. Agents run SQL with query_database and execute_sql today; their runs are not added to the person's history.",
-  "12b",
-  [
-    "GET /api/db-client/history",
-    "GET /api/db-client/saved-queries",
-    "POST /api/db-client/saved-queries",
-    "PATCH /api/db-client/saved-queries/:id",
-    "DELETE /api/db-client/saved-queries/:id",
-  ]
-);
-
 const ADMIN_12B = excluded(
   "Admin and instance settings: instance backups (incl. acknowledging their attention), updates, SSH key, branding, MCP switch, environment archives, Assistant settings, CI and Jira connections: batch 12b.",
   "12b",
@@ -466,12 +424,10 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...ASSISTANT_CHAT,
   ...UI_PLUMBING,
   ...MILESTONES_COMPAT,
+  ...LIVE_STREAMS_AND_IMPORTS,
   ...INFRASTRUCTURE_12B,
   ...PEOPLE_PROJECTS_12B,
-  ...NOTIFICATIONS_PROFILE_12B,
-  ...MAIL_12B,
   ...ADMIN_12B,
-  ...DB_CLIENT_EDITOR_12B,
 ];
 
 const byKey = new Map(

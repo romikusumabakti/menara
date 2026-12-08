@@ -5,6 +5,7 @@ import { targetNotFound } from "@/lib/actions/errors";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
 import type {
   ActionContext,
+  ActionDefinition,
   ActionRisk,
   AgentOutputFilter,
   TargetEnvironment,
@@ -40,6 +41,16 @@ import {
   rollbackFor,
   runQueryFor,
 } from "@/server/services/db-client";
+import {
+  createSavedQueryFor,
+  deleteSavedQueryFor,
+  listHistoryFor,
+  listSavedQueriesFor,
+  SAVED_QUERY_NAME_LIMIT,
+  SAVED_QUERY_TEXT_LIMIT,
+  savedQueryProjectIdOf,
+  updateSavedQueryFor,
+} from "@/server/services/db-client-queries";
 import { definedParams, refusingCoded, viewerRef, writeViaOf } from "./shared";
 
 // The DB client for agents (spec Goal 5b, batch 12a Ruling 3): the same
@@ -574,5 +585,225 @@ export const DB_CLIENT_AGENT_ACTIONS: AnyActionDefinition[] = [
         via: writeViaOf(ctx),
       });
     },
+  }),
+];
+
+// --- The person's editor data: run history and saved queries --------------------
+//
+// What the SQL tab keeps for the person (server/services/db-client-queries):
+// their own run history on a database and the saved queries of a project
+// (their own and the shared ones). Nothing here touches a database, so no
+// environment rule or DB client level rule applies (`environment: "none"`):
+// the permission is the UI's project database:query, and the scope is
+// database:read (lib/mcp/tool-access). Saved SQL and history pass the
+// secret-line filter. Agents' own runs are not added to the person's history.
+
+const QUERY_PERMISSION = { project: { database: ["query"] } } as const;
+const savedQueryId = uuidSchema.describe(
+  "The saved query's id, from list_saved_queries"
+);
+const savedQueryName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SAVED_QUERY_NAME_LIMIT)
+  .describe("The saved query's name");
+const savedQueryText = z
+  .string()
+  .min(1)
+  .max(SAVED_QUERY_TEXT_LIMIT)
+  .describe("The SQL to save");
+const savedQueryDatabase = z
+  .string()
+  .min(1)
+  .max(256)
+  .nullable()
+  .describe("The database it belongs to, or null for any in the environment");
+const EDITOR_TEXT: AgentOutputFilter = { secretLines: ["text"] };
+
+/** The environment's project, for the runner's permission pre-check. */
+const projectOfEnvironment = async (
+  input: { environment: string },
+  scope: AccessScope
+) => {
+  const environmentId = await environmentIdOfRef(scope, input.environment);
+  return environmentId ? { environmentId } : null;
+};
+
+/** The saved query's project, for the runner's permission pre-check. */
+const projectOfSavedQuery = async (input: { id: string }) => {
+  const projectId = await savedQueryProjectIdOf(input.id);
+  return projectId ? { projectId } : null;
+};
+
+/** The environment an editor-data call names, as the core wants it. */
+async function editorEnvironmentId(
+  scope: AccessScope,
+  input: { environment: string }
+): Promise<string> {
+  const id = await environmentIdOfRef(scope, input.environment);
+  if (!id) throw targetNotFound();
+  return id;
+}
+
+type EditorSpec<I extends z.ZodType, O> = {
+  id: string & `${string}.${string}`;
+  mcpName: string;
+  mcpTitle: string;
+  description: string;
+  input: I;
+  risk: ActionRisk;
+  idempotent?: boolean;
+  outputFilter?: AgentOutputFilter;
+  projectOf: ActionDefinition<I>["projectOf"];
+  params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
+  run(scope: AccessScope, input: z.infer<I>): Promise<O>;
+};
+
+function editorAction<I extends z.ZodType, O>(
+  spec: EditorSpec<I, O>
+): AnyActionDefinition {
+  return defineAction({
+    id: spec.id as `${string}.${string}`,
+    area: "dbClient",
+    titleKey: `actions.${spec.id}`,
+    description: spec.description,
+    input: spec.input,
+    permission: QUERY_PERMISSION,
+    strong: false,
+    environment: "none",
+    risk: spec.risk,
+    mcpName: spec.mcpName,
+    mcpTitle: spec.mcpTitle,
+    ...(spec.idempotent && { idempotent: true }),
+    ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
+    projectOf: spec.projectOf,
+    summary: (input: z.infer<I>) => ({
+      titleKey: `actions.${spec.id}`,
+      params: definedParams(spec.params?.(input) ?? {}),
+    }),
+    run: (scope: AccessScope, input: z.infer<I>) => spec.run(scope, input),
+  });
+}
+
+/** The ids of the actions that write the person's editor data, not a database. */
+export const EDITOR_DATA_WRITE_IDS: readonly string[] = [
+  "dbClient.createSavedQuery",
+  "dbClient.updateSavedQuery",
+  "dbClient.deleteSavedQuery",
+];
+
+export const DB_CLIENT_EDITOR_ACTIONS: AnyActionDefinition[] = [
+  editorAction({
+    id: "dbClient.history",
+    mcpName: "list_db_client_history",
+    mcpTitle: "List my SQL run history",
+    description:
+      "List the person's own SQL run history on one database of an environment, newest first, 50 per page (kept 90 days): the text, statement kinds, outcome, duration and rows affected. Pass nextBefore as before for older runs. Runs by agents are not in it. Lines that hold a secret are replaced.",
+    input: z.object({
+      environment: environmentArg,
+      database: z.string().min(1).max(256).describe("The database's name"),
+      before: uuidSchema
+        .optional()
+        .describe("An entry id from nextBefore: the page older than it"),
+    }),
+    risk: "read",
+    outputFilter: EDITOR_TEXT,
+    projectOf: projectOfEnvironment,
+    run: async (scope, input) =>
+      listHistoryFor(
+        scope,
+        await editorEnvironmentId(scope, input),
+        input.database,
+        input.before
+      ),
+  }),
+  editorAction({
+    id: "dbClient.listSavedQueries",
+    mcpName: "list_saved_queries",
+    mcpTitle: "List saved SQL queries",
+    description:
+      "List the saved SQL queries of an environment's project: the person's own and the ones others shared with the project (name, SQL, database, whether shared, author, and whether the person may edit or delete it). Lines that hold a secret are replaced.",
+    input: z.object({ environment: environmentArg }),
+    risk: "read",
+    outputFilter: EDITOR_TEXT,
+    projectOf: projectOfEnvironment,
+    run: async (scope, input) => ({
+      queries: await listSavedQueriesFor(
+        scope,
+        await editorEnvironmentId(scope, input)
+      ),
+    }),
+  }),
+  editorAction({
+    id: "dbClient.createSavedQuery",
+    mcpName: "create_saved_query",
+    mcpTitle: "Save a SQL query",
+    description:
+      "Save a SQL query for the person in an environment's project (at most 500 each); shared makes it visible to the project's members who may use the DB client. Saving runs nothing.",
+    input: z.object({
+      environment: environmentArg,
+      name: savedQueryName,
+      text: savedQueryText,
+      database: savedQueryDatabase.optional(),
+      shared: z
+        .boolean()
+        .optional()
+        .describe("Share it with the project (default false)"),
+    }),
+    risk: "write",
+    projectOf: projectOfEnvironment,
+    params: (input) => ({ name: input.name, environment: input.environment }),
+    run: async (scope, input) =>
+      createSavedQueryFor(scope, {
+        environmentId: await editorEnvironmentId(scope, input),
+        database: input.database ?? null,
+        name: input.name,
+        text: input.text,
+        shared: input.shared ?? false,
+      }),
+  }),
+  editorAction({
+    id: "dbClient.updateSavedQuery",
+    mcpName: "update_saved_query",
+    mcpTitle: "Change a saved SQL query",
+    description:
+      "Change the person's own saved query (name, SQL, database, shared); fields not named stay. Someone else's saved query cannot be changed.",
+    input: z
+      .object({
+        id: savedQueryId,
+        name: savedQueryName.optional(),
+        text: savedQueryText.optional(),
+        database: savedQueryDatabase.optional(),
+        shared: z.boolean().optional(),
+      })
+      .refine(
+        (input) =>
+          input.name !== undefined ||
+          input.text !== undefined ||
+          input.database !== undefined ||
+          input.shared !== undefined,
+        { message: "Name at least one field to change" }
+      ),
+    risk: "write",
+    idempotent: true,
+    projectOf: projectOfSavedQuery,
+    params: (input) => ({ id: input.id }),
+    run: async (scope, input) => {
+      const { id, ...patch } = input;
+      return updateSavedQueryFor(scope, id, patch);
+    },
+  }),
+  editorAction({
+    id: "dbClient.deleteSavedQuery",
+    mcpName: "delete_saved_query",
+    mcpTitle: "Delete a saved SQL query",
+    description:
+      "Delete a saved SQL query by its id from list_saved_queries: the person's own, or a shared one for an org admin (cannot be undone; waits for the person's approval).",
+    input: z.object({ id: savedQueryId }),
+    risk: "destructive",
+    projectOf: projectOfSavedQuery,
+    params: (input) => ({ id: input.id }),
+    run: async (scope, input) => deleteSavedQueryFor(scope, input.id),
   }),
 ];

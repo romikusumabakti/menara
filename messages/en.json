@@ -2151,7 +2151,14 @@
     "unknownServer": "No server \"{name}\" in this environment.",
     "unknownTunnel": "No remote tunnel \"{name}\".",
     "unknownZone": "No zone \"{name}\".",
-    "variableEscrowedForAgents": "{name} is escrowed, so agents cannot change it. An admin can clear the flag in the web app."
+    "variableEscrowedForAgents": "{name} is escrowed, so agents cannot change it. An admin can clear the flag in the web app.",
+    "notificationNotFound": "No such notification.",
+    "notificationUpdateFailed": "The notifications could not be updated.",
+    "mailNotConfigured": "Mailpit is not set up for this environment.",
+    "mailMessageNotFound": "That message no longer exists.",
+    "mailpitRequestFailed": "Mailpit could not complete the request: {message}",
+    "mailpitSettingsRejected": "The Mailpit settings were not saved: {message}",
+    "mailpitConnectionFailed": "The Mailpit connection test failed: {message}"
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -4973,7 +4980,35 @@
       "delete_variable": "Delete an environment variable",
       "list_variable_templates": "List a service's variable templates",
       "set_variable_template": "Set a service's variable template",
-      "delete_variable_template": "Delete a service's variable template"
+      "delete_variable_template": "Delete a service's variable template",
+      "list_notifications": "List my notifications",
+      "get_unread_notification_count": "Count my unread notifications",
+      "mark_notification_read": "Mark a notification read",
+      "mark_all_notifications_read": "Mark all my notifications read",
+      "get_notification_preferences": "Get my notification preferences",
+      "set_notification_preferences": "Set my notification preferences",
+      "get_my_profile": "Get my profile",
+      "update_my_profile": "Update my profile",
+      "set_my_status": "Set my status",
+      "clear_my_status": "Clear my status",
+      "set_my_accent_color": "Set my accent color",
+      "set_my_motif": "Set my background motif",
+      "set_my_time_zone": "Set my time zone",
+      "set_my_locale": "Set my language",
+      "remove_my_avatar": "Remove my avatar",
+      "is_mail_configured": "Check whether mail is captured",
+      "list_mail": "List captured mail",
+      "get_mail": "Read a captured message",
+      "get_mail_source": "Read a captured message's source",
+      "delete_mail": "Delete captured mail",
+      "get_mailpit_settings": "Get the Mailpit connection",
+      "save_mailpit_settings": "Save the Mailpit connection",
+      "test_mailpit_connection": "Test a Mailpit connection",
+      "list_db_client_history": "List my SQL run history",
+      "list_saved_queries": "List saved SQL queries",
+      "create_saved_query": "Save a SQL query",
+      "update_saved_query": "Change a saved SQL query",
+      "delete_saved_query": "Delete a saved SQL query"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5072,7 +5107,7 @@
     "scopesHeading": "This app will be able to:",
     "alwaysIncluded": "Always included",
     "scopeRead": "See projects, issues, environments, deploys, servers, code and knowledge you can see",
-    "scopeDatabaseRead": "Read databases through the DB client where DB client access is on, at your DB client access level: tables, rows and read-only queries (query_database)",
+    "scopeDatabaseRead": "Read databases through the DB client where DB client access is on, at your DB client access level: tables, rows and read-only queries (query_database); also your SQL run history and saved queries, which it may save, change and delete (a delete waits for your approval)",
     "scopeDatabaseReadWarning": "Query results are sent to the AI model this app uses.",
     "scopeIssuesWrite": "Create, change and delete issues as you (comments, statuses, test runs, saved views, attachments and Jira links) and acknowledge failed runs; deletes and Jira link changes wait for your approval",
     "scopeDeploysWrite": "Deploy and roll back, lock and unlock deploys, and manage deploy targets, releases and repository imports, as you: on dev, QA and sandbox environments directly (deletes and force-unlocks wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
@@ -5402,7 +5437,12 @@
       "rollback": "Roll back a database transaction",
       "cancel": "Cancel a running query",
       "enableAccess": "Turn on DB client access",
-      "disableAccess": "Turn off DB client access"
+      "disableAccess": "Turn off DB client access",
+      "history": "List my SQL run history",
+      "listSavedQueries": "List saved SQL queries",
+      "createSavedQuery": "Save a SQL query",
+      "updateSavedQuery": "Change a saved SQL query",
+      "deleteSavedQuery": "Delete a saved SQL query"
     },
     "databases": {
       "list": "List databases",
@@ -5649,6 +5689,37 @@
       "list": "List a service's variable templates",
       "put": "Set a service's variable template",
       "delete": "Delete a service's variable template"
+    },
+    "notifications": {
+      "list": "List my notifications",
+      "unreadCount": "Count my unread notifications",
+      "markRead": "Mark a notification read",
+      "markAllRead": "Mark all my notifications read",
+      "getPreferences": "Get my notification preferences",
+      "setPreferences": "Set my notification preferences"
+    },
+    "profile": {
+      "account": "Get my profile",
+      "update": "Update my profile",
+      "setStatus": "Set my status",
+      "clearStatus": "Clear my status",
+      "setAccentColor": "Set my accent color",
+      "setMotif": "Set my background motif",
+      "setTimeZone": "Set my time zone",
+      "setLocale": "Set my language",
+      "removeAvatar": "Remove my avatar"
+    },
+    "mail": {
+      "configured": "Check whether mail is captured",
+      "list": "List captured mail",
+      "get": "Read a captured message",
+      "source": "Read a captured message's source",
+      "delete": "Delete captured mail"
+    },
+    "mailpitSettings": {
+      "get": "Get the Mailpit connection",
+      "save": "Save the Mailpit connection",
+      "test": "Test a Mailpit connection"
     }
   }
 }

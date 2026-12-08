@@ -48,7 +48,8 @@ Exclusions are of two kinds:
   connected-app grants; deciding approvals; push device registration;
   inbound webhooks (CI, Jira); the terminal ticket; binary uploads and
   downloads (issue attachments, release binaries, knowledge assets, avatars,
-  explorer files, raw mail); secret values (variable reveal, the env-file
+  explorer files, raw mail); the live feeds (the notification bell's and the
+  mail inbox's event streams) and the Microsoft photo import; secret values (variable reveal, the env-file
   value preview, a variable import read from a server); files inside an
   environment archive; the Assistant's own chat; and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
@@ -56,9 +57,8 @@ Exclusions are of two kinds:
 - **Until batch 12b**: servers, database hosts, Proxmox, tunnels,
   Cloudflare, S3, the file explorer and environment provisioning, people,
   roles, invitations, projects, groups, members, sources and the service
-  catalog, notifications and profile, mail, admin and instance settings
-  (including instance backups and their acknowledgement), and the person's
-  DB client SQL history and saved queries.
+  catalog, and admin and instance settings (including instance backups and
+  their acknowledgement).
 
 The variables listing reveals values with `reveal=1` in the UI. Its route
 maps to `list_variables`, which never takes that switch and answers no value
@@ -212,6 +212,35 @@ templates are org `integration:manage`, which the UI asks a strong sign-in
 for: `list_variable_templates` reads under a strong-read grant (a secret
 template's default is never shown), `set_variable_template` and
 `delete_variable_template` wait for a strong approval each call.
+
+The person's own notifications and profile (`profile:write`) act on the
+signed-in person alone: no input names another person, so another person's
+notification is simply not found. `update_my_profile` names only the fields to
+change; `remove_my_avatar` waits for an approval. An agent's profile change
+shows on the activity feed with its channel; an agent token is the person's own
+consent, so the language switch the UI refuses during an impersonation has no
+agent counterpart.
+
+Captured mail (`mail:write` for the changes, `read` for the rest) follows the
+project's `mail:read` and `mail:delete` and the environment rule (reads work
+everywhere). `get_mail` returns the body as text (an HTML-only message is
+reduced to text with its links kept; at most 128 KiB), the headers and the
+attachments' names, never the attachments or inline images; `get_mail_source`
+is cut at 256 KiB. Subjects, snippets, bodies, headers and sources pass the
+secret-line filter, so a line holding a token (a reset link) is replaced; a
+login code in plain words is not recognised as a secret. Reading marks the
+message read in Mailpit, as the inbox does. `delete_mail` waits for an
+approval. The Mailpit connection (`get_mailpit_settings`,
+`save_mailpit_settings`, `test_mailpit_connection`; `environment:update`)
+never shows the password and takes it write-only; the test is an outbound
+request to a URL the call names, so it counts as a change.
+
+The DB client's saved queries and the person's run history
+(`list_db_client_history`, `list_saved_queries`, `create_saved_query`,
+`update_saved_query`, `delete_saved_query`) need `database:query` in the
+project and change no database, so they take the `database:read` scope and no
+environment rule; deleting a saved query waits for an approval. Runs by
+agents are not added to the person's history.
 
 ## Limits and audit
 

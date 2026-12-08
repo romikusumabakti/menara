@@ -432,11 +432,11 @@ function GlobalIssuesClient({
       )}
 
       {isBoard ? (
-        // The board has no bounded height of its own, so it gets the scroll
-        // container here; columns grow and this wrapper scrolls.
+        // A bounded flex column the board fills; the board does its own
+        // scrolling (per column, or one scroll for swimlanes).
         <div
           aria-busy={isPending || undefined}
-          className={`flex-1 min-h-0 overflow-y-auto transition-opacity ${
+          className={`flex flex-1 min-h-0 flex-col transition-opacity ${
             isPending ? "opacity-60" : ""
           }`}
         >

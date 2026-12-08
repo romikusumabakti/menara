@@ -2616,6 +2616,11 @@
     "globalTitle": "Issues",
     "globalSubtitle": "All issues across projects.",
     "columnProject": "Project",
+    "board": {
+      "cardMenu": "Issue actions for {key}",
+      "moveTo": "Move to",
+      "moved": "Moved to {status}"
+    },
     "boardEmpty": "Nothing here",
     "filterLabel": "Label",
     "allLabels": "All labels",

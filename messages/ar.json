@@ -2616,6 +2616,11 @@
     "globalTitle": "المشكلات",
     "globalSubtitle": "كل المشكلات عبر المشاريع.",
     "columnProject": "المشروع",
+    "board": {
+      "cardMenu": "إجراءات المشكلة {key}",
+      "moveTo": "نقل إلى",
+      "moved": "تم النقل إلى {status}"
+    },
     "boardEmpty": "لا شيء",
     "filterLabel": "التصنيف",
     "allLabels": "كل التصنيفات",

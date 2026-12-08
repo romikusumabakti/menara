@@ -3,12 +3,14 @@ import {
   dropTargetForElements,
   monitorForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
+import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   Bookmark,
   Bug,
   Layers,
   type LucideIcon,
+  MoreHorizontal,
   SquareCheck,
 } from "lucide-react";
 import * as React from "react";
@@ -22,6 +24,16 @@ import {
 import { LabelChips } from "@/components/label-ui";
 import { PersonPicker } from "@/components/person-picker";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -376,9 +388,61 @@ export function acceptsCard(
   return isCardDrag(source) && source.lane === column.lane;
 }
 
+/**
+ * The statuses a card in `from` can move to from its menu: the ones a column
+ * drop would take (every column of its own band but its own).
+ */
+export function moveTargets(from: Status): Status[] {
+  return STATUSES.filter((s) => dropStatus(from, s) !== null);
+}
+
+// The card's "⋯" menu: "Move to → status", the keyboard, touch and
+// screen-reader way to do what a drag does. Shown on hover and focus, and
+// always on touch screens, which have no hover.
+function IssueCardMenu({
+  issue,
+  label,
+  onMove,
+}: {
+  issue: BoardIssue;
+  label: string;
+  onMove: (id: string, status: Status) => void;
+}) {
+  const t = useTranslations("issues");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="ml-auto shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
+            aria-label={t("board.cardMenu", { key: label })}
+          />
+        }
+      >
+        <MoreHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>{t("board.moveTo")}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            {moveTargets(issue.status).map((s) => (
+              <DropdownMenuItem key={s} onClick={() => onMove(issue.id, s)}>
+                <span className={cn("size-2 rounded-full", STATUS_DOT[s])} />
+                {t(`status.${s}`)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 // Kanban-by-status board. Columns are the fixed status set; a card moves by
-// dragging it to another column, or by its own StatusSelect (the keyboard and
-// screen-reader way).
+// dragging it to another column, or by its own "⋯ → Move to" menu (the
+// keyboard and screen-reader way).
 function IssueCard({
   issue,
   lane,
@@ -393,6 +457,11 @@ function IssueCard({
   const t = useTranslations("issues");
   const ref = React.useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = React.useState(false);
+  const key = issueKey({
+    projectKey: issue.keyPrefix,
+    number: issue.number,
+    jiraKey: issue.jiraKey,
+  });
   React.useEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -414,7 +483,7 @@ function IssueCard({
       ref={ref}
       data-board-card=""
       className={cn(
-        "flex cursor-grab flex-col gap-2 rounded-md border bg-card p-2.5 active:cursor-grabbing",
+        "group flex shrink-0 cursor-grab flex-col gap-2 rounded-md border bg-card p-2.5 active:cursor-grabbing",
         dragging && "opacity-50"
       )}
     >
@@ -432,17 +501,14 @@ function IssueCard({
           draggable={false}
           className="font-mono text-sm text-muted-foreground hover:text-foreground hover:underline"
         >
-          {issueKey({
-            projectKey: issue.keyPrefix,
-            number: issue.number,
-            jiraKey: issue.jiraKey,
-          })}
+          {key}
         </Link>
         {showProject && issue.projectName ? (
           <span className="truncate text-[11px] text-muted-foreground">
             · {issue.projectName}
           </span>
         ) : null}
+        <IssueCardMenu issue={issue} label={key} onMove={onStatusChange} />
       </div>
       <Link
         href={`/${issue.keyPrefix}/issues/${issue.number}`}
@@ -473,35 +539,43 @@ function IssueCard({
           {issue.assignee ? <UserName user={issue.assignee} avatar /> : null}
         </div>
       ) : null}
-      <StatusSelect
-        variant="compact"
-        value={issue.status}
-        onChange={(s) => onStatusChange(issue.id, s)}
-      />
     </div>
   );
 }
 
 // The status-column kanban for one set of issues. Reused per swimlane band.
+// With `fill` (no swimlanes) the four columns fill the board's height from xl
+// up, each scrolling its own cards under a header that stays put; narrower,
+// the columns wrap into rows and the board scrolls as one.
 function StatusColumns({
   issues,
   lane = "",
+  fill = false,
   showProject,
   onStatusChange,
 }: {
   issues: BoardIssue[];
   lane?: string;
+  fill?: boolean;
   showProject: boolean;
   onStatusChange: (id: string, status: Status) => void;
 }) {
   const t = useTranslations("issues");
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div
+      className={cn(
+        "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4",
+        fill && "xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)]"
+      )}
+    >
       {STATUSES.map((status) => {
         const column = issues.filter((i) => i.status === status);
         return (
-          <div key={status} className="flex flex-col gap-2">
-            <div className="flex items-center gap-2 px-1">
+          <div
+            key={status}
+            className={cn("flex flex-col gap-2", fill && "xl:min-h-0")}
+          >
+            <div className="flex shrink-0 items-center gap-2 px-1">
               <span className={cn("size-2 rounded-full", STATUS_DOT[status])} />
               <span className="text-sm font-medium">
                 {t(`status.${status}`)}
@@ -510,7 +584,7 @@ function StatusColumns({
                 {column.length}
               </span>
             </div>
-            <ColumnDropZone status={status} lane={lane}>
+            <ColumnDropZone status={status} lane={lane} fill={fill}>
               {column.length === 0 ? (
                 <p className="px-1 py-4 text-center text-xs text-muted-foreground">
                   {t("boardEmpty")}
@@ -535,13 +609,17 @@ function StatusColumns({
 }
 
 // A status column's card list, highlighted while a card is dragged over it.
+// With `fill` it is also the column's scroll container, and a drag near its
+// top or bottom edge scrolls it.
 function ColumnDropZone({
   status,
   lane,
+  fill,
   children,
 }: {
   status: Status;
   lane: string;
+  fill: boolean;
   children: React.ReactNode;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
@@ -549,21 +627,37 @@ function ColumnDropZone({
   React.useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    return dropTargetForElements({
-      element,
-      getData: () => ({ status }),
-      canDrop: ({ source }) => acceptsCard(source.data, { lane }),
-      onDragEnter: () => setOver(true),
-      onDragLeave: () => setOver(false),
-      onDrop: () => setOver(false),
-    });
-  }, [status, lane]);
+    const canTake = (data: Record<string | symbol, unknown>) =>
+      acceptsCard(data, { lane });
+    const cleanups = [
+      dropTargetForElements({
+        element,
+        getData: () => ({ status }),
+        canDrop: ({ source }) => canTake(source.data),
+        onDragEnter: () => setOver(true),
+        onDragLeave: () => setOver(false),
+        onDrop: () => setOver(false),
+      }),
+    ];
+    if (fill) {
+      cleanups.push(
+        autoScrollForElements({
+          element,
+          canScroll: ({ source }) => canTake(source.data),
+        })
+      );
+    }
+    return () => {
+      for (const cleanup of cleanups) cleanup();
+    };
+  }, [status, lane, fill]);
   return (
     <div
       ref={ref}
       data-board-column={status}
       className={cn(
         "flex min-h-16 flex-col gap-2 rounded-lg border border-dashed p-2 transition-colors",
+        fill && "xl:min-h-0 xl:flex-1 xl:overflow-y-auto",
         over && "border-primary/50 bg-muted/50"
       )}
     >
@@ -598,7 +692,11 @@ function useCardDrops(onStatusChange: (id: string, status: Status) => void) {
 // Kanban-by-status board. Optional swimlanes split the issues into horizontal
 // bands by assignee, each an independent status kanban; a card moves by
 // dragging it to another status column (within its band; the band is not a
-// drop target for the assignee) or via its own StatusSelect.
+// drop target for the assignee) or via its own "Move to" menu.
+//
+// The board owns its scrolling: callers give it a bounded flex column and
+// it fills it. Without swimlanes each column scrolls on its own (from xl up);
+// with them the bands scroll together in one outer scroll.
 export function IssueBoard({
   issues,
   onStatusChange,
@@ -611,15 +709,49 @@ export function IssueBoard({
   swimlane?: Swimlane;
 }) {
   const t = useTranslations("issues");
-  useCardDrops(onStatusChange);
+  const [announcement, setAnnouncement] = React.useState("");
+  // One way to move a card, whether it was dropped or picked from its menu;
+  // the live region tells screen readers where it went.
+  const move = React.useCallback(
+    (id: string, status: Status) => {
+      onStatusChange(id, status);
+      setAnnouncement(t("board.moved", { status: t(`status.${status}`) }));
+    },
+    [onStatusChange, t]
+  );
+  useCardDrops(move);
+  const lanes = swimlane === "assignee";
+  // The outer scroll (the whole board below xl, the bands with swimlanes)
+  // scrolls too when a drag nears its edge. A ref callback, so it follows
+  // the root element when the swimlane mode swaps it.
+  const scrollRef = React.useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    return autoScrollForElements({
+      element,
+      canScroll: ({ source }) => isCardDrag(source.data),
+    });
+  }, []);
 
-  if (swimlane !== "assignee") {
+  const live = (
+    <p role="status" aria-live="polite" data-board-live="" className="sr-only">
+      {announcement}
+    </p>
+  );
+
+  if (!lanes) {
     return (
-      <StatusColumns
-        issues={issues}
-        showProject={showProject}
-        onStatusChange={onStatusChange}
-      />
+      <div
+        ref={scrollRef}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto xl:overflow-hidden"
+      >
+        {live}
+        <StatusColumns
+          issues={issues}
+          fill
+          showProject={showProject}
+          onStatusChange={move}
+        />
+      </div>
     );
   }
 
@@ -639,7 +771,11 @@ export function IssueBoard({
   });
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      ref={scrollRef}
+      className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto"
+    >
+      {live}
       {ordered.map((group) => (
         <div key={group} className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
@@ -652,7 +788,7 @@ export function IssueBoard({
             issues={groups.get(group) ?? []}
             lane={group}
             showProject={showProject}
-            onStatusChange={onStatusChange}
+            onStatusChange={move}
           />
         </div>
       ))}

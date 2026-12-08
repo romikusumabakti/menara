@@ -124,10 +124,12 @@ describe("issue selects compact variant", () => {
     ) ?? [];
 
   it("every inline issue select passes variant compact or cell", () => {
+    // Board cards have no inline select: they move through their "Move to"
+    // menu (tests/issues-board.test.tsx).
+    expect(inlineUses("components/issues-board.tsx")).toEqual([]);
     for (const file of [
       "components/global-issues-client.tsx",
       "components/issue-table-columns.tsx",
-      "components/issues-board.tsx",
     ]) {
       const uses = inlineUses(file);
       expect(uses.length, file).toBeGreaterThan(0);
@@ -136,7 +138,7 @@ describe("issue selects compact variant", () => {
     }
   });
 
-  it("table rows use the cell variant; cards and the board keep compact", () => {
+  it("table rows use the cell variant; cards keep compact", () => {
     // The three row controls of the shared issue table columns (global and
     // project lists).
     const columns = inlineUses("components/issue-table-columns.tsx");
@@ -147,8 +149,6 @@ describe("issue selects compact variant", () => {
     expect(global.filter((u) => u.includes('variant="compact"'))).toHaveLength(
       3
     );
-    for (const use of inlineUses("components/issues-board.tsx"))
-      expect(use).toContain('variant="compact"');
   });
 
   it("forms keep the default variant", () => {

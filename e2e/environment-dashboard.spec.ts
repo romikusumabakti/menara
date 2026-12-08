@@ -13,8 +13,10 @@ const RUN = Math.random().toString(36).slice(2, 6);
 const KEY = `DB${RUN.replace(/[0-9]/g, "X").toUpperCase()}`;
 const COMPONENT = `heron-${RUN}`;
 const TAG = "v7";
-// Long enough to overflow any row: the description must end in an ellipsis.
+// Long enough to overflow any row: the description must end in an ellipsis,
+// both for a name the browser may break at hyphens and for one it can't.
 const LONG_SERVICE_NAME = `api-${"long-".repeat(40)}`;
+const UNBROKEN_SERVICE_NAME = `db_${"unbroken".repeat(25)}`;
 const COMMIT = "d".repeat(40);
 
 let envSlug = "";
@@ -49,7 +51,7 @@ test.beforeAll(async ({ request }) => {
         url: "https://staging.example.com",
         dbServerId: serverId,
         dbServiceType: "docker",
-        dbServiceName: "db",
+        dbServiceName: UNBROKEN_SERVICE_NAME,
         dbType: "postgres",
         dbName: "app",
         dbBackupPath: "/backups",
@@ -192,37 +194,42 @@ test("the Services card header-to-first-row gap matches the Recent activity card
   expect(Math.abs(services - activity)).toBeLessThanOrEqual(8);
 });
 
-test("a long service name ends in an ellipsis on one line", async ({
-  page,
-}) => {
-  await page.goto(`/en/${KEY}/${envSlug}`);
-  const description = page
-    .locator('[data-slot="service-row"]')
-    .filter({ hasText: "api-long-" })
-    .locator('[data-slot="item-description"]');
-  await expect(description).toBeVisible();
-  const m = await description.evaluate((el) => {
-    const style = getComputedStyle(el);
-    return {
-      clipped:
-        el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
-      // Line-height may be "normal", so compare with the font size instead:
-      // one line is well under two font sizes tall.
-      oneLine: el.clientHeight < 2 * Number.parseFloat(style.fontSize),
-      // The ellipsis comes from a one-line clamp; `truncate` next to a
-      // two-line clamp (the old classes) leaves it at 2.
-      lineClamp: style.getPropertyValue("-webkit-line-clamp"),
-      overflow: style.overflow,
-      docOverflow:
-        document.documentElement.scrollWidth >
-        document.documentElement.clientWidth,
-    };
+for (const [label, name] of [
+  ["a long service name", LONG_SERVICE_NAME],
+  ["an unbroken service name", UNBROKEN_SERVICE_NAME],
+] as const) {
+  test(`${label} ends in an ellipsis on one line`, async ({ page }) => {
+    await page.goto(`/en/${KEY}/${envSlug}`);
+    const description = page
+      .locator('[data-slot="service-row"]')
+      .filter({ hasText: name.slice(0, 12) })
+      .locator('[data-slot="item-description"]');
+    await expect(description).toBeVisible();
+    const m = await description.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        clipped:
+          el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+        // Line-height may be "normal", so compare with the font size instead:
+        // one line is well under two font sizes tall.
+        oneLine: el.clientHeight < 2 * Number.parseFloat(style.fontSize),
+        // A line clamp ends a hyphenated name in "…" but cuts an unbroken
+        // one mid-word; only a one-line text-overflow ellipsis covers both.
+        textOverflow: style.textOverflow,
+        whiteSpace: style.whiteSpace,
+        overflow: style.overflow,
+        docOverflow:
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      };
+    });
+    expect(m).toEqual({
+      clipped: true,
+      oneLine: true,
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+      overflow: "hidden",
+      docOverflow: false,
+    });
   });
-  expect(m).toEqual({
-    clipped: true,
-    oneLine: true,
-    lineClamp: "1",
-    overflow: "hidden",
-    docOverflow: false,
-  });
-});
+}

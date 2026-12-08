@@ -328,10 +328,9 @@ const testZone = serverAction({
   description:
     "Check that an API token can reach a zone's DNS, without saving anything: answers ok, or Cloudflare's own message. Omit apiToken to test the stored one of the zone given by id (a zone without its own token is tested with the Cloudflare account's). Reads under your strong-read grant; needs tunnel:manage.",
   input: z.object({
-    zoneId: z
-      .string()
-      .max(64)
-      .describe("Cloudflare's zone id (32 hexadecimal characters)"),
+    zoneId: cloudflareZoneInputSchema.shape.zoneId.describe(
+      "Cloudflare's zone id (32 hexadecimal characters)"
+    ),
     apiToken: apiToken.optional(),
     id: zoneRowId
       .optional()
@@ -341,6 +340,8 @@ const testZone = serverAction({
   strong: true,
   risk: "read",
   writeOnlyInputs: ["apiToken"],
+  // Cloudflare's or the network's error text: a probe handles a token.
+  outputFilter: { secretLines: ["message"] },
   run: async (scope, input, ctx) =>
     testCloudflareZoneFor(scope, input, writeViaOf(ctx)),
 });

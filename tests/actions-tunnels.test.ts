@@ -853,6 +853,26 @@ describe("strong reads", () => {
     });
   });
 
+  it("redacts a probe failure that echoes the typed token", async () => {
+    grant();
+    dns.verify.mockRejectedValueOnce(
+      new Error(`Bad credentials\napi_token = ${TOKEN}`)
+    );
+    const result = await runAgentAction(
+      caller(admin),
+      "tunnels.testCloudflareZone",
+      { zoneId: CF_ZONE, apiToken: TOKEN }
+    );
+    expect(result).toMatchObject({
+      status: "ok",
+      output: {
+        ok: false,
+        message: expect.stringContaining("Bad credentials"),
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
   it("tests a stored zone's token by id", async () => {
     grant();
     state.lookups = [[{ apiToken: `enc:${TOKEN}` }]];
@@ -1285,6 +1305,23 @@ describe("zones", () => {
       }),
     });
     expect(JSON.stringify([result, state.activity])).not.toContain(TOKEN);
+  });
+
+  it("keeps a typed token masked on the runner path to the approval", async () => {
+    const input = { name: "acme.example", zoneId: CF_ZONE, apiToken: TOKEN };
+    await runAgentAction(caller(admin), "tunnels.createCloudflareZone", input);
+    const asked = approvals.requestApproval.mock.calls.at(-1)?.[0] as {
+      action: { summary: (input: unknown) => unknown };
+      input: unknown;
+    };
+    // The store files the summary the action builds from the runner's input.
+    const summary = JSON.stringify(asked.action.summary(asked.input));
+    expect(summary).toContain("[changed]");
+    expect(summary).not.toContain(TOKEN);
+    expect(
+      maskWriteOnly("create_cloudflare_zone", asked.input as Row)
+    ).toMatchObject({ apiToken: WRITE_ONLY_MASK });
+    expect(state.activity).toEqual([]);
   });
 
   it("refuses a zone without a token when no account is set up", async () => {

@@ -3127,6 +3127,7 @@
     "approvalDenied": "رفض {actor} {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
     "approvalExpired": "انتهت صلاحية موافقة على {action} لـ {actor} ({channel, select, assistant {المساعد} other {{client}}})",
     "approvalRevoked": "ألغى {actor} {action} لـ {channel, select, assistant {المساعد} other {{client}}}",
+    "approvalGrantEnded": "انتهى وصول القراءة الذي يتطلب تسجيل دخول قويًا، والذي منحه {actor} لـ {channel, select, assistant {المساعد} other {{client}}}",
     "databasePreviousCopyAdopted": "{actor} احتفظ بقاعدة البيانات الموجودة على الخادم كإصدار سابق لـ {database} في {environment}"
   },
   "jira": {

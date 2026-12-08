@@ -3127,6 +3127,7 @@
     "approvalDenied": "{actor} menolak {action} untuk {channel, select, assistant {Asisten} other {{client}}}",
     "approvalExpired": "Persetujuan {action} untuk {actor} kedaluwarsa ({channel, select, assistant {Asisten} other {{client}}})",
     "approvalRevoked": "{actor} mencabut {action} untuk {channel, select, assistant {Asisten} other {{client}}}",
+    "approvalGrantEnded": "Akses baca yang memerlukan sign-in yang kuat, yang diberikan {actor} kepada {channel, select, assistant {Asisten} other {{client}}}, telah berakhir",
     "databasePreviousCopyAdopted": "{actor} menyimpan database yang ditemukan di server sebagai versi sebelumnya dari {database} di {environment}"
   },
   "jira": {

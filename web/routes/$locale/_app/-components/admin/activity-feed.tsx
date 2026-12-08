@@ -574,6 +574,13 @@ function message(
         channel: String(d.channel),
         client: String(d.client ?? ""),
       });
+    // A strong-read grant reached the end of its 30 minutes.
+    case "approval.grantEnded":
+      return t("approvalGrantEnded", {
+        actor,
+        channel: String(d.channel),
+        client: String(d.client ?? ""),
+      });
     // Its owner ended an active strong-read grant early.
     case "approval.revoked":
       return t("approvalRevoked", {

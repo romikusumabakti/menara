@@ -3127,6 +3127,7 @@
     "approvalDenied": "{actor} 为{channel, select, assistant {助手} other {{client}}}拒绝了 {action}",
     "approvalExpired": "{actor} 的 {action} 批准已过期（{channel, select, assistant {助手} other {{client}}}）",
     "approvalRevoked": "{actor} 为{channel, select, assistant {助手} other {{client}}}撤销了 {action}",
+    "approvalGrantEnded": "{actor} 授予{channel, select, assistant {助手} other {{client}}}的需要强登录的读取访问权限已结束",
     "databasePreviousCopyAdopted": "{actor} 将服务器上发现的数据库保留为 {environment} 上 {database} 的先前版本"
   },
   "jira": {

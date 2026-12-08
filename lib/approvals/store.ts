@@ -544,7 +544,8 @@ export async function peekApproval(
 
 /**
  * Marks every open approval past its lifetime `expired` and audits each
- * (`approval.expired`). Runs on every read and from the job runner; the
+ * (`approval.expired`; an approved strong-read grant at its end,
+ * `approval.grantEnded`). Runs on every read and from the job runner; the
  * number of rows it ended.
  */
 export async function expireStaleApprovals(): Promise<number> {
@@ -564,12 +565,18 @@ export async function expireStaleApprovals(): Promise<number> {
       channel: agentApprovals.channel,
       clientName: agentApprovals.clientName,
       conversationId: agentApprovals.conversationId,
+      kind: agentApprovals.kind,
+      decidedAt: agentApprovals.decidedAt,
     });
+  // An approved grant reaching its 30 minutes ended as granted: it was no
+  // undecided approval that lapsed (and no chat answer still awaits it).
+  const grantEnded = (row: (typeof ended)[number]) =>
+    row.kind === "strongReads" && row.decidedAt !== null;
   await Promise.all(
     ended.map((row) =>
       recordActivity({
         actorId: row.userId,
-        action: "approval.expired",
+        action: grantEnded(row) ? "approval.grantEnded" : "approval.expired",
         entityType: "approval",
         entityId: row.id,
         data: {
@@ -582,7 +589,7 @@ export async function expireStaleApprovals(): Promise<number> {
   );
   await continueAssistantTurns(
     ended
-      .filter((row) => row.channel === "assistant")
+      .filter((row) => row.channel === "assistant" && !grantEnded(row))
       .map((row) => ({
         id: row.id,
         conversationId: row.conversationId,

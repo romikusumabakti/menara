@@ -85,7 +85,8 @@ export function ApprovalCard({
   const lapsed = (pending || granted) && left <= 0;
   const active = granted && !lapsed;
   const status = lapsed ? "expired" : approval.status;
-  const minutes = Number(approval.summary.params.minutes ?? 30);
+  // A grant's row always carries its minutes (the store's grant summary).
+  const minutes = Number(approval.summary.params.minutes);
   const needsStrongSignIn =
     strongRefused ||
     (approval.strong && !isStrongSignIn(me?.session.signInMethod));

@@ -656,7 +656,25 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
       expect(next).toMatchObject({ reused: false });
       expect(next.id).not.toBe(out.id);
       expect(await row(out.id)).toMatchObject({ status: "expired" });
-      expect(await activity("approval.expired")).toHaveLength(1);
+      // It ended as granted: its own activity row, not an undecided lapse.
+      expect(await activity("approval.grantEnded")).toEqual([
+        expect.objectContaining({
+          actorId: OWNER,
+          entityId: out.id,
+          data: {
+            action: "grant.strongReads",
+            channel: "mcp",
+            client: "ACME Agent",
+          },
+        }),
+      ]);
+      expect(await activity("approval.expired")).toHaveLength(0);
+      // A grant nobody decided lapses like any approval.
+      await lapse(next.id);
+      await store.expireStaleApprovals();
+      expect(await activity("approval.expired")).toEqual([
+        expect.objectContaining({ entityId: next.id }),
+      ]);
     });
 
     it("belongs to its client, channel and person only", async () => {

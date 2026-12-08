@@ -3127,6 +3127,7 @@
     "approvalDenied": "{actor} denied {action} for {channel, select, assistant {the Assistant} other {{client}}}",
     "approvalExpired": "An approval of {action} for {actor} expired ({channel, select, assistant {Assistant} other {{client}}})",
     "approvalRevoked": "{actor} revoked {action} for {channel, select, assistant {the Assistant} other {{client}}}",
+    "approvalGrantEnded": "The read access that needs a strong sign-in, given by {actor} to {channel, select, assistant {the Assistant} other {{client}}}, ended",
     "databasePreviousCopyAdopted": "{actor} kept the database found on the server as the previous version of {database} on {environment}"
   },
   "jira": {

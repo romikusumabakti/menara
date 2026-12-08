@@ -393,6 +393,16 @@ describe("grant and scope messages", () => {
       });
       expect(row).toContain("Ada");
       expect(row).toContain("ACME Agent");
+      for (const channel of ["mcp", "assistant"]) {
+        const ended = format(m.activity?.approvalGrantEnded, locale, {
+          actor: "Ada",
+          channel,
+          client: "ACME Agent",
+        });
+        expect(ended).toContain("Ada");
+        if (channel === "mcp") expect(ended).toContain("ACME Agent");
+        else expect(ended).not.toContain("ACME Agent");
+      }
       for (const key of NEW_SCOPE_KEYS) {
         format(m.oauthConsent?.[key], locale);
       }
@@ -406,6 +416,9 @@ describe("grant and scope messages", () => {
       en.actionErrors?.approvalNotRevocable
     );
     expect(id.activity?.approvalRevoked).not.toBe(en.activity?.approvalRevoked);
+    expect(id.activity?.approvalGrantEnded).not.toBe(
+      en.activity?.approvalGrantEnded
+    );
     expect(
       (id.approvals as { grant: Record<string, string> }).grant.scope
     ).not.toBe((en.approvals as { grant: Record<string, string> }).grant.scope);
@@ -425,5 +438,8 @@ describe("the revoked activity row", () => {
     );
     expect(feed).toContain('case "approval.revoked"');
     expect(feed).toContain('t("approvalRevoked"');
+    expect(activityArea("approval.grantEnded")).toBe("instance");
+    expect(feed).toContain('case "approval.grantEnded"');
+    expect(feed).toContain('t("approvalGrantEnded"');
   });
 });

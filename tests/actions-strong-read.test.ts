@@ -334,7 +334,37 @@ describe("a strong read through the agent runner", () => {
     expect(
       await runAgentAction(mcp(), "server.readFile", { path: "/a" })
     ).toMatchObject({ status: "refused", code: "approvalDenied" });
-    expect(fake.grants).toHaveLength(1);
+    // The Assistant's card request answers the denial too.
+    const chat = assistant();
+    await requestAgentApproval(chat, "server.readFile", { path: "/a" });
+    (fake.grants.at(-1) as Grant).status = "denied";
+    expect(
+      await requestAgentApproval(chat, "server.readFile", { path: "/a" })
+    ).toMatchObject({
+      status: "refused",
+      code: "approvalDenied",
+      params: { approvalId: "grant-2" },
+    });
+    expect(fake.grants).toHaveLength(2);
+  });
+
+  it("refuses a continuation that names another grant than the active one", async () => {
+    const caller = assistant();
+    await requestAgentApproval(caller, "server.readFile", { path: "/a" });
+    approve("grant-1");
+    expect(
+      await runAgentAction(
+        caller,
+        "server.readFile",
+        { path: "/a" },
+        { preApproved: "grant-other" }
+      )
+    ).toMatchObject({
+      status: "refused",
+      code: "approvalMismatch",
+      params: { approvalId: "grant-other" },
+    });
+    expect(seen.ctx).toBeUndefined();
   });
 
   it("refuses a strong read the person's role could never make, before any grant", async () => {

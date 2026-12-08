@@ -291,6 +291,10 @@ async function runChecked(
       if (denied) throw approvalDenied(denied);
       return askForGrant(caller);
     }
+    // A continuation names the grant it waited for: the binding's active one.
+    if (opts.preApproved && grant.id !== opts.preApproved) {
+      throw approvalMismatch(opts.preApproved);
+    }
     via = { ...caller.via, strongReadGrant: grant };
   }
   let approvalId: string | undefined;
@@ -396,6 +400,11 @@ export async function requestAgentApproval(
       call.strongRead &&
       !(await activeStrongReadGrant(grantBindingOf(caller)))
     ) {
+      // A recent denial answers as it does for the call itself.
+      const denied = await recentlyDeniedStrongReadGrant(
+        grantBindingOf(caller)
+      );
+      if (denied) throw approvalDenied(denied);
       return askForGrant(caller);
     }
     if (!call.approval.needed) {

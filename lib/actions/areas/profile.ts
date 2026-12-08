@@ -95,6 +95,18 @@ function ownAction<I extends z.ZodType, O>(
   });
 }
 
+/**
+ * The refusals of the own-profile and notification cores, by code (each is
+ * an `actionErrors` key).
+ */
+export const REFUSALS: readonly string[] = [
+  "invalidInput",
+  "nameTaken",
+  "statusExpired",
+  "notificationNotFound",
+  "notificationUpdateFailed",
+];
+
 /** An own-profile core's refusal as a coded one; its code is the actionErrors key. */
 function outcomeOrRefuse(outcome: ProfileOutcome): void {
   if (outcome.ok) return;

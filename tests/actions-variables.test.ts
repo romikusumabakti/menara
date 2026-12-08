@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
 import { SUMMARY_SECRET_CHANGED } from "@/lib/actions/types";
@@ -1040,5 +1041,31 @@ describe("variable templates (org integration:manage, strong)", () => {
       output: { deleted: true, component: "acme-backend", name: "APP_URL" },
     });
     expect(state.templates).toEqual([]);
+  });
+});
+
+describe("the variables refusal codes", () => {
+  it.each(["ar", "en", "es", "id", "zh"])(
+    "words every code the variables actions can emit in %s",
+    async (locale) => {
+      const { REFUSALS } = await import("@/lib/actions/areas/variables");
+      const messages = JSON.parse(
+        readFileSync(`messages/${locale}.json`, "utf8")
+      ) as { actionErrors?: Record<string, unknown> };
+      for (const code of REFUSALS) {
+        expect(messages.actionErrors?.[code], `${locale} ${code}`).toBeTypeOf(
+          "string"
+        );
+      }
+    }
+  );
+});
+
+describe("a variable issue's refusal", () => {
+  it("names the variable in its params, for the localized words", async () => {
+    const { variableIssueError } = await import("@/server/services/variables");
+    expect(
+      variableIssueError({ name: "API_KEY", code: "variableDuplicate" })
+    ).toMatchObject({ code: "variableDuplicate", params: { name: "API_KEY" } });
   });
 });

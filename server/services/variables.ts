@@ -953,7 +953,8 @@ export function variableIssueError(issue: {
   return new CodedHTTPException(
     status,
     issue.code,
-    issue.code === "variableRequired" ? `${message}${issue.name}` : message
+    issue.code === "variableRequired" ? `${message}${issue.name}` : message,
+    { name: issue.name }
   );
 }
 

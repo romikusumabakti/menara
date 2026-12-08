@@ -39,6 +39,21 @@ import { newValues } from "./shared";
 // (attachment names only). Reading a message marks it read in Mailpit, as
 // opening it in the inbox does. The live inbox feed (SSE) stays the UI's.
 
+/**
+ * The refusals of the inbox and Mailpit settings cores, by code (each is an
+ * `actionErrors` key), with the environment's name.
+ */
+export const REFUSALS: readonly string[] = [
+  "invalidInput",
+  "unknownProject",
+  "unknownEnvironment",
+  "mailNotConfigured",
+  "mailMessageNotFound",
+  "mailpitRequestFailed",
+  "mailpitSettingsRejected",
+  "mailpitConnectionFailed",
+];
+
 const MAIL_READ: ActionPermission = { project: { mail: ["read"] } };
 const MAIL_DELETE: ActionPermission = { project: { mail: ["delete"] } };
 const SETTINGS: ActionPermission = { project: { environment: ["update"] } };

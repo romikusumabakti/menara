@@ -86,6 +86,28 @@ function knowledgeAction<I extends z.ZodType>(def: {
   });
 }
 
+/**
+ * The refusals of the knowledge cores and tool cores, by code (each is an
+ * `actionErrors` key): a collection or document named that the person does
+ * not see, a stale version, an edit that does not apply, a core's failed
+ * result (toolRefused, invalidRequest).
+ */
+export const REFUSALS: readonly string[] = [
+  "invalidInput",
+  "toolRefused",
+  "invalidRequest",
+  "knowledgeVisibilityInvalid",
+  "unknownCollection",
+  "ambiguousCollection",
+  "documentNotFound",
+  "versionConflict",
+  "nothingToUpdate",
+  "documentHasHiddenText",
+  "editNoMatch",
+  "editAmbiguous",
+  "editEmpty",
+];
+
 const KNOWLEDGE_READ = { org: { knowledge: ["read"] } } as const;
 // The history page needs write, not just read (as the UI).
 const KNOWLEDGE_WRITE = { org: { knowledge: ["write"] } } as const;

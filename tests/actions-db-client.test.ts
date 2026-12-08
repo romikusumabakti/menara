@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { HTTPException } from "hono/http-exception";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessScope } from "@/lib/access-scope";
@@ -678,4 +679,21 @@ describe("edits and transactions", () => {
       }
     );
   });
+});
+
+describe("the DB client refusal codes", () => {
+  it.each(["ar", "en", "es", "id", "zh"])(
+    "words every code the DB client actions can emit in %s",
+    async (locale) => {
+      const { REFUSALS } = await import("@/lib/actions/areas/db-client");
+      const messages = JSON.parse(
+        readFileSync(`messages/${locale}.json`, "utf8")
+      ) as { actionErrors?: Record<string, unknown> };
+      for (const code of REFUSALS) {
+        expect(messages.actionErrors?.[code], `${locale} ${code}`).toBeTypeOf(
+          "string"
+        );
+      }
+    }
+  );
 });

@@ -40,6 +40,7 @@ import {
   getProvisioningFor,
   startProvisioningFor,
 } from "@/server/services/provisioning";
+import { VARIABLE_ERRORS } from "@/server/services/variables";
 import {
   definedParams,
   environmentKindOf,
@@ -84,45 +85,49 @@ const INTEGRATION_MANAGE: ActionPermission = {
 /**
  * The refusals of the setup and provisioning cores, by code (each is an
  * `actionErrors` key): the coded ones the cores throw, the codes a setup
- * refuses with (SETUP_ERRORS), and those of a repository's detection.
+ * refuses with (SETUP_ERRORS), those of a repository's detection, and its
+ * variables' (VARIABLE_ERRORS).
  */
-export const REFUSALS: Record<string, [ContentfulStatusCode, string]> = {
-  invalidInput: [400, "The input is invalid"],
-  teardownRunning: [409, "The environment is being torn down"],
-  provisioningRunning: [409, "Provisioning is already running"],
-  provisioningPlanRefused: [422, "The environment cannot be provisioned yet"],
-  pipelineForbidden: [403, "Choosing a pipeline needs integration:manage"],
-  repoNotFound: [404, "The CI server does not list this repository"],
-  repoUnreadable: [400, "Menara cannot read this repository's files"],
-  ciUnavailable: [502, "The CI server could not be reached"],
-  componentNotInSources: [409, "That service is not a source of the project"],
-  nameTaken: [409, "The project already has an environment of this name"],
-  domainTaken: [409, "The address is already taken"],
-  serverNotFound: [404, "No such server"],
-  environmentNameTaken: [
-    409,
-    "The project already has an environment of this name",
-  ],
-  environmentSlugTaken: [409, "Another environment has this URL name"],
-  environmentSlugAliasTaken: [409, "Another environment used this URL name"],
-  backendServiceRequired: [400, "Name the backend service's container"],
-  serviceNameInUse: [409, "Another environment uses this container"],
-  backupNeedsSharedDb: [
-    400,
-    "Backing up before a deploy needs a shared database",
-  ],
-  sharedDeployDir: [409, "Another environment deploys to this directory"],
-  passwordVariableMissing: [400, "The database password variable is missing"],
-  cloudflareUnavailable: [502, "The Cloudflare account could not be read"],
-  domainHostnameTaken: [409, "Another environment uses this hostname"],
-  componentKeyTaken: [409, "A service with this key exists"],
-  repoLinked: [409, "The repository already builds a service"],
-  pipelineFileExists: [
-    409,
-    "The repository has a pipeline file Menara did not generate",
-  ],
-  registrationRace: [409, "A service was registered meanwhile"],
-};
+export const REFUSALS: Record<string, readonly [ContentfulStatusCode, string]> =
+  {
+    invalidInput: [400, "The input is invalid"],
+    teardownRunning: [409, "The environment is being torn down"],
+    provisioningRunning: [409, "Provisioning is already running"],
+    provisioningPlanRefused: [422, "The environment cannot be provisioned yet"],
+    pipelineForbidden: [403, "Choosing a pipeline needs integration:manage"],
+    repoNotFound: [404, "The CI server does not list this repository"],
+    repoUnreadable: [400, "Menara cannot read this repository's files"],
+    ciUnavailable: [502, "The CI server could not be reached"],
+    componentNotInSources: [409, "That service is not a source of the project"],
+    nameTaken: [409, "The project already has an environment of this name"],
+    domainTaken: [409, "The address is already taken"],
+    serverNotFound: [404, "No such server"],
+    environmentNameTaken: [
+      409,
+      "The project already has an environment of this name",
+    ],
+    environmentSlugTaken: [409, "Another environment has this URL name"],
+    environmentSlugAliasTaken: [409, "Another environment used this URL name"],
+    backendServiceRequired: [400, "Name the backend service's container"],
+    serviceNameInUse: [409, "Another environment uses this container"],
+    backupNeedsSharedDb: [
+      400,
+      "Backing up before a deploy needs a shared database",
+    ],
+    sharedDeployDir: [409, "Another environment deploys to this directory"],
+    passwordVariableMissing: [400, "The database password variable is missing"],
+    cloudflareUnavailable: [502, "The Cloudflare account could not be read"],
+    domainHostnameTaken: [409, "Another environment uses this hostname"],
+    componentKeyTaken: [409, "A service with this key exists"],
+    repoLinked: [409, "The repository already builds a service"],
+    pipelineFileExists: [
+      409,
+      "The repository has a pipeline file Menara did not generate",
+    ],
+    registrationRace: [409, "A service was registered meanwhile"],
+    // A new environment's variables (environment-setup#variableIssueError).
+    ...VARIABLE_ERRORS,
+  };
 
 const environmentId = uuidSchema.describe(
   "The environment's id, from list_environments"

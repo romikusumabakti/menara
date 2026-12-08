@@ -80,6 +80,54 @@ import { definedParams, refusingCoded, viewerRef, writeViaOf } from "./shared";
 // Assistant's read-only path before). Results are not masked; result rows
 // pass the secret-line filter (spec Goal 4).
 
+/**
+ * The refusals of the DB client cores, by code (each is an `actionErrors`
+ * key): the environment's name, the login and access gates, the session,
+ * the statements and the saved queries.
+ */
+export const REFUSALS: readonly string[] = [
+  "invalidInput",
+  "unknownProject",
+  "unknownEnvironment",
+  "dbClientAuthFailed",
+  "dbClientBindingPasswordMissing",
+  "dbClientBusy",
+  "dbClientCancelled",
+  "dbClientConfirmRequired",
+  "dbClientConnectionLost",
+  "dbClientCursorExpired",
+  "dbClientDatabaseChanged",
+  "dbClientDatabaseNotAllowed",
+  "dbClientDataLoginMissing",
+  "dbClientDisabled",
+  "dbClientForwardingDisabled",
+  "dbClientInvalidEdit",
+  "dbClientInvalidRead",
+  "dbClientLoginMissing",
+  "dbClientNoDatabase",
+  "dbClientNoPrimaryKey",
+  "dbClientNoTransaction",
+  "dbClientPermissionDenied",
+  "dbClientReadOnlyAccess",
+  "dbClientReadOnlyLoginMissing",
+  "dbClientRequestTooLarge",
+  "dbClientSavedQueryInvalid",
+  "dbClientSavedQueryLimit",
+  "dbClientSavedQueryReadOnly",
+  "dbClientScriptTooLarge",
+  "dbClientStatementFailed",
+  "dbClientStatementTimeout",
+  "dbClientTimeout",
+  "dbClientTls",
+  "dbClientTooManySessions",
+  "dbClientTransactionAborted",
+  "dbClientTransactionOpen",
+  "dbClientUnavailable",
+  "dbClientUnreachable",
+  "dbClientUnsupportedRuntime",
+  "dbClientWriteNeedsExecute",
+];
+
 type DbClientActionId = keyof typeof DB_CLIENT_ACTIONS;
 
 const environmentArg = z

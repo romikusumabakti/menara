@@ -31,6 +31,7 @@ import {
   putVariableTemplateFor,
   regenerateVariableFor,
   setEnvFileManagedFor,
+  VARIABLE_ERRORS,
 } from "@/server/services/variables";
 import { environmentAction } from "./operation";
 import { definedParams, newValues, writeViaOf } from "./shared";
@@ -49,6 +50,33 @@ import { definedParams, newValues, writeViaOf } from "./shared";
 // and the templates (org integration:manage) — is `strong`: a write waits
 // for a strong approval each call, the template listing reads under a
 // strong-read grant. Deletes cannot be undone (approval).
+
+/**
+ * The refusals of the variables cores, by code (each is an `actionErrors`
+ * key): the environment's name, a variable's rules (VARIABLE_ERRORS, also
+ * what setup refuses a new environment's variables with), the escrow, the
+ * .env import's and the templates' coded refusals.
+ */
+export const REFUSALS: readonly string[] = [
+  "invalidInput",
+  "unknownProject",
+  "unknownEnvironment",
+  ...Object.keys(VARIABLE_ERRORS),
+  "variableEscrowed",
+  "variableEscrowedForAgents",
+  "envTextTooLarge",
+  "envParseError",
+  "envTooManyEntries",
+  "envFileChanged",
+  "variableImportFailed",
+  "importRowUnknown",
+  "importRowDuplicate",
+  "importRowSame",
+  "importRowUnimportable",
+  "importSourceRequired",
+  "importSourceUnknown",
+  "unknownPlaceholder",
+];
 
 const kind = z
   .enum(variableKindEnum.enumValues)

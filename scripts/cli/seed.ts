@@ -1,10 +1,12 @@
 // `menara seed demo`: fictional sample data for beta instances — projects
 // with environments, placeholder servers, services, a month of deploy history,
-// staff, issues, a knowledge base and finished Assistant chats — plus one
-// sign-in account per role.
-// Everything is keyed by a fixed key and kept when present, and rows that
-// hang off a parent (comments, deployments, revisions) are added only with a
-// parent created in the same run, so a second run changes nothing.
+// staff, issues with descriptions, comment threads and test runs, a knowledge
+// base and finished Assistant chats — plus one sign-in account per role.
+// Everything is keyed by a fixed key and kept when present. Rows that hang off
+// a parent (deployments, revisions) are added only with a parent created in
+// the same run; the last step (seed-steps/content) fills in issues it can
+// prove are demo data, deduplicating per row. So a second run adds only what
+// is missing; it never changes or deletes what a person edited.
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -16,6 +18,7 @@ import {
   seedServers,
   seedServices,
 } from "./seed-steps/catalog";
+import { seedDemoContent } from "./seed-steps/content";
 import type { SeedContext } from "./seed-steps/context";
 import { seedDeploys } from "./seed-steps/deploys";
 import { seedIssues } from "./seed-steps/issues";
@@ -35,15 +38,20 @@ Creates (or keeps, when present) fictional demo data:
   (repositories under demo-org/, a placeholder CI connection, no apps) as
   the projects' services, with a deploy target per environment and service, and 30 days of finished builds and deployments;
 - ten staff members @example.invalid who cannot sign in, project
-  memberships, issues with comments, labels and milestones, notifications,
-  activity entries, and a small knowledge base;
+  memberships, issues with markdown descriptions, comment threads (with
+  mentions), labels, milestones, parent issues and QA test runs, the
+  notifications and activity entries they leave, and a small knowledge base;
 - sign-in accounts for most roles (demo-admin, demo-infra, demo-observer,
   demo-engineer, demo-qa, demo-ba, demo-staff @example.invalid) with
   email+password sign-in, and three finished Assistant chats for demo-admin
-  (written as stored answers: no model is called).
-Existing rows and accounts are never changed or reset. A project with a demo
-key, or a collection with a demo name, that is not demo data is skipped with
-nothing added under it; so is an account whose name someone else holds.
+  (written as stored answers: no model is called), and two saved issue
+  views per account.
+A second run adds only what is missing (a description where an issue has
+none, a comment unless its author already wrote it there); it never changes
+or deletes what a person edited, and never resets an account. A project with
+a demo key, or a collection with a demo name, that is not demo data is
+skipped with nothing added under it; so is an account whose name someone
+else holds.
 --print-passwords  Print the generated password of each account created now.
 --force            Seed even when NODE_ENV=production and the update channel
                    is stable (refused otherwise).`;
@@ -111,6 +119,11 @@ export async function seedDemo(
     await seedIssues(ctx);
     await seedKnowledge(ctx);
     await seedAssistant(ctx);
+    // Task 8 stores the attachment and knowledge files and passes them here.
+    await seedDemoContent(ctx, {
+      attachments: new Map(),
+      knowledge: new Map(),
+    });
   });
   for (const line of lines) opts.out(line);
   const summary = Object.entries(inserted)

@@ -15,10 +15,14 @@ test("a short table hugs its rows and renders no pager", async ({ page }) => {
     expect(res.ok()).toBe(true);
   }
 
-  await page.goto("/en/issues");
+  // Only this spec's own project, so earlier specs' issues cannot fill the list.
+  await page.goto("/en/issues?iss_q=Short%20issue");
   await expect(
     page.getByRole("row", { name: /Short issue one/ })
   ).toBeVisible();
+  await expect(page.locator('[data-slot="table-count"]')).toHaveText(
+    "2 issues"
+  );
 
   // The bordered box around the table is the scroll container's parent.
   const box = page
@@ -138,4 +142,49 @@ test("global issues fit 1280px without horizontal scroll", async ({ page }) => {
     (el) => el.scrollWidth - el.clientWidth
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("issues table title fills the width at 1440", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/en/issues");
+  const table = page.locator('[data-slot="table-container"] table').first();
+  await expect(table).toBeVisible();
+  const title = page.getByRole("columnheader", { name: /Title/ });
+  await expect(title).toBeVisible();
+  expect((await title.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(400);
+  const widths = await page
+    .getByRole("columnheader")
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+  const tableWidth = (await table.boundingBox())?.width ?? 0;
+  const sum = widths.reduce((a, b) => a + b, 0);
+  expect(Math.abs(sum - tableWidth)).toBeLessThanOrEqual(2);
+});
+
+test('status "In progress" is not clipped', async ({ page }) => {
+  const created = await page.request.post("/api/project-catalog/add-project", {
+    data: { data: { name: "E2E Status Width", key: "ESTW" } },
+  });
+  const project = (await created.json()) as { data: { id: string } };
+  const issue = await page.request.post("/api/issues/create-issue", {
+    data: {
+      data: {
+        projectId: project.data.id,
+        title: "Status width probe",
+        status: "in_progress",
+      },
+    },
+  });
+  expect(issue.ok()).toBe(true);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/en/issues?iss_q=Status%20width%20probe");
+  const row = page.getByRole("row", { name: /Status width probe/ });
+  await expect(row).toBeVisible();
+  const cell = row.getByRole("cell").filter({ hasText: "In progress" });
+  await expect(cell).toContainText("In progress");
+  const [scroll, client] = await cell.evaluate((el) => [
+    el.scrollWidth,
+    el.clientWidth,
+  ]);
+  expect(scroll).toBeLessThanOrEqual(client);
 });

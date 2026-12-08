@@ -4951,7 +4951,18 @@
       "update_document": "修改知识库文档",
       "update_environment": "更改环境",
       "update_release_notes": "更改发布版本说明",
-      "list_issue_test_runs": "问题测试运行"
+      "list_issue_test_runs": "问题测试运行",
+      "list_knowledge_collections": "列出知识库集合",
+      "get_knowledge_tree": "获取知识库目录树",
+      "list_recent_knowledge": "列出最近编辑的知识库文档",
+      "list_knowledge_backlinks": "列出知识库反向链接",
+      "list_document_revisions": "列出文档的历史版本",
+      "create_knowledge_collection": "创建知识库集合",
+      "update_knowledge_collection": "修改知识库集合",
+      "move_knowledge_collection": "调整知识库集合的顺序",
+      "restore_document_revision": "恢复文档的历史版本",
+      "delete_knowledge_collection": "删除知识库集合",
+      "delete_document": "删除知识库文档"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5054,7 +5065,7 @@
     "scopeDatabaseReadWarning": "查询结果会发送给此应用使用的 AI 模型。",
     "scopeIssuesWrite": "以你的身份创建、修改和删除问题（评论、状态、测试运行、已保存视图、附件和 Jira 关联），并确认失败的运行；删除和 Jira 关联的更改需你批准",
     "scopeDeploysWrite": "以你的身份部署和回滚、锁定和解锁部署，并管理部署目标、发布版本和仓库导入：开发、QA 和沙盒环境直接执行（删除和强制解锁需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
-    "scopeKnowledgeWrite": "以你的身份创建、编辑、发布和移动知识库文档",
+    "scopeKnowledgeWrite": "以你的身份创建、编辑、发布、移动、恢复和删除知识库文档与集合；删除文档或集合需等待你的批准",
     "scopeDatabasesWrite": "以你的身份备份、创建、重命名、恢复和删除数据库，以及删除备份：开发、QA 和沙盒环境直接执行（删除数据库、覆盖现有数据库的恢复以及任何删除或撤销都需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准。还可按你的数据库客户端访问级别通过数据库客户端运行 SQL 和编辑表行（execute_sql、apply_table_edits、commit_transaction）；破坏性语句以及使用管理员提升权限所做的任何更改都需你批准",
     "scopeServicesWrite": "以你的身份重启、启动和停止服务：开发、QA 和沙盒环境直接执行（停止服务始终需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeClockWrite": "以你的身份调整模拟时钟：开发、QA 和沙盒环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
@@ -5507,7 +5518,18 @@
     },
     "knowledge": {
       "search": "搜索知识库",
-      "read": "阅读知识库文档"
+      "read": "阅读知识库文档",
+      "listCollections": "列出知识库集合",
+      "tree": "获取知识库目录树",
+      "recent": "列出最近编辑的知识库文档",
+      "backlinks": "列出知识库反向链接",
+      "revisions": "列出文档的历史版本",
+      "createCollection": "创建知识库集合",
+      "updateCollection": "修改知识库集合",
+      "moveCollection": "调整知识库集合的顺序",
+      "restoreRevision": "恢复文档的历史版本",
+      "deleteCollection": "删除知识库集合",
+      "deleteDocument": "删除知识库文档"
     },
     "commits": {
       "list": "列出提交"

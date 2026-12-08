@@ -68,7 +68,18 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/integrations/jira/refresh-jira-status-map":
     "jira.refreshStatusMap",
 
-  // --- Knowledge (the document actions; the rest of the area is 12b) -------
+  // --- Knowledge ---------------------------------------------------------------
+  "GET /api/knowledge/collections": "knowledge.listCollections",
+  "GET /api/knowledge/tree": "knowledge.tree",
+  "GET /api/knowledge/recent": "knowledge.recent",
+  "GET /api/knowledge/get-backlinks": "knowledge.backlinks",
+  "GET /api/knowledge/documents/:slug/revisions": "knowledge.revisions",
+  "POST /api/knowledge/create-collection": "knowledge.createCollection",
+  "POST /api/knowledge/update-collection": "knowledge.updateCollection",
+  "POST /api/knowledge/move-collection": "knowledge.moveCollection",
+  "POST /api/knowledge/delete-collection": "knowledge.deleteCollection",
+  "POST /api/knowledge/delete-document": "knowledge.deleteDocument",
+  "POST /api/knowledge/restore-revision": "knowledge.restoreRevision",
   "GET /api/knowledge/search-knowledge": "knowledge.search",
   "GET /api/knowledge/documents/:slug": "knowledge.read",
   "POST /api/knowledge/create-document": "document.create",

@@ -53,8 +53,7 @@ Exclusions are of two kinds:
   environment archive; the Assistant's own chat; and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
-- **Until batch 12b**: the rest of knowledge (collections, tree, revisions,
-  deletes), variables, servers, database hosts, Proxmox, tunnels,
+- **Until batch 12b**: variables, servers, database hosts, Proxmox, tunnels,
   Cloudflare, S3, the file explorer and environment provisioning, people,
   roles, invitations, projects, groups, members, sources and the service
   catalog, notifications and profile, mail, admin and instance settings

@@ -418,6 +418,7 @@ const WRITE_TOOLS = [
   "create_document",
   "update_document",
   "move_document",
+  "restore_document_revision",
   "deploy",
   "rollback",
   "lock_deploys",
@@ -480,6 +481,12 @@ const ADMIN_WRITE_TOOLS = [
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",
+  // knowledge:manage is admin-only.
+  "create_knowledge_collection",
+  "update_knowledge_collection",
+  "move_knowledge_collection",
+  "delete_knowledge_collection",
+  "delete_document",
 ];
 
 const callBody = (name: string, id = 1) => ({

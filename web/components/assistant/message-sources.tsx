@@ -59,6 +59,11 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "get_environment_storage",
   "get_mock_time",
   "list_environment_runs",
+  "list_knowledge_collections",
+  "get_knowledge_tree",
+  "list_recent_knowledge",
+  "list_knowledge_backlinks",
+  "list_document_revisions",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

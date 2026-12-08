@@ -8,10 +8,9 @@
 //     inbound webhooks, the terminal ticket, binary uploads and downloads,
 //     secret values, archive file reads, the Assistant chat itself and the
 //     app's own UI plumbing;
-//   - `until: "12b"`: areas batch 12b brings to agents (knowledge beyond the
-//     document actions, variables, servers and infrastructure, people and
-//     projects, notifications and profile, mail, admin and instance, the
-//     person's DB client history and saved queries).
+//   - `until: "12b"`: areas batch 12b brings to agents (variables, servers and
+//     infrastructure, people and projects, notifications and profile, mail,
+//     admin and instance, the person's DB client history and saved queries).
 //
 // Batch 12b note: the variables listing takes reveal=1 in the UI; an agent
 // action must never offer that switch (tests/action-parity.test.ts checks
@@ -213,24 +212,6 @@ const MILESTONES_COMPAT = excluded(
 );
 
 // --- Batch 12b ---------------------------------------------------------------
-
-const KNOWLEDGE_12B = excluded(
-  "Knowledge beyond the document actions (collections, tree, recent, backlinks, revisions, deletes): batch 12b.",
-  "12b",
-  [
-    "GET /api/knowledge/collections",
-    "GET /api/knowledge/tree",
-    "GET /api/knowledge/recent",
-    "GET /api/knowledge/get-backlinks",
-    "GET /api/knowledge/documents/:slug/revisions",
-    "POST /api/knowledge/create-collection",
-    "POST /api/knowledge/update-collection",
-    "POST /api/knowledge/move-collection",
-    "POST /api/knowledge/delete-collection",
-    "POST /api/knowledge/delete-document",
-    "POST /api/knowledge/restore-revision",
-  ]
-);
 
 const VARIABLES_12B = excluded(
   "Environment variables and variable templates: batch 12b, write-only for secrets (the listing's reveal=1 stays excluded for good).",
@@ -501,7 +482,6 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...ASSISTANT_CHAT,
   ...UI_PLUMBING,
   ...MILESTONES_COMPAT,
-  ...KNOWLEDGE_12B,
   ...VARIABLES_12B,
   ...INFRASTRUCTURE_12B,
   ...PEOPLE_PROJECTS_12B,

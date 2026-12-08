@@ -268,6 +268,19 @@ const NEW_ISSUE_AREA_TOOLS = [
   "unacknowledge_runs",
   "get_mock_time",
 ];
+const NEW_KNOWLEDGE_TOOLS = [
+  "list_knowledge_collections",
+  "get_knowledge_tree",
+  "list_recent_knowledge",
+  "list_knowledge_backlinks",
+  "list_document_revisions",
+  "create_knowledge_collection",
+  "update_knowledge_collection",
+  "move_knowledge_collection",
+  "restore_document_revision",
+  "delete_knowledge_collection",
+  "delete_document",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -290,8 +303,8 @@ describe("the existing agent tools as actions", () => {
     for (const name of names) {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
-    // The 45, the new DB client, database, deploy, environment, issue, run
-    // and clock tools, and the pinned-context variants of five Assistant
+    // The 45, the new DB client, database, deploy, environment, issue, run,
+    // clock and knowledge tools, and the pinned-context variants of five Assistant
     // reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
@@ -300,6 +313,7 @@ describe("the existing agent tools as actions", () => {
         NEW_DEPLOY_TOOLS.length +
         NEW_ENVIRONMENT_TOOLS.length +
         NEW_ISSUE_AREA_TOOLS.length +
+        NEW_KNOWLEDGE_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -466,7 +480,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_DATABASE_TOOLS.includes(a.mcpName) &&
           !NEW_DEPLOY_TOOLS.includes(a.mcpName) &&
           !NEW_ENVIRONMENT_TOOLS.includes(a.mcpName) &&
-          !NEW_ISSUE_AREA_TOOLS.includes(a.mcpName)
+          !NEW_ISSUE_AREA_TOOLS.includes(a.mcpName) &&
+          !NEW_KNOWLEDGE_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

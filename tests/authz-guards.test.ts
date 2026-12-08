@@ -213,6 +213,8 @@ function body(source: string, name: string): string {
 const KNOWLEDGE_CORES: Record<string, "write" | "manage"> = {
   createCollectionFor: "manage",
   updateCollectionFor: "manage",
+  moveCollectionFor: "manage",
+  deleteCollectionFor: "manage",
   createDocumentFor: "write",
   updateDocumentFor: "write",
   moveDocumentFor: "write",

@@ -69,7 +69,8 @@ async function sessionActor(): Promise<KnowledgeActor> {
   return { userId: session.user.id, role: normalizeOrgRole(session.user.role) };
 }
 
-function viewerOf(actor: KnowledgeActor): KnowledgeViewer {
+/** The knowledge viewer an actor reads as (the loaders' visibility rule). */
+export function knowledgeViewerOf(actor: KnowledgeActor): KnowledgeViewer {
   return {
     userId: actor.userId,
     role: actor.role,
@@ -188,7 +189,8 @@ export async function createCollection(
 
 export async function createCollectionFor(
   actor: KnowledgeActor,
-  data: unknown
+  data: unknown,
+  via?: WriteVia
 ): Promise<ActionResponse<KnowledgeCollection>> {
   requireOrgPermissionIn({ orgRole: actor.role }, { knowledge: ["manage"] });
   const parsed = collectionInputSchema.safeParse(data);
@@ -215,12 +217,15 @@ export async function createCollectionFor(
       action: "knowledge.collectionCreated",
       entityType: "knowledgeCollection",
       entityId: created.id,
-      data: openToAuditors(created.visibleToRoles)
-        ? {
-            collection: created.name,
-            visibleToRoles: rolesText(created.visibleToRoles),
-          }
-        : RESTRICTED,
+      data: {
+        ...(openToAuditors(created.visibleToRoles)
+          ? {
+              collection: created.name,
+              visibleToRoles: rolesText(created.visibleToRoles),
+            }
+          : RESTRICTED),
+        ...viaActivityData(via),
+      },
     });
     return { success: true, data: created };
   } catch (error) {
@@ -241,7 +246,8 @@ export async function updateCollection(
 export async function updateCollectionFor(
   actor: KnowledgeActor,
   id: string,
-  data: unknown
+  data: unknown,
+  via?: WriteVia
 ): Promise<ActionResponse<KnowledgeCollection>> {
   requireOrgPermissionIn({ orgRole: actor.role }, { knowledge: ["manage"] });
   if (!knowledgeIdSchema.safeParse(id).success) {
@@ -274,7 +280,7 @@ export async function updateCollectionFor(
       .where(eq(knowledgeCollections.id, id))
       .returning();
     if (!updated) return { success: false, message: "Collection not found" };
-    await recordCollectionUpdate(actor, before, updated);
+    await recordCollectionUpdate(actor, before, updated, via);
     return { success: true, data: updated };
   } catch (error) {
     console.error(`Failed to update collection ${id}:`, error);
@@ -285,7 +291,8 @@ export async function updateCollectionFor(
 async function recordCollectionUpdate(
   actor: KnowledgeActor,
   before: KnowledgeCollection | null,
-  updated: KnowledgeCollection
+  updated: KnowledgeCollection,
+  via?: WriteVia
 ): Promise<void> {
   const view = (c: KnowledgeCollection) => ({
     name: c.name,
@@ -307,21 +314,32 @@ async function recordCollectionUpdate(
     action: "knowledge.collectionUpdated",
     entityType: "knowledgeCollection",
     entityId: updated.id,
-    data: open
-      ? { collection: updated.name, ...diff }
-      : {
-          ...RESTRICTED,
-          ...(diff.changed?.split(",").includes("visibleToRoles") && {
-            visibilityChanged: "true",
+    data: {
+      ...(open
+        ? { collection: updated.name, ...diff }
+        : {
+            ...RESTRICTED,
+            ...(diff.changed?.split(",").includes("visibleToRoles") && {
+              visibilityChanged: "true",
+            }),
           }),
-        },
+      ...viaActivityData(via),
+    },
   });
 }
 
 export async function deleteCollection(
   id: string
 ): Promise<ActionResponse<never>> {
-  const session = await requireOrgPermission({ knowledge: ["manage"] });
+  return deleteCollectionFor(await sessionActor(), id);
+}
+
+export async function deleteCollectionFor(
+  actor: KnowledgeActor,
+  id: string,
+  via?: WriteVia
+): Promise<ActionResponse<never>> {
+  requireOrgPermissionIn({ orgRole: actor.role }, { knowledge: ["manage"] });
   if (!knowledgeIdSchema.safeParse(id).success) {
     return { success: false, message: "Invalid collection id" };
   }
@@ -343,7 +361,7 @@ export async function deleteCollection(
       .returning({ id: knowledgeCollections.id });
     if (deleted.length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: actor.userId,
         action: "knowledge.collectionDeleted",
         entityType: "knowledgeCollection",
         entityId: id,
@@ -352,6 +370,7 @@ export async function deleteCollection(
             ? { collection: before?.name ?? "" }
             : RESTRICTED),
           documentCount,
+          ...viaActivityData(via),
         },
       });
     }
@@ -368,7 +387,15 @@ export async function deleteCollection(
 export async function moveCollection(
   data: unknown
 ): Promise<ActionResponse<never>> {
-  const session = await requireOrgPermission({ knowledge: ["manage"] });
+  return moveCollectionFor(await sessionActor(), data);
+}
+
+export async function moveCollectionFor(
+  actor: KnowledgeActor,
+  data: unknown,
+  via?: WriteVia
+): Promise<ActionResponse<never>> {
+  requireOrgPermissionIn({ orgRole: actor.role }, { knowledge: ["manage"] });
   const parsed = collectionMoveSchema.safeParse(data);
   if (!parsed.success) {
     return { success: false, message: "Invalid move data" };
@@ -382,11 +409,14 @@ export async function moveCollection(
       .returning();
     if (moved) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: actor.userId,
         action: "knowledge.collectionMoved",
         entityType: "knowledgeCollection",
         entityId: collectionId,
-        data: openInfos(moved) ? { collection: moved.name } : RESTRICTED,
+        data: {
+          ...(openInfos(moved) ? { collection: moved.name } : RESTRICTED),
+          ...viaActivityData(via),
+        },
       });
     }
     return { success: true };
@@ -507,7 +537,7 @@ export async function createDocumentFor(
     projectId,
     publishedAt,
   } = parsed.data;
-  const viewer = viewerOf(actor);
+  const viewer = knowledgeViewerOf(actor);
   let created: KnowledgeDocument | null = null;
   let createdParent: KnowledgeDocument | undefined;
   try {
@@ -604,7 +634,7 @@ export async function updateDocumentFor(
   const wantedSlug = requestedSlug(options.slug);
   if (wantedSlug === null) return { success: false, message: INVALID_SLUG };
   const input = parsed.data;
-  const viewer = viewerOf(actor);
+  const viewer = knowledgeViewerOf(actor);
   let result:
     | { kind: "notfound" }
     | { kind: "stale" }
@@ -806,7 +836,7 @@ export async function moveDocumentFor(
     return { success: false, message: "Invalid move data" };
   }
   const { documentId, collectionId, parentId, rank } = parsed.data;
-  const viewer = viewerOf(actor);
+  const viewer = knowledgeViewerOf(actor);
   let outcome: "ok" | "notfound" | "foreignParent";
   let moved: KnowledgeDocument | undefined;
   try {
@@ -994,7 +1024,8 @@ export async function deleteDocument(
 // removes a subtree.
 export async function deleteDocumentFor(
   actor: KnowledgeActor,
-  id: string
+  id: string,
+  via?: WriteVia
 ): Promise<ActionResponse<never>> {
   requireOrgPermissionIn({ orgRole: actor.role }, { knowledge: ["manage"] });
   if (!knowledgeIdSchema.safeParse(id).success) {
@@ -1021,10 +1052,12 @@ export async function deleteDocumentFor(
         action: "knowledge.documentDeleted",
         entityType: "knowledgeDocument",
         entityId: id,
-        data:
-          before && !isDraft(before) && openInfos(info)
+        data: {
+          ...(before && !isDraft(before) && openInfos(info)
             ? { title: before.title, collection: info?.name ?? "" }
-            : RESTRICTED,
+            : RESTRICTED),
+          ...viaActivityData(via),
+        },
       });
     }
     return { success: true };
@@ -1047,7 +1080,8 @@ export async function restoreRevision(
 export async function restoreRevisionFor(
   actor: KnowledgeActor,
   documentId: string,
-  revisionId: string
+  revisionId: string,
+  via?: WriteVia
 ): Promise<ActionResponse<KnowledgeDocument>> {
   requireOrgPermissionIn({ orgRole: actor.role }, { knowledge: ["write"] });
   if (
@@ -1056,7 +1090,7 @@ export async function restoreRevisionFor(
   ) {
     return { success: false, message: "Invalid id" };
   }
-  const viewer = viewerOf(actor);
+  const viewer = knowledgeViewerOf(actor);
   let restored: KnowledgeDocument | null;
   try {
     restored = await db.transaction(async (tx) => {
@@ -1110,6 +1144,7 @@ export async function restoreRevisionFor(
         : RESTRICTED),
       revisionId,
       version: restored.version,
+      ...viaActivityData(via),
     },
   });
   return { success: true, data: restored };

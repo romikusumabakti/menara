@@ -4951,7 +4951,18 @@
       "update_document": "Cambiar un documento de conocimiento",
       "update_environment": "Cambiar un entorno",
       "update_release_notes": "Cambiar las notas de una release",
-      "list_issue_test_runs": "Ejecuciones de prueba de la incidencia"
+      "list_issue_test_runs": "Ejecuciones de prueba de la incidencia",
+      "list_knowledge_collections": "Listar colecciones de conocimiento",
+      "get_knowledge_tree": "Obtener el árbol de conocimiento",
+      "list_recent_knowledge": "Listar conocimiento editado recientemente",
+      "list_knowledge_backlinks": "Listar enlaces entrantes de conocimiento",
+      "list_document_revisions": "Listar revisiones de un documento",
+      "create_knowledge_collection": "Crear una colección de conocimiento",
+      "update_knowledge_collection": "Cambiar una colección de conocimiento",
+      "move_knowledge_collection": "Reordenar una colección de conocimiento",
+      "restore_document_revision": "Restaurar una revisión de un documento",
+      "delete_knowledge_collection": "Eliminar una colección de conocimiento",
+      "delete_document": "Eliminar un documento de conocimiento"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5054,7 +5065,7 @@
     "scopeDatabaseReadWarning": "Los resultados de las consultas se envían al modelo de IA que usa esta aplicación.",
     "scopeIssuesWrite": "Crear, cambiar y eliminar incidencias en tu nombre (comentarios, estados, ejecuciones de prueba, vistas guardadas, adjuntos y vínculos con Jira) y reconocer ejecuciones fallidas; los borrados y los cambios de vínculos con Jira esperan tu aprobación",
     "scopeDeploysWrite": "Desplegar y revertir, bloquear y desbloquear despliegues, y gestionar destinos de despliegue, versiones e importaciones de repositorios en tu nombre: en entornos de desarrollo, QA y sandbox directamente (los borrados y los desbloqueos forzados esperan tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
-    "scopeKnowledgeWrite": "Crear, editar, publicar y mover documentos de la base de conocimiento en tu nombre",
+    "scopeKnowledgeWrite": "Crear, editar, publicar, mover, restaurar y eliminar documentos y colecciones de la base de conocimiento en tu nombre; eliminar un documento o una colección espera tu aprobación",
     "scopeDatabasesWrite": "Respaldar, crear, renombrar, restaurar y eliminar bases de datos y eliminar copias de seguridad en tu nombre: en entornos de desarrollo, QA y sandbox directamente (eliminar una base de datos, restaurar sobre una existente y cualquier borrado o deshacer esperan tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación. También ejecutar SQL y editar filas con el cliente de base de datos (execute_sql, apply_table_edits, commit_transaction) con tu nivel de acceso; las sentencias destructivas, y cualquier cambio con el acceso elevado de un administrador, esperan tu aprobación",
     "scopeServicesWrite": "Reiniciar, iniciar y detener servicios en tu nombre: en entornos de desarrollo, QA y sandbox directamente (detener uno siempre espera tu aprobación), en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
     "scopeClockWrite": "Mover el reloj simulado en tu nombre: en entornos de desarrollo, QA y sandbox directamente, en demo tras tu aprobación, y en release y producción solo para administradores e infraestructura, tras tu aprobación",
@@ -5507,7 +5518,18 @@
     },
     "knowledge": {
       "search": "Buscar en la base de conocimiento",
-      "read": "Leer un documento de conocimiento"
+      "read": "Leer un documento de conocimiento",
+      "listCollections": "Listar colecciones de conocimiento",
+      "tree": "Obtener el árbol de conocimiento",
+      "recent": "Listar conocimiento editado recientemente",
+      "backlinks": "Listar enlaces entrantes de conocimiento",
+      "revisions": "Listar revisiones de un documento",
+      "createCollection": "Crear una colección de conocimiento",
+      "updateCollection": "Cambiar una colección de conocimiento",
+      "moveCollection": "Reordenar una colección de conocimiento",
+      "restoreRevision": "Restaurar una revisión de un documento",
+      "deleteCollection": "Eliminar una colección de conocimiento",
+      "deleteDocument": "Eliminar un documento de conocimiento"
     },
     "commits": {
       "list": "Listar commits"

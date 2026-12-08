@@ -136,7 +136,7 @@ describe("route parity", () => {
     };
     // 12b: servers, Proxmox, tunnels, Cloudflare, S3, explorer, terminal,
     // people and roles, projects and members, notifications, profile, mail,
-    // knowledge, variables, admin and instance.
+    // variables, admin and instance.
     for (const key of [
       "POST /api/servers/create-server",
       "POST /api/proxmox/sync",
@@ -149,7 +149,6 @@ describe("route parity", () => {
       "GET /api/notifications/list-notifications",
       "POST /api/profile/update-profile",
       "GET /api/mail/list-mail",
-      "POST /api/knowledge/create-collection",
       "GET /api/environments/:id/variables",
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",

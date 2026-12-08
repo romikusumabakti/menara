@@ -176,7 +176,7 @@ describe("ConsentCard", () => {
     const label = (scope: string) =>
       document.querySelector(`[data-scope-row="${scope}"]`)?.textContent;
     expect(label("knowledge:write")).toBe(
-      "Create, edit, publish and move knowledge documents as you"
+      "Create, edit, publish, move, restore and delete knowledge documents and collections as you; deleting a document or a collection waits for your approval"
     );
     expect(label("databases:write")).toBe(
       "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval. Also run SQL and edit table rows through the DB client (execute_sql, apply_table_edits, commit_transaction) at your DB client access level; destructive statements, and any change made with an admin's elevated access, wait for your approval"

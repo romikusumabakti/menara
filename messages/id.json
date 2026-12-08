@@ -4951,7 +4951,18 @@
       "update_document": "Ubah dokumen knowledge",
       "update_environment": "Ubah environment",
       "update_release_notes": "Ubah catatan rilis",
-      "list_issue_test_runs": "Test run issue"
+      "list_issue_test_runs": "Test run issue",
+      "list_knowledge_collections": "Daftar koleksi knowledge",
+      "get_knowledge_tree": "Ambil pohon knowledge",
+      "list_recent_knowledge": "Daftar knowledge yang baru diedit",
+      "list_knowledge_backlinks": "Daftar backlink knowledge",
+      "list_document_revisions": "Daftar revisi dokumen",
+      "create_knowledge_collection": "Buat koleksi knowledge",
+      "update_knowledge_collection": "Ubah koleksi knowledge",
+      "move_knowledge_collection": "Atur ulang urutan koleksi knowledge",
+      "restore_document_revision": "Pulihkan revisi dokumen",
+      "delete_knowledge_collection": "Hapus koleksi knowledge",
+      "delete_document": "Hapus dokumen knowledge"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5054,7 +5065,7 @@
     "scopeDatabaseReadWarning": "Hasil query dikirim ke model AI yang dipakai aplikasi ini.",
     "scopeIssuesWrite": "Membuat, mengubah, dan menghapus issue atas nama Anda (komentar, status, test run, tampilan tersimpan, lampiran, dan tautan Jira) serta menandai run gagal sudah ditangani; penghapusan dan perubahan tautan Jira menunggu persetujuan Anda",
     "scopeDeploysWrite": "Men-deploy dan me-rollback, mengunci dan membuka kunci deploy, serta mengelola target deploy, rilis, dan impor repository atas nama Anda: di environment dev, QA, dan sandbox langsung (penghapusan dan buka kunci paksa menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
-    "scopeKnowledgeWrite": "Membuat, mengedit, menerbitkan, dan memindahkan dokumen basis pengetahuan atas nama Anda",
+    "scopeKnowledgeWrite": "Membuat, mengedit, menerbitkan, memindahkan, memulihkan, dan menghapus dokumen serta koleksi basis pengetahuan atas nama Anda; penghapusan dokumen atau koleksi menunggu persetujuan Anda",
     "scopeDatabasesWrite": "Mem-backup, membuat, mengganti nama, memulihkan, dan menghapus database serta menghapus backup atas nama Anda: di environment dev, QA, dan sandbox langsung (menghapus database, memulihkan yang menimpa database, serta setiap penghapusan atau pembatalan menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui. Juga menjalankan SQL dan mengubah baris tabel lewat DB client (execute_sql, apply_table_edits, commit_transaction) sesuai level akses DB client Anda; perintah yang merusak, dan setiap perubahan dengan akses admin yang dinaikkan, menunggu persetujuan Anda",
     "scopeServicesWrite": "Me-restart, menyalakan, dan menghentikan service atas nama Anda: di environment dev, QA, dan sandbox langsung (menghentikan service selalu menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
     "scopeClockWrite": "Mengubah mock waktu atas nama Anda: di environment dev, QA, dan sandbox langsung, di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
@@ -5507,7 +5518,18 @@
     },
     "knowledge": {
       "search": "Cari di knowledge",
-      "read": "Baca dokumen knowledge"
+      "read": "Baca dokumen knowledge",
+      "listCollections": "Daftar koleksi knowledge",
+      "tree": "Ambil pohon knowledge",
+      "recent": "Daftar knowledge yang baru diedit",
+      "backlinks": "Daftar backlink knowledge",
+      "revisions": "Daftar revisi dokumen",
+      "createCollection": "Buat koleksi knowledge",
+      "updateCollection": "Ubah koleksi knowledge",
+      "moveCollection": "Atur ulang urutan koleksi knowledge",
+      "restoreRevision": "Pulihkan revisi dokumen",
+      "deleteCollection": "Hapus koleksi knowledge",
+      "deleteDocument": "Hapus dokumen knowledge"
     },
     "commits": {
       "list": "Daftar commit"

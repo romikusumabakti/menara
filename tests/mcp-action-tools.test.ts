@@ -597,6 +597,28 @@ const ISSUE_AREA_WRITES: Record<string, ProjectPermissions | "signedIn"> = {
   unacknowledge_runs: { run: ["acknowledge"] },
 };
 
+// Batch 12b's knowledge tools: each listed where the role holds the org
+// statement the knowledge page checks (the history page needs write).
+const KNOWLEDGE_TOOLS: Record<string, OrgPermissions> = {
+  list_knowledge_collections: { knowledge: ["read"] },
+  get_knowledge_tree: { knowledge: ["read"] },
+  list_recent_knowledge: { knowledge: ["read"] },
+  list_knowledge_backlinks: { knowledge: ["read"] },
+  list_document_revisions: { knowledge: ["write"] },
+  create_knowledge_collection: { knowledge: ["manage"] },
+  update_knowledge_collection: { knowledge: ["manage"] },
+  move_knowledge_collection: { knowledge: ["manage"] },
+  restore_document_revision: { knowledge: ["write"] },
+  delete_knowledge_collection: { knowledge: ["manage"] },
+  delete_document: { knowledge: ["manage"] },
+};
+
+function knowledgeListing(scope: AccessScope): string[] {
+  return Object.entries(KNOWLEDGE_TOOLS)
+    .filter(([, perms]) => canOrgAccess(scope.orgRole, perms))
+    .map(([name]) => name);
+}
+
 // The Jira link card's tools: org integration admins (Ruling 33); the
 // changes need a strong sign-in, as the strong org writes are listed.
 const JIRA_LINK_TOOLS = [
@@ -640,6 +662,7 @@ function previousListing(scope: AccessScope): string[] {
     ...deployListing(scope),
     ...environmentListing(scope),
     ...issueAreaListing(scope),
+    ...knowledgeListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

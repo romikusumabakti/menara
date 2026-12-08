@@ -4951,7 +4951,18 @@
       "update_document": "Change a knowledge document",
       "update_environment": "Change an environment",
       "update_release_notes": "Change release notes",
-      "list_issue_test_runs": "Issue test runs"
+      "list_issue_test_runs": "Issue test runs",
+      "list_knowledge_collections": "List knowledge collections",
+      "get_knowledge_tree": "Get the knowledge tree",
+      "list_recent_knowledge": "List recently edited knowledge",
+      "list_knowledge_backlinks": "List knowledge backlinks",
+      "list_document_revisions": "List document revisions",
+      "create_knowledge_collection": "Create a knowledge collection",
+      "update_knowledge_collection": "Change a knowledge collection",
+      "move_knowledge_collection": "Reorder a knowledge collection",
+      "restore_document_revision": "Restore a document revision",
+      "delete_knowledge_collection": "Delete a knowledge collection",
+      "delete_document": "Delete a knowledge document"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5054,7 +5065,7 @@
     "scopeDatabaseReadWarning": "Query results are sent to the AI model this app uses.",
     "scopeIssuesWrite": "Create, change and delete issues as you (comments, statuses, test runs, saved views, attachments and Jira links) and acknowledge failed runs; deletes and Jira link changes wait for your approval",
     "scopeDeploysWrite": "Deploy and roll back, lock and unlock deploys, and manage deploy targets, releases and repository imports, as you: on dev, QA and sandbox environments directly (deletes and force-unlocks wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
-    "scopeKnowledgeWrite": "Create, edit, publish and move knowledge documents as you",
+    "scopeKnowledgeWrite": "Create, edit, publish, move, restore and delete knowledge documents and collections as you; deleting a document or a collection waits for your approval",
     "scopeDatabasesWrite": "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval. Also run SQL and edit table rows through the DB client (execute_sql, apply_table_edits, commit_transaction) at your DB client access level; destructive statements, and any change made with an admin's elevated access, wait for your approval",
     "scopeServicesWrite": "Restart, start and stop services as you: on dev, QA and sandbox environments directly (a stop always waits for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
     "scopeClockWrite": "Move the mock clock as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval",
@@ -5507,7 +5518,18 @@
     },
     "knowledge": {
       "search": "Search knowledge",
-      "read": "Read a knowledge document"
+      "read": "Read a knowledge document",
+      "listCollections": "List knowledge collections",
+      "tree": "Get the knowledge tree",
+      "recent": "List recently edited knowledge",
+      "backlinks": "List knowledge backlinks",
+      "revisions": "List document revisions",
+      "createCollection": "Create a knowledge collection",
+      "updateCollection": "Change a knowledge collection",
+      "moveCollection": "Reorder a knowledge collection",
+      "restoreRevision": "Restore a document revision",
+      "deleteCollection": "Delete a knowledge collection",
+      "deleteDocument": "Delete a knowledge document"
     },
     "commits": {
       "list": "List commits"

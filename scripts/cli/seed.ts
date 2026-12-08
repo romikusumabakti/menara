@@ -1,7 +1,8 @@
 // `menara seed demo`: fictional sample data for beta instances — projects
 // with environments, placeholder servers, services, a month of deploy history,
-// staff, issues with descriptions, comment threads and test runs, a knowledge
-// base and finished Assistant chats — plus one sign-in account per role.
+// staff, issues with descriptions, comment threads, test runs and attachments,
+// a knowledge base and finished Assistant chats — plus one sign-in account per
+// role. The sample files go to the instance's bucket before the transaction.
 // Everything is keyed by a fixed key and kept when present. Rows that hang off
 // a parent (deployments, revisions) are added only with a parent created in
 // the same run; the last step (seed-steps/content) fills in issues it can
@@ -21,6 +22,7 @@ import {
   seedServices,
 } from "./seed-steps/catalog";
 import { seedDemoContent } from "./seed-steps/content";
+import { type SeedStorage, uploadDemoFiles } from "./seed-steps/content-files";
 import type { SeedContext } from "./seed-steps/context";
 import { seedDeploys } from "./seed-steps/deploys";
 import { seedIssues } from "./seed-steps/issues";
@@ -43,6 +45,10 @@ Creates (or keeps, when present) fictional demo data:
   memberships, issues with markdown descriptions, comment threads (with
   mentions), labels, milestones, parent issues and QA test runs, the
   notifications and activity entries they leave, and a small knowledge base;
+- with object storage (S3_ENDPOINT and S3_BUCKET set), sample files in the
+  bucket under issues/demo-* and knowledge/demo-*: attachments on about a
+  third of the issues, and a diagram and a report in knowledge documents
+  (without it they are skipped, and added by a later run that has it);
 - sign-in accounts for most roles (demo-admin, demo-infra, demo-observer,
   demo-engineer, demo-qa, demo-ba, demo-staff @example.invalid) with
   email+password sign-in, and three finished Assistant chats for demo-admin
@@ -69,6 +75,8 @@ export interface SeedOptions {
   out: (line: string) => void;
   // The moment the demo history ends at (tests pin it); defaults to now.
   now?: Date;
+  // The bucket the demo files go to; without one they are skipped.
+  storage?: SeedStorage | null;
 }
 
 export class SeedRefusedError extends Error {}
@@ -96,6 +104,11 @@ export async function seedDemo(
   // Printed once the transaction commits: a password for an account that a
   // rollback never created would be worthless, and misleading.
   const lines: string[] = [];
+  // Stored before the transaction, so no row waits on the bucket; a file
+  // whose upload failed gets no row (seed-steps/content-files).
+  const files = await uploadDemoFiles(opts.storage ?? null, (line) =>
+    lines.push(line)
+  );
   const inserted: SeedCounts = {};
   await db.transaction(async (tx) => {
     const ctx: SeedContext = {
@@ -121,11 +134,7 @@ export async function seedDemo(
     await seedIssues(ctx);
     await seedKnowledge(ctx);
     await seedAssistant(ctx);
-    // Task 8 stores the attachment and knowledge files and passes them here.
-    await seedDemoContent(ctx, {
-      attachments: new Map(),
-      knowledge: new Map(),
-    });
+    await seedDemoContent(ctx, files);
   });
   for (const line of lines) opts.out(line);
   const summary = Object.entries(inserted)
@@ -156,6 +165,7 @@ export async function runSeed(args: string[]): Promise<number> {
   try {
     const context = await auth.$context;
     await seedDemo(db as unknown as PostgresJsDatabase, {
+      storage: await bucketStorage(),
       printPasswords: flags.includes("--print-passwords"),
       force: flags.includes("--force"),
       nodeEnv: process.env.NODE_ENV,
@@ -173,4 +183,22 @@ export async function runSeed(args: string[]): Promise<number> {
   } finally {
     await pgClient().end();
   }
+}
+
+/**
+ * The instance's bucket (lib/storage), when S3_ENDPOINT and S3_BUCKET are
+ * set; null otherwise. Missing credentials surface as a failed upload, which
+ * skips the files.
+ */
+async function bucketStorage(): Promise<SeedStorage | null> {
+  if (!process.env.S3_ENDPOINT || !process.env.S3_BUCKET) return null;
+  const { putObject } = await import("@/lib/storage");
+  return {
+    put: (key, body, mime) =>
+      putObject(
+        key,
+        Buffer.from(body.buffer, body.byteOffset, body.byteLength),
+        mime
+      ),
+  };
 }

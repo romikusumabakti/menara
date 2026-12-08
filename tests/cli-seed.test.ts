@@ -18,6 +18,7 @@ import {
   planDeployments,
   plannedTargets,
 } from "@/scripts/cli/seed-data/deploys";
+import { DEMO_FILES, demoFileKey } from "@/scripts/cli/seed-data/files";
 import {
   ORIGINAL_ISSUES,
   PROJECT_ISSUES,
@@ -30,6 +31,7 @@ import {
   seedServers,
   seedServices,
 } from "@/scripts/cli/seed-steps/catalog";
+import type { SeedStorage } from "@/scripts/cli/seed-steps/content-files";
 import type { SeedContext } from "@/scripts/cli/seed-steps/context";
 import { seedDeploys } from "@/scripts/cli/seed-steps/deploys";
 import { seedIssues } from "@/scripts/cli/seed-steps/issues";
@@ -170,6 +172,8 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
         (select count(*) from knowledge_documents)::int as documents,
         (select count(*) from knowledge_revisions)::int as revisions,
         (select count(*) from knowledge_links)::int as links,
+        (select count(*) from knowledge_attachments)::int as "knowledgeAssets",
+        (select count(*) from issue_attachments)::int as attachments,
         (select count(*) from assistant_conversations)::int as conversations,
         (select count(*) from assistant_messages)::int as "assistantMessages"`;
     return row as Record<string, number>;
@@ -256,12 +260,15 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
       milestones: 6,
       // 2 per sign-in account.
       savedViews: 14,
-      // Panduan Operasional (4 documents) is seeded; the real Catatan Teknis
-      // gets none of its 3.
+      // Panduan Operasional (4 documents, and 2 of the content step's 4) is
+      // seeded; the real Catatan Teknis gets none of its 3 + 4. The 2 content
+      // documents with a file wait for object storage, which this run has not.
       collections: 2,
-      documents: 4,
+      documents: 6,
       revisions: 1,
       links: 2,
+      knowledgeAssets: 0,
+      attachments: 0,
       // demo-admin's chats: the one pinned to DEMO (real here) is skipped.
       conversations: 2,
       assistantMessages: 4,
@@ -310,6 +317,9 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
       ])
     );
     expect(lines.filter((l) => l.startsWith("skipped"))).toHaveLength(3);
+    expect(lines.filter((l) => l.startsWith("demo files skipped: "))).toEqual([
+      "demo files skipped: no object storage (S3_ENDPOINT or S3_BUCKET unset)",
+    ]);
     expect(accountLines()).toHaveLength(7);
     expect(
       accountLines().every(
@@ -334,6 +344,140 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     // A later clock plans different times, but still nothing new.
     await seedDemo(db, options({ now: new Date("2026-12-24T08:00:00Z") }));
     expect(await counts()).toEqual(first);
+  });
+
+  it("stores the demo files once object storage is there, rows only for stored ones", async () => {
+    const bucket = new Map<string, { size: number; mime: string }>();
+    const storage = (failAt?: number): SeedStorage => {
+      let calls = 0;
+      return {
+        async put(key, body, mime) {
+          calls += 1;
+          if (calls === failAt) throw new Error("connect ECONNREFUSED");
+          bucket.set(key, { size: body.byteLength, mime });
+        },
+      };
+    };
+    const keyOf = (name: string) => {
+      const file = DEMO_FILES.find((f) => f.name === name);
+      return file ? demoFileKey(file) : "";
+    };
+    const attachments = () => sql`
+      select p.key, i.number, a.filename, a.storage_key, a.mime, a.size_bytes,
+        u.email as uploader
+      from issue_attachments a
+      join issues i on i.id = a.issue_id
+      join projects p on p.id = i.project_id
+      left join users u on u.id = a.uploaded_by_id
+      order by p.key, i.number, a.filename`;
+
+    // The third upload fails: only the two screenshots are stored, and only
+    // their attachments are written; the documents with a file wait.
+    lines.length = 0;
+    const partial = await seedDemo(db, options({ storage: storage(3) }));
+    expect(lines.filter((l) => l.startsWith("demo files skipped: "))).toEqual([
+      expect.stringContaining("ECONNREFUSED"),
+    ]);
+    const stored = [keyOf("screenshot-error"), keyOf("screenshot-dashboard")];
+    expect([...bucket.keys()]).toEqual(stored);
+    const some = await attachments();
+    expect(some).toHaveLength(5);
+    expect(some.every((a) => stored.includes(a.storage_key))).toBe(true);
+    expect(partial.attachments).toBe(5);
+    expect(partial.knowledgeDocuments ?? 0).toBe(0);
+
+    // With a healthy bucket every file is stored (the two again, overwritten)
+    // and the rest of the rows are added, none twice.
+    const full = await seedDemo(db, options({ storage: storage() }));
+    expect(bucket.size).toBe(DEMO_FILES.length);
+    const all = await attachments();
+    // DEMOPORTAL 6, NPCP 5, BSAC 4 (DEMO and NPMB are not demo data here).
+    expect(all).toHaveLength(15);
+    expect(full.attachments).toBe(10);
+    expect(
+      new Set(all.map((a) => `${a.key}-${a.number} ${a.filename}`)).size
+    ).toBe(15);
+    for (const a of all) {
+      const file = DEMO_FILES.find((f) => demoFileKey(f) === a.storage_key);
+      expect(file, a.storage_key).toBeDefined();
+      expect(a.filename).toBe(file?.filename);
+      expect(a.mime).toBe(file?.mime);
+      expect(a.size_bytes).toBe(file?.bytes().byteLength);
+      expect(a.size_bytes).toBe(bucket.get(a.storage_key)?.size);
+      expect(a.uploader).toMatch(/^demo-[a-z]+@example\.invalid$/);
+    }
+    expect(all.some((a) => a.uploader === "demo-qa@example.invalid")).toBe(
+      true
+    );
+
+    // Each upload's activity row, as recordIssueAttachmentUploaded writes it,
+    // dated with its attachment.
+    const activity = await sql`
+      select a.id, l.actor_id = a.uploaded_by_id as "byUploader",
+        l.created_at = a.created_at as "sameTime",
+        a.created_at >= i.created_at and a.created_at < ${NOW} as "inLife",
+        l.data->>'key' = p.key || '-' || i.number as "keyed",
+        (l.data->>'sizeBytes')::int = a.size_bytes as "sized",
+        l.data
+      from issue_attachments a
+      join activity_log l on l.action = 'issue.attachmentUploaded'
+        and l.entity_type = 'issue' and l.entity_id = a.issue_id
+        and l.data->>'attachmentId' = a.id::text
+      join issues i on i.id = a.issue_id
+      join projects p on p.id = i.project_id`;
+    expect(activity).toHaveLength(15);
+    for (const row of activity) {
+      expect(row.byUploader).toBe(true);
+      expect(row.sameTime).toBe(true);
+      expect(row.inLife).toBe(true);
+      expect(row.keyed).toBe(true);
+      expect(row.sized).toBe(true);
+      expect(Object.keys(row.data).sort()).toEqual([
+        "attachmentId",
+        "filename",
+        "key",
+        "mime",
+        "sizeBytes",
+      ]);
+    }
+
+    // The diagram as a knowledge asset, embedded the way the editor saves an
+    // uploaded image; the report linked from a document for download.
+    const assets = await sql`
+      select id, storage_key, mime, size_bytes from knowledge_attachments`;
+    expect(assets).toEqual([
+      {
+        id: expect.any(String),
+        storage_key: keyOf("diagram"),
+        mime: "image/png",
+        size_bytes: bucket.get(keyOf("diagram"))?.size,
+      },
+    ]);
+    const [diagramDoc] = await sql`
+      select content from knowledge_documents where slug = 'demo-diagram-alur-rilis'`;
+    expect(diagramDoc?.content).toContain(
+      `](/api/knowledge/asset/${assets[0]?.id})`
+    );
+    const [reportDoc] = await sql`
+      select content from knowledge_documents
+      where slug = 'demo-hasil-uji-regresi-rilis-2-1'`;
+    const [report] = await sql`
+      select a.id from issue_attachments a
+      join issues i on i.id = a.issue_id join projects p on p.id = i.project_id
+      where a.storage_key = ${keyOf("report")} and p.key = 'DEMOPORTAL'`;
+    expect(reportDoc?.content).toContain(
+      `](/api/issues/attachments/${report?.id})`
+    );
+    expect(full.knowledgeDocuments).toBe(2);
+    expect(full.knowledgeAssets).toBe(1);
+    // The two link to existing demo documents, as backlinks.
+    expect(full.knowledgeLinks).toBe(2);
+
+    // And a run after that adds nothing more.
+    const after = await counts();
+    const again = await seedDemo(db, options({ storage: storage() }));
+    expect(Object.values(again).every((n) => n === 0)).toBe(true);
+    expect(await counts()).toEqual(after);
   });
 
   it("gives every demo issue a description, comments and their activity", async () => {

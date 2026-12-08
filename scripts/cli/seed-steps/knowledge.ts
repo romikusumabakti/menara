@@ -10,7 +10,11 @@ import {
   knowledgeRevisions,
 } from "@/lib/db/schema";
 import { extractLinkedSlugs, markdownToPlainText } from "@/lib/knowledge-text";
-import { DEMO_COLLECTIONS, DEMO_DOCUMENTS } from "../seed-data/knowledge";
+import {
+  DEMO_COLLECTIONS,
+  DEMO_DOCUMENTS,
+  type DemoDocument,
+} from "../seed-data/knowledge";
 import { addDays, addMinutes, workTime } from "../seed-data/random";
 import { count, personId, type SeedContext } from "./context";
 
@@ -58,8 +62,52 @@ export async function seedKnowledge(ctx: SeedContext): Promise<void> {
     collectionIds.set(collection.name, row.id);
   }
 
+  await insertDemoDocuments(ctx, DEMO_DOCUMENTS, collectionIds);
+}
+
+/**
+ * The demo collections that exist and that the seed wrote (same name and
+ * description), by name; it creates none.
+ */
+export async function demoCollectionIds(
+  ctx: SeedContext
+): Promise<Map<string, string>> {
+  const rows = await ctx.tx
+    .select({
+      id: knowledgeCollections.id,
+      name: knowledgeCollections.name,
+      description: knowledgeCollections.description,
+    })
+    .from(knowledgeCollections)
+    .where(
+      inArray(
+        knowledgeCollections.name,
+        DEMO_COLLECTIONS.map((c) => c.name)
+      )
+    );
+  const ids = new Map<string, string>();
+  for (const collection of DEMO_COLLECTIONS) {
+    const row = rows.find(
+      (r) =>
+        r.name === collection.name && r.description === collection.description
+    );
+    if (row) ids.set(collection.name, row.id);
+  }
+  return ids;
+}
+
+/**
+ * Documents into the given collections (one not listed is left out), unless
+ * their slug is taken, with their revision and the backlinks a save builds.
+ */
+export async function insertDemoDocuments(
+  ctx: SeedContext,
+  docs: readonly DemoDocument[],
+  collectionIds: Map<string, string>
+): Promise<void> {
+  const { tx, now } = ctx;
   const created: { id: string; content: string }[] = [];
-  for (const doc of DEMO_DOCUMENTS) {
+  for (const doc of docs) {
     const collectionId = collectionIds.get(doc.collection);
     if (!collectionId) continue;
     const [last] = await tx

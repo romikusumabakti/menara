@@ -1,7 +1,7 @@
 // What makes the demo issues look used: descriptions, comment threads with
 // the activity and notifications posting them leaves, QA test runs, the
-// DEMO/DEMOPORTAL milestones and parent links, and saved views for the
-// sign-in accounts.
+// DEMO/DEMOPORTAL milestones and parent links, file attachments, saved views
+// for the sign-in accounts, and more knowledge documents (content-files).
 //
 // Unlike the steps before it, this one also fills in an instance seeded by an
 // older release, so it touches only rows it can prove are demo data: issues of
@@ -9,9 +9,11 @@
 // missing and never changes what is there: a description or milestone is set
 // only where empty, a comment is added unless the same author already wrote
 // the same text on the issue, a test run unless its note is there, a view
-// unless its owner has one by that name. A deleted comment of its own comes
-// back; a deleted comment from the issue fixture (seed-steps/issues, written
-// only with its issue) does not.
+// unless its owner has one by that name, an attachment unless the issue has
+// a file by that name, a document unless its slug is taken (in a demo
+// collection only). A deleted comment of its own comes back; a deleted
+// comment from the issue fixture (seed-steps/issues, written only with its
+// issue) does not.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   activityLog,
@@ -37,13 +39,15 @@ import {
   planTestRuns,
   SAVED_VIEWS,
 } from "../seed-data/content-issues";
+import type { DemoFileName } from "../seed-data/files";
 import type { DemoIssue, PersonRef } from "../seed-data/issues";
 import { addMinutes, notAfter, prng } from "../seed-data/random";
+import { seedIssueAttachments, seedKnowledgeContent } from "./content-files";
 import { count, personId, type SeedContext } from "./context";
 import { seedMilestones } from "./issues";
 import { DEMO_ACCOUNTS } from "./people";
 
-/** An object the seed stored in the instance's bucket (Task 8 fills these). */
+/** An object the seed stored in the instance's bucket (content-files). */
 export type StoredFile = {
   key: string;
   filename: string;
@@ -83,13 +87,16 @@ type IssueRow = {
 
 export async function seedDemoContent(
   ctx: SeedContext,
-  // Bucket objects for attachments and knowledge files (used from Task 8 on).
-  _files: SeededFiles
+  // The files uploadDemoFiles stored in the bucket before the transaction.
+  files: SeededFiles
 ): Promise<void> {
   const accounts = new Set(
     DEMO_ACCOUNTS.flatMap((a) => ctx.people.get(a.name)?.id ?? [])
   );
   const roles = await rolesOf(ctx);
+  // The attachment id of each planned file, from the first demo issue that
+  // has it (a knowledge document links the report).
+  const attached = new Map<DemoFileName, string>();
 
   for (const key of PROJECT_KEYS) {
     const project = ctx.projects.get(key);
@@ -154,6 +161,21 @@ export async function seedDemoContent(
         accounts,
       });
       await seedTestRuns(ctx, key, row, fixture);
+      const ids = await seedIssueAttachments(
+        ctx,
+        {
+          id: row.id,
+          number: row.number,
+          key: keyOf(key, row),
+          set,
+          when: (at) => lifetime(ctx, row, at),
+        },
+        files.attachments,
+        (userId) => visibleIds.has(userId) && accounts.has(userId)
+      );
+      for (const [name, id] of ids) {
+        if (!attached.has(name)) attached.set(name, id);
+      }
     }
 
     if (set === "DEMO") {
@@ -161,6 +183,7 @@ export async function seedDemoContent(
     }
   }
   await seedSavedViews(ctx, roles);
+  await seedKnowledgeContent(ctx, files.knowledge, attached);
 }
 
 /** The org role of each person the seed knows. */

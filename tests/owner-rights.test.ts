@@ -38,9 +38,11 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/auth-session", () => ({
   requireSession: async () => ({
     user: { id: "0197f3a0-1b2c-7def-8000-0123456789a1", role: state.orgRole },
+    session: { signInMethod: null },
   }),
   getServerSession: async () => ({
     user: { id: "0197f3a0-1b2c-7def-8000-0123456789a1", role: state.orgRole },
+    session: { signInMethod: null },
   }),
 }));
 

@@ -1,10 +1,12 @@
 import { z } from "zod";
-import { uuidSchema } from "@/lib/validation";
+import {
+  databaseHostInputSchema,
+  databaseHostNetworkSchema,
+  uuidSchema,
+} from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
 import {
   createDatabaseHost,
-  databaseHostInputSchema,
-  databaseHostNetworkSchema,
   deleteDatabaseHost,
   listDatabaseHosts,
   updateDatabaseHostNetwork,

@@ -16,8 +16,8 @@ const SCOPED_READS: Record<string, string[]> = {
     "getProjectWithEnvironments",
     "getProjectByKeyWithEnvironments",
   ],
-  // Every group is listed, but its count covers visible projects only.
-  "server/services/project-groups.ts": ["listGroups"],
+  // The group list (listGroupsFor, SCOPE_CORES below) lists every group, but
+  // its count covers visible projects only.
   // listEnvironments and getEnvironmentById are session wrappers of scope
   // cores (SCOPE_CORES below).
   "server/services/environments.ts": ["getEnvironmentsLastOpened"],
@@ -152,6 +152,13 @@ const SCOPE_CORES: Record<
       wrapper: "listPeople",
     },
   },
+  // Every group is listed, but its count covers visible projects only.
+  "server/services/project-groups.ts": {
+    listGroupsFor: {
+      check: /scopedProjectFilter\(scope, projects\.id\)/,
+      wrapper: "listGroups",
+    },
+  },
   "server/services/project-members.ts": {
     listProjectMembersFor: {
       check:
@@ -185,6 +192,17 @@ const ORG_SCOPE_CORES: Record<
       wrapper: "getServerById",
       wrapperCall: "serverRowsIn",
     },
+    getServerUsageFor: {
+      check: /requireOrgPermissionIn\(scope, \{ server: \["read"\] \}\)/,
+      wrapper: "getServerUsage",
+    },
+  },
+  // Any job role that works with projects (staff refused), as the UI.
+  "server/services/database-hosts.ts": {
+    listDatabaseHostsFor: {
+      check: /hasProjects\(scope\.orgRole\)/,
+      wrapper: "listDatabaseHosts",
+    },
   },
   "server/services/activity.ts": {
     listActivityFor: {
@@ -213,6 +231,8 @@ function body(source: string, name: string): string {
 const KNOWLEDGE_CORES: Record<string, "write" | "manage"> = {
   createCollectionFor: "manage",
   updateCollectionFor: "manage",
+  moveCollectionFor: "manage",
+  deleteCollectionFor: "manage",
   createDocumentFor: "write",
   updateDocumentFor: "write",
   moveDocumentFor: "write",
@@ -405,12 +425,20 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   },
   // Org-wide, not project-scoped: the right that creates projects (admin).
   "server/services/project-groups.ts": {
-    createGroup: /requireManageGroups\(/,
-    renameGroup: /requireManageGroups\(/,
-    reorderGroup: /requireManageGroups\(/,
-    mergeGroups: /requireManageGroups\(/,
-    deleteGroup: /requireManageGroups\(/,
-    requireManageGroups: /requireOrgPermission\(\{ project: \["create"\] \}\)/,
+    createGroupFor: /requireManageGroups\(scope\)/,
+    renameGroupFor: /requireManageGroups\(scope\)/,
+    reorderGroupFor: /requireManageGroups\(scope\)/,
+    mergeGroupsFor: /requireManageGroups\(scope\)/,
+    deleteGroupFor: /requireManageGroups\(scope\)/,
+    requireManageGroups:
+      /requireOrgPermissionIn\(scope, \{ project: \["create"\] \}\)/,
+  },
+  "server/services/project-catalog.ts": {
+    addProjectFor: /canCreateProject\(scope\.orgRole\)/,
+    editProjectFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
+    removeProjectFor:
+      /requireStrongOrgPermissionIn\([\s\S]*project: \["delete"\]/,
   },
   "server/services/test-runs.ts": {
     listIssueTestRuns:
@@ -538,10 +566,29 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     adoptPreviousCopyFor: /return recordFoundCopy\(scopeActor\(scope, via\),/,
     recordFoundCopy: /actor\.require\([\s\S]*database: \["drop"\]/,
   },
+  // The session wrappers and the agents' scope cores share one core each.
   "server/services/mailpit-settings.ts": {
-    getMailpitSettings: /environment: \["update"\]/,
-    saveMailpitSettings: /environment: \["update"\]/,
-    testMailpitConnection: /environment: \["update"\]/,
+    getMailpitSettings:
+      /return getMailpitSettingsFor\(\s*await accessScopeFromSession\(\)/,
+    getMailpitSettingsFor: /environment: \["update"\]/,
+    saveMailpitSettings:
+      /return saveMailpitSettingsFor\(\s*await accessScopeFromSession\(\)/,
+    saveMailpitSettingsFor: /environment: \["update"\]/,
+    testMailpitConnection:
+      /return testMailpitConnectionFor\(\s*await accessScopeFromSession\(\)/,
+    testMailpitConnectionFor: /environment: \["update"\]/,
+  },
+  "server/services/mail.ts": {
+    listMail: /return listMailFor\(await accessScopeFromSession\(\)/,
+    getMail: /return getMailFor\(await accessScopeFromSession\(\)/,
+    getMailSource:
+      /return getMailSourceFor\(\s*await accessScopeFromSession\(\)/,
+    deleteMail: /return deleteMailFor\(await accessScopeFromSession\(\)/,
+    listMailFor: /requireMail\(scope, environmentId\)/,
+    getMailFor: /requireMail\(scope, environmentId\)/,
+    getMailSourceFor: /requireMail\(scope, environmentId\)/,
+    deleteMailFor:
+      /requireMail\(scope, environmentId, \{ mail: \["delete"\] \}\)/,
   },
   // The session routes and the agents' scope cores share one core each
   // (database-actor's actors; an agent's org rights and strong sign-in
@@ -578,29 +625,49 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     teardownStatusAs: /project: \["read"\]/,
   },
   "server/services/project-members.ts": {
-    listMemberCandidates: /member: \["manage"\]/,
-    addProjectMember: /member: \["manage"\]/,
-    removeProjectMember: /member: \["manage"\]/,
+    listMemberCandidatesFor: /member: \["manage"\]/,
+    addProjectMemberFor: /member: \["manage"\]/,
+    removeProjectMemberFor: /member: \["manage"\]/,
   },
   "server/services/project-sources.ts": {
-    listProjectSources: /environment: \["update"\]/,
-    addProjectSource: /environment: \["create"\]/,
-    removeProjectSource: /environment: \["create"\]/,
-    setComponentBranch: /environment: \["update"\]/,
+    listProjectSourcesFor: /environment: \["update"\]/,
+    addProjectSourceFor: /environment: \["create"\]/,
+    removeProjectSourceFor: /environment: \["create"\]/,
+    setComponentBranchFor: /environment: \["update"\]/,
   },
   "server/services/environment-setup.ts": {
     // authorize() asks SETUP_PERMISSIONS (below) of the target project.
-    previewEnvironmentSetup: /checkSetup\(input, "collect"\)/,
-    createEnvironmentSetup: /checkSetup\(input, "throw"\)/,
-    getCopySource: /project: \["read"\]/,
+    previewEnvironmentSetup:
+      /return previewEnvironmentSetupFor\(await accessScopeFromSession\(\)/,
+    previewEnvironmentSetupFor:
+      /checkSetup\(\s*\{ scope, via, mode \},\s*input,\s*"collect"\s*\)/,
+    createEnvironmentSetup:
+      /return createEnvironmentSetupFor\(await accessScopeFromSession\(\)/,
+    createEnvironmentSetupFor:
+      /checkSetup\(\s*\{ scope, via, mode: "write" \},\s*input,\s*"throw"\s*\)/,
+    getCopySource: /return getCopySourceFor\(await accessScopeFromSession\(\)/,
+    getCopySourceFor: /project: \["read"\]/,
+    getSetupOptions:
+      /return getSetupOptionsFor\(await accessScopeFromSession\(\)/,
+    getSetupOptionsFor: /environment: \["create"\]/,
   },
+  "server/services/provisioning.ts": {
+    getProvisioning:
+      /return getProvisioningFor\(await accessScopeFromSession\(\)/,
+    startProvisioning:
+      /return startProvisioningFor\(await accessScopeFromSession\(\)/,
+    // provisioningContext asks deploy:run of the environment.
+    provisioningContext: /deploy: \["run"\]/,
+  },
+  // The scope cores the routes and the agent actions share.
   "server/services/variables.ts": {
-    listVariables: /variable: \["read"\]/,
-    putVariable: /variable: \["write"\]/,
-    deleteVariable: /variable: \["write"\]/,
-    regenerateVariable: /variable: \["write"\]/,
-    applyTemplate: /variable: \["write"\]/,
-    setEnvFileManaged: /variable: \["write"\], deploy: \["configure"\]/,
+    listVariablesFor: /variable: \["read"\]/,
+    putVariableFor: /variable: \["write"\]/,
+    deleteVariableFor: /variable: \["write"\]/,
+    regenerateVariableFor: /variable: \["write"\]/,
+    applyTemplateFor: /variable: \["write"\]/,
+    setEnvFileManagedFor: /variable: \["write"\], deploy: \["configure"\]/,
+    previewEnvFile: /variable: \["read"\], deploy: \["configure"\]/,
   },
   "server/services/assistant.ts": {
     // Not project-scoped: the global gate (on, a key, ≥ 1 visible project).
@@ -849,11 +916,11 @@ describe("lookups by client-supplied id check the caller first", () => {
 // Org-level access changes leave an audit trail (entityType "access"), and the
 // activity page renders each action.
 const ACCESS_AUDIT: Record<string, string> = {
-  deleteUser: "user.deleted",
-  bulkDeleteUsers: "user.deleted",
-  revokeInvitation: "user.invitationRevoked",
-  bulkRevokeInvitations: "user.invitationRevoked",
-  resendInvitation: "user.invitationResent",
+  deleteUserFor: "user.deleted",
+  bulkDeleteUsersFor: "user.deleted",
+  // The one-and-many revokes share the recording helper.
+  recordRevoked: "user.invitationRevoked",
+  resendInvitationFor: "user.invitationResent",
 };
 
 describe("access changes are recorded in the activity log", () => {
@@ -874,10 +941,10 @@ describe("access changes are recorded in the activity log", () => {
 
 // Revealing secret values leaves a trail the activity page can render.
 describe("revealing variables is recorded in the activity log", () => {
-  it("listVariables records variables.revealed and the page renders it", () => {
+  it("listVariablesFor records variables.revealed and the page renders it", () => {
     const code = body(
       readFileSync("server/services/variables.ts", "utf8"),
-      "listVariables"
+      "listVariablesFor"
     );
     expect(code).toMatch(/if \(reveal\) \{\s*await recordActivity\(/);
     expect(code).toContain('action: "variables.revealed"');
@@ -935,7 +1002,7 @@ describe("environment setup reuses the existing rules", () => {
     );
     expect(source).toMatch(/SETUP_PERMISSIONS,\n\} from "@\/lib\/permissions"/);
     expect(source).toMatch(
-      /requireProjectPermission\(\s*\{ projectId: input\.projectId \},\s*SETUP_PERMISSIONS\s*\)/
+      /requireProjectPermissionIn\(\s*scope,\s*\{ projectId: input\.projectId \},\s*SETUP_PERMISSIONS\s*\)/
     );
   });
   it("runs the environment, variable and domain checks of the other APIs", () => {
@@ -1218,16 +1285,27 @@ describe("users and access live on one guarded page", () => {
       expect(at).toBeLessThan(query);
     };
     first(
-      body(access, "getAccessMatrix"),
-      /requireOrgPermission\(\{ audit: \["read"\] \}\)/
+      body(access, "getAccessMatrixFor"),
+      /requireOrgPermissionIn\(scope, \{ audit: \["read"\] \}\)/
     );
     first(
-      body(access, "offboardUser"),
-      /requireOrgPermission\(\{ user: \["offboard"\] \}\)/
+      body(access, "offboardUserFor"),
+      /requireStrongOrgPermissionIn\(\s*scope,\s*\{ user: \["offboard"\] \}/
     );
     first(
-      body(users, "listUsers"),
-      /requireOrgPermission\(\{ user: \["list"\] \}\)/
+      body(users, "listUsersFor"),
+      /requireOrgPermissionIn\(scope, \{ user: \["list"\] \}\)/
+    );
+    first(
+      body(users, "listPendingInvitationsFor"),
+      /requireStrongOrgPermissionIn\(scope, \{ user: \["invite"\] \}/
+    );
+    // The session wrappers hand their scope to the cores.
+    expect(body(users, "listUsers")).toMatch(
+      /return listUsersFor\(await accessScopeFromSession\(\)\)/
+    );
+    expect(body(access, "offboardUser")).toMatch(
+      /offboardUserFor\(await accessScopeFromSession\(\)/
     );
   });
 });
@@ -1344,10 +1422,16 @@ describe("API routers reach a guard", () => {
     expect(handler).toMatch(
       /resolveEnvByKeySlug\([\s\S]*requireProjectPage\(\{ environmentId \}\)/
     );
-    const mail = readFileSync("server/routes/mail.ts", "utf8");
-    const configured = mail.slice(mail.indexOf('"/configured"'));
+    const route = readFileSync("server/routes/mail.ts", "utf8");
+    expect(route.slice(route.indexOf('"/configured"'))).toMatch(
+      /isMailConfiguredFor\(\s*await accessScopeFromSession\(\)/
+    );
+    const configured = body(
+      readFileSync("server/services/mail.ts", "utf8"),
+      "isMailConfiguredFor"
+    );
     const guard = configured.search(
-      /requireProjectPage\(\{ environmentId \}, \{ mail: \["read"\] \}\)/
+      /requireProjectPermissionIn\(\s*scope,\s*\{ environmentId \},\s*\{ mail: \["read"\] \}/
     );
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(configured.indexOf("loadMailpitConfig("));

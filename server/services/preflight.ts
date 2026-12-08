@@ -1,7 +1,9 @@
 import { HTTPException } from "hono/http-exception";
-import { recordActivity } from "@/lib/activity";
-import { requireOrgPermission } from "@/lib/authz";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { loadServerCredentials } from "@/lib/environments";
+import type { OrgPermissions } from "@/lib/permissions";
 import { pickFreePort } from "@/lib/provisioning/ports";
 import {
   buildPreflightCommand,
@@ -9,7 +11,9 @@ import {
   type ServerPreflight,
 } from "@/lib/provisioning/preflight";
 import { executeRemoteCommand } from "@/lib/ssh";
+import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 import {
   getStoredPreflight,
   listEntryPortsOnServer,
@@ -17,6 +21,9 @@ import {
 } from "@/server/services/preflight-repository";
 
 const PREFLIGHT_TIMEOUT_MS = 30_000;
+
+/** The strong org right the scan and its reads need. */
+const MANAGE: OrgPermissions = { server: ["manage"] };
 
 async function requireServer(serverId: string) {
   const stored = await getStoredPreflight(serverId);
@@ -28,7 +35,19 @@ async function requireServer(serverId: string) {
 export async function runServerPreflight(
   serverId: string
 ): Promise<ServerPreflight> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return runServerPreflightFor(await accessScopeFromSession(), serverId);
+}
+
+/**
+ * runServerPreflight for an explicit scope (the agent actions): the UI's
+ * strong sign-in, or an agent's strong approval.
+ */
+export async function runServerPreflightFor(
+  scope: AccessScope,
+  serverId: string,
+  via?: WriteVia
+): Promise<ServerPreflight> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const server = await requireServer(serverId);
   const creds = await loadServerCredentials(serverId);
   if (!creds) throw new HTTPException(404, { message: "Not Found" });
@@ -44,24 +63,36 @@ export async function runServerPreflight(
   } catch (error) {
     console.error(`Preflight failed for server ${serverId}:`, error);
     const t = await getServerTranslator("actionErrors");
-    throw new HTTPException(502, { message: t("preflightFailed") });
+    throw new CodedHTTPException(502, "preflightFailed", t("preflightFailed"));
   }
 
   const preflight = parsePreflight(output, registry);
   await saveServerPreflight(serverId, preflight, new Date());
   // Only the server name: the scan output stays out of the activity log.
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "server.preflight",
     entityType: "server",
     entityId: serverId,
-    data: { server: server.name },
+    data: { server: server.name, ...viaActivityData(via) },
   });
   return preflight;
 }
 
 export async function getServerPreflight(serverId: string) {
-  await requireOrgPermission({ server: ["manage"] });
+  return getServerPreflightFor(await accessScopeFromSession(), serverId);
+}
+
+/**
+ * The stored scan for an explicit scope (the agent actions): a strong read,
+ * on the UI's strong sign-in or an agent's strong-read grant.
+ */
+export async function getServerPreflightFor(
+  scope: AccessScope,
+  serverId: string,
+  via?: WriteVia
+): Promise<{ preflight: ServerPreflight | null; preflightAt: Date | null }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const { preflight, preflightAt } = await requireServer(serverId);
   return { preflight, preflightAt };
 }
@@ -74,7 +105,16 @@ export async function getServerPreflight(serverId: string) {
 export async function suggestEntryPort(
   serverId: string
 ): Promise<{ port: number | null; preflightAt: Date | null }> {
-  await requireOrgPermission({ server: ["manage"] });
+  return suggestEntryPortFor(await accessScopeFromSession(), serverId);
+}
+
+/** suggestEntryPort for an explicit scope (the agent actions): a strong read. */
+export async function suggestEntryPortFor(
+  scope: AccessScope,
+  serverId: string,
+  via?: WriteVia
+): Promise<{ port: number | null; preflightAt: Date | null }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const { preflight, preflightAt } = await requireServer(serverId);
   return { port: await freePortOn(serverId, preflight), preflightAt };
 }

@@ -1,4 +1,8 @@
-import type { AccessScope } from "@/lib/access-scope";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
 import { requireOrgPermission } from "@/lib/authz";
@@ -55,6 +59,7 @@ import { callCloudflare } from "@/server/services/cloudflare-account";
 import {
   approvedScopeActor,
   type DatabaseActor,
+  orgGrantRoleIn,
   scopeActor,
   sessionActor,
 } from "@/server/services/database-actor";
@@ -205,8 +210,25 @@ async function accessPoliciesOf(actor: DatabaseActor, environmentId: string) {
  * wizard's domain section), by the project it will be in.
  */
 export async function listProjectAccessPolicies(projectId: string) {
-  const user = await sessionActor.require({ projectId }, CONFIGURE);
-  return visibleAccessPolicies(user.grantRole);
+  return listProjectAccessPoliciesFor(
+    await accessScopeFromSession(),
+    projectId
+  );
+}
+
+/**
+ * listProjectAccessPolicies for a scope: the public ones only on a strong
+ * sign-in as the strong seam reads it (the session's for the UI, an agent's
+ * strong-read grant for a read, its strong approval for a write).
+ */
+export async function listProjectAccessPoliciesFor(
+  scope: AccessScope,
+  projectId: string,
+  via?: WriteVia,
+  mode: "read" | "write" = "read"
+) {
+  await requireProjectPermissionIn(scope, { projectId }, CONFIGURE);
+  return visibleAccessPolicies(await orgGrantRoleIn(scope, via, mode));
 }
 
 /**

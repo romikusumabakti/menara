@@ -67,8 +67,23 @@ What the design defends against:
   waits for the person's approval on a Menara page: one call with the exact
   arguments, 10 minutes, decided only by its owner (with a strong sign-in
   where the UI asks for one), never by an agent. Agents never read secret
-  values. Database queries go through the DB client with the person's
-  access level; `query_database` is read-only by the engine. Tool results
+  values; the inputs that carry them (passwords, tokens, API and secret
+  keys, variable values, mail passwords) are write-only, kept out of the
+  audit trail and approval pages as "changed", and an escrowed variable
+  cannot be changed by an agent. A read that needs a strong sign-in runs for
+  an agent only under a strong-read grant (30 minutes, per MCP client or
+  Assistant conversation, reads only, revocable, approved with a strong
+  sign-in). `run_command` and every server file change wait for a strong
+  approval on each call; the approval page shows the command (and a file
+  save's whole content) verbatim, stored encrypted and visible to its owner
+  only. A command runs with a timeout
+  (default 60 s, at most 600 s) that is enforced on the server, and its
+  output is capped at 64 KiB and secret-redacted. Agent file reads are
+  capped at 128 KiB, refuse binary files and withhold `.env` files, keys
+  and `.git`. Restoring an instance, applying an update, restoring the
+  safety backup and checking the secrets key are UI-only. An impersonated
+  session can neither use the Assistant nor grant MCP access. Database
+  queries go through the DB client with the person's access level; `query_database` is read-only by the engine. Tool results
   (code, logs, query rows) are sent to the model provider the client or the
   Assistant uses: credential lines are filtered out and log lines have
   emails, NIK, NPWP, phone and card numbers replaced, best effort; query
@@ -177,6 +192,12 @@ with least-privilege `permissions`.
 
 ## Known gaps
 
+- The file tools withhold paths by name: a symlink on a server that points
+  to a withheld file is not resolved, so an agent allowed to read files
+  could read it through the link's name. Reads of strong-guarded areas still
+  need a strong-read grant.
+- If the connection drops after `run_command` started, the outcome is
+  `unknown`: the command may have run.
 - A password-only session can turn on TOTP or register a passkey for its own
   account, so a stolen password plus an account that has not enrolled is still
   enough. Both are logged (`auth.two_factor_enabled`, `auth.passkey_added`).

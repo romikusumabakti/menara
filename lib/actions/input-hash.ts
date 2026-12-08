@@ -1,8 +1,13 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { derivedKey } from "@/lib/secrets";
 
-// The hash an approval binds to (spec Goal 3): sha256 hex over the action id
-// and a canonical JSON of the zod-parsed input, so the same call matches its
-// approval whatever order an agent wrote the keys in. Object keys are
+// The hash an approval binds to (spec Goal 3): HMAC-SHA256 hex over the
+// action id and a canonical JSON of the zod-parsed input, so the same call
+// matches its approval whatever order an agent wrote the keys in. The input
+// holds write-only secrets (passwords, tokens, variable values), so the MAC
+// is keyed (a key derived from SECRETS_KEY, its own HKDF label): a database
+// or backup reader without the secrets key cannot test guesses against the
+// stored hash (Ruling 28). Object keys are
 // sorted (an own `__proto__` key included), keys holding `undefined`
 // dropped (as JSON does), arrays keep their order, dates become their ISO
 // instant (their JSON form). Anything JSON would lose or misrender (Map,
@@ -42,8 +47,11 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
+/** The HKDF label of the input hash's key: never reused for another purpose. */
+const INPUT_HASH_INFO = "agent-approval-input-hash-v1";
+
 export function canonicalInputHash(actionId: string, input: unknown): string {
-  return createHash("sha256")
+  return createHmac("sha256", derivedKey(INPUT_HASH_INFO))
     .update(JSON.stringify([actionId, canonical(input) ?? null]))
     .digest("hex");
 }

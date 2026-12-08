@@ -57,6 +57,7 @@ const state = vi.hoisted(() => ({
   viewers: [] as string[],
   // project id -> its Jira link's write-back switch (no entry: no link).
   jiraPush: {} as Record<string, boolean>,
+  impersonatedBy: null as string | null,
 }));
 
 const store = vi.hoisted(() => ({
@@ -93,6 +94,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/auth-session", () => ({
   requireSession: vi.fn(async () => ({
     user: { id: state.userId, role: state.orgRole },
+    session: { impersonatedBy: state.impersonatedBy },
   })),
 }));
 
@@ -2589,5 +2591,42 @@ describe("drafts", () => {
     expect(body).toMatchObject({ code: "assistant.jira_create_failed" });
     expect(JSON.stringify(body)).not.toContain("400");
     log.mockRestore();
+  });
+});
+
+describe("an impersonated session", () => {
+  afterEach(() => {
+    state.impersonatedBy = null;
+  });
+
+  it.each(["/send-message", "/retry-answer", "/edit-last-question"])(
+    "refuses POST %s with agentImpersonation",
+    async (path) => {
+      as(QA);
+      state.impersonatedBy = ADMIN;
+      const res = await post(path, {
+        conversationId: UNKNOWN_ID,
+        content: "hi",
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: "agentImpersonation" });
+    }
+  );
+
+  it("refuses the MCP consent page's data", async () => {
+    as(QA);
+    state.impersonatedBy = ADMIN;
+    const res = await app.request("/api/oauth/consent-info?client_id=x");
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "agentImpersonation" });
+  });
+
+  it("does not refuse the person's own session", async () => {
+    as(QA);
+    const res = await post("/send-message", {
+      conversationId: UNKNOWN_ID,
+      content: "hi",
+    });
+    expect(await res.json()).not.toMatchObject({ code: "agentImpersonation" });
   });
 });

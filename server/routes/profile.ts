@@ -4,9 +4,8 @@ import { accentSchema } from "@/lib/accents";
 import { recordActivity } from "@/lib/activity";
 import { requireSession } from "@/lib/auth-session";
 import { AVATAR_HASH_RE, avatarKey, snapAvatarSize } from "@/lib/avatar-url";
-import { removeAvatar, storeAvatar } from "@/lib/avatars";
+import { storeAvatar } from "@/lib/avatars";
 import { importMicrosoftAvatar } from "@/lib/avatars-microsoft";
-import { db } from "@/lib/db";
 import { imgproxyUrl } from "@/lib/imgproxy";
 import { motifPreferenceSchema } from "@/lib/motifs";
 import {
@@ -21,6 +20,8 @@ import {
   adminRemoveAvatar,
   adminUpdateProfile,
   clearStatus,
+  getAccountFor,
+  removeAvatarFor,
   setAccentColor,
   setMotif,
   setMyLocale,
@@ -33,23 +34,9 @@ import { json } from "@/server/validation";
 export const profileRouter = sessionRouter()
   // Page data (account page): whether a Microsoft account is linked (the
   // "Use Microsoft photo" control) and whether the user has a password. The caller's own row only.
-  .get("/account", async (c) => {
-    const session = await requireSession();
-    const microsoftAccount = await db.query.accounts.findFirst({
-      where: { userId: session.user.id, providerId: "microsoft" },
-      columns: { id: true },
-    });
-    // Entra-only users have no credential account, so no password: two-factor
-    // (which asks for the password) does not apply to them.
-    const passwordAccount = await db.query.accounts.findFirst({
-      where: { userId: session.user.id, providerId: "credential" },
-      columns: { id: true },
-    });
-    return c.json({
-      hasMicrosoftAccount: Boolean(microsoftAccount),
-      hasPassword: Boolean(passwordAccount),
-    });
-  })
+  .get("/account", async (c) =>
+    c.json(await getAccountFor({ userId: (await requireSession()).user.id }))
+  )
   .post(
     "/update-profile",
     json(z.object({ input: profileInputSchema })),
@@ -141,7 +128,7 @@ export const avatarsRouter = sessionRouter()
   })
   .delete("/", async (c) => {
     const session = await requireSession();
-    await removeAvatar(session.user.id);
+    await removeAvatarFor({ userId: session.user.id });
     return c.body(null, 204);
   })
   /** "Use Microsoft photo": forced import for the signed-in user. */

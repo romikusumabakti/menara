@@ -30,14 +30,18 @@ vi.mock("@/lib/auth-session", () => ({
     session: { signInMethod: "passkey" },
   }),
 }));
-vi.mock("@/lib/authz", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/authz")>()),
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  // The caller's scope: a strong sign-in, no project lookups.
+  accessScopeFromSession: async () => ({
+    userId: USER_ID,
+    orgRole: state.orgRole,
+    projectRoles: {},
+    seesAllProjects: false,
+    strongSignIn: true,
+  }),
   // editProject's gate: an engineer of the project.
-  requireProjectPermission: async () => ({
-    session: {
-      user: { id: USER_ID, role: state.orgRole },
-      session: { signInMethod: "passkey" },
-    },
+  requireProjectPermissionIn: async () => ({
     role: "engineer",
     projectId: PROJECT_ID,
   }),
@@ -110,6 +114,7 @@ const input = { key: "NEW", name: "New project" };
 describe("addProject", () => {
   it("makes the creator a member", async () => {
     state.orgRole = "engineer";
+    state.selects = [[{ name: "Rina" }]];
     const result = await addProject(input);
     expect(result.success).toBe(true);
     const membership = state.inserts.find(

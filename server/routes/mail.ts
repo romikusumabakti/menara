@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requireProjectPage } from "@/lib/authz";
+import { accessScopeFromSession } from "@/lib/access-scope";
 import {
   getMailpitMessage,
   getMailpitPart,
@@ -7,7 +7,6 @@ import {
   mailpitAuthHeaders,
   mailpitEventsUrl,
 } from "@/lib/mailpit/client";
-import { loadMailpitConfig } from "@/lib/mailpit/config";
 import {
   attachmentDisposition,
   DOWNLOAD_HEADERS,
@@ -26,6 +25,7 @@ import {
   deleteMail,
   getMail,
   getMailSource,
+  isMailConfiguredFor,
   listMail,
 } from "@/server/services/mail";
 import { eventChannel, eventStream } from "@/server/sse";
@@ -69,9 +69,11 @@ export const mailRouter = sessionRouter()
     query(z.object({ environmentId: uuidSchema })),
     async (c) => {
       const { environmentId } = c.req.valid("query");
-      await requireProjectPage({ environmentId }, { mail: ["read"] });
       return c.json({
-        configured: Boolean(await loadMailpitConfig(environmentId)),
+        configured: await isMailConfiguredFor(
+          await accessScopeFromSession(),
+          environmentId
+        ),
       });
     }
   )

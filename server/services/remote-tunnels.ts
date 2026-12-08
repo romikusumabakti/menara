@@ -1,10 +1,15 @@
-import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { serverNameOf } from "@/lib/activity-names";
-import { requireOrgPermission } from "@/lib/authz";
+import { viaActivityData } from "@/lib/activity-via";
 import { listTunnels } from "@/lib/cloudflare/api";
-import { DOMAIN_ERRORS, pgErrorCode } from "@/lib/domains/errors";
+import {
+  DOMAIN_ERRORS,
+  type DomainErrorCode,
+  pgErrorCode,
+} from "@/lib/domains/errors";
 import {
   countBindings,
   deleteRemoteTunnel as deleteRow,
@@ -18,19 +23,38 @@ import {
 } from "@/lib/domains/repository";
 import { originHostSchema } from "@/lib/domains/validation";
 import { uuidSchema } from "@/lib/validation";
-import { notFound } from "@/server/errors";
+import { CodedHTTPException, notFound } from "@/server/errors";
 import { callCloudflare } from "@/server/services/cloudflare-account";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 /**
  * Remotely-managed Cloudflare tunnels registered per server (one each). The
  * Menara later edits a registered tunnel's ingress through the API, so a tunnel
- * with a locally managed config is refused. Org `server:manage` throughout.
+ * with a locally managed config is refused. Org `server:manage` throughout (a
+ * strong org right): the `…For(scope)` cores are the agent actions' too, the
+ * UI's strong sign-in, an agent's strong-read grant for the list or its strong
+ * approval for a change.
  */
 
 const SERVER_MANAGE = { server: ["manage"] } as const;
 
-const fail = (status: 409 | 422, message: string): never => {
-  throw new HTTPException(status, { message });
+/** The refusals of these cores: their DOMAIN_ERRORS code and status. */
+export const REMOTE_TUNNEL_REFUSALS = {
+  serverUnknown: 422,
+  tunnelUnknown: 422,
+  tunnelNotRemote: 422,
+  tunnelServerTaken: 409,
+  tunnelAlreadyRegistered: 409,
+  tunnelBound: 409,
+  cloudflareNotConfigured: 409,
+} as const satisfies Partial<Record<DomainErrorCode, ContentfulStatusCode>>;
+
+const fail = (code: keyof typeof REMOTE_TUNNEL_REFUSALS): never => {
+  throw new CodedHTTPException(
+    REMOTE_TUNNEL_REFUSALS[code],
+    code,
+    DOMAIN_ERRORS[code]
+  );
 };
 
 export const remoteTunnelInputSchema = z
@@ -42,32 +66,46 @@ export const remoteTunnelInputSchema = z
   .strict();
 
 export async function listRemoteTunnels() {
-  await requireOrgPermission(SERVER_MANAGE);
+  return listRemoteTunnelsFor(await accessScopeFromSession());
+}
+
+/** listRemoteTunnels for an explicit scope: a strong read. */
+export async function listRemoteTunnelsFor(scope: AccessScope, via?: WriteVia) {
+  await requireStrongOrgPermissionIn(scope, SERVER_MANAGE, via, "read");
   return listRows();
 }
 
 export async function registerRemoteTunnel(
   input: z.infer<typeof remoteTunnelInputSchema>
 ) {
-  const session = await requireOrgPermission(SERVER_MANAGE);
+  return registerRemoteTunnelFor(await accessScopeFromSession(), input);
+}
+
+/** registerRemoteTunnel for an explicit scope: a strong write. */
+export async function registerRemoteTunnelFor(
+  scope: AccessScope,
+  input: z.infer<typeof remoteTunnelInputSchema>,
+  via?: WriteVia
+) {
+  await requireStrongOrgPermissionIn(scope, SERVER_MANAGE, via, "write");
   if (!(await serverExists(input.serverId))) {
-    return fail(422, DOMAIN_ERRORS.serverUnknown);
+    return fail("serverUnknown");
   }
   if (await getRemoteTunnelByServer(input.serverId)) {
-    return fail(409, DOMAIN_ERRORS.tunnelServerTaken);
+    return fail("tunnelServerTaken");
   }
 
   // The name comes from Cloudflare, never from the client; an id the account
   // does not list is refused.
   const accountRowId = await getAccountRowId();
-  if (!accountRowId) return fail(409, DOMAIN_ERRORS.cloudflareNotConfigured);
+  if (!accountRowId) return fail("cloudflareNotConfigured");
   const tunnels = await callCloudflare(listTunnels);
   const tunnel = tunnels.find((t) => t.id === input.tunnelId);
-  if (!tunnel) return fail(422, DOMAIN_ERRORS.tunnelUnknown);
+  if (!tunnel) return fail("tunnelUnknown");
   // A locally managed tunnel's config would be replaced by Menara's PUT.
-  if (!tunnel.remoteConfig) return fail(422, DOMAIN_ERRORS.tunnelNotRemote);
+  if (!tunnel.remoteConfig) return fail("tunnelNotRemote");
   if (await getRemoteTunnelByCloudflareId(accountRowId, tunnel.id)) {
-    return fail(409, DOMAIN_ERRORS.tunnelAlreadyRegistered);
+    return fail("tunnelAlreadyRegistered");
   }
 
   try {
@@ -80,7 +118,7 @@ export async function registerRemoteTunnel(
     });
     if (created) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "tunnel.remoteRegistered",
         entityType: "remoteTunnel",
         entityId: created.id,
@@ -89,6 +127,7 @@ export async function registerRemoteTunnel(
           tunnelId: tunnel.id,
           server: await serverNameOf(input.serverId),
           originHost: input.originHost,
+          ...viaActivityData(via),
         },
       });
     }
@@ -96,33 +135,41 @@ export async function registerRemoteTunnel(
   } catch (error) {
     // Two requests raced past the checks above.
     if (pgErrorCode(error) === "23505") {
-      return fail(409, DOMAIN_ERRORS.tunnelAlreadyRegistered);
+      return fail("tunnelAlreadyRegistered");
     }
     throw error;
   }
 }
 
 export async function deleteRemoteTunnel(id: string) {
-  const session = await requireOrgPermission(SERVER_MANAGE);
+  return deleteRemoteTunnelFor(await accessScopeFromSession(), id);
+}
+
+/** deleteRemoteTunnel for an explicit scope: a strong write. */
+export async function deleteRemoteTunnelFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+) {
+  await requireStrongOrgPermissionIn(scope, SERVER_MANAGE, via, "write");
   const existing = await getRemoteTunnel(id);
   if (!existing) return notFound();
-  if ((await countBindings(id)) > 0)
-    return fail(409, DOMAIN_ERRORS.tunnelBound);
+  if ((await countBindings(id)) > 0) return fail("tunnelBound");
   // Read before the delete, for the activity row.
   const server = await serverNameOf(existing.serverId);
   try {
     await deleteRow(id);
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "tunnel.remoteDeleted",
       entityType: "remoteTunnel",
       entityId: id,
-      data: { tunnel: existing.name, server },
+      data: { tunnel: existing.name, server, ...viaActivityData(via) },
     });
   } catch (error) {
     // A binding appeared after the count.
     if (pgErrorCode(error) === "23503") {
-      return fail(409, DOMAIN_ERRORS.tunnelBound);
+      return fail("tunnelBound");
     }
     throw error;
   }

@@ -418,6 +418,32 @@ const WRITE_TOOLS = [
   "create_document",
   "update_document",
   "move_document",
+  "restore_document_revision",
+  "set_variable",
+  "regenerate_variable",
+  "apply_variable_templates",
+  "import_variables",
+  "set_env_file_managed",
+  "delete_variable",
+  // Batch 12b: the person's own notifications, profile, mail, settings and
+  // saved queries.
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "set_notification_preferences",
+  "update_my_profile",
+  "set_my_status",
+  "clear_my_status",
+  "set_my_accent_color",
+  "set_my_motif",
+  "set_my_time_zone",
+  "set_my_locale",
+  "remove_my_avatar",
+  "delete_mail",
+  "save_mailpit_settings",
+  "test_mailpit_connection",
+  "create_saved_query",
+  "update_saved_query",
+  "delete_saved_query",
   "deploy",
   "rollback",
   "lock_deploys",
@@ -461,9 +487,54 @@ const WRITE_TOOLS = [
   "delete_issue_attachment",
   "acknowledge_failed_runs",
   "unacknowledge_runs",
+  // Batch 12b: projects, members and sources (the engineer's).
+  "create_project",
+  "update_project",
+  "add_project_member",
+  "remove_project_member",
+  "add_project_source",
+  "remove_project_source",
+  "set_component_branch",
+  // A disk check through a project using the server (batch 12b).
+  "check_server_disk",
+  // Server and storage files and commands: the engineer grant's
+  // server:files and server:terminal (batch 12b).
+  "save_server_file",
+  "create_server_folder",
+  "rename_server_file",
+  "move_server_file",
+  "copy_server_file",
+  "compress_server_files",
+  "delete_server_file",
+  "run_command",
+  // Provisioning, the setup wizard and service registration and builds
+  // (batch 12b).
+  "start_provisioning",
+  "create_environment_setup",
+  "create_new_environment",
+  "register_services",
+  "start_service_build",
 ];
 // What the UI asks only a session for (the person's own saved views).
-const SIGNED_IN_WRITE_TOOLS = ["create_saved_view", "delete_saved_view"];
+const SIGNED_IN_WRITE_TOOLS = [
+  "create_saved_view",
+  "delete_saved_view",
+  // The person's own notifications and profile (batch 12b).
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "set_notification_preferences",
+  "update_my_profile",
+  "set_my_status",
+  "clear_my_status",
+  "set_my_accent_color",
+  "set_my_motif",
+  "set_my_time_zone",
+  "set_my_locale",
+  "remove_my_avatar",
+];
+// What any role on a visible project may do (a viewer included): a disk
+// check of a server the project uses.
+const ANY_PROJECT_ROLE_WRITE_TOOLS = ["check_server_disk"];
 // The org admins' strong writes: not in WRITE_TOOLS, which the
 // default engineer must be listed (they need integration:manage or
 // server:manage); checked for an admin below.
@@ -480,6 +551,36 @@ const ADMIN_WRITE_TOOLS = [
   "link_jira_project",
   "unlink_jira_project",
   "sync_jira_project",
+  // knowledge:manage is admin-only.
+  "create_knowledge_collection",
+  "update_knowledge_collection",
+  "move_knowledge_collection",
+  "delete_knowledge_collection",
+  "delete_document",
+  // integration:manage (variable templates) is admin-only.
+  "set_variable_template",
+  "delete_variable_template",
+  // project:create and project:delete are admin-only.
+  "delete_project",
+  "create_project_group",
+  "rename_project_group",
+  "reorder_project_group",
+  "merge_project_groups",
+  "delete_project_group",
+  // server:manage is admin and infra only.
+  "run_server_preflight",
+  "check_server_key_login",
+  "move_server_to_key",
+  "reinstall_server_key",
+  "trust_server_host_key",
+  "test_server_connection",
+  "create_server",
+  "update_server",
+  "delete_server",
+  "bulk_delete_servers",
+  "create_database_host",
+  "set_database_host_network",
+  "delete_database_host",
 ];
 
 const callBody = (name: string, id = 1) => ({
@@ -1179,9 +1280,13 @@ describe("MCP step-up", () => {
     };
     const names = await toolNames(await token({ scope: "read" }));
     expect(names).toContain("list_issues");
-    // The person's own saved views need only a session: listed to anyone.
+    // The person's own saved views need only a session: listed to anyone;
+    // a disk check, to any role on a project using the server.
     for (const write of WRITE_TOOLS) {
-      if (SIGNED_IN_WRITE_TOOLS.includes(write)) {
+      if (
+        SIGNED_IN_WRITE_TOOLS.includes(write) ||
+        ANY_PROJECT_ROLE_WRITE_TOOLS.includes(write)
+      ) {
         expect(names).toContain(write);
       } else {
         expect(names).not.toContain(write);

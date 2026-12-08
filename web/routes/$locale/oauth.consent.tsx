@@ -50,12 +50,16 @@ function ConsentError({ error }: { error?: unknown }) {
   const tErrors = useTranslations("actionErrors");
   const coded =
     error instanceof ApiError && error.code === "oauthConsentInvalid";
+  const impersonated =
+    error instanceof ApiError && error.code === "agentImpersonation";
   const message =
     !error || coded
       ? tErrors("oauthConsentInvalid")
-      : error instanceof Error
-        ? error.message
-        : t("failed");
+      : impersonated
+        ? tErrors("agentImpersonation")
+        : error instanceof Error
+          ? error.message
+          : t("failed");
   return (
     <AuthShell title={t("errorTitle")}>
       <Alert variant="destructive">

@@ -122,8 +122,14 @@ vi.mock("@/lib/auth", () => ({
   auth: { api: { getSession: async () => null }, handler: vi.fn() },
 }));
 vi.mock("@/lib/auth-session", () => ({
-  requireSession: async () => ({ user: { id: "u1", role: state.role } }),
-  getServerSession: async () => ({ user: { id: "u1", role: state.role } }),
+  requireSession: async () => ({
+    user: { id: "u1", role: state.role },
+    session: { signInMethod: null },
+  }),
+  getServerSession: async () => ({
+    user: { id: "u1", role: state.role },
+    session: { signInMethod: null },
+  }),
 }));
 
 const { app } = await import("@/server/app");

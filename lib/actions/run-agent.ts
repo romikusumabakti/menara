@@ -5,7 +5,12 @@ import {
   ForbiddenError,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
-import { needsApproval, riskOf } from "@/lib/actions/approval-rule";
+import {
+  environmentRuleOf,
+  needsApproval,
+  riskOf,
+  strongReadOf,
+} from "@/lib/actions/approval-rule";
 import {
   actionNotFound,
   approvalAlreadyUsed,
@@ -28,20 +33,29 @@ import type {
   TargetEnvironment,
 } from "@/lib/actions/types";
 import {
+  activeStrongReadGrant,
   consumeApproval,
+  type GrantBinding,
   peekApproval,
+  recentlyDeniedStrongReadGrant,
   requestApproval,
+  requestStrongReadGrant,
 } from "@/lib/approvals/store";
-import { canOrgAccess, canProject } from "@/lib/permissions";
+import {
+  canOrgAccess,
+  canProject,
+  holdsEngineerAnywhere,
+} from "@/lib/permissions";
 import { CodedHTTPException, refusalCode } from "@/server/errors";
 
 // The one path every agent call takes (spec Goals 1, 3, 5), whichever
 // adapter (MCP, Assistant) it came through:
 //   the action → its channel → the input (zod) → the environment it targets
-//   → the person's permission on the target (Ruling 2: before any approval
-//   row exists) → the agent environment rule and the approval rule → the
-//   call's approval (consumed before a new one is asked for) → the core →
-//   the output filter.
+//   → the person's permission on the target and the target's own
+//   restriction (Ruling 2: before any approval row exists) → the agent environment rule and the approval rule → the
+//   call's approval (consumed before a new one is asked for), or for a
+//   strong read the binding's active strong-read grant (asked for when
+//   there is none) → the core → the output filter.
 // The core's own checks still run; the pre-check only keeps a person's
 // approvals free of calls they could never make. Refusals come back as a
 // code with params (the adapter words them); an unexpected failure is
@@ -112,6 +126,9 @@ export function permittedAnywhere(
 ): boolean {
   return permissionVariants({ permission }).some((statement) => {
     if ("signedIn" in statement) return true;
+    if ("engineerAnywhere" in statement) {
+      return holdsEngineerAnywhere(scope.orgRole);
+    }
     return "org" in statement
       ? canOrgAccess(scope.orgRole, statement.org)
       : Object.values(scope.projectRoles).some((role) =>
@@ -124,7 +141,7 @@ export function permittedAnywhere(
  * Ruling 2: a non-read action's permission (the statement its input
  * needs, Ruling 14) on the call's project or the org (reads skip it,
  * Ruling 12). A project action is checked on its
- * environment's project, else on the project `projectOf` names
+ * environment's project (one it names: `id`), else on the project `projectOf` names
  * (registration requires one of the two); naming none is not found.
  */
 async function assertPermitted(
@@ -136,13 +153,17 @@ async function assertPermitted(
   const permission = permissionFor(def, input, env);
   // A session is all the UI asks: the scope is that person's.
   if ("signedIn" in permission) return;
+  if ("engineerAnywhere" in permission) {
+    if (!holdsEngineerAnywhere(scope.orgRole)) throw new ForbiddenError();
+    return;
+  }
   if ("org" in permission) {
     if (!canOrgAccess(scope.orgRole, permission.org)) {
       throw new ForbiddenError();
     }
     return;
   }
-  const target = env
+  const target = env?.id
     ? { environmentId: env.id }
     : await def.projectOf?.(input, scope);
   if (target) {
@@ -179,9 +200,33 @@ type CheckedCall = {
   input: unknown;
   env: TargetEnvironment | null;
   approval: { needed: boolean; reasons: ApprovalReason[] };
+  /** A read whose UI needs a strong sign-in: it runs under a grant. */
+  strongRead: boolean;
 };
 
+/** A refine's issue carrying `params.refusal`: that coded refusal. */
+const INPUT_REFUSAL = "refusal";
+
 const invalidInput = (
+  error: z.ZodError
+): Extract<AgentRunResult, { status: "refused" }> => {
+  const coded = error.issues.find(
+    (issue) =>
+      issue.code === "custom" &&
+      typeof issue.params?.[INPUT_REFUSAL] === "string"
+  );
+  if (coded?.code === "custom") {
+    return {
+      status: "refused",
+      code: String(coded.params?.[INPUT_REFUSAL]),
+      params: {},
+      message: coded.message,
+    };
+  }
+  return schemaMismatch(error);
+};
+
+const schemaMismatch = (
   error: z.ZodError
 ): Extract<AgentRunResult, { status: "refused" }> => ({
   status: "refused",
@@ -220,20 +265,33 @@ async function checkCall(
   // one is not found, never "unset" (which would refuse with the wrong code,
   // or ask an admin to approve a call on nothing).
   let env: TargetEnvironment | null = null;
-  if (def.environment !== "none") {
+  if (environmentRuleOf(def, input) !== "none") {
     env = (await def.environmentOf?.(input, scope)) ?? null;
     if (!env) throw targetNotFound();
   }
   // Ruling 12: reads never ask for an approval, so Ruling 2's pre-check has
   // nothing to protect; the read's core scopes itself (a person without
-  // visible projects gets its empty answer, not a refusal).
-  if (riskOf(def, input, env) !== "read") {
+  // visible projects gets its empty answer, not a refusal). A strong read
+  // may ask for a grant: it is pre-checked like a write.
+  const strongRead = strongReadOf(def, input, env);
+  if (strongRead || riskOf(def, input, env) !== "read") {
     await assertPermitted(def, scope, input, env);
+    // A restricted target (an infra-only server) refuses here too, so no
+    // one approves a call that can never run.
+    await def.targetCheck?.(input, scope);
   }
 
   // Throws agentEnvironmentReadOnly when the environment rule refuses.
   const approval = needsApproval(def, input, env, scope);
-  return { def, input, env, approval };
+  return { def, input, env, approval, strongRead };
+}
+
+function grantBindingOf(caller: AgentCaller): GrantBinding {
+  return {
+    userId: caller.scope.userId,
+    channel: caller.via.channel,
+    bindingKey: caller.bindingKey,
+  };
 }
 
 function bindingOfCall(
@@ -258,6 +316,24 @@ async function runChecked(
   const call = await checkCall(caller, actionId, rawInput);
   if ("status" in call) return call;
   const { def, input, env, approval } = call;
+  let via: ActionContext["via"] = caller.via;
+  if (call.strongRead) {
+    const grant = await activeStrongReadGrant(grantBindingOf(caller));
+    if (!grant) {
+      // The continuation's grant ended (revoked, lapsed) before the call.
+      if (opts.preApproved) throw approvalExpired(opts.preApproved);
+      const denied = await recentlyDeniedStrongReadGrant(
+        grantBindingOf(caller)
+      );
+      if (denied) throw approvalDenied(denied);
+      return askForGrant(caller);
+    }
+    // A continuation names the grant it waited for: the binding's active one.
+    if (opts.preApproved && grant.id !== opts.preApproved) {
+      throw approvalMismatch(opts.preApproved);
+    }
+    via = { ...caller.via, strongReadGrant: grant };
+  }
   let approvalId: string | undefined;
   let inputHash: string | undefined;
   if (approval.needed) {
@@ -289,14 +365,14 @@ async function runChecked(
   }
 
   const output = await def.run(caller.scope, input, {
-    via: caller.via,
+    via,
     approvalId,
     ...(approvalId &&
       inputHash && {
         approval: { id: approvalId, actionId: def.id, inputHash },
       }),
     signal: opts.signal,
-    ...(env && { environment: env }),
+    ...(env?.id && { environment: { ...env, id: env.id } }),
     ...(opts.toolContext && { toolContext: opts.toolContext }),
     ...(opts.reportMeta && { reportMeta: opts.reportMeta }),
   });
@@ -316,7 +392,15 @@ export async function previewAgentAction(
 ): Promise<"approval" | "run"> {
   try {
     const call = await checkCall(caller, actionId, rawInput);
-    if ("status" in call || !call.approval.needed) return "run";
+    if ("status" in call) return "run";
+    if (call.strongRead) {
+      const binding = grantBindingOf(caller);
+      const waits =
+        !(await activeStrongReadGrant(binding)) &&
+        !(await recentlyDeniedStrongReadGrant(binding));
+      return waits ? "approval" : "run";
+    }
+    if (!call.approval.needed) return "run";
     const found = await peekApproval(
       bindingOfCall(caller, call),
       call.approval.reasons
@@ -349,6 +433,17 @@ export async function requestAgentApproval(
   try {
     const call = await checkCall(caller, actionId, rawInput);
     if ("status" in call) return call;
+    if (
+      call.strongRead &&
+      !(await activeStrongReadGrant(grantBindingOf(caller)))
+    ) {
+      // A recent denial answers as it does for the call itself.
+      const denied = await recentlyDeniedStrongReadGrant(
+        grantBindingOf(caller)
+      );
+      if (denied) throw approvalDenied(denied);
+      return askForGrant(caller);
+    }
     if (!call.approval.needed) {
       return {
         status: "refused",
@@ -374,6 +469,19 @@ export async function requestAgentApproval(
   }
 }
 
+/** Opens (or reuses) the binding's strong-read grant a strong read waits for. */
+async function askForGrant(
+  caller: AgentCaller
+): Promise<Extract<AgentRunResult, { status: "approvalRequired" }>> {
+  const grant = await requestStrongReadGrant(caller);
+  return {
+    status: "approvalRequired",
+    approvalId: grant.id,
+    url: grant.url,
+    expiresAt: grant.expiresAt,
+  };
+}
+
 async function askFor(
   caller: AgentCaller,
   call: CheckedCall,
@@ -388,7 +496,7 @@ async function askFor(
     inputHash,
     reasons,
     strong: reasons.includes("strong"),
-    environmentId: call.env?.id,
+    environmentId: call.env?.id ?? undefined,
   });
   return {
     status: "approvalRequired",

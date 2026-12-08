@@ -343,6 +343,23 @@ function message(
         repo: String(d.repo),
         project: String(d.project),
       });
+    case "serviceCatalog.added":
+      return t("serviceAdded", {
+        actor,
+        service: String(d.componentKey),
+        repo: String(d.repo),
+      });
+    case "serviceCatalog.secretRotated":
+      return t("serviceSecretRotated", {
+        actor,
+        service: String(d.componentKey),
+      });
+    case "serviceCatalog.pipelineFileCommitted":
+      return t("servicePipelineFileCommitted", {
+        actor,
+        service: String(d.componentKey),
+        branches: String(d.branches),
+      });
     case "project.sourceAdded":
       return t("projectSourceAdded", {
         actor,
@@ -480,6 +497,14 @@ function message(
             bucket: String(d.bucket),
             endpoint: String(d.endpoint),
           });
+    // Admin › Instance › Backups: a destination probed (with a secret).
+    case "instance.backupDestinationTested":
+      return t("backupDestinationTested", {
+        actor,
+        bucket: String(d.bucket),
+        endpoint: String(d.endpoint),
+        ok: String(d.ok),
+      });
     // Admin › Instance › Branding: which fields changed, never the logo.
     case "instance.brandingChanged": {
       const fields = BRANDING_FIELDS.filter(
@@ -491,6 +516,9 @@ function message(
         fields: format.list(fields, { type: "conjunction" }),
       });
     }
+    // Admin › Instance › SSH key: a rotation or "move all" queued.
+    case "instance.sshKeyJobRequested":
+      return t("instanceSshKeyJobRequested", { actor, kind: String(d.kind) });
     // Admin › Instance › MCP: the instance switch.
     case "instance.mcpToggled":
       return t("instanceMcpToggled", { actor, enabled: String(d.enabled) });
@@ -569,6 +597,21 @@ function message(
       });
     case "approval.expired":
       return t("approvalExpired", {
+        actor,
+        action: String(d.action),
+        channel: String(d.channel),
+        client: String(d.client ?? ""),
+      });
+    // A strong-read grant reached the end of its 30 minutes.
+    case "approval.grantEnded":
+      return t("approvalGrantEnded", {
+        actor,
+        channel: String(d.channel),
+        client: String(d.client ?? ""),
+      });
+    // Its owner ended an active strong-read grant early.
+    case "approval.revoked":
+      return t("approvalRevoked", {
         actor,
         action: String(d.action),
         channel: String(d.channel),
@@ -922,6 +965,12 @@ function message(
         component: String(d.component),
         version: String(d.version),
       });
+    case "dbClient.savedQueryCreated":
+      return t("savedQueryCreated", { actor, name: String(d.name) });
+    case "dbClient.savedQueryUpdated":
+      return t("savedQueryUpdated", { actor, name: String(d.name) });
+    case "dbClient.savedQueryDeleted":
+      return t("savedQueryDeleted", { actor, name: String(d.name) });
     case "mailpit.removed":
       return t("mailpitRemoved", { actor, environment: String(d.environment) });
     case "mail.deleted":
@@ -999,6 +1048,13 @@ function message(
         actor,
         connection: String(d.connection),
       });
+    case "proxmox.synced":
+      return t("proxmoxSynced", {
+        actor,
+        connections: Number(d.connections),
+        guests: Number(d.guests),
+        failed: Number(d.failed),
+      });
     case "proxmox.connection.certificateTrusted":
       return t("proxmoxConnectionCertificateTrusted", {
         actor,
@@ -1067,6 +1123,14 @@ function message(
       });
     case "terminal.open":
       return t("terminalOpened", { actor, server: String(d.server) });
+    // An agent's run_command; the command has its secret values masked.
+    case "server.command":
+      return t("serverCommand", {
+        actor,
+        server: String(d.server),
+        command: String(d.command),
+        outcome: commandOutcome(d),
+      });
     case "terminal.close":
       return t("terminalClosed", {
         actor,
@@ -1657,4 +1721,10 @@ function ActivityFilterBar({
       ) : null}
     </div>
   );
+}
+
+/** A server.command row's outcome (rows before it was recorded: timedOut). */
+function commandOutcome(d: Record<string, unknown>): string {
+  if (d.outcome === "timedOut" || d.outcome === "unknown") return d.outcome;
+  return d.timedOut === "true" ? "timedOut" : "done";
 }

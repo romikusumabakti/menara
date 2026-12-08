@@ -3,6 +3,7 @@ import {
   decideApproval,
   getApprovalFor,
   listPendingApprovals,
+  revokeApproval,
 } from "@/lib/approvals/decide";
 import { requireSession } from "@/lib/auth-session";
 import { uuidSchema } from "@/lib/validation";
@@ -10,7 +11,7 @@ import { sessionRouter } from "@/server/router";
 import { json, param } from "@/server/validation";
 
 // The person's approvals of agent calls (lib/approvals): the pending list,
-// one approval, and the decision. Session only, so an agent (an OAuth
+// one approval, the decision, and revoking an active strong-read grant. Session only, so an agent (an OAuth
 // bearer token or the Assistant worker) can never decide one; the app's
 // CSRF guard covers the POST.
 
@@ -37,4 +38,9 @@ export const approvalsRouter = sessionRouter()
           c.req.valid("json").decision
         )
       )
+  )
+  .post("/:id/revoke", idParam, async (c) =>
+    c.json(
+      await revokeApproval(await requireSession(), c.req.valid("param").id)
+    )
   );

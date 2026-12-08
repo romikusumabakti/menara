@@ -1,7 +1,12 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
-import { recordActivity } from "@/lib/activity";
-import { orgGrantRole, requireProjectPermission } from "@/lib/authz";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import {
   appComponents,
@@ -54,6 +59,7 @@ import {
 } from "@/lib/variables/template-merge";
 import { CodedHTTPException, errorCode } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { orgGrantRoleIn } from "@/server/services/database-actor";
 import { insertDeployTargetIn, targetError } from "@/server/services/deploys";
 import { validateDomainBinding } from "@/server/services/environment-domains";
 import {
@@ -67,7 +73,7 @@ import {
   validateNewEnvironment,
 } from "@/server/services/environments";
 import { freeEntryPort } from "@/server/services/preflight";
-import { startProvisioning } from "@/server/services/provisioning";
+import { startProvisioningFor } from "@/server/services/provisioning";
 import {
   insertVariablesIn,
   type PlannedVariable,
@@ -205,26 +211,42 @@ type Caller = {
   projectRole: ProjectRole;
 };
 
+/** Who runs a setup, the agent it came through, and whether it writes. */
+type SetupCall = {
+  scope: AccessScope;
+  via?: WriteVia;
+  mode: "read" | "write";
+};
+
 type CopySource = {
   id: string;
   name: string;
   canReadVariables: boolean;
 };
 
+/**
+ * The caller of a setup: the scope's person, with the org role the
+ * placement and domain rules read only on a strong sign-in (orgGrantRoleIn:
+ * the session's for the UI, an agent's strong approval or grant by `mode`).
+ */
 async function authorize(
+  call: SetupCall,
   input: EnvironmentSetupInput
 ): Promise<{ caller: Caller; source: CopySource | null }> {
-  const { session, role } = await requireProjectPermission(
+  const { scope, via, mode } = call;
+  const { role } = await requireProjectPermissionIn(
+    scope,
     { projectId: input.projectId },
     SETUP_PERMISSIONS
   );
   const caller = {
-    userId: session.user.id,
-    orgRole: orgGrantRole(session),
+    userId: scope.userId,
+    orgRole: await orgGrantRoleIn(scope, via, mode),
     projectRole: role,
   };
   if (!input.copyFromEnvironmentId) return { caller, source: null };
-  const { role: sourceRole } = await requireProjectPermission(
+  const { role: sourceRole } = await requireProjectPermissionIn(
+    scope,
     { environmentId: input.copyFromEnvironmentId },
     { project: ["read"] }
   );
@@ -410,10 +432,11 @@ type Prepared = {
  * `throw` mode the first refusal is thrown instead.
  */
 async function checkSetup(
+  call: SetupCall,
   input: EnvironmentSetupInput,
   mode: "collect" | "throw"
 ): Promise<{ issues: SetupIssue[]; prepared: Prepared | null; slug: string }> {
-  const { caller, source } = await authorize(input);
+  const { caller, source } = await authorize(call, input);
   const checks = new Checks(mode);
   const serverId = input.server.serverId;
 
@@ -793,7 +816,22 @@ export type SetupPreview = {
 export async function previewEnvironmentSetup(
   input: EnvironmentSetupInput
 ): Promise<SetupPreview> {
-  const { issues, prepared, slug } = await checkSetup(input, "collect");
+  return previewEnvironmentSetupFor(await accessScopeFromSession(), input);
+}
+
+/** previewEnvironmentSetup for an explicit scope (the agent actions). */
+export async function previewEnvironmentSetupFor(
+  scope: AccessScope,
+  input: EnvironmentSetupInput,
+  via?: WriteVia,
+  /** "write" when a create checks itself first (its strong approval). */
+  mode: "read" | "write" = "read"
+): Promise<SetupPreview> {
+  const { issues, prepared, slug } = await checkSetup(
+    { scope, via, mode },
+    input,
+    "collect"
+  );
   let plan: ProvisioningStepSpec[] = [];
   if (prepared) {
     try {
@@ -900,7 +938,24 @@ function uniqueRefusal(error: unknown): CodedHTTPException | null {
 export async function createEnvironmentSetup(
   input: EnvironmentSetupInput
 ): Promise<SetupCreated> {
-  const { prepared } = await checkSetup(input, "throw");
+  return createEnvironmentSetupFor(await accessScopeFromSession(), input);
+}
+
+/**
+ * createEnvironmentSetup for an explicit scope (the agent actions, the New
+ * environment page's create): its activity rows name the agent the call
+ * came through.
+ */
+export async function createEnvironmentSetupFor(
+  scope: AccessScope,
+  input: EnvironmentSetupInput,
+  via?: WriteVia
+): Promise<SetupCreated> {
+  const { prepared } = await checkSetup(
+    { scope, via, mode: "write" },
+    input,
+    "throw"
+  );
   // Every check passed, so everything is resolved.
   if (!prepared) throw new Error("Setup checks passed without a result");
   const { caller, environment } = prepared;
@@ -966,6 +1021,7 @@ export async function createEnvironmentSetup(
                 .join(", "),
             }
           : {}),
+        ...viaActivityData(via),
       },
     });
   } catch (error) {
@@ -979,7 +1035,7 @@ export async function createEnvironmentSetup(
     runId: null,
   };
   try {
-    result.runId = (await startProvisioning(created.id)).runId;
+    result.runId = (await startProvisioningFor(scope, created.id, via)).runId;
   } catch (error) {
     console.error(`Provisioning of new environment ${created.id}:`, error);
     result.provisioningError = provisioningErrorCode(error);
@@ -1052,7 +1108,16 @@ export type CopySourceView = {
 export async function getCopySource(
   environmentId: string
 ): Promise<CopySourceView> {
-  const { role } = await requireProjectPermission(
+  return getCopySourceFor(await accessScopeFromSession(), environmentId);
+}
+
+/** getCopySource for an explicit scope (the agent actions, New environment). */
+export async function getCopySourceFor(
+  scope: AccessScope,
+  environmentId: string
+): Promise<CopySourceView> {
+  const { role } = await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { project: ["read"] }
   );
@@ -1167,10 +1232,21 @@ export type SetupOptions = {
 export async function getSetupOptions(
   projectId: string
 ): Promise<SetupOptions> {
-  const { session, role } = await requireProjectPermission(
+  return getSetupOptionsFor(await accessScopeFromSession(), projectId);
+}
+
+/** getSetupOptions for an explicit scope (the agent actions). */
+export async function getSetupOptionsFor(
+  scope: AccessScope,
+  projectId: string,
+  via?: WriteVia
+): Promise<SetupOptions> {
+  const { role } = await requireProjectPermissionIn(
+    scope,
     { projectId },
     { environment: ["create"] }
   );
+  const grantRole = await orgGrantRoleIn(scope, via, "read");
   const [serverRows, zones, tunnels, [project]] = await Promise.all([
     db
       .select({
@@ -1196,7 +1272,7 @@ export async function getSetupOptions(
     servers: serverRows
       .filter((s) =>
         canPlaceEnvironment(
-          orgGrantRole(session),
+          grantRole,
           role,
           s.placement,
           project?.defaultServerId === s.id

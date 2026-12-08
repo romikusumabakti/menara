@@ -133,7 +133,7 @@ function isSeedSqlPath(path: string): boolean {
 }
 
 /** Patterns that identify a credential by shape alone, in any kind of file. */
-const TOKEN_PATTERNS: RegExp[] = [
+export const TOKEN_PATTERNS: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /AKIA[0-9A-Z]{16}/,
   /ATATT[0-9A-Za-z_\-=]{20,}/,

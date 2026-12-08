@@ -7,7 +7,6 @@ import {
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
-import { requireSession } from "@/lib/auth-session";
 import { db } from "@/lib/db";
 import { instanceBackups, runs, users } from "@/lib/db/schema";
 import { environmentName } from "@/lib/environments";
@@ -165,8 +164,17 @@ export async function unacknowledgeRunsFor(
  * in for the install time, so a fresh install is not flagged at once.
  */
 export async function getInstanceBackupAttention(): Promise<InstanceBackupAttention | null> {
-  const session = await requireSession();
-  if (!canOrg(session.user.role, { instance: ["manage"] })) return null;
+  return getInstanceBackupAttentionFor(await accessScopeFromSession());
+}
+
+/**
+ * Home's instance backup card for a scope: null unless the job role holds
+ * instance:manage. A weak read (no strong sign-in), as Home has always been.
+ */
+export async function getInstanceBackupAttentionFor(
+  scope: AccessScope
+): Promise<InstanceBackupAttention | null> {
+  if (!canOrg(scope.orgRole, { instance: ["manage"] })) return null;
   const [[latest], [lastSuccess]] = await Promise.all([
     db
       .select({

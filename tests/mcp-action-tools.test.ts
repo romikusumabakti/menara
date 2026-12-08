@@ -13,10 +13,13 @@ import { MCP_RESOURCE } from "@/lib/mcp/config";
 import {
   canOrgAccess,
   canProject,
+  holdsEngineerAnywhere,
   type OrgPermissions,
   type ProjectPermissions,
+  type ProjectRole,
   projectRoleForOrgRole,
   requiresStrongSignIn,
+  SETUP_PERMISSIONS,
 } from "@/lib/permissions";
 
 // The MCP tools generated from the action registry (lib/mcp/action-tools),
@@ -597,6 +600,124 @@ const ISSUE_AREA_WRITES: Record<string, ProjectPermissions | "signedIn"> = {
   unacknowledge_runs: { run: ["acknowledge"] },
 };
 
+// Batch 12b's knowledge tools: each listed where the role holds the org
+// statement the knowledge page checks (the history page needs write).
+const KNOWLEDGE_TOOLS: Record<string, OrgPermissions> = {
+  list_knowledge_collections: { knowledge: ["read"] },
+  get_knowledge_tree: { knowledge: ["read"] },
+  list_recent_knowledge: { knowledge: ["read"] },
+  list_knowledge_backlinks: { knowledge: ["read"] },
+  list_document_revisions: { knowledge: ["write"] },
+  create_knowledge_collection: { knowledge: ["manage"] },
+  update_knowledge_collection: { knowledge: ["manage"] },
+  move_knowledge_collection: { knowledge: ["manage"] },
+  restore_document_revision: { knowledge: ["write"] },
+  delete_knowledge_collection: { knowledge: ["manage"] },
+  delete_document: { knowledge: ["manage"] },
+};
+
+function knowledgeListing(scope: AccessScope): string[] {
+  return Object.entries(KNOWLEDGE_TOOLS)
+    .filter(([, perms]) => canOrgAccess(scope.orgRole, perms))
+    .map(([name]) => name);
+}
+
+// Batch 12b's variable tools: the environment's project statements (reads
+// also by the org role, as the environment reads); the service templates
+// are org integration:manage (strong), listed for the role like the Jira
+// link tools.
+const VARIABLE_READS: Record<string, ProjectPermissions> = {
+  list_variables: { variable: ["read"] },
+};
+const VARIABLE_WRITES: Record<string, ProjectPermissions> = {
+  set_variable: { variable: ["write"] },
+  regenerate_variable: { variable: ["write"] },
+  apply_variable_templates: { variable: ["write"] },
+  import_variables: { variable: ["read", "write"] },
+  set_env_file_managed: { variable: ["write"], deploy: ["configure"] },
+  delete_variable: { variable: ["write"] },
+};
+const VARIABLE_TEMPLATE_TOOLS = [
+  "list_variable_templates",
+  "set_variable_template",
+  "delete_variable_template",
+];
+
+function variableListing(scope: AccessScope): string[] {
+  const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
+    Object.values(scope.projectRoles).some((role) =>
+      canProject(role, statement)
+    ) ||
+    (orgRoleToo && canProject(projectRoleForOrgRole(scope.orgRole), statement));
+  return [
+    ...Object.entries(VARIABLE_READS)
+      .filter(([, statement]) => held(statement, true))
+      .map(([name]) => name),
+    ...Object.entries(VARIABLE_WRITES)
+      .filter(([, statement]) => held(statement, false))
+      .map(([name]) => name),
+    ...(canOrgAccess(scope.orgRole, { integration: ["manage"] })
+      ? VARIABLE_TEMPLATE_TOOLS
+      : []),
+  ];
+}
+
+// Batch 12b's own-data tools (every signed-in person), mail (project mail
+// statements; the connection settings are environment:update, read by the org
+// role too like the other reads) and the DB client's editor data (project
+// database:query, reads also by the org role).
+const OWN_DATA_TOOLS = [
+  "list_notifications",
+  "get_unread_notification_count",
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "get_notification_preferences",
+  "set_notification_preferences",
+  "get_my_profile",
+  "update_my_profile",
+  "set_my_status",
+  "clear_my_status",
+  "set_my_accent_color",
+  "set_my_motif",
+  "set_my_time_zone",
+  "set_my_locale",
+  "remove_my_avatar",
+];
+const MAIL_READS: Record<string, ProjectPermissions> = {
+  is_mail_configured: { mail: ["read"] },
+  list_mail: { mail: ["read"] },
+  get_mail: { mail: ["read"] },
+  get_mail_source: { mail: ["read"] },
+  get_mailpit_settings: { environment: ["update"] },
+  list_db_client_history: { database: ["query"] },
+  list_saved_queries: { database: ["query"] },
+};
+const MAIL_WRITES: Record<string, ProjectPermissions> = {
+  delete_mail: { mail: ["delete"] },
+  save_mailpit_settings: { environment: ["update"] },
+  test_mailpit_connection: { environment: ["update"] },
+  create_saved_query: { database: ["query"] },
+  update_saved_query: { database: ["query"] },
+  delete_saved_query: { database: ["query"] },
+};
+
+function profileMailListing(scope: AccessScope): string[] {
+  const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
+    Object.values(scope.projectRoles).some((role) =>
+      canProject(role, statement)
+    ) ||
+    (orgRoleToo && canProject(projectRoleForOrgRole(scope.orgRole), statement));
+  return [
+    ...OWN_DATA_TOOLS,
+    ...Object.entries(MAIL_READS)
+      .filter(([, statement]) => held(statement, true))
+      .map(([name]) => name),
+    ...Object.entries(MAIL_WRITES)
+      .filter(([, statement]) => held(statement, false))
+      .map(([name]) => name),
+  ];
+}
+
 // The Jira link card's tools: org integration admins (Ruling 33); the
 // changes need a strong sign-in, as the strong org writes are listed.
 const JIRA_LINK_TOOLS = [
@@ -606,6 +727,79 @@ const JIRA_LINK_TOOLS = [
   "unlink_jira_project",
   "sync_jira_project",
 ];
+
+// Batch 12b's people tools: org rights, strong ones included (a strong
+// sign-in is asked at the call, as for the Jira link tools).
+const PEOPLE_TOOLS: Record<string, OrgPermissions> = {
+  list_users: { user: ["list"] },
+  get_access_matrix: { audit: ["read"] },
+  list_invitations: { user: ["invite"] },
+  invite_user: { user: ["invite"] },
+  resend_invitation: { user: ["invite"] },
+  revoke_invitation: { user: ["invite"] },
+  bulk_revoke_invitations: { user: ["invite"] },
+  update_user_role: { user: ["set-role"] },
+  update_user_profile: { user: ["update"] },
+  remove_user_avatar: { user: ["update"] },
+  offboard_user: { user: ["offboard"] },
+  delete_user: { user: ["delete"] },
+  bulk_delete_users: { user: ["delete"] },
+};
+
+function peopleListing(scope: AccessScope): string[] {
+  return Object.entries(PEOPLE_TOOLS)
+    .filter(([, perms]) => canOrgAccess(scope.orgRole, perms))
+    .map(([name]) => name);
+}
+
+// Batch 12b's project tools: reads are offered on the job role too, writes on
+// a visible project (or the org right, or any engineer-set role to create).
+const PROJECT_READS: Record<string, ProjectPermissions> = {
+  list_project_groups: { project: ["read"] },
+  list_project_members: { member: ["manage"] },
+  list_member_candidates: { member: ["manage"] },
+  list_project_sources: { environment: ["update"] },
+};
+const PROJECT_PROJECT_WRITES: Record<string, ProjectPermissions> = {
+  update_project: { environment: ["update"] },
+  add_project_member: { member: ["manage"] },
+  remove_project_member: { member: ["manage"] },
+  add_project_source: { environment: ["create"] },
+  remove_project_source: { environment: ["create"] },
+  set_component_branch: { environment: ["update"] },
+};
+const PROJECT_ORG_WRITES: Record<string, OrgPermissions> = {
+  delete_project: { project: ["delete"] },
+  create_project_group: { project: ["create"] },
+  rename_project_group: { project: ["create"] },
+  reorder_project_group: { project: ["create"] },
+  merge_project_groups: { project: ["create"] },
+  delete_project_group: { project: ["create"] },
+};
+
+function projectsListing(scope: AccessScope): string[] {
+  const roleRoles = [
+    ...Object.values(scope.projectRoles),
+    projectRoleForOrgRole(scope.orgRole),
+  ];
+  const reads = Object.entries(PROJECT_READS)
+    .filter(([, statement]) => roleRoles.some((r) => canProject(r, statement)))
+    .map(([name]) => name);
+  const projectWrites = Object.entries(PROJECT_PROJECT_WRITES)
+    .filter(([, statement]) =>
+      Object.values(scope.projectRoles).some((r) => canProject(r, statement))
+    )
+    .map(([name]) => name);
+  const orgWrites = Object.entries(PROJECT_ORG_WRITES)
+    .filter(([, perms]) => canOrgAccess(scope.orgRole, perms))
+    .map(([name]) => name);
+  return [
+    ...reads,
+    ...projectWrites,
+    ...orgWrites,
+    ...(holdsEngineerAnywhere(scope.orgRole) ? ["create_project"] : []),
+  ];
+}
 
 function issueAreaListing(scope: AccessScope): string[] {
   const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
@@ -632,6 +826,279 @@ function issueAreaListing(scope: AccessScope): string[] {
   ];
 }
 
+// Batch 12b's server tools: where a server is used is the weak server:read;
+// everything else on servers and database hosts is server:manage (strong,
+// asked at the call), except the database host list (any project user, a
+// read offered on the job role too) and the disk check (also any role on a
+// visible project).
+const SERVER_MANAGE_TOOLS = [
+  "get_server_authorized_line",
+  "suggest_server_entry_port",
+  "get_server_preflight",
+  "run_server_preflight",
+  "check_server_key_login",
+  "move_server_to_key",
+  "reinstall_server_key",
+  "trust_server_host_key",
+  "test_server_connection",
+  "create_server",
+  "update_server",
+  "delete_server",
+  "bulk_delete_servers",
+  "create_database_host",
+  "set_database_host_network",
+  "delete_database_host",
+  // Proxmox (every one is server:manage).
+  "list_proxmox_connections",
+  "preview_proxmox_connection",
+  "test_proxmox_connection",
+  "list_discovered_proxmox_guests",
+  "suggest_proxmox_links",
+  "get_proxmox_adopt_defaults",
+  "create_proxmox_connection",
+  "update_proxmox_connection",
+  "trust_proxmox_certificate",
+  "delete_proxmox_connection",
+  "sync_proxmox",
+  "adopt_proxmox_guest",
+  "hide_proxmox_guest",
+  "unhide_proxmox_guest",
+  "link_server_to_proxmox_guest",
+  "unlink_server_from_proxmox_guest",
+  "update_server_address_from_proxmox",
+];
+
+const TUNNEL_READ_TOOLS = [
+  "list_tunnels",
+  "get_tunnel",
+  "get_tunnel_routes",
+  "list_tunnel_origin_candidates",
+  "list_cloudflare_zones",
+];
+const TUNNEL_MANAGE_TOOLS = [
+  "test_cloudflare_zone",
+  "create_tunnel",
+  "update_tunnel",
+  "create_tunnel_route",
+  "attach_tunnel_network",
+  "create_cloudflare_zone",
+  "update_cloudflare_zone",
+  "delete_tunnel",
+  "delete_tunnel_route",
+  "delete_cloudflare_zone",
+];
+// The remote tunnel registry and the Cloudflare account are server:manage.
+const CLOUDFLARE_MANAGE_TOOLS = [
+  "list_remote_tunnels",
+  "register_remote_tunnel",
+  "delete_remote_tunnel",
+  "get_cloudflare_account",
+  "verify_cloudflare_account",
+  "list_cloudflare_account_tunnels",
+  "list_cloudflare_access_policies",
+  "list_cloudflare_identity_providers",
+  "save_cloudflare_account",
+];
+
+function tunnelsListing(scope: AccessScope): string[] {
+  const projectRead = (role: ProjectRole) =>
+    canProject(role, { project: ["read"] });
+  return [
+    ...(canOrgAccess(scope.orgRole, { tunnel: ["read"] })
+      ? TUNNEL_READ_TOOLS
+      : []),
+    ...(canOrgAccess(scope.orgRole, { tunnel: ["manage"] })
+      ? TUNNEL_MANAGE_TOOLS
+      : []),
+    ...(canOrgAccess(scope.orgRole, { server: ["manage"] })
+      ? CLOUDFLARE_MANAGE_TOOLS
+      : []),
+    ...(Object.values(scope.projectRoles).some(projectRead) ||
+    projectRead(projectRoleForOrgRole(scope.orgRole))
+      ? ["get_s3_connection_location"]
+      : []),
+  ];
+}
+
+const FILE_READ_TOOLS = [
+  "list_server_files",
+  "get_server_folder_stats",
+  "read_server_file",
+];
+const FILE_WRITE_TOOLS = [
+  "save_server_file",
+  "create_server_folder",
+  "rename_server_file",
+  "move_server_file",
+  "copy_server_file",
+  "compress_server_files",
+  "delete_server_file",
+];
+
+// A server's files (server:files), or an environment's storage (its
+// variable:read to read, environment:update to change); commands
+// (server:terminal).
+function filesListing(scope: AccessScope): string[] {
+  const files = canOrgAccess(scope.orgRole, { server: ["files"] });
+  const onProject = (perms: Parameters<typeof canProject>[1]) =>
+    Object.values(scope.projectRoles).some((role) => canProject(role, perms));
+  return [
+    ...(files || onProject({ variable: ["read"] }) ? FILE_READ_TOOLS : []),
+    ...(files || onProject({ environment: ["update"] })
+      ? FILE_WRITE_TOOLS
+      : []),
+    ...(canOrgAccess(scope.orgRole, { server: ["terminal"] })
+      ? ["run_command"]
+      : []),
+  ];
+}
+
+// Provisioning, the setup wizard and the service catalog (batch 12b): reads
+// by any project role (the org role's too), project writes by a held
+// project role, registration and repository reads by the engineer set, the
+// catalog's management by integration:manage (strong: listed, then asked).
+const SETUP_CATALOG_PROJECT_READS: Record<string, ProjectPermissions> = {
+  get_provisioning: { deploy: ["run"] },
+  get_setup_options: { environment: ["create"] },
+  list_setup_access_policies: { deploy: ["configure"] },
+  get_setup_copy_source: { project: ["read"] },
+  preview_environment_setup: SETUP_PERMISSIONS,
+  preview_new_environment: SETUP_PERMISSIONS,
+  list_service_catalog: { project: ["read"] },
+  get_active_service_build: { deploy: ["view"] },
+};
+const SETUP_CATALOG_PROJECT_WRITES: Record<string, ProjectPermissions> = {
+  start_provisioning: { deploy: ["run"] },
+  create_environment_setup: SETUP_PERMISSIONS,
+  create_new_environment: SETUP_PERMISSIONS,
+  start_service_build: { deploy: ["run"] },
+};
+const SETUP_CATALOG_REGISTRANT_TOOLS = [
+  "detect_setup_repository",
+  "search_setup_repositories",
+  "preview_service_pipeline",
+  "register_services",
+  "start_service_build",
+];
+const SETUP_CATALOG_INTEGRATION_TOOLS = [
+  "preview_new_environment",
+  "create_new_environment",
+  "get_service_catalog_overview",
+  "get_catalog_service",
+  "get_active_service_build",
+  "register_services",
+  "start_service_build",
+  "commit_service_pipeline_file",
+  "rotate_service_notify_secret",
+];
+
+function setupCatalogListing(scope: AccessScope): string[] {
+  const roleRoles = [
+    ...Object.values(scope.projectRoles),
+    projectRoleForOrgRole(scope.orgRole),
+  ];
+  const reads = Object.entries(SETUP_CATALOG_PROJECT_READS)
+    .filter(([, statement]) => roleRoles.some((r) => canProject(r, statement)))
+    .map(([name]) => name);
+  const writes = Object.entries(SETUP_CATALOG_PROJECT_WRITES)
+    .filter(([, statement]) =>
+      Object.values(scope.projectRoles).some((r) => canProject(r, statement))
+    )
+    .map(([name]) => name);
+  return [
+    ...new Set([
+      ...reads,
+      ...writes,
+      ...(holdsEngineerAnywhere(scope.orgRole)
+        ? SETUP_CATALOG_REGISTRANT_TOOLS
+        : []),
+      ...(canOrgAccess(scope.orgRole, { integration: ["manage"] })
+        ? SETUP_CATALOG_INTEGRATION_TOOLS
+        : []),
+    ]),
+  ];
+}
+
+// Admin and instance settings, CI connections and Jira sites (batch 12b):
+// strong org rights listed by the job role (then asked), Home's backup card on
+// instance:manage, the CI options and repositories for the registrant roles.
+const ADMIN_INSTANCE_TOOLS = [
+  "get_instance_backup_attention",
+  "get_instance_backups",
+  "run_instance_backup",
+  "acknowledge_instance_backup",
+  "save_instance_backup_settings",
+  "get_backup_destination",
+  "save_backup_destination",
+  "test_backup_destination",
+  "clear_backup_destination",
+  "get_instance_updates",
+  "check_instance_updates",
+  "save_instance_update_settings",
+  "get_branding",
+  "save_branding",
+  "remove_brand_logo",
+  "get_mcp_settings",
+  "set_mcp_enabled",
+  "list_environment_archives",
+];
+const ADMIN_SERVER_TOOLS = [
+  "get_instance_ssh_key",
+  "get_instance_ssh_key_authorized_line",
+  "rotate_instance_ssh_key",
+  "move_all_servers_to_key",
+];
+const ADMIN_ASSISTANT_TOOLS = [
+  "get_assistant_settings",
+  "save_assistant_settings",
+  "get_assistant_usage",
+  "test_assistant_connection",
+];
+const ADMIN_INTEGRATION_TOOLS = [
+  "list_ci_connections",
+  "verify_ci_connection",
+  "update_ci_connection",
+  "list_jira_connections",
+  "get_jira_connection",
+  "create_jira_connection",
+  "update_jira_connection",
+  "delete_jira_connection",
+  "test_jira_connection",
+];
+const ADMIN_REGISTRANT_TOOLS = [
+  "list_ci_connection_options",
+  "list_ci_repositories",
+];
+
+function adminListing(scope: AccessScope): string[] {
+  const holds = (perms: Parameters<typeof canOrgAccess>[1]) =>
+    canOrgAccess(scope.orgRole, perms);
+  return [
+    ...(holds({ instance: ["manage"] }) ? ADMIN_INSTANCE_TOOLS : []),
+    ...(holds({ server: ["manage"] }) ? ADMIN_SERVER_TOOLS : []),
+    ...(holds({ assistant: ["manage"] }) ? ADMIN_ASSISTANT_TOOLS : []),
+    ...(holds({ integration: ["manage"] }) ? ADMIN_INTEGRATION_TOOLS : []),
+    ...(holdsEngineerAnywhere(scope.orgRole) ? ADMIN_REGISTRANT_TOOLS : []),
+  ];
+}
+
+function serversListing(scope: AccessScope): string[] {
+  const manages = canOrgAccess(scope.orgRole, { server: ["manage"] });
+  const projectRead = (role: ProjectRole) =>
+    canProject(role, { project: ["read"] });
+  const onProject = Object.values(scope.projectRoles).some(projectRead);
+  return [
+    ...(canOrgAccess(scope.orgRole, { server: ["read"] })
+      ? ["get_server_usage"]
+      : []),
+    ...(manages ? SERVER_MANAGE_TOOLS : []),
+    ...(manages || onProject ? ["check_server_disk"] : []),
+    ...(onProject || projectRead(projectRoleForOrgRole(scope.orgRole))
+      ? ["list_database_hosts"]
+      : []),
+  ];
+}
+
 function previousListing(scope: AccessScope): string[] {
   const reads = [
     ...autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name),
@@ -640,6 +1107,16 @@ function previousListing(scope: AccessScope): string[] {
     ...deployListing(scope),
     ...environmentListing(scope),
     ...issueAreaListing(scope),
+    ...knowledgeListing(scope),
+    ...variableListing(scope),
+    ...profileMailListing(scope),
+    ...peopleListing(scope),
+    ...projectsListing(scope),
+    ...serversListing(scope),
+    ...tunnelsListing(scope),
+    ...filesListing(scope),
+    ...setupCatalogListing(scope),
+    ...adminListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

@@ -36,6 +36,21 @@ vi.mock("@/lib/db", () => {
     },
   };
 });
+// The admin's session scope; the strong seam (covered by its own tests) lets
+// it through.
+vi.mock("@/lib/access-scope", () => ({
+  accessScopeFromSession: async () => ({
+    userId: "me",
+    orgRole: "admin",
+    projectRoles: {},
+    seesAllProjects: true,
+    strongSignIn: true,
+  }),
+  requireOrgPermissionIn: () => undefined,
+}));
+vi.mock("@/server/services/database-actor", () => ({
+  requireStrongOrgPermissionIn: async () => undefined,
+}));
 vi.mock("@/lib/authz", () => ({
   requireOrgPermission: async () => ({
     user: { id: "me", name: "Admin", role: "admin" },

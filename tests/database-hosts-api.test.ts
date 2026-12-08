@@ -22,6 +22,18 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/auth", () => ({
   auth: { api: { getSession: async () => null }, handler: vi.fn() },
 }));
+// The cores take the session's scope (accessScopeFromSession); a strong
+// sign-in, as server:manage needs.
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: vi.fn(async () => ({
+    userId: USER_ID,
+    orgRole: state.orgRole,
+    projectRoles: {},
+    seesAllProjects: false,
+    strongSignIn: true,
+  })),
+}));
 vi.mock("@/lib/auth-session", () => ({
   requireSession: vi.fn(async () => ({
     user: { id: USER_ID, role: state.orgRole },
@@ -199,7 +211,7 @@ describe("database hosts API", () => {
       source.indexOf("export async function listDatabaseHosts"),
       source.indexOf("// Postgres 15 stopped")
     );
-    expect(list).toContain("requireProjectUser()");
+    expect(list).toContain("hasProjects(scope.orgRole)");
     expect(list).not.toContain("backupPath");
   });
 
@@ -208,7 +220,10 @@ describe("database hosts API", () => {
       ssh.executeRemoteCommand.mockResolvedValue(`${version}\n`);
       const res = await send("POST", "/api/database-hosts", BODY);
       expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: "databaseHostVersion" });
+      expect(await res.json()).toEqual({
+        error: "databaseHostVersion",
+        code: "databaseHostVersion",
+      });
     }
     expect(writes()).toEqual([]);
   });
@@ -264,7 +279,10 @@ describe("database hosts API", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await send("POST", "/api/database-hosts", BODY);
     expect(res.status).toBe(502);
-    expect(await res.json()).toEqual({ error: "databaseHostUnreachable" });
+    expect(await res.json()).toEqual({
+      error: "databaseHostUnreachable",
+      code: "databaseHostUnreachable",
+    });
     expect(writes()).toEqual([]);
   });
 
@@ -294,7 +312,10 @@ describe("database hosts API", () => {
     state.boundRows = [{ id: "svc" }];
     const res = await send("DELETE", `/api/database-hosts/${HOST_ID}`);
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: "databaseHostInUse" });
+    expect(await res.json()).toEqual({
+      error: "databaseHostInUse",
+      code: "databaseHostInUse",
+    });
     expect(writes()).toEqual([]);
   });
 

@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
-import { requireOrgPermission } from "@/lib/authz";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import {
   type SshKeyJob,
@@ -8,6 +10,7 @@ import {
   sshKeyJobs,
   sshKeys,
 } from "@/lib/db/schema";
+import type { OrgPermissions } from "@/lib/permissions";
 import { enqueue, type JobName, jobExists } from "@/lib/queue";
 import {
   authorizedKeysLine,
@@ -22,6 +25,7 @@ import {
 } from "@/lib/ssh-keys";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 import {
   type KeyMoveResult,
   moveServerToKey,
@@ -73,12 +77,26 @@ async function closeAbandonedKeyJob() {
   await finishKeyJob(open.id, JOB_INTERRUPTED);
 }
 
-async function requestKeyJob(kind: KeyJobKind): Promise<{ queued: true }> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+const SERVER_MANAGE: OrgPermissions = { server: ["manage"] };
+
+/** A queued key job: GET /api/instance/ssh-key shows its progress. */
+export type KeyJobQueued = { queued: true; jobId: string };
+
+/**
+ * Queues a key job for a scope (org server:manage, strong): the row and
+ * the queue entry, as the page's buttons do, and the request on the
+ * activity feed (the job records each server's change as it goes).
+ */
+export async function requestKeyJobFor(
+  scope: AccessScope,
+  kind: KeyJobKind,
+  via?: WriteVia
+): Promise<KeyJobQueued> {
+  await requireStrongOrgPermissionIn(scope, SERVER_MANAGE, via, "write");
   await closeAbandonedKeyJob();
   const [job] = await db
     .insert(sshKeyJobs)
-    .values({ kind, actorId: session.user.id })
+    .values({ kind, actorId: scope.userId })
     .onConflictDoNothing()
     .returning({ id: sshKeyJobs.id });
   if (!job) return refuse("keyJobRunning");
@@ -88,17 +106,24 @@ async function requestKeyJob(kind: KeyJobKind): Promise<{ queued: true }> {
     await finishKeyJob(job.id, JOB_INTERRUPTED);
     throw error;
   }
-  return { queued: true };
+  await recordActivity({
+    actorId: scope.userId,
+    action: "instance.sshKeyJobRequested",
+    entityType: "instance",
+    entityId: job.id,
+    data: { kind, ...viaActivityData(via) },
+  });
+  return { queued: true, jobId: job.id };
 }
 
 /** Queue "Move all servers to the SSH key" (org server:manage). */
-export function requestMoveAll(): Promise<{ queued: true }> {
-  return requestKeyJob("moveAll");
+export async function requestMoveAll(): Promise<KeyJobQueued> {
+  return requestKeyJobFor(await accessScopeFromSession(), "moveAll");
 }
 
 /** Queue "Rotate the SSH key" (org server:manage). */
-export function requestRotate(): Promise<{ queued: true }> {
-  return requestKeyJob("rotate");
+export async function requestRotate(): Promise<KeyJobQueued> {
+  return requestKeyJobFor(await accessScopeFromSession(), "rotate");
 }
 
 type Report = (result: SshKeyJobResult) => Promise<void>;
@@ -251,7 +276,14 @@ export type InstanceSshKey = {
 
 /** The instance key, a rotation left unfinished, and the last key job. */
 export async function getInstanceSshKey(): Promise<InstanceSshKey> {
-  await requireOrgPermission({ server: ["manage"] });
+  return getInstanceSshKeyFor(await accessScopeFromSession());
+}
+
+export async function getInstanceSshKeyFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<InstanceSshKey> {
+  await requireStrongOrgPermissionIn(scope, SERVER_MANAGE, via, "read");
   // The page polls this: a job nothing runs any more must not show as running.
   await closeAbandonedKeyJob();
   const current = await ensureCurrentKey();
@@ -289,7 +321,15 @@ export async function getInstanceSshKey(): Promise<InstanceSshKey> {
 export async function getAuthorizedKeysLine(
   from: string
 ): Promise<{ line: string; command: string }> {
-  await requireOrgPermission({ server: ["manage"] });
+  return getAuthorizedKeysLineFor(await accessScopeFromSession(), from);
+}
+
+export async function getAuthorizedKeysLineFor(
+  scope: AccessScope,
+  from: string,
+  via?: WriteVia
+): Promise<{ line: string; command: string }> {
+  await requireStrongOrgPermissionIn(scope, SERVER_MANAGE, via, "read");
   if (!isValidFrom(from)) {
     const t = await getServerTranslator("actionErrors");
     throw new CodedHTTPException(400, "invalidFrom", t("invalidFrom"));

@@ -1,6 +1,10 @@
 import { eq } from "drizzle-orm";
-import { requireSession } from "@/lib/auth-session";
-import { ForbiddenError, requireProjectPermission } from "@/lib/authz";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  ForbiddenError,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
 import { db } from "@/lib/db";
 import {
   environments,
@@ -72,7 +76,26 @@ export type S3ConnectionLocation = {
 export async function getS3ConnectionLocation(
   id: string
 ): Promise<S3ConnectionLocation> {
-  await requireSession();
+  return getS3ConnectionLocationFor(await accessScopeFromSession(), id);
+}
+
+/** The environment a connection belongs to, for the agent's project check. */
+export async function s3ConnectionEnvironmentOf(
+  id: string
+): Promise<string | null> {
+  const [row] = await db
+    .select({ environmentId: s3Connections.environmentId })
+    .from(s3Connections)
+    .where(eq(s3Connections.id, id))
+    .limit(1);
+  return row?.environmentId ?? null;
+}
+
+/** getS3ConnectionLocation for an explicit scope. */
+export async function getS3ConnectionLocationFor(
+  scope: AccessScope,
+  id: string
+): Promise<S3ConnectionLocation> {
   const [row] = await db
     .select({
       environmentId: s3Connections.environmentId,
@@ -86,7 +109,8 @@ export async function getS3ConnectionLocation(
     .limit(1);
   if (!row?.environmentId) notFound();
   try {
-    await requireProjectPermission(
+    await requireProjectPermissionIn(
+      scope,
       { environmentId: row.environmentId },
       { project: ["read"] }
     );

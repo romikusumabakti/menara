@@ -265,9 +265,17 @@ describe.skipIf(!enabled)(
     });
 
     it("Fill from template reports the conflict, then fills the user's pick", async () => {
-      const { applyTemplate, setEnvFileManaged } = await import(
+      const { applyTemplateFor, setEnvFileManagedFor } = await import(
         "@/server/services/variables"
       );
+      const { accessScopeFromSession } = await import("@/lib/access-scope");
+      const applyTemplate = async (
+        environmentId: string,
+        input?: { choices?: Record<string, string> }
+      ) =>
+        applyTemplateFor(await accessScopeFromSession(), environmentId, input);
+      const setEnvFileManaged = async (environmentId: string, on: boolean) =>
+        setEnvFileManagedFor(await accessScopeFromSession(), environmentId, on);
       await sql`delete from environment_variables
     where environment_id = ${envId} and name = 'MAIL_FROM'`;
       await sql`update environments set env_file_managed = false where id = ${envId}`;
@@ -312,11 +320,16 @@ describe.skipIf(!enabled)(
     });
 
     it("keeps the variable one service escrows from being regenerated", async () => {
-      const { regenerateVariable } = await import(
+      const { regenerateVariableFor } = await import(
         "@/server/services/variables"
       );
+      const { accessScopeFromSession } = await import("@/lib/access-scope");
       await expect(
-        regenerateVariable(envId, "SESSION_KEY")
+        regenerateVariableFor(
+          await accessScopeFromSession(),
+          envId,
+          "SESSION_KEY"
+        )
       ).rejects.toMatchObject({ status: 409 });
     });
   }

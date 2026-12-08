@@ -35,6 +35,18 @@ export type ActionVia = {
   client?: string;
   clientId?: string;
   conversationId?: string;
+  /**
+   * The active strong-read grant the agent runner found for a strong read
+   * (lib/approvals/store#activeStrongReadGrant); a core verifies it before
+   * it stands in for a strong sign-in (database-actor's strong seam).
+   */
+  strongReadGrant?: StrongReadGrantProof;
+};
+
+/** A strong-read grant as the runner hands it to a read's core. */
+export type StrongReadGrantProof = {
+  id: string;
+  proof: { id: string } & ApprovalCall;
 };
 
 /**
@@ -55,6 +67,8 @@ export type WriteVia =
       approvalId?: string;
       /** The call the approval was consumed for (lib/approvals/consumed). */
       approvalProof?: ApprovalCall;
+      /** The strong-read grant a read runs under (ActionVia). */
+      strongReadGrant?: StrongReadGrantProof;
     }
   | {
       channel: "assistant";
@@ -65,4 +79,6 @@ export type WriteVia =
       approvalId?: string;
       /** The call the approval was consumed for (lib/approvals/consumed). */
       approvalProof?: ApprovalCall;
+      /** The strong-read grant a read runs under (ActionVia). */
+      strongReadGrant?: StrongReadGrantProof;
     };

@@ -1,5 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionScopeMock } from "./support/session-scope";
 
 const TOO_LARGE = vi.hoisted(() => Symbol("too-large"));
 const mocks = vi.hoisted(() => ({
@@ -22,6 +23,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth-session", () => ({ requireSession: mocks.requireSession }));
+// The routes' cores take the session's scope (accessScopeFromSession),
+// answered from the session fakes below.
+vi.mock("@/lib/access-scope", (importOriginal) =>
+  sessionScopeMock(importOriginal)
+);
 vi.mock("@/lib/authz", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/authz")>()),
   getProjectAccess: mocks.getProjectAccess,

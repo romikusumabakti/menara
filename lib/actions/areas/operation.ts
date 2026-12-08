@@ -5,6 +5,7 @@ import type { AnyActionDefinition } from "@/lib/actions/registry";
 import type {
   ActionArea,
   ActionContext,
+  ActionDefinition,
   ActionPermission,
   ActionRisk,
   AgentOutputFilter,
@@ -155,7 +156,12 @@ export type EnvironmentActionSpec<I extends z.ZodType<Where>, O> = {
   description: string;
   input: I;
   permission: ActionPermission;
-  risk: ActionRisk;
+  /** Per input when the input decides (a save that deletes when it empties). */
+  risk: ActionRisk | ((input: z.infer<I>) => ActionRisk);
+  /** The UI requires a strong sign-in (per input); absent = never. */
+  strong?: ActionDefinition<I>["strong"];
+  /** Top-level input fields that set a secret (ActionDefinition). */
+  writeOnlyInputs?: readonly string[];
   idempotent?: boolean;
   outputFilter?: AgentOutputFilter;
   /**
@@ -186,11 +192,12 @@ export function environmentAction<I extends z.ZodType<Where>, O>(
     description: spec.description,
     input: spec.input,
     permission: spec.permission,
-    strong: false,
+    strong: spec.strong ?? false,
     risk: spec.risk,
     mcpName: spec.mcpName,
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
+    ...(spec.writeOnlyInputs && { writeOnlyInputs: spec.writeOnlyInputs }),
     ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
     ...(spec.environmentRule === false
       ? {

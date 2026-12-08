@@ -1,13 +1,12 @@
 import { eq } from "drizzle-orm";
-import { requireSession } from "@/lib/auth-session";
 import {
-  assertStrongSession,
-  callerCanOrgTarget,
+  type AccessScope,
+  accessScopeFromSession,
   ForbiddenError,
-  requireOrgGrant,
-  requireOrgPermission,
-  requireProjectPermission,
-} from "@/lib/authz";
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import type { WriteVia } from "@/lib/activity";
+import { requireSession } from "@/lib/auth-session";
 import { db } from "@/lib/db";
 import { environmentStorage, instanceSettings, servers } from "@/lib/db/schema";
 import type { ExplorerSource } from "@/lib/explorer";
@@ -18,6 +17,10 @@ import {
 } from "@/lib/permissions";
 import { normalizeKeyPrefix, s3BucketKey } from "@/lib/validation";
 import { notFound } from "@/server/errors";
+import {
+  requireStrongSignInIn,
+  requireStrongTargetIn,
+} from "@/server/services/database-actor";
 
 // Restricted targets: the servers and the buckets the engineer grant does not
 // reach (lib/permissions#canOrgAccessTarget), nor an environment's rights.
@@ -111,6 +114,45 @@ async function isRestrictedServer(serverId: string): Promise<boolean> {
 }
 
 /**
+ * The restricted-target part of a server's rights, for the agent runner's
+ * pre-check (before any approval or strong-read grant is asked for): an
+ * infra-only server takes the org role's own `perms`, never the engineer
+ * grant (as requireStrongTargetIn rules in the core). An unknown server
+ * passes: the core answers it as not found. Throws ForbiddenError.
+ */
+export async function assertServerTargetReachableIn(
+  scope: AccessScope,
+  perms: OrgPermissions,
+  serverId: string
+): Promise<void> {
+  if (canOrg(scope.orgRole, perms)) return;
+  if (await isRestrictedServer(serverId)) throw new ForbiddenError();
+}
+
+/**
+ * The restricted-target part of an explorer source's rights, for the agent
+ * runner's pre-check: an infra-only server (org `server:files` of the role's
+ * own), a storage reaching into the backup destination (org `storage:files`
+ * of the role's own). The source's visibility and environment rights are
+ * the runner's own checks; the core still runs them all
+ * (authorizeExplorerSourceIn). Throws ForbiddenError.
+ */
+export async function assertExplorerTargetReachableIn(
+  scope: AccessScope,
+  source: ExplorerSource
+): Promise<void> {
+  if (source.kind === "sftp") {
+    await assertServerTargetReachableIn(scope, SERVER_FILES, source.serverId);
+    return;
+  }
+  if (canOrg(scope.orgRole, STORAGE_FILES)) return;
+  const location = await environmentStorageLocation(source.environmentId);
+  if (location && (await overlapsBackupDestination(location))) {
+    throw new ForbiddenError();
+  }
+}
+
+/**
  * What an explorer call does to its source: `read` lists, stats, reads and
  * downloads; `write` creates, saves, uploads, deletes, renames, moves, copies
  * or compresses.
@@ -143,52 +185,74 @@ export const ENVIRONMENT_STORAGE_RIGHTS: Record<
 /**
  * The file explorer's whole authorization, for every entry point (the
  * service actions and the archive, download and upload routes), before any
- * credential load or I/O. Throws (401, 403 ForbiddenError, 404).
- *
- * - A server: the org `server:files` permission, then, for a caller who has
- *   it only through the engineer grant, the infra-only check (unchanged).
- * - An environment's storage: first whether the caller sees the
- *   environment (project `read`; a 404 otherwise, before any other rule),
- *   then that environment's rights
- *   (ENVIRONMENT_STORAGE_RIGHTS by intent) plus a strong sign-in, as every
- *   file explorer needs. An environment the caller can't see is a 404, like
- *   one without storage.
- * - A storage reaching into the backup destination (overlapsBackupDestination): the
- *   org role's own `storage:files` (admin, infra), never the engineer grant
- *   nor an environment's rights; a 403 to everyone else.
+ * credential load or I/O, on the session's scope (authorizeExplorerSourceIn).
+ * Throws (401, 403 ForbiddenError, 404); returns the session.
  */
 export async function authorizeExplorerSource(
   source: ExplorerSource,
   intent: ExplorerIntent
 ) {
+  const session = await requireSession();
+  await authorizeExplorerSourceIn(
+    await accessScopeFromSession(),
+    source,
+    intent
+  );
+  return session;
+}
+
+/**
+ * The file explorer's authorization on a scope: the UI's (its session's
+ * sign-in) or an agent's (`via`: a read under its strong-read grant, a
+ * write on the strong approval it consumed). Throws (403 ForbiddenError,
+ * the coded strong-sign-in 403, 404).
+ *
+ * - A server: the org `server:files` permission; an infra-only server takes
+ *   the org role's own, never the engineer grant (requireStrongTargetIn).
+ * - An environment's storage: first whether the caller sees the
+ *   environment (project `read`; a 404 otherwise, before any other rule),
+ *   then that environment's rights (ENVIRONMENT_STORAGE_RIGHTS by intent)
+ *   plus a strong sign-in, as every file explorer needs. An environment the
+ *   caller can't see is a 404, like one without storage.
+ * - A storage reaching into the backup destination
+ *   (overlapsBackupDestination): the org role's own `storage:files` (admin,
+ *   infra), never the engineer grant nor an environment's rights; a 403 to
+ *   everyone else.
+ */
+export async function authorizeExplorerSourceIn(
+  scope: AccessScope,
+  source: ExplorerSource,
+  intent: ExplorerIntent,
+  via?: WriteVia
+): Promise<void> {
+  // A read stands on a strong-read grant, a write on a strong approval.
+  const mode = intent;
   if (source.kind === "sftp") {
-    const session = await requireOrgPermission(SERVER_FILES);
     // The org role reaches every target; only the grant needs the lookup.
-    if (canOrg(session.user.role, SERVER_FILES)) return session;
-    const restricted = await isRestrictedServer(source.serverId);
-    if (!(await callerCanOrgTarget(session, SERVER_FILES, restricted))) {
-      throw new ForbiddenError();
-    }
-    return session;
+    const restricted =
+      !canOrg(scope.orgRole, SERVER_FILES) &&
+      (await isRestrictedServer(source.serverId));
+    await requireStrongTargetIn(scope, SERVER_FILES, restricted, via, mode);
+    return;
   }
 
-  const session = await requireSession();
   // Visibility first: an environment the caller can't see is a 404 whatever
   // its storage, so the restricted 403 below reveals nothing.
-  await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId: source.environmentId },
     VIEW_ENVIRONMENT
   );
   const location = await environmentStorageLocation(source.environmentId);
   if (!location) notFound();
   if (await overlapsBackupDestination(location)) {
-    requireOrgGrant(session, STORAGE_FILES);
-    return session;
+    await requireStrongTargetIn(scope, STORAGE_FILES, true, via, mode);
+    return;
   }
-  await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId: source.environmentId },
     ENVIRONMENT_STORAGE_RIGHTS[intent]
   );
-  assertStrongSession(session);
-  return session;
+  await requireStrongSignInIn(scope, via, mode);
 }

@@ -3,6 +3,7 @@ import { agentEnvironmentDecision } from "@/lib/actions/environment-rule";
 import { agentEnvironmentReadOnly } from "@/lib/actions/errors";
 import type {
   ActionDefinition,
+  ActionEnvironment,
   ActionRisk,
   ApprovalReason,
   TargetEnvironment,
@@ -10,14 +11,17 @@ import type {
 import { isAdminInfra, isDisposableKind } from "@/lib/db-client/access";
 
 // When an agent call waits for the person (spec Goal 1, Romi 2026-12-07:
-// irreversible only). Reads never ask. A non-read call asks when it is
+// irreversible only). Reads never ask for an approval (a strong read runs
+// under a strong-read grant instead, strongReadOf). A non-read call asks when it is
 //   (a) destructive: irreversible loss (`irreversible`), or for a DB client
 //       action a statement the classifier marks destructive (`statement`);
 //   (b) a stop of a running service (`stop`);
+//   (c) a change to a server's or a storage's files (`files`, the `files`
+//       area) or a command run on a server (`command`, the `commands`
+//       area), on top of their strong sign-in (batch 12b);
 //   (d) strong: the UI requires a strong sign-in (`strong`);
 //   (e)/(f) on an environment: `demo` always, `elevated` on
 //       release/prod/unset (the admin/infra elevation).
-// (c), server commands and file writes, are strong actions (batch 12b).
 // Everything else runs without a click. Pure: no side effects, so the
 // Assistant can ask it before a tool call.
 //
@@ -35,6 +39,8 @@ const ORDER: readonly ApprovalReason[] = [
   "irreversible",
   "stop",
   "strong",
+  "files",
+  "command",
   "elevated",
   "demo",
   "statement",
@@ -72,6 +78,33 @@ export function strongOf(
 }
 
 /**
+ * The environment rule for this input: an action whose input may or may
+ * not target an environment (a file action on a storage or a server)
+ * decides per call.
+ */
+export function environmentRuleOf(
+  def: Pick<ActionDefinition, "environment">,
+  input: unknown
+): ActionEnvironment {
+  return typeof def.environment === "function"
+    ? def.environment(input)
+    : def.environment;
+}
+
+/**
+ * A strong read (batch 12b): a read whose UI requires a strong sign-in. It
+ * never asks for a one-shot approval; an agent runs it under the binding's
+ * active strong-read grant (lib/approvals/store#activeStrongReadGrant).
+ */
+export function strongReadOf(
+  def: ActionDefinition,
+  input: unknown,
+  env?: Pick<TargetEnvironment, "kind" | "engine"> | null
+): boolean {
+  return riskOf(def, input, env) === "read" && strongOf(def, input, env);
+}
+
+/**
  * `env` is the environment the input targets; null when none was resolved.
  * For an agentRule/dbClient action that counts as unset (fail closed); an
  * action with `environment: "none"` ignores it.
@@ -90,19 +123,22 @@ export function needsApproval(
   const risk = riskOf(def, input, env);
   if (risk === "read") return { needed: false, reasons: [] };
 
+  const rule = environmentRuleOf(def, input);
   const reasons = new Set<ApprovalReason>();
-  if (risk === "destructive" && def.environment !== "dbClient") {
+  if (risk === "destructive" && rule !== "dbClient") {
     reasons.add("irreversible");
   }
   if (def.interrupts !== undefined && byInput(def.interrupts, input)) {
     reasons.add("stop");
   }
   if (strongOf(def, input, env)) reasons.add("strong");
-  if (def.environment === "dbClient") {
+  if (def.area === "files") reasons.add("files");
+  if (def.area === "commands") reasons.add("command");
+  if (rule === "dbClient") {
     for (const reason of dbClientReasons(env, risk, scope)) {
       reasons.add(reason);
     }
-  } else if (def.environment !== "none") {
+  } else if (rule !== "none") {
     const decision = agentEnvironmentDecision(
       scope,
       env ?? { kind: null },

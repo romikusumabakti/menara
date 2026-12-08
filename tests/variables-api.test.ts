@@ -71,7 +71,7 @@ vi.mock("@/lib/auth-session", () => ({
 
 vi.mock("@/lib/authz", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/authz")>();
-  const { canOrg, canProject } = await import("@/lib/permissions");
+  const { canProject } = await import("@/lib/permissions");
   const { HTTPException } = await import("hono/http-exception");
   const session = () => ({
     user: { id: "0197f3a0-1b2c-7def-8000-0123456789a1", role: state.orgRole },
@@ -92,12 +92,38 @@ vi.mock("@/lib/authz", async (importOriginal) => {
         };
       }
     ),
-    requireOrgPermission: vi.fn(async (perms: Parameters<typeof canOrg>[1]) => {
-      if (!canOrg(state.orgRole, perms)) {
-        throw new HTTPException(403, { message: "Forbidden" });
+  };
+});
+
+// The routes call the scope cores with the session's scope (lib/access-scope);
+// the same role and sign-in decide as in the lib/authz stub above.
+vi.mock("@/lib/access-scope", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/access-scope")>();
+  const { canProject } = await import("@/lib/permissions");
+  const { isStrongSignIn } = await import("@/lib/sign-in-method");
+  const { HTTPException } = await import("hono/http-exception");
+  return {
+    ...real,
+    accessScopeFromSession: vi.fn(async () => ({
+      userId: "0197f3a0-1b2c-7def-8000-0123456789a1",
+      orgRole: state.orgRole,
+      projectRoles: state.role ? { "project-1": state.role } : {},
+      seesAllProjects: false,
+      strongSignIn: isStrongSignIn(state.signInMethod),
+    })),
+    requireProjectPermissionIn: vi.fn(
+      async (
+        _scope: unknown,
+        _target: unknown,
+        perms: Parameters<typeof canProject>[1]
+      ) => {
+        if (!state.role) throw new HTTPException(404, { message: "Not Found" });
+        if (!canProject(state.role as "viewer", perms)) {
+          throw new real.ForbiddenError();
+        }
+        return { role: state.role, projectId: "project-1" };
       }
-      return session();
-    }),
+    ),
   };
 });
 
@@ -124,6 +150,7 @@ vi.mock("@/lib/variables/repository", () => {
     getVariable: vi.fn(async (_env: string, name: string) =>
       store.vars.get(name)
     ),
+    userNameOf: vi.fn(async () => null),
     // Mirrors the SQL: the escrow condition is part of the write itself.
     saveVariable: vi.fn(
       async (

@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { agentApprovals } from "@/lib/db/schema";
 
@@ -41,4 +41,36 @@ export async function consumedApproval(
     )
     .limit(1);
   return row ? { strong: row.strong } : null;
+}
+
+/**
+ * Verifies a strong read's grant before a core lets it stand in for a
+ * strong sign-in: the person's own strong-read grant, decided with a strong
+ * sign-in, still active (approved, within its thirty minutes, not revoked)
+ * and bound to the call's channel and MCP client or Assistant conversation.
+ */
+export async function verifiedStrongReadGrant(
+  proof: ApprovalProof,
+  binding: { userId: string; channel: string; bindingKey: string }
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: agentApprovals.id })
+    .from(agentApprovals)
+    .where(
+      and(
+        eq(agentApprovals.id, proof.id),
+        eq(agentApprovals.userId, binding.userId),
+        eq(agentApprovals.channel, binding.channel as "mcp" | "assistant"),
+        sql`coalesce(${agentApprovals.clientId}, ${agentApprovals.conversationId}::text) = ${binding.bindingKey}`,
+        eq(agentApprovals.kind, "strongReads"),
+        eq(agentApprovals.status, "approved"),
+        eq(agentApprovals.strong, true),
+        eq(agentApprovals.actionId, proof.actionId),
+        eq(agentApprovals.inputHash, proof.inputHash),
+        gt(agentApprovals.expiresAt, sql`now()`),
+        isNull(agentApprovals.revokedAt)
+      )
+    )
+    .limit(1);
+  return row !== undefined;
 }

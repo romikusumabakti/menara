@@ -32,8 +32,9 @@ vi.mock("@/lib/db", () => {
     },
   };
 });
-vi.mock("@/lib/authz", () => ({
-  requireProjectPermission: async () => ({}),
+vi.mock("@/lib/access-scope", () => ({
+  accessScopeFromSession: async () => ({}),
+  requireProjectPermissionIn: async () => ({}),
 }));
 vi.mock("@/lib/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/server/i18n", () => ({

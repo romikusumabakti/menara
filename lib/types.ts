@@ -67,4 +67,10 @@ export type ActionResponse<T = never> =
       : { success: true; message?: string; data: T })
   // `code`: a coded refusal the caller handles itself (the client wrappers
   // copy it from the ApiError, e.g. updateIssue's 409 `issueChanged`).
-  | { success: false; message: string; code?: string };
+  | {
+      success: false;
+      message: string;
+      code?: string;
+      /** Values that word the refusal (`{ hostname }`), with its code. */
+      params?: Record<string, string | number>;
+    };

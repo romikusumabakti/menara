@@ -1,6 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  can,
+  ForbiddenError,
+  type OrgScope,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   appendBuildSpecBranch,
   componentTargetBranches,
@@ -13,13 +22,6 @@ import {
   takenComponentKeys,
 } from "@/lib/apps";
 import { requireSession } from "@/lib/auth-session";
-import {
-  getProjectAccess,
-  orgGrantAllows,
-  requireOrgPermission,
-  requireProjectPermission,
-  requireProjectUser,
-} from "@/lib/authz";
 import { type BuildSpec, buildSpecSchema } from "@/lib/ci/build-spec";
 import {
   type BitbucketAuth,
@@ -45,7 +47,11 @@ import { type CiProvider, CiProviderError, type CiRepo } from "@/lib/ci/types";
 import { branchSchema } from "@/lib/deploy/validation";
 import { legacy } from "@/lib/legacy";
 import { isUniqueViolation } from "@/lib/people/names";
-import { canProject, canRegisterApp } from "@/lib/permissions";
+import {
+  canRegisterApp,
+  hasProjects,
+  normalizeOrgRole,
+} from "@/lib/permissions";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import {
   getService,
@@ -69,6 +75,10 @@ import {
   getProviderForConnection,
   listConnectionOptions,
 } from "@/server/services/ci-connections";
+import {
+  orgGrantAllowsIn,
+  requireStrongOrgPermissionIn,
+} from "@/server/services/database-actor";
 
 /**
  * Service registration: activates each service's repository in Woodpecker,
@@ -129,6 +139,21 @@ export async function requireRegistrant(scope?: Registrant): Promise<void> {
   }
 }
 
+/**
+ * The activity row of a change already made outside Menara's database (a
+ * repository activated, a secret rotated, a file committed): a failed write
+ * is logged, never answered as a failure the caller would retry.
+ */
+async function recordAfterTheFact(
+  input: Parameters<typeof recordActivity>[0]
+): Promise<void> {
+  try {
+    await recordActivity(input);
+  } catch (error) {
+    console.error(`Failed to record ${input.action} activity:`, error);
+  }
+}
+
 function newNotifySecret(): string {
   return randomBytes(32).toString("hex");
 }
@@ -150,7 +175,20 @@ async function step<T>(label: string, run: () => Promise<T>): Promise<T> {
  * never its notify secret.
  */
 export async function listAllServices(): Promise<Service[]> {
-  await requireProjectUser();
+  return listAllServicesFor(await sessionOrgScope());
+}
+
+/**
+ * The session's job role alone: an org-wide list refuses staff before it
+ * loads the person's projects (or anything else) from the database.
+ */
+async function sessionOrgScope(): Promise<OrgScope> {
+  return { orgRole: normalizeOrgRole((await requireSession()).user.role) };
+}
+
+/** listAllServices for an explicit scope (the agent actions). */
+export async function listAllServicesFor(scope: OrgScope): Promise<Service[]> {
+  if (!hasProjects(scope.orgRole)) throw new ForbiddenError();
   return listServices();
 }
 
@@ -159,7 +197,18 @@ export async function listAllServices(): Promise<Service[]> {
  * service with where it is used and its last build.
  */
 export async function listServicesOverview(): Promise<ServiceOverview[]> {
-  await requireOrgPermission({ ...INTEGRATION_MANAGE });
+  return listServicesOverviewFor(await accessScopeFromSession());
+}
+
+/**
+ * listServicesOverview for an explicit scope: integration:manage is a
+ * strong-only right, an agent's read stands on its strong-read grant.
+ */
+export async function listServicesOverviewFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<ServiceOverview[]> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "read");
   return listServiceOverview();
 }
 
@@ -167,7 +216,16 @@ export async function listServicesOverview(): Promise<ServiceOverview[]> {
 export async function getServicePage(
   componentKey: string
 ): Promise<ServiceDetail> {
-  await requireOrgPermission({ ...INTEGRATION_MANAGE });
+  return getServicePageFor(await accessScopeFromSession(), componentKey);
+}
+
+/** getServicePage for an explicit scope (strong read, as the overview). */
+export async function getServicePageFor(
+  scope: AccessScope,
+  componentKey: string,
+  via?: WriteVia
+): Promise<ServiceDetail> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "read");
   return (await getServiceDetail(componentKey)) ?? notFound();
 }
 
@@ -179,7 +237,8 @@ export async function getServicePage(
 export async function resolveLegacyApp(
   appKey: string
 ): Promise<{ services: { key: string; repoFullName: string }[] }> {
-  await requireProjectUser();
+  const scope = await sessionOrgScope();
+  if (!hasProjects(scope.orgRole)) throw new ForbiddenError();
   return { services: await legacyAppServices(appKey) };
 }
 
@@ -222,9 +281,11 @@ export async function listRegistrableRepos(
 /** The YAML a generated component would get, for the form's preview. */
 export async function previewPipeline(
   componentKey: string,
-  buildSpec: BuildSpec
+  buildSpec: BuildSpec,
+  /** Acting for a scope (an agent's), not the session. */
+  scope?: Registrant
 ): Promise<{ yaml: string }> {
-  await requireRegistrant();
+  await requireRegistrant(scope);
   return { yaml: generateWoodpeckerPipeline(componentKey, buildSpec) };
 }
 
@@ -422,11 +483,12 @@ async function refuseForeignPipelineFiles(prepared: Prepared[]): Promise<void> {
  * pipelineForbidden).
  */
 async function requirePipelineChoice(
-  components: readonly { pipelineMode: string }[]
+  scope: AccessScope,
+  components: readonly { pipelineMode: string }[],
+  via: WriteVia | undefined
 ): Promise<void> {
   if (components.every((c) => c.pipelineMode === "custom")) return;
-  const session = await requireSession();
-  if (!orgGrantAllows(session, { ...INTEGRATION_MANAGE })) {
+  if (!(await orgGrantAllowsIn(scope, INTEGRATION_MANAGE, via, "write"))) {
     fail(
       403,
       "A generated pipeline needs integration:manage",
@@ -454,8 +516,21 @@ export type ServiceRegistration = {
 export async function registerServices(
   input: RegisterServicesInput
 ): Promise<ServiceRegistration> {
-  await requireRegistrant();
-  await requirePipelineChoice(input.services);
+  return registerServicesFor(await accessScopeFromSession(), input);
+}
+
+/**
+ * registerServices for an explicit scope (the agent actions): a generated
+ * pipeline's integration:manage stands on the strong approval an agent's
+ * call consumed. Each registered service gets an activity row.
+ */
+export async function registerServicesFor(
+  scope: AccessScope,
+  input: RegisterServicesInput,
+  via?: WriteVia
+): Promise<ServiceRegistration> {
+  await requireRegistrant(scope);
+  await requirePipelineChoice(scope, input.services, via);
   const pipelineFileFailures = await registerComponents(
     input.services,
     (rows) => insertServices(rows),
@@ -464,6 +539,21 @@ export async function registerServices(
   const services = await Promise.all(
     input.services.map((s) => getService(s.componentKey))
   );
+  for (const service of services) {
+    if (!service) continue;
+    await recordAfterTheFact({
+      actorId: scope.userId,
+      action: "serviceCatalog.added",
+      entityType: "service",
+      entityId: service.key,
+      data: {
+        componentKey: service.key,
+        repo: service.repoFullName,
+        pipelineMode: service.pipelineMode,
+        ...viaActivityData(via),
+      },
+    });
+  }
   return {
     services: services.filter((s): s is Service => s !== null),
     pipelineFileFailures,
@@ -715,10 +805,27 @@ async function rotateLegacyNotifySecret(
 export async function rotateNotifySecret(
   componentKey: string
 ): Promise<{ ok: true }> {
-  await requireOrgPermission({ ...INTEGRATION_MANAGE });
+  return rotateNotifySecretFor(await accessScopeFromSession(), componentKey);
+}
+
+/**
+ * rotateNotifySecret for an explicit scope (the agent actions): a strong
+ * write, on the strong approval an agent's call consumed. The secret is
+ * never returned; the activity row names the service only.
+ */
+export async function rotateNotifySecretFor(
+  scope: AccessScope,
+  componentKey: string,
+  via?: WriteVia
+): Promise<{ ok: true }> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "write");
   const component = await requireService(componentKey);
   if (!component.ciRepoId) {
-    fail(409, "This component has no Woodpecker repository");
+    fail(
+      409,
+      "This component has no Woodpecker repository",
+      "componentNotActivated"
+    );
   }
   const provider = await getProviderForConnection(component.ciConnectionId);
   const secret = newNotifySecret();
@@ -731,7 +838,11 @@ export async function rotateNotifySecret(
     );
   } catch (error) {
     if (!(error instanceof CiProviderError)) throw error;
-    fail(502, "Woodpecker secret not updated; Menara secret unchanged");
+    fail(
+      502,
+      "Woodpecker secret not updated; Menara secret unchanged",
+      "notifySecretNotRotated"
+    );
   }
   const legacyWrite = await rotateLegacyNotifySecret(
     provider,
@@ -755,12 +866,14 @@ export async function rotateNotifySecret(
       if (!(error instanceof CiProviderError)) throw error;
       fail(
         502,
-        `Woodpecker secret ${legacyWrite.failed} not updated and ${name} could not be restored: ${name} holds the new secret, ${legacyWrite.failed} and Menara the old one — rotate again`
+        `Woodpecker secret ${legacyWrite.failed} not updated and ${name} could not be restored: ${name} holds the new secret, ${legacyWrite.failed} and Menara the old one — rotate again`,
+        "notifySecretOutOfSync"
       );
     }
     fail(
       502,
-      `Woodpecker secret ${legacyWrite.failed} not updated; ${name} restored, the notify secret is unchanged — rotate again`
+      `Woodpecker secret ${legacyWrite.failed} not updated; ${name} restored, the notify secret is unchanged — rotate again`,
+      "notifySecretNotRotated"
     );
   }
   try {
@@ -769,9 +882,17 @@ export async function rotateNotifySecret(
     console.error("Storing the rotated notify secret failed", error);
     fail(
       500,
-      "Woodpecker has the new secret but Menara does not — rotate again"
+      "Woodpecker has the new secret but Menara does not — rotate again",
+      "notifySecretOutOfSync"
     );
   }
+  await recordAfterTheFact({
+    actorId: scope.userId,
+    action: "serviceCatalog.secretRotated",
+    entityType: "service",
+    entityId: componentKey,
+    data: { componentKey, ...viaActivityData(via) },
+  });
   return { ok: true };
 }
 
@@ -783,23 +904,62 @@ export async function retryPipelineFileCommit(
   componentKey: string,
   branch?: string
 ): Promise<Service> {
-  await requireOrgPermission({ ...INTEGRATION_MANAGE });
+  return retryPipelineFileCommitFor(
+    await accessScopeFromSession(),
+    componentKey,
+    branch
+  );
+}
+
+/**
+ * retryPipelineFileCommit for an explicit scope (the agent actions): a
+ * strong write, on the strong approval an agent's call consumed.
+ */
+export async function retryPipelineFileCommitFor(
+  scope: AccessScope,
+  componentKey: string,
+  branch?: string,
+  via?: WriteVia
+): Promise<Service> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "write");
   const component = await requireService(componentKey);
   if (component.pipelineMode !== "generated" || !component.buildSpec) {
-    fail(409, "This component does not use a generated pipeline");
+    fail(
+      409,
+      "This component does not use a generated pipeline",
+      "pipelineNotGenerated"
+    );
   }
   const spec = component.buildSpec as BuildSpec;
   const branches = builtBranches(spec);
   if (branch !== undefined && !branches.includes(branch)) {
-    badRequest(`The build spec does not build branch ${branch}`);
+    throw new CodedHTTPException(
+      400,
+      "branchNotBuilt",
+      `The build spec does not build branch ${branch}`,
+      { branch }
+    );
   }
-  await commitPipelineFiles(
+  const committedTo = branch === undefined ? branches : [branch];
+  const failures = await commitPipelineFiles(
     component,
-    branch === undefined ? branches : [branch],
+    committedTo,
     generateWoodpeckerPipeline(component.componentKey, spec, {
       notifySecretName: component.notifySecretName,
     })
   );
+  await recordAfterTheFact({
+    actorId: scope.userId,
+    action: "serviceCatalog.pipelineFileCommitted",
+    entityType: "service",
+    entityId: componentKey,
+    data: {
+      componentKey,
+      branches: committedTo.join(", "),
+      failed: failures.length,
+      ...viaActivityData(via),
+    },
+  });
   return (await getService(componentKey)) ?? notFound();
 }
 
@@ -816,9 +976,15 @@ export async function retryPipelineFileCommit(
 export async function ensureComponentBranch(
   componentKey: string,
   branch: string,
-  projectId: string
+  projectId: string,
+  /** Acting for a scope (an agent's New environment), not the session. */
+  scope?: AccessScope
 ): Promise<EnsuredBranch> {
-  await requireProjectPermission({ projectId }, { environment: ["create"] });
+  await requireProjectPermissionIn(
+    scope ?? (await accessScopeFromSession()),
+    { projectId },
+    { environment: ["create"] }
+  );
   const component = (await getComponent(componentKey)) ?? notFound();
   return ensureComponentBranchFor(component, branch);
 }
@@ -894,25 +1060,42 @@ export async function triggerComponentBuild(
   componentKey: string,
   branch: string
 ): Promise<{ number: number }> {
-  const session = await requireSession();
+  return triggerComponentBuildFor(
+    await accessScopeFromSession(),
+    componentKey,
+    branch
+  );
+}
+
+/**
+ * triggerComponentBuild for an explicit scope (the agent actions, the New
+ * environment page's first builds). The admins' path is the strong-only
+ * integration:manage: an agent's call takes it only on the strong approval
+ * it consumed; the deploy:run and first-build paths are weak.
+ */
+export async function triggerComponentBuildFor(
+  scope: AccessScope,
+  componentKey: string,
+  branch: string,
+  via?: WriteVia
+): Promise<{ number: number }> {
   const component = await requireService(componentKey);
-  if (!orgGrantAllows(session, { ...INTEGRATION_MANAGE })) {
+  if (!(await orgGrantAllowsIn(scope, INTEGRATION_MANAGE, via, "write"))) {
     const targets = await componentTargetBranches(component.componentKey);
     if (targets.length === 0) {
       // Only the first build of a fresh service: later, admins only.
-      await requireRegistrant();
+      await requireRegistrant(scope);
       if (Date.now() - component.createdAt.getTime() > FIRST_BUILD_WINDOW_MS) {
         forbidden();
       }
     } else {
       // Only a branch a deploy target of this service deploys from, in a
       // project where the caller runs deploys.
-      const access = await getProjectAccess();
       if (
         !targets.some(
           (t) =>
             t.sourceBranch === branch &&
-            canProject(access.roles[t.projectId] ?? null, { deploy: ["run"] })
+            can(scope, t.projectId, { deploy: ["run"] })
         )
       ) {
         forbidden();
@@ -933,10 +1116,15 @@ export async function triggerComponentBuild(
   // The action keeps its name so the Activity page reads old and new entries
   // alike; a service key is no uuid, so the entry carries no entity id.
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "app.build.trigger",
     entityType: "service",
-    data: { component: componentKey, branch, number: pipeline.number },
+    data: {
+      component: componentKey,
+      branch,
+      number: pipeline.number,
+      ...viaActivityData(via),
+    },
   });
   return pipeline;
 }
@@ -955,18 +1143,32 @@ export async function getActiveComponentBuild(
   componentKey: string,
   branch: string
 ): Promise<{ number: number; url: string | null } | null> {
-  const session = await requireSession();
+  return getActiveComponentBuildFor(
+    await accessScopeFromSession(),
+    componentKey,
+    branch
+  );
+}
+
+/**
+ * getActiveComponentBuild for an explicit scope (the agent actions): the
+ * integration managers' path is a strong read, an agent's on its strong-read
+ * grant; the deploy:view path is weak.
+ */
+export async function getActiveComponentBuildFor(
+  scope: AccessScope,
+  componentKey: string,
+  branch: string,
+  via?: WriteVia
+): Promise<{ number: number; url: string | null } | null> {
   const component = await requireService(componentKey);
-  if (!orgGrantAllows(session, { ...INTEGRATION_MANAGE })) {
-    const [access, targets] = await Promise.all([
-      getProjectAccess(),
-      componentTargetBranches(component.componentKey),
-    ]);
+  if (!(await orgGrantAllowsIn(scope, INTEGRATION_MANAGE, via, "read"))) {
+    const targets = await componentTargetBranches(component.componentKey);
     if (
       !targets.some(
         (t) =>
           t.sourceBranch === branch &&
-          canProject(access.roles[t.projectId] ?? null, { deploy: ["view"] })
+          can(scope, t.projectId, { deploy: ["view"] })
       )
     ) {
       forbidden();

@@ -1,12 +1,12 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
 import {
-  assertStrongSession,
-  requireOrgGrant,
-  requireOrgPermission,
-  requireProjectPermission,
-} from "@/lib/authz";
+  type AccessScope,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
+import { assertStrongSession, requireProjectPermission } from "@/lib/authz";
 import type { DbTransaction } from "@/lib/db";
 import {
   type EnvironmentVariable,
@@ -54,6 +54,7 @@ import {
   saveVariable,
   serviceKeyExists,
   setEnvFileManaged as setEnvFileManagedRow,
+  userNameOf,
   type VariableWrite,
 } from "@/lib/variables/repository";
 import {
@@ -74,6 +75,10 @@ import {
   variableValueSchema,
 } from "@/lib/variables/validation";
 import { badRequest, CodedHTTPException, notFound } from "@/server/errors";
+import {
+  requireStrongOrgPermissionIn,
+  requireStrongSignInIn,
+} from "@/server/services/database-actor";
 
 /**
  * An environment's variables (the managed `.env`) and the templates of the
@@ -82,12 +87,20 @@ import { badRequest, CodedHTTPException, notFound } from "@/server/errors";
  * differing kind or default is a conflict the user resolves).
  *
  * Secret and generated values are encrypted at rest (lib/secrets) and leave
- * the server only through `listVariables(…, { reveal: true })`, which records
- * who revealed which names (never the values). Reading and writing need
- * project `variable:read` / `variable:write` — engineers and admins (the
- * environment's owner is a label and gets no rights). Escrowed variables are never regenerated, deleted or
- * changed; only an admin with org `integration:manage` may clear the flag,
- * explicitly. Templates are for `integration:manage`.
+ * the server only through `listVariablesFor(…, { reveal: true })`, which
+ * records who revealed which names (never the values) and is the UI's alone:
+ * it needs the session's strong sign-in, which an agent's scope never
+ * carries. Reading and writing need project `variable:read` /
+ * `variable:write` — engineers and admins (the environment's owner is a
+ * label and gets no rights). Escrowed variables are never regenerated,
+ * deleted or changed; only an admin with org `integration:manage` (strong)
+ * may clear the flag, explicitly. Templates are for `integration:manage`.
+ *
+ * The cores take the caller's scope (a UI route's accessScopeFromSession,
+ * or an agent's) and, for an agent's write, the `via` its activity row
+ * records; a strong right stands on the session's strong sign-in, an
+ * agent's consumed strong approval (a write) or its strong-read grant (a
+ * read): server/services/database-actor's strong seam.
  */
 
 export const DEFAULT_GENERATED_LENGTH = 32;
@@ -172,14 +185,15 @@ export async function audit(
   actorId: string,
   env: EnvironmentContext,
   action: string,
-  data: Record<string, string | number> = {}
+  data: Record<string, string | number> = {},
+  via?: WriteVia
 ): Promise<void> {
   await recordActivity({
     actorId,
     action,
     entityType: "environment",
     entityId: env.id,
-    data: { environment: env.name, ...data },
+    data: { environment: env.name, ...data, ...viaActivityData(via) },
   });
 }
 
@@ -227,7 +241,13 @@ function missingRequired(
     .sort();
 }
 
-export async function listVariables(
+/**
+ * The environment's variables, secret and generated values masked unless
+ * `reveal`, which needs the session's strong sign-in (the UI's: an agent's
+ * scope never carries one, and no grant or approval stands in for it).
+ */
+export async function listVariablesFor(
+  scope: AccessScope,
   environmentId: string,
   { reveal = false }: { reveal?: boolean } = {}
 ): Promise<{
@@ -236,11 +256,13 @@ export async function listVariables(
   hasServices: boolean;
   variables: VariableView[];
 }> {
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { variable: ["read"] }
   );
-  if (reveal) assertStrongSession(session);
+  // No `via`: only the session's own sign-in counts for a reveal.
+  if (reveal) await requireStrongSignInIn(scope, undefined, "read");
   const env = await requireEnvironment(environmentId);
   const [rows, serviceKeys] = await Promise.all([
     listVariableRows(environmentId),
@@ -248,7 +270,7 @@ export async function listVariables(
   ]);
   if (reveal) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "variables.revealed",
       entityType: "environment",
       entityId: environmentId,
@@ -275,12 +297,15 @@ export async function listVariables(
  * generated variable into a plain one needs an explicit value: keeping the
  * stored one would store and answer the secret in clear without a reveal.
  */
-export async function putVariable(
+export async function putVariableFor(
+  scope: AccessScope,
   environmentId: string,
   name: string,
-  input: z.infer<typeof variableInputSchema>
+  input: z.infer<typeof variableInputSchema>,
+  via?: WriteVia
 ): Promise<VariableView> {
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { variable: ["write"] }
   );
@@ -296,9 +321,23 @@ export async function putVariable(
   if (existing?.escrow) {
     if (input.escrow === false) {
       if (!input.confirmEscrowRemoval) fail(409, ESCROW_REMOVAL_MESSAGE);
-      requireOrgGrant(session, INTEGRATION_MANAGE);
+      await requireStrongOrgPermissionIn(
+        scope,
+        INTEGRATION_MANAGE,
+        via,
+        "write"
+      );
       escrow = false;
       escrowRemoved = true;
+    } else if (via) {
+      // An agent gets one answer whatever value it gives: comparing the
+      // value with the stored one would let it test guesses (Ruling 10).
+      throw new CodedHTTPException(
+        409,
+        "variableEscrowedForAgents",
+        "This variable is escrowed: agents cannot change it",
+        { name }
+      );
     } else if (
       input.kind !== existing.kind ||
       (input.value !== undefined &&
@@ -335,20 +374,21 @@ export async function putVariable(
       kind: input.kind,
       value: encode(input.kind, value),
       escrow,
-      updatedBy: session.user.id,
+      updatedBy: scope.userId,
     },
     { overwriteEscrowed: existing?.escrow === true }
   );
   if (!written) fail(409, ESCROWED_MESSAGE);
   await audit(
-    session.user.id,
+    scope.userId,
     env,
     escrowRemoved
       ? "variable.escrowRemoved"
       : existing
         ? "variable.updated"
         : "variable.created",
-    { name }
+    { name },
+    via
   );
   return {
     name,
@@ -356,7 +396,7 @@ export async function putVariable(
     value: isPlain(input.kind) ? value : null,
     hasValue: true,
     escrow,
-    updatedByName: session.user.name ?? null,
+    updatedByName: await userNameOf(scope.userId),
     updatedAt: new Date(),
   };
 }
@@ -370,11 +410,14 @@ async function requireMutableVariable(
   return existing;
 }
 
-export async function deleteVariable(
+export async function deleteVariableFor(
+  scope: AccessScope,
   environmentId: string,
-  name: string
+  name: string,
+  via?: WriteVia
 ): Promise<void> {
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { variable: ["write"] }
   );
@@ -382,15 +425,18 @@ export async function deleteVariable(
   await requireMutableVariable(env, name);
   // The delete re-checks escrow itself: one set since the read is kept.
   if (!(await deleteVariableRow(env.id, name))) fail(409, ESCROWED_MESSAGE);
-  await audit(session.user.id, env, "variable.deleted", { name });
+  await audit(scope.userId, env, "variable.deleted", { name }, via);
 }
 
 /** A new random value for a generated variable; the response stays masked. */
-export async function regenerateVariable(
+export async function regenerateVariableFor(
+  scope: AccessScope,
   environmentId: string,
-  name: string
+  name: string,
+  via?: WriteVia
 ): Promise<VariableView> {
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { variable: ["write"] }
   );
@@ -407,17 +453,17 @@ export async function regenerateVariable(
     environmentId: env.id,
     name,
     value: encryptSecret(value),
-    updatedBy: session.user.id,
+    updatedBy: scope.userId,
   });
   if (!written) fail(409, ESCROWED_MESSAGE);
-  await audit(session.user.id, env, "variable.regenerated", { name });
+  await audit(scope.userId, env, "variable.regenerated", { name }, via);
   return {
     name,
     kind: "generated",
     value: null,
     hasValue: true,
     escrow: false,
-    updatedByName: session.user.name ?? null,
+    updatedByName: await userNameOf(scope.userId),
     updatedAt: new Date(),
   };
 }
@@ -449,15 +495,18 @@ export type TemplateConflict = {
  * a secret, an unresolved conflict, or a placeholder the environment has no
  * value for).
  */
-export async function applyTemplate(
+export async function applyTemplateFor(
+  scope: AccessScope,
   environmentId: string,
-  { choices = {} }: z.infer<typeof applyTemplateInputSchema> = {}
+  { choices = {} }: z.infer<typeof applyTemplateInputSchema> = {},
+  via?: WriteVia
 ): Promise<{
   added: string[];
   missing: string[];
   conflicts: TemplateConflict[];
 }> {
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { variable: ["write"] }
   );
@@ -502,16 +551,20 @@ export async function applyTemplate(
       kind: template.kind,
       value: encode(template.kind, value),
       escrow: template.escrow,
-      updatedBy: session.user.id,
+      updatedBy: scope.userId,
     });
   }
 
   const added = await insertVariablesIfMissing(writes);
   for (const name of added) present.add(name);
   if (added.length > 0) {
-    await audit(session.user.id, env, "variables.templateApplied", {
-      names: [...added].sort().join(", "),
-    });
+    await audit(
+      scope.userId,
+      env,
+      "variables.templateApplied",
+      { names: [...added].sort().join(", ") },
+      via
+    );
   }
   return {
     added: added.sort(),
@@ -550,12 +603,15 @@ function templateValue(
  * `acknowledgedChanges` is the client's count of preview changes the user
  * confirmed when turning it on, recorded as is (the preview is not re-run).
  */
-export async function setEnvFileManaged(
+export async function setEnvFileManagedFor(
+  scope: AccessScope,
   environmentId: string,
   enabled: boolean,
-  { acknowledgedChanges }: { acknowledgedChanges?: number } = {}
+  { acknowledgedChanges }: { acknowledgedChanges?: number } = {},
+  via?: WriteVia
 ): Promise<{ envFileManaged: boolean }> {
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { variable: ["write"], deploy: ["configure"] }
   );
@@ -580,10 +636,11 @@ export async function setEnvFileManaged(
   }
   await setEnvFileManagedRow(env.id, enabled);
   await audit(
-    session.user.id,
+    scope.userId,
     env,
     enabled ? "variables.envFileManagedOn" : "variables.envFileManagedOff",
-    enabled && acknowledgedChanges !== undefined ? { acknowledgedChanges } : {}
+    enabled && acknowledgedChanges !== undefined ? { acknowledgedChanges } : {},
+    via
   );
   return { envFileManaged: enabled };
 }
@@ -711,10 +768,13 @@ async function requireService(componentKey: string): Promise<string> {
   return (await serviceKeyExists(componentKey)) ? componentKey : notFound();
 }
 
-export async function listVariableTemplates(
-  componentKey: string
+/** A strong read: an agent reads it under its strong-read grant. */
+export async function listVariableTemplatesFor(
+  scope: AccessScope,
+  componentKey: string,
+  via?: WriteVia
 ): Promise<ServiceVariableTemplate[]> {
-  await requireOrgPermission({ ...INTEGRATION_MANAGE });
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "read");
   return listServiceTemplates([await requireService(componentKey)]);
 }
 
@@ -752,12 +812,14 @@ function checkTemplateKind(input: z.infer<typeof templateInputSchema>) {
 }
 
 /** Creates the template `name` of the service, or replaces it. */
-export async function putVariableTemplate(
+export async function putVariableTemplateFor(
+  scope: AccessScope,
   componentKey: string,
   name: string,
-  input: z.infer<typeof templateInputSchema>
+  input: z.infer<typeof templateInputSchema>,
+  via?: WriteVia
 ): Promise<ServiceVariableTemplate> {
-  const session = await requireOrgPermission({ ...INTEGRATION_MANAGE });
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "write");
   await requireService(componentKey);
   parseOr400(variableNameSchema(), name);
   const { defaultValue, generatedLength } = checkTemplateKind(input);
@@ -771,10 +833,11 @@ export async function putVariableTemplate(
     description: input.description || null,
   });
   await auditTemplate(
-    session.user.id,
+    scope.userId,
     "variableTemplate.saved",
     componentKey,
-    name
+    name,
+    via
   );
   return saved;
 }
@@ -784,28 +847,32 @@ async function auditTemplate(
   actorId: string,
   action: string,
   componentKey: string,
-  name: string
+  name: string,
+  via: WriteVia | undefined
 ): Promise<void> {
   await recordActivity({
     actorId,
     action,
     entityType: "service",
-    data: { service: componentKey, name },
+    data: { service: componentKey, name, ...viaActivityData(via) },
   });
 }
 
-export async function deleteVariableTemplate(
+export async function deleteVariableTemplateFor(
+  scope: AccessScope,
   componentKey: string,
-  name: string
+  name: string,
+  via?: WriteVia
 ): Promise<void> {
-  const session = await requireOrgPermission({ ...INTEGRATION_MANAGE });
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "write");
   await requireService(componentKey);
   if (!(await deleteTemplateRow(componentKey, name))) notFound();
   await auditTemplate(
-    session.user.id,
+    scope.userId,
     "variableTemplate.deleted",
     componentKey,
-    name
+    name,
+    via
   );
 }
 
@@ -838,9 +905,9 @@ export type PlannedVariable = {
 };
 
 /**
- * The refusals of a new environment's variables, by code: the putVariable
+ * The refusals of a new environment's variables, by code: the putVariableFor
  * rules (name, value, a value required), the template's required variables
- * (setEnvFileManaged's 409), and the copy rules. Copied values never leave
+ * (setEnvFileManagedFor's 409), and the copy rules. Copied values never leave
  * the server: generated and escrowed ones are never copied, and a secret or
  * plain one only for a caller who may read the source's variables.
  */
@@ -886,7 +953,8 @@ export function variableIssueError(issue: {
   return new CodedHTTPException(
     status,
     issue.code,
-    issue.code === "variableRequired" ? `${message}${issue.name}` : message
+    issue.code === "variableRequired" ? `${message}${issue.name}` : message,
+    { name: issue.name }
   );
 }
 
@@ -903,7 +971,7 @@ function nameIssue(
 
 /**
  * The variables a new environment starts with: the entries, then the merged
- * templates' variables of its services they leave out (applyTemplate's rule:
+ * templates' variables of its services they leave out (applyTemplateFor's rule:
  * plain defaults with placeholders resolved, generated values generated now;
  * a name the services define differently is not filled and, when required,
  * must be entered). Generated

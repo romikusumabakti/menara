@@ -40,6 +40,17 @@ vi.mock("@/lib/authz", async (importOriginal) => ({
     session: { signInMethod: "passkey" },
   }),
 }));
+// The settings, backup and acknowledge cores take the session's scope.
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: USER_ID,
+    orgRole: "admin",
+    projectRoles: {},
+    seesAllProjects: true,
+    strongSignIn: true,
+  }),
+}));
 vi.mock("@/lib/queue", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   scheduleInstanceBackup: async () => {},

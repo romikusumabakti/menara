@@ -1,18 +1,19 @@
 import { HTTPException } from "hono/http-exception";
 import {
+  type AccessScope,
   accessScopeFromSession,
   ForbiddenError,
   roleOn,
 } from "@/lib/access-scope";
-import { requireSession } from "@/lib/auth-session";
+import type { WriteVia } from "@/lib/activity";
 import { checkServerDisk } from "@/lib/disk/monitor";
 import type { ServerDisk } from "@/lib/disk/types";
-import { canOrgAccessTarget } from "@/lib/permissions";
+import { canOrgAccessTarget, type OrgPermissions } from "@/lib/permissions";
 import {
-  isStrongSignIn,
   STRONG_SIGN_IN_CODE,
   STRONG_SIGN_IN_MESSAGE,
 } from "@/lib/sign-in-method";
+import { requireStrongTargetIn } from "@/server/services/database-actor";
 import {
   findServerForDiskCheck,
   projectIdsUsingServer,
@@ -22,6 +23,7 @@ import {
 // requests for the same server share it.
 const inFlight = new Map<string, Promise<ServerDisk | null>>();
 const CHECK_COOLDOWN_MS = 60_000;
+const MANAGE: OrgPermissions = { server: ["manage"] };
 
 function coalescedCheck(serverId: string): Promise<ServerDisk | null> {
   const running = inFlight.get(serverId);
@@ -42,20 +44,30 @@ function coalescedCheck(serverId: string): Promise<ServerDisk | null> {
 export async function checkServerDiskAction(
   serverId: string
 ): Promise<ServerDisk> {
-  const session = await requireSession();
+  return checkServerDiskFor(await accessScopeFromSession(), serverId);
+}
+
+/**
+ * checkServerDiskAction for an explicit scope (the agent actions). The org
+ * path stands on the UI's strong sign-in or an agent's strong approval;
+ * without it the project path decides, as for a weak sign-in.
+ */
+export async function checkServerDiskFor(
+  scope: AccessScope,
+  serverId: string,
+  via?: WriteVia
+): Promise<ServerDisk> {
   const server = await findServerForDiskCheck(serverId);
   if (!server) throw new HTTPException(404, { message: "Not Found" });
 
   const holdsManage = canOrgAccessTarget(
-    session.user.role,
-    { server: ["manage"] },
+    scope.orgRole,
+    MANAGE,
     server.infraOnly
   );
-  const strong = isStrongSignIn(session.session.signInMethod);
-  if (!(holdsManage && strong)) {
+  if (!(holdsManage && (await managesStrongly(scope, server, via)))) {
     const projectIds = await projectIdsUsingServer(serverId);
-    const scope = projectIds.length > 0 ? await accessScopeFromSession() : null;
-    if (!scope || !projectIds.some((id) => roleOn(scope, id) !== null)) {
+    if (!projectIds.some((id) => roleOn(scope, id) !== null)) {
       // Like the other server:manage actions: the coded refusal when only the
       // sign-in is too weak.
       throw holdsManage
@@ -76,4 +88,19 @@ export async function checkServerDiskAction(
   const disk = await coalescedCheck(serverId);
   if (!disk) throw new HTTPException(404, { message: "Not Found" });
   return disk;
+}
+
+/** Whether the org path stands on a strong sign-in (or strong approval). */
+async function managesStrongly(
+  scope: AccessScope,
+  server: { infraOnly: boolean },
+  via: WriteVia | undefined
+): Promise<boolean> {
+  try {
+    await requireStrongTargetIn(scope, MANAGE, server.infraOnly, via, "write");
+    return true;
+  } catch (error) {
+    if (error instanceof ForbiddenError) return false;
+    throw error;
+  }
 }

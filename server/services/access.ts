@@ -1,8 +1,13 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { assertNotLastAdmin } from "@/lib/access";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireOrgPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { listActiveAdminIds } from "@/lib/admins";
-import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import {
   invitations,
@@ -13,7 +18,12 @@ import {
 } from "@/lib/db/schema";
 import type { ActionResponse } from "@/lib/types";
 import { uuidSchema } from "@/lib/validation";
-import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
+import {
+  type PeopleOutcome,
+  refusedPeople,
+  respondPeople,
+} from "@/server/services/people-outcome";
 
 // The Project access tab of /admin/users: every project plus each user's
 // project memberships (which projects each user is a member of). User rows
@@ -24,8 +34,10 @@ export type AccessMatrix = {
   memberships: Record<string, string[]>;
 };
 
-export async function getAccessMatrix(): Promise<AccessMatrix> {
-  await requireOrgPermission({ audit: ["read"] });
+export async function getAccessMatrixFor(
+  scope: AccessScope
+): Promise<AccessMatrix> {
+  requireOrgPermissionIn(scope, { audit: ["read"] });
   const [projectRows, memberRows] = await Promise.all([
     db
       .select({ id: projects.id, key: projects.key, name: projects.name })
@@ -47,27 +59,37 @@ export async function getAccessMatrix(): Promise<AccessMatrix> {
   return { projects: projectRows, memberships };
 }
 
+export async function getAccessMatrix(): Promise<AccessMatrix> {
+  return getAccessMatrixFor(await accessScopeFromSession());
+}
+
 // Remove a leaver's access in one step: ban (blocks every sign-in path, via the
 // admin plugin's session hook), drop their sessions, memberships and pending
 // invitations. The user row stays so issues and history keep their author.
-export async function offboardUser(userId: string): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ user: ["offboard"] });
-  const t = await getServerTranslator("access");
+export async function offboardUserFor(
+  scope: AccessScope,
+  userId: string,
+  via?: WriteVia
+): Promise<PeopleOutcome<{ user: string; memberships: number }>> {
+  await requireStrongOrgPermissionIn(
+    scope,
+    { user: ["offboard"] },
+    via,
+    "write"
+  );
   if (!uuidSchema.safeParse(userId).success) {
-    return { success: false, message: t("errorInvalidUser") };
+    return refusedPeople("unknownUser");
   }
-  if (userId === session.user.id) {
-    return { success: false, message: t("errorSelf") };
-  }
+  if (userId === scope.userId) return refusedPeople("cannotOffboardSelf");
   if (!assertNotLastAdmin(await listActiveAdminIds(), userId, null)) {
-    return { success: false, message: t("errorLastAdmin") };
+    return refusedPeople("cannotOffboardLastAdmin");
   }
   const [target] = await db
     .select({ email: users.email, name: users.name })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
-  if (!target) return { success: false, message: t("errorInvalidUser") };
+  if (!target) return refusedPeople("unknownUser");
 
   const removed = await db.transaction(async (tx) => {
     await tx
@@ -96,11 +118,23 @@ export async function offboardUser(userId: string): Promise<ActionResponse> {
   });
 
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "user.offboarded",
     entityType: "access",
     entityId: userId,
-    data: { user: target.name, memberships: removed },
+    data: {
+      user: target.name,
+      memberships: removed,
+      ...viaActivityData(via),
+    },
   });
-  return { success: true, message: t("offboarded") };
+  return { ok: true, user: target.name, memberships: removed };
+}
+
+export async function offboardUser(userId: string): Promise<ActionResponse> {
+  return respondPeople(
+    await offboardUserFor(await accessScopeFromSession(), userId),
+    "offboarded",
+    "access"
+  );
 }

@@ -115,7 +115,7 @@ function viewerOf(caller: ViewerRef): KnowledgeViewer {
  * deciding step is refused with the candidates rather than picking one. A
  * wanted text that slugifies to the "untitled" fallback never slug-matches.
  */
-async function resolveCollection(
+export async function resolveCollection(
   caller: ViewerRef,
   wanted: string
 ): Promise<{ id: string; name: string }> {

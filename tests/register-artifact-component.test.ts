@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionScopeMock } from "./support/session-scope";
 
 const mocks = vi.hoisted(() => ({
   takenComponentKeys: vi.fn(),
@@ -19,12 +20,23 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth-session", () => ({
-  requireSession: vi.fn(async () => ({ user: { role: "admin" } })),
+  requireSession: vi.fn(async () => ({
+    user: { id: "user-1", role: "admin" },
+    session: { signInMethod: "passkey" },
+  })),
 }));
+// The routes' cores take the session's scope (accessScopeFromSession),
+// answered from the session fakes below.
+vi.mock("@/lib/access-scope", (importOriginal) =>
+  sessionScopeMock(importOriginal)
+);
 vi.mock("@/lib/authz", () => ({
   getProjectAccess: vi.fn(async () => ({ roles: {} })),
   requireOrgPermission: vi.fn(),
-  requireProjectPermission: vi.fn(),
+  requireProjectPermission: vi.fn(async () => ({
+    role: "engineer",
+    projectId: "project-1",
+  })),
 }));
 vi.mock("@/lib/apps", () => ({
   appKeyExists: vi.fn(),

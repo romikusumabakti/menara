@@ -1,5 +1,10 @@
 import { eq } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireOrgPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import {
   bestEffort,
@@ -7,7 +12,7 @@ import {
   tunnelNameOf,
   zoneNameOf,
 } from "@/lib/activity-names";
-import { requireOrgPermission } from "@/lib/authz";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -21,7 +26,7 @@ import {
   type TunnelWithContext,
   tunnels,
 } from "@/lib/db/schema";
-import { DOMAIN_ERRORS } from "@/lib/domains/errors";
+import { DOMAIN_ERRORS, pgErrorCode } from "@/lib/domains/errors";
 import { getAccountRowId } from "@/lib/domains/repository";
 import { decryptNullable, decryptSecret, encryptSecret } from "@/lib/secrets";
 import { toSafeServer } from "@/lib/server-view";
@@ -76,6 +81,7 @@ import {
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 import { loadCloudflareAccount } from "@/server/services/cloudflare-account";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 // Admin-managed Cloudflare Tunnel subdomains. Everything here is admin-only:
 // publishing or withdrawing a hostname changes what the public internet can
@@ -84,6 +90,25 @@ import { loadCloudflareAccount } from "@/server/services/cloudflare-account";
 // The division of labour: lib/tunnels/ingress and lib/tunnels/compose edit YAML
 // (pure, unit-tested), lib/tunnels/remote moves bytes and runs commands, and
 // lib/tunnels/cloudflare talks DNS. This file is the ordering and the recovery.
+
+// Org rights: reading is the weak tunnel:read; managing is the strong
+// tunnel:manage. The `…For(scope)` cores are the agent actions' too: the UI's
+// strong sign-in, an agent's strong approval for a change or its strong-read
+// grant for a probe.
+const READ = { tunnel: ["read"] } as const;
+const MANAGE = { tunnel: ["manage"] } as const;
+
+/**
+ * A refusal as the tunnel pages answer it: its words, and its code (with the
+ * values that word it) for the agent actions.
+ */
+function refusal(
+  code: string,
+  message: string,
+  params?: Record<string, string | number>
+): { success: false; message: string; code: string } {
+  return { success: false, message, code, ...(params && { params }) };
+}
 
 // =========================
 // Zones
@@ -121,7 +146,14 @@ function toSafeZone(row: CloudflareZone): SafeCloudflareZone {
 }
 
 export async function getCloudflareZones(): Promise<SafeCloudflareZone[]> {
-  await requireOrgPermission({ tunnel: ["read"] });
+  return getCloudflareZonesFor(await accessScopeFromSession());
+}
+
+/** getCloudflareZones for an explicit scope. */
+export async function getCloudflareZonesFor(
+  scope: AccessScope
+): Promise<SafeCloudflareZone[]> {
+  requireOrgPermissionIn(scope, READ);
   const rows = await db
     .select()
     .from(cloudflareZones)
@@ -132,10 +164,19 @@ export async function getCloudflareZones(): Promise<SafeCloudflareZone[]> {
 export async function createCloudflareZone(
   data: NewCloudflareZone
 ): Promise<ActionResponse<{ id: string }>> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return createCloudflareZoneFor(await accessScopeFromSession(), data);
+}
+
+/** createCloudflareZone for an explicit scope: a strong write. */
+export async function createCloudflareZoneFor(
+  scope: AccessScope,
+  data: NewCloudflareZone,
+  via?: WriteVia
+): Promise<ActionResponse<{ id: string }>> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const parsed = cloudflareZoneInputSchema.safeParse(data);
-  if (!parsed.success) return { success: false, message: t("invalidInput") };
+  if (!parsed.success) return refusal("invalidInput", t("invalidInput"));
   const { apiToken, ...zone } = parsed.data;
   // Without its own token the zone relies on the account's.
   if (!apiToken && !(await getAccountRowId())) cloudflareNotConfigured();
@@ -153,7 +194,7 @@ export async function createCloudflareZone(
     );
     // Display fields only: never the token.
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "cloudflareZone.created",
       entityType: "cloudflareZone",
       entityId: created.id,
@@ -161,6 +202,7 @@ export async function createCloudflareZone(
         zone: created.name,
         zoneId: created.zoneId,
         hasOwnToken: String(!!apiToken),
+        ...viaActivityData(via),
       },
     });
     return {
@@ -170,7 +212,7 @@ export async function createCloudflareZone(
     };
   } catch (error) {
     console.error("Failed to create Cloudflare zone:", error);
-    return { success: false, message: t("zoneCreateFailed") };
+    return refusal("zoneCreateFailed", t("zoneCreateFailed"));
   }
 }
 
@@ -178,10 +220,20 @@ export async function updateCloudflareZone(
   id: string,
   data: Partial<NewCloudflareZone>
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return updateCloudflareZoneFor(await accessScopeFromSession(), id, data);
+}
+
+/** updateCloudflareZone for an explicit scope: a strong write. */
+export async function updateCloudflareZoneFor(
+  scope: AccessScope,
+  id: string,
+  data: Partial<NewCloudflareZone>,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const parsed = cloudflareZoneUpdateSchema.safeParse(data);
-  if (!parsed.success) return { success: false, message: t("invalidInput") };
+  if (!parsed.success) return refusal("invalidInput", t("invalidInput"));
 
   // For the activity diff only: a failed read never blocks the update.
   const before = await bestEffort(async () => {
@@ -204,7 +256,7 @@ export async function updateCloudflareZone(
       .set({ ...patch, updatedAt: new Date() })
       .where(eq(cloudflareZones.id, id))
       .returning();
-    if (!updated) return { success: false, message: t("zoneNotFound") };
+    if (!updated) return refusal("zoneNotFound", t("zoneNotFound"));
     if (before) {
       const changes = changedFields(
         { ...before, apiToken: null as string | null },
@@ -217,25 +269,34 @@ export async function updateCloudflareZone(
       );
       if (Object.keys(changes).length > 0) {
         await recordActivity({
-          actorId: session.user.id,
+          actorId: scope.userId,
           action: "cloudflareZone.updated",
           entityType: "cloudflareZone",
           entityId: id,
-          data: { zone: updated.name, ...changes },
+          data: { zone: updated.name, ...changes, ...viaActivityData(via) },
         });
       }
     }
     return { success: true, message: t("zoneUpdated") };
   } catch (error) {
     console.error(`Failed to update Cloudflare zone ${id}:`, error);
-    return { success: false, message: t("zoneUpdateFailed") };
+    return refusal("zoneUpdateFailed", t("zoneUpdateFailed"));
   }
 }
 
 export async function deleteCloudflareZone(
   id: string
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return deleteCloudflareZoneFor(await accessScopeFromSession(), id);
+}
+
+/** deleteCloudflareZone for an explicit scope: a strong write. */
+export async function deleteCloudflareZoneFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   try {
     const name = await zoneNameOf(id);
@@ -245,11 +306,11 @@ export async function deleteCloudflareZone(
       .returning({ id: cloudflareZones.id });
     if (deleted.length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "cloudflareZone.deleted",
         entityType: "cloudflareZone",
         entityId: id,
-        data: { zone: name },
+        data: { zone: name, ...viaActivityData(via) },
       });
     }
     return { success: true, message: t("zoneDeleted") };
@@ -257,7 +318,11 @@ export async function deleteCloudflareZone(
     // The FK is ON DELETE RESTRICT: a zone still backing a tunnel cannot go,
     // because its token is what publishes that tunnel's hostnames.
     console.error(`Failed to delete Cloudflare zone ${id}:`, error);
-    return { success: false, message: t("zoneDeleteFailed") };
+    return refusal(
+      // 23503: a tunnel still uses the zone.
+      pgErrorCode(error) === "23503" ? "zoneInUse" : "zoneDeleteFailed",
+      t("zoneDeleteFailed")
+    );
   }
 }
 
@@ -271,7 +336,23 @@ export async function testCloudflareZone(input: {
   apiToken?: string;
   id?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
-  await requireOrgPermission({ tunnel: ["manage"] });
+  return testCloudflareZoneFor(await accessScopeFromSession(), input);
+}
+
+/**
+ * testCloudflareZone for an explicit scope: a strong read (a probe that
+ * stores nothing; an agent runs it under its strong-read grant).
+ */
+export async function testCloudflareZoneFor(
+  scope: AccessScope,
+  input: {
+    zoneId: string;
+    apiToken?: string;
+    id?: string;
+  },
+  via?: WriteVia
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const t = await getServerTranslator("actionErrors");
 
   let apiToken = input.apiToken?.trim();
@@ -306,7 +387,14 @@ export async function testCloudflareZone(input: {
 // =========================
 
 export async function getTunnels(): Promise<TunnelWithContext[]> {
-  await requireOrgPermission({ tunnel: ["read"] });
+  return getTunnelsFor(await accessScopeFromSession());
+}
+
+/** getTunnels for an explicit scope. */
+export async function getTunnelsFor(
+  scope: AccessScope
+): Promise<TunnelWithContext[]> {
+  requireOrgPermissionIn(scope, READ);
   const rows = await db
     .select()
     .from(tunnels)
@@ -325,7 +413,15 @@ export async function getTunnels(): Promise<TunnelWithContext[]> {
 }
 
 export async function getTunnel(id: string): Promise<TunnelWithContext | null> {
-  await requireOrgPermission({ tunnel: ["read"] });
+  return getTunnelFor(await accessScopeFromSession(), id);
+}
+
+/** getTunnel for an explicit scope. */
+export async function getTunnelFor(
+  scope: AccessScope,
+  id: string
+): Promise<TunnelWithContext | null> {
+  requireOrgPermissionIn(scope, READ);
   const [row] = await db
     .select()
     .from(tunnels)
@@ -345,10 +441,19 @@ export async function getTunnel(id: string): Promise<TunnelWithContext | null> {
 export async function createTunnel(
   data: NewTunnel
 ): Promise<ActionResponse<{ id: string }>> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return createTunnelFor(await accessScopeFromSession(), data);
+}
+
+/** createTunnel for an explicit scope: a strong write. */
+export async function createTunnelFor(
+  scope: AccessScope,
+  data: NewTunnel,
+  via?: WriteVia
+): Promise<ActionResponse<{ id: string }>> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const parsed = tunnelInputSchema.safeParse(data);
-  if (!parsed.success) return { success: false, message: t("invalidInput") };
+  if (!parsed.success) return refusal("invalidInput", t("invalidInput"));
 
   try {
     const created = one(
@@ -356,7 +461,7 @@ export async function createTunnel(
       "tunnel"
     );
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "tunnel.created",
       entityType: "tunnel",
       entityId: created.id,
@@ -366,6 +471,7 @@ export async function createTunnel(
         server: await serverNameOf(created.serverId),
         zone: await zoneNameOf(created.zoneId),
         stackDir: created.stackDir,
+        ...viaActivityData(via),
       },
     });
     return {
@@ -375,7 +481,7 @@ export async function createTunnel(
     };
   } catch (error) {
     console.error("Failed to register tunnel:", error);
-    return { success: false, message: t("tunnelCreateFailed") };
+    return refusal("tunnelCreateFailed", t("tunnelCreateFailed"));
   }
 }
 
@@ -383,10 +489,20 @@ export async function updateTunnel(
   id: string,
   data: Partial<NewTunnel>
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return updateTunnelFor(await accessScopeFromSession(), id, data);
+}
+
+/** updateTunnel for an explicit scope: a strong write. */
+export async function updateTunnelFor(
+  scope: AccessScope,
+  id: string,
+  data: Partial<NewTunnel>,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const parsed = tunnelUpdateSchema.safeParse(data);
-  if (!parsed.success) return { success: false, message: t("invalidInput") };
+  if (!parsed.success) return refusal("invalidInput", t("invalidInput"));
 
   // For the activity diff only: a failed read never blocks the update.
   const before = await bestEffort(async () => {
@@ -404,7 +520,7 @@ export async function updateTunnel(
       .set({ ...parsed.data, updatedAt: new Date() })
       .where(eq(tunnels.id, id))
       .returning();
-    if (!updated) return { success: false, message: t("tunnelNotFound") };
+    if (!updated) return refusal("tunnelNotFound", t("tunnelNotFound"));
     if (before) {
       // The server and zone are ids: listed as changed, not shown.
       const changes = changedFields(before, parsed.data, {
@@ -413,18 +529,18 @@ export async function updateTunnel(
       });
       if (Object.keys(changes).length > 0) {
         await recordActivity({
-          actorId: session.user.id,
+          actorId: scope.userId,
           action: "tunnel.updated",
           entityType: "tunnel",
           entityId: id,
-          data: { tunnel: updated.name, ...changes },
+          data: { tunnel: updated.name, ...changes, ...viaActivityData(via) },
         });
       }
     }
     return { success: true, message: t("tunnelUpdated") };
   } catch (error) {
     console.error(`Failed to update tunnel ${id}:`, error);
-    return { success: false, message: t("tunnelUpdateFailed") };
+    return refusal("tunnelUpdateFailed", t("tunnelUpdateFailed"));
   }
 }
 
@@ -434,7 +550,16 @@ export async function updateTunnel(
  * where that config lives. Withdraw the routes first if that is the intent.
  */
 export async function deleteTunnel(id: string): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return deleteTunnelFor(await accessScopeFromSession(), id);
+}
+
+/** deleteTunnel for an explicit scope: a strong write. */
+export async function deleteTunnelFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   try {
     const name = await tunnelNameOf(id);
@@ -444,17 +569,17 @@ export async function deleteTunnel(id: string): Promise<ActionResponse> {
       .returning({ id: tunnels.id });
     if (deleted.length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "tunnel.deleted",
         entityType: "tunnel",
         entityId: id,
-        data: { tunnel: name },
+        data: { tunnel: name, ...viaActivityData(via) },
       });
     }
     return { success: true, message: t("tunnelDeleted") };
   } catch (error) {
     console.error(`Failed to delete tunnel ${id}:`, error);
-    return { success: false, message: t("tunnelDeleteFailed") };
+    return refusal("tunnelDeleteFailed", t("tunnelDeleteFailed"));
   }
 }
 
@@ -493,6 +618,19 @@ async function loadTunnel(id: string): Promise<LoadedTunnel | null> {
   };
 }
 
+/** A tunnel that did not come back up, and whether its file was restored. */
+function applyFailed(
+  t: (key: string, values?: Record<string, string | number>) => string,
+  error: unknown,
+  restored: boolean
+) {
+  const params = {
+    detail: error instanceof Error ? error.message : String(error),
+    rollback: restored ? t("routeRolledBack") : t("routeRollbackFailed"),
+  };
+  return refusal("routeApplyFailed", t("routeApplyFailed", params), params);
+}
+
 export type RouteRow = IngressRoute & {
   dns: DnsCheck;
   // State of the origin container, or null when the origin is not a container
@@ -525,7 +663,15 @@ export type TunnelRoutesView = {
  * by hand disappears — neither can leave this view showing a fiction.
  */
 export async function getTunnelRoutes(id: string): Promise<TunnelRoutesView> {
-  await requireOrgPermission({ tunnel: ["read"] });
+  return getTunnelRoutesFor(await accessScopeFromSession(), id);
+}
+
+/** getTunnelRoutes for an explicit scope. */
+export async function getTunnelRoutesFor(
+  scope: AccessScope,
+  id: string
+): Promise<TunnelRoutesView> {
+  requireOrgPermissionIn(scope, READ);
   const loaded = await loadTunnel(id);
   if (!loaded) return { routes: [], containerState: "not-found", ready: null };
   const { tunnel, creds, zone } = loaded;
@@ -599,7 +745,12 @@ export async function getTunnelRoutes(id: string): Promise<TunnelRoutesView> {
 
 /** Containers on the tunnel's host, for the origin picker in the add dialog. */
 export async function getOriginCandidates(id: string) {
-  await requireOrgPermission({ tunnel: ["read"] });
+  return getOriginCandidatesFor(await accessScopeFromSession(), id);
+}
+
+/** getOriginCandidates for an explicit scope. */
+export async function getOriginCandidatesFor(scope: AccessScope, id: string) {
+  requireOrgPermissionIn(scope, READ);
   const loaded = await loadTunnel(id);
   if (!loaded) return [];
   try {
@@ -641,19 +792,33 @@ export async function createTunnelRoute(input: {
   originHost: string;
   originPort: number;
 }): Promise<ActionResponse<{ hostname: string }>> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return createTunnelRouteFor(await accessScopeFromSession(), input);
+}
+
+/** createTunnelRoute for an explicit scope: a strong write. */
+export async function createTunnelRouteFor(
+  scope: AccessScope,
+  input: {
+    tunnelId: string;
+    label: string;
+    originHost: string;
+    originPort: number;
+  },
+  via?: WriteVia
+): Promise<ActionResponse<{ hostname: string }>> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const parsed = tunnelRouteInputSchema.safeParse(input);
   if (!parsed.success) {
-    return {
-      success: false,
-      message: parsed.error.issues[0]?.message ?? t("invalidInput"),
-    };
+    return refusal(
+      "invalidInput",
+      parsed.error.issues[0]?.message ?? t("invalidInput")
+    );
   }
   const { tunnelId, label, originHost, originPort } = parsed.data;
 
   const loaded = await loadTunnel(tunnelId);
-  if (!loaded) return { success: false, message: t("tunnelNotFound") };
+  if (!loaded) return refusal("tunnelNotFound", t("tunnelNotFound"));
   const { tunnel, creds, zone } = loaded;
   const hostname = `${label}.${zone.name}`;
   const configPath = configFilePath(tunnel);
@@ -662,16 +827,18 @@ export async function createTunnelRoute(input: {
     // --- Preflight: everything that can say no before anything is written ---
     const originStatus = await containerState(creds, originHost);
     if (originStatus === "not-found") {
-      return {
-        success: false,
-        message: t("routeOriginNotFound", { originHost }),
-      };
+      return refusal(
+        "routeOriginNotFound",
+        t("routeOriginNotFound", { originHost }),
+        { originHost }
+      );
     }
     if (originStatus !== "running") {
-      return {
-        success: false,
-        message: t("routeOriginNotRunning", { originHost }),
-      };
+      return refusal(
+        "routeOriginNotRunning",
+        t("routeOriginNotRunning", { originHost }),
+        { originHost }
+      );
     }
 
     const [originNets, tunnelNets] = await Promise.all([
@@ -679,14 +846,16 @@ export async function createTunnelRoute(input: {
       containerNetworks(creds, tunnel.containerName),
     ]);
     if (!originNets.some((n) => tunnelNets.includes(n))) {
-      return {
-        success: false,
-        message: t("routeNoSharedNetwork", {
-          originHost,
-          container: tunnel.containerName,
-          network: originNets[0] ?? "?",
-        }),
+      const shared = {
+        originHost,
+        container: tunnel.containerName,
+        network: originNets[0] ?? "?",
       };
+      return refusal(
+        "routeNoSharedNetwork",
+        t("routeNoSharedNetwork", shared),
+        shared
+      );
     }
 
     const existingRecord = await findDnsRecord(zone, hostname);
@@ -694,13 +863,8 @@ export async function createTunnelRoute(input: {
       existingRecord &&
       existingRecord.content !== cnameTarget(tunnel.tunnelId)
     ) {
-      return {
-        success: false,
-        message: t("routeDnsTaken", {
-          hostname,
-          content: existingRecord.content,
-        }),
-      };
+      const taken = { hostname, content: existingRecord.content };
+      return refusal("routeDnsTaken", t("routeDnsTaken", taken), taken);
     }
 
     // --- Edit, validated by cloudflared itself before it goes live ---
@@ -739,13 +903,7 @@ export async function createTunnelRoute(input: {
       );
       if (restored)
         await applyStack(creds, tunnel.stackDir).catch(() => undefined);
-      return {
-        success: false,
-        message: t("routeApplyFailed", {
-          detail: error instanceof Error ? error.message : String(error),
-          rollback: restored ? t("routeRolledBack") : t("routeRollbackFailed"),
-        }),
-      };
+      return applyFailed(t, error, restored);
     }
 
     // --- DNS last: now that something is actually serving the hostname ---
@@ -758,7 +916,7 @@ export async function createTunnelRoute(input: {
     }
 
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "tunnel.route.created",
       entityType: "tunnel",
       entityId: tunnel.id,
@@ -766,6 +924,7 @@ export async function createTunnelRoute(input: {
         hostname,
         origin: formatOrigin(originHost, originPort),
         tunnel: tunnel.name,
+        ...viaActivityData(via),
       },
     });
     return {
@@ -775,10 +934,10 @@ export async function createTunnelRoute(input: {
     };
   } catch (error) {
     console.error(`Failed to publish ${hostname}:`, error);
-    return {
-      success: false,
-      message: error instanceof Error ? error.message : t("routeCreateFailed"),
-    };
+    return refusal(
+      "routeCreateFailed",
+      error instanceof Error ? error.message : t("routeCreateFailed")
+    );
   }
 }
 
@@ -796,13 +955,25 @@ export async function deleteTunnelRoute(input: {
   tunnelId: string;
   hostname: string;
 }): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return deleteTunnelRouteFor(await accessScopeFromSession(), input);
+}
+
+/** deleteTunnelRoute for an explicit scope: a strong write. */
+export async function deleteTunnelRouteFor(
+  scope: AccessScope,
+  input: {
+    tunnelId: string;
+    hostname: string;
+  },
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const hostname = tunnelHostnameSchema.safeParse(input.hostname);
-  if (!hostname.success) return { success: false, message: t("invalidInput") };
+  if (!hostname.success) return refusal("invalidInput", t("invalidInput"));
 
   const loaded = await loadTunnel(input.tunnelId);
-  if (!loaded) return { success: false, message: t("tunnelNotFound") };
+  if (!loaded) return refusal("tunnelNotFound", t("tunnelNotFound"));
   const { tunnel, creds, zone } = loaded;
   const configPath = configFilePath(tunnel);
 
@@ -838,13 +1009,7 @@ export async function deleteTunnelRoute(input: {
       );
       if (restored)
         await applyStack(creds, tunnel.stackDir).catch(() => undefined);
-      return {
-        success: false,
-        message: t("routeApplyFailed", {
-          detail: error instanceof Error ? error.message : String(error),
-          rollback: restored ? t("routeRolledBack") : t("routeRollbackFailed"),
-        }),
-      };
+      return applyFailed(t, error, restored);
     }
 
     // The ingress is gone, so the record can only produce a 1016 from here on.
@@ -854,11 +1019,15 @@ export async function deleteTunnelRoute(input: {
     if (record) await deleteDnsRecord(zone, record.id);
 
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "tunnel.route.deleted",
       entityType: "tunnel",
       entityId: tunnel.id,
-      data: { hostname: hostname.data, tunnel: tunnel.name },
+      data: {
+        hostname: hostname.data,
+        tunnel: tunnel.name,
+        ...viaActivityData(via),
+      },
     });
     return {
       success: true,
@@ -866,10 +1035,10 @@ export async function deleteTunnelRoute(input: {
     };
   } catch (error) {
     console.error(`Failed to withdraw ${input.hostname}:`, error);
-    return {
-      success: false,
-      message: error instanceof Error ? error.message : t("routeDeleteFailed"),
-    };
+    return refusal(
+      "routeDeleteFailed",
+      error instanceof Error ? error.message : t("routeDeleteFailed")
+    );
   }
 }
 
@@ -885,11 +1054,23 @@ export async function attachTunnelNetwork(input: {
   tunnelId: string;
   network: string;
 }): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ tunnel: ["manage"] });
+  return attachTunnelNetworkFor(await accessScopeFromSession(), input);
+}
+
+/** attachTunnelNetwork for an explicit scope: a strong write. */
+export async function attachTunnelNetworkFor(
+  scope: AccessScope,
+  input: {
+    tunnelId: string;
+    network: string;
+  },
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
 
   const loaded = await loadTunnel(input.tunnelId);
-  if (!loaded) return { success: false, message: t("tunnelNotFound") };
+  if (!loaded) return refusal("tunnelNotFound", t("tunnelNotFound"));
   const { tunnel, creds } = loaded;
   const composePath = composeFilePath(tunnel.stackDir);
 
@@ -924,21 +1105,19 @@ export async function attachTunnelNetwork(input: {
       );
       if (restored)
         await applyStack(creds, tunnel.stackDir).catch(() => undefined);
-      return {
-        success: false,
-        message: t("routeApplyFailed", {
-          detail: error instanceof Error ? error.message : String(error),
-          rollback: restored ? t("routeRolledBack") : t("routeRollbackFailed"),
-        }),
-      };
+      return applyFailed(t, error, restored);
     }
 
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "tunnel.network.attached",
       entityType: "tunnel",
       entityId: tunnel.id,
-      data: { network: input.network, tunnel: tunnel.name },
+      data: {
+        network: input.network,
+        tunnel: tunnel.name,
+        ...viaActivityData(via),
+      },
     });
     return {
       success: true,
@@ -949,10 +1128,9 @@ export async function attachTunnelNetwork(input: {
       `Failed to attach ${input.network} to tunnel ${tunnel.id}:`,
       error
     );
-    return {
-      success: false,
-      message:
-        error instanceof Error ? error.message : t("networkAttachFailed"),
-    };
+    return refusal(
+      "networkAttachFailed",
+      error instanceof Error ? error.message : t("networkAttachFailed")
+    );
   }
 }

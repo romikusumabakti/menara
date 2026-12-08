@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionScopeMock } from "./support/session-scope";
 
 // The provisioning API through the Hono app, against an in-memory repository
 // whose startProvisioningRun mirrors the SQL (conflict while a run is started).
@@ -19,6 +20,11 @@ vi.mock("@/lib/auth-session", () => ({
   })),
 }));
 
+// The routes' cores take the session's scope (accessScopeFromSession),
+// answered from the session fakes below.
+vi.mock("@/lib/access-scope", (importOriginal) =>
+  sessionScopeMock(importOriginal)
+);
 vi.mock("@/lib/authz", async () => {
   const { canProject } = await import("@/lib/permissions");
   const { HTTPException } = await import("hono/http-exception");
@@ -184,7 +190,11 @@ describe("provisioning API", () => {
     });
     const res = await post();
     expect(res.status).toBe(422);
-    expect(await res.json()).toEqual({ error: "missing_db_fields" });
+    expect(await res.json()).toEqual({
+      error: "missing_db_fields",
+      code: "provisioningPlanRefused",
+      params: { reason: "missing_db_fields" },
+    });
     expect(repo.startProvisioningRun).not.toHaveBeenCalled();
   });
 
@@ -392,7 +402,11 @@ describe("provisioning API", () => {
       });
       const res = await post();
       expect(res.status).toBe(422);
-      expect(await res.json()).toEqual({ error: "missing_entry_port" });
+      expect(await res.json()).toEqual({
+        error: "missing_entry_port",
+        code: "provisioningPlanRefused",
+        params: { reason: "missing_entry_port" },
+      });
       expect(repo.startProvisioningRun).not.toHaveBeenCalled();
     });
   });

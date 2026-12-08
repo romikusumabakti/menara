@@ -285,7 +285,10 @@ describe.skipIf(!enabled)(
       for (const person of everyone) {
         session.user = { id: person.id, role: person.role ?? "staff" };
         const scope = await accessScopeForUser(person.id);
-        expect(scope).toEqual(await accessScopeFromSession());
+        // The session scope adds the sign-in strength (UI only).
+        expect({ ...scope, strongSignIn: true }).toEqual(
+          await accessScopeFromSession()
+        );
 
         // Global Issues page: list, search, filters.
         for (const query of [

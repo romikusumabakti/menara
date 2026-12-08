@@ -4078,13 +4078,22 @@ export type DatabasePreviousCopy = typeof databasePreviousCopies.$inferSelect;
 // expired; approved → consumed (exactly once) | expired. At most one open
 // (pending or approved) row per binding. `summary` is what the approval page
 // shows (redacted by the action); `decided_by` is the owner who decided.
+//
+// `kind` = `strongReads` is a strong-read grant (batch 12b): one per binding
+// (action_id `grant.strongReads`, input_hash `grant`), never consumed; once
+// approved it lets the binding's reads that need a strong sign-in run until
+// `expires_at` (the decision plus 30 minutes), unless its owner revokes it
+// first (approved → revoked, `revoked_at`).
 export const AGENT_APPROVAL_STATUSES = [
   "pending",
   "approved",
   "denied",
   "expired",
   "consumed",
+  "revoked",
 ] as const;
+
+export const AGENT_APPROVAL_KINDS = ["call", "strongReads"] as const;
 
 export const agentApprovals = pgTable(
   "agent_approvals",
@@ -4127,6 +4136,10 @@ export const agentApprovals = pgTable(
       onDelete: "set null",
     }),
     consumedAt: timestamp("consumed_at"),
+    kind: text("kind", { enum: AGENT_APPROVAL_KINDS })
+      .notNull()
+      .default("call"),
+    revokedAt: timestamp("revoked_at"),
   },
   (t) => [
     index("agent_approvals_user_status_created_idx").on(
@@ -4153,7 +4166,11 @@ export const agentApprovals = pgTable(
     index("agent_approvals_decided_by_idx").on(t.decidedBy),
     check(
       "agent_approvals_status_check",
-      sql`${t.status} in ('pending', 'approved', 'denied', 'expired', 'consumed')`
+      sql`${t.status} in ('pending', 'approved', 'denied', 'expired', 'consumed', 'revoked')`
+    ),
+    check(
+      "agent_approvals_kind_check",
+      sql`${t.kind} in ('call', 'strongReads')`
     ),
     check(
       "agent_approvals_channel_check",

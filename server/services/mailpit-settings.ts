@@ -1,6 +1,11 @@
 import { eq, sql } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
-import { requireProjectPermission } from "@/lib/authz";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { environmentMailpit } from "@/lib/db/schema";
 import { environmentName } from "@/lib/environments";
@@ -24,10 +29,12 @@ export type MailpitTestResult =
   | { success: true; data: { version: string; messages: number } }
   | { success: false; error: string };
 
-export async function getMailpitSettings(
+export async function getMailpitSettingsFor(
+  scope: AccessScope,
   environmentId: string
 ): Promise<MailpitSettings | null> {
-  await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { environment: ["update"] }
   );
@@ -42,11 +49,20 @@ export async function getMailpitSettings(
     : null;
 }
 
-export async function saveMailpitSettings(
+export async function getMailpitSettings(
+  environmentId: string
+): Promise<MailpitSettings | null> {
+  return getMailpitSettingsFor(await accessScopeFromSession(), environmentId);
+}
+
+export async function saveMailpitSettingsFor(
+  scope: AccessScope,
   environmentId: string,
-  data: unknown
+  data: unknown,
+  via?: WriteVia
 ): Promise<ActionResponse> {
-  const { session } = await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { environment: ["update"] }
   );
@@ -70,11 +86,11 @@ export async function saveMailpitSettings(
         .returning({ id: environmentMailpit.environmentId });
       if (removed.length > 0) {
         await recordActivity({
-          actorId: session.user.id,
+          actorId: scope.userId,
           action: "mailpit.removed",
           entityType: "environment",
           entityId: environmentId,
-          data: { environment: name },
+          data: { environment: name, ...viaActivityData(via) },
         });
       }
     } else {
@@ -104,11 +120,11 @@ export async function saveMailpitSettings(
           set: { url, username, ...passwordPatch, updatedAt: sql`now()` },
         });
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "mailpit.configured",
         entityType: "environment",
         entityId: environmentId,
-        data: { environment: name, url },
+        data: { environment: name, url, ...viaActivityData(via) },
       });
     }
   } catch (error) {
@@ -126,11 +142,24 @@ export async function saveMailpitSettings(
   };
 }
 
-export async function testMailpitConnection(
+export async function saveMailpitSettings(
+  environmentId: string,
+  data: unknown
+): Promise<ActionResponse> {
+  return saveMailpitSettingsFor(
+    await accessScopeFromSession(),
+    environmentId,
+    data
+  );
+}
+
+export async function testMailpitConnectionFor(
+  scope: AccessScope,
   environmentId: string,
   data: unknown
 ): Promise<MailpitTestResult> {
-  await requireProjectPermission(
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { environment: ["update"] }
   );
@@ -166,4 +195,15 @@ export async function testMailpitConnection(
       error: err instanceof MailpitError ? err.message : "Connection failed",
     };
   }
+}
+
+export async function testMailpitConnection(
+  environmentId: string,
+  data: unknown
+): Promise<MailpitTestResult> {
+  return testMailpitConnectionFor(
+    await accessScopeFromSession(),
+    environmentId,
+    data
+  );
 }

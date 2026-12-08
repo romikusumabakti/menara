@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
-import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
-import { requireOrgPermission } from "@/lib/authz";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   CloudflareApiError,
   type CloudflareCreds,
@@ -15,15 +15,21 @@ import { db } from "@/lib/db";
 import { type CloudflareAccount, cloudflareAccounts } from "@/lib/db/schema";
 import { DOMAIN_ERRORS } from "@/lib/domains/errors";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
-import { badRequest } from "@/server/errors";
+import { CodedHTTPException } from "@/server/errors";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 /**
  * The Cloudflare account Menara manages tunnels, Access apps and DNS
  * records in. The token is write-only: stored encrypted, reduced to a
  * `hasToken` flag on read, and never returned.
  *
- * Every exported admin function checks org server:manage itself.
+ * Every exported admin function checks org server:manage itself (a strong org
+ * right). The `…For(scope)` cores are the agent actions' too: the UI's strong
+ * sign-in, an agent's strong-read grant for a read, or its strong approval for
+ * a write.
  */
+
+const MANAGE = { server: ["manage"] } as const;
 
 export type SafeCloudflareAccount = Omit<CloudflareAccount, "apiToken"> & {
   hasToken: boolean;
@@ -54,7 +60,15 @@ async function findAccount(): Promise<CloudflareAccount | null> {
 }
 
 export async function getCloudflareAccount(): Promise<SafeCloudflareAccount | null> {
-  await requireOrgPermission({ server: ["manage"] });
+  return getCloudflareAccountFor(await accessScopeFromSession());
+}
+
+/** getCloudflareAccount for an explicit scope: a strong read. */
+export async function getCloudflareAccountFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<SafeCloudflareAccount | null> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const row = await findAccount();
   return row ? toSafe(row) : null;
 }
@@ -62,13 +76,28 @@ export async function getCloudflareAccount(): Promise<SafeCloudflareAccount | nu
 export async function saveCloudflareAccount(
   input: z.infer<typeof cloudflareAccountInputSchema>
 ): Promise<SafeCloudflareAccount> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return saveCloudflareAccountFor(await accessScopeFromSession(), input);
+}
+
+/** saveCloudflareAccount for an explicit scope: a strong write. */
+export async function saveCloudflareAccountFor(
+  scope: AccessScope,
+  input: z.infer<typeof cloudflareAccountInputSchema>,
+  via?: WriteVia
+): Promise<SafeCloudflareAccount> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const current = await findAccount();
   const newToken = input.apiToken || undefined;
 
   let saved: CloudflareAccount | undefined;
   if (!current) {
-    if (!newToken) badRequest("Enter the API token");
+    if (!newToken) {
+      throw new CodedHTTPException(
+        400,
+        "cloudflareTokenRequired",
+        "Enter the API token"
+      );
+    }
     [saved] = await db
       .insert(cloudflareAccounts)
       .values({
@@ -81,7 +110,11 @@ export async function saveCloudflareAccount(
   } else {
     // The stored token must not follow the record to another account.
     if (input.accountId !== current.accountId && !newToken) {
-      badRequest("Enter the API token again when changing the account id");
+      throw new CodedHTTPException(
+        400,
+        "cloudflareTokenRequiredForAccountChange",
+        "Enter the API token again when changing the account id"
+      );
     }
     const patch: Partial<typeof cloudflareAccounts.$inferInsert> = {
       accountId: input.accountId,
@@ -103,11 +136,11 @@ export async function saveCloudflareAccount(
   const fields = ["accountId", "accessIdpId"];
   if (newToken) fields.push("apiToken");
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "cloudflare_account.update",
     entityType: "cloudflare_account",
     entityId: saved.id,
-    data: { fields: fields.join(", ") },
+    data: { fields: fields.join(", "), ...viaActivityData(via) },
   });
   return toSafe(saved);
 }
@@ -137,9 +170,11 @@ export async function loadCloudflareAccount(): Promise<{
 export async function getCloudflareCreds(): Promise<CloudflareCreds> {
   const account = await loadCloudflareAccount();
   if (!account) {
-    throw new HTTPException(409, {
-      message: DOMAIN_ERRORS.cloudflareNotConfigured,
-    });
+    throw new CodedHTTPException(
+      409,
+      "cloudflareNotConfigured",
+      DOMAIN_ERRORS.cloudflareNotConfigured
+    );
   }
   return account.creds;
 }
@@ -155,18 +190,26 @@ export async function callCloudflare<T>(
     return await call(creds);
   } catch (error) {
     if (error instanceof CloudflareApiError) {
-      throw new HTTPException(502, { message: error.message });
+      throw new CodedHTTPException(502, "cloudflareApiError", error.message);
     }
     throw error;
   }
 }
 
-async function withCloudflare<T>(
+// The account's probes and listings: strong reads (the UI's strong sign-in,
+// or an agent's strong-read grant).
+async function withCloudflareFor<T>(
+  scope: AccessScope,
+  via: WriteVia | undefined,
   call: (creds: CloudflareCreds) => Promise<T>
 ): Promise<T> {
-  await requireOrgPermission({ server: ["manage"] });
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   return callCloudflare(call);
 }
+
+const withCloudflare = async <T>(
+  call: (creds: CloudflareCreds) => Promise<T>
+) => withCloudflareFor(await accessScopeFromSession(), undefined, call);
 
 export const verifyCloudflareAccount = () => withCloudflare(verifyAccount);
 export const listCloudflareTunnels = () => withCloudflare(listTunnels);
@@ -174,3 +217,19 @@ export const listCloudflareAccessPolicies = () =>
   withCloudflare(listAccessPolicies);
 export const listCloudflareIdentityProviders = () =>
   withCloudflare(listIdentityProviders);
+
+/** The probes and listings above for an explicit scope: strong reads. */
+export const verifyCloudflareAccountFor = (
+  scope: AccessScope,
+  via?: WriteVia
+) => withCloudflareFor(scope, via, verifyAccount);
+export const listCloudflareTunnelsFor = (scope: AccessScope, via?: WriteVia) =>
+  withCloudflareFor(scope, via, listTunnels);
+export const listCloudflareAccessPoliciesFor = (
+  scope: AccessScope,
+  via?: WriteVia
+) => withCloudflareFor(scope, via, listAccessPolicies);
+export const listCloudflareIdentityProvidersFor = (
+  scope: AccessScope,
+  via?: WriteVia
+) => withCloudflareFor(scope, via, listIdentityProviders);

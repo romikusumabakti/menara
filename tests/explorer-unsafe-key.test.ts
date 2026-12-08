@@ -13,6 +13,16 @@ vi.mock("@/lib/auth-session", () => ({
 }));
 vi.mock("@/lib/restricted-targets", () => ({
   authorizeExplorerSource: async () => ({ user: { id: "u1" } }),
+  authorizeExplorerSourceIn: async () => {},
+}));
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: "u1",
+    orgRole: "engineer",
+    projectRoles: {},
+    seesAllProjects: false,
+  }),
 }));
 vi.mock("@/server/i18n", () => ({
   getServerTranslator: async () => (key: string) => key,
@@ -71,6 +81,7 @@ describe("unsupported object names", () => {
     expect(await explorer.deleteEntry(s3, "../x")).toEqual({
       success: false,
       message: "invalidPath",
+      code: "invalidPath",
     });
   });
 

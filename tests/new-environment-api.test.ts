@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionScopeMock } from "./support/session-scope";
 
 // The New environment API (server/services/new-environment) without a
 // database: the context it reads, the order of its writes, and how it maps
@@ -46,6 +47,11 @@ vi.mock("@/lib/auth-session", () => ({
   })),
 }));
 
+// The routes' cores take the session's scope (accessScopeFromSession),
+// answered from the session fakes below.
+vi.mock("@/lib/access-scope", (importOriginal) =>
+  sessionScopeMock(importOriginal)
+);
 vi.mock("@/lib/authz", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/authz")>();
   const { canProject } = await import("@/lib/permissions");
@@ -179,7 +185,7 @@ vi.mock("@/server/services/environment-domains", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/server/services/environment-domains")
   >()),
-  listProjectAccessPolicies: vi.fn(async () => [
+  listProjectAccessPoliciesFor: vi.fn(async () => [
     { id: "pol-other", name: "Contractors" },
     { id: "pol-internal", name: "Example Internal" },
   ]),
@@ -222,11 +228,17 @@ const setup = vi.hoisted(() => ({
   createEnvironmentSetup: vi.fn(),
   getCopySource: vi.fn(),
 }));
+// The New environment core calls the scope variants (`…For(scope, …)`):
+// the fakes record the arguments after the scope.
 vi.mock("@/server/services/environment-setup", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/server/services/environment-setup")
   >()),
-  ...setup,
+  previewEnvironmentSetupFor: (_scope: unknown, input: unknown) =>
+    setup.previewEnvironmentSetup(input),
+  createEnvironmentSetupFor: (_scope: unknown, input: unknown) =>
+    setup.createEnvironmentSetup(input),
+  getCopySourceFor: (_scope: unknown, id: string) => setup.getCopySource(id),
 }));
 
 const apps = vi.hoisted(() => ({
@@ -236,7 +248,12 @@ const apps = vi.hoisted(() => ({
 }));
 vi.mock("@/server/services/apps", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/services/apps")>()),
-  ...apps,
+  registerSetupServices: apps.registerSetupServices,
+  // The scope the core passes last is the session's (not recorded).
+  ensureComponentBranch: (key: string, branch: string, projectId: string) =>
+    apps.ensureComponentBranch(key, branch, projectId),
+  triggerComponentBuildFor: (_scope: unknown, key: string, branch: string) =>
+    apps.triggerComponentBuild(key, branch),
 }));
 
 const { app } = await import("@/server/app");
@@ -555,8 +572,8 @@ describe("POST /api/setup/new-environment", () => {
         }),
       ],
       { hris: ["main"], "canary-a": ["main"] },
-      // The session's person registers (no other registrant).
-      undefined
+      // The session's person registers, through their scope.
+      expect.objectContaining({ userId: "user-1" })
     );
     expect(
       setup.createEnvironmentSetup.mock.calls[0]?.[0].targets
@@ -938,7 +955,7 @@ describe("POST /api/setup/new-environment/preview", () => {
 
   it("asks for an Access policy when Cloudflare cannot be read", async () => {
     const domains = await import("@/server/services/environment-domains");
-    vi.mocked(domains.listProjectAccessPolicies).mockRejectedValueOnce(
+    vi.mocked(domains.listProjectAccessPoliciesFor).mockRejectedValueOnce(
       new Error("fetch failed")
     );
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});

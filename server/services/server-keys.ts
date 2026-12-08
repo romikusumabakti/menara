@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { and, eq, isNull } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
-import { requireOrgPermission } from "@/lib/authz";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { type Server, servers, sshKeys } from "@/lib/db/schema";
+import type { OrgPermissions } from "@/lib/permissions";
 import { decryptNullable } from "@/lib/secrets";
 import { shq } from "@/lib/sh";
 import { openSsh } from "@/lib/ssh";
@@ -36,6 +38,7 @@ import {
 import type { SshSession } from "@/lib/ssh-session";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 // Moving a server from its stored password to the instance key, on production
 // servers, so every step either finishes or puts things back:
@@ -260,10 +263,16 @@ async function rollback(
  * the job for a background job, so a host key pinned on the way is recorded
  * for that run (the admin stays the actor of the key activity itself).
  */
-export type ConnectAs = { actor: string; job?: string };
+export type ConnectAs = { actor: string; job?: string; via?: WriteVia };
 
-function connectAs(actorId: string, job: string | undefined): ConnectAs {
-  return job === undefined ? { actor: actorId } : { actor: "system", job };
+function connectAs(
+  actorId: string,
+  job: string | undefined,
+  via?: WriteVia
+): ConnectAs {
+  return job === undefined
+    ? { actor: actorId, ...(via && { via }) }
+    : { actor: "system", job };
 }
 
 export async function proveKeyLogin(
@@ -329,12 +338,13 @@ async function committedTo(serverId: string, keyId: string): Promise<boolean> {
  * and is never stored. Answers `keyJobRunning` while another key operation on
  * the server holds its lock, or when a rotation replaced the key it installed
  * before the move committed. The caller checks `server:manage`; jobs call
- * this too, with `job` (their ssh_key_jobs id).
+ * this too, with `job` (their ssh_key_jobs id); an agent's call names its
+ * `via`, which its activity rows record.
  */
 export async function moveServerToKey(
   serverId: string,
   actorId: string,
-  opts: { passwordOnce?: string; job?: string } = {}
+  opts: { passwordOnce?: string; job?: string; via?: WriteVia } = {}
 ): Promise<KeyMoveResult> {
   const release = await serverKeyLock(serverId);
   if (!release) return { ok: false, code: "keyJobRunning" };
@@ -350,7 +360,7 @@ export async function moveServerToKey(
 async function moveLocked(
   serverId: string,
   actorId: string,
-  opts: { passwordOnce?: string; job?: string }
+  opts: { passwordOnce?: string; job?: string; via?: WriteVia }
 ): Promise<KeyMoveResult> {
   const [server] = await db
     .select()
@@ -375,7 +385,7 @@ async function moveLocked(
   const marker = keyMarker(key.id);
   // A key server being reinstalled still signs in with the typed password.
   const target = sshTarget({ ...server, password, auth: "password" });
-  const as = connectAs(actorId, opts.job);
+  const as = connectAs(actorId, opts.job, opts.via);
 
   let ssh: SshSession;
   try {
@@ -491,7 +501,7 @@ async function moveLocked(
           : "server.keyReinstalled",
       entityType: "server",
       entityId: serverId,
-      data: { server: server.name, from },
+      data: { server: server.name, from, ...viaActivityData(opts.via) },
     });
   } catch {
     console.error(`move to key: activity not recorded for server ${serverId}`);
@@ -1013,11 +1023,26 @@ async function requireServer(serverId: string) {
   }
 }
 
+/** The strong org right every key action needs: `server:manage`. */
+const MANAGE: OrgPermissions = { server: ["manage"] };
+
 /** Move a password server to the key with its stored password. */
 export async function moveToKeyAction(serverId: string): Promise<{ ok: true }> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return moveToKeyFor(await accessScopeFromSession(), serverId);
+}
+
+/**
+ * moveToKeyAction for an explicit scope (the agent actions): the UI's
+ * strong sign-in, or an agent's strong approval.
+ */
+export async function moveToKeyFor(
+  scope: AccessScope,
+  serverId: string,
+  via?: WriteVia
+): Promise<{ ok: true }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   await requireServer(serverId);
-  const result = await moveServerToKey(serverId, session.user.id);
+  const result = await moveServerToKey(serverId, scope.userId, { via });
   if (!result.ok) return refuse(result.code);
   return { ok: true };
 }
@@ -1027,10 +1052,21 @@ export async function reinstallKeyAction(
   serverId: string,
   password: string
 ): Promise<{ ok: true }> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return reinstallKeyFor(await accessScopeFromSession(), serverId, password);
+}
+
+/** reinstallKeyAction for an explicit scope (the agent actions). */
+export async function reinstallKeyFor(
+  scope: AccessScope,
+  serverId: string,
+  password: string,
+  via?: WriteVia
+): Promise<{ ok: true }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   await requireServer(serverId);
-  const result = await moveServerToKey(serverId, session.user.id, {
+  const result = await moveServerToKey(serverId, scope.userId, {
     passwordOnce: password,
+    via,
   });
   if (!result.ok) return refuse(result.code);
   return { ok: true };
@@ -1041,12 +1077,27 @@ export async function trustHostKeyAction(
   serverId: string,
   expectedFingerprint: string
 ): Promise<{ ok: true }> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return trustHostKeyFor(
+    await accessScopeFromSession(),
+    serverId,
+    expectedFingerprint
+  );
+}
+
+/** trustHostKeyAction for an explicit scope (the agent actions). */
+export async function trustHostKeyFor(
+  scope: AccessScope,
+  serverId: string,
+  expectedFingerprint: string,
+  via?: WriteVia
+): Promise<{ ok: true }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   await requireServer(serverId);
   const result = await trustOfferedHostKey(
     serverId,
-    session.user.id,
-    expectedFingerprint
+    scope.userId,
+    expectedFingerprint,
+    via
   );
   if (!result.ok) return refuse(result.code);
   // The mismatch that stopped a move is resolved; other key errors stay.
@@ -1091,7 +1142,24 @@ export async function serverAuthorizedLineAction(
   serverId: string,
   from: string
 ): Promise<{ line: string; command: string }> {
-  await requireOrgPermission({ server: ["manage"] });
+  return serverAuthorizedLineFor(
+    await accessScopeFromSession(),
+    serverId,
+    from
+  );
+}
+
+/**
+ * serverAuthorizedLineAction for an explicit scope (the agent actions): a
+ * strong read, on the UI's strong sign-in or an agent's strong-read grant.
+ */
+export async function serverAuthorizedLineFor(
+  scope: AccessScope,
+  serverId: string,
+  from: string,
+  via?: WriteVia
+): Promise<{ line: string; command: string }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "read");
   const server = await requireKeyServer(serverId);
   await requireFrom(from);
   const key = await keyToInstall(server);
@@ -1124,7 +1192,16 @@ async function keyToInstall(server: Server): Promise<InstanceKey | null> {
 export async function checkKeyLoginAction(
   serverId: string
 ): Promise<{ ok: true }> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return checkKeyLoginFor(await accessScopeFromSession(), serverId);
+}
+
+/** checkKeyLoginAction for an explicit scope (the agent actions). */
+export async function checkKeyLoginFor(
+  scope: AccessScope,
+  serverId: string,
+  via?: WriteVia
+): Promise<{ ok: true }> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const server = await requireKeyServer(serverId);
   const release = await serverKeyLock(serverId);
   if (!release) return refuse("keyJobRunning");
@@ -1143,8 +1220,9 @@ export async function checkKeyLoginAction(
         {
           keyOnly: true,
           keyId: key.id,
-          actor: session.user.id,
+          actor: scope.userId,
           markVerified: false,
+          ...(via && { via }),
         }
       );
       const result = await exec(ssh, "true");
@@ -1188,7 +1266,7 @@ export async function checkKeyLoginAction(
       if (updated.length > 0 && from !== server.sshFrom) {
         try {
           await recordActivity({
-            actorId: session.user.id,
+            actorId: scope.userId,
             action: "server.keyFromChanged",
             entityType: "server",
             entityId: serverId,
@@ -1196,6 +1274,7 @@ export async function checkKeyLoginAction(
               server: server.name,
               before: server.sshFrom ?? "",
               after: from,
+              ...viaActivityData(via),
             },
           });
         } catch {

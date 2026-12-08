@@ -1,16 +1,20 @@
 import { and, asc, desc, eq, gt, lt, ne, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { recordActivity } from "@/lib/activity";
 import {
-  projectScope,
-  requireOrgPermission,
-  requireProjectUser,
-} from "@/lib/authz";
+  type AccessScope,
+  accessScopeFromSession,
+  requireOrgPermissionIn,
+  scopedProjectFilter,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
+import { ForbiddenError } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import { type ProjectGroup, projectGroups, projects } from "@/lib/db/schema";
 import { pgErrorCode } from "@/lib/domains/errors";
+import { hasProjects } from "@/lib/permissions";
 import {
   projectGroupInputSchema,
   projectGroupMergeSchema,
@@ -51,8 +55,8 @@ async function refuse(code: GroupRefusal): Promise<never> {
 }
 
 /** The right to manage groups: the org statement that creates projects. */
-async function requireManageGroups() {
-  return requireOrgPermission({ project: ["create"] });
+function requireManageGroups(scope: AccessScope): void {
+  requireOrgPermissionIn(scope, { project: ["create"] });
 }
 
 function parsed<T>(result: { success: true; data: T } | { success: false }): T {
@@ -117,8 +121,14 @@ async function lockGroup(tx: Tx, id: string): Promise<ProjectGroup> {
  * projects; a group none of whose projects is visible counts 0.
  */
 export async function listGroups(): Promise<ProjectGroupSummary[]> {
-  await requireProjectUser();
-  const visible = await projectScope(projects.id);
+  return listGroupsFor(await accessScopeFromSession());
+}
+
+export async function listGroupsFor(
+  scope: AccessScope
+): Promise<ProjectGroupSummary[]> {
+  if (!hasProjects(scope.orgRole)) throw new ForbiddenError();
+  const visible = scopedProjectFilter(scope, projects.id);
   return db
     .select({
       id: projectGroups.id,
@@ -136,7 +146,15 @@ export async function listGroups(): Promise<ProjectGroupSummary[]> {
 export async function createGroup(input: {
   name: string;
 }): Promise<ProjectGroup> {
-  const session = await requireManageGroups();
+  return createGroupFor(await accessScopeFromSession(), input);
+}
+
+export async function createGroupFor(
+  scope: AccessScope,
+  input: { name: string },
+  via?: WriteVia
+): Promise<ProjectGroup> {
+  requireManageGroups(scope);
   const { name } = parsed(projectGroupInputSchema.safeParse(input));
   const created = await uniqueName(() =>
     db.transaction(async (tx) => {
@@ -157,11 +175,11 @@ export async function createGroup(input: {
     })
   );
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "projectGroup.created",
     entityType: "projectGroup",
     entityId: created.id,
-    data: { group: created.name },
+    data: { group: created.name, ...viaActivityData(via) },
   });
   return created;
 }
@@ -170,7 +188,16 @@ export async function renameGroup(
   id: string,
   input: { name: string }
 ): Promise<ProjectGroup> {
-  const session = await requireManageGroups();
+  return renameGroupFor(await accessScopeFromSession(), id, input);
+}
+
+export async function renameGroupFor(
+  scope: AccessScope,
+  id: string,
+  input: { name: string },
+  via?: WriteVia
+): Promise<ProjectGroup> {
+  requireManageGroups(scope);
   const { name } = parsed(projectGroupInputSchema.safeParse(input));
   await groupId(id);
   const { before, renamed } = await uniqueName(() =>
@@ -190,11 +217,11 @@ export async function renameGroup(
   );
   if (before.name !== renamed.name) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "projectGroup.renamed",
       entityType: "projectGroup",
       entityId: id,
-      data: { from: before.name, to: renamed.name },
+      data: { from: before.name, to: renamed.name, ...viaActivityData(via) },
     });
   }
   return renamed;
@@ -209,7 +236,16 @@ export async function reorderGroup(
   id: string,
   input: { before?: string; after?: string }
 ): Promise<ProjectGroup> {
-  const session = await requireManageGroups();
+  return reorderGroupFor(await accessScopeFromSession(), id, input);
+}
+
+export async function reorderGroupFor(
+  scope: AccessScope,
+  id: string,
+  input: { before?: string; after?: string },
+  via?: WriteVia
+): Promise<ProjectGroup> {
+  requireManageGroups(scope);
   const result = projectGroupReorderSchema.safeParse(input);
   if (!result.success) return refuse("groupReorderInvalid");
   const { before, after } = result.data;
@@ -271,11 +307,11 @@ export async function reorderGroup(
     );
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "projectGroup.reordered",
     entityType: "projectGroup",
     entityId: id,
-    data: { group: moved.name },
+    data: { group: moved.name, ...viaActivityData(via) },
   });
   return moved;
 }
@@ -296,7 +332,15 @@ export async function mergeGroups(input: {
   from: string;
   into: string;
 }): Promise<ProjectGroup> {
-  const session = await requireManageGroups();
+  return mergeGroupsFor(await accessScopeFromSession(), input);
+}
+
+export async function mergeGroupsFor(
+  scope: AccessScope,
+  input: { from: string; into: string },
+  via?: WriteVia
+): Promise<ProjectGroup> {
+  requireManageGroups(scope);
   // Lowercase, as Postgres prints uuids: the self check and the lock order
   // below compare them as strings (hex order is the uuid byte order).
   const ids = parsed(projectGroupMergeSchema.safeParse(input));
@@ -326,18 +370,31 @@ export async function mergeGroups(input: {
     return { source, target, count: movedProjects.length };
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "projectGroup.merged",
     entityType: "projectGroup",
     entityId: target.id,
-    data: { from: source.name, into: target.name, count },
+    data: {
+      from: source.name,
+      into: target.name,
+      count,
+      ...viaActivityData(via),
+    },
   });
   return target;
 }
 
 /** Delete a group; its projects become ungrouped (ON DELETE SET NULL). */
 export async function deleteGroup(id: string): Promise<{ id: string }> {
-  const session = await requireManageGroups();
+  return deleteGroupFor(await accessScopeFromSession(), id);
+}
+
+export async function deleteGroupFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<{ id: string }> {
+  requireManageGroups(scope);
   await groupId(id);
   const { group, count } = await db.transaction(async (tx) => {
     const group = await lockGroup(tx, id);
@@ -349,11 +406,11 @@ export async function deleteGroup(id: string): Promise<{ id: string }> {
     return { group, count: row?.count ?? 0 };
   });
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "projectGroup.deleted",
     entityType: "projectGroup",
     entityId: id,
-    data: { group: group.name, count },
+    data: { group: group.name, count, ...viaActivityData(via) },
   });
   return { id };
 }

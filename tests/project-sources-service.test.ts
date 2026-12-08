@@ -16,14 +16,24 @@ const state = vi.hoisted(() => ({
   nameRows: [] as unknown[][],
 }));
 
-vi.mock("@/lib/authz", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/authz")>();
+vi.mock("@/lib/access-scope", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/access-scope")>();
   return {
     ...actual,
-    requireProjectPermission: async (_scope: unknown, perms: unknown) => {
+    accessScopeFromSession: async () => ({
+      userId: "actor",
+      orgRole: "engineer",
+      projectRoles: {},
+      seesAllProjects: false,
+    }),
+    requireProjectPermissionIn: async (
+      _scope: unknown,
+      _target: unknown,
+      perms: unknown
+    ) => {
       state.perms.push(perms);
       if (state.role === "qa") throw new actual.ForbiddenError();
-      return { session: { user: { id: "actor" } } };
+      return { role: "engineer", projectId: P };
     },
   };
 });

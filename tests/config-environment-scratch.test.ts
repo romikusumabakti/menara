@@ -60,7 +60,10 @@ describe.skipIf(!scratchDb)("config environments on scratch", async () => {
   const { listEnvironmentServiceKeys } = await import(
     "@/lib/variables/repository"
   );
-  const { applyTemplate } = await import("@/server/services/variables");
+  const { applyTemplateFor } = await import("@/server/services/variables");
+  const { accessScopeFromSession } = await import("@/lib/access-scope");
+  const applyTemplate = async (environmentId: string) =>
+    applyTemplateFor(await accessScopeFromSession(), environmentId);
 
   const COMPONENT = "cfg-it-web";
   let projectId = "";

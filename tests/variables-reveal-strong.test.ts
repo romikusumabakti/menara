@@ -6,18 +6,26 @@ const state = vi.hoisted(() => ({
   signInMethod: "password" as string | null,
 }));
 
-vi.mock("@/lib/authz", async (importOriginal) => ({
-  // Real assertStrongSession; only the project lookup is replaced.
-  ...(await importOriginal<typeof import("@/lib/authz")>()),
-  requireProjectPermission: vi.fn(async () => ({
-    session: {
-      user: { id: "u1", role: "engineer" },
-      session: { signInMethod: state.signInMethod },
-    },
-    role: "engineer",
-    projectId: "p1",
-  })),
-}));
+vi.mock("@/lib/access-scope", async (importOriginal) => {
+  // The session's scope with the real sign-in strength; only the project
+  // lookup is replaced.
+  const real = await importOriginal<typeof import("@/lib/access-scope")>();
+  const { isStrongSignIn } = await import("@/lib/sign-in-method");
+  return {
+    ...real,
+    accessScopeFromSession: vi.fn(async () => ({
+      userId: "u1",
+      orgRole: "engineer",
+      projectRoles: { p1: "engineer" },
+      seesAllProjects: false,
+      strongSignIn: isStrongSignIn(state.signInMethod),
+    })),
+    requireProjectPermissionIn: vi.fn(async () => ({
+      role: "engineer",
+      projectId: "p1",
+    })),
+  };
+});
 
 const activity = vi.hoisted(() => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/activity", () => activity);
@@ -43,7 +51,13 @@ vi.mock("@/lib/variables/repository", () => ({
 }));
 
 const { encryptSecret } = await import("@/lib/secrets");
-const { listVariables } = await import("@/server/services/variables");
+const { accessScopeFromSession } = await import("@/lib/access-scope");
+const { listVariablesFor } = await import("@/server/services/variables");
+
+const listVariables = async (
+  environmentId: string,
+  opts: { reveal: boolean }
+) => listVariablesFor(await accessScopeFromSession(), environmentId, opts);
 
 describe("listVariables reveal needs a strong sign-in", () => {
   beforeEach(() => {
@@ -52,7 +66,9 @@ describe("listVariables reveal needs a strong sign-in", () => {
   });
 
   it("refuses a password session with the coded 403 and records nothing", async () => {
-    const error = await listVariables("e1", { reveal: true }).catch((e) => e);
+    const error = await listVariables("e1", { reveal: true }).catch(
+      (e: unknown) => e
+    );
     expect(error).toMatchObject({
       status: 403,
       code: "strong_sign_in_required",

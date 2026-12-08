@@ -28,15 +28,19 @@ vi.mock("@/lib/auth-session", () => ({
   requireSession: vi.fn(async () => session()),
   getServerSession: vi.fn(async () => session()),
 }));
-vi.mock("@/lib/access-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
-  accessScopeFromSession: vi.fn(async () => ({
-    userId: USER_ID,
-    orgRole: state.orgRole,
-    projectRoles: state.projectRoles,
-    seesAllProjects: false,
-  })),
-}));
+vi.mock("@/lib/access-scope", async (importOriginal) => {
+  const { isStrongSignIn } = await import("@/lib/sign-in-method");
+  return {
+    ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+    accessScopeFromSession: vi.fn(async () => ({
+      userId: USER_ID,
+      orgRole: state.orgRole,
+      projectRoles: state.projectRoles,
+      seesAllProjects: false,
+      strongSignIn: isStrongSignIn(state.signInMethod),
+    })),
+  };
+});
 
 const repo = vi.hoisted(() => ({
   findServerForDiskCheck: vi.fn(),

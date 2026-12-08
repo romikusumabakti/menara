@@ -15,7 +15,8 @@ export type ActionErrorCode =
   | "approvalMismatch"
   | "approvalStale"
   | "approvalAlreadyDecided"
-  | "approvalImpersonation";
+  | "approvalImpersonation"
+  | "approvalNotRevocable";
 
 /** The environment rule refused an agent's non-read call (spec Goal 5). */
 export function agentEnvironmentReadOnly(
@@ -124,6 +125,19 @@ export function approvalImpersonation(approvalId: string): CodedHTTPException {
     403,
     "approvalImpersonation",
     "Approvals cannot be decided while impersonating a user",
+    { approvalId }
+  );
+}
+
+/**
+ * Only an active strong-read grant can be revoked: not a call's approval,
+ * nor a grant that is pending, denied, lapsed or already revoked.
+ */
+export function approvalNotRevocable(approvalId: string): CodedHTTPException {
+  return new CodedHTTPException(
+    409,
+    "approvalNotRevocable",
+    "Only an active strong-read grant can be revoked",
     { approvalId }
   );
 }

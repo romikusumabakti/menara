@@ -1,6 +1,7 @@
 import { and, eq, isNull, ne, or } from "drizzle-orm";
 import type { ConnectConfig, ServerHostKeyAlgorithm } from "ssh2";
-import { recordActivity } from "@/lib/activity";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { servers } from "@/lib/db/schema";
 import {
@@ -80,6 +81,9 @@ export type ConnectOptions = {
   readOnly?: boolean;
   // Called with the key an unsaved target offered (nothing is pinned for it).
   onHostKey?: (hostKey: ObservedHostKey) => void;
+  // The agent the connection is made for, recorded with a pin or a mismatch
+  // it runs into (none for the UI or a job).
+  via?: WriteVia;
 };
 
 export class HostKeyMismatchError extends Error {
@@ -384,11 +388,12 @@ async function checkHostKey(
   throw new HostKeyMismatchError(observed.fingerprint, pin.hostKeyFingerprint);
 }
 
-/** The background job or run a pin or mismatch is recorded with. */
+/** The background job, run or agent a pin or mismatch is recorded with. */
 function ranBy(target: SshTarget, opts: ConnectOptions) {
   return {
     ...(opts.job ? { job: opts.job } : {}),
     ...(target.run ? { run: target.run } : {}),
+    ...viaActivityData(opts.via),
   };
 }
 
@@ -405,7 +410,8 @@ function actorId(opts: ConnectOptions): string | null {
 export async function trustOfferedHostKey(
   serverId: string,
   actorId: string,
-  expectedFingerprint: string
+  expectedFingerprint: string,
+  via?: WriteVia
 ): Promise<{ ok: true } | { ok: false; code: "hostKeyChanged" }> {
   const [row] = await db
     .select({
@@ -451,7 +457,11 @@ export async function trustOfferedHostKey(
     action: "server.hostKeyTrusted",
     entityType: "server",
     entityId: serverId,
-    data: { server: row.name, fingerprint: expectedFingerprint },
+    data: {
+      server: row.name,
+      fingerprint: expectedFingerprint,
+      ...viaActivityData(via),
+    },
   });
   return { ok: true };
 }

@@ -19,13 +19,16 @@ export type TextRead =
 // Read a file as UTF-8 text, refusing anything too big or not actually text.
 // The size gate is enforced twice: once from stat (cheap, and the only signal
 // some backends give before transfer) and again while draining, since stat can
-// be missing, stale, or lie about a growing file.
+// be missing, stale, or lie about a growing file. `maxBytes` is the editor's
+// MAX_EDITABLE_BYTES unless a caller reads under a tighter cap (an agent's,
+// lib/agent-files).
 export async function readTextFile(
   backend: StorageBackend,
-  path: string
+  path: string,
+  maxBytes: number = MAX_EDITABLE_BYTES
 ): Promise<TextRead> {
   const info = await backend.stat(path);
-  if (info?.sizeBytes != null && info.sizeBytes > MAX_EDITABLE_BYTES) {
+  if (info?.sizeBytes != null && info.sizeBytes > maxBytes) {
     return { ok: false, reason: "too-large" };
   }
 
@@ -35,7 +38,7 @@ export async function readTextFile(
   for await (const chunk of stream) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > MAX_EDITABLE_BYTES) {
+    if (total > maxBytes) {
       // Abort the transfer instead of draining a multi-GB file into memory.
       stream.destroy();
       return { ok: false, reason: "too-large" };

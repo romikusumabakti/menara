@@ -53,7 +53,7 @@ describe("GrantScopes", () => {
       "clock:write",
     ]);
     expect(rowOf("knowledge:write")).toContain(
-      "Create, edit, publish and move knowledge documents as you"
+      "Create, edit, publish, move, restore and delete knowledge documents and collections as you; deleting a document or a collection waits for your approval"
     );
     expect(rowOf("knowledge:write")).toContain("knowledge:write");
     expect(rowOf("databases:write")).toContain(

@@ -268,6 +268,236 @@ const NEW_ISSUE_AREA_TOOLS = [
   "unacknowledge_runs",
   "get_mock_time",
 ];
+const NEW_KNOWLEDGE_TOOLS = [
+  "list_knowledge_collections",
+  "get_knowledge_tree",
+  "list_recent_knowledge",
+  "list_knowledge_backlinks",
+  "list_document_revisions",
+  "create_knowledge_collection",
+  "update_knowledge_collection",
+  "move_knowledge_collection",
+  "restore_document_revision",
+  "delete_knowledge_collection",
+  "delete_document",
+];
+const NEW_VARIABLE_TOOLS = [
+  "list_variables",
+  "set_variable",
+  "regenerate_variable",
+  "apply_variable_templates",
+  "import_variables",
+  "set_env_file_managed",
+  "delete_variable",
+  "list_variable_templates",
+  "set_variable_template",
+  "delete_variable_template",
+];
+const NEW_PROFILE_MAIL_TOOLS = [
+  "list_notifications",
+  "get_unread_notification_count",
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "get_notification_preferences",
+  "set_notification_preferences",
+  "get_my_profile",
+  "update_my_profile",
+  "set_my_status",
+  "clear_my_status",
+  "set_my_accent_color",
+  "set_my_motif",
+  "set_my_time_zone",
+  "set_my_locale",
+  "remove_my_avatar",
+  "is_mail_configured",
+  "list_mail",
+  "get_mail",
+  "get_mail_source",
+  "delete_mail",
+  "get_mailpit_settings",
+  "save_mailpit_settings",
+  "test_mailpit_connection",
+  "list_db_client_history",
+  "list_saved_queries",
+  "create_saved_query",
+  "update_saved_query",
+  "delete_saved_query",
+];
+const NEW_PEOPLE_TOOLS = [
+  "list_users",
+  "get_access_matrix",
+  "list_invitations",
+  "invite_user",
+  "resend_invitation",
+  "revoke_invitation",
+  "bulk_revoke_invitations",
+  "update_user_role",
+  "update_user_profile",
+  "remove_user_avatar",
+  "offboard_user",
+  "delete_user",
+  "bulk_delete_users",
+];
+const NEW_PROJECT_TOOLS = [
+  "create_project",
+  "update_project",
+  "delete_project",
+  "list_project_groups",
+  "create_project_group",
+  "rename_project_group",
+  "reorder_project_group",
+  "merge_project_groups",
+  "delete_project_group",
+  "list_project_members",
+  "list_member_candidates",
+  "add_project_member",
+  "remove_project_member",
+  "list_project_sources",
+  "add_project_source",
+  "remove_project_source",
+  "set_component_branch",
+];
+const NEW_SERVER_TOOLS = [
+  "get_server_usage",
+  "get_server_authorized_line",
+  "suggest_server_entry_port",
+  "get_server_preflight",
+  "run_server_preflight",
+  "check_server_disk",
+  "check_server_key_login",
+  "move_server_to_key",
+  "reinstall_server_key",
+  "trust_server_host_key",
+  "test_server_connection",
+  "create_server",
+  "update_server",
+  "delete_server",
+  "bulk_delete_servers",
+  "list_database_hosts",
+  "create_database_host",
+  "set_database_host_network",
+  "delete_database_host",
+];
+const NEW_PROXMOX_TOOLS = [
+  "list_proxmox_connections",
+  "preview_proxmox_connection",
+  "test_proxmox_connection",
+  "list_discovered_proxmox_guests",
+  "suggest_proxmox_links",
+  "get_proxmox_adopt_defaults",
+  "create_proxmox_connection",
+  "update_proxmox_connection",
+  "trust_proxmox_certificate",
+  "delete_proxmox_connection",
+  "sync_proxmox",
+  "adopt_proxmox_guest",
+  "hide_proxmox_guest",
+  "unhide_proxmox_guest",
+  "link_server_to_proxmox_guest",
+  "unlink_server_from_proxmox_guest",
+  "update_server_address_from_proxmox",
+];
+const NEW_TUNNEL_TOOLS = [
+  "list_tunnels",
+  "get_tunnel",
+  "get_tunnel_routes",
+  "list_tunnel_origin_candidates",
+  "list_cloudflare_zones",
+  "get_s3_connection_location",
+  "list_remote_tunnels",
+  "get_cloudflare_account",
+  "verify_cloudflare_account",
+  "list_cloudflare_account_tunnels",
+  "list_cloudflare_access_policies",
+  "list_cloudflare_identity_providers",
+  "test_cloudflare_zone",
+  "create_tunnel",
+  "update_tunnel",
+  "create_tunnel_route",
+  "attach_tunnel_network",
+  "create_cloudflare_zone",
+  "update_cloudflare_zone",
+  "register_remote_tunnel",
+  "save_cloudflare_account",
+  "delete_tunnel",
+  "delete_tunnel_route",
+  "delete_cloudflare_zone",
+  "delete_remote_tunnel",
+];
+const NEW_FILE_TOOLS = [
+  "list_server_files",
+  "get_server_folder_stats",
+  "read_server_file",
+  "save_server_file",
+  "create_server_folder",
+  "rename_server_file",
+  "move_server_file",
+  "copy_server_file",
+  "compress_server_files",
+  "delete_server_file",
+  "run_command",
+];
+const NEW_SETUP_CATALOG_TOOLS = [
+  "get_provisioning",
+  "start_provisioning",
+  "detect_setup_repository",
+  "search_setup_repositories",
+  "get_setup_options",
+  "list_setup_access_policies",
+  "get_setup_copy_source",
+  "preview_environment_setup",
+  "create_environment_setup",
+  "preview_new_environment",
+  "create_new_environment",
+  "list_service_catalog",
+  "get_service_catalog_overview",
+  "get_catalog_service",
+  "preview_service_pipeline",
+  "get_active_service_build",
+  "register_services",
+  "start_service_build",
+  "commit_service_pipeline_file",
+  "rotate_service_notify_secret",
+];
+const NEW_ADMIN_TOOLS = [
+  "get_instance_backup_attention",
+  "get_instance_backups",
+  "run_instance_backup",
+  "acknowledge_instance_backup",
+  "save_instance_backup_settings",
+  "get_backup_destination",
+  "save_backup_destination",
+  "test_backup_destination",
+  "clear_backup_destination",
+  "get_instance_updates",
+  "check_instance_updates",
+  "save_instance_update_settings",
+  "get_instance_ssh_key",
+  "get_instance_ssh_key_authorized_line",
+  "rotate_instance_ssh_key",
+  "move_all_servers_to_key",
+  "get_branding",
+  "save_branding",
+  "remove_brand_logo",
+  "get_mcp_settings",
+  "set_mcp_enabled",
+  "list_environment_archives",
+  "get_assistant_settings",
+  "save_assistant_settings",
+  "get_assistant_usage",
+  "test_assistant_connection",
+  "list_ci_connections",
+  "list_ci_connection_options",
+  "list_ci_repositories",
+  "verify_ci_connection",
+  "update_ci_connection",
+  "list_jira_connections",
+  "get_jira_connection",
+  "create_jira_connection",
+  "update_jira_connection",
+  "delete_jira_connection",
+  "test_jira_connection",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -290,9 +520,10 @@ describe("the existing agent tools as actions", () => {
     for (const name of names) {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
-    // The 45, the new DB client, database, deploy, environment, issue, run
-    // and clock tools, and the pinned-context variants of five Assistant
-    // reads.
+    // The 45, the new DB client, database, deploy, environment, issue, run,
+    // clock, knowledge, variable, people, project, server, Proxmox, tunnel, file,
+    // command, setup, provisioning, service catalog and admin tools, and the
+    // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
         NEW_DB_CLIENT_TOOLS.length +
@@ -300,6 +531,17 @@ describe("the existing agent tools as actions", () => {
         NEW_DEPLOY_TOOLS.length +
         NEW_ENVIRONMENT_TOOLS.length +
         NEW_ISSUE_AREA_TOOLS.length +
+        NEW_KNOWLEDGE_TOOLS.length +
+        NEW_VARIABLE_TOOLS.length +
+        NEW_PROFILE_MAIL_TOOLS.length +
+        NEW_PEOPLE_TOOLS.length +
+        NEW_PROJECT_TOOLS.length +
+        NEW_SERVER_TOOLS.length +
+        NEW_PROXMOX_TOOLS.length +
+        NEW_TUNNEL_TOOLS.length +
+        NEW_FILE_TOOLS.length +
+        NEW_SETUP_CATALOG_TOOLS.length +
+        NEW_ADMIN_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -466,7 +708,18 @@ describe("the classification of the 45 tools", () => {
           !NEW_DATABASE_TOOLS.includes(a.mcpName) &&
           !NEW_DEPLOY_TOOLS.includes(a.mcpName) &&
           !NEW_ENVIRONMENT_TOOLS.includes(a.mcpName) &&
-          !NEW_ISSUE_AREA_TOOLS.includes(a.mcpName)
+          !NEW_ISSUE_AREA_TOOLS.includes(a.mcpName) &&
+          !NEW_KNOWLEDGE_TOOLS.includes(a.mcpName) &&
+          !NEW_VARIABLE_TOOLS.includes(a.mcpName) &&
+          !NEW_PROFILE_MAIL_TOOLS.includes(a.mcpName) &&
+          !NEW_PEOPLE_TOOLS.includes(a.mcpName) &&
+          !NEW_PROJECT_TOOLS.includes(a.mcpName) &&
+          !NEW_SERVER_TOOLS.includes(a.mcpName) &&
+          !NEW_PROXMOX_TOOLS.includes(a.mcpName) &&
+          !NEW_TUNNEL_TOOLS.includes(a.mcpName) &&
+          !NEW_FILE_TOOLS.includes(a.mcpName) &&
+          !NEW_SETUP_CATALOG_TOOLS.includes(a.mcpName) &&
+          !NEW_ADMIN_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

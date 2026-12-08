@@ -8,7 +8,10 @@ import {
   scopeGrantRole,
 } from "@/lib/access-scope";
 import type { WriteVia } from "@/lib/activity";
-import { consumedApproval } from "@/lib/approvals/consumed";
+import {
+  consumedApproval,
+  verifiedStrongReadGrant,
+} from "@/lib/approvals/consumed";
 import {
   assertStrongSession,
   orgGrantAllows,
@@ -21,6 +24,7 @@ import {
 import {
   canOrg,
   canOrgAccess,
+  canOrgAccessTarget,
   type OrgPermissions,
   type ProjectPermissions,
   type ProjectRole,
@@ -244,4 +248,109 @@ export async function requireApprovedOrgPermissionIn(
 ): Promise<void> {
   if (!canOrgAccess(scope.orgRole, perms)) throw new ForbiddenError();
   if (!(await verifiedApproval(scope, via))?.strong) throw weakSignIn();
+}
+
+/**
+ * Whether the call stands on a strong sign-in for a strong org right: a UI
+ * call (no `via`) on its session's sign-in (AccessScope.strongSignIn); an
+ * agent's write on the strong one-shot approval it consumed (verified as
+ * verifiedApproval does); an agent's read on its binding's active
+ * strong-read grant (verified against the store: the person's own, for this
+ * channel and MCP client or Assistant conversation). A grant never stands
+ * for a write, an approval never for a read.
+ */
+async function signedInStrongly(
+  scope: AccessScope,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<boolean> {
+  if (!via) return scope.strongSignIn === true;
+  if (mode === "write") {
+    return (await verifiedApproval(scope, via))?.strong === true;
+  }
+  if (!via.strongReadGrant) return false;
+  return verifiedStrongReadGrant(via.strongReadGrant.proof, {
+    userId: scope.userId,
+    channel: via.channel,
+    bindingKey: via.channel === "mcp" ? via.clientId : via.conversationId,
+  });
+}
+
+/**
+ * The strong seam of the scope-taking cores (batch 12b): requireOrgPermissionIn's
+ * check, where the strong sign-in a strong-only org right needs is the
+ * session's for a UI call, the consumed strong approval for an agent's
+ * write (`mode: "write"`), and the active strong-read grant for an agent's
+ * read (`mode: "read"`). The plain 403 when the role lacks the right, the
+ * coded strong-sign-in 403 when only the strength is missing.
+ */
+export async function requireStrongOrgPermissionIn(
+  scope: AccessScope,
+  perms: OrgPermissions,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<void> {
+  return requireStrongTargetIn(scope, perms, false, via, mode);
+}
+
+/**
+ * assertStrongSession for a scope-taking core, where the UI asks for a
+ * strong sign-in without a strong org right (a variable import): the same
+ * strength the strong seam reads, by `via` and `mode`. The coded
+ * strong-sign-in 403 when it is missing.
+ */
+export async function requireStrongSignInIn(
+  scope: AccessScope,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<void> {
+  if (!(await signedInStrongly(scope, via, mode))) throw weakSignIn();
+}
+
+/**
+ * requireStrongOrgPermissionIn for one target: a restricted one (an
+ * infra-only server, the instance backup bucket) takes the org role alone,
+ * without the engineer grant (lib/permissions#canOrgAccessTarget).
+ */
+export async function requireStrongTargetIn(
+  scope: AccessScope,
+  perms: OrgPermissions,
+  infraOnly: boolean,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<void> {
+  if (!canOrgAccessTarget(scope.orgRole, perms, infraOnly)) {
+    throw new ForbiddenError();
+  }
+  if (!requiresStrongSignIn(perms)) return;
+  if (!(await signedInStrongly(scope, via, mode))) throw weakSignIn();
+}
+
+/**
+ * lib/authz#orgGrantAllows for a scope-taking core: the job role holds
+ * `perms` (the engineer grant does not count) and, for a strong-only right,
+ * the call stands on a strong sign-in as the strong seam reads it (by `via`
+ * and `mode`). Never throws: for a branch the UI takes only when allowed.
+ */
+export async function orgGrantAllowsIn(
+  scope: AccessScope,
+  perms: OrgPermissions,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<boolean> {
+  if (!canOrg(scope.orgRole, perms)) return false;
+  return !requiresStrongSignIn(perms) || signedInStrongly(scope, via, mode);
+}
+
+/**
+ * lib/authz#orgGrantRole for a scope-taking core: the job role when the
+ * call stands on a strong sign-in (the session's for a UI call, the strong
+ * approval or strong-read grant for an agent's, by `mode`), else none.
+ */
+export async function orgGrantRoleIn(
+  scope: AccessScope,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<AccessScope["orgRole"] | null> {
+  return (await signedInStrongly(scope, via, mode)) ? scope.orgRole : null;
 }

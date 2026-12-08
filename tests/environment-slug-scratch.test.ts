@@ -96,6 +96,14 @@ async function rootSql() {
   };
 }
 
+/** Fill from template as the signed-in session's scope (the route's call). */
+async function sessionApplyTemplate() {
+  const { applyTemplateFor } = await import("@/server/services/variables");
+  const { accessScopeFromSession } = await import("@/lib/access-scope");
+  return async (environmentId: string) =>
+    applyTemplateFor(await accessScopeFromSession(), environmentId);
+}
+
 describe.skipIf(!enabled)("environment slug renames on Postgres", () => {
   let sql: ReturnType<typeof postgres>;
   let previousUrl: string | undefined;
@@ -485,7 +493,7 @@ describe.skipIf(!enabled)("environment slug renames on Postgres", () => {
       await sql`insert into app_variable_templates (app_id, name, kind, default_value)
         values (${APP}, 'STACK_NAME', 'plain', 'kes-{envSlug}')`;
       for (const slug of renames) await rename(ENV_A, slug);
-      const { applyTemplate } = await import("@/server/services/variables");
+      const applyTemplate = await sessionApplyTemplate();
       expect(await applyTemplate(ENV_A)).toMatchObject({
         added: ["STACK_NAME"],
       });
@@ -519,7 +527,7 @@ describe.skipIf(!enabled)("environment slug renames on Postgres", () => {
       await sql`delete from app_variable_templates`;
       await sql`insert into app_variable_templates (app_id, name, kind, default_value)
         values (${APP}, 'STACK_NAME', 'plain', 'kes-{envSlug}')`;
-      const { applyTemplate } = await import("@/server/services/variables");
+      const applyTemplate = await sessionApplyTemplate();
       await applyTemplate(ENV_A);
       const [row] = await sql<{ value: string }[]>`
         select value from environment_variables

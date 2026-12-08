@@ -128,39 +128,33 @@ describe("route parity", () => {
     }
   });
 
-  it("defers the 12b areas and keeps the permanent exclusions permanent", () => {
-    const deferred = (key: string) => exclusionFor(key)?.until === "12b";
+  it("brings the 12b areas to agents and keeps the permanent exclusions permanent", () => {
+    // Every exclusion is permanent: none carries a pending marker.
     const permanent = (key: string) => {
       const exclusion = exclusionFor(key);
-      return exclusion !== undefined && exclusion.until === undefined;
+      return exclusion !== undefined && !("until" in exclusion);
     };
-    // 12b: servers, Proxmox, tunnels, Cloudflare, S3, explorer, terminal,
-    // people and roles, projects and members, notifications, profile, mail,
-    // knowledge, variables, admin and instance.
+    expect(
+      routeExclusions.filter((e) => "until" in e).map((e) => e.path)
+    ).toEqual([]);
+    // Admin and instance (batch 12b): actions now.
     for (const key of [
-      "POST /api/servers/create-server",
-      "POST /api/proxmox/sync",
-      "GET /api/tunnels/get-tunnels",
-      "PUT /api/cloudflare-account",
-      "GET /api/s3-connections/get-s3-connection-location",
-      "GET /api/explorer/list-entries",
-      "POST /api/users/invite-user",
-      "POST /api/project-members/add-project-member",
-      "GET /api/notifications/list-notifications",
-      "POST /api/profile/update-profile",
-      "GET /api/mail/list-mail",
-      "POST /api/knowledge/create-collection",
-      "GET /api/environments/:id/variables",
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",
-      // Ruling 37: the person's DB client history and saved queries.
-      "GET /api/db-client/history",
-      "GET /api/db-client/saved-queries",
-      "POST /api/db-client/saved-queries",
-      "PATCH /api/db-client/saved-queries/:id",
-      "DELETE /api/db-client/saved-queries/:id",
+      "GET /api/integrations/jira/get-jira-connections",
     ]) {
-      expect(deferred(key), key).toBe(true);
+      expect(routeActionMap[key], key).toMatch(/^admin\./);
+    }
+    // Permanent (batch 12b): the instance restore and update requests, the
+    // secrets-key check and the Jira webhook URL.
+    for (const key of [
+      "POST /api/instance/backups/:id/restore",
+      "POST /api/instance/updates/apply",
+      "POST /api/instance/updates/restore-safety-backup",
+      "POST /api/instance/backups/verify-key",
+      "GET /api/integrations/jira/get-jira-webhook-url",
+    ]) {
+      expect(permanent(key), key).toBe(true);
     }
     // Permanent: sign-in and sessions, OAuth consent, approval decisions,
     // push devices, inbound webhooks, the terminal ticket, binary uploads
@@ -172,6 +166,12 @@ describe("route parity", () => {
       "POST /api/approvals/:id/decide",
       "POST /api/notifications/subscriptions",
       "POST /api/jira/webhook/:token",
+      // Live feeds and the Microsoft photo import (batch 12b).
+      "GET /api/notifications/stream",
+      "GET /api/environments/:environmentId/mail/events",
+      "POST /api/avatars/microsoft",
+      // The old-link redirect helper (batch 12b).
+      "GET /api/service-catalog/legacy-apps/:appKey",
       "POST /api/deploy-hooks/builds",
       "POST /api/terminal/ticket",
       "POST /api/issues/:id/attachments",

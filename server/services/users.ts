@@ -9,8 +9,14 @@ import {
   max,
 } from "drizzle-orm";
 import { assertNotLastAdmin } from "@/lib/access";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireOrgPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { userNameOf } from "@/lib/activity-names";
+import { viaActivityData } from "@/lib/activity-via";
 import { listActiveAdminIds } from "@/lib/admins";
 import { assignableUsersWhere, ORG_WIDE_ASSIGNEE_ROLES } from "@/lib/assignees";
 import {
@@ -39,6 +45,13 @@ import { activeStatus } from "@/lib/user-display";
 import { getLocale } from "@/server/context";
 import { badRequest } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
+import {
+  type PeopleOutcome,
+  refusalMessage,
+  refusedPeople,
+  respondPeople,
+} from "@/server/services/people-outcome";
 
 const INVITE_EXPIRES_HOURS = 48;
 
@@ -247,8 +260,8 @@ export async function listAssignableUsersAcrossProjects(): Promise<
   }));
 }
 
-export async function listUsers() {
-  await requireOrgPermission({ user: ["list"] });
+export async function listUsersFor(scope: AccessScope) {
+  requireOrgPermissionIn(scope, { user: ["list"] });
   // Last-active is derived from the most recent session touch per user
   // (better-auth bumps sessions.updatedAt on activity/refresh); users with no
   // session yet come back null ("never signed in"). projectCount counts
@@ -278,45 +291,89 @@ export async function listUsers() {
     .orderBy(userTable.name);
 }
 
+export async function listUsers() {
+  return listUsersFor(await accessScopeFromSession());
+}
+
 export type UserListRow = Awaited<ReturnType<typeof listUsers>>[number];
 
-export async function listPendingInvitations() {
-  await requireOrgPermission({ user: ["invite"] });
+/**
+ * The pending invitations (a strong read: an agent reads them under its
+ * strong-read grant). The columns are listed so the invitation's token, which
+ * lets its holder accept it, never leaves the server, for the UI or an agent.
+ */
+export async function listPendingInvitationsFor(
+  scope: AccessScope,
+  via?: WriteVia
+) {
+  await requireStrongOrgPermissionIn(scope, { user: ["invite"] }, via, "read");
   // Include expired invitations too — admins should be able to see them and
   // either resend or revoke. The UI flags expired rows with a badge.
   return db
-    .select()
+    .select({
+      id: invitations.id,
+      email: invitations.email,
+      name: invitations.name,
+      role: invitations.role,
+      invitedById: invitations.invitedById,
+      expiresAt: invitations.expiresAt,
+      createdAt: invitations.createdAt,
+    })
     .from(invitations)
     .where(isNull(invitations.acceptedAt))
     .orderBy(invitations.createdAt);
 }
 
-export async function inviteUser(input: {
-  email: string;
-  name: string;
-  role: string;
-}): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ user: ["invite"] });
-  const t = await getServerTranslator("actionErrors");
+export async function listPendingInvitations() {
+  return listPendingInvitationsFor(await accessScopeFromSession());
+}
+
+/** The signed-in person's name, as an invitation email names its sender. */
+async function inviterNameOf(userId: string): Promise<string> {
+  return (await userNameOf(userId)) ?? "";
+}
+
+/** The email an invitation sends: a failure leaves the invitation stored. */
+async function sendInvitation(
+  inviterId: string,
+  invitation: { email: string; name: string; token: string }
+): Promise<boolean> {
+  const baseUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+  // Inherit the inviter's current locale so the recipient lands on the same
+  // language they were invited in.
+  const locale = getLocale();
+  try {
+    await sendInvitationEmail(invitation.email, {
+      recipientName: invitation.name,
+      inviterName: await inviterNameOf(inviterId),
+      inviteUrl: `${baseUrl}/${locale}/accept-invite/${invitation.token}`,
+      expiresInHours: INVITE_EXPIRES_HOURS,
+    });
+    return true;
+  } catch (err) {
+    console.error("Failed to send invitation email:", err);
+    return false;
+  }
+}
+
+export async function inviteUserFor(
+  scope: AccessScope,
+  input: { email: string; name: string; role: string },
+  via?: WriteVia
+): Promise<PeopleOutcome<{ email: string; role: OrgRole }>> {
+  await requireStrongOrgPermissionIn(scope, { user: ["invite"] }, via, "write");
 
   // The invite must name one of the ORG_ROLES; an unknown string is refused
   // rather than quietly turned into the `staff` floor.
-  if (!isOrgRole(input.role)) {
-    return { success: false, message: t("invalidInput") };
-  }
+  if (!isOrgRole(input.role)) return refusedPeople("invalidInput");
   const role: OrgRole = input.role;
 
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
 
-  if (!email || !name) {
-    return { success: false, message: t("nameAndEmailRequired") };
-  }
+  if (!email || !name) return refusedPeople("nameAndEmailRequired");
   if (!isAllowedEmail(email)) {
-    return {
-      success: false,
-      message: t("domainNotAllowed", { domain: ALLOWED_EMAIL_DOMAIN }),
-    };
+    return refusedPeople("domainNotAllowed", { domain: ALLOWED_EMAIL_DOMAIN });
   }
 
   const existing = await db
@@ -325,9 +382,7 @@ export async function inviteUser(input: {
     .where(eq(userTable.email, email))
     .limit(1);
 
-  if (existing.length > 0) {
-    return { success: false, message: t("emailAlreadyRegistered") };
-  }
+  if (existing.length > 0) return refusedPeople("emailAlreadyRegistered");
 
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(
@@ -346,60 +401,60 @@ export async function inviteUser(input: {
       name,
       role,
       token,
-      invitedById: session.user.id,
+      invitedById: scope.userId,
       expiresAt,
     });
   });
 
-  const baseUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
-  // Inherit the inviter's current locale so the recipient lands on the same
-  // language they were invited in.
-  const locale = getLocale();
-  const inviteUrl = `${baseUrl}/${locale}/accept-invite/${token}`;
-
-  try {
-    await sendInvitationEmail(email, {
-      recipientName: name,
-      inviterName: session.user.name,
-      inviteUrl,
-      expiresInHours: INVITE_EXPIRES_HOURS,
-    });
-  } catch (err) {
-    console.error("Failed to send invitation email:", err);
-    return { success: false, message: t("emailSendFailed") };
+  if (!(await sendInvitation(scope.userId, { email, name, token }))) {
+    return refusedPeople("emailSendFailed");
   }
 
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "user.invited",
     entityType: "access",
-    data: { email, role },
+    data: { email, role, ...viaActivityData(via) },
   });
 
-  return { success: true, message: t("emailSent") };
+  return { ok: true, email, role };
 }
 
-export async function updateUserRole(input: {
-  userId: string;
+export async function inviteUser(input: {
+  email: string;
+  name: string;
   role: string;
 }): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ user: ["set-role"] });
-  const t = await getServerTranslator("actionErrors");
+  return respondPeople(
+    await inviteUserFor(await accessScopeFromSession(), input),
+    "emailSent"
+  );
+}
 
-  if (session.user.id === input.userId) {
-    return { success: false, message: t("cannotChangeOwnRole") };
+export async function updateUserRoleFor(
+  scope: AccessScope,
+  input: { userId: string; role: string },
+  via?: WriteVia
+): Promise<PeopleOutcome<{ from: string; to: OrgRole }>> {
+  await requireStrongOrgPermissionIn(
+    scope,
+    { user: ["set-role"] },
+    via,
+    "write"
+  );
+
+  if (scope.userId === input.userId) {
+    return refusedPeople("cannotChangeOwnRole");
   }
 
   // Only the org roles (lib/permissions ORG_ROLES) are assignable.
   // An unrecognised string is rejected outright instead of being silently
   // rewritten, so a bad client can't quietly change a role.
-  if (!isOrgRole(input.role)) {
-    return { success: false, message: t("invalidInput") };
-  }
+  if (!isOrgRole(input.role)) return refusedPeople("invalidInput");
   const role: OrgRole = input.role;
 
   if (!assertNotLastAdmin(await listActiveAdminIds(), input.userId, role)) {
-    return { success: false, message: t("cannotRemoveLastAdmin") };
+    return refusedPeople("cannotRemoveLastAdmin");
   }
   const [before] = await db
     .select({ role: userTable.role, name: userTable.name })
@@ -417,19 +472,32 @@ export async function updateUserRole(input: {
     .where(eq(userTable.id, input.userId))
     .returning({ id: userTable.id });
 
-  if (result.length === 0) {
-    return { success: false, message: t("errorGeneric") };
-  }
+  if (result.length === 0) return refusedPeople("errorGeneric");
 
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "user.roleChanged",
     entityType: "access",
     entityId: input.userId,
-    data: { user: before?.name ?? "?", from: before?.role ?? "?", to: role },
+    data: {
+      user: before?.name ?? "?",
+      from: before?.role ?? "?",
+      to: role,
+      ...viaActivityData(via),
+    },
   });
 
-  return { success: true, message: t("roleUpdated") };
+  return { ok: true, from: before?.role ?? "?", to: role };
+}
+
+export async function updateUserRole(input: {
+  userId: string;
+  role: string;
+}): Promise<ActionResponse> {
+  return respondPeople(
+    await updateUserRoleFor(await accessScopeFromSession(), input),
+    "roleUpdated"
+  );
 }
 
 // Admin recovery for a user who lost their authenticator: remove the TOTP
@@ -485,13 +553,14 @@ async function deleteUserWithUploads(
   await Promise.all(keys.map(removeStoredUpload));
 }
 
-export async function deleteUser(userId: string): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ user: ["delete"] });
-  const t = await getServerTranslator("actionErrors");
+export async function deleteUserFor(
+  scope: AccessScope,
+  userId: string,
+  via?: WriteVia
+): Promise<PeopleOutcome> {
+  await requireStrongOrgPermissionIn(scope, { user: ["delete"] }, via, "write");
 
-  if (session.user.id === userId) {
-    return { success: false, message: t("cannotDeleteSelf") };
-  }
+  if (scope.userId === userId) return refusedPeople("cannotDeleteSelf");
 
   // Snapshot the name before the row is gone, for the activity feed.
   const [target] = await db
@@ -499,49 +568,74 @@ export async function deleteUser(userId: string): Promise<ActionResponse> {
     .from(userTable)
     .where(eq(userTable.id, userId))
     .limit(1);
+  if (!target) return refusedPeople("unknownUser");
 
   const ctx = await auth.$context;
   await deleteUserWithUploads(ctx, userId);
 
-  if (target) {
+  await recordActivity({
+    actorId: scope.userId,
+    action: "user.deleted",
+    entityType: "access",
+    entityId: userId,
+    data: { user: target.name, email: target.email, ...viaActivityData(via) },
+  });
+
+  return { ok: true };
+}
+
+export async function deleteUser(userId: string): Promise<ActionResponse> {
+  return respondPeople(
+    await deleteUserFor(await accessScopeFromSession(), userId),
+    "userDeleted"
+  );
+}
+
+export async function revokeInvitationFor(
+  scope: AccessScope,
+  invitationId: string,
+  via?: WriteVia
+): Promise<PeopleOutcome<{ revoked: number }>> {
+  await requireStrongOrgPermissionIn(scope, { user: ["invite"] }, via, "write");
+  const removed = await db
+    .delete(invitations)
+    .where(eq(invitations.id, invitationId))
+    .returning({ id: invitations.id, email: invitations.email });
+  await recordRevoked(scope.userId, removed, via);
+  return { ok: true, revoked: removed.length };
+}
+
+async function recordRevoked(
+  actorId: string,
+  removed: { id: string; email: string }[],
+  via: WriteVia | undefined
+): Promise<void> {
+  for (const inv of removed) {
     await recordActivity({
-      actorId: session.user.id,
-      action: "user.deleted",
+      actorId,
+      action: "user.invitationRevoked",
       entityType: "access",
-      entityId: userId,
-      data: { user: target.name, email: target.email },
+      entityId: inv.id,
+      data: { email: inv.email, ...viaActivityData(via) },
     });
   }
-
-  return { success: true, message: t("userDeleted") };
 }
 
 export async function revokeInvitation(
   invitationId: string
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ user: ["invite"] });
-  const t = await getServerTranslator("actionErrors");
-  const removed = await db
-    .delete(invitations)
-    .where(eq(invitations.id, invitationId))
-    .returning({ id: invitations.id, email: invitations.email });
-  for (const inv of removed) {
-    await recordActivity({
-      actorId: session.user.id,
-      action: "user.invitationRevoked",
-      entityType: "access",
-      entityId: inv.id,
-      data: { email: inv.email },
-    });
-  }
-  return { success: true, message: t("invitationRevoked") };
+  return respondPeople(
+    await revokeInvitationFor(await accessScopeFromSession(), invitationId),
+    "invitationRevoked"
+  );
 }
 
-export async function resendInvitation(
-  invitationId: string
-): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ user: ["invite"] });
-  const t = await getServerTranslator("actionErrors");
+export async function resendInvitationFor(
+  scope: AccessScope,
+  invitationId: string,
+  via?: WriteVia
+): Promise<PeopleOutcome<{ email: string }>> {
+  await requireStrongOrgPermissionIn(scope, { user: ["invite"] }, via, "write");
 
   const [inv] = await db
     .select()
@@ -549,9 +643,7 @@ export async function resendInvitation(
     .where(eq(invitations.id, invitationId))
     .limit(1);
 
-  if (!inv || inv.acceptedAt) {
-    return { success: false, message: t("invitationInvalid") };
-  }
+  if (!inv || inv.acceptedAt) return refusedPeople("invitationInvalid");
 
   const existing = await db
     .select({ id: userTable.id })
@@ -559,9 +651,7 @@ export async function resendInvitation(
     .where(eq(userTable.email, inv.email))
     .limit(1);
 
-  if (existing.length > 0) {
-    return { success: false, message: t("emailAlreadyRegistered") };
-  }
+  if (existing.length > 0) return refusedPeople("emailAlreadyRegistered");
 
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(
@@ -573,31 +663,34 @@ export async function resendInvitation(
     .set({ token, expiresAt })
     .where(eq(invitations.id, invitationId));
 
-  const baseUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
-  const locale = getLocale();
-  const inviteUrl = `${baseUrl}/${locale}/accept-invite/${token}`;
-
-  try {
-    await sendInvitationEmail(inv.email, {
-      recipientName: inv.name,
-      inviterName: session.user.name,
-      inviteUrl,
-      expiresInHours: INVITE_EXPIRES_HOURS,
-    });
-  } catch (err) {
-    console.error("Failed to resend invitation email:", err);
-    return { success: false, message: t("emailSendFailed") };
+  if (
+    !(await sendInvitation(scope.userId, {
+      email: inv.email,
+      name: inv.name,
+      token,
+    }))
+  ) {
+    return refusedPeople("emailSendFailed");
   }
 
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "user.invitationResent",
     entityType: "access",
     entityId: inv.id,
-    data: { email: inv.email },
+    data: { email: inv.email, ...viaActivityData(via) },
   });
 
-  return { success: true, message: t("emailSent") };
+  return { ok: true, email: inv.email };
+}
+
+export async function resendInvitation(
+  invitationId: string
+): Promise<ActionResponse> {
+  return respondPeople(
+    await resendInvitationFor(await accessScopeFromSession(), invitationId),
+    "emailSent"
+  );
 }
 
 export type BulkUsersResult =
@@ -615,15 +708,20 @@ export type BulkUsersResult =
  * its own ID). Partial success is allowed: one failure doesn't block the
  * rest, matching the bulk-servers behavior.
  */
-export async function bulkDeleteUsers(ids: string[]): Promise<BulkUsersResult> {
-  const session = await requireOrgPermission({ user: ["delete"] });
-  const t = await getServerTranslator("actionErrors");
+export async function bulkDeleteUsersFor(
+  scope: AccessScope,
+  ids: string[],
+  via?: WriteVia
+): Promise<
+  PeopleOutcome<{ deleted: number; skippedSelf: boolean; failedIds: string[] }>
+> {
+  await requireStrongOrgPermissionIn(scope, { user: ["delete"] }, via, "write");
 
-  const targets = ids.filter((id) => id !== session.user.id);
+  const targets = ids.filter((id) => id !== scope.userId);
   const skippedSelf = targets.length !== ids.length;
 
   if (targets.length === 0) {
-    return { success: true, deleted: 0, skippedSelf, failed: [] };
+    return { ok: true, deleted: 0, skippedSelf, failedIds: [] };
   }
 
   // Snapshot names before the rows are gone, for the activity feed.
@@ -642,7 +740,7 @@ export async function bulkDeleteUsers(ids: string[]): Promise<BulkUsersResult> {
 
   const ctx = await auth.$context;
   let deleted = 0;
-  const failed: { id: string; message: string }[] = [];
+  const failedIds: string[] = [];
   for (const id of targets) {
     try {
       await deleteUserWithUploads(ctx, id);
@@ -650,52 +748,73 @@ export async function bulkDeleteUsers(ids: string[]): Promise<BulkUsersResult> {
       const target = names.get(id);
       if (target) {
         await recordActivity({
-          actorId: session.user.id,
+          actorId: scope.userId,
           action: "user.deleted",
           entityType: "access",
           entityId: id,
-          data: { user: target.name, email: target.email },
+          data: {
+            user: target.name,
+            email: target.email,
+            ...viaActivityData(via),
+          },
         });
       }
     } catch (error) {
       console.error(`Failed to delete user ${id}:`, error);
-      failed.push({ id, message: t("errorGeneric") });
+      failedIds.push(id);
     }
   }
-  return { success: true, deleted, skippedSelf, failed };
+  return { ok: true, deleted, skippedSelf, failedIds };
+}
+
+export async function bulkDeleteUsers(ids: string[]): Promise<BulkUsersResult> {
+  const outcome = await bulkDeleteUsersFor(await accessScopeFromSession(), ids);
+  if (!outcome.ok) {
+    return { success: false, message: await refusalMessage(outcome) };
+  }
+  const t = await getServerTranslator("actionErrors");
+  return {
+    success: true,
+    deleted: outcome.deleted,
+    skippedSelf: outcome.skippedSelf,
+    failed: outcome.failedIds.map((id) => ({ id, message: t("errorGeneric") })),
+  };
 }
 
 export type BulkInvitationsResult =
   | { success: true; revoked: number }
   | { success: false; message: string };
 
-export async function bulkRevokeInvitations(
-  ids: string[]
-): Promise<BulkInvitationsResult> {
-  const session = await requireOrgPermission({ user: ["invite"] });
-  const t = await getServerTranslator("actionErrors");
-  if (ids.length === 0) {
-    return { success: true, revoked: 0 };
-  }
+export async function bulkRevokeInvitationsFor(
+  scope: AccessScope,
+  ids: string[],
+  via?: WriteVia
+): Promise<PeopleOutcome<{ revoked: number }>> {
+  await requireStrongOrgPermissionIn(scope, { user: ["invite"] }, via, "write");
+  if (ids.length === 0) return { ok: true, revoked: 0 };
   try {
     const result = await db
       .delete(invitations)
       .where(inArray(invitations.id, ids))
       .returning({ id: invitations.id, email: invitations.email });
-    for (const inv of result) {
-      await recordActivity({
-        actorId: session.user.id,
-        action: "user.invitationRevoked",
-        entityType: "access",
-        entityId: inv.id,
-        data: { email: inv.email },
-      });
-    }
-    return { success: true, revoked: result.length };
+    await recordRevoked(scope.userId, result, via);
+    return { ok: true, revoked: result.length };
   } catch (error) {
     console.error("Failed to bulk-revoke invitations:", error);
-    return { success: false, message: t("errorGeneric") };
+    return refusedPeople("errorGeneric");
   }
+}
+
+export async function bulkRevokeInvitations(
+  ids: string[]
+): Promise<BulkInvitationsResult> {
+  const outcome = await bulkRevokeInvitationsFor(
+    await accessScopeFromSession(),
+    ids
+  );
+  return outcome.ok
+    ? { success: true, revoked: outcome.revoked }
+    : { success: false, message: await refusalMessage(outcome) };
 }
 
 /**

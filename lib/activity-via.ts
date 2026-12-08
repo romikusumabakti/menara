@@ -28,24 +28,29 @@ const ASSISTANT_CLIENT = "Assistant";
 /**
  * The `via` a tool core records on its activity row: the MCP client (name
  * and id), or the Assistant and its conversation, plus the approval the
- * call consumed. A UI call records none.
+ * call consumed (and a strong read's grant, which no row records). A UI
+ * call records none.
  */
 export function writeViaOf(
   ctx: Pick<ActionContext, "via" | "approvalId" | "approval">
 ): WriteVia | undefined {
   const { via, approvalId, approval } = ctx;
-  // The proof travels only with the approval it belongs to.
-  const consumed = approvalId
-    ? {
-        approvalId,
-        ...(approval?.id === approvalId && {
-          approvalProof: {
-            actionId: approval.actionId,
-            inputHash: approval.inputHash,
-          },
-        }),
-      }
-    : {};
+  // The proof travels only with the approval it belongs to; a strong
+  // read's grant, with the read (its core verifies it).
+  const consumed = {
+    ...(approvalId
+      ? {
+          approvalId,
+          ...(approval?.id === approvalId && {
+            approvalProof: {
+              actionId: approval.actionId,
+              inputHash: approval.inputHash,
+            },
+          }),
+        }
+      : {}),
+    ...(via.strongReadGrant && { strongReadGrant: via.strongReadGrant }),
+  };
   if (via.channel === "ui") return undefined;
   // An agent call without its client or conversation would share one
   // binding (DB client session, approvals) with others: an adapter bug.

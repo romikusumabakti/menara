@@ -1,0 +1,135 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "de6b349d-ebc0-4493-a02a-37b397aa9192",
+  "prevIds": [
+    "c426e08a-72f0-408e-afe1-99bc44c57b37"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "agent_approvals",
+        "kind"
+      ],
+      "writes": [
+        "s|col|public.agent_approvals.kind",
+        "n|col|public.agent_approvals.kind",
+        "e|col|public.agent_approvals.kind"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "agent_approvals",
+        "revoked_at"
+      ],
+      "writes": [
+        "s|col|public.agent_approvals.revoked_at",
+        "n|col|public.agent_approvals.revoked_at",
+        "e|col|public.agent_approvals.revoked_at"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "agent_approvals"
+      ],
+      "writes": [
+        "s|ck|public.agent_approvals.agent_approvals_kind_check",
+        "n|ck|public.agent_approvals.agent_approvals_kind_check",
+        "e|ck|public.agent_approvals.agent_approvals_kind_check",
+        "n|con|public.agent_approvals.agent_approvals_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|col|public.agent_approvals.kind"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "agent_approvals"
+      ],
+      "writes": [
+        "s|ck|public.agent_approvals.agent_approvals_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.agent_approvals",
+        "n|sch|public",
+        "n|col|public.agent_approvals.status",
+        "e|col|public.agent_approvals.status"
+      ],
+      "sqlHash": "e102a6d4aad063b5"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'call'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "revoked_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "agent_approvals",
+        "name": "agent_approvals_kind_check",
+        "value": "\"kind\" in ('call', 'strongReads')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"agent_approvals\",\"agent_approvals_status_check\"]",
+      "set": {
+        "value": "\"status\" in ('pending', 'approved', 'denied', 'expired', 'consumed', 'revoked')"
+      }
+    }
+  ]
+}

@@ -1,6 +1,11 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { assertStrongSession, requireProjectPermission } from "@/lib/authz";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import type { WriteVia } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { variableKindEnum } from "@/lib/db/schema";
 import { describeDbError } from "@/lib/secrets-migration";
@@ -32,6 +37,7 @@ import {
   type ServerEnvStatus,
 } from "@/lib/variables/server-env";
 import { CodedHTTPException } from "@/server/errors";
+import { requireStrongSignInIn } from "@/server/services/database-actor";
 import {
   audit,
   encode,
@@ -154,13 +160,34 @@ function issueError(issue: ImportIssue): CodedHTTPException {
   );
 }
 
-async function requireImport(environmentId: string) {
-  const { session } = await requireProjectPermission(
+/**
+ * The import's checks: both permissions and the strong sign-in — the
+ * session's for the UI, an agent's consumed strong approval for its save
+ * (the reviews are the UI's alone: they show values read from servers).
+ */
+async function requireImportIn(
+  scope: AccessScope,
+  environmentId: string,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+) {
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     IMPORT_PERMISSIONS
   );
-  assertStrongSession(session);
-  return { session, env: await requireEnvironment(environmentId) };
+  await requireStrongSignInIn(scope, via, mode);
+  return requireEnvironment(environmentId);
+}
+
+/** The session's import checks (the reviews, UI only). */
+async function requireImport(environmentId: string) {
+  return requireImportIn(
+    await accessScopeFromSession(),
+    environmentId,
+    undefined,
+    "read"
+  );
 }
 
 /**
@@ -238,7 +265,7 @@ async function readDirs(environmentId: string): Promise<ServerEnvFile[]> {
 export async function readServerImport(
   environmentId: string
 ): Promise<ImportReview & { dirs: ImportDir[] }> {
-  const { env } = await requireImport(environmentId);
+  const env = await requireImport(environmentId);
   const [reads, comparison] = await Promise.all([
     readDirs(env.id),
     loadComparison(env),
@@ -290,7 +317,7 @@ export async function previewTextImport(
   environmentId: string,
   text: string
 ): Promise<ImportReview> {
-  const { env } = await requireImport(environmentId);
+  const env = await requireImport(environmentId);
   const file = parseText(text);
   return review(plan([file], await loadComparison(env)));
 }
@@ -326,11 +353,13 @@ function dirKey(deployDir: string, fingerprint: string): string {
  * Imports the chosen rows: the dirs are re-read (or the text re-parsed) and
  * every row re-validated, then all are written in one transaction or none.
  */
-export async function saveImport(
+export async function saveImportFor(
+  scope: AccessScope,
   environmentId: string,
-  input: z.infer<typeof importSaveInputSchema>
+  input: z.infer<typeof importSaveInputSchema>,
+  via?: WriteVia
 ): Promise<{ imported: number; overwritten: number }> {
-  const { session, env } = await requireImport(environmentId);
+  const env = await requireImportIn(scope, environmentId, via, "write");
 
   let files: ImportFile[];
   let dirs: string | undefined;
@@ -372,7 +401,7 @@ export async function saveImport(
         kind: w.kind,
         value: encode(w.kind, w.value),
         escrow: w.escrow,
-        updatedBy: session.user.id,
+        updatedBy: scope.userId,
       }))
     );
     // An escrow set since the read: write nothing.
@@ -387,11 +416,17 @@ export async function saveImport(
     .filter((w) => w.overwritten)
     .map((w) => w.name)
     .sort();
-  await audit(session.user.id, env, "variables.imported", {
-    source: input.source,
-    names: names.join(", "),
-    overwritten: overwritten.join(", "),
-    ...(dirs === undefined ? {} : { dirs }),
-  });
+  await audit(
+    scope.userId,
+    env,
+    "variables.imported",
+    {
+      source: input.source,
+      names: names.join(", "),
+      overwritten: overwritten.join(", "),
+      ...(dirs === undefined ? {} : { dirs }),
+    },
+    via
+  );
   return { imported: names.length, overwritten: overwritten.length };
 }

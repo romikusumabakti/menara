@@ -16,6 +16,8 @@
 // a variable unless its environment (a seeded one) has that name. A deleted
 // comment or variable of its own comes back; a deleted comment from the
 // issue fixture (seed-steps/issues, written only with its issue) does not.
+// Comments are matched by author and text, so an edited comment of its own
+// comes back too: the edited one stays and the original text is added again.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   activityLog,
@@ -80,8 +82,8 @@ export type SeededFiles = {
 };
 
 const MINUTE = 60_000;
-// A thread spreads over at least this long (resolved the same day or not).
-const MIN_SPAN = 4 * 24 * 60 * MINUTE;
+// A done issue with no resolution time of its own spreads over this long.
+const DONE_MIN_SPAN = 6 * 60 * MINUTE;
 
 // Roles that see every project (lib/assignees ORG_WIDE_VISIBLE_ROLES).
 const ORG_WIDE = new Set(["admin", "infra", "observer"]);
@@ -212,17 +214,22 @@ async function rolesOf(ctx: SeedContext): Promise<Map<string, string>> {
 
 /**
  * When something `at` (0–1) through the issue's life happened: between its
- * creation and its resolution (or now), over at least a few days where the
- * issue is old enough, never before it was opened and never after now.
+ * creation and now, never before it was opened and never after now. A
+ * resolved or closed issue's life ends just before it was resolved (its
+ * updatedAt, the time of the status change entry), so nothing comes after
+ * the resolution; one resolved with no time of its own (an older seed's
+ * sample issue, updatedAt = createdAt) gets a few hours.
  */
 function lifetime(ctx: SeedContext, row: IssueRow, at: number): Date {
   const start = row.createdAt.getTime();
   const latest = ctx.now.getTime() - MINUTE;
   const done = row.status === "resolved" || row.status === "closed";
-  const end = Math.min(
-    latest,
-    Math.max(done ? row.updatedAt.getTime() : latest, start + MIN_SPAN)
-  );
+  const end = done
+    ? Math.min(
+        latest,
+        Math.max(row.updatedAt.getTime() - MINUTE, start + DONE_MIN_SPAN)
+      )
+    : latest;
   const when = start + at * Math.max(0, end - start);
   return new Date(Math.max(start, Math.min(when, latest)));
 }

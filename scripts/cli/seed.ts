@@ -9,8 +9,10 @@
 // run; the last step (seed-steps/content) fills in issues it can prove are
 // demo data, and the variables of the seed's environments, deduplicating per
 // row (so a deleted content-step comment comes back, a deleted fixture
-// comment does not). So a second run adds only what is missing; it never
-// changes or deletes what a person edited.
+// comment does not; an edited content-step comment no longer matches its
+// author and text, so its original comes back next to the edit). So a second
+// run adds only what is missing; it never changes or deletes what a person
+// edited.
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";

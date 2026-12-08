@@ -717,14 +717,44 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
       join issues i on i.id = c.issue_id join projects p on p.id = i.project_id
       where c.created_at < i.created_at or c.created_at > ${NOW}`;
     expect(outside).toEqual([]);
-    // The 4 sample issues' threads span days, not one moment.
+    // The 4 sample issues' threads spread out, not one moment: days on the
+    // open ones, hours on the done ones (resolved with no time of their own).
     const spans = await sql`
-      select i.number, extract(epoch from max(c.created_at) - min(c.created_at))::int as span
+      select i.number, i.status in ('resolved', 'closed') as done,
+        extract(epoch from max(c.created_at) - min(c.created_at))::int as span
       from issue_comments c join issues i on i.id = c.issue_id
       join projects p on p.id = i.project_id
-      where p.key = 'DEMOPORTAL' and i.number <= 4 group by i.number`;
+      where p.key = 'DEMOPORTAL' and i.number <= 4 group by i.number, i.status`;
     expect(spans).toHaveLength(4);
-    for (const s of spans) expect(s.span).toBeGreaterThan(24 * 3600);
+    for (const s of spans)
+      expect(s.span, `DEMOPORTAL-${s.number}`).toBeGreaterThan(
+        s.done ? 15 * 60 : 24 * 3600
+      );
+  });
+
+  // An older seed's sample issues were resolved with no time of their own
+  // (updatedAt = createdAt); every other done issue has one.
+  it("puts no comment or test run of a done issue after its resolution", async () => {
+    const [{ done }] = (await sql`
+      select count(*)::int as done from issues
+      where status in ('resolved', 'closed') and updated_at > created_at`) as unknown as [
+      { done: number },
+    ];
+    expect(done).toBeGreaterThan(5);
+    const resolvedAt = sql`(
+      select max(a.created_at) from activity_log a
+      where a.entity_id = i.id and a.action = 'issue.status_changed')`;
+    const late = await sql`
+      select p.key, i.number, 'comment' as what from issue_comments c
+      join issues i on i.id = c.issue_id join projects p on p.id = i.project_id
+      where i.status in ('resolved', 'closed') and i.updated_at > i.created_at
+        and (c.created_at > i.updated_at or c.created_at > ${resolvedAt})
+      union all
+      select p.key, i.number, 'test run' from runs r
+      join issues i on i.id = r.issue_id join projects p on p.id = i.project_id
+      where r.kind = 'test' and i.status in ('resolved', 'closed')
+        and i.updated_at > i.created_at and (r.completed_at > i.updated_at or r.completed_at > ${resolvedAt})`;
+    expect(late).toEqual([]);
   });
 
   it("leaves an issue in a demo project alone once it no longer matches the fixture", async () => {

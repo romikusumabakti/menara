@@ -2227,7 +2227,9 @@
     "assistantSettingsIncomplete": "Pilih penyedia, isi API key, model, dan keempat harga (serta base URL untuk endpoint kompatibel OpenAI) sebelum mengaktifkan asisten.",
     "ciTokenMissing": "Koneksi CI ini tidak punya API token.",
     "ciTokenRequiredForUrlChange": "Masukkan API token lagi saat mengubah URL.",
-    "ciConnectionNameTaken": "Nama itu sudah dipakai."
+    "ciConnectionNameTaken": "Nama itu sudah dipakai.",
+    "jiraTokenRequiredForUrlChange": "Masukkan API token lagi saat mengubah base URL: token tersimpan tidak pernah dikirim ke situs baru.",
+    "serverPasswordRequiredForHostChange": "Masukkan password lagi saat mengubah host server ini: password tersimpan tidak pernah dikirim ke host baru."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",

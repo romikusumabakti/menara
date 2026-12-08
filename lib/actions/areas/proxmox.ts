@@ -415,7 +415,7 @@ const updateServerAddress = serverAction({
   mcpName: "update_server_address_from_proxmox",
   mcpTitle: "Take a server's address from its Proxmox guest",
   description:
-    "Set a linked server's IP host to the one static address its guest's config has (never replacing a DNS name; the pinned host key is forgotten, as for update_server). Waits for a strong approval; needs server:manage.",
+    "Set a linked server's IP host to the one static address its guest's config has (never replacing a DNS name; the pinned host key is forgotten, as for update_server). A password server is refused (serverPasswordRequiredForHostChange): its stored password never follows it to a new address, so change its host with update_server and the password. Waits for a strong approval; needs server:manage.",
   input: z.object({ serverId }),
   permission: SERVER_MANAGE,
   strong: true,

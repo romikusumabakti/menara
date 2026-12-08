@@ -2227,7 +2227,9 @@
     "assistantSettingsIncomplete": "启用助手前，请选择提供商，并填写 API 密钥、模型和全部四项价格（OpenAI 兼容端点还需 Base URL）。",
     "ciTokenMissing": "此 CI 连接没有 API 令牌。",
     "ciTokenRequiredForUrlChange": "更改 URL 时请重新输入 API 令牌。",
-    "ciConnectionNameTaken": "该名称已被使用。"
+    "ciConnectionNameTaken": "该名称已被使用。",
+    "jiraTokenRequiredForUrlChange": "更改基础 URL 时请重新输入 API 令牌：已保存的令牌绝不会发送到新站点。",
+    "serverPasswordRequiredForHostChange": "更改此服务器的主机时请重新输入密码：已保存的密码绝不会发送到新主机。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",

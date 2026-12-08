@@ -2227,7 +2227,9 @@
     "assistantSettingsIncomplete": "اختر مزوّدًا وأدخل مفتاح API ونموذجًا والأسعار الأربعة (وعنوان URL أساسيًا لنقطة نهاية متوافقة مع OpenAI) قبل تفعيل المساعد.",
     "ciTokenMissing": "لا يحتوي اتصال CI هذا على رمز API.",
     "ciTokenRequiredForUrlChange": "أدخل رمز API مرة أخرى عند تغيير عنوان URL.",
-    "ciConnectionNameTaken": "هذا الاسم مستخدم بالفعل."
+    "ciConnectionNameTaken": "هذا الاسم مستخدم بالفعل.",
+    "jiraTokenRequiredForUrlChange": "أدخل رمز API مرة أخرى عند تغيير عنوان URL الأساسي: لا يُرسَل الرمز المحفوظ أبدًا إلى موقع جديد.",
+    "serverPasswordRequiredForHostChange": "أدخل كلمة المرور مرة أخرى عند تغيير مضيف هذا الخادم: لا تُرسَل كلمة المرور المحفوظة أبدًا إلى مضيف جديد."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",

@@ -239,8 +239,9 @@ describe("server activity", () => {
   });
 
   it("flags a cleared host key pin when the host moves", async () => {
-    state.selects.push([before]);
-    state.txSelects.push([{ host: "10.0.0.5" }]);
+    // A key server: a password server's move needs the password again.
+    state.selects.push([{ ...before, auth: "key" }]);
+    state.txSelects.push([{ host: "10.0.0.5", auth: "key" }]);
     state.returned.push([{ id: SERVER_ID }]);
     await updateServer(SERVER_ID, { host: "10.0.0.6" });
     expect(state.recorded[0]?.data).toEqual({

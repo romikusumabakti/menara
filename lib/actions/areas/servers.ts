@@ -85,6 +85,7 @@ export const REFUSALS: Record<string, ContentfulStatusCode> = {
   serverDeleteFailed: 502,
   serverInUse: 409,
   keyServerNoPassword: 409,
+  serverPasswordRequiredForHostChange: 400,
   // The key actions (server-keys#refuse).
   notKeyServer: 409,
   keyJobRunning: 409,
@@ -492,7 +493,7 @@ const updateServer = serverAction({
   mcpName: "update_server",
   mcpTitle: "Change a server",
   description:
-    "Change a server's name, host, user, password (password servers only), sftpRoot, placement or infraOnly. Only the fields you send change; a new host forgets the pinned host key. Waits for a strong approval; needs server:manage.",
+    "Change a server's name, host, user, password (password servers only), sftpRoot, placement or infraOnly. Only the fields you send change; a new host forgets the pinned host key, and on a password server needs the password again (serverPasswordRequiredForHostChange). Waits for a strong approval; needs server:manage.",
   input: serverUpdateSchema.extend({
     serverId,
     password: password.optional(),

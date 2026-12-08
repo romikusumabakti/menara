@@ -661,6 +661,40 @@ describe("strong reads", () => {
     expect(JSON.stringify(result)).not.toContain(JIRA_TOKEN);
   });
 
+  it("refuses a new base URL without a new token: the stored one never follows the site", async () => {
+    state.tables.set("jira_connections", [jiraRow()]);
+    approved(true);
+    expect(
+      await runAgentAction(caller(admin), "admin.updateJiraConnection", {
+        connectionId: JIRA,
+        baseUrl: "https://evil.example.com",
+      })
+    ).toMatchObject({
+      status: "refused",
+      code: "jiraTokenRequiredForUrlChange",
+    });
+    expect(
+      state.writes.filter((write) => write.table === "jira_connections")
+    ).toEqual([]);
+    // The same URL (normalized) keeps the token; a new URL with a token goes.
+    for (const input of [
+      { baseUrl: "https://acme.atlassian.net/" },
+      { baseUrl: "https://jira.acme.test", apiToken: JIRA_TOKEN },
+    ]) {
+      const result = await runAgentAction(
+        caller(admin),
+        "admin.updateJiraConnection",
+        { connectionId: JIRA, ...input }
+      );
+      expect(result, JSON.stringify(input.baseUrl)).not.toMatchObject({
+        code: "jiraTokenRequiredForUrlChange",
+      });
+    }
+    expect(
+      state.writes.filter((write) => write.table === "jira_connections")
+    ).toHaveLength(2);
+  });
+
   it("sends a saved site's token only to that site's own base URL", async () => {
     state.tables.set("jira_connections", [jiraRow()]);
     grant();

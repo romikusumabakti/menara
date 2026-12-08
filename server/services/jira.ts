@@ -223,8 +223,7 @@ export async function updateJiraConnectionFor(
     return { success: false, message: t("invalidInput"), code: "invalidInput" };
   }
 
-  // For the activity diff only: a failed read never blocks the update.
-  const before = await bestEffort(async () => {
+  const readRow = async () => {
     const [row] = await db
       .select({
         name: jiraConnections.name,
@@ -235,8 +234,32 @@ export async function updateJiraConnectionFor(
       .from(jiraConnections)
       .where(eq(jiraConnections.id, id))
       .limit(1);
-    return row && { ...row, baseUrl: withoutCredentials(row.baseUrl) };
-  }, undefined);
+    return row;
+  };
+  // For the activity diff (a failed read never blocks the update) and the
+  // base URL check below.
+  const stored = await bestEffort(readRow, undefined);
+  const before = stored && {
+    ...stored,
+    baseUrl: withoutCredentials(stored.baseUrl),
+  };
+
+  // The stored token must not follow the site to another host: a new base
+  // URL needs the token again (as a CI connection's does).
+  if (parsed.data.baseUrl && !parsed.data.apiToken) {
+    const current = stored ?? (await readRow());
+    if (
+      current &&
+      normalizeBaseUrl(parsed.data.baseUrl) !==
+        normalizeBaseUrl(current.baseUrl)
+    ) {
+      return {
+        success: false,
+        message: t("jiraTokenRequiredForUrlChange"),
+        code: "jiraTokenRequiredForUrlChange",
+      };
+    }
+  }
 
   const patch: Record<string, unknown> = {
     ...parsed.data,

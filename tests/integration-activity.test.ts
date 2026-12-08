@@ -367,6 +367,7 @@ describe("Jira connection activity", () => {
     state.returned.push([{ id: JIRA_ID, name: "ACME Jira" }]);
     await updateJiraConnection(JIRA_ID, {
       baseUrl: "https://user:s3cretpw@jira2.example.com",
+      apiToken: JIRA_TOKEN,
     });
     expect(state.recorded[0]?.data).toMatchObject({
       baseUrlFrom: "https://jira.example.com",

@@ -380,7 +380,19 @@ export async function updateServerFor(
   if (settingPassword && before?.auth === "key") {
     return failed(t, "keyServerNoPassword");
   }
+  // The stored password must not follow the server to another host (as a
+  // connection test's must not): a new host needs the password again. A key
+  // server's key only signs a challenge.
+  const passwordFollowsHost = (current: { host: string; auth: string }) =>
+    patch.host !== undefined &&
+    current.host !== patch.host &&
+    current.auth === "password" &&
+    !settingPassword;
+  if (before && passwordFollowsHost(before)) {
+    return failed(t, "serverPasswordRequiredForHostChange");
+  }
   let hostKeyCleared = false;
+  let passwordRequired = false;
   try {
     const write = (
       tx: Pick<typeof db, "update">,
@@ -405,10 +417,15 @@ export async function updateServerFor(
         ? await write(db)
         : await db.transaction(async (tx) => {
             const [current] = await tx
-              .select({ host: servers.host })
+              .select({ host: servers.host, auth: servers.auth })
               .from(servers)
               .where(eq(servers.id, id))
               .for("update");
+            // Moved to the password since it was read: nothing is written.
+            if (current && passwordFollowsHost(current)) {
+              passwordRequired = true;
+              return [];
+            }
             const moved = current !== undefined && current.host !== newHost;
             hostKeyCleared = moved;
             // The old name's stored lookup does not describe the new host;
@@ -424,6 +441,9 @@ export async function updateServerFor(
                 : {}
             );
           });
+    if (passwordRequired) {
+      return failed(t, "serverPasswordRequiredForHostChange");
+    }
     if (!updated) return failed(t, "serverNotFound");
     // Shown fields as from -> to; the password only as "changed".
     const changes = before

@@ -135,6 +135,7 @@ export const REFUSALS: Record<string, ContentfulStatusCode> = {
   ciTokenRequiredForUrlChange: 400,
   ciConnectionNameTaken: 400,
   jiraNotFound: 404,
+  jiraTokenRequiredForUrlChange: 400,
   jiraCreateFailed: 502,
   jiraUpdateFailed: 502,
   jiraDeleteFailed: 502,
@@ -985,7 +986,7 @@ const updateJiraConnection = adminAction({
   mcpName: "update_jira_connection",
   mcpTitle: "Change a Jira site",
   description:
-    "Change a Jira site's name, base URL, flavor, email or API token (write-only; left out, the stored one is kept); only the fields you send change. Waits for a strong approval; needs integration:manage.",
+    "Change a Jira site's name, base URL, flavor, email or API token (write-only; left out, the stored one is kept); only the fields you send change. A new base URL needs the API token again (jiraTokenRequiredForUrlChange). Waits for a strong approval; needs integration:manage.",
   input: z.object({ connectionId: jiraConnectionId, ...jiraFields }),
   permission: INTEGRATION_MANAGE,
   strong: true,

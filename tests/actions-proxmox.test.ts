@@ -1041,14 +1041,33 @@ describe("guests and links", () => {
     expect(state.writes).toEqual([]);
   });
 
+  it("refuses a password server's new address: its password never follows it", async () => {
+    approved(true);
+    state.lookups = [
+      [{ host: "10.20.0.5", proxmoxGuestId: GUEST }],
+      [guestRow()],
+      [{ name: "acme-node", host: "10.20.0.5", auth: "password" }],
+    ];
+    expect(
+      await runAgentAction(caller(admin), "proxmox.updateServerAddress", {
+        serverId: SERVER,
+      })
+    ).toMatchObject({
+      status: "refused",
+      code: "serverPasswordRequiredForHostChange",
+    });
+    expect(state.writes).toEqual([]);
+    expect(state.activity).toEqual([]);
+  });
+
   it("takes the address from the linked guest through the server update core", async () => {
     approved(true);
     state.lookups = [
       [{ host: "10.20.0.5", proxmoxGuestId: GUEST }],
       [guestRow()],
       // updateServerFor: the row before, then the locked current row.
-      [{ name: "acme-node", host: "10.20.0.5", auth: "password" }],
-      [{ host: "10.20.0.5" }],
+      [{ name: "acme-node", host: "10.20.0.5", auth: "key" }],
+      [{ host: "10.20.0.5", auth: "key" }],
     ];
     expect(
       await runAgentAction(caller(admin), "proxmox.updateServerAddress", {

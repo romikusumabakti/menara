@@ -2227,7 +2227,9 @@
     "assistantSettingsIncomplete": "Elige un proveedor e introduce una clave de API, un modelo y los cuatro precios (y una URL base para un endpoint compatible con OpenAI) antes de activar el asistente.",
     "ciTokenMissing": "Esta conexión de CI no tiene token de API.",
     "ciTokenRequiredForUrlChange": "Vuelve a introducir el token de API al cambiar la URL.",
-    "ciConnectionNameTaken": "Ese nombre ya está en uso."
+    "ciConnectionNameTaken": "Ese nombre ya está en uso.",
+    "jiraTokenRequiredForUrlChange": "Vuelve a introducir el token de API al cambiar la URL base: el guardado nunca se envía a un sitio nuevo.",
+    "serverPasswordRequiredForHostChange": "Vuelve a introducir la contraseña al cambiar el host de este servidor: la guardada nunca se envía a un host nuevo."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",

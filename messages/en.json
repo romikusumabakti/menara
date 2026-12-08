@@ -2227,7 +2227,9 @@
     "assistantSettingsIncomplete": "Choose a provider, enter an API key, a model and all four prices (and a base URL for an OpenAI-compatible endpoint) before enabling the assistant.",
     "ciTokenMissing": "This CI connection has no API token.",
     "ciTokenRequiredForUrlChange": "Enter the API token again when changing the URL.",
-    "ciConnectionNameTaken": "That name is already in use."
+    "ciConnectionNameTaken": "That name is already in use.",
+    "jiraTokenRequiredForUrlChange": "Enter the API token again when changing the base URL: the stored one is never sent to a new site.",
+    "serverPasswordRequiredForHostChange": "Enter the password again when changing this server's host: the stored one is never sent to a new host."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",

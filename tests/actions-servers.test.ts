@@ -677,6 +677,36 @@ describe("adding and changing a server", () => {
     expect(state.writes).toEqual([]);
   });
 
+  it("refuses a password server's new host without the password, for the UI too", async () => {
+    approved(true);
+    state.lookups = [
+      [{ name: "acme-node", host: "10.0.0.5", auth: "password" }],
+    ];
+    expect(
+      await runAgentAction(caller(admin), "servers.update", {
+        serverId: SERVER,
+        host: "10.0.0.99",
+      })
+    ).toMatchObject({
+      status: "refused",
+      code: "serverPasswordRequiredForHostChange",
+    });
+    state.lookups = [
+      [{ name: "acme-node", host: "10.0.0.5", auth: "password" }],
+    ];
+    expect(
+      await servers.updateServerFor(strongAdminUi, SERVER, {
+        host: "10.0.0.99",
+      })
+    ).toEqual({
+      success: false,
+      message: "serverPasswordRequiredForHostChange",
+      code: "serverPasswordRequiredForHostChange",
+    });
+    expect(state.writes).toEqual([]);
+    expect(state.activity).toEqual([]);
+  });
+
   it("answers the UI the same coded refusal", async () => {
     state.lookups = [[{ name: "acme-node", host: "10.0.0.5", auth: "key" }]];
     expect(

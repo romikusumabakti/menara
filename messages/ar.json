@@ -3162,7 +3162,8 @@
     "databasePreviousCopyAdopted": "{actor} احتفظ بقاعدة البيانات الموجودة على الخادم كإصدار سابق لـ {database} في {environment}",
     "savedQueryCreated": "حفظ {actor} استعلام SQL «{name}»",
     "savedQueryUpdated": "غيّر {actor} استعلام SQL المحفوظ «{name}»",
-    "savedQueryDeleted": "حذف {actor} استعلام SQL المحفوظ «{name}»"
+    "savedQueryDeleted": "حذف {actor} استعلام SQL المحفوظ «{name}»",
+    "proxmoxSynced": "زامن {actor} اتصالات Proxmox ({connections} اتصالات، {guests} ضيوف، {failed} فاشلة)"
   },
   "jira": {
     "title": "Jira",

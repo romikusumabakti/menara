@@ -1020,6 +1020,13 @@ function message(
         actor,
         connection: String(d.connection),
       });
+    case "proxmox.synced":
+      return t("proxmoxSynced", {
+        actor,
+        connections: Number(d.connections),
+        guests: Number(d.guests),
+        failed: Number(d.failed),
+      });
     case "proxmox.connection.certificateTrusted":
       return t("proxmoxConnectionCertificateTrusted", {
         actor,

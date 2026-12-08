@@ -797,6 +797,19 @@ describe("syncing", () => {
       expect.any(Number),
       expect.any(Function)
     );
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "proxmox.synced",
+        actorId: ME,
+        data: expect.objectContaining({
+          connections: 2,
+          guests: 3,
+          failed: 1,
+          viaChannel: "mcp",
+          approvalId: "approval-7",
+        }),
+      }),
+    ]);
   });
 
   it("answers running true at once while the one-minute sync holds the lock", async () => {
@@ -807,6 +820,18 @@ describe("syncing", () => {
       output: { running: true },
     });
     expect(sync.syncAll).not.toHaveBeenCalled();
+    expect(state.activity).toEqual([]);
+  });
+
+  it("records a person's sync without a via, and the periodic job none", async () => {
+    await connections.syncNowFor(strongAdminUi);
+    expect(state.activity).toHaveLength(1);
+    expect(state.activity[0]).toMatchObject({ action: "proxmox.synced" });
+    expect(JSON.stringify(state.activity[0])).not.toContain("viaChannel");
+    state.activity = [];
+    // The one-minute job calls syncAll itself, never syncNow.
+    await sync.syncAll();
+    expect(state.activity).toEqual([]);
   });
 
   it("refuses the UI's weak sign-in a sync", async () => {

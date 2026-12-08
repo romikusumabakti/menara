@@ -3162,7 +3162,8 @@
     "databasePreviousCopyAdopted": "{actor} menyimpan database yang ditemukan di server sebagai versi sebelumnya dari {database} di {environment}",
     "savedQueryCreated": "{actor} menyimpan query SQL \"{name}\"",
     "savedQueryUpdated": "{actor} mengubah query SQL tersimpan \"{name}\"",
-    "savedQueryDeleted": "{actor} menghapus query SQL tersimpan \"{name}\""
+    "savedQueryDeleted": "{actor} menghapus query SQL tersimpan \"{name}\"",
+    "proxmoxSynced": "{actor} menyinkronkan koneksi Proxmox ({connections} koneksi, {guests} guest, {failed} gagal)"
   },
   "jira": {
     "title": "Jira",

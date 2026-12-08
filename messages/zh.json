@@ -3162,7 +3162,8 @@
     "databasePreviousCopyAdopted": "{actor} 将服务器上发现的数据库保留为 {environment} 上 {database} 的先前版本",
     "savedQueryCreated": "{actor} 保存了 SQL 查询“{name}”",
     "savedQueryUpdated": "{actor} 修改了已保存的 SQL 查询“{name}”",
-    "savedQueryDeleted": "{actor} 删除了已保存的 SQL 查询“{name}”"
+    "savedQueryDeleted": "{actor} 删除了已保存的 SQL 查询“{name}”",
+    "proxmoxSynced": "{actor} 同步了 Proxmox 连接（{connections} 个连接，{guests} 个客户机，{failed} 个失败）"
   },
   "jira": {
     "title": "Jira",

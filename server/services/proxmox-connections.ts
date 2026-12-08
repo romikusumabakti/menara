@@ -546,5 +546,18 @@ export async function syncNowFor(
       results = await syncAll();
     }
   );
-  return ran ? { running: false, results } : { running: true };
+  if (!ran) return { running: true };
+  // A person's or an agent's sync is a write; the one-minute job records none.
+  await recordActivity({
+    actorId: scope.userId,
+    action: "proxmox.synced",
+    entityType: "proxmox_connection",
+    data: {
+      connections: results.length,
+      guests: results.reduce((sum, r) => sum + r.guests, 0),
+      failed: results.filter((r) => r.error).length,
+      ...viaActivityData(via),
+    },
+  });
+  return { running: false, results };
 }

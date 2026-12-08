@@ -3162,7 +3162,8 @@
     "databasePreviousCopyAdopted": "{actor} conservó la base de datos encontrada en el servidor como versión anterior de {database} en {environment}",
     "savedQueryCreated": "{actor} guardó la consulta SQL \"{name}\"",
     "savedQueryUpdated": "{actor} cambió la consulta SQL guardada \"{name}\"",
-    "savedQueryDeleted": "{actor} eliminó la consulta SQL guardada \"{name}\""
+    "savedQueryDeleted": "{actor} eliminó la consulta SQL guardada \"{name}\"",
+    "proxmoxSynced": "{actor} sincronizó las conexiones de Proxmox ({connections} conexiones, {guests} invitados, {failed} con error)"
   },
   "jira": {
     "title": "Jira",

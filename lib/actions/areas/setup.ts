@@ -1,3 +1,4 @@
+import { eq, inArray } from "drizzle-orm";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { type AccessScope, projectRoleIn } from "@/lib/access-scope";
@@ -13,6 +14,8 @@ import type {
   TargetEnvironment,
 } from "@/lib/actions/types";
 import { environmentsBuiltFrom } from "@/lib/apps";
+import { db } from "@/lib/db";
+import { environments, projects } from "@/lib/db/schema";
 import { branchSchema } from "@/lib/deploy/validation";
 import { SETUP_PERMISSIONS } from "@/lib/permissions";
 import {
@@ -182,6 +185,52 @@ async function createReach(
   return { id: null, kind: strictestKind(kinds) ?? null };
 }
 
+/** The kinds an approval names when a create reaches them (not dev/qa/sandbox). */
+const NAMED_KINDS: ReadonlySet<EnvironmentKind | null> = new Set([
+  "release",
+  "prod",
+  "demo",
+  null,
+]);
+
+/**
+ * The approval's target for a create: the release, prod, demo or unset
+ * environments it reaches (its copy source, those its first builds deploy
+ * to), as "KEY/slug (kind)", so the approver sees where the call lands; null
+ * when it reaches none of them.
+ */
+async function reachedEnvironments(
+  copyFromEnvironmentId: string | null | undefined,
+  builds: readonly { componentKey: string; branch: string }[] = []
+): Promise<string | null> {
+  const ids = new Set<string>();
+  if (copyFromEnvironmentId) ids.add(copyFromEnvironmentId);
+  const seen = new Set<string>();
+  for (const { componentKey, branch } of builds) {
+    const key = `${componentKey}\n${branch}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const env of await environmentsBuiltFrom(componentKey, branch)) {
+      if (env.deploysBuild) ids.add(env.environmentId);
+    }
+  }
+  if (ids.size === 0) return null;
+  const rows = await db
+    .select({
+      projectKey: projects.key,
+      slug: environments.slug,
+      kind: environments.kind,
+    })
+    .from(environments)
+    .innerJoin(projects, eq(projects.id, environments.projectId))
+    .where(inArray(environments.id, [...ids]));
+  const named = rows
+    .filter((row) => NAMED_KINDS.has(row.kind ?? null))
+    .map((row) => `${row.projectKey}/${row.slug} (${row.kind ?? "unset"})`)
+    .sort();
+  return named.length > 0 ? named.join(", ") : null;
+}
+
 type SetupSpec<I extends z.ZodType, O> = {
   id: `${string}.${string}`;
   mcpName: string;
@@ -206,6 +255,8 @@ type SetupSpec<I extends z.ZodType, O> = {
   writeOnlyInputs?: readonly string[];
   idempotent?: boolean;
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
+  /** The approval's target (ActionDefinition.summaryTarget). */
+  summaryTarget?: (input: z.infer<I>) => Promise<string | null>;
   run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;
 };
 
@@ -243,6 +294,7 @@ function setupAction<I extends z.ZodType, O>(
       titleKey: `actions.${spec.id}`,
       params: definedParams(spec.params?.(input) ?? {}),
     }),
+    ...(spec.summaryTarget && { summaryTarget: spec.summaryTarget }),
     run: spec.run,
   });
 }
@@ -481,6 +533,7 @@ const create = setupAction({
   risk: "write",
   environment: (input, scope) => createReach(scope, input),
   projectOf: ofProject,
+  summaryTarget: (input) => reachedEnvironments(input.copyFromEnvironmentId),
   writeOnlyInputs: ["variables[].value"],
   params: (input) => ({
     projectId: input.projectId,
@@ -528,6 +581,11 @@ const newEnvironment = setupAction({
   projectOf: ofProject,
   writeOnlyInputs: ["advanced.variables[].value"],
   params: newEnvironmentParams,
+  summaryTarget: async (input) =>
+    reachedEnvironments(
+      input.copyFromEnvironmentId,
+      await firstBuildBranches(input)
+    ),
   run: async (scope, input, ctx) =>
     createNewEnvironmentFor(scope, input, writeViaOf(ctx)),
 });

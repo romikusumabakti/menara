@@ -719,6 +719,33 @@ describe("what an agent's create reaches", () => {
     expect(cores.createNewEnvironmentFor).not.toHaveBeenCalled();
   });
 
+  it("names the release, prod, demo or unset environments the create reaches on its approval", async () => {
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: OTHER_ENV, kind: "prod", deploysBuild: true },
+    ]);
+    // The fake database answers these rows whatever ids are asked for.
+    state.tables.environments = [
+      { projectKey: "ACME", slug: "production", kind: "prod" },
+      { projectKey: "ACME", slug: "dev", kind: "dev" },
+      { projectKey: "ACME", slug: "showcase", kind: "demo" },
+    ];
+    const newEnv = action("setup.newEnvironment");
+    const parsed = newEnv.input.parse(newInput());
+    expect(await newEnv.summaryTarget?.(parsed)).toBe(
+      "ACME/production (prod), ACME/showcase (demo)"
+    );
+    // Nothing reached: no target.
+    apps.environmentsBuiltFrom.mockResolvedValue([]);
+    expect(await newEnv.summaryTarget?.(parsed)).toBeNull();
+    // setup.create reaches its copy source.
+    expect(
+      await action("setup.create").summaryTarget?.({
+        copyFromEnvironmentId: ENV,
+      })
+    ).toBe("ACME/production (prod), ACME/showcase (demo)");
+    expect(await action("setup.create").summaryTarget?.({})).toBeNull();
+  });
+
   it("asks for an approval when a first build deploys to a demo", async () => {
     apps.environmentsBuiltFrom.mockResolvedValue([
       { environmentId: OTHER_ENV, kind: "demo", deploysBuild: true },

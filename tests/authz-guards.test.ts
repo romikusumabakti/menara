@@ -192,6 +192,17 @@ const ORG_SCOPE_CORES: Record<
       wrapper: "getServerById",
       wrapperCall: "serverRowsIn",
     },
+    getServerUsageFor: {
+      check: /requireOrgPermissionIn\(scope, \{ server: \["read"\] \}\)/,
+      wrapper: "getServerUsage",
+    },
+  },
+  // Any job role that works with projects (staff refused), as the UI.
+  "server/services/database-hosts.ts": {
+    listDatabaseHostsFor: {
+      check: /hasProjects\(scope\.orgRole\)/,
+      wrapper: "listDatabaseHosts",
+    },
   },
   "server/services/activity.ts": {
     listActivityFor: {

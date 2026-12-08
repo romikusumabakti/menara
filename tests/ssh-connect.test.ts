@@ -135,8 +135,16 @@ vi.mock("@/lib/ssh-keys", async (importOriginal) => ({
   }),
 }));
 
-vi.mock("@/lib/authz", () => ({
-  requireOrgPermission: async () => ({ user: { id: "user-1" } }),
+// The server cores act on the session's scope: an admin's strong sign-in.
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: "user-1",
+    orgRole: "admin",
+    projectRoles: {},
+    seesAllProjects: true,
+    strongSignIn: true,
+  }),
 }));
 
 vi.mock("@/server/i18n", () => ({

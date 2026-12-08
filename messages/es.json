@@ -5048,7 +5048,26 @@
       "list_project_sources": "Listar las fuentes de un proyecto",
       "add_project_source": "Añadir un servicio a las fuentes de un proyecto",
       "remove_project_source": "Quitar un servicio de las fuentes de un proyecto",
-      "set_component_branch": "Fijar la rama predeterminada de una fuente"
+      "set_component_branch": "Fijar la rama predeterminada de una fuente",
+      "get_server_usage": "Ver los entornos que usan un servidor",
+      "get_server_authorized_line": "Ver la línea authorized_keys de un servidor con clave",
+      "suggest_server_entry_port": "Sugerir un puerto de entrada libre en un servidor",
+      "get_server_preflight": "Ver el análisis previo guardado de un servidor",
+      "run_server_preflight": "Analizar un servidor",
+      "check_server_disk": "Medir ahora los discos de un servidor",
+      "check_server_key_login": "Comprobar el inicio de sesión de un servidor con clave",
+      "move_server_to_key": "Pasar un servidor a la clave SSH",
+      "reinstall_server_key": "Reinstalar la clave SSH en un servidor",
+      "trust_server_host_key": "Confiar en la nueva clave de host de un servidor",
+      "test_server_connection": "Probar una conexión SSH",
+      "create_server": "Añadir un servidor",
+      "update_server": "Cambiar un servidor",
+      "delete_server": "Eliminar un servidor",
+      "bulk_delete_servers": "Eliminar varios servidores",
+      "list_database_hosts": "Listar los hosts de bases de datos",
+      "create_database_host": "Registrar un host de bases de datos",
+      "set_database_host_network": "Definir la red Docker de un host de bases de datos",
+      "delete_database_host": "Quitar un host de bases de datos"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5665,7 +5684,22 @@
       "get": "Ver un resumen"
     },
     "servers": {
-      "list": "Listar servidores"
+      "list": "Listar servidores",
+      "usage": "Ver los entornos que usan un servidor",
+      "authorizedLine": "Ver la línea authorized_keys de un servidor con clave",
+      "freePort": "Sugerir un puerto de entrada libre en un servidor",
+      "preflight": "Ver el análisis previo guardado de un servidor",
+      "runPreflight": "Analizar un servidor",
+      "checkDisk": "Medir ahora los discos de un servidor",
+      "checkKeyLogin": "Comprobar el inicio de sesión de un servidor con clave",
+      "moveToKey": "Pasar un servidor a la clave SSH",
+      "reinstallKey": "Reinstalar la clave SSH en un servidor",
+      "trustHostKey": "Confiar en la nueva clave de host de un servidor",
+      "testConnection": "Probar una conexión SSH",
+      "create": "Añadir un servidor",
+      "update": "Cambiar un servidor",
+      "delete": "Eliminar un servidor",
+      "bulkDelete": "Eliminar varios servidores"
     },
     "server": {
       "get": "Ver un servidor"
@@ -5796,6 +5830,12 @@
       "add": "Añadir un servicio a las fuentes de un proyecto",
       "remove": "Quitar un servicio de las fuentes de un proyecto",
       "setComponentBranch": "Fijar la rama predeterminada de una fuente"
+    },
+    "databaseHosts": {
+      "list": "Listar los hosts de bases de datos",
+      "create": "Registrar un host de bases de datos",
+      "updateNetwork": "Definir la red Docker de un host de bases de datos",
+      "delete": "Quitar un host de bases de datos"
     }
   }
 }

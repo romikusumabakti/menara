@@ -5048,7 +5048,26 @@
       "list_project_sources": "عرض مصادر مشروع",
       "add_project_source": "إضافة خدمة إلى مصادر مشروع",
       "remove_project_source": "إزالة خدمة من مصادر مشروع",
-      "set_component_branch": "تعيين الفرع الافتراضي لمصدر"
+      "set_component_branch": "تعيين الفرع الافتراضي لمصدر",
+      "get_server_usage": "عرض البيئات التي تستخدم خادمًا",
+      "get_server_authorized_line": "عرض سطر authorized_keys لخادم بمفتاح",
+      "suggest_server_entry_port": "اقتراح منفذ دخول حر على خادم",
+      "get_server_preflight": "عرض فحص ما قبل التشغيل المحفوظ لخادم",
+      "run_server_preflight": "فحص خادم",
+      "check_server_disk": "قياس أقراص خادم الآن",
+      "check_server_key_login": "التحقق من تسجيل الدخول إلى خادم بمفتاح",
+      "move_server_to_key": "نقل خادم إلى مفتاح SSH",
+      "reinstall_server_key": "إعادة تثبيت مفتاح SSH على خادم",
+      "trust_server_host_key": "الوثوق بمفتاح المضيف الجديد لخادم",
+      "test_server_connection": "اختبار اتصال SSH",
+      "create_server": "إضافة خادم",
+      "update_server": "تعديل خادم",
+      "delete_server": "حذف خادم",
+      "bulk_delete_servers": "حذف عدة خوادم",
+      "list_database_hosts": "عرض مضيفي قواعد البيانات",
+      "create_database_host": "تسجيل مضيف قواعد بيانات",
+      "set_database_host_network": "تعيين شبكة Docker لمضيف قواعد بيانات",
+      "delete_database_host": "إزالة مضيف قواعد بيانات"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5665,7 +5684,22 @@
       "get": "عرض نظرة عامة"
     },
     "servers": {
-      "list": "عرض الخوادم"
+      "list": "عرض الخوادم",
+      "usage": "عرض البيئات التي تستخدم خادمًا",
+      "authorizedLine": "عرض سطر authorized_keys لخادم بمفتاح",
+      "freePort": "اقتراح منفذ دخول حر على خادم",
+      "preflight": "عرض فحص ما قبل التشغيل المحفوظ لخادم",
+      "runPreflight": "فحص خادم",
+      "checkDisk": "قياس أقراص خادم الآن",
+      "checkKeyLogin": "التحقق من تسجيل الدخول إلى خادم بمفتاح",
+      "moveToKey": "نقل خادم إلى مفتاح SSH",
+      "reinstallKey": "إعادة تثبيت مفتاح SSH على خادم",
+      "trustHostKey": "الوثوق بمفتاح المضيف الجديد لخادم",
+      "testConnection": "اختبار اتصال SSH",
+      "create": "إضافة خادم",
+      "update": "تعديل خادم",
+      "delete": "حذف خادم",
+      "bulkDelete": "حذف عدة خوادم"
     },
     "server": {
       "get": "عرض خادم"
@@ -5796,6 +5830,12 @@
       "add": "إضافة خدمة إلى مصادر مشروع",
       "remove": "إزالة خدمة من مصادر مشروع",
       "setComponentBranch": "تعيين الفرع الافتراضي لمصدر"
+    },
+    "databaseHosts": {
+      "list": "عرض مضيفي قواعد البيانات",
+      "create": "تسجيل مضيف قواعد بيانات",
+      "updateNetwork": "تعيين شبكة Docker لمضيف قواعد بيانات",
+      "delete": "إزالة مضيف قواعد بيانات"
     }
   }
 }

@@ -495,6 +495,8 @@ const WRITE_TOOLS = [
   "add_project_source",
   "remove_project_source",
   "set_component_branch",
+  // A disk check through a project using the server (batch 12b).
+  "check_server_disk",
 ];
 // What the UI asks only a session for (the person's own saved views).
 const SIGNED_IN_WRITE_TOOLS = [
@@ -513,6 +515,9 @@ const SIGNED_IN_WRITE_TOOLS = [
   "set_my_locale",
   "remove_my_avatar",
 ];
+// What any role on a visible project may do (a viewer included): a disk
+// check of a server the project uses.
+const ANY_PROJECT_ROLE_WRITE_TOOLS = ["check_server_disk"];
 // The org admins' strong writes: not in WRITE_TOOLS, which the
 // default engineer must be listed (they need integration:manage or
 // server:manage); checked for an admin below.
@@ -545,6 +550,20 @@ const ADMIN_WRITE_TOOLS = [
   "reorder_project_group",
   "merge_project_groups",
   "delete_project_group",
+  // server:manage is admin and infra only.
+  "run_server_preflight",
+  "check_server_key_login",
+  "move_server_to_key",
+  "reinstall_server_key",
+  "trust_server_host_key",
+  "test_server_connection",
+  "create_server",
+  "update_server",
+  "delete_server",
+  "bulk_delete_servers",
+  "create_database_host",
+  "set_database_host_network",
+  "delete_database_host",
 ];
 
 const callBody = (name: string, id = 1) => ({
@@ -1244,9 +1263,13 @@ describe("MCP step-up", () => {
     };
     const names = await toolNames(await token({ scope: "read" }));
     expect(names).toContain("list_issues");
-    // The person's own saved views need only a session: listed to anyone.
+    // The person's own saved views need only a session: listed to anyone;
+    // a disk check, to any role on a project using the server.
     for (const write of WRITE_TOOLS) {
-      if (SIGNED_IN_WRITE_TOOLS.includes(write)) {
+      if (
+        SIGNED_IN_WRITE_TOOLS.includes(write) ||
+        ANY_PROJECT_ROLE_WRITE_TOOLS.includes(write)
+      ) {
         expect(names).toContain(write);
       } else {
         expect(names).not.toContain(write);

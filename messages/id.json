@@ -5048,7 +5048,26 @@
       "list_project_sources": "Daftar source project",
       "add_project_source": "Tambah service ke source project",
       "remove_project_source": "Hapus service dari source project",
-      "set_component_branch": "Atur branch default sebuah source"
+      "set_component_branch": "Atur branch default sebuah source",
+      "get_server_usage": "Lihat environment yang memakai server",
+      "get_server_authorized_line": "Lihat baris authorized_keys server kunci",
+      "suggest_server_entry_port": "Sarankan port masuk yang kosong di server",
+      "get_server_preflight": "Lihat hasil pemindaian preflight server",
+      "run_server_preflight": "Pindai server",
+      "check_server_disk": "Ukur disk server sekarang",
+      "check_server_key_login": "Periksa login server kunci",
+      "move_server_to_key": "Pindahkan server ke kunci SSH",
+      "reinstall_server_key": "Pasang ulang kunci SSH di server",
+      "trust_server_host_key": "Percayai host key baru server",
+      "test_server_connection": "Uji koneksi SSH",
+      "create_server": "Tambah server",
+      "update_server": "Ubah server",
+      "delete_server": "Hapus server",
+      "bulk_delete_servers": "Hapus beberapa server",
+      "list_database_hosts": "Daftar host database",
+      "create_database_host": "Daftarkan host database",
+      "set_database_host_network": "Atur jaringan Docker host database",
+      "delete_database_host": "Hapus host database"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5665,7 +5684,22 @@
       "get": "Lihat ringkasan"
     },
     "servers": {
-      "list": "Daftar server"
+      "list": "Daftar server",
+      "usage": "Lihat environment yang memakai server",
+      "authorizedLine": "Lihat baris authorized_keys server kunci",
+      "freePort": "Sarankan port masuk yang kosong di server",
+      "preflight": "Lihat hasil pemindaian preflight server",
+      "runPreflight": "Pindai server",
+      "checkDisk": "Ukur disk server sekarang",
+      "checkKeyLogin": "Periksa login server kunci",
+      "moveToKey": "Pindahkan server ke kunci SSH",
+      "reinstallKey": "Pasang ulang kunci SSH di server",
+      "trustHostKey": "Percayai host key baru server",
+      "testConnection": "Uji koneksi SSH",
+      "create": "Tambah server",
+      "update": "Ubah server",
+      "delete": "Hapus server",
+      "bulkDelete": "Hapus beberapa server"
     },
     "server": {
       "get": "Lihat server"
@@ -5796,6 +5830,12 @@
       "add": "Tambah service ke source project",
       "remove": "Hapus service dari source project",
       "setComponentBranch": "Atur branch default sebuah source"
+    },
+    "databaseHosts": {
+      "list": "Daftar host database",
+      "create": "Daftarkan host database",
+      "updateNetwork": "Atur jaringan Docker host database",
+      "delete": "Hapus host database"
     }
   }
 }

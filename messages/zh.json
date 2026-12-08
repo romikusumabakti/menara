@@ -5048,7 +5048,26 @@
       "list_project_sources": "列出项目的来源",
       "add_project_source": "将服务添加到项目的来源",
       "remove_project_source": "从项目的来源中移除服务",
-      "set_component_branch": "设置来源的默认分支"
+      "set_component_branch": "设置来源的默认分支",
+      "get_server_usage": "查看使用某台服务器的环境",
+      "get_server_authorized_line": "查看密钥服务器的 authorized_keys 行",
+      "suggest_server_entry_port": "建议服务器上的空闲入口端口",
+      "get_server_preflight": "查看服务器已保存的预检扫描",
+      "run_server_preflight": "扫描服务器",
+      "check_server_disk": "立即测量服务器磁盘",
+      "check_server_key_login": "检查密钥服务器的登录",
+      "move_server_to_key": "将服务器改为使用 SSH 密钥",
+      "reinstall_server_key": "在服务器上重新安装 SSH 密钥",
+      "trust_server_host_key": "信任服务器的新主机密钥",
+      "test_server_connection": "测试 SSH 连接",
+      "create_server": "添加服务器",
+      "update_server": "修改服务器",
+      "delete_server": "删除服务器",
+      "bulk_delete_servers": "删除多台服务器",
+      "list_database_hosts": "列出数据库主机",
+      "create_database_host": "注册数据库主机",
+      "set_database_host_network": "设置数据库主机的 Docker 网络",
+      "delete_database_host": "移除数据库主机"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5665,7 +5684,22 @@
       "get": "查看概览"
     },
     "servers": {
-      "list": "列出服务器"
+      "list": "列出服务器",
+      "usage": "查看使用某台服务器的环境",
+      "authorizedLine": "查看密钥服务器的 authorized_keys 行",
+      "freePort": "建议服务器上的空闲入口端口",
+      "preflight": "查看服务器已保存的预检扫描",
+      "runPreflight": "扫描服务器",
+      "checkDisk": "立即测量服务器磁盘",
+      "checkKeyLogin": "检查密钥服务器的登录",
+      "moveToKey": "将服务器改为使用 SSH 密钥",
+      "reinstallKey": "在服务器上重新安装 SSH 密钥",
+      "trustHostKey": "信任服务器的新主机密钥",
+      "testConnection": "测试 SSH 连接",
+      "create": "添加服务器",
+      "update": "修改服务器",
+      "delete": "删除服务器",
+      "bulkDelete": "删除多台服务器"
     },
     "server": {
       "get": "查看服务器"
@@ -5796,6 +5830,12 @@
       "add": "将服务添加到项目的来源",
       "remove": "从项目的来源中移除服务",
       "setComponentBranch": "设置来源的默认分支"
+    },
+    "databaseHosts": {
+      "list": "列出数据库主机",
+      "create": "注册数据库主机",
+      "updateNetwork": "设置数据库主机的 Docker 网络",
+      "delete": "移除数据库主机"
     }
   }
 }

@@ -1,11 +1,16 @@
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
-import { type OrgScope, requireOrgPermissionIn } from "@/lib/access-scope";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  type OrgScope,
+  requireOrgPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import { bestEffort, joinNames } from "@/lib/activity-names";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
-import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
 import {
@@ -18,7 +23,7 @@ import {
   type Server,
   servers,
 } from "@/lib/db/schema";
-import { normalizeOrgRole } from "@/lib/permissions";
+import { normalizeOrgRole, type OrgPermissions } from "@/lib/permissions";
 import {
   type ServerProxmox,
   serverProxmoxFor,
@@ -40,6 +45,10 @@ import {
   uuidSchema,
 } from "@/lib/validation";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
+
+/** The strong org right every server change needs. */
+const MANAGE: OrgPermissions = { server: ["manage"] };
 
 export type ServerUsage = {
   // The environment that uses this server, with the parts needed to link to its
@@ -52,7 +61,22 @@ export type ServerUsage = {
 };
 
 export async function getServerUsage(serverId: string): Promise<ServerUsage[]> {
-  await requireOrgPermission({ server: ["read"] });
+  const session = await requireSession();
+  return getServerUsageFor(
+    { orgRole: normalizeOrgRole(session.user.role) },
+    serverId
+  );
+}
+
+/**
+ * The environments that use a server, for an explicit scope (server:read, a
+ * weak org read).
+ */
+export async function getServerUsageFor(
+  scope: OrgScope,
+  serverId: string
+): Promise<ServerUsage[]> {
+  requireOrgPermissionIn(scope, { server: ["read"] });
   // The server↔environment relationship now lives on environmentServices (one
   // row per role), not a flat FK triple on environments — join through it and
   // fold the per-role rows back into one entry per environment.
@@ -192,7 +216,7 @@ export async function getServerFor(
 
 export type PreparedServer =
   | { success: true; values: NewServer }
-  | { success: false; message: string };
+  | { success: false; message: string; code: string };
 
 /**
  * A new server's row from the form input, or the translated refusal. Checks
@@ -203,19 +227,20 @@ export async function prepareNewServer(
   data: ServerInput
 ): Promise<PreparedServer> {
   const t = await getServerTranslator("actionErrors");
+  const refused = (code: string) => ({
+    success: false as const,
+    message: t(code),
+    code,
+  });
   const parsed = serverInputSchema.safeParse(data);
-  if (!parsed.success) {
-    return { success: false, message: t("invalidInput") };
-  }
+  if (!parsed.success) return refused("invalidInput");
   const { auth = "password", password, sshFrom, ...fields } = parsed.data;
   if (auth === "key") {
     // Installed by hand: the server signs in with the current key, restricted
     // to the from= address its line was written with. No password at all.
-    if (password !== undefined) {
-      return { success: false, message: t("invalidInput") };
-    }
+    if (password !== undefined) return refused("invalidInput");
     if (sshFrom === undefined || !isValidFrom(sshFrom)) {
-      return { success: false, message: t("invalidFrom") };
+      return refused("invalidFrom");
     }
     const key = await ensureCurrentKey();
     return {
@@ -232,9 +257,7 @@ export async function prepareNewServer(
       },
     };
   }
-  if (sshFrom !== undefined) {
-    return { success: false, message: t("invalidInput") };
-  }
+  if (sshFrom !== undefined) return refused("invalidInput");
   return {
     success: true,
     values: {
@@ -256,7 +279,8 @@ export async function insertServer(
 /** The `server.created` row. Display fields only: never the password. */
 export async function recordServerCreated(
   actorId: string,
-  created: Server
+  created: Server,
+  via?: WriteVia
 ): Promise<void> {
   await recordActivity({
     actorId,
@@ -271,6 +295,7 @@ export async function recordServerCreated(
       placement: created.placement,
       infraOnly: String(created.infraOnly),
       ...(created.sshFrom ? { sshFrom: created.sshFrom } : {}),
+      ...viaActivityData(via),
     },
   });
 }
@@ -278,30 +303,62 @@ export async function recordServerCreated(
 export async function createServer(
   data: ServerInput
 ): Promise<ActionResponse<Server>> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return createServerFor(await accessScopeFromSession(), data);
+}
+
+/**
+ * createServer for an explicit scope (the agent actions): the UI's strong
+ * sign-in, or an agent's strong approval. A refusal carries its code.
+ */
+export async function createServerFor(
+  scope: AccessScope,
+  data: ServerInput,
+  via?: WriteVia
+): Promise<ActionResponse<Server>> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const prepared = await prepareNewServer(data);
   if (!prepared.success) return prepared;
   const t = await getServerTranslator("actionErrors");
   try {
     const created = await insertServer(db, prepared.values);
-    await recordServerCreated(session.user.id, created);
+    await recordServerCreated(scope.userId, created, via);
     return { success: true, data: created, message: t("serverCreated") };
   } catch (error) {
     console.error("Failed to create server:", error);
-    return { success: false, message: t("serverCreateFailed") };
+    return failed(t, "serverCreateFailed");
   }
 }
 
+/** A refusal as the server pages answer it: its words and its code. */
+function failed(
+  t: (key: string) => string,
+  code: string
+): { success: false; message: string; code: string } {
+  return { success: false, message: t(code), code };
+}
+
+/** Also the Proxmox address update's (proxmox-discovery). */
 export async function updateServer(
   id: string,
   data: Partial<NewServer>
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return updateServerFor(await accessScopeFromSession(), id, data);
+}
+
+/**
+ * updateServer for an explicit scope (the agent actions): the UI's strong
+ * sign-in, or an agent's strong approval. A refusal carries its code.
+ */
+export async function updateServerFor(
+  scope: AccessScope,
+  id: string,
+  data: Partial<NewServer>,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const parsed = serverUpdateSchema.safeParse(data);
-  if (!parsed.success) {
-    return { success: false, message: t("invalidInput") };
-  }
+  if (!parsed.success) return failed(t, "invalidInput");
   // Encrypt the password only when the edit actually supplies one; an omitted
   // password means "keep the stored (already-encrypted) value".
   const patch = { ...parsed.data };
@@ -321,7 +378,7 @@ export async function updateServer(
     .where(eq(servers.id, id))
     .limit(1);
   if (settingPassword && before?.auth === "key") {
-    return { success: false, message: t("keyServerNoPassword") };
+    return failed(t, "keyServerNoPassword");
   }
   let hostKeyCleared = false;
   try {
@@ -367,9 +424,7 @@ export async function updateServer(
                 : {}
             );
           });
-    if (!updated) {
-      return { success: false, message: t("serverNotFound") };
-    }
+    if (!updated) return failed(t, "serverNotFound");
     // Shown fields as from -> to; the password only as "changed".
     const changes = before
       ? changedFields(
@@ -390,7 +445,7 @@ export async function updateServer(
       : {};
     if (Object.keys(changes).length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "server.updated",
         entityType: "server",
         entityId: id,
@@ -398,13 +453,14 @@ export async function updateServer(
           server: parsed.data.name ?? before?.name ?? "",
           ...changes,
           ...(hostKeyCleared ? { hostKeyCleared: "true" } : {}),
+          ...viaActivityData(via),
         },
       });
     }
     return { success: true, message: t("serverUpdated") };
   } catch (error) {
     console.error(`Failed to update server ${id}:`, error);
-    return { success: false, message: t("serverUpdateFailed") };
+    return failed(t, "serverUpdateFailed");
   }
 }
 
@@ -415,22 +471,40 @@ export async function updateServer(
  * omitted — the server is then tested with its stored password or its key,
  * and its host key is verified (or pinned) like any other connection.
  */
-export async function testServerConnection(input: {
+export type ServerConnectionTest = {
   host: string;
   username: string;
   password?: string;
   serverId?: string;
   // An unsaved server whose key line was installed by hand.
   auth?: "key";
-}): Promise<
+};
+
+export type ServerConnectionResult =
   | { ok: true }
   | {
       ok: false;
       message: string;
       code?: "passwordRequired" | "hostKeyMismatch";
-    }
-> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+    };
+
+export async function testServerConnection(
+  input: ServerConnectionTest
+): Promise<ServerConnectionResult> {
+  return testServerConnectionFor(await accessScopeFromSession(), input);
+}
+
+/**
+ * testServerConnection for an explicit scope (the agent actions): the UI's
+ * strong sign-in, or an agent's strong approval (the probe may pin a saved
+ * server's first host key, recorded with the agent).
+ */
+export async function testServerConnectionFor(
+  scope: AccessScope,
+  input: ServerConnectionTest,
+  via?: WriteVia
+): Promise<ServerConnectionResult> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
 
   const host = input.host.trim();
@@ -487,7 +561,10 @@ export async function testServerConnection(input: {
     return { ok: false, message: t("passwordRequiredForTest") };
   }
 
-  const result = await testSshConnection(target, { actor: session.user.id });
+  const result = await testSshConnection(target, {
+    actor: scope.userId,
+    ...(via && { via }),
+  });
   if (!result.ok && result.code === "hostKeyMismatch") {
     return {
       ok: false,
@@ -502,7 +579,7 @@ export type BulkDeleteServersResult =
   | {
       success: true;
       deleted: number;
-      failed: { id: string; message: string }[];
+      failed: { id: string; message: string; code: string }[];
     }
   | { success: false; message: string };
 
@@ -515,7 +592,19 @@ export type BulkDeleteServersResult =
 export async function bulkDeleteServers(
   ids: string[]
 ): Promise<BulkDeleteServersResult> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return bulkDeleteServersFor(await accessScopeFromSession(), ids);
+}
+
+/**
+ * bulkDeleteServers for an explicit scope (the agent actions): the UI's
+ * strong sign-in, or an agent's strong approval.
+ */
+export async function bulkDeleteServersFor(
+  scope: AccessScope,
+  ids: string[],
+  via?: WriteVia
+): Promise<BulkDeleteServersResult> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   if (ids.length === 0) {
     return { success: true, deleted: 0, failed: [] };
@@ -533,7 +622,9 @@ export async function bulkDeleteServers(
   const nameOf = new Map(named.map((row) => [row.id, row.name]));
   let deleted = 0;
   const deletedNames: string[] = [];
-  const failed: { id: string; message: string }[] = [];
+  const failures: { id: string; message: string; code: string }[] = [];
+  const fail = (id: string, code: string) =>
+    failures.push({ id, message: t(code), code });
   for (const id of ids) {
     try {
       const result = await db
@@ -544,31 +635,47 @@ export async function bulkDeleteServers(
         deleted += 1;
         deletedNames.push(nameOf.get(id) ?? id);
       } else {
-        failed.push({ id, message: t("serverNotFound") });
+        fail(id, "serverNotFound");
       }
     } catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === "23503") {
-        failed.push({ id, message: t("serverInUse") });
+        fail(id, "serverInUse");
         continue;
       }
       console.error(`Failed to delete server ${id}:`, error);
-      failed.push({ id, message: t("serverDeleteFailed") });
+      fail(id, "serverDeleteFailed");
     }
   }
   if (deleted > 0) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "server.bulkDeleted",
       entityType: "server",
-      data: { servers: joinNames(deletedNames), count: deleted },
+      data: {
+        servers: joinNames(deletedNames),
+        count: deleted,
+        ...viaActivityData(via),
+      },
     });
   }
-  return { success: true, deleted, failed };
+  return { success: true, deleted, failed: failures };
 }
 
 export async function deleteServer(id: string): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ server: ["manage"] });
+  return deleteServerFor(await accessScopeFromSession(), id);
+}
+
+/**
+ * deleteServer for an explicit scope (the agent actions): the UI's strong
+ * sign-in, or an agent's strong approval. A refusal carries its code.
+ */
+export async function deleteServerFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   try {
     const [named] = await db
@@ -579,21 +686,19 @@ export async function deleteServer(id: string): Promise<ActionResponse> {
     await db.delete(servers).where(eq(servers.id, id));
     if (named) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "server.deleted",
         entityType: "server",
         entityId: id,
-        data: { server: named.name },
+        data: { server: named.name, ...viaActivityData(via) },
       });
     }
     return { success: true, message: t("serverDeleted") };
   } catch (error) {
     // FK violation: server is referenced by at least one project.
     const code = (error as { code?: string })?.code;
-    if (code === "23503") {
-      return { success: false, message: t("serverInUse") };
-    }
+    if (code === "23503") return failed(t, "serverInUse");
     console.error(`Failed to delete server ${id}:`, error);
-    return { success: false, message: t("serverDeleteFailed") };
+    return failed(t, "serverDeleteFailed");
   }
 }

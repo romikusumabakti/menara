@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   canPlaceEnvironment,
   type OrgPermissions,
+  type OrgRole,
   type ProjectRole,
 } from "@/lib/permissions";
+import { isStrongSignIn } from "@/lib/sign-in-method";
 
 // Server placement: who may put a new environment on a server. `restricted`
 // keeps today's rule (project environment:create + org server:manage); `open`
@@ -291,6 +293,7 @@ const { createEnvironment, updateEnvironment } = await import(
   "@/server/services/environments"
 );
 const { updateServer } = await import("@/server/services/servers");
+const accessScope = await import("@/lib/access-scope");
 const { serverInputSchema, serverUpdateSchema } = await import(
   "@/lib/validation"
 );
@@ -908,6 +911,22 @@ describe("createEnvironment placement", () => {
 });
 
 describe("server placement field", () => {
+  // updateServer acts on the session's scope; its project access is not
+  // what this table checks, so the scope comes from the state alone.
+  let sessionScope: { mockRestore(): void } | undefined;
+  beforeEach(() => {
+    sessionScope = vi
+      .spyOn(accessScope, "accessScopeFromSession")
+      .mockImplementation(async () => ({
+        userId: state.userId,
+        orgRole: state.orgRole as OrgRole,
+        projectRoles: {},
+        seesAllProjects: false,
+        strongSignIn: isStrongSignIn(state.signInMethod),
+      }));
+  });
+  afterEach(() => sessionScope?.mockRestore());
+
   it("is accepted by the server schemas with the two values only", () => {
     expect(serverUpdateSchema.parse({ placement: "open" })).toEqual({
       placement: "open",

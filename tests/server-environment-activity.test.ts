@@ -39,6 +39,18 @@ vi.mock("@/lib/activity", () => ({
 vi.mock("@/lib/auth", () => ({
   auth: { api: { getSession: async () => null }, handler: vi.fn() },
 }));
+// The cores take the session's scope (accessScopeFromSession); a strong
+// sign-in, as server:manage needs.
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: vi.fn(async () => ({
+    userId: USER_ID,
+    orgRole: "admin",
+    projectRoles: {},
+    seesAllProjects: false,
+    strongSignIn: true,
+  })),
+}));
 
 vi.mock("@/lib/authz", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/authz")>()),

@@ -84,6 +84,11 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_project_members",
   "list_member_candidates",
   "list_project_sources",
+  "get_server_usage",
+  "get_server_authorized_line",
+  "suggest_server_entry_port",
+  "get_server_preflight",
+  "list_database_hosts",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

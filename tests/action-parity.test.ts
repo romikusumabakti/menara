@@ -134,10 +134,9 @@ describe("route parity", () => {
       const exclusion = exclusionFor(key);
       return exclusion !== undefined && exclusion.until === undefined;
     };
-    // 12b: servers, Proxmox, tunnels, Cloudflare, S3, explorer, terminal,
+    // 12b: Proxmox, tunnels, Cloudflare, S3, explorer, terminal,
     // the service catalog, admin and instance.
     for (const key of [
-      "POST /api/servers/create-server",
       "POST /api/proxmox/sync",
       "GET /api/tunnels/get-tunnels",
       "PUT /api/cloudflare-account",

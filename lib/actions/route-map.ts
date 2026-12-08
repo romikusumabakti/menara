@@ -162,6 +162,27 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/project-sources/set-component-branch":
     "projectSources.setComponentBranch",
 
+  // --- Servers and database hosts --------------------------------------------
+  "GET /api/servers/get-server-usage": "servers.usage",
+  "GET /api/servers/:id/authorized-line": "servers.authorizedLine",
+  "GET /api/servers/:id/free-port": "servers.freePort",
+  "GET /api/servers/:id/preflight": "servers.preflight",
+  "POST /api/servers/:id/preflight": "servers.runPreflight",
+  "POST /api/servers/:id/check-disk": "servers.checkDisk",
+  "POST /api/servers/:id/check-key-login": "servers.checkKeyLogin",
+  "POST /api/servers/:id/move-to-key": "servers.moveToKey",
+  "POST /api/servers/:id/reinstall-key": "servers.reinstallKey",
+  "POST /api/servers/:id/trust-host-key": "servers.trustHostKey",
+  "POST /api/servers/create-server": "servers.create",
+  "POST /api/servers/update-server": "servers.update",
+  "POST /api/servers/delete-server": "servers.delete",
+  "POST /api/servers/bulk-delete-servers": "servers.bulkDelete",
+  "POST /api/servers/test-server-connection": "servers.testConnection",
+  "GET /api/database-hosts": "databaseHosts.list",
+  "POST /api/database-hosts": "databaseHosts.create",
+  "PATCH /api/database-hosts/:id": "databaseHosts.updateNetwork",
+  "DELETE /api/database-hosts/:id": "databaseHosts.delete",
+
   // --- Environment mail (Mailpit) --------------------------------------------
   "GET /api/mail/configured": "mail.configured",
   "GET /api/mail/list-mail": "mail.list",

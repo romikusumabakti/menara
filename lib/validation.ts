@@ -2,6 +2,7 @@ import { z } from "zod";
 import { envVarNameSchema } from "@/lib/deploy/validation";
 import { isValidTimeZone } from "@/lib/iana-time-zone";
 import { RESERVED_PROJECT_KEYS } from "@/lib/reserved-paths";
+import { dockerNetworkSchema } from "@/lib/setup/network";
 import type { WorkingHours } from "@/lib/user-display";
 
 export {
@@ -341,6 +342,32 @@ export const environmentUpdateSchema = environmentFields
   .superRefine(checkSharedDbNames);
 // An edit never switches a server's sign-in: that is the key actions' job.
 export const serverUpdateSchema = z.object(serverFields).partial();
+
+// A database host: a Postgres container on a server that environments share
+// (server/services/database-hosts).
+export const databaseHostInputSchema = z.object({
+  serverId: uuidSchema,
+  // A container name as docker accepts it; it is shell-quoted anyway.
+  containerName: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/, "Invalid container name"),
+  // Where backups are written, inside the container.
+  backupPath: z
+    .string()
+    .trim()
+    .min(2)
+    .max(1024)
+    .regex(/^\/[^\0\n]*$/, "Backup path must be absolute"),
+  label: z.string().trim().min(1).max(200),
+  // The Docker network other containers reach it on. Left out, it defaults to
+  // the container's first user-defined network, read when it is verified.
+  network: dockerNetworkSchema.optional(),
+});
+export const databaseHostNetworkSchema = z.object({
+  network: dockerNetworkSchema.nullable(),
+});
+export type DatabaseHostInput = z.infer<typeof databaseHostInputSchema>;
 
 // =========================
 // Issue tracker

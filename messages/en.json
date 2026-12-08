@@ -5048,7 +5048,26 @@
       "list_project_sources": "List a project's sources",
       "add_project_source": "Add a service to a project's sources",
       "remove_project_source": "Remove a service from a project's sources",
-      "set_component_branch": "Set a source's default branch"
+      "set_component_branch": "Set a source's default branch",
+      "get_server_usage": "Get the environments that use a server",
+      "get_server_authorized_line": "Get a key server's authorized_keys line",
+      "suggest_server_entry_port": "Suggest a free entry port on a server",
+      "get_server_preflight": "Get a server's stored preflight scan",
+      "run_server_preflight": "Scan a server",
+      "check_server_disk": "Measure a server's disks now",
+      "check_server_key_login": "Check a key server's login",
+      "move_server_to_key": "Move a server to the SSH key",
+      "reinstall_server_key": "Reinstall the SSH key on a server",
+      "trust_server_host_key": "Trust a server's new host key",
+      "test_server_connection": "Test an SSH connection",
+      "create_server": "Add a server",
+      "update_server": "Change a server",
+      "delete_server": "Delete a server",
+      "bulk_delete_servers": "Delete several servers",
+      "list_database_hosts": "List the database hosts",
+      "create_database_host": "Register a database host",
+      "set_database_host_network": "Set a database host's Docker network",
+      "delete_database_host": "Remove a database host"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5665,7 +5684,22 @@
       "get": "Get an overview"
     },
     "servers": {
-      "list": "List servers"
+      "list": "List servers",
+      "usage": "Get the environments that use a server",
+      "authorizedLine": "Get a key server's authorized_keys line",
+      "freePort": "Suggest a free entry port on a server",
+      "preflight": "Get a server's stored preflight scan",
+      "runPreflight": "Scan a server",
+      "checkDisk": "Measure a server's disks now",
+      "checkKeyLogin": "Check a key server's login",
+      "moveToKey": "Move a server to the SSH key",
+      "reinstallKey": "Reinstall the SSH key on a server",
+      "trustHostKey": "Trust a server's new host key",
+      "testConnection": "Test an SSH connection",
+      "create": "Add a server",
+      "update": "Change a server",
+      "delete": "Delete a server",
+      "bulkDelete": "Delete several servers"
     },
     "server": {
       "get": "Get a server"
@@ -5796,6 +5830,12 @@
       "add": "Add a service to a project's sources",
       "remove": "Remove a service from a project's sources",
       "setComponentBranch": "Set a source's default branch"
+    },
+    "databaseHosts": {
+      "list": "List the database hosts",
+      "create": "Register a database host",
+      "updateNetwork": "Set a database host's Docker network",
+      "delete": "Remove a database host"
     }
   }
 }

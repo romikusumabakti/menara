@@ -16,6 +16,7 @@ import {
   holdsEngineerAnywhere,
   type OrgPermissions,
   type ProjectPermissions,
+  type ProjectRole,
   projectRoleForOrgRole,
   requiresStrongSignIn,
 } from "@/lib/permissions";
@@ -824,6 +825,47 @@ function issueAreaListing(scope: AccessScope): string[] {
   ];
 }
 
+// Batch 12b's server tools: where a server is used is the weak server:read;
+// everything else on servers and database hosts is server:manage (strong,
+// asked at the call), except the database host list (any project user, a
+// read offered on the job role too) and the disk check (also any role on a
+// visible project).
+const SERVER_MANAGE_TOOLS = [
+  "get_server_authorized_line",
+  "suggest_server_entry_port",
+  "get_server_preflight",
+  "run_server_preflight",
+  "check_server_key_login",
+  "move_server_to_key",
+  "reinstall_server_key",
+  "trust_server_host_key",
+  "test_server_connection",
+  "create_server",
+  "update_server",
+  "delete_server",
+  "bulk_delete_servers",
+  "create_database_host",
+  "set_database_host_network",
+  "delete_database_host",
+];
+
+function serversListing(scope: AccessScope): string[] {
+  const manages = canOrgAccess(scope.orgRole, { server: ["manage"] });
+  const projectRead = (role: ProjectRole) =>
+    canProject(role, { project: ["read"] });
+  const onProject = Object.values(scope.projectRoles).some(projectRead);
+  return [
+    ...(canOrgAccess(scope.orgRole, { server: ["read"] })
+      ? ["get_server_usage"]
+      : []),
+    ...(manages ? SERVER_MANAGE_TOOLS : []),
+    ...(manages || onProject ? ["check_server_disk"] : []),
+    ...(onProject || projectRead(projectRoleForOrgRole(scope.orgRole))
+      ? ["list_database_hosts"]
+      : []),
+  ];
+}
+
 function previousListing(scope: AccessScope): string[] {
   const reads = [
     ...autoToolCatalog(buildAssistantViewer(scope)).map((e) => e.name),
@@ -837,6 +879,7 @@ function previousListing(scope: AccessScope): string[] {
     ...profileMailListing(scope),
     ...peopleListing(scope),
     ...projectsListing(scope),
+    ...serversListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

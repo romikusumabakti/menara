@@ -54,7 +54,7 @@ Exclusions are of two kinds:
   environment archive; the Assistant's own chat; and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
-- **Until batch 12b**: servers, database hosts, Proxmox, tunnels,
+- **Until batch 12b**: Proxmox, tunnels,
   Cloudflare, S3, the file explorer and environment provisioning, the service
   catalog, and admin and instance settings (including instance backups and
   their acknowledgement).
@@ -239,6 +239,24 @@ project; sources (`list_project_sources`, `add_project_source`,
 `remove_project_source`, `set_component_branch`) need `environment:create` or
 `environment:update`, and a source an environment still deploys cannot be
 removed.
+
+Servers and database hosts (`servers:write` for the changes):
+`get_server_usage` is the weak `server:read` and `list_database_hosts` is for
+every role that works with projects. Everything else is `server:manage`
+(admins and infra), a strong org right: `get_server_preflight`,
+`suggest_server_entry_port` and `get_server_authorized_line` read under a
+strong-read grant; `run_server_preflight`, `check_server_key_login`,
+`move_server_to_key`, `reinstall_server_key`, `trust_server_host_key`,
+`test_server_connection` (it may pin a saved server's first host key),
+`create_server`, `update_server`, `create_database_host` and
+`set_database_host_network` wait for a strong approval each call;
+`delete_server`, `bulk_delete_servers` and `delete_database_host` are
+irreversible and wait for one too. A password (`create_server`,
+`update_server`, `reinstall_server_key`, `test_server_connection`) is
+write-only. `check_server_disk` takes either of the UI's paths: any role on a
+project with an environment on the server runs it at once; `asServerManager`
+checks as a server manager instead (`server:manage`, a strong approval), also
+for a server no project uses.
 
 The person's own notifications and profile (`profile:write`) act on the
 signed-in person alone: no input names another person, so another person's

@@ -357,6 +357,27 @@ const NEW_PROJECT_TOOLS = [
   "remove_project_source",
   "set_component_branch",
 ];
+const NEW_SERVER_TOOLS = [
+  "get_server_usage",
+  "get_server_authorized_line",
+  "suggest_server_entry_port",
+  "get_server_preflight",
+  "run_server_preflight",
+  "check_server_disk",
+  "check_server_key_login",
+  "move_server_to_key",
+  "reinstall_server_key",
+  "trust_server_host_key",
+  "test_server_connection",
+  "create_server",
+  "update_server",
+  "delete_server",
+  "bulk_delete_servers",
+  "list_database_hosts",
+  "create_database_host",
+  "set_database_host_network",
+  "delete_database_host",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -380,8 +401,8 @@ describe("the existing agent tools as actions", () => {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
     // The 45, the new DB client, database, deploy, environment, issue, run,
-    // clock, knowledge and variable tools, and the pinned-context variants of
-    // five Assistant reads.
+    // clock, knowledge, variable, people, project and server tools, and the
+    // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
         NEW_DB_CLIENT_TOOLS.length +
@@ -394,6 +415,7 @@ describe("the existing agent tools as actions", () => {
         NEW_PROFILE_MAIL_TOOLS.length +
         NEW_PEOPLE_TOOLS.length +
         NEW_PROJECT_TOOLS.length +
+        NEW_SERVER_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -565,7 +587,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_VARIABLE_TOOLS.includes(a.mcpName) &&
           !NEW_PROFILE_MAIL_TOOLS.includes(a.mcpName) &&
           !NEW_PEOPLE_TOOLS.includes(a.mcpName) &&
-          !NEW_PROJECT_TOOLS.includes(a.mcpName)
+          !NEW_PROJECT_TOOLS.includes(a.mcpName) &&
+          !NEW_SERVER_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

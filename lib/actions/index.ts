@@ -15,6 +15,7 @@ import { PROFILE_ACTIONS } from "./areas/profile";
 import { PROJECT_ACTIONS } from "./areas/projects";
 import { READ_ACTIONS } from "./areas/read";
 import { RUN_ACTIONS } from "./areas/runs";
+import { SERVER_ACTIONS } from "./areas/servers";
 import { SERVICE_ACTIONS } from "./areas/services";
 import { VARIABLE_ACTIONS } from "./areas/variables";
 import { type AnyActionDefinition, registerActions } from "./registry";
@@ -40,6 +41,7 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...MAIL_ACTIONS,
   ...PEOPLE_ACTIONS,
   ...PROJECT_ACTIONS,
+  ...SERVER_ACTIONS,
 ];
 
 registerActions([...AGENT_ACTIONS]);

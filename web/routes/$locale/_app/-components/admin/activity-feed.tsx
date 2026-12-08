@@ -343,6 +343,23 @@ function message(
         repo: String(d.repo),
         project: String(d.project),
       });
+    case "serviceCatalog.added":
+      return t("serviceAdded", {
+        actor,
+        service: String(d.componentKey),
+        repo: String(d.repo),
+      });
+    case "serviceCatalog.secretRotated":
+      return t("serviceSecretRotated", {
+        actor,
+        service: String(d.componentKey),
+      });
+    case "serviceCatalog.pipelineFileCommitted":
+      return t("servicePipelineFileCommitted", {
+        actor,
+        service: String(d.componentKey),
+        branches: String(d.branches),
+      });
     case "project.sourceAdded":
       return t("projectSourceAdded", {
         actor,

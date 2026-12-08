@@ -19,6 +19,7 @@ import {
   type ProjectRole,
   projectRoleForOrgRole,
   requiresStrongSignIn,
+  SETUP_PERMISSIONS,
 } from "@/lib/permissions";
 
 // The MCP tools generated from the action registry (lib/mcp/action-tools),
@@ -952,6 +953,72 @@ function filesListing(scope: AccessScope): string[] {
   ];
 }
 
+// Provisioning, the setup wizard and the service catalog (batch 12b): reads
+// by any project role (the org role's too), project writes by a held
+// project role, registration and repository reads by the engineer set, the
+// catalog's management by integration:manage (strong: listed, then asked).
+const SETUP_CATALOG_PROJECT_READS: Record<string, ProjectPermissions> = {
+  get_provisioning: { deploy: ["run"] },
+  get_setup_options: { environment: ["create"] },
+  list_setup_access_policies: { deploy: ["configure"] },
+  get_setup_copy_source: { project: ["read"] },
+  preview_environment_setup: SETUP_PERMISSIONS,
+  preview_new_environment: SETUP_PERMISSIONS,
+  list_service_catalog: { project: ["read"] },
+  get_active_service_build: { deploy: ["view"] },
+};
+const SETUP_CATALOG_PROJECT_WRITES: Record<string, ProjectPermissions> = {
+  start_provisioning: { deploy: ["run"] },
+  create_environment_setup: SETUP_PERMISSIONS,
+  create_new_environment: SETUP_PERMISSIONS,
+  start_service_build: { deploy: ["run"] },
+};
+const SETUP_CATALOG_REGISTRANT_TOOLS = [
+  "detect_setup_repository",
+  "search_setup_repositories",
+  "preview_service_pipeline",
+  "register_services",
+  "start_service_build",
+];
+const SETUP_CATALOG_INTEGRATION_TOOLS = [
+  "preview_new_environment",
+  "create_new_environment",
+  "get_service_catalog_overview",
+  "get_catalog_service",
+  "get_active_service_build",
+  "register_services",
+  "start_service_build",
+  "commit_service_pipeline_file",
+  "rotate_service_notify_secret",
+];
+
+function setupCatalogListing(scope: AccessScope): string[] {
+  const roleRoles = [
+    ...Object.values(scope.projectRoles),
+    projectRoleForOrgRole(scope.orgRole),
+  ];
+  const reads = Object.entries(SETUP_CATALOG_PROJECT_READS)
+    .filter(([, statement]) => roleRoles.some((r) => canProject(r, statement)))
+    .map(([name]) => name);
+  const writes = Object.entries(SETUP_CATALOG_PROJECT_WRITES)
+    .filter(([, statement]) =>
+      Object.values(scope.projectRoles).some((r) => canProject(r, statement))
+    )
+    .map(([name]) => name);
+  return [
+    ...new Set([
+      ...reads,
+      ...writes,
+      ...(holdsEngineerAnywhere(scope.orgRole)
+        ? SETUP_CATALOG_REGISTRANT_TOOLS
+        : []),
+      ...(canOrgAccess(scope.orgRole, { integration: ["manage"] })
+        ? SETUP_CATALOG_INTEGRATION_TOOLS
+        : []),
+    ]),
+  ];
+}
+
 function serversListing(scope: AccessScope): string[] {
   const manages = canOrgAccess(scope.orgRole, { server: ["manage"] });
   const projectRead = (role: ProjectRole) =>
@@ -985,6 +1052,7 @@ function previousListing(scope: AccessScope): string[] {
     ...serversListing(scope),
     ...tunnelsListing(scope),
     ...filesListing(scope),
+    ...setupCatalogListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

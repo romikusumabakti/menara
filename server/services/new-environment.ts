@@ -1,12 +1,12 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
-import {
-  orgGrantAllows,
-  orgGrantRole,
-  requireProjectPermission,
-} from "@/lib/authz";
 import {
   bundleImageFor,
   type RegisterComponentInput,
@@ -58,17 +58,21 @@ import {
   type Registrant,
   registerSetupServices,
   requireRegistrant,
-  triggerComponentBuild,
+  triggerComponentBuildFor,
 } from "@/server/services/apps";
 import {
   getProviderForConnection,
   listConnectionOptions,
 } from "@/server/services/ci-connections";
-import { listProjectAccessPolicies } from "@/server/services/environment-domains";
 import {
-  createEnvironmentSetup,
-  getCopySource,
-  previewEnvironmentSetup,
+  orgGrantAllowsIn,
+  orgGrantRoleIn,
+} from "@/server/services/database-actor";
+import { listProjectAccessPoliciesFor } from "@/server/services/environment-domains";
+import {
+  createEnvironmentSetupFor,
+  getCopySourceFor,
+  previewEnvironmentSetupFor,
   SETUP_PERMISSIONS,
   type SetupCreated,
   type SetupPreview,
@@ -124,7 +128,13 @@ function takenCode(
 }
 
 type Caller = {
+  scope: AccessScope;
+  /** The agent the call came through; none from the UI. */
+  via?: WriteVia;
+  /** A preview reads, a create writes (what stands on a strong sign-in). */
+  mode: "read" | "write";
   userId: string;
+  /** The org role on a strong sign-in only (orgGrantRoleIn). */
   orgRole: string | null | undefined;
   projectRole: ProjectRole;
 };
@@ -139,14 +149,20 @@ function parseInput(raw: unknown): NewEnvironmentInput {
  * The setup's project permissions; choosing a pipeline's mode or build spec
  * (`advanced.pipelines`) also needs org integration:manage.
  */
-async function authorize(input: NewEnvironmentInput): Promise<Caller> {
-  const { session, role } = await requireProjectPermission(
+async function authorize(
+  scope: AccessScope,
+  input: NewEnvironmentInput,
+  via: WriteVia | undefined,
+  mode: Caller["mode"]
+): Promise<Caller> {
+  const { role } = await requireProjectPermissionIn(
+    scope,
     { projectId: input.projectId },
     SETUP_PERMISSIONS
   );
   if (
     (input.advanced?.pipelines?.length ?? 0) > 0 &&
-    !orgGrantAllows(session, { integration: ["manage"] })
+    !(await orgGrantAllowsIn(scope, { integration: ["manage"] }, via, mode))
   ) {
     throw new CodedHTTPException(
       403,
@@ -155,8 +171,11 @@ async function authorize(input: NewEnvironmentInput): Promise<Caller> {
     );
   }
   return {
-    userId: session.user.id,
-    orgRole: orgGrantRole(session),
+    scope,
+    via,
+    mode,
+    userId: scope.userId,
+    orgRole: await orgGrantRoleIn(scope, via, mode),
     projectRole: role,
   };
 }
@@ -238,11 +257,17 @@ async function takenDatabaseNames(
  * Cloudflare account cannot be read (the resolver then asks for one).
  */
 async function defaultAccessPolicy(
+  caller: Caller,
   projectId: string,
   sourcePolicyId: string | null
 ): Promise<string | null> {
   try {
-    const policies = await listProjectAccessPolicies(projectId);
+    const policies = await listProjectAccessPoliciesFor(
+      caller.scope,
+      projectId,
+      caller.via,
+      caller.mode
+    );
     const defaultName = defaultAccessPolicyName();
     return (
       policies.find((p) => p.id === sourcePolicyId)?.id ??
@@ -313,12 +338,17 @@ export async function detectSetupRepo(
  * The detection of a registered service's repository on `branch`, or null
  * when it cannot be read (it only fills names).
  */
-async function detectQuietly(service: Service, branch: string) {
+async function detectQuietly(
+  service: Service,
+  branch: string,
+  scope: AccessScope
+) {
   try {
     return await detectSetupRepo(
       service.ciConnectionId,
       service.repoFullName,
-      branch
+      branch,
+      scope
     );
   } catch (error) {
     if (!(error instanceof HTTPException)) throw error;
@@ -378,7 +408,7 @@ async function loadContext(
 
   // The copy source, by the copy rules (getCopySource filters the variables).
   const source = input.copyFromEnvironmentId
-    ? await getCopySource(input.copyFromEnvironmentId)
+    ? await getCopySourceFor(caller.scope, input.copyFromEnvironmentId)
     : null;
 
   // Each picked repo once, detected on its branch.
@@ -401,7 +431,8 @@ async function loadContext(
         detection: await detectSetupRepo(
           r.ciConnectionId,
           r.repoFullName,
-          r.branch
+          r.branch,
+          caller.scope
         ),
         component: component ? { componentKey: component.key } : null,
       };
@@ -433,7 +464,7 @@ async function loadContext(
     }
     services.push({
       componentKey: service.key,
-      detection: await detectQuietly(service, picked.branch),
+      detection: await detectQuietly(service, picked.branch, caller.scope),
     });
   }
   // A copy without picked repos: the source's components, detected where
@@ -442,7 +473,11 @@ async function loadContext(
     for (const target of source.targets) {
       const component = components.find((c) => c.key === target.componentKey);
       if (!component) continue;
-      const detection = await detectQuietly(component, target.sourceBranch);
+      const detection = await detectQuietly(
+        component,
+        target.sourceBranch,
+        caller.scope
+      );
       if (!detection) continue;
       repos.push({
         repoFullName: component.repoFullName,
@@ -479,6 +514,7 @@ async function loadContext(
       takenDatabaseNames(hostId, source?.environment.id ?? null),
       wantsPolicy
         ? defaultAccessPolicy(
+            caller,
             input.projectId,
             source?.domain.accessPolicyId ?? null
           )
@@ -515,8 +551,16 @@ async function loadContext(
  * The setup preview of a resolved plan. Before the create registers them, the
  * new services do not exist: their refusal is dropped.
  */
-async function previewPlan(plan: NewEnvironmentPlan): Promise<SetupPreview> {
-  const preview = await previewEnvironmentSetup(plan.setup);
+async function previewPlan(
+  plan: NewEnvironmentPlan,
+  caller: Caller
+): Promise<SetupPreview> {
+  const preview = await previewEnvironmentSetupFor(
+    caller.scope,
+    plan.setup,
+    caller.via,
+    caller.mode
+  );
   const pending = new Set(plan.registrations.map((r) => r.componentKey));
   const isPending = (issue: SetupIssue) => {
     if (issue.code !== "componentNotFound") return false;
@@ -530,12 +574,24 @@ async function previewPlan(plan: NewEnvironmentPlan): Promise<SetupPreview> {
 export async function previewNewEnvironment(
   raw: unknown
 ): Promise<{ plan: NewEnvironmentPlan; preview: SetupPreview | null }> {
+  return previewNewEnvironmentFor(await accessScopeFromSession(), raw);
+}
+
+/**
+ * previewNewEnvironment for an explicit scope (the agent actions): choosing
+ * a pipeline (`advanced.pipelines`) stands on an agent's strong-read grant.
+ */
+export async function previewNewEnvironmentFor(
+  scope: AccessScope,
+  raw: unknown,
+  via?: WriteVia
+): Promise<{ plan: NewEnvironmentPlan; preview: SetupPreview | null }> {
   const input = parseInput(raw);
-  const caller = await authorize(input);
+  const caller = await authorize(scope, input, via, "read");
   const ctx = await loadContext(input, caller);
   const plan = resolveNewEnvironment(input, ctx);
   if (plan.issues.length > 0) return { plan, preview: null };
-  return { plan, preview: await previewPlan(plan) };
+  return { plan, preview: await previewPlan(plan, caller) };
 }
 
 /** The refusal of an issue found before anything is written. */
@@ -657,6 +713,8 @@ async function registerRepos(
     actorId: caller.userId,
     project: ctx.project.name,
     connectionNames: new Map(connections.map((c) => [c.id, c.name])),
+    registrant: caller.scope,
+    ...(caller.via && { via: caller.via }),
   });
 }
 
@@ -694,7 +752,11 @@ async function saveDefaultServer(
         action: "project.defaultServerChanged",
         entityType: "project",
         entityId: ctx.project.id,
-        data: { project: ctx.project.name, server: server.name },
+        data: {
+          project: ctx.project.name,
+          server: server.name,
+          ...viaActivityData(caller.via),
+        },
       });
     }
   } catch (error) {
@@ -724,7 +786,8 @@ export type NewEnvironmentCreated = SetupCreated & {
  * deploys the newest build or the one that lands next.
  */
 async function startFirstBuilds(
-  plan: NewEnvironmentPlan
+  plan: NewEnvironmentPlan,
+  caller: Caller
 ): Promise<BuildFailure[]> {
   const failures: BuildFailure[] = [];
   const started = new Set<string>();
@@ -733,7 +796,12 @@ async function startFirstBuilds(
     if (started.has(key)) continue;
     started.add(key);
     try {
-      await triggerComponentBuild(componentKey, branch);
+      await triggerComponentBuildFor(
+        caller.scope,
+        componentKey,
+        branch,
+        caller.via
+      );
     } catch (error) {
       if (!(error instanceof HTTPException)) {
         console.error(`First build of ${componentKey} ${branch}:`, error);
@@ -755,14 +823,27 @@ async function startFirstBuilds(
 export async function createNewEnvironment(
   raw: unknown
 ): Promise<NewEnvironmentCreated> {
+  return createNewEnvironmentFor(await accessScopeFromSession(), raw);
+}
+
+/**
+ * createNewEnvironment for an explicit scope (the agent actions): choosing
+ * a pipeline (`advanced.pipelines`) stands on the strong approval an agent's
+ * call consumed; every activity row names the agent.
+ */
+export async function createNewEnvironmentFor(
+  scope: AccessScope,
+  raw: unknown,
+  via?: WriteVia
+): Promise<NewEnvironmentCreated> {
   const input = parseInput(raw);
-  const caller = await authorize(input);
+  const caller = await authorize(scope, input, via, "write");
   const ctx = await loadContext(input, caller);
   const plan = resolveNewEnvironment(input, ctx);
   const [planIssue] = plan.issues;
   if (planIssue) throw issueRefusal(planIssue, input);
   // Every check of the setup before a repo is registered or a branch added.
-  const [setupIssue] = (await previewPlan(plan)).issues;
+  const [setupIssue] = (await previewPlan(plan, caller)).issues;
   if (setupIssue) throw issueRefusal(setupIssue, input);
 
   const pipelineFileFailures = await registerRepos(plan, ctx, caller);
@@ -772,14 +853,15 @@ export async function createNewEnvironment(
     const ensured = await ensureComponentBranch(
       target.componentKey,
       target.sourceBranch,
-      input.projectId
+      input.projectId,
+      scope
     );
     pipelineFileFailures.push(...ensured.pipelineFileFailures);
   }
 
   let created: SetupCreated;
   try {
-    created = await createEnvironmentSetup(plan.setup);
+    created = await createEnvironmentSetupFor(scope, plan.setup, via);
   } catch (error) {
     const taken = takenCode(errorCode(error) ?? "", input);
     if (taken && error instanceof HTTPException) {
@@ -789,7 +871,7 @@ export async function createNewEnvironment(
   }
 
   await saveDefaultServer(ctx, plan.setup.server.serverId, caller);
-  const buildFailures = await startFirstBuilds(plan);
+  const buildFailures = await startFirstBuilds(plan, caller);
   return { ...created, buildFailures, pipelineFileFailures };
 }
 
@@ -815,8 +897,12 @@ export type SetupRepo = {
  * already builds it. At most REPO_SEARCH_LIMIT, by name. Same gate as
  * detection.
  */
-export async function searchSetupRepos(q: string): Promise<SetupRepo[]> {
-  await requireRegistrant();
+export async function searchSetupRepos(
+  q: string,
+  /** Acting for a scope (an agent's), not the session. */
+  scope?: Registrant
+): Promise<SetupRepo[]> {
+  await requireRegistrant(scope);
   const [connections, components] = await Promise.all([
     listConnectionOptions(),
     listServices(),

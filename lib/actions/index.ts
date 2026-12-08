@@ -20,6 +20,8 @@ import { READ_ACTIONS } from "./areas/read";
 import { RUN_ACTIONS } from "./areas/runs";
 import { SERVER_ACTIONS } from "./areas/servers";
 import { SERVICE_ACTIONS } from "./areas/services";
+import { SERVICE_CATALOG_ACTIONS } from "./areas/services-catalog";
+import { SETUP_ACTIONS } from "./areas/setup";
 import { TUNNEL_ACTIONS } from "./areas/tunnels";
 import { VARIABLE_ACTIONS } from "./areas/variables";
 import { type AnyActionDefinition, registerActions } from "./registry";
@@ -50,6 +52,8 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...TUNNEL_ACTIONS,
   ...FILE_ACTIONS,
   ...COMMAND_ACTIONS,
+  ...SETUP_ACTIONS,
+  ...SERVICE_CATALOG_ACTIONS,
 ];
 
 registerActions([...AGENT_ACTIONS]);

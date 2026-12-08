@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionScopeMock } from "./support/session-scope";
 
 // The setup wizard's environment API without a database: who may call it,
 // and the variable copy rules (planEnvironmentVariables). The full create and
@@ -28,6 +29,11 @@ vi.mock("@/lib/auth-session", () => ({
   })),
 }));
 
+// The routes' cores take the session's scope (accessScopeFromSession),
+// answered from the session fakes below.
+vi.mock("@/lib/access-scope", (importOriginal) =>
+  sessionScopeMock(importOriginal)
+);
 vi.mock("@/lib/authz", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/authz")>();
   const { canProject } = await import("@/lib/permissions");

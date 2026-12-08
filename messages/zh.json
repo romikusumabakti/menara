@@ -2195,7 +2195,33 @@
     "tunnelBound": "仍有环境在使用此隧道。",
     "fileWithheld": "此文件不提供给代理：它可能包含凭据。",
     "fileTooLargeForAgent": "此文件太大，代理无法读取（最多 128 KiB）。",
-    "commandOutcomeUnknown": "命令运行时与服务器的连接已断开：命令可能已经运行。再次运行前请先检查。"
+    "commandOutcomeUnknown": "命令运行时与服务器的连接已断开：命令可能已经运行。再次运行前请先检查。",
+    "teardownRunning": "环境正在拆除中。",
+    "provisioningRunning": "此环境的配置已在运行。",
+    "provisioningPlanRefused": "暂时无法配置该环境：请先完善其部署目标、数据库或域名。",
+    "pipelineForbidden": "选择流水线需要 integration:manage 权限。",
+    "repoNotFound": "CI 服务器未列出此仓库。",
+    "repoUnreadable": "Menara 无法读取此仓库的文件。",
+    "ciUnavailable": "无法连接 CI 服务器。",
+    "domainTaken": "另一个环境已在使用此地址。",
+    "environmentNameTaken": "该项目已有同名环境。",
+    "backendServiceRequired": "请指定后端服务的容器。",
+    "serviceNameInUse": "此服务器上的另一个环境已在使用此容器。",
+    "backupNeedsSharedDb": "部署前备份需要共享数据库。",
+    "sharedDeployDir": "另一个环境已部署到此目录。",
+    "passwordVariableMissing": "数据库密码变量必须是该环境的机密变量或生成的变量。",
+    "cloudflareUnavailable": "无法读取 Cloudflare 账户。",
+    "domainHostnameTaken": "另一个环境已在使用此主机名。",
+    "componentKeyTaken": "已存在使用此键的服务。",
+    "repoLinked": "此仓库已在构建一个服务。",
+    "pipelineFileExists": "该仓库包含并非由 Menara 生成的流水线文件。",
+    "registrationRace": "在此期间已有服务被注册。请在其服务页面轮换通知密钥。",
+    "componentNotActivated": "该服务没有 CI 仓库。",
+    "notifySecretNotRotated": "通知密钥未轮换，保持不变。请重试。",
+    "notifySecretOutOfSync": "CI 服务器与 Menara 现在持有不同的通知密钥：请再次轮换。",
+    "pipelineNotGenerated": "该服务未使用 Menara 生成的流水线。",
+    "branchNotBuilt": "该服务的构建规范不构建此分支。",
+    "serviceBuildNeedsEnvironment": "请指定其部署目标构建此分支的环境。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -3178,7 +3204,10 @@
     "savedQueryUpdated": "{actor} 修改了已保存的 SQL 查询“{name}”",
     "savedQueryDeleted": "{actor} 删除了已保存的 SQL 查询“{name}”",
     "proxmoxSynced": "{actor} 同步了 Proxmox 连接（{connections} 个连接，{guests} 个客户机，{failed} 个失败）",
-    "serverCommand": "{actor} 在 {server} 上运行了命令{outcome, select, timedOut {（因达到时间限制而被停止）} unknown {（连接已断开：结果未知）} other {}}：{command}"
+    "serverCommand": "{actor} 在 {server} 上运行了命令{outcome, select, timedOut {（因达到时间限制而被停止）} unknown {（连接已断开：结果未知）} other {}}：{command}",
+    "serviceAdded": "{actor} 从 {repo} 注册了 {service}",
+    "serviceSecretRotated": "{actor} 轮换了 {service} 的通知密钥",
+    "servicePipelineFileCommitted": "{actor} 将 {service} 的流水线文件提交到 {branches}"
   },
   "jira": {
     "title": "Jira",
@@ -5152,7 +5181,27 @@
       "copy_server_file": "复制文件或文件夹",
       "compress_server_files": "将文件压缩为 zip",
       "delete_server_file": "删除文件或文件夹",
-      "run_command": "在服务器上运行命令"
+      "run_command": "在服务器上运行命令",
+      "get_provisioning": "查看环境的配置",
+      "start_provisioning": "配置环境",
+      "detect_setup_repository": "检测用于设置的仓库",
+      "search_setup_repositories": "搜索 CI 仓库",
+      "get_setup_options": "查看项目的设置选项",
+      "list_setup_access_policies": "列出新地址的 Access 策略",
+      "get_setup_copy_source": "查看环境副本会带走的内容",
+      "preview_environment_setup": "预览环境设置",
+      "create_environment_setup": "根据设置创建环境",
+      "preview_new_environment": "预览新环境",
+      "create_new_environment": "创建新环境",
+      "list_service_catalog": "列出已注册的服务",
+      "get_service_catalog_overview": "查看服务概览",
+      "get_catalog_service": "查看已注册的服务",
+      "preview_service_pipeline": "预览生成的流水线",
+      "get_active_service_build": "查看分支正在运行的构建",
+      "register_services": "注册服务",
+      "start_service_build": "启动服务构建",
+      "commit_service_pipeline_file": "重新提交服务的流水线文件",
+      "rotate_service_notify_secret": "轮换服务的通知密钥"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5992,6 +6041,32 @@
     },
     "commands": {
       "run": "在服务器上运行命令"
+    },
+    "provisioning": {
+      "get": "查看环境的配置",
+      "start": "配置环境"
+    },
+    "setup": {
+      "detect": "检测用于设置的仓库",
+      "repos": "搜索 CI 仓库",
+      "options": "查看项目的设置选项",
+      "accessPolicies": "列出新地址的 Access 策略",
+      "copySource": "查看环境副本会带走的内容",
+      "preview": "预览环境设置",
+      "create": "根据设置创建环境",
+      "newEnvironmentPreview": "预览新环境",
+      "newEnvironment": "创建新环境"
+    },
+    "serviceCatalog": {
+      "list": "列出已注册的服务",
+      "overview": "查看服务概览",
+      "get": "查看已注册的服务",
+      "pipelinePreview": "预览生成的流水线",
+      "activeBuild": "查看分支正在运行的构建",
+      "register": "注册服务",
+      "build": "启动服务构建",
+      "commitPipelineFile": "重新提交服务的流水线文件",
+      "rotateSecret": "轮换服务的通知密钥"
     }
   }
 }

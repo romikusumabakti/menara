@@ -2195,7 +2195,33 @@
     "tunnelBound": "Todavía hay entornos que usan este túnel.",
     "fileWithheld": "Este archivo no se entrega a los agentes: puede contener credenciales.",
     "fileTooLargeForAgent": "Este archivo es demasiado grande para que lo lea un agente (128 KiB como máximo).",
-    "commandOutcomeUnknown": "Se perdió la conexión con el servidor mientras se ejecutaba el comando: puede que se haya ejecutado. Compruébalo antes de volver a ejecutarlo."
+    "commandOutcomeUnknown": "Se perdió la conexión con el servidor mientras se ejecutaba el comando: puede que se haya ejecutado. Compruébalo antes de volver a ejecutarlo.",
+    "teardownRunning": "El entorno se está desmantelando.",
+    "provisioningRunning": "El aprovisionamiento ya está en curso para este entorno.",
+    "provisioningPlanRefused": "El entorno aún no se puede aprovisionar: completa primero sus destinos de despliegue, su base de datos o su dominio.",
+    "pipelineForbidden": "Elegir un pipeline requiere el permiso integration:manage.",
+    "repoNotFound": "El servidor de CI no incluye este repositorio.",
+    "repoUnreadable": "Menara no puede leer los archivos de este repositorio.",
+    "ciUnavailable": "No se pudo contactar con el servidor de CI.",
+    "domainTaken": "Otro entorno ya usa esta dirección.",
+    "environmentNameTaken": "El proyecto ya tiene un entorno con este nombre.",
+    "backendServiceRequired": "Indica el contenedor del servicio backend.",
+    "serviceNameInUse": "Otro entorno de este servidor ya usa este contenedor.",
+    "backupNeedsSharedDb": "Hacer una copia de seguridad antes de desplegar requiere una base de datos compartida.",
+    "sharedDeployDir": "Otro entorno ya despliega en este directorio.",
+    "passwordVariableMissing": "La variable de la contraseña de la base de datos debe ser una variable secreta o generada del entorno.",
+    "cloudflareUnavailable": "No se pudo leer la cuenta de Cloudflare.",
+    "domainHostnameTaken": "Otro entorno ya usa este nombre de host.",
+    "componentKeyTaken": "Ya existe un servicio con esta clave.",
+    "repoLinked": "Este repositorio ya compila un servicio.",
+    "pipelineFileExists": "El repositorio tiene un archivo de pipeline que Menara no generó.",
+    "registrationRace": "Se registró un servicio mientras tanto. Rota el secreto de notificación en la página del servicio.",
+    "componentNotActivated": "El servicio no tiene repositorio de CI.",
+    "notifySecretNotRotated": "El secreto de notificación no se rotó; no ha cambiado. Inténtalo de nuevo.",
+    "notifySecretOutOfSync": "El servidor de CI y Menara tienen ahora secretos de notificación distintos: vuelve a rotarlo.",
+    "pipelineNotGenerated": "El servicio no usa un pipeline generado por Menara.",
+    "branchNotBuilt": "La especificación de compilación del servicio no compila esta rama.",
+    "serviceBuildNeedsEnvironment": "Indica el entorno cuyo destino de despliegue compila esta rama."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -3178,7 +3204,10 @@
     "savedQueryUpdated": "{actor} cambió la consulta SQL guardada \"{name}\"",
     "savedQueryDeleted": "{actor} eliminó la consulta SQL guardada \"{name}\"",
     "proxmoxSynced": "{actor} sincronizó las conexiones de Proxmox ({connections} conexiones, {guests} invitados, {failed} con error)",
-    "serverCommand": "{actor} ejecutó un comando en {server}{outcome, select, timedOut { (detenido al agotar su tiempo límite)} unknown { (se perdió la conexión: su resultado es desconocido)} other {}}: {command}"
+    "serverCommand": "{actor} ejecutó un comando en {server}{outcome, select, timedOut { (detenido al agotar su tiempo límite)} unknown { (se perdió la conexión: su resultado es desconocido)} other {}}: {command}",
+    "serviceAdded": "{actor} registró {service} desde {repo}",
+    "serviceSecretRotated": "{actor} rotó el secreto de notificación de {service}",
+    "servicePipelineFileCommitted": "{actor} confirmó el archivo de pipeline de {service} en {branches}"
   },
   "jira": {
     "title": "Jira",
@@ -5152,7 +5181,27 @@
       "copy_server_file": "Copiar un archivo o una carpeta",
       "compress_server_files": "Comprimir archivos en zip",
       "delete_server_file": "Eliminar un archivo o una carpeta",
-      "run_command": "Ejecutar un comando en un servidor"
+      "run_command": "Ejecutar un comando en un servidor",
+      "get_provisioning": "Ver el aprovisionamiento de un entorno",
+      "start_provisioning": "Aprovisionar un entorno",
+      "detect_setup_repository": "Detectar un repositorio para la configuración",
+      "search_setup_repositories": "Buscar en los repositorios de CI",
+      "get_setup_options": "Ver las opciones de configuración de un proyecto",
+      "list_setup_access_policies": "Listar las políticas de Access para una dirección nueva",
+      "get_setup_copy_source": "Ver lo que toma una copia de un entorno",
+      "preview_environment_setup": "Previsualizar la configuración de un entorno",
+      "create_environment_setup": "Crear un entorno a partir de una configuración",
+      "preview_new_environment": "Previsualizar un entorno nuevo",
+      "create_new_environment": "Crear un entorno nuevo",
+      "list_service_catalog": "Listar los servicios registrados",
+      "get_service_catalog_overview": "Ver el resumen de servicios",
+      "get_catalog_service": "Ver un servicio registrado",
+      "preview_service_pipeline": "Previsualizar un pipeline generado",
+      "get_active_service_build": "Ver la compilación en curso de una rama",
+      "register_services": "Registrar servicios",
+      "start_service_build": "Iniciar una compilación de un servicio",
+      "commit_service_pipeline_file": "Volver a confirmar el archivo de pipeline de un servicio",
+      "rotate_service_notify_secret": "Rotar el secreto de notificación de un servicio"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5992,6 +6041,32 @@
     },
     "commands": {
       "run": "Ejecutar un comando en un servidor"
+    },
+    "provisioning": {
+      "get": "Ver el aprovisionamiento de un entorno",
+      "start": "Aprovisionar un entorno"
+    },
+    "setup": {
+      "detect": "Detectar un repositorio para la configuración",
+      "repos": "Buscar en los repositorios de CI",
+      "options": "Ver las opciones de configuración de un proyecto",
+      "accessPolicies": "Listar las políticas de Access para una dirección nueva",
+      "copySource": "Ver lo que toma una copia de un entorno",
+      "preview": "Previsualizar la configuración de un entorno",
+      "create": "Crear un entorno a partir de una configuración",
+      "newEnvironmentPreview": "Previsualizar un entorno nuevo",
+      "newEnvironment": "Crear un entorno nuevo"
+    },
+    "serviceCatalog": {
+      "list": "Listar los servicios registrados",
+      "overview": "Ver el resumen de servicios",
+      "get": "Ver un servicio registrado",
+      "pipelinePreview": "Previsualizar un pipeline generado",
+      "activeBuild": "Ver la compilación en curso de una rama",
+      "register": "Registrar servicios",
+      "build": "Iniciar una compilación de un servicio",
+      "commitPipelineFile": "Volver a confirmar el archivo de pipeline de un servicio",
+      "rotateSecret": "Rotar el secreto de notificación de un servicio"
     }
   }
 }

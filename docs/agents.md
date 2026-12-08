@@ -54,9 +54,8 @@ Exclusions are of two kinds:
   environment archive; the Assistant's own chat; and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
-- **Until batch 12b**: the file explorer and environment provisioning, the service
-  catalog, and admin and instance settings (including instance backups and
-  their acknowledgement).
+- **Until batch 12b**: the file explorer, and admin and instance settings
+  (including instance backups and their acknowledgement).
 
 The variables listing reveals values with `reveal=1` in the UI. Its route
 maps to `list_variables`, which never takes that switch and answers no value
@@ -297,6 +296,40 @@ approval; `delete_remote_tunnel` is irreversible and waits for one too. The API
 token (`create_cloudflare_zone`, `update_cloudflare_zone`,
 `test_cloudflare_zone`, `save_cloudflare_account`) is write-only; zones and the
 account come back as the safe rows (`hasToken`, never the token).
+
+Provisioning and the setup wizard (`environments:write` for the changes)
+follow the project's rights: `get_provisioning` and `start_provisioning` need
+`deploy:run` and follow the environment rule; the wizard's helpers
+(`detect_setup_repository`, `search_setup_repositories`, `get_setup_options`,
+`list_setup_access_policies`, `get_setup_copy_source`) need what the page
+needs. `get_setup_copy_source` lists the source environment's variables by
+name and kind, never a value, and `preview_new_environment` drops the values
+from its plan; the variables of `preview_environment_setup` and
+`create_environment_setup` and the `advanced` part of the New environment
+actions are write-only. Choosing a pipeline (`advanced.pipelines`) is the
+strong org right `integration:manage`: `preview_new_environment` reads under a
+strong-read grant and `create_new_environment` waits for a strong approval.
+Creating an environment changes a project, so the environment rule does not
+apply to it.
+
+The service catalog (`admin:write` for the changes) is org-wide:
+`list_service_catalog` needs a project role, `preview_service_pipeline` and
+`register_services` with custom pipelines the registrant roles (admins and
+engineers). The overview (`get_service_catalog_overview`, `get_catalog_service`)
+is `integration:manage` and reads under a strong-read grant; registering a
+generated pipeline waits for a strong approval; `commit_service_pipeline_file`
+and `rotate_service_notify_secret` are irreversible and wait for one too. The
+rotated secret goes to the CI repository only: the action answers
+`rotated: true`. `start_service_build` and `get_active_service_build` take the
+`deploys` scope: with `environmentId`, a build needs `deploy:run` in that
+environment's project and follows the environment rule of the strictest
+environment the branch's build deploys to (auto-deploy or deploy-next-build),
+so a branch that reaches `prod` is refused like a deploy there; without one,
+only a service with no deploy target yet can be built (its first build, by a
+registrant role within an hour of its registration). `asIntegrationManager: true` takes the integration
+manager's path (any branch) behind a strong approval, or a strong-read grant
+for the read. Registering, rotating and committing a pipeline file show on the
+activity feed.
 
 The person's own notifications and profile (`profile:write`) act on the
 signed-in person alone: no input names another person, so another person's

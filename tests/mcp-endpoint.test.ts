@@ -507,6 +507,13 @@ const WRITE_TOOLS = [
   "compress_server_files",
   "delete_server_file",
   "run_command",
+  // Provisioning, the setup wizard and service registration and builds
+  // (batch 12b).
+  "start_provisioning",
+  "create_environment_setup",
+  "create_new_environment",
+  "register_services",
+  "start_service_build",
 ];
 // What the UI asks only a session for (the person's own saved views).
 const SIGNED_IN_WRITE_TOOLS = [

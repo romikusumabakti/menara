@@ -1,0 +1,824 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccessScope } from "@/lib/access-scope";
+import type { OrgRole, ProjectRole } from "@/lib/permissions";
+
+// Provisioning, the setup wizard and the service catalog for agents (batch
+// 12b Task 11): the actions run the scope-taking cores the setup,
+// provisioning and service catalog routes call, against a fake database
+// that answers each table's rows, a fake CI provider and fake approval
+// stores. A copy source and a New environment plan reach an agent with
+// variable names only; a rotated notify secret never comes back; choosing a
+// pipeline is strong (a grant for a preview, a strong approval for a
+// create); a build through deploy:run follows the agent environment rule of
+// the strictest environment the build deploys to.
+
+const ME = "0197f3a0-1b2c-7def-8000-0123456789a9";
+const P = "0197f3a0-1b2c-7def-8000-0123456789f1";
+const ENV = "0197f3a0-1b2c-7def-8000-0123456789e1";
+const OTHER_ENV = "0197f3a0-1b2c-7def-8000-0123456789e2";
+const CI = "0197f3a0-1b2c-7def-8000-0123456789c1";
+const VIA = {
+  channel: "mcp" as const,
+  client: "ACME Agent",
+  clientId: "client-1",
+};
+
+type Row = Record<string, unknown>;
+
+const state = vi.hoisted(() => ({
+  activity: [] as Record<string, unknown>[],
+  /** Rows per table name; the fake ignores `where`. */
+  tables: {} as Record<string, Record<string, unknown>[]>,
+}));
+
+vi.mock("@/lib/auth-session", () => ({
+  requireSession: vi.fn(async () => {
+    throw new Error("An agent call has no session");
+  }),
+  getServerSession: vi.fn(async () => null),
+}));
+vi.mock("@/lib/activity", () => ({
+  recordActivity: async (input: Record<string, unknown>) => {
+    state.activity.push(input);
+  },
+}));
+vi.mock("@/lib/db", async () => {
+  const { getTableName } = await import("drizzle-orm");
+  const from = (table: unknown) => {
+    const rows = () => state.tables[getTableName(table as never)] ?? [];
+    const q: Record<string, unknown> = {};
+    for (const m of ["where", "orderBy", "limit", "innerJoin", "leftJoin"]) {
+      q[m] = () => q;
+    }
+    // biome-ignore lint/suspicious/noThenProperty: a drizzle query is thenable.
+    q.then = (resolve: (v: unknown) => unknown) =>
+      Promise.resolve(rows()).then(resolve);
+    return q;
+  };
+  return {
+    db: {
+      select: () => ({ from }),
+      selectDistinct: () => ({ from }),
+    },
+    pgClient: vi.fn(),
+  };
+});
+vi.mock("@/server/i18n", () => ({
+  getServerTranslator: async () => (key: string) => key,
+}));
+
+const provisioningRepo = vi.hoisted(() => ({
+  loadProvisioningConfig: vi.fn(async (): Promise<unknown> => null),
+  listSteps: vi.fn(async () => []),
+  getActiveProvisionRunId: vi.fn(async () => null),
+  hasSuccessfulDeployment: vi.fn(async () => false),
+  savePlan: vi.fn(async () => undefined),
+  startProvisioningRun: vi.fn(
+    async (): Promise<Record<string, unknown>> => ({ runId: "run-1" })
+  ),
+  withAdvisoryXactLock: vi.fn(),
+}));
+vi.mock("@/lib/provisioning/repository", () => provisioningRepo);
+const queue = vi.hoisted(() => ({ enqueue: vi.fn(async () => undefined) }));
+vi.mock("@/lib/queue", () => queue);
+vi.mock("@/lib/run-progress", () => ({ failRun: vi.fn() }));
+
+const variablesRepo = vi.hoisted(() => ({
+  listVariables: vi.fn(async (): Promise<Row[]> => []),
+  listServiceTemplates: vi.fn(async (): Promise<Row[]> => []),
+  listEnvironmentServiceKeys: vi.fn(async () => []),
+  deployDirInUse: vi.fn(async () => false),
+}));
+vi.mock("@/lib/variables/repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/variables/repository")>()),
+  ...variablesRepo,
+}));
+
+const apps = vi.hoisted(() => ({
+  getComponent: vi.fn(async (): Promise<Row | undefined> => undefined),
+  componentTargetBranches: vi.fn(
+    async (): Promise<{ projectId: string; sourceBranch: string }[]> => []
+  ),
+  environmentsBuiltFrom: vi.fn(
+    async (): Promise<
+      { environmentId: string; kind: string | null; deploysBuild: boolean }[]
+    > => []
+  ),
+  setNotifySecret: vi.fn(async () => undefined),
+  latestComponentPipelineUrl: vi.fn(async () => null),
+  setPipelineFileCommit: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/apps", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apps")>()),
+  ...apps,
+}));
+vi.mock("@/lib/secrets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/secrets")>()),
+  encryptSecret: (value: string) => `enc:${value}`,
+  decryptSecret: (value: string) => value.replace(/^enc:/, ""),
+}));
+const catalog = vi.hoisted(() => ({
+  listServiceOverview: vi.fn(async () => []),
+}));
+vi.mock("@/lib/service-catalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/service-catalog")>()),
+  ...catalog,
+}));
+
+const provider = vi.hoisted(() => ({
+  upsertRepoSecret: vi.fn(
+    async (_repo: string, _name: string, _secret: string) => undefined
+  ),
+  listRepoSecrets: vi.fn(async () => []),
+  triggerPipeline: vi.fn(async () => ({ number: 12 })),
+  listActivePipelines: vi.fn(async () => []),
+}));
+vi.mock("@/server/services/ci-connections", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/server/services/ci-connections")
+  >()),
+  getProviderForConnection: vi.fn(async () => provider),
+}));
+
+const consumed = vi.hoisted(() => ({
+  consumedApproval: vi.fn(
+    async (): Promise<{ strong: boolean } | null> => null
+  ),
+  verifiedStrongReadGrant: vi.fn(async () => false),
+}));
+vi.mock("@/lib/approvals/consumed", () => consumed);
+const approvals = vi.hoisted(() => ({
+  requestApproval: vi.fn(async (_input: Record<string, unknown>) => ({
+    id: "approval-1",
+    url: "https://ops.example.com/approvals/approval-1",
+    expiresAt: new Date("2026-12-08T10:10:00Z"),
+    reused: false,
+  })),
+  consumeApproval: vi.fn(
+    async (): Promise<{ status: string; id?: string }> => ({ status: "none" })
+  ),
+  peekApproval: vi.fn(async () => "none"),
+  activeStrongReadGrant: vi.fn(
+    async (): Promise<{
+      id: string;
+      proof: { id: string; actionId: string; inputHash: string };
+    } | null> => null
+  ),
+  recentlyDeniedStrongReadGrant: vi.fn(async () => null),
+  requestStrongReadGrant: vi.fn(async () => ({
+    id: "grant-1",
+    url: "https://ops.example.com/approvals/grant-1",
+    expiresAt: new Date("2026-12-08T10:10:00Z"),
+  })),
+}));
+vi.mock("@/lib/approvals/store", () => approvals);
+
+await import("@/lib/actions");
+const setupArea = await import("@/lib/actions/areas/setup");
+const catalogArea = await import("@/lib/actions/areas/services-catalog");
+const { getAction } = await import("@/lib/actions/registry");
+const { needsApproval } = await import("@/lib/actions/approval-rule");
+const { actionScope } = await import("@/lib/mcp/tool-access");
+const { runAgentAction } = await import("@/lib/actions/run-agent");
+const { getCopySourceFor } = await import(
+  "@/server/services/environment-setup"
+);
+
+function scopeOf(
+  orgRole: OrgRole,
+  projectRole?: ProjectRole,
+  extra: Partial<AccessScope> = {}
+): AccessScope {
+  return {
+    userId: ME,
+    orgRole,
+    projectRoles: projectRole ? { [P]: projectRole } : {},
+    seesAllProjects: orgRole === "admin",
+    ...extra,
+  };
+}
+const admin = scopeOf("admin", "engineer");
+const engineer = scopeOf("engineer", "engineer");
+const qa = scopeOf("qa", "qa");
+const caller = (scope: AccessScope) => ({
+  scope,
+  via: VIA,
+  bindingKey: "client-1",
+});
+const run = (scope: AccessScope, id: string, input: unknown) =>
+  runAgentAction(caller(scope), id, input);
+
+function action(id: string) {
+  const def = getAction(id);
+  if (!def) throw new Error(`missing action ${id}`);
+  return def;
+}
+
+/** A consumed approval the store reads back (strong or not). */
+function approved(strong: boolean) {
+  approvals.consumeApproval.mockResolvedValue({
+    status: "consumed",
+    id: "approval-7",
+  });
+  consumed.consumedApproval.mockResolvedValue({ strong });
+}
+
+/** An active strong-read grant the store confirms. */
+function grant() {
+  approvals.activeStrongReadGrant.mockResolvedValue({
+    id: "grant-1",
+    proof: { id: "grant-1", actionId: "grant.strongReads", inputHash: "g" },
+  });
+  consumed.verifiedStrongReadGrant.mockResolvedValue(true);
+}
+
+/** The environment the fake database answers (one row: `where` is ignored). */
+function environment(kind: string | null) {
+  state.tables.environments = [
+    { id: ENV, projectId: P, name: "Acme dev", kind },
+  ];
+}
+
+const component = (over: Row = {}): Row => ({
+  componentKey: "acme-web",
+  ciConnectionId: CI,
+  repoFullName: "acme/web",
+  ciRepoId: "7",
+  notifySecret: "enc:old-secret",
+  notifySecretName: "menara_notify",
+  pipelineMode: "custom",
+  buildSpec: null,
+  createdAt: new Date("2026-01-01T00:00:00Z"),
+  ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.activity = [];
+  state.tables = {};
+  approvals.consumeApproval.mockResolvedValue({ status: "none" });
+  approvals.activeStrongReadGrant.mockResolvedValue(null);
+  consumed.consumedApproval.mockResolvedValue(null);
+  consumed.verifiedStrongReadGrant.mockResolvedValue(false);
+  apps.getComponent.mockResolvedValue(component());
+  apps.componentTargetBranches.mockResolvedValue([]);
+  apps.environmentsBuiltFrom.mockResolvedValue([]);
+  provider.triggerPipeline.mockResolvedValue({ number: 12 });
+});
+
+const SETUP_IDS = [
+  "provisioning.get",
+  "provisioning.start",
+  "setup.detect",
+  "setup.repos",
+  "setup.options",
+  "setup.accessPolicies",
+  "setup.copySource",
+  "setup.preview",
+  "setup.create",
+  "setup.newEnvironmentPreview",
+  "setup.newEnvironment",
+];
+const CATALOG_IDS = [
+  "serviceCatalog.list",
+  "serviceCatalog.overview",
+  "serviceCatalog.get",
+  "serviceCatalog.pipelinePreview",
+  "serviceCatalog.activeBuild",
+  "serviceCatalog.register",
+  "serviceCatalog.build",
+  "serviceCatalog.commitPipelineFile",
+  "serviceCatalog.rotateSecret",
+];
+
+describe("the definitions", () => {
+  it("registers the setup and provisioning actions under environments", () => {
+    expect(setupArea.SETUP_ACTIONS.map((a) => a.id)).toEqual(SETUP_IDS);
+    for (const id of SETUP_IDS) {
+      expect(action(id).area, id).toBe("environments");
+      const def = action(id);
+      const write = typeof def.risk === "string" && def.risk !== "read";
+      expect(actionScope(def), id).toBe(write ? "environments:write" : "read");
+    }
+  });
+
+  it("files the catalog under admin, its build and running build under deploys", () => {
+    expect(catalogArea.SERVICE_CATALOG_ACTIONS.map((a) => a.id)).toEqual(
+      CATALOG_IDS
+    );
+    for (const id of CATALOG_IDS) {
+      const deploys =
+        id === "serviceCatalog.build" || id === "serviceCatalog.activeBuild";
+      expect(action(id).area, id).toBe(deploys ? "deploys" : "admin");
+    }
+    expect(actionScope(action("serviceCatalog.register"))).toBe("admin:write");
+    expect(actionScope(action("serviceCatalog.rotateSecret"))).toBe(
+      "admin:write"
+    );
+    expect(actionScope(action("serviceCatalog.build"))).toBe("deploys:write");
+  });
+
+  it("asks an approval only for the strong and the irreversible", () => {
+    const reasons = (id: string, input: unknown) =>
+      needsApproval(action(id), input, null, admin).reasons;
+    expect(reasons("serviceCatalog.rotateSecret", {})).toEqual([
+      "irreversible",
+      "strong",
+    ]);
+    expect(reasons("serviceCatalog.commitPipelineFile", {})).toEqual([
+      "irreversible",
+      "strong",
+    ]);
+    expect(
+      reasons("serviceCatalog.register", {
+        services: [{ pipelineMode: "custom" }],
+      })
+    ).toEqual([]);
+    expect(
+      reasons("serviceCatalog.register", {
+        services: [{ pipelineMode: "generated" }],
+      })
+    ).toEqual(["strong"]);
+    expect(
+      reasons("setup.newEnvironment", {
+        projectId: P,
+        advanced: { pipelines: [{ repoFullName: "acme/web" }] },
+      })
+    ).toEqual(["strong"]);
+    expect(reasons("setup.newEnvironment", { projectId: P })).toEqual([]);
+    expect(reasons("setup.create", { projectId: P })).toEqual([]);
+  });
+
+  it("keeps the inputs' variable values write-only", () => {
+    for (const id of ["setup.preview", "setup.create"]) {
+      expect(action(id).writeOnlyInputs, id).toEqual(["variables"]);
+    }
+    for (const id of ["setup.newEnvironmentPreview", "setup.newEnvironment"]) {
+      expect(action(id).writeOnlyInputs, id).toEqual(["advanced"]);
+    }
+  });
+});
+
+describe("provisioning", () => {
+  const config = {
+    name: "Acme dev",
+    targets: [{ kind: "compose" }],
+    db: null,
+    domain: null,
+  };
+
+  it("starts a run on a dev environment without an approval, naming the agent", async () => {
+    environment("dev");
+    provisioningRepo.loadProvisioningConfig.mockResolvedValue(config);
+    expect(
+      await run(engineer, "provisioning.start", { environmentId: ENV })
+    ).toEqual({ status: "ok", output: { runId: "run-1" } });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(queue.enqueue).toHaveBeenCalledWith("provision/run.requested", {
+      environmentId: ENV,
+      runId: "run-1",
+    });
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        actorId: ME,
+        action: "environment.provision",
+        data: expect.objectContaining({
+          environment: "Acme dev",
+          viaChannel: "mcp",
+          viaClient: "ACME Agent",
+        }),
+      }),
+    ]);
+  });
+
+  it("refuses an engineer on production, and a QA anywhere", async () => {
+    environment("prod");
+    expect(
+      await run(engineer, "provisioning.start", { environmentId: ENV })
+    ).toMatchObject({ status: "refused", code: "agentEnvironmentReadOnly" });
+    environment("dev");
+    expect(
+      await run(qa, "provisioning.start", { environmentId: ENV })
+    ).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(provisioningRepo.startProvisioningRun).not.toHaveBeenCalled();
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("answers a run already active as provisioningRunning", async () => {
+    environment("dev");
+    provisioningRepo.loadProvisioningConfig.mockResolvedValue(config);
+    provisioningRepo.startProvisioningRun.mockResolvedValueOnce({
+      conflict: true,
+    });
+    expect(
+      await run(engineer, "provisioning.start", { environmentId: ENV })
+    ).toMatchObject({ status: "refused", code: "provisioningRunning" });
+  });
+
+  it("refuses an unplannable environment with its reason", async () => {
+    environment("dev");
+    provisioningRepo.loadProvisioningConfig.mockResolvedValue({
+      ...config,
+      targets: [],
+    });
+    expect(
+      await run(engineer, "provisioning.start", { environmentId: ENV })
+    ).toMatchObject({
+      status: "refused",
+      code: "provisioningPlanRefused",
+      params: { reason: "no_targets" },
+    });
+  });
+});
+
+describe("the copy source", () => {
+  beforeEach(() => {
+    environment("dev");
+    state.tables.deploy_targets = [];
+    variablesRepo.listVariables.mockResolvedValue([
+      {
+        name: "API_URL",
+        kind: "plain",
+        escrow: false,
+        value: "https://api.acme.example",
+      },
+      { name: "DB_PASSWORD", kind: "secret", escrow: false, value: "s3cr3t" },
+    ]);
+  });
+
+  it("gives an agent the variables by name, never a value", async () => {
+    const result = await run(engineer, "setup.copySource", {
+      environmentId: ENV,
+    });
+    expect(result.status).toBe("ok");
+    const output = (result as { output: { variables: Row[] } }).output;
+    expect(output.variables.map((v) => v.name)).toEqual([
+      "API_URL",
+      "DB_PASSWORD",
+    ]);
+    for (const variable of output.variables) {
+      expect(variable).not.toHaveProperty("value");
+    }
+    expect(JSON.stringify(output)).not.toContain("api.acme.example");
+    expect(JSON.stringify(output)).not.toContain("s3cr3t");
+  });
+
+  it("keeps the plain values for the UI's scope (variable:read)", async () => {
+    const view = await getCopySourceFor(
+      scopeOf("engineer", "engineer", { strongSignIn: true }),
+      ENV
+    );
+    expect(view.variables[0]).toMatchObject({
+      name: "API_URL",
+      value: "https://api.acme.example",
+    });
+    expect(view.variables[1]).not.toHaveProperty("value");
+  });
+});
+
+describe("a New environment that chooses a pipeline", () => {
+  const input = {
+    projectId: P,
+    name: "Acme qa",
+    needsDatabase: false,
+    address: null,
+    repos: [{ ciConnectionId: CI, repoFullName: "acme/web", branch: "main" }],
+    advanced: {
+      pipelines: [{ repoFullName: "acme/web", mode: "custom" as const }],
+    },
+  };
+
+  it("waits for a strong approval to create it", async () => {
+    const result = await run(admin, "setup.newEnvironment", input);
+    expect(result).toMatchObject({
+      status: "approvalRequired",
+      approvalId: "approval-1",
+    });
+    expect(approvals.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ strong: true, reasons: ["strong"] })
+    );
+  });
+
+  it("reads its preview under a strong-read grant", async () => {
+    expect(
+      await run(admin, "setup.newEnvironmentPreview", input)
+    ).toMatchObject({ status: "approvalRequired", approvalId: "grant-1" });
+    expect(approvals.requestStrongReadGrant).toHaveBeenCalled();
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("refuses an engineer before any approval or grant exists", async () => {
+    for (const id of ["setup.newEnvironment", "setup.newEnvironmentPreview"]) {
+      expect(await run(engineer, id, input), id).toMatchObject({
+        status: "refused",
+        code: "forbidden",
+      });
+    }
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(approvals.requestStrongReadGrant).not.toHaveBeenCalled();
+  });
+
+  it("refuses an approval decided without a strong sign-in in the core", async () => {
+    approved(false);
+    expect(await run(admin, "setup.newEnvironment", input)).toMatchObject({
+      status: "refused",
+      code: "pipelineForbidden",
+    });
+  });
+
+  it("asks nothing without a pipeline choice", async () => {
+    const { advanced: _advanced, ...plain } = input;
+    expect(
+      needsApproval(action("setup.newEnvironment"), plain, null, engineer)
+    ).toEqual({ needed: false, reasons: [] });
+  });
+});
+
+describe("rotating a notify secret", () => {
+  it("waits for a strong, irreversible approval", async () => {
+    expect(
+      await run(admin, "serviceCatalog.rotateSecret", {
+        componentKey: "acme-web",
+      })
+    ).toMatchObject({ status: "approvalRequired" });
+    expect(approvals.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        strong: true,
+        reasons: ["irreversible", "strong"],
+      })
+    );
+    expect(provider.upsertRepoSecret).not.toHaveBeenCalled();
+  });
+
+  it("rotates under the approval and never answers the secret", async () => {
+    approved(true);
+    const result = await run(admin, "serviceCatalog.rotateSecret", {
+      componentKey: "acme-web",
+    });
+    expect(result).toEqual({ status: "ok", output: { rotated: true } });
+    const secret = provider.upsertRepoSecret.mock.calls[0]?.[2] ?? "";
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(apps.setNotifySecret).toHaveBeenCalledWith(
+      "acme-web",
+      `enc:${secret}`
+    );
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "serviceCatalog.secretRotated",
+        data: expect.objectContaining({
+          componentKey: "acme-web",
+          viaChannel: "mcp",
+          approvalId: "approval-7",
+        }),
+      }),
+    ]);
+    expect(JSON.stringify(state.activity)).not.toContain(secret);
+  });
+
+  it("refuses an approval decided without a strong sign-in, and an engineer", async () => {
+    approved(false);
+    expect(
+      await run(admin, "serviceCatalog.rotateSecret", {
+        componentKey: "acme-web",
+      })
+    ).toMatchObject({ status: "refused", code: "strong_sign_in_required" });
+    expect(
+      await run(engineer, "serviceCatalog.rotateSecret", {
+        componentKey: "acme-web",
+      })
+    ).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(provider.upsertRepoSecret).not.toHaveBeenCalled();
+  });
+});
+
+describe("starting a build", () => {
+  const input = {
+    componentKey: "acme-web",
+    branch: "main",
+    environmentId: ENV,
+  };
+
+  beforeEach(() => {
+    environment("dev");
+    apps.componentTargetBranches.mockResolvedValue([
+      { projectId: P, sourceBranch: "main" },
+    ]);
+  });
+
+  it("runs through deploy:run on dev without an approval", async () => {
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: ENV, kind: "dev", deploysBuild: true },
+    ]);
+    expect(await run(engineer, "serviceCatalog.build", input)).toEqual({
+      status: "ok",
+      output: { number: 12 },
+    });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(provider.triggerPipeline).toHaveBeenCalledWith("7", "main");
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "app.build.trigger",
+        data: expect.objectContaining({
+          component: "acme-web",
+          branch: "main",
+          viaChannel: "mcp",
+        }),
+      }),
+    ]);
+  });
+
+  it("weighs the strictest environment the build deploys to", async () => {
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: ENV, kind: "dev", deploysBuild: true },
+      { environmentId: OTHER_ENV, kind: "prod", deploysBuild: true },
+    ]);
+    expect(await run(engineer, "serviceCatalog.build", input)).toMatchObject({
+      status: "refused",
+      code: "agentEnvironmentReadOnly",
+    });
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: ENV, kind: "dev", deploysBuild: true },
+      { environmentId: OTHER_ENV, kind: "demo", deploysBuild: true },
+    ]);
+    expect(await run(engineer, "serviceCatalog.build", input)).toMatchObject({
+      status: "approvalRequired",
+    });
+    expect(approvals.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ reasons: ["demo"] })
+    );
+    // A target that does not deploy the build does not count.
+    approvals.requestApproval.mockClear();
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: ENV, kind: "dev", deploysBuild: true },
+      { environmentId: OTHER_ENV, kind: "prod", deploysBuild: false },
+    ]);
+    expect(await run(engineer, "serviceCatalog.build", input)).toMatchObject({
+      status: "ok",
+    });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("is not found for an environment that does not build the branch", async () => {
+    apps.environmentsBuiltFrom.mockResolvedValue([
+      { environmentId: OTHER_ENV, kind: "dev", deploysBuild: true },
+    ]);
+    expect(await run(engineer, "serviceCatalog.build", input)).toMatchObject({
+      status: "refused",
+      code: "notFound",
+    });
+    expect(provider.triggerPipeline).not.toHaveBeenCalled();
+  });
+
+  it("needs the environment once the service deploys somewhere", async () => {
+    expect(
+      await run(engineer, "serviceCatalog.build", {
+        componentKey: "acme-web",
+        branch: "main",
+      })
+    ).toMatchObject({
+      status: "refused",
+      code: "serviceBuildNeedsEnvironment",
+    });
+    expect(provider.triggerPipeline).not.toHaveBeenCalled();
+  });
+
+  it("builds a fresh service's first build for a registrant", async () => {
+    apps.componentTargetBranches.mockResolvedValue([]);
+    apps.getComponent.mockResolvedValue(
+      component({ createdAt: new Date(Date.now() - 60_000) })
+    );
+    expect(
+      await run(engineer, "serviceCatalog.build", {
+        componentKey: "acme-web",
+        branch: "main",
+      })
+    ).toEqual({ status: "ok", output: { number: 12 } });
+  });
+
+  it("takes the integration manager's path only behind a strong approval", async () => {
+    const asManager = {
+      componentKey: "acme-web",
+      branch: "release/9",
+      asIntegrationManager: true,
+    };
+    expect(
+      await run(engineer, "serviceCatalog.build", asManager)
+    ).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(await run(admin, "serviceCatalog.build", asManager)).toMatchObject({
+      status: "approvalRequired",
+    });
+    approved(true);
+    expect(await run(admin, "serviceCatalog.build", asManager)).toEqual({
+      status: "ok",
+      output: { number: 12 },
+    });
+    expect(provider.triggerPipeline).toHaveBeenCalledWith("7", "release/9");
+  });
+});
+
+describe("the catalog's reads", () => {
+  it("reads the overview only under a strong-read grant", async () => {
+    expect(await run(admin, "serviceCatalog.overview", {})).toMatchObject({
+      status: "approvalRequired",
+      approvalId: "grant-1",
+    });
+    expect(catalog.listServiceOverview).not.toHaveBeenCalled();
+    grant();
+    expect(await run(admin, "serviceCatalog.overview", {})).toEqual({
+      status: "ok",
+      output: { services: [] },
+    });
+  });
+
+  it("refuses the overview to an engineer before any grant", async () => {
+    expect(await run(engineer, "serviceCatalog.overview", {})).toMatchObject({
+      status: "refused",
+      code: "forbidden",
+    });
+    expect(approvals.requestStrongReadGrant).not.toHaveBeenCalled();
+  });
+
+  it("previews a generated pipeline for a registrant, not a QA", async () => {
+    vi.stubEnv("DEPLOY_REGISTRY", "registry.example.com");
+    const input = {
+      componentKey: "acme-web",
+      buildSpec: {
+        images: [
+          {
+            name: "acme-web",
+            dockerfile: "Dockerfile",
+            context: ".",
+          },
+        ],
+        bundleFiles: [{ from: "compose.yaml", to: "compose.yaml" }],
+        branches: ["main"],
+      },
+    };
+    const ok = await run(engineer, "serviceCatalog.pipelinePreview", input);
+    expect(ok).toMatchObject({ status: "ok" });
+    expect(JSON.stringify(ok)).toContain("acme-web");
+    expect(
+      await run(qa, "serviceCatalog.pipelinePreview", input)
+    ).toMatchObject({ status: "refused", code: "forbidden" });
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("the refusal codes", () => {
+  const REFUSALS = { ...setupArea.REFUSALS, ...catalogArea.REFUSALS };
+
+  it.each(["ar", "en", "es", "id", "zh"])(
+    "words every code the setup and catalog actions can emit in %s",
+    (locale) => {
+      const messages = JSON.parse(
+        readFileSync(`messages/${locale}.json`, "utf8")
+      ) as { actionErrors?: Record<string, unknown> };
+      for (const code of Object.keys(REFUSALS)) {
+        expect(messages.actionErrors?.[code], `${locale} ${code}`).toBeTypeOf(
+          "string"
+        );
+      }
+    }
+  );
+
+  it("lists every code the cores throw", () => {
+    const thrown = new Set<string>();
+    for (const name of [
+      "apps",
+      "provisioning",
+      "new-environment",
+      "setup-detect",
+      "environment-setup",
+    ]) {
+      const source = readFileSync(`server/services/${name}.ts`, "utf8");
+      for (const match of source.matchAll(
+        /CodedHTTPException\(\s*\d+,\s*"(\w+)"/g
+      )) {
+        if (match[1]) thrown.add(match[1]);
+      }
+      for (const match of source.matchAll(
+        /fail\(\s*\d+,\s*(?:`[^`]*`|"[^"]*"),\s*"(\w+)"\s*\)/g
+      )) {
+        if (match[1]) thrown.add(match[1]);
+      }
+    }
+    const setupErrors = readFileSync(
+      "server/services/environment-setup.ts",
+      "utf8"
+    );
+    const block = /export const SETUP_ERRORS = \{([\s\S]*?)\n\}/.exec(
+      setupErrors
+    )?.[1];
+    for (const match of block?.matchAll(/^ {2}(\w+):/gm) ?? []) {
+      // `forbidden` is the plain 403's code, worded by the status.
+      if (match[1] && match[1] !== "forbidden") thrown.add(match[1]);
+    }
+    thrown.add("pipelineFileExists");
+    for (const code of thrown) {
+      expect(Object.keys(REFUSALS), code).toContain(code);
+    }
+  });
+});

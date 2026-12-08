@@ -2195,7 +2195,33 @@
     "tunnelBound": "Environments still use this tunnel.",
     "fileWithheld": "This file is withheld from agents: it may hold credentials.",
     "fileTooLargeForAgent": "This file is too large for an agent to read (at most 128 KiB).",
-    "commandOutcomeUnknown": "The connection to the server was lost while the command ran: it may have run. Check before running it again."
+    "commandOutcomeUnknown": "The connection to the server was lost while the command ran: it may have run. Check before running it again.",
+    "teardownRunning": "The environment is being torn down.",
+    "provisioningRunning": "Provisioning is already running for this environment.",
+    "provisioningPlanRefused": "The environment cannot be provisioned yet: complete its deploy targets, database or domain first.",
+    "pipelineForbidden": "Choosing a pipeline needs the integration:manage right.",
+    "repoNotFound": "The CI server does not list this repository.",
+    "repoUnreadable": "Menara cannot read this repository's files.",
+    "ciUnavailable": "The CI server could not be reached.",
+    "domainTaken": "Another environment already uses this address.",
+    "environmentNameTaken": "The project already has an environment of this name.",
+    "backendServiceRequired": "Name the backend service's container.",
+    "serviceNameInUse": "Another environment on this server already uses this container.",
+    "backupNeedsSharedDb": "Backing up before a deploy needs a shared database.",
+    "sharedDeployDir": "Another environment already deploys to this directory.",
+    "passwordVariableMissing": "The database password variable must be a secret or generated variable of the environment.",
+    "cloudflareUnavailable": "The Cloudflare account could not be read.",
+    "domainHostnameTaken": "Another environment already uses this hostname.",
+    "componentKeyTaken": "A service with this key already exists.",
+    "repoLinked": "This repository already builds a service.",
+    "pipelineFileExists": "The repository has a pipeline file Menara did not generate.",
+    "registrationRace": "A service was registered meanwhile. Rotate the notify secret on its service page.",
+    "componentNotActivated": "The service has no CI repository.",
+    "notifySecretNotRotated": "The notify secret was not rotated; it is unchanged. Try again.",
+    "notifySecretOutOfSync": "The CI server and Menara now hold different notify secrets: rotate again.",
+    "pipelineNotGenerated": "The service does not use a pipeline Menara generates.",
+    "branchNotBuilt": "The service's build spec does not build this branch.",
+    "serviceBuildNeedsEnvironment": "Name the environment whose deploy target builds this branch."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -3178,7 +3204,10 @@
     "savedQueryUpdated": "{actor} changed the saved SQL query \"{name}\"",
     "savedQueryDeleted": "{actor} deleted the saved SQL query \"{name}\"",
     "proxmoxSynced": "{actor} synced the Proxmox connections ({connections} connections, {guests} guests, {failed} failed)",
-    "serverCommand": "{actor} ran a command on {server}{outcome, select, timedOut { (stopped at its time limit)} unknown { (the connection was lost: its outcome is unknown)} other {}}: {command}"
+    "serverCommand": "{actor} ran a command on {server}{outcome, select, timedOut { (stopped at its time limit)} unknown { (the connection was lost: its outcome is unknown)} other {}}: {command}",
+    "serviceAdded": "{actor} registered {service} from {repo}",
+    "serviceSecretRotated": "{actor} rotated the notify secret of {service}",
+    "servicePipelineFileCommitted": "{actor} committed the pipeline file of {service} to {branches}"
   },
   "jira": {
     "title": "Jira",
@@ -5152,7 +5181,27 @@
       "copy_server_file": "Copy a file or folder",
       "compress_server_files": "Zip files",
       "delete_server_file": "Delete a file or folder",
-      "run_command": "Run a command on a server"
+      "run_command": "Run a command on a server",
+      "get_provisioning": "Get an environment's provisioning",
+      "start_provisioning": "Provision an environment",
+      "detect_setup_repository": "Detect a repository for setup",
+      "search_setup_repositories": "Search the CI repositories",
+      "get_setup_options": "Get the setup options of a project",
+      "list_setup_access_policies": "List the Access policies for a new address",
+      "get_setup_copy_source": "Get what a copy of an environment takes",
+      "preview_environment_setup": "Preview an environment setup",
+      "create_environment_setup": "Create an environment from a setup",
+      "preview_new_environment": "Preview a new environment",
+      "create_new_environment": "Create a new environment",
+      "list_service_catalog": "List the registered services",
+      "get_service_catalog_overview": "Get the services overview",
+      "get_catalog_service": "Get a registered service",
+      "preview_service_pipeline": "Preview a generated pipeline",
+      "get_active_service_build": "Get a branch's running build",
+      "register_services": "Register services",
+      "start_service_build": "Start a service build",
+      "commit_service_pipeline_file": "Commit a service's pipeline file again",
+      "rotate_service_notify_secret": "Rotate a service's notify secret"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5992,6 +6041,32 @@
     },
     "commands": {
       "run": "Run a command on a server"
+    },
+    "provisioning": {
+      "get": "Get an environment's provisioning",
+      "start": "Provision an environment"
+    },
+    "setup": {
+      "detect": "Detect a repository for setup",
+      "repos": "Search the CI repositories",
+      "options": "Get the setup options of a project",
+      "accessPolicies": "List the Access policies for a new address",
+      "copySource": "Get what a copy of an environment takes",
+      "preview": "Preview an environment setup",
+      "create": "Create an environment from a setup",
+      "newEnvironmentPreview": "Preview a new environment",
+      "newEnvironment": "Create a new environment"
+    },
+    "serviceCatalog": {
+      "list": "List the registered services",
+      "overview": "Get the services overview",
+      "get": "Get a registered service",
+      "pipelinePreview": "Preview a generated pipeline",
+      "activeBuild": "Get a branch's running build",
+      "register": "Register services",
+      "build": "Start a service build",
+      "commitPipelineFile": "Commit a service's pipeline file again",
+      "rotateSecret": "Rotate a service's notify secret"
     }
   }
 }

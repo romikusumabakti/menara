@@ -134,10 +134,8 @@ describe("route parity", () => {
       const exclusion = exclusionFor(key);
       return exclusion !== undefined && exclusion.until === undefined;
     };
-    // 12b: provisioning, the service catalog, admin and instance.
+    // 12b: admin and instance.
     for (const key of [
-      "GET /api/environments/:id/provisioning",
-      "POST /api/service-catalog/:componentKey/build",
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",
     ]) {
@@ -157,6 +155,8 @@ describe("route parity", () => {
       "GET /api/notifications/stream",
       "GET /api/environments/:environmentId/mail/events",
       "POST /api/avatars/microsoft",
+      // The old-link redirect helper (batch 12b).
+      "GET /api/service-catalog/legacy-apps/:appKey",
       "POST /api/deploy-hooks/builds",
       "POST /api/terminal/ticket",
       "POST /api/issues/:id/attachments",

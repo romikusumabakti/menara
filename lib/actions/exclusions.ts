@@ -7,8 +7,8 @@
 //     sign-in and sessions, OAuth consent, approval decisions, push devices,
 //     inbound webhooks, the terminal ticket, binary uploads and downloads,
 //     secret values, archive file reads, the Assistant chat itself, live
-//     event streams, the Microsoft photo import and the app's own UI
-//     plumbing;
+//     event streams, the Microsoft photo import, the old-link redirect
+//     helper and the app's own UI plumbing;
 //   - `until: "12b"`: areas batch 12b brings to agents (servers and
 //     infrastructure, people and projects, admin and instance).
 //
@@ -222,42 +222,13 @@ const LIVE_STREAMS_AND_IMPORTS = excluded(
   ]
 );
 
+const LEGACY_LINKS = excluded(
+  "An old-link redirect helper: it maps a retired app URL to its services so the UI can redirect; agents address services by key (list_service_catalog).",
+  null,
+  ["GET /api/service-catalog/legacy-apps/:appKey"]
+);
+
 // --- Batch 12b ---------------------------------------------------------------
-
-const INFRASTRUCTURE_12B = excluded(
-  "Environment provisioning and the setup wizard on servers: batch 12b.",
-  "12b",
-  [
-    "GET /api/environments/:id/provisioning",
-    "POST /api/environments/:id/provisioning",
-    "GET /api/setup/detect",
-    "GET /api/setup/repos",
-    "GET /api/setup/options",
-    "GET /api/setup/access-policies",
-    "GET /api/setup/environments/copy-source/:id",
-    "POST /api/setup/environments/preview",
-    "POST /api/setup/environments",
-    "POST /api/setup/new-environment/preview",
-    "POST /api/setup/new-environment",
-  ]
-);
-
-const PEOPLE_PROJECTS_12B = excluded(
-  "The service catalog (components, pipeline files, builds): batch 12b.",
-  "12b",
-  [
-    "GET /api/service-catalog",
-    "GET /api/service-catalog/overview",
-    "GET /api/service-catalog/pipeline-preview",
-    "GET /api/service-catalog/legacy-apps/:appKey",
-    "GET /api/service-catalog/:componentKey",
-    "GET /api/service-catalog/:componentKey/builds/active",
-    "POST /api/service-catalog",
-    "POST /api/service-catalog/:componentKey/build",
-    "POST /api/service-catalog/:componentKey/commit-pipeline-file",
-    "POST /api/service-catalog/:componentKey/rotate-secret",
-  ]
-);
 
 const ADMIN_12B = excluded(
   "Admin and instance settings: instance backups (incl. acknowledging their attention), updates, SSH key, branding, MCP switch, environment archives, Assistant settings, CI and Jira connections: batch 12b.",
@@ -323,8 +294,7 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...UI_PLUMBING,
   ...MILESTONES_COMPAT,
   ...LIVE_STREAMS_AND_IMPORTS,
-  ...INFRASTRUCTURE_12B,
-  ...PEOPLE_PROJECTS_12B,
+  ...LEGACY_LINKS,
   ...ADMIN_12B,
 ];
 

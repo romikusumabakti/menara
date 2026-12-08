@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionScopeMock } from "./support/session-scope";
 
 const CONN = "0197f3a0-1b2c-7def-8000-0123456789c1";
 
@@ -32,6 +33,11 @@ vi.mock("@/lib/auth-session", () => ({
 const activity = vi.hoisted(() => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/activity", () => activity);
 
+// The routes' cores take the session's scope (accessScopeFromSession),
+// answered from the session fakes below.
+vi.mock("@/lib/access-scope", (importOriginal) =>
+  sessionScopeMock(importOriginal)
+);
 vi.mock("@/lib/authz", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/authz")>();
   const { canOrg } = await import("@/lib/permissions");

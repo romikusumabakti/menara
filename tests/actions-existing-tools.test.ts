@@ -437,6 +437,28 @@ const NEW_FILE_TOOLS = [
   "delete_server_file",
   "run_command",
 ];
+const NEW_SETUP_CATALOG_TOOLS = [
+  "get_provisioning",
+  "start_provisioning",
+  "detect_setup_repository",
+  "search_setup_repositories",
+  "get_setup_options",
+  "list_setup_access_policies",
+  "get_setup_copy_source",
+  "preview_environment_setup",
+  "create_environment_setup",
+  "preview_new_environment",
+  "create_new_environment",
+  "list_service_catalog",
+  "get_service_catalog_overview",
+  "get_catalog_service",
+  "preview_service_pipeline",
+  "get_active_service_build",
+  "register_services",
+  "start_service_build",
+  "commit_service_pipeline_file",
+  "rotate_service_notify_secret",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -460,7 +482,8 @@ describe("the existing agent tools as actions", () => {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
     // The 45, the new DB client, database, deploy, environment, issue, run,
-    // clock, knowledge, variable, people, project, server, Proxmox, tunnel, file and command tools, and the
+    // clock, knowledge, variable, people, project, server, Proxmox, tunnel, file,
+    // command, setup, provisioning and service catalog tools, and the
     // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
@@ -478,6 +501,7 @@ describe("the existing agent tools as actions", () => {
         NEW_PROXMOX_TOOLS.length +
         NEW_TUNNEL_TOOLS.length +
         NEW_FILE_TOOLS.length +
+        NEW_SETUP_CATALOG_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -653,7 +677,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_SERVER_TOOLS.includes(a.mcpName) &&
           !NEW_PROXMOX_TOOLS.includes(a.mcpName) &&
           !NEW_TUNNEL_TOOLS.includes(a.mcpName) &&
-          !NEW_FILE_TOOLS.includes(a.mcpName)
+          !NEW_FILE_TOOLS.includes(a.mcpName) &&
+          !NEW_SETUP_CATALOG_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

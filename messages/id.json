@@ -2195,7 +2195,33 @@
     "tunnelBound": "Masih ada environment yang memakai tunnel ini.",
     "fileWithheld": "File ini tidak diberikan ke agen karena bisa berisi kredensial.",
     "fileTooLargeForAgent": "File ini terlalu besar untuk dibaca agen (maksimal 128 KiB).",
-    "commandOutcomeUnknown": "Koneksi ke server terputus saat perintah berjalan: perintah itu mungkin sudah dijalankan. Periksa dulu sebelum menjalankannya lagi."
+    "commandOutcomeUnknown": "Koneksi ke server terputus saat perintah berjalan: perintah itu mungkin sudah dijalankan. Periksa dulu sebelum menjalankannya lagi.",
+    "teardownRunning": "Environment sedang dibongkar.",
+    "provisioningRunning": "Provisioning sudah berjalan untuk environment ini.",
+    "provisioningPlanRefused": "Environment belum dapat di-provision: lengkapi dulu target deploy, database, atau domainnya.",
+    "pipelineForbidden": "Memilih pipeline memerlukan hak integration:manage.",
+    "repoNotFound": "Server CI tidak mencantumkan repositori ini.",
+    "repoUnreadable": "Menara tidak dapat membaca file repositori ini.",
+    "ciUnavailable": "Server CI tidak dapat dihubungi.",
+    "domainTaken": "Environment lain sudah memakai alamat ini.",
+    "environmentNameTaken": "Proyek sudah memiliki environment dengan nama ini.",
+    "backendServiceRequired": "Sebutkan container service backend.",
+    "serviceNameInUse": "Environment lain di server ini sudah memakai container ini.",
+    "backupNeedsSharedDb": "Backup sebelum deploy memerlukan database bersama.",
+    "sharedDeployDir": "Environment lain sudah melakukan deploy ke direktori ini.",
+    "passwordVariableMissing": "Variabel kata sandi database harus berupa variabel rahasia atau variabel yang dibuat otomatis milik environment.",
+    "cloudflareUnavailable": "Akun Cloudflare tidak dapat dibaca.",
+    "domainHostnameTaken": "Environment lain sudah memakai hostname ini.",
+    "componentKeyTaken": "Service dengan kunci ini sudah ada.",
+    "repoLinked": "Repositori ini sudah membangun sebuah service.",
+    "pipelineFileExists": "Repositori memiliki file pipeline yang tidak dibuat oleh Menara.",
+    "registrationRace": "Sebuah service didaftarkan sementara itu. Rotasi secret notifikasi di halaman service-nya.",
+    "componentNotActivated": "Service ini tidak memiliki repositori CI.",
+    "notifySecretNotRotated": "Secret notifikasi tidak dirotasi; nilainya tidak berubah. Coba lagi.",
+    "notifySecretOutOfSync": "Server CI dan Menara kini menyimpan secret notifikasi yang berbeda: rotasi lagi.",
+    "pipelineNotGenerated": "Service ini tidak memakai pipeline yang dibuat oleh Menara.",
+    "branchNotBuilt": "Spesifikasi build service ini tidak membangun branch ini.",
+    "serviceBuildNeedsEnvironment": "Sebutkan environment yang target deploy-nya membangun branch ini."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -3178,7 +3204,10 @@
     "savedQueryUpdated": "{actor} mengubah query SQL tersimpan \"{name}\"",
     "savedQueryDeleted": "{actor} menghapus query SQL tersimpan \"{name}\"",
     "proxmoxSynced": "{actor} menyinkronkan koneksi Proxmox ({connections} koneksi, {guests} guest, {failed} gagal)",
-    "serverCommand": "{actor} menjalankan perintah di {server}{outcome, select, timedOut { (dihentikan saat batas waktunya habis)} unknown { (koneksi terputus: hasilnya tidak diketahui)} other {}}: {command}"
+    "serverCommand": "{actor} menjalankan perintah di {server}{outcome, select, timedOut { (dihentikan saat batas waktunya habis)} unknown { (koneksi terputus: hasilnya tidak diketahui)} other {}}: {command}",
+    "serviceAdded": "{actor} mendaftarkan {service} dari {repo}",
+    "serviceSecretRotated": "{actor} merotasi secret notifikasi {service}",
+    "servicePipelineFileCommitted": "{actor} meng-commit file pipeline {service} ke {branches}"
   },
   "jira": {
     "title": "Jira",
@@ -5152,7 +5181,27 @@
       "copy_server_file": "Salin file atau folder",
       "compress_server_files": "Kompres file ke zip",
       "delete_server_file": "Hapus file atau folder",
-      "run_command": "Jalankan perintah di server"
+      "run_command": "Jalankan perintah di server",
+      "get_provisioning": "Lihat provisioning environment",
+      "start_provisioning": "Provision environment",
+      "detect_setup_repository": "Deteksi repositori untuk setup",
+      "search_setup_repositories": "Cari repositori CI",
+      "get_setup_options": "Lihat opsi setup proyek",
+      "list_setup_access_policies": "Daftar kebijakan Access untuk alamat baru",
+      "get_setup_copy_source": "Lihat yang diambil salinan environment",
+      "preview_environment_setup": "Pratinjau setup environment",
+      "create_environment_setup": "Buat environment dari setup",
+      "preview_new_environment": "Pratinjau environment baru",
+      "create_new_environment": "Buat environment baru",
+      "list_service_catalog": "Daftar service terdaftar",
+      "get_service_catalog_overview": "Lihat ringkasan service",
+      "get_catalog_service": "Lihat service terdaftar",
+      "preview_service_pipeline": "Pratinjau pipeline yang dibuat",
+      "get_active_service_build": "Lihat build yang berjalan pada branch",
+      "register_services": "Daftarkan service",
+      "start_service_build": "Mulai build service",
+      "commit_service_pipeline_file": "Commit ulang file pipeline service",
+      "rotate_service_notify_secret": "Rotasi secret notifikasi service"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5992,6 +6041,32 @@
     },
     "commands": {
       "run": "Jalankan perintah di server"
+    },
+    "provisioning": {
+      "get": "Lihat provisioning environment",
+      "start": "Provision environment"
+    },
+    "setup": {
+      "detect": "Deteksi repositori untuk setup",
+      "repos": "Cari repositori CI",
+      "options": "Lihat opsi setup proyek",
+      "accessPolicies": "Daftar kebijakan Access untuk alamat baru",
+      "copySource": "Lihat yang diambil salinan environment",
+      "preview": "Pratinjau setup environment",
+      "create": "Buat environment dari setup",
+      "newEnvironmentPreview": "Pratinjau environment baru",
+      "newEnvironment": "Buat environment baru"
+    },
+    "serviceCatalog": {
+      "list": "Daftar service terdaftar",
+      "overview": "Lihat ringkasan service",
+      "get": "Lihat service terdaftar",
+      "pipelinePreview": "Pratinjau pipeline yang dibuat",
+      "activeBuild": "Lihat build yang berjalan pada branch",
+      "register": "Daftarkan service",
+      "build": "Mulai build service",
+      "commitPipelineFile": "Commit ulang file pipeline service",
+      "rotateSecret": "Rotasi secret notifikasi service"
     }
   }
 }

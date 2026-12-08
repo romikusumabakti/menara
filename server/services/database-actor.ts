@@ -325,3 +325,32 @@ export async function requireStrongTargetIn(
   if (!requiresStrongSignIn(perms)) return;
   if (!(await signedInStrongly(scope, via, mode))) throw weakSignIn();
 }
+
+/**
+ * lib/authz#orgGrantAllows for a scope-taking core: the job role holds
+ * `perms` (the engineer grant does not count) and, for a strong-only right,
+ * the call stands on a strong sign-in as the strong seam reads it (by `via`
+ * and `mode`). Never throws: for a branch the UI takes only when allowed.
+ */
+export async function orgGrantAllowsIn(
+  scope: AccessScope,
+  perms: OrgPermissions,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<boolean> {
+  if (!canOrg(scope.orgRole, perms)) return false;
+  return !requiresStrongSignIn(perms) || signedInStrongly(scope, via, mode);
+}
+
+/**
+ * lib/authz#orgGrantRole for a scope-taking core: the job role when the
+ * call stands on a strong sign-in (the session's for a UI call, the strong
+ * approval or strong-read grant for an agent's, by `mode`), else none.
+ */
+export async function orgGrantRoleIn(
+  scope: AccessScope,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<AccessScope["orgRole"] | null> {
+  return (await signedInStrongly(scope, via, mode)) ? scope.orgRole : null;
+}

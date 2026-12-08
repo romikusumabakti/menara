@@ -111,6 +111,19 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_server_files",
   "get_server_folder_stats",
   "read_server_file",
+  "get_provisioning",
+  "detect_setup_repository",
+  "search_setup_repositories",
+  "get_setup_options",
+  "list_setup_access_policies",
+  "get_setup_copy_source",
+  "preview_environment_setup",
+  "preview_new_environment",
+  "list_service_catalog",
+  "get_service_catalog_overview",
+  "get_catalog_service",
+  "preview_service_pipeline",
+  "get_active_service_build",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

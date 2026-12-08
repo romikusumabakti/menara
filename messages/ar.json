@@ -2195,7 +2195,33 @@
     "tunnelBound": "ما زالت بيئات تستخدم هذا النفق.",
     "fileWithheld": "هذا الملف محجوب عن الوكلاء: قد يحتوي على بيانات اعتماد.",
     "fileTooLargeForAgent": "هذا الملف أكبر من أن يقرأه وكيل (128 كيلوبايت كحد أقصى).",
-    "commandOutcomeUnknown": "انقطع الاتصال بالخادم أثناء تشغيل الأمر: ربما نُفّذ. تحقّق قبل إعادة تشغيله."
+    "commandOutcomeUnknown": "انقطع الاتصال بالخادم أثناء تشغيل الأمر: ربما نُفّذ. تحقّق قبل إعادة تشغيله.",
+    "teardownRunning": "يجري تفكيك البيئة.",
+    "provisioningRunning": "التجهيز قيد التشغيل بالفعل لهذه البيئة.",
+    "provisioningPlanRefused": "لا يمكن تجهيز البيئة بعد: أكمل أولًا أهداف النشر أو قاعدة البيانات أو النطاق.",
+    "pipelineForbidden": "اختيار خط إنتاج يتطلب صلاحية integration:manage.",
+    "repoNotFound": "خادم CI لا يدرج هذا المستودع.",
+    "repoUnreadable": "لا يستطيع Menara قراءة ملفات هذا المستودع.",
+    "ciUnavailable": "تعذر الوصول إلى خادم CI.",
+    "domainTaken": "بيئة أخرى تستخدم هذا العنوان بالفعل.",
+    "environmentNameTaken": "يحتوي المشروع بالفعل على بيئة بهذا الاسم.",
+    "backendServiceRequired": "حدّد حاوية خدمة الواجهة الخلفية.",
+    "serviceNameInUse": "بيئة أخرى على هذا الخادم تستخدم هذه الحاوية بالفعل.",
+    "backupNeedsSharedDb": "النسخ الاحتياطي قبل النشر يتطلب قاعدة بيانات مشتركة.",
+    "sharedDeployDir": "بيئة أخرى تنشر في هذا المجلد بالفعل.",
+    "passwordVariableMissing": "يجب أن يكون متغير كلمة مرور قاعدة البيانات متغيرًا سريًا أو مُولَّدًا للبيئة.",
+    "cloudflareUnavailable": "تعذرت قراءة حساب Cloudflare.",
+    "domainHostnameTaken": "بيئة أخرى تستخدم اسم المضيف هذا بالفعل.",
+    "componentKeyTaken": "توجد خدمة بهذا المفتاح بالفعل.",
+    "repoLinked": "هذا المستودع يبني خدمة بالفعل.",
+    "pipelineFileExists": "يحتوي المستودع على ملف خط إنتاج لم يُنشئه Menara.",
+    "registrationRace": "سُجّلت خدمة في هذه الأثناء. دوّر سر الإشعار في صفحة الخدمة.",
+    "componentNotActivated": "لا يوجد مستودع CI لهذه الخدمة.",
+    "notifySecretNotRotated": "لم يُدوَّر سر الإشعار؛ لم يتغير. حاول مرة أخرى.",
+    "notifySecretOutOfSync": "يحتفظ خادم CI وMenara الآن بسرّي إشعار مختلفين: دوّره مرة أخرى.",
+    "pipelineNotGenerated": "لا تستخدم الخدمة خط إنتاج يُنشئه Menara.",
+    "branchNotBuilt": "مواصفات البناء للخدمة لا تبني هذا الفرع.",
+    "serviceBuildNeedsEnvironment": "حدّد البيئة التي يبني هدف النشر فيها هذا الفرع."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -3178,7 +3204,10 @@
     "savedQueryUpdated": "غيّر {actor} استعلام SQL المحفوظ «{name}»",
     "savedQueryDeleted": "حذف {actor} استعلام SQL المحفوظ «{name}»",
     "proxmoxSynced": "زامن {actor} اتصالات Proxmox ({connections} اتصالات، {guests} ضيوف، {failed} فاشلة)",
-    "serverCommand": "شغّل {actor} أمرًا على {server}{outcome, select, timedOut { (أُوقف عند انتهاء مهلته)} unknown { (انقطع الاتصال: نتيجته غير معروفة)} other {}}: {command}"
+    "serverCommand": "شغّل {actor} أمرًا على {server}{outcome, select, timedOut { (أُوقف عند انتهاء مهلته)} unknown { (انقطع الاتصال: نتيجته غير معروفة)} other {}}: {command}",
+    "serviceAdded": "سجّل {actor} {service} من {repo}",
+    "serviceSecretRotated": "دوّر {actor} سر الإشعار لـ {service}",
+    "servicePipelineFileCommitted": "أودع {actor} ملف خط الإنتاج لـ {service} في {branches}"
   },
   "jira": {
     "title": "Jira",
@@ -5152,7 +5181,27 @@
       "copy_server_file": "نسخ ملف أو مجلد",
       "compress_server_files": "ضغط ملفات في ملف zip",
       "delete_server_file": "حذف ملف أو مجلد",
-      "run_command": "تشغيل أمر على خادم"
+      "run_command": "تشغيل أمر على خادم",
+      "get_provisioning": "عرض تجهيز بيئة",
+      "start_provisioning": "تجهيز بيئة",
+      "detect_setup_repository": "فحص مستودع للإعداد",
+      "search_setup_repositories": "البحث في مستودعات CI",
+      "get_setup_options": "عرض خيارات الإعداد لمشروع",
+      "list_setup_access_policies": "عرض سياسات Access لعنوان جديد",
+      "get_setup_copy_source": "عرض ما تأخذه نسخة من بيئة",
+      "preview_environment_setup": "معاينة إعداد بيئة",
+      "create_environment_setup": "إنشاء بيئة من إعداد",
+      "preview_new_environment": "معاينة بيئة جديدة",
+      "create_new_environment": "إنشاء بيئة جديدة",
+      "list_service_catalog": "عرض الخدمات المسجلة",
+      "get_service_catalog_overview": "عرض نظرة عامة على الخدمات",
+      "get_catalog_service": "عرض خدمة مسجلة",
+      "preview_service_pipeline": "معاينة خط إنتاج مُولَّد",
+      "get_active_service_build": "عرض البناء الجاري لفرع",
+      "register_services": "تسجيل خدمات",
+      "start_service_build": "بدء بناء خدمة",
+      "commit_service_pipeline_file": "إعادة إيداع ملف خط الإنتاج لخدمة",
+      "rotate_service_notify_secret": "تدوير سر الإشعار لخدمة"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5992,6 +6041,32 @@
     },
     "commands": {
       "run": "تشغيل أمر على خادم"
+    },
+    "provisioning": {
+      "get": "عرض تجهيز بيئة",
+      "start": "تجهيز بيئة"
+    },
+    "setup": {
+      "detect": "فحص مستودع للإعداد",
+      "repos": "البحث في مستودعات CI",
+      "options": "عرض خيارات الإعداد لمشروع",
+      "accessPolicies": "عرض سياسات Access لعنوان جديد",
+      "copySource": "عرض ما تأخذه نسخة من بيئة",
+      "preview": "معاينة إعداد بيئة",
+      "create": "إنشاء بيئة من إعداد",
+      "newEnvironmentPreview": "معاينة بيئة جديدة",
+      "newEnvironment": "إنشاء بيئة جديدة"
+    },
+    "serviceCatalog": {
+      "list": "عرض الخدمات المسجلة",
+      "overview": "عرض نظرة عامة على الخدمات",
+      "get": "عرض خدمة مسجلة",
+      "pipelinePreview": "معاينة خط إنتاج مُولَّد",
+      "activeBuild": "عرض البناء الجاري لفرع",
+      "register": "تسجيل خدمات",
+      "build": "بدء بناء خدمة",
+      "commitPipelineFile": "إعادة إيداع ملف خط الإنتاج لخدمة",
+      "rotateSecret": "تدوير سر الإشعار لخدمة"
     }
   }
 }

@@ -246,6 +246,33 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/explorer/delete-entry": "serverFiles.delete",
   "POST /api/explorer/compress-entries": "serverFiles.compress",
 
+  // --- Provisioning and the setup wizard --------------------------------------
+  "GET /api/environments/:id/provisioning": "provisioning.get",
+  "POST /api/environments/:id/provisioning": "provisioning.start",
+  "GET /api/setup/detect": "setup.detect",
+  "GET /api/setup/repos": "setup.repos",
+  "GET /api/setup/options": "setup.options",
+  "GET /api/setup/access-policies": "setup.accessPolicies",
+  "GET /api/setup/environments/copy-source/:id": "setup.copySource",
+  "POST /api/setup/environments/preview": "setup.preview",
+  "POST /api/setup/environments": "setup.create",
+  "POST /api/setup/new-environment/preview": "setup.newEnvironmentPreview",
+  "POST /api/setup/new-environment": "setup.newEnvironment",
+
+  // --- The service catalog ---------------------------------------------------
+  "GET /api/service-catalog": "serviceCatalog.list",
+  "GET /api/service-catalog/overview": "serviceCatalog.overview",
+  "GET /api/service-catalog/pipeline-preview": "serviceCatalog.pipelinePreview",
+  "GET /api/service-catalog/:componentKey": "serviceCatalog.get",
+  "GET /api/service-catalog/:componentKey/builds/active":
+    "serviceCatalog.activeBuild",
+  "POST /api/service-catalog": "serviceCatalog.register",
+  "POST /api/service-catalog/:componentKey/build": "serviceCatalog.build",
+  "POST /api/service-catalog/:componentKey/commit-pipeline-file":
+    "serviceCatalog.commitPipelineFile",
+  "POST /api/service-catalog/:componentKey/rotate-secret":
+    "serviceCatalog.rotateSecret",
+
   // --- Environment mail (Mailpit) --------------------------------------------
   "GET /api/mail/configured": "mail.configured",
   "GET /api/mail/list-mail": "mail.list",

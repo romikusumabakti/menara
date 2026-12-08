@@ -637,9 +637,27 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   },
   "server/services/environment-setup.ts": {
     // authorize() asks SETUP_PERMISSIONS (below) of the target project.
-    previewEnvironmentSetup: /checkSetup\(input, "collect"\)/,
-    createEnvironmentSetup: /checkSetup\(input, "throw"\)/,
-    getCopySource: /project: \["read"\]/,
+    previewEnvironmentSetup:
+      /return previewEnvironmentSetupFor\(await accessScopeFromSession\(\)/,
+    previewEnvironmentSetupFor:
+      /checkSetup\(\s*\{ scope, via, mode \},\s*input,\s*"collect"\s*\)/,
+    createEnvironmentSetup:
+      /return createEnvironmentSetupFor\(await accessScopeFromSession\(\)/,
+    createEnvironmentSetupFor:
+      /checkSetup\(\s*\{ scope, via, mode: "write" \},\s*input,\s*"throw"\s*\)/,
+    getCopySource: /return getCopySourceFor\(await accessScopeFromSession\(\)/,
+    getCopySourceFor: /project: \["read"\]/,
+    getSetupOptions:
+      /return getSetupOptionsFor\(await accessScopeFromSession\(\)/,
+    getSetupOptionsFor: /environment: \["create"\]/,
+  },
+  "server/services/provisioning.ts": {
+    getProvisioning:
+      /return getProvisioningFor\(await accessScopeFromSession\(\)/,
+    startProvisioning:
+      /return startProvisioningFor\(await accessScopeFromSession\(\)/,
+    // provisioningContext asks deploy:run of the environment.
+    provisioningContext: /deploy: \["run"\]/,
   },
   // The scope cores the routes and the agent actions share.
   "server/services/variables.ts": {
@@ -984,7 +1002,7 @@ describe("environment setup reuses the existing rules", () => {
     );
     expect(source).toMatch(/SETUP_PERMISSIONS,\n\} from "@\/lib\/permissions"/);
     expect(source).toMatch(
-      /requireProjectPermission\(\s*\{ projectId: input\.projectId \},\s*SETUP_PERMISSIONS\s*\)/
+      /requireProjectPermissionIn\(\s*scope,\s*\{ projectId: input\.projectId \},\s*SETUP_PERMISSIONS\s*\)/
     );
   });
   it("runs the environment, variable and domain checks of the other APIs", () => {

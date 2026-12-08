@@ -40,6 +40,38 @@ export async function componentTargetBranches(
 }
 
 /**
+ * The environments a build of the component's branch reaches: each one with
+ * a deploy target of the component on that branch, whether that target
+ * deploys the build when it lands (auto-deploy, or flagged for the next
+ * build), and the environment's kind.
+ */
+export async function environmentsBuiltFrom(
+  componentKey: string,
+  branch: string
+): Promise<
+  {
+    environmentId: string;
+    kind: (typeof environments.$inferSelect)["kind"];
+    deploysBuild: boolean;
+  }[]
+> {
+  return db
+    .select({
+      environmentId: environments.id,
+      kind: environments.kind,
+      deploysBuild: sql<boolean>`(${deployTargets.autoDeploy} or ${deployTargets.deployNextBuild})`,
+    })
+    .from(deployTargets)
+    .innerJoin(environments, eq(environments.id, deployTargets.environmentId))
+    .where(
+      and(
+        eq(deployTargets.componentKey, componentKey),
+        eq(deployTargets.sourceBranch, branch)
+      )
+    );
+}
+
+/**
  * The newest pipeline URL a build of the component brought (any branch) that
  * points at a pipeline of Woodpecker repo `ciRepoId`, or null. Builds carry
  * CI_PIPELINE_URL, Woodpecker's public address, unlike the connection's base

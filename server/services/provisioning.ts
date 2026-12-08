@@ -1,6 +1,11 @@
 import { HTTPException } from "hono/http-exception";
-import { recordActivity } from "@/lib/activity";
-import { requireProjectPermission } from "@/lib/authz";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { listAccessPolicies } from "@/lib/cloudflare/api";
 import {
   ProvisioningPlanError,
@@ -27,16 +32,18 @@ const notFound = (): never => {
 };
 
 // Running a deploy and provisioning share one permission (project engineer).
-async function provisioningContext(environmentId: string) {
-  const { session } = await requireProjectPermission(
+async function provisioningContext(scope: AccessScope, environmentId: string) {
+  await requireProjectPermissionIn(
+    scope,
     { environmentId },
     { deploy: ["run"] }
   );
   const config = (await loadProvisioningConfig(environmentId)) ?? notFound();
-  return { userId: session.user.id, config };
+  return { userId: scope.userId, config };
 }
 
-// The plan error code is the 422 message; the client maps it to its own text.
+// The plan error code is the 422 message (the client maps it to its own
+// text) and the refusal's `reason` (an agent's).
 function planOrFail(
   config: Parameters<typeof planProvisioning>[0]
 ): ProvisioningStepSpec[] {
@@ -44,7 +51,9 @@ function planOrFail(
     return planProvisioning(config);
   } catch (error) {
     if (error instanceof ProvisioningPlanError) {
-      throw new HTTPException(422, { message: error.code });
+      throw new CodedHTTPException(422, "provisioningPlanRefused", error.code, {
+        reason: error.code,
+      });
     }
     throw error;
   }
@@ -129,7 +138,15 @@ async function domainNames(domain: ProvisioningDomain | null | undefined) {
  * tunnel domain's tunnel and Access policy for the sentences.
  */
 export async function getProvisioning(environmentId: string) {
-  const { config } = await provisioningContext(environmentId);
+  return getProvisioningFor(await accessScopeFromSession(), environmentId);
+}
+
+/** getProvisioning for an explicit scope (the agent actions). */
+export async function getProvisioningFor(
+  scope: AccessScope,
+  environmentId: string
+) {
+  const { config } = await provisioningContext(scope, environmentId);
   let plan: ProvisioningStepSpec[] = [];
   try {
     plan = planProvisioning(config);
@@ -162,7 +179,19 @@ export async function getProvisioning(environmentId: string) {
 export async function startProvisioning(
   environmentId: string
 ): Promise<{ runId: string }> {
-  const { userId, config } = await provisioningContext(environmentId);
+  return startProvisioningFor(await accessScopeFromSession(), environmentId);
+}
+
+/**
+ * startProvisioning for an explicit scope (the agent actions, the setup
+ * wizard's create): its activity row names the agent the call came through.
+ */
+export async function startProvisioningFor(
+  scope: AccessScope,
+  environmentId: string,
+  via?: WriteVia
+): Promise<{ runId: string }> {
+  const { userId, config } = await provisioningContext(scope, environmentId);
   const specs = planOrFail(config);
   const started = await startProvisioningRun(environmentId, userId);
   if ("tearingDown" in started) {
@@ -173,9 +202,11 @@ export async function startProvisioning(
     );
   }
   if ("conflict" in started) {
-    throw new HTTPException(409, {
-      message: "Provisioning is already running for this environment",
-    });
+    throw new CodedHTTPException(
+      409,
+      "provisioningRunning",
+      "Provisioning is already running for this environment"
+    );
   }
   try {
     await savePlan(environmentId, specs);
@@ -197,7 +228,7 @@ export async function startProvisioning(
       action: "environment.provision",
       entityType: "environment",
       entityId: environmentId,
-      data: { environment: config.name },
+      data: { environment: config.name, ...viaActivityData(via) },
     });
   } catch (error) {
     // The run is queued; a feed entry is not worth failing the request.

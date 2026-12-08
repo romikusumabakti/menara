@@ -212,6 +212,24 @@ describe("POST /api/approvals/:id/revoke", () => {
   });
 });
 
+describe("GET /api/approvals/:id while impersonating", () => {
+  it("asks the store for the list form (sealed params hidden) only then", async () => {
+    for (const kind of ["call", "strongReads"] as const) {
+      seed({ kind, status: "pending" });
+      state.impersonatedBy = null;
+      expect((await send("GET", `/${GRANT}`)).status).toBe(200);
+      expect(store.findOwnedApproval).toHaveBeenLastCalledWith(OWNER, GRANT, {
+        listed: false,
+      });
+      state.impersonatedBy = OTHER;
+      expect((await send("GET", `/${GRANT}`)).status).toBe(200);
+      expect(store.findOwnedApproval).toHaveBeenLastCalledWith(OWNER, GRANT, {
+        listed: true,
+      });
+    }
+  });
+});
+
 describe("deciding a grant", () => {
   it("needs a strong sign-in to approve; the grant stays pending", async () => {
     seed({ status: "pending" });

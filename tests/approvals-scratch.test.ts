@@ -120,11 +120,12 @@ type DecidingSession = Parameters<
 >[0];
 const session = (
   userId: string,
-  signInMethod: string | null = "passkey"
+  signInMethod: string | null = "passkey",
+  impersonatedBy: string | null = null
 ): DecidingSession =>
   ({
     user: { id: userId, role: "engineer" },
-    session: { signInMethod, impersonatedBy: null },
+    session: { signInMethod, impersonatedBy },
   }) as unknown as DecidingSession;
 
 describe.skipIf(!enabled)("approvals on Postgres", () => {
@@ -557,6 +558,14 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     expect(listed?.summary.hidden).toEqual(["command"]);
     expect(listed?.summary.sealed).toBeUndefined();
     expect(JSON.stringify(listed)).not.toContain("psql");
+    // An admin impersonating the owner is not the owner (Ruling 22).
+    const impersonated = await decisions.getApprovalFor(
+      session(OWNER, "passkey", OTHER),
+      out.id
+    );
+    expect(impersonated.summary.hidden).toEqual(["command"]);
+    expect(impersonated.summary.params.command).toBeUndefined();
+    expect(JSON.stringify(impersonated)).not.toContain("psql");
     await expect(
       decisions.getApprovalFor(session(OTHER), out.id)
     ).rejects.toMatchObject({ status: 404 });

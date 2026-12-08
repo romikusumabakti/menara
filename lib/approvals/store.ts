@@ -708,10 +708,16 @@ function selectViews(where: SQL | undefined) {
     .where(where);
 }
 
-/** The owner's approval and whether its lifetime is over; null for anyone else. */
+/**
+ * The owner's approval and whether its lifetime is over; null for anyone
+ * else. `listed` gives the list form (sealed params left out, named in
+ * `hidden`): for a session that is not the owner's own, such as an admin
+ * impersonating them.
+ */
 export async function findOwnedApproval(
   userId: string,
-  id: string
+  id: string,
+  { listed = false }: { listed?: boolean } = {}
 ): Promise<{ view: ApprovalView; lapsed: boolean } | null> {
   const [row] = await db
     .select({
@@ -724,7 +730,10 @@ export async function findOwnedApproval(
     .limit(1);
   if (!row) return null;
   const { lapsed, ...view } = row;
-  return { view: toView(view, openedSummary), lapsed };
+  return {
+    view: toView(view, listed ? listedSummary : openedSummary),
+    lapsed,
+  };
 }
 
 /** The owner's approvals still waiting for them, newest first. */

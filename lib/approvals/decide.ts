@@ -33,7 +33,11 @@ export async function getApprovalFor(
   id: string
 ): Promise<ApprovalView> {
   await expireStaleApprovals();
-  const found = await findOwnedApproval(session.user.id, id);
+  // An admin impersonating the owner is not the owner: they get the list
+  // form, the sealed params (a command, a file's content) left out.
+  const found = await findOwnedApproval(session.user.id, id, {
+    listed: Boolean(session.session.impersonatedBy),
+  });
   if (!found) notFound();
   return found.view;
 }

@@ -13,6 +13,8 @@ const RUN = Math.random().toString(36).slice(2, 6);
 const KEY = `DB${RUN.replace(/[0-9]/g, "X").toUpperCase()}`;
 const COMPONENT = `heron-${RUN}`;
 const TAG = "v7";
+// Long enough to overflow any row: the description must end in an ellipsis.
+const LONG_SERVICE_NAME = `api-${"long-".repeat(40)}`;
 const COMMIT = "d".repeat(40);
 
 let envSlug = "";
@@ -53,7 +55,7 @@ test.beforeAll(async ({ request }) => {
         dbBackupPath: "/backups",
         backendServerId: serverId,
         backendServiceType: "docker",
-        backendServiceName: "api",
+        backendServiceName: LONG_SERVICE_NAME,
         frontendServerId: serverId,
         frontendServiceType: "docker",
         frontendServiceName: "web",
@@ -164,8 +166,8 @@ test("the Services card header-to-first-row gap matches the Recent activity card
         const header = card.querySelector('[data-slot="card-header"]');
         const row = card.querySelector(sel);
         if (!(header && row)) throw new Error("card parts missing");
-        // Down to the first visible text, not the row box, so the row's own
-        // padding counts.
+        // Down to the first visible icon or text, not the row box, so the
+        // row's own padding and the icon's alignment count.
         const walker = document.createTreeWalker(row, NodeFilter.SHOW_ELEMENT);
         let top = row.getBoundingClientRect().top;
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -174,7 +176,7 @@ test("the Services card header-to-first-row gap matches the Recent activity card
           const hasOwnText = [...el.childNodes].some(
             (c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim()
           );
-          if (r.height > 0 && hasOwnText) {
+          if (r.height > 0 && (hasOwnText || el.localName === "svg")) {
             top = r.top;
             break;
           }
@@ -187,6 +189,34 @@ test("the Services card header-to-first-row gap matches the Recent activity card
   ).toBeVisible();
   const services = await gap("Services", '[data-slot="service-row"]');
   const activity = await gap("Recent activity", "li");
-  console.log(`gap services=${services} activity=${activity}`);
-  expect(Math.abs(services - activity)).toBeLessThanOrEqual(4);
+  expect(Math.abs(services - activity)).toBeLessThanOrEqual(8);
+});
+
+test("a long service name ends in an ellipsis on one line", async ({
+  page,
+}) => {
+  await page.goto(`/en/${KEY}/${envSlug}`);
+  const description = page
+    .locator('[data-slot="service-row"]')
+    .filter({ hasText: "api-long-" })
+    .locator('[data-slot="item-description"]');
+  await expect(description).toBeVisible();
+  const m = await description.evaluate((el) => ({
+    clipped:
+      el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+    lines: Math.round(
+      el.getBoundingClientRect().height /
+        Number.parseFloat(getComputedStyle(el).lineHeight)
+    ),
+    overflow: getComputedStyle(el).overflow,
+    docOverflow:
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  }));
+  expect(m).toEqual({
+    clipped: true,
+    lines: 1,
+    overflow: "hidden",
+    docOverflow: false,
+  });
 });

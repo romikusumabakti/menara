@@ -353,7 +353,7 @@ function ServiceRow({
             {tDash(`serviceTypes.${service.serviceType}`)}
           </Badge>
         </ItemTitle>
-        <ItemDescription className="truncate text-xs">
+        <ItemDescription className="line-clamp-1 text-xs">
           <code className="font-mono">{service.serviceName}</code>
           <span> · {service.server.name}</span>
         </ItemDescription>
@@ -402,7 +402,7 @@ function TargetRow({
         <ItemTitle className="min-w-0">
           <span className="truncate">{target.componentKey}</span>
         </ItemTitle>
-        <ItemDescription className="truncate text-xs">
+        <ItemDescription className="line-clamp-1 text-xs">
           {target.repoFullName}
           <span> · {target.serverName}</span>
         </ItemDescription>

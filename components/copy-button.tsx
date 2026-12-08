@@ -9,10 +9,12 @@ export function CopyButton({
   value,
   label,
   variant = "ghost",
+  size = "icon-sm",
 }: {
   value: string;
   label?: string;
   variant?: "ghost" | "outline";
+  size?: "icon-sm" | "icon-xs";
 }) {
   const t = useTranslations("common");
   const [copied, setCopied] = useState(false);
@@ -33,7 +35,7 @@ export function CopyButton({
       <Button
         type="button"
         variant={variant}
-        size="icon-sm"
+        size={size}
         onClick={onCopy}
         aria-label={label ?? t("copy")}
         className={

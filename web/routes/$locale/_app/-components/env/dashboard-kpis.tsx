@@ -76,7 +76,7 @@ const ITEM =
 
 function KpiStrip({ children }: { children: React.ReactNode }) {
   return (
-    <Card className="py-0">
+    <Card>
       <CardContent className="p-0">
         <dl className="grid grid-cols-2 lg:grid-cols-4">{children}</dl>
       </CardContent>

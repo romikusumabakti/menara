@@ -148,3 +148,45 @@ test("the KPI strip renders its items", async ({ page }) => {
   await expect(items.first()).toBeVisible();
   await expect(page.getByText("Last backup")).toBeVisible();
 });
+
+test("the Services card header-to-first-row gap matches the Recent activity card", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/en/${KEY}/${envSlug}`);
+  const gap = (cardTitle: string, rowSelector: string) =>
+    page
+      .locator('[data-slot="card"]')
+      .filter({
+        has: page.locator('[data-slot="card-title"]', { hasText: cardTitle }),
+      })
+      .evaluate((card, sel) => {
+        const header = card.querySelector('[data-slot="card-header"]');
+        const row = card.querySelector(sel);
+        if (!(header && row)) throw new Error("card parts missing");
+        // Down to the first visible text, not the row box, so the row's own
+        // padding counts.
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_ELEMENT);
+        let top = row.getBoundingClientRect().top;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const el = n as HTMLElement;
+          const r = el.getBoundingClientRect();
+          const hasOwnText = [...el.childNodes].some(
+            (c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim()
+          );
+          if (r.height > 0 && hasOwnText) {
+            top = r.top;
+            break;
+          }
+        }
+        return top - header.getBoundingClientRect().bottom;
+      }, rowSelector);
+  await expect(page.locator('[data-slot="service-row"]').first()).toBeVisible();
+  await expect(
+    page.locator('[data-slot="card-content"] li').first()
+  ).toBeVisible();
+  const services = await gap("Services", '[data-slot="service-row"]');
+  const activity = await gap("Recent activity", "li");
+  console.log(`gap services=${services} activity=${activity}`);
+  expect(Math.abs(services - activity)).toBeLessThanOrEqual(4);
+});

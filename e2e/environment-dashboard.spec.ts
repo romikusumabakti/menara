@@ -13,6 +13,10 @@ const RUN = Math.random().toString(36).slice(2, 6);
 const KEY = `DB${RUN.replace(/[0-9]/g, "X").toUpperCase()}`;
 const COMPONENT = `heron-${RUN}`;
 const TAG = "v7";
+// Long enough to overflow any row: the description must end in an ellipsis,
+// both for a name the browser may break at hyphens and for one it can't.
+const LONG_SERVICE_NAME = `api-${"long-".repeat(40)}`;
+const UNBROKEN_SERVICE_NAME = `db_${"unbroken".repeat(25)}`;
 const COMMIT = "d".repeat(40);
 
 let envSlug = "";
@@ -47,13 +51,13 @@ test.beforeAll(async ({ request }) => {
         url: "https://staging.example.com",
         dbServerId: serverId,
         dbServiceType: "docker",
-        dbServiceName: "db",
+        dbServiceName: UNBROKEN_SERVICE_NAME,
         dbType: "postgres",
         dbName: "app",
         dbBackupPath: "/backups",
         backendServerId: serverId,
         backendServiceType: "docker",
-        backendServiceName: "api",
+        backendServiceName: LONG_SERVICE_NAME,
         frontendServerId: serverId,
         frontendServiceType: "docker",
         frontendServiceName: "web",
@@ -148,3 +152,84 @@ test("the KPI strip renders its items", async ({ page }) => {
   await expect(items.first()).toBeVisible();
   await expect(page.getByText("Last backup")).toBeVisible();
 });
+
+test("the Services card header-to-first-row gap matches the Recent activity card", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/en/${KEY}/${envSlug}`);
+  const gap = (cardTitle: string, rowSelector: string) =>
+    page
+      .locator('[data-slot="card"]')
+      .filter({
+        has: page.locator('[data-slot="card-title"]', { hasText: cardTitle }),
+      })
+      .evaluate((card, sel) => {
+        const header = card.querySelector('[data-slot="card-header"]');
+        const row = card.querySelector(sel);
+        if (!(header && row)) throw new Error("card parts missing");
+        // Down to the first visible icon or text, not the row box, so the
+        // row's own padding and the icon's alignment count.
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_ELEMENT);
+        let top = row.getBoundingClientRect().top;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const el = n as HTMLElement;
+          const r = el.getBoundingClientRect();
+          const hasOwnText = [...el.childNodes].some(
+            (c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim()
+          );
+          if (r.height > 0 && (hasOwnText || el.localName === "svg")) {
+            top = r.top;
+            break;
+          }
+        }
+        return top - header.getBoundingClientRect().bottom;
+      }, rowSelector);
+  await expect(page.locator('[data-slot="service-row"]').first()).toBeVisible();
+  await expect(
+    page.locator('[data-slot="card-content"] li').first()
+  ).toBeVisible();
+  const services = await gap("Services", '[data-slot="service-row"]');
+  const activity = await gap("Recent activity", "li");
+  expect(Math.abs(services - activity)).toBeLessThanOrEqual(8);
+});
+
+for (const [label, name] of [
+  ["a long service name", LONG_SERVICE_NAME],
+  ["an unbroken service name", UNBROKEN_SERVICE_NAME],
+] as const) {
+  test(`${label} ends in an ellipsis on one line`, async ({ page }) => {
+    await page.goto(`/en/${KEY}/${envSlug}`);
+    const description = page
+      .locator('[data-slot="service-row"]')
+      .filter({ hasText: name.slice(0, 12) })
+      .locator('[data-slot="item-description"]');
+    await expect(description).toBeVisible();
+    const m = await description.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        clipped:
+          el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+        // Line-height may be "normal", so compare with the font size instead:
+        // one line is well under two font sizes tall.
+        oneLine: el.clientHeight < 2 * Number.parseFloat(style.fontSize),
+        // A line clamp ends a hyphenated name in "…" but cuts an unbroken
+        // one mid-word; only a one-line text-overflow ellipsis covers both.
+        textOverflow: style.textOverflow,
+        whiteSpace: style.whiteSpace,
+        overflow: style.overflow,
+        docOverflow:
+          document.documentElement.scrollWidth >
+          document.documentElement.clientWidth,
+      };
+    });
+    expect(m).toEqual({
+      clipped: true,
+      oneLine: true,
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+      overflow: "hidden",
+      docOverflow: false,
+    });
+  });
+}

@@ -1,14 +1,11 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
-// Shaped like the landing: title, search box, then the recently updated rows.
+// Shaped like the landing: title, then the recently updated rows.
 export function KnowledgeLandingPending() {
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
-        <div className="flex flex-col gap-4">
-          <Skeleton className="h-8 w-56" />
-          <Skeleton className="h-12 w-full rounded-xl" />
-        </div>
+      <div className="flex w-full max-w-3xl flex-col gap-6 py-6">
+        <Skeleton className="h-8 w-56" />
         <div className="flex flex-col gap-2">
           <Skeleton className="h-4 w-32" />
           {Array.from({ length: 4 }, (_, i) => (

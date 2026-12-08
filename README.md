@@ -196,10 +196,17 @@ menara knowledge import <folder> --as <email> [--dry-run] [--update-visibility]
 
 **`seed demo`** fills a beta or test instance with fictional data: five
 projects with Dev/QA/Demo environments on placeholder `.invalid` servers, a
-month of finished deploys, issues with comments and milestones, a small
-knowledge base, a few finished Assistant chats, staff who can't sign in, and
-one sign-in account per role. It
-never changes existing rows, and running it again adds nothing.
+month of finished deploys, environment variables (plain, secret and
+generated) with the services' variable templates, issues with descriptions,
+comment threads,
+milestones and QA test runs, a small knowledge base, a few finished Assistant
+chats, staff who can't sign in, and one sign-in account per role with saved
+issue views and notifications. With object storage configured (`S3_ENDPOINT`
+and `S3_BUCKET`), it also stores sample files in the bucket (`issues/demo-*`,
+`knowledge/demo-*`): attachments on about a third of the issues, and an image
+embedded in a knowledge document; without it they are skipped. Running it
+again adds only what is missing; it never changes or deletes what a person
+edited.
 
 **`knowledge import`** publishes every `*.md` file in a folder as a knowledge
 document, written as the `--as` user (who needs `knowledge:manage`). Each file

@@ -2616,6 +2616,11 @@
     "globalTitle": "Incidencias",
     "globalSubtitle": "Todas las incidencias de todos los proyectos.",
     "columnProject": "Proyecto",
+    "board": {
+      "cardMenu": "Acciones de la incidencia {key}",
+      "moveTo": "Mover a",
+      "moved": "Movida a {status}"
+    },
     "boardEmpty": "Aquí no hay nada",
     "filterLabel": "Etiqueta",
     "allLabels": "Todas las etiquetas",

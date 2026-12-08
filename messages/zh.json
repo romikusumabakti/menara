@@ -2616,6 +2616,11 @@
     "globalTitle": "问题",
     "globalSubtitle": "所有项目的问题。",
     "columnProject": "项目",
+    "board": {
+      "cardMenu": "问题 {key} 的操作",
+      "moveTo": "移动到",
+      "moved": "已移动到{status}"
+    },
     "boardEmpty": "空",
     "filterLabel": "标签",
     "allLabels": "所有标签",

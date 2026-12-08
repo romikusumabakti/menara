@@ -139,7 +139,12 @@ export function BackupList({
           <DataTableColumnHeader column={column} title={t("colBackupName")} />
         ),
         cell: ({ row }) => (
-          <span className="font-mono text-sm">{row.original.name}</span>
+          <span
+            className="block max-w-72 truncate font-mono text-sm"
+            title={row.original.name}
+          >
+            {row.original.name}
+          </span>
         ),
       },
       {

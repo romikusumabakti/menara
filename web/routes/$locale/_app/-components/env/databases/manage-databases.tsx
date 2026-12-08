@@ -213,11 +213,9 @@ export function ManageDatabases({
           </EmptyHeader>
         </Empty>
       ) : (
-        // Fill the card's remaining height and scroll only these rows so the
-        // header, search, tab bar, and page header stay pinned. The min-h
-        // floor keeps the list usable (~6 rows) on short viewports — if the
-        // card can't fit it, the page scrolls as a graceful fallback.
-        <ul className="flex flex-1 min-h-[16rem] flex-col divide-y overflow-y-auto rounded-md border">
+        // The card grows with its content and the page scrolls, so the list
+        // bounds itself: it scrolls its own rows past 32rem.
+        <ul className="flex max-h-[32rem] flex-col divide-y overflow-y-auto rounded-md border">
           {filtered.map((d) => (
             <li
               key={d.name}

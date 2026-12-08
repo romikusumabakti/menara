@@ -1,10 +1,18 @@
 // `menara seed demo`: fictional sample data for beta instances — projects
 // with environments, placeholder servers, services, a month of deploy history,
-// staff, issues, a knowledge base and finished Assistant chats — plus one
-// sign-in account per role.
-// Everything is keyed by a fixed key and kept when present, and rows that
-// hang off a parent (comments, deployments, revisions) are added only with a
-// parent created in the same run, so a second run changes nothing.
+// environment variables and their service templates, staff, issues with
+// descriptions, comment threads, test runs and attachments, a knowledge base
+// and finished Assistant chats — plus one sign-in account per role. The sample
+// files go to the instance's bucket before the transaction. Everything is
+// keyed by a fixed key and kept when present. Rows that hang off a parent
+// (deployments, revisions) are added only with a parent created in the same
+// run; the last step (seed-steps/content) fills in issues it can prove are
+// demo data, and the variables of the seed's environments, deduplicating per
+// row (so a deleted content-step comment comes back, a deleted fixture
+// comment does not; an edited content-step comment no longer matches its
+// author and text, so its original comes back next to the edit). So a second
+// run adds only what is missing; it never changes or deletes what a person
+// edited.
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -16,6 +24,8 @@ import {
   seedServers,
   seedServices,
 } from "./seed-steps/catalog";
+import { seedDemoContent } from "./seed-steps/content";
+import { type SeedStorage, uploadDemoFiles } from "./seed-steps/content-files";
 import type { SeedContext } from "./seed-steps/context";
 import { seedDeploys } from "./seed-steps/deploys";
 import { seedIssues } from "./seed-steps/issues";
@@ -34,16 +44,28 @@ Creates (or keeps, when present) fictional demo data:
 - the Demo Membership, Demo Portal and Demo Accounting services
   (repositories under demo-org/, a placeholder CI connection, no apps) as
   the projects' services, with a deploy target per environment and service, and 30 days of finished builds and deployments;
+- variable templates for those services and each environment's variables
+  (plain, secret and generated, values on example.invalid; one QA
+  environment lacks a required one);
 - ten staff members @example.invalid who cannot sign in, project
-  memberships, issues with comments, labels and milestones, notifications,
-  activity entries, and a small knowledge base;
+  memberships, issues with markdown descriptions, comment threads (with
+  mentions), labels, milestones, parent issues and QA test runs, the
+  notifications and activity entries they leave, and a small knowledge base;
+- with object storage (S3_ENDPOINT and S3_BUCKET set), sample files in the
+  bucket under issues/demo-* and knowledge/demo-*: attachments on about a
+  third of the issues, and a diagram embedded in a knowledge document
+  (without it they are skipped, and added by a later run that has it);
 - sign-in accounts for most roles (demo-admin, demo-infra, demo-observer,
   demo-engineer, demo-qa, demo-ba, demo-staff @example.invalid) with
   email+password sign-in, and three finished Assistant chats for demo-admin
-  (written as stored answers: no model is called).
-Existing rows and accounts are never changed or reset. A project with a demo
-key, or a collection with a demo name, that is not demo data is skipped with
-nothing added under it; so is an account whose name someone else holds.
+  (written as stored answers: no model is called), and two saved issue
+  views per account.
+A second run adds only what is missing (a description where an issue has
+none, a comment unless its author already wrote it there); it never changes
+or deletes what a person edited, and never resets an account. A project with
+a demo key, or a collection with a demo name, that is not demo data is
+skipped with nothing added under it; so is an account whose name someone
+else holds.
 --print-passwords  Print the generated password of each account created now.
 --force            Seed even when NODE_ENV=production and the update channel
                    is stable (refused otherwise).`;
@@ -59,6 +81,8 @@ export interface SeedOptions {
   out: (line: string) => void;
   // The moment the demo history ends at (tests pin it); defaults to now.
   now?: Date;
+  // The bucket the demo files go to; without one they are skipped.
+  storage?: SeedStorage | null;
 }
 
 export class SeedRefusedError extends Error {}
@@ -86,6 +110,11 @@ export async function seedDemo(
   // Printed once the transaction commits: a password for an account that a
   // rollback never created would be worthless, and misleading.
   const lines: string[] = [];
+  // Stored before the transaction, so no row waits on the bucket; a file
+  // whose upload failed gets no row (seed-steps/content-files).
+  const files = await uploadDemoFiles(opts.storage ?? null, (line) =>
+    lines.push(line)
+  );
   const inserted: SeedCounts = {};
   await db.transaction(async (tx) => {
     const ctx: SeedContext = {
@@ -111,6 +140,7 @@ export async function seedDemo(
     await seedIssues(ctx);
     await seedKnowledge(ctx);
     await seedAssistant(ctx);
+    await seedDemoContent(ctx, files);
   });
   for (const line of lines) opts.out(line);
   const summary = Object.entries(inserted)
@@ -141,6 +171,7 @@ export async function runSeed(args: string[]): Promise<number> {
   try {
     const context = await auth.$context;
     await seedDemo(db as unknown as PostgresJsDatabase, {
+      storage: await bucketStorage(),
       printPasswords: flags.includes("--print-passwords"),
       force: flags.includes("--force"),
       nodeEnv: process.env.NODE_ENV,
@@ -158,4 +189,22 @@ export async function runSeed(args: string[]): Promise<number> {
   } finally {
     await pgClient().end();
   }
+}
+
+/**
+ * The instance's bucket (lib/storage), when S3_ENDPOINT and S3_BUCKET are
+ * set; null otherwise. Missing credentials surface as a failed upload, which
+ * skips the files.
+ */
+async function bucketStorage(): Promise<SeedStorage | null> {
+  if (!process.env.S3_ENDPOINT || !process.env.S3_BUCKET) return null;
+  const { putObject } = await import("@/lib/storage");
+  return {
+    put: (key, body, mime) =>
+      putObject(
+        key,
+        Buffer.from(body.buffer, body.byteOffset, body.byteLength),
+        mime
+      ),
+  };
 }

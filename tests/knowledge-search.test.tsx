@@ -32,8 +32,7 @@ async function render(withTrigger = true) {
     root.render(
       <IntlProvider locale="en" messages={messages}>
         <KnowledgeSearchProvider>
-          {withTrigger && <KnowledgeSearchTrigger variant="sidebar" />}
-          {withTrigger && <KnowledgeSearchTrigger variant="hero" />}
+          {withTrigger && <KnowledgeSearchTrigger />}
           <input data-testid="field" />
         </KnowledgeSearchProvider>
       </IntlProvider>
@@ -56,7 +55,7 @@ afterEach(() => {
 });
 
 describe("knowledge search", () => {
-  it("opens exactly one dialog on / with two triggers mounted", async () => {
+  it("opens exactly one dialog on / with the trigger mounted", async () => {
     await render();
     expect(dialogs()).toHaveLength(0);
     await press(document.body, "/");
@@ -90,25 +89,15 @@ describe("knowledge search", () => {
     expect(dialogs()).toHaveLength(0);
   });
 
-  it.each(["sidebar", "hero"])(
-    "opens the same dialog from the %s trigger",
-    async (variant) => {
-      await render();
-      const triggers = [...container.querySelectorAll("button")].filter((b) =>
-        b.textContent?.includes(messages.knowledge.searchPlaceholder)
-      );
-      expect(triggers).toHaveLength(2);
-      await act(async () => {
-        triggers[variant === "sidebar" ? 0 : 1]?.click();
-      });
-      expect(dialogs()).toHaveLength(1);
-    }
-  );
-
-  it("the hero trigger fills its column instead of capping at max-w-xl", async () => {
+  it("opens the dialog from the trigger button", async () => {
     await render();
-    const hero = container.querySelector(".h-12") as HTMLElement;
-    expect([...hero.classList]).toContain("w-full");
-    expect([...hero.classList]).not.toContain("max-w-xl");
+    const triggers = [...container.querySelectorAll("button")].filter((b) =>
+      b.textContent?.includes(messages.knowledge.searchPlaceholder)
+    );
+    expect(triggers).toHaveLength(1);
+    await act(async () => {
+      triggers[0]?.click();
+    });
+    expect(dialogs()).toHaveLength(1);
   });
 });

@@ -173,7 +173,7 @@ describe.skipIf(!enabled)("disk monitoring on Postgres", () => {
             stderr: "",
             stdout: command.includes("__menara_docker_root__")
               ? "__menara_docker_root__\n__menara_deployments__\n"
-              : `__menara_df_0__\n${header}\n__menara_df_1__\n${header}`,
+              : `__menara_df_0__\n${header}\n__menara_df_1__\n${header}\n__menara_df_2__\n${header}`,
           };
         },
         dispose: () => {},
@@ -190,7 +190,7 @@ describe.skipIf(!enabled)("disk monitoring on Postgres", () => {
     const healthy = await storedDisk(healthyId);
     expect(healthy?.status).not.toBe("unknown");
     expect(healthy?.mounts.find((m) => m.mount === "/")).toMatchObject({
-      paths: ["/", "/var/backups/acme"],
+      paths: ["/", "/var", "/var/backups/acme"],
       freeBytes: 70 * GIB,
     });
     expect(commands.some((c) => c.includes("/var/backups/acme"))).toBe(true);

@@ -31,6 +31,7 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -353,6 +354,10 @@ export function DataTable<TData extends RowData>({
     () => initialColumnVisibility ?? {}
   );
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
+  // Tailwind's `xl` and `2xl`. The user's own choices stay in `columnVisibility`;
+  // the breakpoint defaults are layered on at render and never written back.
+  const fromXl = useMediaQuery("(min-width: 80rem)");
+  const from2xl = useMediaQuery("(min-width: 96rem)");
 
   const columnsWithSelect = React.useMemo<
     DataTableColumnDef<TData>[]
@@ -391,6 +396,17 @@ export function DataTable<TData extends RowData>({
     return [selectColumn, ...columns];
   }, [bulkActions, columns, t]);
 
+  const effectiveColumnVisibility = React.useMemo<VisibilityState>(() => {
+    const effective: VisibilityState = { ...columnVisibility };
+    for (const column of columnsWithSelect) {
+      const from = column.meta?.showFrom;
+      const id = column.id ?? ("accessorKey" in column ? String(column.accessorKey) : "");
+      if (!from || !id || id in columnVisibility) continue;
+      effective[id] = from === "xl" ? fromXl : from2xl;
+    }
+    return effective;
+  }, [columnVisibility, columnsWithSelect, fromXl, from2xl]);
+
   const table = useTable({
     features: dataTableFeatures,
     data,
@@ -416,7 +432,7 @@ export function DataTable<TData extends RowData>({
     state: {
       sorting,
       columnFilters,
-      columnVisibility,
+      columnVisibility: effectiveColumnVisibility,
       rowSelection,
     },
   });
@@ -1153,6 +1169,13 @@ declare module "@tanstack/react-table" {
      * stays translated instead of leaking internal ids.
      */
     label?: string;
+    /**
+     * Show the column only from this breakpoint (Tailwind's `xl` = 80rem,
+     * `2xl` = 96rem) unless the user turned it on or off in the columns menu.
+     * Decided in the column visibility, not with CSS, so every colspan and the
+     * fixed layout see the columns that are really there.
+     */
+    showFrom?: "xl" | "2xl";
   }
 }
 

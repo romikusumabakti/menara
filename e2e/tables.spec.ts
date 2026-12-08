@@ -15,10 +15,15 @@ test("a short table hugs its rows and renders no pager", async ({ page }) => {
     expect(res.ok()).toBe(true);
   }
 
-  await page.goto("/en/issues");
+  // Only this spec's own project (the toolbar's `project` filter, which the
+  // server applies), so earlier specs' issues cannot fill the list.
+  await page.goto(`/en/issues?project=${project.data.id}`);
   await expect(
     page.getByRole("row", { name: /Short issue one/ })
   ).toBeVisible();
+  await expect(page.locator('[data-slot="table-count"]')).toHaveText(
+    "2 issues"
+  );
 
   // The bordered box around the table is the scroll container's parent.
   const box = page
@@ -56,15 +61,12 @@ test("a long list is virtualised, loads on scroll and keeps a pinned header", as
     expect(res.ok()).toBe(true);
   }
 
-  await page.goto("/en/issues");
+  // Only this spec's own project: other specs' issues would sort around the
+  // seeded ones and push "Seed issue 001" away from the end of the list.
+  await page.goto(`/en/issues?project=${project.data.id}`);
   const count = page.locator('[data-slot="table-count"]');
-  // Other specs seed issues too, so the total is at least what this one made.
-  await expect(count).toHaveText(/^\d[\d,]* issues$/);
-  const total = Number.parseInt(
-    ((await count.textContent()) ?? "").replace(/,/g, ""),
-    10
-  );
-  expect(total).toBeGreaterThanOrEqual(SEEDED);
+  await expect(count).toHaveText(`${SEEDED} issues`);
+  const total = SEEDED;
 
   await expect(page.getByText("Rows per page")).toHaveCount(0);
   await expect(page.getByText(/^Showing /)).toHaveCount(0);
@@ -109,8 +111,7 @@ test("a long list is virtualised, loads on scroll and keeps a pinned header", as
     .toBeGreaterThan(0);
   await expect(last.first()).toBeVisible();
   // The window reached the very end of the list: the last row's index is the
-  // last of all `total` rows (older issues from other specs may sort below
-  // the first seeded one).
+  // last of all `total` rows.
   await expect(rows.last()).toHaveAttribute("data-index", String(total - 1));
 
   // Windowing holds with every page loaded.
@@ -138,4 +139,49 @@ test("global issues fit 1280px without horizontal scroll", async ({ page }) => {
     (el) => el.scrollWidth - el.clientWidth
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("issues table title fills the width at 1440", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/en/issues");
+  const table = page.locator('[data-slot="table-container"] table').first();
+  await expect(table).toBeVisible();
+  const title = page.getByRole("columnheader", { name: /Title/ });
+  await expect(title).toBeVisible();
+  expect((await title.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(400);
+  const widths = await page
+    .getByRole("columnheader")
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+  const tableWidth = (await table.boundingBox())?.width ?? 0;
+  const sum = widths.reduce((a, b) => a + b, 0);
+  expect(Math.abs(sum - tableWidth)).toBeLessThanOrEqual(2);
+});
+
+test('status "In progress" is not clipped', async ({ page }) => {
+  const created = await page.request.post("/api/project-catalog/add-project", {
+    data: { data: { name: "E2E Status Width", key: "ESTW" } },
+  });
+  const project = (await created.json()) as { data: { id: string } };
+  const issue = await page.request.post("/api/issues/create-issue", {
+    data: {
+      data: {
+        projectId: project.data.id,
+        title: "Status width probe",
+        status: "in_progress",
+      },
+    },
+  });
+  expect(issue.ok()).toBe(true);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/en/issues?project=${project.data.id}`);
+  const row = page.getByRole("row", { name: /Status width probe/ });
+  await expect(row).toBeVisible();
+  const cell = row.getByRole("cell").filter({ hasText: "In progress" });
+  await expect(cell).toContainText("In progress");
+  const [scroll, client] = await cell.evaluate((el) => [
+    el.scrollWidth,
+    el.clientWidth,
+  ]);
+  expect(scroll).toBeLessThanOrEqual(client);
 });

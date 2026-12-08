@@ -19,7 +19,13 @@ import { RelativeTime } from "@/components/relative-time";
 import { ServiceStatusBadge } from "@/components/service-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Empty,
   EmptyDescription,
@@ -27,6 +33,17 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemFooter,
+  ItemGroup,
+  ItemMedia,
+  ItemSeparator,
+  ItemTitle,
+} from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Tooltip,
@@ -183,12 +200,12 @@ export function ServicesCard({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
-        <div className="flex items-center gap-2">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 self-center">
           <Boxes className="size-4 text-muted-foreground" />
-          <CardTitle className="text-base">{t("title")}</CardTitle>
-        </div>
-        <div className="flex items-center gap-1.5">
+          {t("title")}
+        </CardTitle>
+        <CardAction className="flex items-center gap-1.5 self-center">
           {targets.length > 0 && (
             <Link
               href={`${envPath}/deploys`}
@@ -214,7 +231,7 @@ export function ServicesCard({
             </TooltipTrigger>
             <TooltipContent>{tServices("infoNote")}</TooltipContent>
           </Tooltip>
-        </div>
+        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {deploysFailed && (
@@ -236,61 +253,65 @@ export function ServicesCard({
           </div>
         )}
         {hasRows && (
-          <ul className="flex flex-col divide-y divide-border/40">
-            {rows.map(({ service, targets: supplied }) => (
-              <li key={service.role} data-slot="service-row" className="py-3">
-                <ServiceRow
-                  service={service}
-                  status={statuses[service.role] ?? null}
-                  loading={statusLoading}
-                  actions={
-                    <ServiceActions
-                      environmentId={environment.id}
-                      role={service.role}
-                      title={tDash(ROLE_META[service.role].titleKey)}
-                      serviceName={service.serviceName}
-                      serverName={service.server.name}
-                      status={statuses[service.role] ?? null}
-                      loading={statusLoading}
-                      logsHref={`${envPath}/services/${service.role}/logs`}
-                      pending={pending}
-                      onPendingChange={setPending}
-                      onRefresh={refreshStatus}
-                    />
-                  }
-                />
-                {deploysPending ? (
-                  <Skeleton
-                    data-slot="deploy-skeleton"
-                    className="mt-2 ms-12 h-6 w-72 max-w-[calc(100%-3rem)]"
-                  />
-                ) : (
-                  supplied.map((target) => (
-                    <DeployLine
-                      key={target.componentKey}
-                      target={target}
-                      envPath={envPath}
-                      className="mt-2 ms-12"
-                    />
-                  ))
-                )}
-              </li>
+          <ItemGroup>
+            {rows.map(({ service, targets: supplied }, i) => (
+              <React.Fragment key={service.role}>
+                {i > 0 && <ItemSeparator className="my-0" />}
+                <div role="listitem" data-slot="service-row">
+                  <ServiceRow
+                    service={service}
+                    status={statuses[service.role] ?? null}
+                    loading={statusLoading}
+                    actions={
+                      <ServiceActions
+                        environmentId={environment.id}
+                        role={service.role}
+                        title={tDash(ROLE_META[service.role].titleKey)}
+                        serviceName={service.serviceName}
+                        serverName={service.server.name}
+                        status={statuses[service.role] ?? null}
+                        loading={statusLoading}
+                        logsHref={`${envPath}/services/${service.role}/logs`}
+                        pending={pending}
+                        onPendingChange={setPending}
+                        onRefresh={refreshStatus}
+                      />
+                    }
+                  >
+                    {deploysPending ? (
+                      <Skeleton
+                        data-slot="deploy-skeleton"
+                        className="h-6 w-72 max-w-full"
+                      />
+                    ) : (
+                      supplied.map((target) => (
+                        <DeployLine
+                          key={target.componentKey}
+                          target={target}
+                          envPath={envPath}
+                        />
+                      ))
+                    )}
+                  </ServiceRow>
+                </div>
+              </React.Fragment>
             ))}
-            {unmatched.map((target) => (
-              <li
-                key={target.componentKey}
-                data-slot="target-row"
-                className="py-3"
-              >
-                <TargetRow target={target} envPath={envPath} />
-              </li>
+            {unmatched.map((target, i) => (
+              <React.Fragment key={target.componentKey}>
+                {(rows.length > 0 || i > 0) && (
+                  <ItemSeparator className="my-0" />
+                )}
+                <div role="listitem" data-slot="target-row">
+                  <TargetRow target={target} envPath={envPath} />
+                </div>
+              </React.Fragment>
             ))}
             {deploysPending && !hasServices && (
-              <li className="py-3">
+              <div role="listitem">
                 <Skeleton data-slot="deploy-skeleton" className="h-9 w-full" />
-              </li>
+              </div>
             )}
-          </ul>
+          </ItemGroup>
         )}
       </CardContent>
     </Card>
@@ -302,58 +323,65 @@ function ServiceRow({
   status,
   loading,
   actions,
+  children,
 }: {
   service: EnvService;
   status: ServiceStatusResult | null;
   loading: boolean;
   actions: React.ReactNode;
+  // The deploy lines (or their placeholder) under the row.
+  children?: React.ReactNode;
 }) {
   const tDash = useTranslations("dashboard");
   const { icon: Icon } = ROLE_META[service.role];
   const state = status?.state ?? "unknown";
+  const hasFooter = React.Children.count(children) > 0;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-w-0">
-      <div className="flex flex-1 basis-64 items-center gap-3 min-w-0">
-        <span className="size-9 rounded-md bg-muted/60 flex items-center justify-center shrink-0">
-          <Icon className="size-4 text-muted-foreground" />
-        </span>
-        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-sm font-medium truncate">
-              {tDash(ROLE_META[service.role].titleKey)}
-            </span>
-            <Badge
-              variant="secondary"
-              className="text-[10px] uppercase tracking-wide shrink-0"
-            >
-              {tDash(`serviceTypes.${service.serviceType}`)}
-            </Badge>
-          </div>
-          <span className="text-xs text-muted-foreground truncate">
-            <code className="font-mono">{service.serviceName}</code>
-            <span> · {service.server.name}</span>
+    <Item size="sm">
+      <ItemMedia variant="icon">
+        <Icon className="text-muted-foreground" />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="min-w-0">
+          <span className="truncate">
+            {tDash(ROLE_META[service.role].titleKey)}
           </span>
-          {service.role === "db" && (
-            <span className="text-xs text-muted-foreground inline-flex items-center gap-1 truncate">
-              <Tag className="size-3 shrink-0" />
-              {tDash(`dbTypes.${service.dbType ?? ""}`)}
-              <span aria-hidden="true">·</span>
-              <code className="font-mono truncate">{service.dbName ?? ""}</code>
-            </span>
-          )}
-          {status?.error && (
-            <div className="text-xs text-destructive flex items-start gap-1.5">
-              <CircleAlert className="size-3.5 shrink-0 mt-0.5" />
-              <code className="font-mono break-all">{status.error}</code>
-            </div>
-          )}
-        </div>
+          <Badge
+            variant="secondary"
+            className="text-[10px] uppercase tracking-wide shrink-0"
+          >
+            {tDash(`serviceTypes.${service.serviceType}`)}
+          </Badge>
+        </ItemTitle>
+        <ItemDescription className="line-clamp-none truncate text-xs">
+          <code className="font-mono">{service.serviceName}</code>
+          <span> · {service.server.name}</span>
+        </ItemDescription>
+        {service.role === "db" && (
+          <span className="text-xs text-muted-foreground inline-flex items-center gap-1 truncate">
+            <Tag className="size-3 shrink-0" />
+            {tDash(`dbTypes.${service.dbType ?? ""}`)}
+            <span aria-hidden="true">·</span>
+            <code className="font-mono truncate">{service.dbName ?? ""}</code>
+          </span>
+        )}
+        {status?.error && (
+          <div className="text-xs text-destructive flex items-start gap-1.5">
+            <CircleAlert className="size-3.5 shrink-0 mt-0.5" />
+            <code className="font-mono break-all">{status.error}</code>
+          </div>
+        )}
+      </ItemContent>
+      <ItemActions className="flex-wrap gap-1.5">
         <ServiceStatusBadge state={state} loading={loading} />
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5 ps-12 sm:ps-0">
         {actions}
-      </div>
-    </div>
+      </ItemActions>
+      {hasFooter && (
+        <ItemFooter className="flex-col items-stretch justify-start gap-1.5">
+          {children}
+        </ItemFooter>
+      )}
+    </Item>
   );
 }
 
@@ -366,28 +394,23 @@ function TargetRow({
   envPath: string;
 }) {
   return (
-    <div className="flex flex-col gap-2 min-w-0">
-      <div className="flex items-center gap-3 min-w-0">
-        <span className="size-9 rounded-md bg-muted/60 flex items-center justify-center shrink-0">
-          <Package className="size-4 text-muted-foreground" />
-        </span>
-        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-          <span className="text-sm font-medium truncate">
-            {target.componentKey}
-          </span>
-          <span className="text-xs text-muted-foreground truncate">
-            {target.repoFullName}
-            <span> · {target.serverName}</span>
-          </span>
-        </div>
-      </div>
-      <DeployLine
-        target={target}
-        envPath={envPath}
-        showKey={false}
-        className="ms-12"
-      />
-    </div>
+    <Item size="sm">
+      <ItemMedia variant="icon">
+        <Package className="text-muted-foreground" />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="min-w-0">
+          <span className="truncate">{target.componentKey}</span>
+        </ItemTitle>
+        <ItemDescription className="line-clamp-none truncate text-xs">
+          {target.repoFullName}
+          <span> · {target.serverName}</span>
+        </ItemDescription>
+      </ItemContent>
+      <ItemFooter>
+        <DeployLine target={target} envPath={envPath} showKey={false} />
+      </ItemFooter>
+    </Item>
   );
 }
 
@@ -445,6 +468,7 @@ function DeployLine({
                 {shortSha}
               </code>
               <CopyButton
+                size="icon-xs"
                 value={target.commitSha}
                 label={t("services.copyCommit", { sha: shortSha })}
               />
@@ -475,24 +499,33 @@ function DeployLine({
 export function ServicesCardSkeleton() {
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center gap-2 space-y-0">
-        <Skeleton className="size-4 rounded-sm" />
-        <Skeleton className="h-5 w-24" />
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Skeleton className="size-4 rounded-sm" />
+          <Skeleton className="h-5 w-24" />
+        </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {Array.from({ length: 3 }, (_, i) => (
-          <div key={i} className="flex flex-col gap-2 py-1">
-            <div className="flex items-center gap-3">
-              <Skeleton className="size-9 rounded-md shrink-0" />
-              <div className="flex-1 flex flex-col gap-1.5">
-                <Skeleton className="h-4 w-1/3" />
-                <Skeleton className="h-3 w-2/3" />
-              </div>
-              <Skeleton className="h-5 w-16" />
-            </div>
-            <Skeleton className="ms-12 h-6 w-72 max-w-[calc(100%-3rem)]" />
-          </div>
-        ))}
+      <CardContent>
+        <ItemGroup>
+          {Array.from({ length: 3 }, (_, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && <ItemSeparator className="my-0" />}
+              <Item size="sm">
+                <ItemMedia variant="icon">
+                  <Skeleton className="size-4 rounded-sm" />
+                </ItemMedia>
+                <ItemContent>
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-3 w-2/3" />
+                </ItemContent>
+                <Skeleton className="h-5 w-16" />
+                <ItemFooter>
+                  <Skeleton className="h-6 w-72 max-w-full" />
+                </ItemFooter>
+              </Item>
+            </React.Fragment>
+          ))}
+        </ItemGroup>
       </CardContent>
     </Card>
   );

@@ -15,6 +15,7 @@ import {
   DEMO_LABELS,
   DEMO_PROJECT_ISSUES,
   type DemoIssue,
+  type DemoMilestone,
   MILESTONES,
   PROJECT_ISSUES,
 } from "../seed-data/issues";
@@ -52,7 +53,11 @@ export async function seedIssues(ctx: SeedContext): Promise<void> {
   for (const [key, list] of Object.entries(ISSUES_BY_PROJECT)) {
     const project = ctx.projects.get(key);
     if (!project) continue;
-    const milestoneIds = await seedMilestones(ctx, key, project.id);
+    const milestoneIds = await seedMilestones(
+      ctx,
+      project.id,
+      MILESTONES[key] ?? []
+    );
     // Issues created now, by number: children link only to a parent that
     // is demo data too.
     const created = new Map<number, string>();
@@ -121,10 +126,22 @@ export async function seedIssues(ctx: SeedContext): Promise<void> {
       if (comments.length > 0) {
         await tx.insert(issueComments).values(comments);
         count(ctx, "comments", comments.length);
+        // The entry server/services/issues writes for each comment.
+        await tx.insert(activityLog).values(
+          comments.map((c) => ({
+            actorId: c.authorId,
+            action: "issue.commented",
+            entityType: "issue",
+            entityId: row.id,
+            data: { key: issueKey },
+            createdAt: c.createdAt,
+          }))
+        );
+        count(ctx, "activity", comments.length);
       }
 
       // The entries server/services/issues writes on create and on a status
-      // change. Comments write none.
+      // change.
       if (createdById && createdAt) {
         await tx.insert(activityLog).values({
           actorId: createdById,
@@ -171,15 +188,15 @@ export async function seedIssues(ctx: SeedContext): Promise<void> {
   }
 }
 
-/** The project's two milestones, looked up by name and added when missing. */
-async function seedMilestones(
+/** A project's milestones, looked up by name and added when missing. */
+export async function seedMilestones(
   ctx: SeedContext,
-  key: string,
-  projectId: string
+  projectId: string,
+  list: readonly DemoMilestone[]
 ): Promise<Map<string, string>> {
   const { tx, now } = ctx;
   const ids = new Map<string, string>();
-  for (const milestone of MILESTONES[key] ?? []) {
+  for (const milestone of list) {
     const [existing] = await tx
       .select({ id: milestones.id })
       .from(milestones)

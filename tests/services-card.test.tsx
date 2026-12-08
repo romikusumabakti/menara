@@ -210,6 +210,7 @@ function menuItems(): string[] {
 
 const SM = cn(buttonVariants({ variant: "outline", size: "sm" }));
 const ICON_SM = cn(buttonVariants({ variant: "ghost", size: "icon-sm" }));
+const ICON_XS = cn(buttonVariants({ variant: "ghost", size: "icon-xs" }));
 
 function hasClasses(el: Element | undefined, expected: string): boolean {
   if (!el) return false;
@@ -467,6 +468,50 @@ describe("ServicesCard rows and deploy info", () => {
     await settle();
     expect(getAllServiceStatuses).toHaveBeenCalledTimes(1);
     expect(getRunning).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ServicesCard layout", () => {
+  it("builds every service row from a shadcn Item inside an ItemGroup", async () => {
+    getRunning.mockResolvedValue({ items: [target()] });
+    await mount();
+    await settle();
+    const list = container.querySelector('[data-slot="item-group"]');
+    expect(list).not.toBeNull();
+    for (const row of serviceRows()) {
+      expect(row.querySelector('[data-slot="item"]')).not.toBeNull();
+      expect(list?.contains(row)).toBe(true);
+    }
+  });
+
+  it("puts the deploy line in the Item footer and indents nothing by hand", async () => {
+    getRunning.mockResolvedValue({ items: [target()] });
+    await mount();
+    await settle();
+    const line = container.querySelector('[data-slot="deploy-line"]');
+    expect(line).not.toBeNull();
+    expect(line?.closest('[data-slot="item-footer"]')).not.toBeNull();
+    expect(container.querySelector(".ms-12")).toBeNull();
+  });
+
+  it("sizes the commit copy button as icon-xs", async () => {
+    getRunning.mockResolvedValue({ items: [target()] });
+    await mount();
+    await settle();
+    const copy = container.querySelector(
+      `button[aria-label="${s.copyCommit.replace("{sha}", "0123456")}"]`
+    );
+    expect(hasClasses(copy as HTMLElement, ICON_XS)).toBe(true);
+  });
+
+  it("places the header buttons in the card action slot", async () => {
+    getRunning.mockResolvedValue({ items: [target()] });
+    await mount();
+    await settle();
+    const action = container.querySelector('[data-slot="card-action"]');
+    expect(action).not.toBeNull();
+    expect(controls(action as HTMLElement, "Deploys").length).toBe(1);
+    expect(action?.querySelector("button")).not.toBeNull();
   });
 });
 

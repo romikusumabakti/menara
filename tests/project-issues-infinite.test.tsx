@@ -266,7 +266,20 @@ describe("project issues table", () => {
 });
 
 describe("project issues columns", () => {
+  // Secondary columns join by media query (`showFrom`), not by CSS: stub a
+  // wide screen so Environment and Created are in the table.
+  const originalMatchMedia = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+
   it("shows the environment (or none) and the created date, not the project", async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
     pages = {
       first: {
         rows: [

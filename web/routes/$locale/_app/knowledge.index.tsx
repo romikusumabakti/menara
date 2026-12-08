@@ -2,7 +2,6 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { BookOpen, FileText, Plus } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { KnowledgeSearchTrigger } from "@/components/knowledge-search";
 import { PageHeader } from "@/components/page-header";
 import { RelativeTime } from "@/components/relative-time";
 import { Button } from "@/components/ui/button";
@@ -59,11 +58,8 @@ function KnowledgeHome() {
   return (
     // WorkspaceLayout's main neither scrolls nor pads, so the page does both.
     <div className="h-full overflow-y-auto px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
-        <div className="flex flex-col gap-4">
-          <PageHeader title={tNav("knowledge")} />
-          <KnowledgeSearchTrigger variant="hero" />
-        </div>
+      <div className="flex w-full max-w-3xl flex-col gap-6 py-6">
+        <PageHeader title={tNav("knowledge")} />
         <RecentlyUpdated canWrite={canWrite} />
       </div>
     </div>

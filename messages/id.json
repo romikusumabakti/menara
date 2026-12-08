@@ -2616,6 +2616,11 @@
     "globalTitle": "Isu",
     "globalSubtitle": "Semua isu lintas proyek.",
     "columnProject": "Proyek",
+    "board": {
+      "cardMenu": "Tindakan untuk isu {key}",
+      "moveTo": "Pindahkan ke",
+      "moved": "Dipindahkan ke {status}"
+    },
     "boardEmpty": "Kosong",
     "filterLabel": "Label",
     "allLabels": "Semua label",

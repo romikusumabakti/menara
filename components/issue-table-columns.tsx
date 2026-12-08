@@ -32,19 +32,10 @@ export const issueHref = (issue: GlobalIssue) =>
   `/${issue.project.key}/issues/${issue.number}`;
 
 /**
- * Where the secondary columns (project, environment, dates) join. Whole class
- * names, so Tailwind sees them.
+ * The secondary columns (project, environment, dates) share one width; the
+ * `showFrom` breakpoint, passed as `secondaryFrom`, decides where they join.
  */
-const SECONDARY = {
-  xl: {
-    headClassName: "hidden w-28 xl:table-cell",
-    cellClassName: "hidden truncate xl:table-cell",
-  },
-  "2xl": {
-    headClassName: "hidden w-28 2xl:table-cell",
-    cellClassName: "hidden truncate 2xl:table-cell",
-  },
-} as const;
+const SECONDARY_WIDTH = { headClassName: "w-28", cellClassName: "truncate" };
 
 /**
  * The columns of the issue tables (global and project): the same cells, pill
@@ -66,14 +57,14 @@ export function issueTableColumns({
   showProject?: boolean;
   showEnvironment?: boolean;
   /** The breakpoint from which the secondary columns show. */
-  secondaryFrom?: keyof typeof SECONDARY;
+  secondaryFrom?: "xl" | "2xl";
   /** Who the assignee pill offers for this row. */
   usersFor: (issue: GlobalIssue) => AssignableUser[];
   onStatusChange: (id: string, status: Status) => void;
   onPriorityChange: (id: string, priority: Priority) => void;
   onAssigneeChange: (id: string, assigneeId: string | null) => void;
 }): DataTableColumnDef<GlobalIssue>[] {
-  const secondary = SECONDARY[secondaryFrom];
+  const secondary = { ...SECONDARY_WIDTH, showFrom: secondaryFrom };
   const environment: DataTableColumnDef<GlobalIssue> = {
     id: "environment",
     accessorFn: (i) => i.environment?.name ?? "",
@@ -157,11 +148,9 @@ export function issueTableColumns({
         </span>
       ),
       enableHiding: false,
-      // No width of its own: the title takes what the fixed columns leave.
-      // min-w-80 is the floor in an auto layout; under table-fixed the
-      // table's min width holds it.
+      // No width of its own: the title takes what the fixed columns leave
+      // (the table's min width is its floor under table-fixed).
       meta: {
-        headClassName: "min-w-80",
         cellClassName: "overflow-hidden",
         label: t("columnTitle"),
       },
@@ -181,7 +170,7 @@ export function issueTableColumns({
         />
       ),
       meta: {
-        headClassName: "w-32",
+        headClassName: "w-36",
         cellClassName: "px-1",
         label: t("columnStatus"),
       },
@@ -199,8 +188,9 @@ export function issueTableColumns({
           onChange={(p) => onPriorityChange(row.original.id, p)}
         />
       ),
+      // Fits "Medium" / "Urgent" with the dot and the hover chevron.
       meta: {
-        headClassName: "w-32",
+        headClassName: "w-30",
         cellClassName: "px-1",
         label: t("columnPriority"),
       },
@@ -219,8 +209,11 @@ export function issueTableColumns({
           onChange={(a) => onAssigneeChange(row.original.id, a)}
         />
       ),
+      // "Unassigned" fits in w-32. Below 2xl the extra room goes to the title
+      // (50+ title characters at 1280 with the sidebar open); from 2xl names
+      // get w-40.
       meta: {
-        headClassName: "w-32",
+        headClassName: "w-32 2xl:w-40",
         cellClassName: "px-1",
         label: t("columnAssignee"),
       },

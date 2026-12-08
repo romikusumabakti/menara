@@ -462,3 +462,59 @@ describe("hung mounts", () => {
     }
   });
 });
+
+describe("read-only mounts", () => {
+  const HEADER = "Filesystem 1-blocks Used Available Capacity Mounted on";
+  const section = (i: number, lines: string[]) =>
+    [`__menara_df_${i}__`, HEADER, ...lines].join("\n");
+
+  it("reads /proc/self/mounts in the same shell as df", async () => {
+    const { command } = freeSpaceCommand(
+      [{ path: "/opt/acme", neededBytes: GiB }],
+      target
+    );
+    expect(command).toContain("#menara-mounts");
+    expect(command).toContain("/proc/self/mounts");
+  });
+
+  it("drops a read-only composefs root and reports the writable /var", async () => {
+    const { measuredMounts } = await import("@/lib/disk/preflight");
+    const output = [
+      section(0, [
+        "composefs 26431488 26431488 0 100% /",
+        "#menara-mounts",
+        "composefs / composefs ro,relatime 0 0",
+      ]),
+      section(1, [
+        "/dev/sda3 135291469824 55000000000 77000000000 42% /var",
+        "#menara-mounts",
+        "composefs / composefs ro,relatime 0 0",
+        "/dev/sda3 /var btrfs rw,relatime 0 0",
+      ]),
+    ].join("\n");
+    const { mounts } = measuredMounts(
+      [
+        { path: "/", neededBytes: 0 },
+        { path: "/var", neededBytes: 0 },
+      ],
+      output,
+      "2026-12-08T00:00:00.000Z"
+    );
+    expect(mounts.map((m) => m.mount)).toEqual(["/var"]);
+  });
+
+  it("drops a read-only mount under a non-fallback filesystem type", async () => {
+    const { measuredMounts } = await import("@/lib/disk/preflight");
+    const output = section(0, [
+      "/dev/sda3 100 100 0 100% /sysroot",
+      "#menara-mounts",
+      "/dev/sda3 /sysroot btrfs ro,relatime 0 0",
+    ]);
+    const { mounts } = measuredMounts(
+      [{ path: "/sysroot", neededBytes: 0 }],
+      output,
+      "2026-12-08T00:00:00.000Z"
+    );
+    expect(mounts).toEqual([]);
+  });
+});

@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { MCP_SCOPES } from "../lib/mcp/scopes";
 
@@ -161,4 +161,63 @@ export function mcpAuthorizeUrl(
     url: `${baseURL}/api/auth/oauth2/authorize?${query}`,
     state,
   };
+}
+
+const SEED_RUN = Math.random().toString(36).slice(2, 8);
+let seedCounter = 0;
+
+/**
+ * A project with one environment that has a database service (postgres in
+ * Docker on a fictional host), for the specs that stub the SSH-backed
+ * database routes with page.route. Returns the URL parts.
+ */
+export async function seedDatabaseEnvironment(
+  page: Page
+): Promise<{ key: string; slug: string }> {
+  seedCounter += 1;
+  const key = `DC${SEED_RUN.slice(0, 3)}${seedCounter}`.toUpperCase();
+  const request = page.request;
+  const project = await request.post("/api/project-catalog/add-project", {
+    data: { data: { name: `E2E DB client ${SEED_RUN} ${seedCounter}`, key } },
+  });
+  expect(project.ok()).toBe(true);
+  const projectId = ((await project.json()) as { data: { id: string } }).data
+    .id;
+  const server = await request.post("/api/servers/create-server", {
+    data: {
+      data: {
+        name: `E2E DB client server ${SEED_RUN} ${seedCounter}`,
+        host: "192.0.2.60",
+        username: "ops",
+        password: "secret",
+      },
+    },
+  });
+  expect(server.ok()).toBe(true);
+  const serverId = ((await server.json()) as { data: { id: string } }).data.id;
+  const env = await request.post("/api/environments/create-environment", {
+    data: {
+      data: {
+        projectId,
+        name: "Staging",
+        host: "192.0.2.60:8080",
+        url: "https://app.example.com/login",
+        dbServerId: serverId,
+        dbServiceType: "docker",
+        dbServiceName: "db",
+        dbType: "postgres",
+        dbName: "app",
+        dbBackupPath: "/backups",
+        backendServerId: serverId,
+        backendServiceType: "docker",
+        backendServiceName: "api",
+        frontendServerId: serverId,
+        frontendServiceType: "docker",
+        frontendServiceName: "web",
+      },
+    },
+  });
+  expect(env.ok()).toBe(true);
+  const body = (await env.json()) as { data: { slug: string } };
+  return { key, slug: body.data.slug };
 }

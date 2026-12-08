@@ -34,22 +34,22 @@ describe("issue tables use a fixed layout", () => {
     expect(source).toMatch(/showProject: true/);
   });
 
-  // The global title takes the width the fixed columns leave (no cap), at
-  // least 20rem: at 1280px with the sidebar open that is 50+ characters, so
-  // Project, Created and Updated only join from 2xl. e2e/issue-create.spec.ts
+  // The global title takes the width the fixed columns leave (no cap). Project,
+  // Created and Updated only join from 2xl, decided in the column visibility
+  // (`showFrom`), never with `hidden ...:table-cell` classes. e2e/tables.spec.ts
   // measures it in a real browser.
-  it("gives the title the remaining width, at least 20rem", () => {
+  it("gives the title the remaining width and widens the pill columns", () => {
     const global = readFileSync("components/global-issues-client.tsx", "utf8");
     const columns = readFileSync(COLUMNS, "utf8");
     expect(columns).not.toMatch(/max-w-\[28rem\]/);
+    expect(columns).not.toMatch(/min-w-80/);
+    expect(columns).not.toMatch(/table-cell/);
+    expect(columns).toMatch(/id: "status"[\s\S]*?headClassName: "w-36"/);
+    expect(columns).toMatch(/id: "priority"[\s\S]*?headClassName: "w-30"/);
     expect(columns).toMatch(
-      /headClassName: "min-w-80",\s*cellClassName: "overflow-hidden",\s*label: t\("columnTitle"\)/
+      /id: "assignee"[\s\S]*?headClassName: "w-32 2xl:w-40"/
     );
     expect(global).toMatch(/tableClassName="table-fixed min-w-\[54\.5rem\]"/);
-    // Global: Project, Created and Updated from 2xl (the default).
-    expect(columns).toMatch(
-      /"2xl": \{\s*headClassName: "hidden w-28 2xl:table-cell",\s*cellClassName: "hidden truncate 2xl:table-cell",/
-    );
     expect(columns).toMatch(/secondaryFrom = "2xl"/);
     expect(global).not.toMatch(/secondaryFrom/);
   });
@@ -58,10 +58,6 @@ describe("issue tables use a fixed layout", () => {
   // from xl, as its table always did; Updated starts hidden.
   it("shows the project table's environment and created from xl", () => {
     const project = readFileSync(PROJECT, "utf8");
-    const columns = readFileSync(COLUMNS, "utf8");
-    expect(columns).toMatch(
-      /xl: \{\s*headClassName: "hidden w-28 xl:table-cell",\s*cellClassName: "hidden truncate xl:table-cell",/
-    );
     expect(project).toMatch(/showEnvironment: true,\s*secondaryFrom: "xl",/);
     expect(project).toContain("initialColumnVisibility={{ updatedAt: false }}");
   });

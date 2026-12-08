@@ -41,9 +41,7 @@ vi.mock("@/web/api/knowledge", () => ({
   }),
 }));
 vi.mock("@/components/knowledge-search", () => ({
-  KnowledgeSearchTrigger: ({ variant }: { variant: string }) => (
-    <div data-testid={`trigger-${variant}`} />
-  ),
+  KnowledgeSearchTrigger: () => <div data-testid="search-trigger" />,
 }));
 
 import { Route } from "../web/routes/$locale/_app/knowledge.index";
@@ -88,7 +86,6 @@ describe("knowledge landing", () => {
   it("keeps the no-collections empty state", async () => {
     await render();
     expect(container.textContent).toContain(messages.knowledge.emptyTitle);
-    expect(container.querySelector('[data-testid="trigger-hero"]')).toBeNull();
   });
 
   it("lists recent documents as single links with collection, editor and time", async () => {
@@ -112,9 +109,6 @@ describe("knowledge landing", () => {
       },
     ];
     await render();
-    expect(
-      container.querySelector('[data-testid="trigger-hero"]')
-    ).not.toBeNull();
     expect(container.textContent).toContain(messages.knowledge.recentTitle);
     const links = [...container.querySelectorAll("a")];
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
@@ -151,6 +145,18 @@ describe("knowledge landing", () => {
     );
   });
 
+  it("has no search box of its own; the sidebar search is the only one", async () => {
+    state.collections = [COLLECTION];
+    await render();
+    expect(
+      container.querySelector('[data-testid="search-trigger"]')
+    ).toBeNull();
+    expect(container.querySelector('[role="searchbox"], input')).toBeNull();
+    expect(container.textContent).not.toContain(
+      messages.knowledge.searchPlaceholder
+    );
+  });
+
   it("is top-aligned like other pages with a left-aligned Knowledge title", async () => {
     state.collections = [COLLECTION];
     await render();
@@ -167,6 +173,8 @@ describe("knowledge landing", () => {
     // Not centred: a long "Recently updated" list must not push the hero up.
     expect([...column.classList]).not.toContain("justify-center");
     expect([...column.classList]).not.toContain("max-w-2xl");
+    // Left-aligned: the column hugs the left edge of the content area.
+    expect([...column.classList]).not.toContain("mx-auto");
   });
 
   it("shapes the pending skeleton like the top-aligned landing", async () => {
@@ -177,6 +185,8 @@ describe("knowledge landing", () => {
     await act(async () => r.render(<Pending />));
     const column = holder.firstElementChild?.firstElementChild as HTMLElement;
     expect([...column.classList]).toEqual(expect.arrayContaining(["py-6"]));
+    expect([...column.classList]).not.toContain("mx-auto");
+    expect(holder.querySelector(".h-12")).toBeNull();
     expect([...column.classList]).not.toContain(LANDING_TOP);
     expect([...column.classList]).not.toContain("justify-center");
     await act(async () => r.unmount());

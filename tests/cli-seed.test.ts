@@ -4,6 +4,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pgClient } from "@/lib/db";
+import { isEncrypted } from "@/lib/secrets";
 import {
   DEMO_ACCOUNTS,
   runSeed,
@@ -12,6 +14,7 @@ import {
   seedDemo,
 } from "@/scripts/cli/seed";
 import { DEMO_PROJECTS } from "@/scripts/cli/seed-data/catalog";
+import { descriptionFor } from "@/scripts/cli/seed-data/content-issues";
 import {
   planBuilds,
   planDeployments,
@@ -22,6 +25,22 @@ import {
   PROJECT_ISSUES,
 } from "@/scripts/cli/seed-data/issues";
 import { DEMO_STAFF } from "@/scripts/cli/seed-data/people";
+import { seedAssistant } from "@/scripts/cli/seed-steps/assistant";
+import {
+  seedEnvironments,
+  seedProjects,
+  seedServers,
+  seedServices,
+} from "@/scripts/cli/seed-steps/catalog";
+import {
+  plannedUploads,
+  type SeedStorage,
+} from "@/scripts/cli/seed-steps/content-files";
+import type { SeedContext } from "@/scripts/cli/seed-steps/context";
+import { seedDeploys } from "@/scripts/cli/seed-steps/deploys";
+import { seedIssues } from "@/scripts/cli/seed-steps/issues";
+import { seedKnowledge } from "@/scripts/cli/seed-steps/knowledge";
+import { seedAccounts, seedStaff } from "@/scripts/cli/seed-steps/people";
 
 // The seed against a real Postgres: a throwaway database made in the local
 // menara-postgres container (superuser password read from the container,
@@ -45,6 +64,8 @@ describe("menara seed demo arguments", () => {
 
 // The fixed end of the demo history in these tests.
 const NOW = new Date("2026-11-16T08:00:00Z");
+// When the first seed wrote DEMOPORTAL's sample issues on that instance.
+const FIRST_SEED = new Date("2026-10-01T03:00:00Z");
 
 describe("demo deploy history plan", () => {
   const host = (p: { defaultServer: string }) => p.defaultServer;
@@ -143,6 +164,8 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
         (select count(*) from builds)::int as builds,
         (select count(*) from deployments)::int as deployments,
         (select count(*) from runs)::int as runs,
+        (select count(*) from runs where kind = 'test')::int as "testRuns",
+        (select count(*) from saved_views)::int as "savedViews",
         (select count(*) from labels)::int as labels,
         (select count(*) from issue_labels)::int as "issueLabels",
         (select count(*) from milestones)::int as milestones,
@@ -153,6 +176,10 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
         (select count(*) from knowledge_documents)::int as documents,
         (select count(*) from knowledge_revisions)::int as revisions,
         (select count(*) from knowledge_links)::int as links,
+        (select count(*) from knowledge_attachments)::int as "knowledgeAssets",
+        (select count(*) from issue_attachments)::int as attachments,
+        (select count(*) from environment_variables)::int as variables,
+        (select count(*) from service_variable_templates)::int as "variableTemplates",
         (select count(*) from assistant_conversations)::int as conversations,
         (select count(*) from assistant_messages)::int as "assistantMessages"`;
     return row as Record<string, number>;
@@ -181,8 +208,9 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     await sql`insert into projects (key, name) values ('DEMOPORTAL', 'Demo Portal')`;
     for (const issue of ORIGINAL_ISSUES) {
       await sql`
-        insert into issues (project_id, number, title, status, type, priority)
-        select id, ${issue.number}, ${issue.title}, ${issue.status}, ${issue.type}, ${issue.priority}
+        insert into issues (project_id, number, title, status, type, priority, created_at, updated_at)
+        select id, ${issue.number}, ${issue.title}, ${issue.status}, ${issue.type}, ${issue.priority},
+          ${FIRST_SEED}, ${FIRST_SEED}
         from projects where key = 'DEMOPORTAL'`;
     }
     await sql`
@@ -200,6 +228,10 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
   });
 
   afterAll(async () => {
+    // The app's own pool, when a test used the services on this database.
+    if (process.env.DATABASE_URL?.endsWith(`/${dbName}`)) {
+      await pgClient().end();
+    }
     await sql?.end();
     await admin.unsafe(`drop database if exists ${dbName} with (force)`);
     await admin.end();
@@ -234,21 +266,36 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
       // DEMO-1 (real) + DEMOPORTAL 8 + NPCP and BSAC 15 each.
       issues: 39,
       labels: 9,
-      milestones: 4,
-      // Panduan Operasional (4 documents) is seeded; the real Catatan Teknis
-      // gets none of its 3.
+      // NPCP and BSAC 2 each, DEMOPORTAL 2 from the content step.
+      milestones: 6,
+      // 2 per sign-in account.
+      savedViews: 14,
+      // Panduan Operasional (4 documents, and 3 of the content step's 4) is
+      // seeded; the real Catatan Teknis gets none of its 3 + 4. The content
+      // document with an image waits for object storage, which this run has
+      // not. One content document links a fixture one.
       collections: 2,
-      documents: 4,
+      documents: 7,
       revisions: 1,
-      links: 2,
+      links: 3,
+      knowledgeAssets: 0,
+      attachments: 0,
+      // DEMOPORTAL and NPCP 14 per environment (DEMOPORTAL QA 13), BSAC 12;
+      // DEMO's real Dev none.
+      variables: 119,
+      // 11 per backend, 2 per frontend, on all 5 demo services.
+      variableTemplates: 37,
       // demo-admin's chats: the one pinned to DEMO (real here) is skipped.
       conversations: 2,
       assistantMessages: 4,
     });
     expect(first.builds).toBe(66);
     expect(first.deployments).toBeGreaterThan(40);
-    expect(first.runs).toBe(first.deployments);
-    expect(first.comments).toBeGreaterThan(30);
+    expect(first.runs).toBe((first.deployments ?? 0) + (first.testRuns ?? 0));
+    // QA results on the issues pinned to a demo QA environment.
+    expect(first.testRuns).toBe(17);
+    // The fixture's threads plus the content step's, 2–6 per issue.
+    expect(first.comments).toBe(155);
     expect(first.issueLabels).toBeGreaterThan(30);
     expect(first.notifications).toBeGreaterThan(0);
     expect(first.activity).toBeGreaterThan(40);
@@ -268,6 +315,18 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     const ranks = await sql`select rank from project_groups order by rank`;
     expect(new Set(ranks.map((r) => r.rank)).size).toBe(2);
     expect(inserted.issues).toBe(34);
+    // DEMOPORTAL's 4 sample issues, and the NPCP and BSAC issues the issue
+    // fixture leaves without one.
+    expect(inserted.descriptions).toBe(30);
+    expect(inserted.savedViews).toBe(14);
+    expect(inserted.milestones).toBe(6);
+    expect(inserted.testRuns).toBe(first.testRuns);
+    expect(inserted.notifications).toBe(first.notifications);
+    expect(first.notifications).toBe(49);
+    // DEMOPORTAL: 4 issues into its milestones, 2 children under a parent.
+    expect(inserted.issueLinks).toBe(6);
+    expect(inserted.variables).toBe(119);
+    expect(inserted.variableTemplates).toBe(37);
     expect(lines).toEqual(
       expect.arrayContaining([
         "skipped DEMO (not demo data)",
@@ -276,6 +335,9 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
       ])
     );
     expect(lines.filter((l) => l.startsWith("skipped"))).toHaveLength(3);
+    expect(lines.filter((l) => l.startsWith("demo files skipped: "))).toEqual([
+      "demo files skipped: no object storage (S3_ENDPOINT or S3_BUCKET unset)",
+    ]);
     expect(accountLines()).toHaveLength(7);
     expect(
       accountLines().every(
@@ -300,6 +362,466 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     // A later clock plans different times, but still nothing new.
     await seedDemo(db, options({ now: new Date("2026-12-24T08:00:00Z") }));
     expect(await counts()).toEqual(first);
+  });
+
+  it("gives every demo environment its variables, secrets encrypted, hosts fictional", async () => {
+    const rows = await sql`
+      select p.key, e.slug, v.name, v.kind, v.value, v.updated_by is not null as "byPerson"
+      from environment_variables v
+      join environments e on e.id = v.environment_id
+      join projects p on p.id = e.project_id`;
+    const byEnv = Map.groupBy(rows, (r) => `${r.key}/${r.slug}`);
+    expect([...byEnv.keys()].sort()).toEqual(
+      ["BSAC", "DEMOPORTAL", "NPCP"].flatMap((k) =>
+        ["demo", "dev", "qa"].map((s) => `${k}/${s}`)
+      )
+    );
+    for (const [at, vars] of byEnv) {
+      expect(vars.length, at).toBeGreaterThanOrEqual(8);
+      expect(vars.length, at).toBeLessThanOrEqual(14);
+      expect(new Set(vars.map((v) => v.kind)), at).toEqual(
+        new Set(["plain", "secret", "generated"])
+      );
+    }
+    for (const r of rows) {
+      const at = `${r.key}/${r.slug} ${r.name}`;
+      expect(r.byPerson, at).toBe(true);
+      if (r.kind === "plain") {
+        expect(isEncrypted(r.value), at).toBe(false);
+        for (const [host] of r.value.matchAll(
+          /[a-z0-9-]+(\.[a-z0-9-]+)+(?=[/:]|$)/gi
+        )) {
+          expect(host, at).toMatch(/\.example\.invalid$/);
+        }
+      } else {
+        // Stored through ctx.encryptSecret, as the Variables page stores it.
+        expect(isEncrypted(r.value), at).toBe(true);
+      }
+    }
+    const templates = await sql`
+      select component_key, name, kind, required, default_value, generated_length
+      from service_variable_templates`;
+    expect(
+      templates.every(
+        (t) =>
+          (t.default_value === null || t.kind === "plain") &&
+          (t.generated_length === null || t.kind === "generated")
+      )
+    ).toBe(true);
+  });
+
+  it("keeps a variable and a template a person changed, and adds back a deleted variable", async () => {
+    const envId = (key: string, slug: string) => sql`
+      select e.id from environments e join projects p on p.id = e.project_id
+      where p.key = ${key} and e.slug = ${slug}`;
+    const [dev] = await envId("DEMOPORTAL", "dev");
+    const [npcp] = await envId("NPCP", "qa");
+    await sql`
+      update environment_variables set value = 'trace'
+      where environment_id = ${dev?.id} and name = 'LOG_LEVEL'`;
+    await sql`
+      update service_variable_templates set required = false, default_value = 'warn'
+      where component_key = 'demo-portal-backend' and name = 'LOG_LEVEL'`;
+    await sql`
+      delete from environment_variables
+      where environment_id = ${npcp?.id} and name = 'TZ'`;
+    const again = await seedDemo(db, options());
+    expect(again.variables).toBe(1);
+    expect(again.variableTemplates ?? 0).toBe(0);
+    const [level] = await sql`
+      select value from environment_variables
+      where environment_id = ${dev?.id} and name = 'LOG_LEVEL'`;
+    expect(level?.value).toBe("trace");
+    const [template] = await sql`
+      select required, default_value from service_variable_templates
+      where component_key = 'demo-portal-backend' and name = 'LOG_LEVEL'`;
+    expect(template).toEqual({ required: false, default_value: "warn" });
+    const [tz] = await sql`
+      select value from environment_variables
+      where environment_id = ${npcp?.id} and name = 'TZ'`;
+    expect(tz?.value).toBe("Asia/Jakarta");
+    expect(await counts()).toEqual(first);
+  });
+
+  it("leaves one required variable unset in one QA environment, as the Variables page reports it", async () => {
+    // The app's own services, on this database.
+    process.env.DATABASE_URL = `${base}/${dbName}`;
+    const { accessScopeForUser } = await import("@/lib/access-scope");
+    const { applyTemplateFor } = await import("@/server/services/variables");
+    const [adminUser] = await sql`
+      select id from users where email = 'demo-admin@example.invalid'`;
+    const scope = await accessScopeForUser(adminUser?.id);
+    const envs = await sql`
+      select e.id, p.key || '/' || e.slug as at from environments e
+      join projects p on p.id = e.project_id
+      where p.key in ('DEMOPORTAL', 'NPCP', 'BSAC') order by at`;
+    expect(envs).toHaveLength(9);
+    const reported: Record<string, string[]> = {};
+    for (const env of envs) {
+      // Fill from template: every template variable is there already, so it
+      // adds nothing and reports what it cannot fill.
+      const { added, missing, conflicts } = await applyTemplateFor(
+        scope,
+        env.id
+      );
+      expect(added, env.at).toEqual([]);
+      expect(conflicts, env.at).toEqual([]);
+      if (missing.length > 0) reported[env.at] = missing;
+    }
+    expect(reported).toEqual({ "DEMOPORTAL/qa": ["MAIL_PASSWORD"] });
+    expect(await counts()).toEqual(first);
+  });
+
+  it("stores the demo files once object storage is there, rows only for stored ones", async () => {
+    const bucket = new Map<string, { size: number; mime: string }>();
+    const storage = (failAt?: number): SeedStorage => {
+      let calls = 0;
+      return {
+        async put(key, body, mime) {
+          calls += 1;
+          if (calls === failAt) throw new Error("connect ECONNREFUSED");
+          bucket.set(key, { size: body.byteLength, mime });
+        },
+      };
+    };
+    const uploads = plannedUploads();
+    const attachments = () => sql`
+      select p.key, i.number, a.filename, a.storage_key, a.mime, a.size_bytes,
+        u.email as uploader
+      from issue_attachments a
+      join issues i on i.id = a.issue_id
+      join projects p on p.id = i.project_id
+      left join users u on u.id = a.uploaded_by_id
+      order by p.key, i.number, a.filename`;
+
+    // The 10th upload fails: DEMO's 6 objects (DEMO is not demo data here, so
+    // they get no row) and DEMOPORTAL's first 3 are stored; only those 3 get
+    // attachments, and the document with an image waits.
+    lines.length = 0;
+    const partial = await seedDemo(db, options({ storage: storage(10) }));
+    expect(lines.filter((l) => l.startsWith("demo files skipped: "))).toEqual([
+      "demo files skipped: 19 of 28 not stored (Error: connect ECONNREFUSED)",
+    ]);
+    expect([...bucket.keys()]).toEqual(uploads.slice(0, 9).map((u) => u.key));
+    const some = await attachments();
+    expect(some.map((a) => `${a.key}-${a.number} ${a.filename}`)).toEqual([
+      "DEMOPORTAL-1 data-iuran-contoh.csv",
+      "DEMOPORTAL-1 import-peserta.log",
+      "DEMOPORTAL-2 laporan-uji-regresi.pdf",
+    ]);
+    expect(partial.attachments).toBe(3);
+    expect(partial.knowledgeDocuments ?? 0).toBe(0);
+
+    // With a healthy bucket every object is stored (the 9 again, overwritten)
+    // and the rest of the rows are added, none twice.
+    const full = await seedDemo(db, options({ storage: storage() }));
+    expect(bucket.size).toBe(uploads.length);
+    const all = await attachments();
+    // DEMOPORTAL 6, NPCP 5, BSAC 4 (DEMO and NPMB are not demo data here).
+    expect(all).toHaveLength(15);
+    expect(full.attachments).toBe(12);
+    expect(
+      new Set(all.map((a) => `${a.key}-${a.number} ${a.filename}`)).size
+    ).toBe(15);
+    // One object per attachment: deleting one never breaks another.
+    expect(new Set(all.map((a) => a.storage_key)).size).toBe(15);
+    const [shared] = await sql`
+      select count(*)::int as n from (
+        select storage_key from issue_attachments group by storage_key
+        having count(*) > 1) s`;
+    expect(shared?.n).toBe(0);
+    for (const a of all) {
+      const upload = uploads.find((u) => u.key === a.storage_key);
+      expect(upload?.slot, a.storage_key).toBe(
+        `${a.key}/${a.number}/${upload?.file.name}`
+      );
+      expect(a.filename).toBe(upload?.file.filename);
+      expect(a.mime).toBe(upload?.file.mime);
+      expect(a.size_bytes).toBe(upload?.file.bytes().byteLength);
+      expect(a.size_bytes).toBe(bucket.get(a.storage_key)?.size);
+      expect(a.uploader).toMatch(/^demo-[a-z]+@example\.invalid$/);
+    }
+    expect(all.some((a) => a.uploader === "demo-qa@example.invalid")).toBe(
+      true
+    );
+
+    // Each upload's activity row, as recordIssueAttachmentUploaded writes it,
+    // dated with its attachment.
+    const activity = await sql`
+      select a.id, l.actor_id = a.uploaded_by_id as "byUploader",
+        l.created_at = a.created_at as "sameTime",
+        a.created_at >= i.created_at and a.created_at < ${NOW} as "inLife",
+        l.data->>'key' = p.key || '-' || i.number as "keyed",
+        (l.data->>'sizeBytes')::int = a.size_bytes as "sized",
+        l.data
+      from issue_attachments a
+      join activity_log l on l.action = 'issue.attachmentUploaded'
+        and l.entity_type = 'issue' and l.entity_id = a.issue_id
+        and l.data->>'attachmentId' = a.id::text
+      join issues i on i.id = a.issue_id
+      join projects p on p.id = i.project_id`;
+    expect(activity).toHaveLength(15);
+    for (const row of activity) {
+      expect(row.byUploader).toBe(true);
+      expect(row.sameTime).toBe(true);
+      expect(row.inLife).toBe(true);
+      expect(row.keyed).toBe(true);
+      expect(row.sized).toBe(true);
+      expect(Object.keys(row.data).sort()).toEqual([
+        "attachmentId",
+        "filename",
+        "key",
+        "mime",
+        "sizeBytes",
+      ]);
+    }
+
+    // The diagram as a knowledge asset of its own, embedded the way the
+    // editor saves an uploaded image.
+    const diagramKey = uploads.find((u) => u.use === "knowledge")?.key;
+    const assets = await sql`
+      select id, storage_key, mime, size_bytes from knowledge_attachments`;
+    expect(assets).toEqual([
+      {
+        id: expect.any(String),
+        storage_key: diagramKey,
+        mime: "image/png",
+        size_bytes: bucket.get(diagramKey ?? "")?.size,
+      },
+    ]);
+    const [diagramDoc] = await sql`
+      select content from knowledge_documents where slug = 'demo-diagram-alur-rilis'`;
+    expect(diagramDoc?.content).toContain(
+      `](/api/knowledge/asset/${assets[0]?.id})`
+    );
+    const linked = await sql`
+      select slug from knowledge_documents
+      where content like '%/api/issues/attachments/%'`;
+    expect(linked).toEqual([]);
+    expect(full.knowledgeDocuments).toBe(1);
+    expect(full.knowledgeAssets).toBe(1);
+    // It links an existing demo document, as a backlink.
+    expect(full.knowledgeLinks).toBe(1);
+
+    // And a run after that adds nothing more.
+    const after = await counts();
+    const again = await seedDemo(db, options({ storage: storage() }));
+    expect(Object.values(again).every((n) => n === 0)).toBe(true);
+    expect(await counts()).toEqual(after);
+  });
+
+  it("gives every demo issue a description, comments and their activity", async () => {
+    const issues = await sql`
+      select p.key, i.number, i.description, i.milestone_id, i.parent_id,
+        (select count(*) from issue_comments c where c.issue_id = i.id)::int as comments
+      from issues i join projects p on p.id = i.project_id
+      where p.key in ('DEMOPORTAL', 'NPCP', 'BSAC')`;
+    expect(issues).toHaveLength(38);
+    for (const issue of issues) {
+      expect(issue.description.trim(), `${issue.key}-${issue.number}`).not.toBe(
+        ""
+      );
+      expect(issue.comments).toBeGreaterThanOrEqual(2);
+      expect(issue.comments).toBeLessThanOrEqual(6);
+    }
+    // Mixed lengths: short notes, steps to reproduce, and long specs with a
+    // heading, a table and a code block.
+    const long = issues.filter(
+      (i) => i.description.includes("## ") && i.description.includes("```")
+    );
+    expect(long.length).toBeGreaterThanOrEqual(8);
+    expect(
+      issues.filter((i) => i.description.length < 200).length
+    ).toBeGreaterThanOrEqual(8);
+    // Half of DEMOPORTAL's issues are planned into its two milestones, and
+    // one parent has two children.
+    const portal = issues.filter((i) => i.key === "DEMOPORTAL");
+    expect(portal.filter((i) => i.milestone_id).length).toBe(4);
+    expect(portal.filter((i) => i.parent_id).length).toBe(2);
+    // Every comment has the issue.commented entry the UI writes.
+    const [{ comments, commented }] = (await sql`
+      select (select count(*) from issue_comments)::int as comments,
+        (select count(*) from activity_log where action = 'issue.commented')::int as commented`) as unknown as [
+      { comments: number; commented: number },
+    ];
+    expect(commented).toBe(comments);
+    const mentions = await sql`
+      select body from issue_comments where body like '%@%'`;
+    expect(mentions.length).toBeGreaterThan(comments / 8);
+    const coded = await sql`
+      select body from issue_comments where position(${"```"} in body) > 0`;
+    expect(coded.length).toBeGreaterThan(5);
+  });
+
+  it("notifies the sign-in accounts of mentions and comments, some read", async () => {
+    const rows = await sql`
+      select u.name, n.type, n.read_at is not null as read, n.data, n.href
+      from notifications n join users u on u.id = n.user_id
+      where n.type in ('issue_mention', 'issue_commented')`;
+    expect(rows.some((r) => r.type === "issue_mention")).toBe(true);
+    expect(rows.some((r) => r.type === "issue_commented")).toBe(true);
+    expect(rows.some((r) => r.read)).toBe(true);
+    expect(rows.some((r) => !r.read)).toBe(true);
+    expect(rows.every((r) => r.name.startsWith("demo-"))).toBe(true);
+    for (const r of rows) {
+      expect(r.href).toBe(`/${r.data.key}/issues/${r.data.number}`);
+      expect(typeof r.data.title).toBe("string");
+    }
+  });
+
+  it("records QA test runs on issues pinned to an environment", async () => {
+    const rows = await sql`
+      select r.status, r.description, r.output, r.environment_id, i.environment_id as pinned,
+        r.completed_at = r.run_at as done
+      from runs r join issues i on i.id = r.issue_id where r.kind = 'test'`;
+    expect(new Set(rows.map((r) => r.status))).toEqual(
+      new Set(["success", "failed"])
+    );
+    for (const r of rows) {
+      expect(r.environment_id).toBe(r.pinned);
+      expect(r.output).toBe(r.description);
+      expect(r.done).toBe(true);
+    }
+    const [{ n }] = (await sql`
+      select count(*)::int as n from activity_log where action = 'test.recorded'`) as unknown as [
+      { n: number },
+    ];
+    expect(n).toBe(rows.length);
+  });
+
+  it("saves two issue views per sign-in account, in the shape the UI saves", async () => {
+    const rows = await sql`
+      select u.name as owner, v.name, v.params from saved_views v
+      join users u on u.id = v.user_id order by u.name, v.name`;
+    expect(rows).toHaveLength(14);
+    const mine = rows.find(
+      (r) => r.owner === "demo-qa" && r.name === "Bug terbuka saya"
+    );
+    const [bug] = await sql`select id from labels where name = 'bug'`;
+    expect(mine?.params).toEqual({ mine: "1", label: bug?.id });
+    for (const r of rows) {
+      expect(Object.values(r.params).every((v) => typeof v === "string")).toBe(
+        true
+      );
+    }
+  });
+
+  it("dates every comment within its issue's life, never after now", async () => {
+    const [{ n }] = (await sql`
+      select count(*)::int as n from issue_comments`) as unknown as [
+      { n: number },
+    ];
+    expect(n).toBeGreaterThan(100);
+    const outside = await sql`
+      select p.key, i.number from issue_comments c
+      join issues i on i.id = c.issue_id join projects p on p.id = i.project_id
+      where c.created_at < i.created_at or c.created_at > ${NOW}`;
+    expect(outside).toEqual([]);
+    // The 4 sample issues' threads spread out, not one moment: days on the
+    // open ones, hours on the done ones (resolved with no time of their own).
+    const spans = await sql`
+      select i.number, i.status in ('resolved', 'closed') as done,
+        extract(epoch from max(c.created_at) - min(c.created_at))::int as span
+      from issue_comments c join issues i on i.id = c.issue_id
+      join projects p on p.id = i.project_id
+      where p.key = 'DEMOPORTAL' and i.number <= 4 group by i.number, i.status`;
+    expect(spans).toHaveLength(4);
+    for (const s of spans)
+      expect(s.span, `DEMOPORTAL-${s.number}`).toBeGreaterThan(
+        s.done ? 15 * 60 : 24 * 3600
+      );
+  });
+
+  // An older seed's sample issues were resolved with no time of their own
+  // (updatedAt = createdAt); every other done issue has one.
+  it("puts no comment or test run of a done issue after its resolution", async () => {
+    const [{ done }] = (await sql`
+      select count(*)::int as done from issues
+      where status in ('resolved', 'closed') and updated_at > created_at`) as unknown as [
+      { done: number },
+    ];
+    expect(done).toBeGreaterThan(5);
+    const resolvedAt = sql`(
+      select max(a.created_at) from activity_log a
+      where a.entity_id = i.id and a.action = 'issue.status_changed')`;
+    const late = await sql`
+      select p.key, i.number, 'comment' as what from issue_comments c
+      join issues i on i.id = c.issue_id join projects p on p.id = i.project_id
+      where i.status in ('resolved', 'closed') and i.updated_at > i.created_at
+        and (c.created_at > i.updated_at or c.created_at > ${resolvedAt})
+      union all
+      select p.key, i.number, 'test run' from runs r
+      join issues i on i.id = r.issue_id join projects p on p.id = i.project_id
+      where r.kind = 'test' and i.status in ('resolved', 'closed')
+        and i.updated_at > i.created_at and (r.completed_at > i.updated_at or r.completed_at > ${resolvedAt})`;
+    expect(late).toEqual([]);
+  });
+
+  it("leaves an issue in a demo project alone once it no longer matches the fixture", async () => {
+    const [issue] = await sql`
+      update issues set title = 'Judul diubah manusia', description = ''
+      where number = 10 and project_id = (select id from projects where key = 'NPCP')
+      returning id`;
+    await sql`delete from issue_comments where issue_id = ${issue?.id}`;
+    await sql`delete from runs where issue_id = ${issue?.id}`;
+    await seedDemo(db, options());
+    const [after] = await sql`
+      select i.description, i.milestone_id, i.parent_id,
+        (select count(*) from issue_comments c where c.issue_id = i.id)::int as comments,
+        (select count(*) from runs r where r.issue_id = i.id)::int as runs
+      from issues i where i.id = ${issue?.id}`;
+    expect(after).toEqual({
+      description: "",
+      milestone_id: null,
+      parent_id: null,
+      comments: 0,
+      runs: 0,
+    });
+  });
+
+  it("fills a description a person cleared on a demo issue", async () => {
+    await sql`
+      update issues set description = ''
+      where number = 6 and project_id = (select id from projects where key = 'BSAC')`;
+    const inserted = await seedDemo(db, options());
+    expect(inserted.descriptions).toBe(1);
+    const [row] = await sql`
+      select description from issues
+      where number = 6 and project_id = (select id from projects where key = 'BSAC')`;
+    const fixture = PROJECT_ISSUES.BSAC?.find((i) => i.number === 6);
+    expect(fixture).toBeDefined();
+    if (fixture) expect(row?.description).toBe(descriptionFor("BSAC", fixture));
+  });
+
+  it("never overwrites a human edit", async () => {
+    await sql`
+      update issues set description = 'diubah manusia'
+      where number = 2 and project_id = (select id from projects where key = 'NPCP')`;
+    lines.length = 0;
+    const inserted = await seedDemo(db, options());
+    expect(Object.values(inserted).every((n) => n === 0)).toBe(true);
+    const [row] = await sql`
+      select description from issues
+      where number = 2 and project_id = (select id from projects where key = 'NPCP')`;
+    expect(row?.description).toBe("diubah manusia");
+  });
+
+  it("a deleted seed comment comes back, exactly once", async () => {
+    const [victim] = await sql`
+      select c.id, c.issue_id, c.author_id, c.body from issue_comments c
+      join issues i on i.id = c.issue_id join projects p on p.id = i.project_id
+      where p.key = 'BSAC' and i.number = 7 order by c.created_at desc limit 1`;
+    expect(victim).toBeDefined();
+    await sql`delete from issue_comments where id = ${victim?.id}`;
+    const inserted = await seedDemo(db, options());
+    expect(inserted.comments).toBe(1);
+    const back = await sql`
+      select id from issue_comments
+      where issue_id = ${victim?.issue_id} and author_id = ${victim?.author_id}
+        and body = ${victim?.body}`;
+    expect(back).toHaveLength(1);
+    const again = await seedDemo(db, options());
+    expect(again.comments ?? 0).toBe(0);
   });
 
   it("leaves pre-existing rows untouched", async () => {
@@ -552,6 +1074,68 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     ).toBe(true);
     const statuses = await sql`select distinct status from issues`;
     expect(statuses.length).toBeGreaterThan(1);
+  });
+
+  it("adds the content to an instance seeded before the content step", async () => {
+    const otherName = `${dbName}_c`;
+    await admin.unsafe(`create database ${otherName}`);
+    const other = postgres(`${base}/${otherName}`, {
+      max: 2,
+      onnotice: () => {},
+      connection: { TimeZone: "UTC" },
+    });
+    try {
+      const otherDb = drizzle({ client: other });
+      await migrate(otherDb, { migrationsFolder: "drizzle" });
+      // The step list as it was before seedDemoContent.
+      await otherDb.transaction(async (tx) => {
+        const ctx: SeedContext = {
+          tx,
+          now: NOW,
+          encryptSecret: (p) => `enc:v1:${p.length}`,
+          newPassword: () => "pw",
+          emailDomain: "example.invalid",
+          servers: new Map(),
+          projects: new Map(),
+          environments: new Map(),
+          people: new Map(),
+          inserted: {},
+          lines: [],
+        };
+        await seedServers(ctx);
+        await seedProjects(ctx);
+        await seedServices(ctx);
+        await seedEnvironments(ctx);
+        await seedAccounts(ctx, {
+          printPasswords: false,
+          hashPassword: async (p) => `hash:${p}`,
+        });
+        await seedStaff(ctx);
+        await seedDeploys(ctx);
+        await seedIssues(ctx);
+        await seedKnowledge(ctx);
+        await seedAssistant(ctx);
+      });
+      const inserted = await seedDemo(otherDb, options());
+      expect(inserted.issues ?? 0).toBe(0);
+      expect(inserted.comments).toBeGreaterThan(100);
+      const issues = await other`
+        select p.key, i.number, i.description,
+          (select count(*) from issue_comments c where c.issue_id = i.id)::int as comments
+        from issues i join projects p on p.id = i.project_id`;
+      expect(issues).toHaveLength(61);
+      for (const issue of issues) {
+        const at = `${issue.key}-${issue.number}`;
+        expect(issue.description.trim(), at).not.toBe("");
+        expect(issue.comments, at).toBeGreaterThanOrEqual(2);
+      }
+      // And a full run after that adds nothing more.
+      const again = await seedDemo(otherDb, options());
+      expect(Object.values(again).every((n) => n === 0)).toBe(true);
+    } finally {
+      await other.end();
+      await admin.unsafe(`drop database if exists ${otherName} with (force)`);
+    }
   });
 
   it("completes when both demo projects are real, hand-made ones", async () => {

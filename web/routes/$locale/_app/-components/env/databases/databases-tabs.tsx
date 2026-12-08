@@ -119,7 +119,7 @@ export function DatabasesTabs({
       }}
       className="flex flex-1 min-h-0 flex-col gap-4"
     >
-      <TabsList className="w-full shrink-0">
+      <TabsList variant="line" className="w-full shrink-0">
         {canListBackups ? (
           <TabsTrigger value="backup">
             <Database className="size-4" />
@@ -153,7 +153,7 @@ export function DatabasesTabs({
       {canListBackups ? (
         <TabsContent
           value="backup"
-          className="flex flex-1 min-h-0 flex-col gap-4 overflow-y-auto"
+          className="flex flex-1 min-h-0 flex-col gap-4"
         >
           {backupListError ? (
             <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
@@ -175,7 +175,7 @@ export function DatabasesTabs({
       {canRestore ? (
         <TabsContent
           value="restore"
-          className="flex flex-1 min-h-0 flex-col gap-4 overflow-y-auto"
+          className="flex flex-1 min-h-0 flex-col gap-4"
         >
           <p className="text-sm text-muted-foreground">
             {tRestore("pickerDescription")}

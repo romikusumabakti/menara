@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { AUTH_FILE } from "./support";
+import { AUTH_FILE, seedDatabaseEnvironment } from "./support";
 
 test.use({ storageState: AUTH_FILE });
 
@@ -10,60 +10,7 @@ test.use({ storageState: AUTH_FILE });
 // and the run route refuses the destructive script once with the typed
 // confirm (dbClientConfirmRequired), as the server does.
 
-const RUN = Math.random().toString(36).slice(2, 8);
 const SHOTS = process.env.DB_CLIENT_SHOTS_DIR;
-let counter = 0;
-
-type Seeded = { key: string; slug: string };
-
-async function seed(page: Page): Promise<Seeded> {
-  counter += 1;
-  const key = `DC${RUN.slice(0, 3)}${counter}`.toUpperCase();
-  const request = page.request;
-  const project = await request.post("/api/project-catalog/add-project", {
-    data: { data: { name: `E2E DB client ${RUN} ${counter}`, key } },
-  });
-  expect(project.ok()).toBe(true);
-  const projectId = ((await project.json()) as { data: { id: string } }).data
-    .id;
-  const server = await request.post("/api/servers/create-server", {
-    data: {
-      data: {
-        name: `E2E DB client server ${RUN} ${counter}`,
-        host: "192.0.2.60",
-        username: "ops",
-        password: "secret",
-      },
-    },
-  });
-  expect(server.ok()).toBe(true);
-  const serverId = ((await server.json()) as { data: { id: string } }).data.id;
-  const env = await request.post("/api/environments/create-environment", {
-    data: {
-      data: {
-        projectId,
-        name: "Staging",
-        host: "192.0.2.60:8080",
-        url: "https://app.example.com/login",
-        dbServerId: serverId,
-        dbServiceType: "docker",
-        dbServiceName: "db",
-        dbType: "postgres",
-        dbName: "app",
-        dbBackupPath: "/backups",
-        backendServerId: serverId,
-        backendServiceType: "docker",
-        backendServiceName: "api",
-        frontendServerId: serverId,
-        frontendServiceType: "docker",
-        frontendServiceName: "web",
-      },
-    },
-  });
-  expect(env.ok()).toBe(true);
-  const body = (await env.json()) as { data: { slug: string } };
-  return { key, slug: body.data.slug };
-}
 
 const RESULT = {
   index: 0,
@@ -271,7 +218,7 @@ async function typeSql(page: Page, text: string) {
 test("the SQL tab runs a query and asks for the database name before a destructive one", async ({
   page,
 }, testInfo) => {
-  const data = await seed(page);
+  const data = await seedDatabaseEnvironment(page);
   const runs = await stubDbClient(page);
 
   await page.goto(`/en/${data.key}/${data.slug}/databases?tab=sql`);
@@ -329,7 +276,7 @@ test("the SQL tab runs a query and asks for the database name before a destructi
 test("the Data tab browses a table and commits a grid edit", async ({
   page,
 }, testInfo) => {
-  const data = await seed(page);
+  const data = await seedDatabaseEnvironment(page);
   const stub = await stubDbClient(page);
 
   await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
@@ -410,7 +357,7 @@ test("the Data tab browses a table and commits a grid edit", async ({
 test("the open transaction's banner stays with its database across a database switch", async ({
   page,
 }) => {
-  const data = await seed(page);
+  const data = await seedDatabaseEnvironment(page);
   const stub = await stubDbClient(page, ["app", "other"]);
 
   await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);

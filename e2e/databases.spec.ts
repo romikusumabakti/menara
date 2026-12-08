@@ -1,0 +1,232 @@
+import { expect, type Page, test } from "@playwright/test";
+import { AUTH_FILE, seedDatabaseEnvironment } from "./support";
+
+test.use({ storageState: AUTH_FILE });
+
+// The Databases page with the SSH-backed lists stubbed at the API (a real run
+// needs a database host the e2e app can't reach).
+
+const VIEWPORTS = [
+  { width: 1440, height: 800 },
+  { width: 1920, height: 1080 },
+];
+
+const LONG_NOTE = Array.from({ length: 60 }, (_, i) => `word${i + 1}`).join(
+  " "
+);
+
+async function stub(page: Page) {
+  const author = { id: "u1", name: "Demo Admin", image: null };
+  const now = Date.now();
+  const day = 864e5;
+  const backups = [
+    {
+      name: "app_20261207_101500.sql.gz",
+      size: 523_456_789,
+      modifiedAt: new Date(now - day).toISOString(),
+      note: LONG_NOTE,
+      createdBy: author,
+      recorded: true,
+    },
+    {
+      name: "app_20261206_220000.sql.gz",
+      size: 512_345_678,
+      modifiedAt: new Date(now - 2 * day).toISOString(),
+      note: null,
+      createdBy: author,
+      recorded: true,
+    },
+    {
+      name: "app_20261201_080000_before_migration_v42.sql.gz",
+      size: 498_765_432,
+      modifiedAt: new Date(now - 7 * day).toISOString(),
+      note: "before the V42 migration rollout",
+      createdBy: null,
+      recorded: false,
+    },
+  ];
+  // Enough older files that the list is taller than the viewport.
+  for (let i = 0; i < 30; i++) {
+    backups.push({
+      name: `app_202611${String(30 - i).padStart(2, "0")}_000000.sql.gz`,
+      size: 400_000_000 + i,
+      modifiedAt: new Date(now - (10 + i) * day).toISOString(),
+      note: null,
+      createdBy: author,
+      recorded: true,
+    });
+  }
+  await page.route("**/api/backups/get-backup-list**", (route) =>
+    route.fulfill({ json: { success: true, data: backups } })
+  );
+  await page.route("**/api/databases/get-database-list**", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: [
+          {
+            name: "app",
+            isDefault: true,
+            sizeBytes: 1024,
+            hasPreviousCopy: false,
+            hasUnrecordedPreviousCopy: false,
+          },
+        ],
+        orphanedCopies: [],
+      },
+    })
+  );
+  // The Data and SQL tabs open a database session; they only need to mount.
+  await page.route("**/api/db-client/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/access")) {
+      return route.fulfill({
+        json: {
+          level: "full",
+          login: "full",
+          elevated: true,
+          engine: "postgres",
+          database: "app",
+          databaseScope: { only: null, others: [] },
+        },
+      });
+    }
+    if (path.endsWith("/objects")) {
+      return route.fulfill({ json: { schemas: [], truncated: false } });
+    }
+    if (path.endsWith("/history")) {
+      return route.fulfill({ json: { entries: [], nextBefore: null } });
+    }
+    if (path.endsWith("/saved-queries")) return route.fulfill({ json: [] });
+    return route.abort("failed");
+  });
+}
+
+const card = (page: Page) => page.locator('main [data-slot="card"]').first();
+
+for (const viewport of VIEWPORTS) {
+  test.describe(`${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("the databases card keeps one width on every tab", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases`);
+      await expect(
+        page.getByRole("tab", { name: "Backup", exact: true })
+      ).toBeVisible();
+
+      // The card fills its container's content box (the page column).
+      const container = await card(page).evaluate((el) => {
+        const parent = el.parentElement;
+        if (!parent) return 0;
+        const style = getComputedStyle(parent);
+        return (
+          parent.clientWidth -
+          Number.parseFloat(style.paddingLeft) -
+          Number.parseFloat(style.paddingRight)
+        );
+      });
+      const widths: number[] = [];
+      for (const name of ["Backup", "Restore", "Manage", "Data", "SQL"]) {
+        await page.getByRole("tab", { name, exact: true }).click();
+        await expect(
+          page.getByRole("tab", { name, exact: true })
+        ).toHaveAttribute("aria-selected", "true");
+        widths.push((await card(page).boundingBox())?.width ?? 0);
+      }
+      expect(widths).toHaveLength(5);
+      for (const width of widths) {
+        expect(Math.abs(width - container)).toBeLessThanOrEqual(1);
+      }
+    });
+
+    test("the backups footer is visible", async ({ page }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      const footer = page.locator("[data-backup-footer]");
+      await footer.scrollIntoViewIfNeeded();
+      await expect(footer).toBeVisible();
+      const result = await footer.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const clippedBy: string[] = [];
+        // Only the page (main) may scroll; a nested scroller means the card
+        // scrolls inside itself.
+        const nestedScrollers: string[] = [];
+        for (
+          let parent = el.parentElement;
+          parent;
+          parent = parent.parentElement
+        ) {
+          const style = getComputedStyle(parent);
+          if (
+            /auto|scroll/.test(style.overflowY) &&
+            parent.scrollHeight > parent.clientHeight &&
+            parent.tagName !== "MAIN"
+          ) {
+            nestedScrollers.push(`${parent.tagName}.${parent.className}`);
+          }
+          if (style.overflowX === "visible" && style.overflowY === "visible") {
+            continue;
+          }
+          const bounds = parent.getBoundingClientRect();
+          if (box.bottom > bounds.bottom + 0.5 || box.top < bounds.top - 0.5) {
+            clippedBy.push(`${parent.tagName}.${parent.className}`);
+          }
+        }
+        return {
+          visible: el.checkVisibility(),
+          inViewport:
+            box.top >= 0 &&
+            box.bottom <= window.innerHeight &&
+            box.left >= 0 &&
+            box.right <= window.innerWidth,
+          clippedBy,
+          nestedScrollers,
+        };
+      });
+      expect(result).toEqual({
+        visible: true,
+        inViewport: true,
+        clippedBy: [],
+        nestedScrollers: [],
+      });
+    });
+
+    test("the backups table does not scroll sideways", async ({ page }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      await expect(page.getByRole("table")).toBeVisible();
+      const overflow = await page.getByRole("table").evaluate((table) => {
+        const container = table.parentElement;
+        return container
+          ? container.scrollWidth - container.clientWidth
+          : Number.NaN;
+      });
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+
+    test("a note shows at most 2 lines with the full text on hover", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      const note = page.locator("[data-backup-note]").first();
+      await expect(note).toBeVisible();
+      const { height, lineHeight } = await note.evaluate((el) => ({
+        height: el.getBoundingClientRect().height,
+        lineHeight: Number.parseFloat(getComputedStyle(el).lineHeight),
+      }));
+      expect(height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+      await note.hover();
+      const tooltip = page.locator('[data-slot="tooltip-content"]');
+      await expect(tooltip).toBeVisible();
+      await expect(tooltip).toContainText(LONG_NOTE);
+    });
+  });
+}

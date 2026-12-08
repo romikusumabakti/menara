@@ -5,6 +5,11 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { BACKUP_NOTE_MAX } from "@/lib/validation";
 import { setBackupNote } from "@/web/api/backups";
 
@@ -104,9 +109,25 @@ export function BackupNoteCell({
 
   return (
     <div className="flex items-start gap-1">
-      <span className="max-w-96 whitespace-pre-wrap break-words text-sm">
-        {note ?? <span className="text-muted-foreground">—</span>}
-      </span>
+      {note ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                data-backup-note
+                className="line-clamp-2 min-w-48 max-w-96 whitespace-pre-wrap break-words text-sm"
+              />
+            }
+          >
+            {note}
+          </TooltipTrigger>
+          <TooltipContent className="max-w-sm whitespace-pre-wrap break-words">
+            {note}
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        <span className="min-w-48 text-sm text-muted-foreground">—</span>
+      )}
       {canEdit ? (
         <Button
           size="icon-sm"

@@ -11,11 +11,11 @@ const PAGE_TABS = [
   `${ROUTES}/admin.instance.tsx`,
   `${ROUTES}/-components/admin/users/users-client.tsx`,
   `${ROUTES}/-components/env/settings/settings-tabs.tsx`,
+  `${ROUTES}/-components/env/databases/databases-tabs.tsx`,
 ];
 const IN_CONTENT_TABS = [
   `${ROUTES}/-components/env/mail/mail-detail.tsx`,
   `${ROUTES}/-components/env/variables/import-env-dialog.tsx`,
-  `${ROUTES}/-components/env/databases/databases-tabs.tsx`,
 ];
 
 const source = (path: string) => readFileSync(path, "utf8");

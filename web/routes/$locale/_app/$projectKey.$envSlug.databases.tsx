@@ -106,7 +106,6 @@ function DatabasesPage() {
     allowedTabs.find((allowed) => allowed === tab) ??
     allowedTabs[0] ??
     "manage";
-  const wide = currentTab === "sql" || currentTab === "data";
 
   return (
     <>
@@ -117,15 +116,9 @@ function DatabasesPage() {
       />
       <DiskBanner servers={environment.services.map((s) => s.server)} />
 
-      {/* No `flex-1`: the card hugs its content, so the short Backup/Restore
-          tabs stay compact. It still carries `min-h-0` + `overflow-hidden` so
-          the tall Manage tab shrinks to the available height and scrolls its
-          list internally instead of pushing the page into a scroll. */}
-      {/* The Data and SQL tabs take the page's width: grids and an editor. */}
-      <Card
-        className="w-full max-w-4xl flex min-h-0 flex-col overflow-hidden data-wide:max-w-none"
-        data-wide={wide || undefined}
-      >
+      {/* One width on every tab: the card fills the page column, and the
+          page itself scrolls (Manage, Data and SQL scroll their own regions). */}
+      <Card className="w-full flex flex-col">
         <CardContent className="flex flex-1 min-h-0 flex-col">
           <Suspense fallback={<DatabasesTabsSkeleton />}>
             <DatabasesContent

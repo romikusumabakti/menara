@@ -31,6 +31,7 @@ import {
 import { JiraClient, JiraError, normalizeBaseUrl } from "@/lib/jira/client";
 import { applyStatusMapEdits, normalizeOverrides } from "@/lib/jira/mapping";
 import { credentialsFor, ENUM_VALUES, refreshStatusMap } from "@/lib/jira/sync";
+import type { OrgPermissions } from "@/lib/permissions";
 import { enqueue, scheduleJiraSweep, unscheduleJiraSweep } from "@/lib/queue";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import type { ActionResponse } from "@/lib/types";
@@ -40,6 +41,7 @@ import {
   jiraProjectLinkSchema,
 } from "@/lib/validation";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 /**
  * Admin management of Jira sites, and per-project linking.
@@ -73,8 +75,23 @@ function webhookUrlFor(secret: string): string {
   return `${base}/api/jira/webhook/${secret}`;
 }
 
+const INTEGRATION_MANAGE = {
+  integration: ["manage"],
+} satisfies OrgPermissions;
+
 export async function getJiraConnections(): Promise<JiraConnectionListRow[]> {
-  await requireOrgPermission({ integration: ["manage"] });
+  return getJiraConnectionsFor(await accessScopeFromSession());
+}
+
+/**
+ * The sites with their webhook URLs (the path is the credential: an agent's
+ * action drops it, see lib/actions/areas/admin).
+ */
+export async function getJiraConnectionsFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<JiraConnectionListRow[]> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "read");
   const rows = await db
     .select()
     .from(jiraConnections)
@@ -88,7 +105,15 @@ export async function getJiraConnections(): Promise<JiraConnectionListRow[]> {
 export async function getJiraConnection(
   id: string
 ): Promise<SafeJiraConnection | undefined> {
-  await requireOrgPermission({ integration: ["manage"] });
+  return getJiraConnectionFor(await accessScopeFromSession(), id);
+}
+
+export async function getJiraConnectionFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<SafeJiraConnection | undefined> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "read");
   const [row] = await db
     .select()
     .from(jiraConnections)
@@ -120,10 +145,20 @@ export async function getJiraWebhookUrl(
 export async function createJiraConnection(
   data: unknown
 ): Promise<ActionResponse<SafeJiraConnection>> {
-  const session = await requireOrgPermission({ integration: ["manage"] });
+  return createJiraConnectionFor(await accessScopeFromSession(), data);
+}
+
+export async function createJiraConnectionFor(
+  scope: AccessScope,
+  data: unknown,
+  via?: WriteVia
+): Promise<ActionResponse<SafeJiraConnection>> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const parsed = jiraConnectionInputSchema.safeParse(data);
-  if (!parsed.success) return { success: false, message: t("invalidInput") };
+  if (!parsed.success) {
+    return { success: false, message: t("invalidInput"), code: "invalidInput" };
+  }
 
   try {
     const created = one(
@@ -146,7 +181,7 @@ export async function createJiraConnection(
     );
     // Display fields only: never the token, the webhook secret or the email.
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "jiraConnection.created",
       entityType: "jiraConnection",
       entityId: created.id,
@@ -154,12 +189,17 @@ export async function createJiraConnection(
         connection: created.name,
         baseUrl: withoutCredentials(created.baseUrl),
         flavor: created.flavor,
+        ...viaActivityData(via),
       },
     });
     return { success: true, data: toSafe(created), message: t("jiraCreated") };
   } catch (error) {
     console.error("Failed to create Jira connection:", error);
-    return { success: false, message: t("jiraCreateFailed") };
+    return {
+      success: false,
+      message: t("jiraCreateFailed"),
+      code: "jiraCreateFailed",
+    };
   }
 }
 
@@ -167,10 +207,21 @@ export async function updateJiraConnection(
   id: string,
   data: unknown
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ integration: ["manage"] });
+  return updateJiraConnectionFor(await accessScopeFromSession(), id, data);
+}
+
+export async function updateJiraConnectionFor(
+  scope: AccessScope,
+  id: string,
+  data: unknown,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   const parsed = jiraConnectionUpdateSchema.safeParse(data);
-  if (!parsed.success) return { success: false, message: t("invalidInput") };
+  if (!parsed.success) {
+    return { success: false, message: t("invalidInput"), code: "invalidInput" };
+  }
 
   // For the activity diff only: a failed read never blocks the update.
   const before = await bestEffort(async () => {
@@ -205,7 +256,13 @@ export async function updateJiraConnection(
       .set(patch)
       .where(eq(jiraConnections.id, id))
       .returning();
-    if (!updated) return { success: false, message: t("jiraNotFound") };
+    if (!updated) {
+      return {
+        success: false,
+        message: t("jiraNotFound"),
+        code: "jiraNotFound",
+      };
+    }
     if (before) {
       // The token and the email are never shown: the email only as a changed
       // field name, the token as "apiTokenChanged".
@@ -224,25 +281,41 @@ export async function updateJiraConnection(
       );
       if (Object.keys(changes).length > 0) {
         await recordActivity({
-          actorId: session.user.id,
+          actorId: scope.userId,
           action: "jiraConnection.updated",
           entityType: "jiraConnection",
           entityId: id,
-          data: { connection: updated.name, ...changes },
+          data: {
+            connection: updated.name,
+            ...changes,
+            ...viaActivityData(via),
+          },
         });
       }
     }
     return { success: true, message: t("jiraUpdated") };
   } catch (error) {
     console.error(`Failed to update Jira connection ${id}:`, error);
-    return { success: false, message: t("jiraUpdateFailed") };
+    return {
+      success: false,
+      message: t("jiraUpdateFailed"),
+      code: "jiraUpdateFailed",
+    };
   }
 }
 
 export async function deleteJiraConnection(
   id: string
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ integration: ["manage"] });
+  return deleteJiraConnectionFor(await accessScopeFromSession(), id);
+}
+
+export async function deleteJiraConnectionFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "write");
   const t = await getServerTranslator("actionErrors");
   let orphaned: { projectId: string }[] = [];
   let deleted: unknown[] = [];
@@ -264,7 +337,11 @@ export async function deleteJiraConnection(
       .returning({ id: jiraConnections.id });
   } catch (error) {
     console.error(`Failed to delete Jira connection ${id}:`, error);
-    return { success: false, message: t("jiraDeleteFailed") };
+    return {
+      success: false,
+      message: t("jiraDeleteFailed"),
+      code: "jiraDeleteFailed",
+    };
   }
   // Best-effort: a scheduler left pointing at a deleted link just runs a sweep
   // that finds nothing and exits.
@@ -277,7 +354,7 @@ export async function deleteJiraConnection(
   }
   if (deleted.length > 0) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "jiraConnection.deleted",
       entityType: "jiraConnection",
       entityId: id,
@@ -285,34 +362,58 @@ export async function deleteJiraConnection(
         connection: connectionName,
         count: linkedProjects.length,
         projects: joinNames(linkedProjects),
+        ...viaActivityData(via),
       },
     });
   }
   return { success: true, message: t("jiraDeleted") };
 }
 
-/**
- * Probe credentials without persisting them. In edit mode the token may be
- * omitted and the stored one is loaded by id — mirrors testEnvironmentStorage.
- */
-export async function testJiraConnection(input: {
+export type JiraConnectionTestInput = {
   baseUrl: string;
   flavor: "cloud" | "datacenter";
   email?: string | null;
   apiToken?: string;
   connectionId?: string;
-}): Promise<{ ok: true; account: string } | { ok: false; message: string }> {
-  await requireOrgPermission({ integration: ["manage"] });
+};
+
+/**
+ * Probe credentials without persisting them. In edit mode the token may be
+ * omitted and the stored one is loaded by id — mirrors testEnvironmentStorage.
+ */
+export async function testJiraConnection(
+  input: JiraConnectionTestInput
+): Promise<{ ok: true; account: string } | { ok: false; message: string }> {
+  return testJiraConnectionFor(await accessScopeFromSession(), input);
+}
+
+/**
+ * The probe for a scope. A stored token only goes to the site it was saved
+ * for: with another base URL the probe asks for the token (as for a test
+ * without one), so a call cannot send it to a host it names.
+ */
+export async function testJiraConnectionFor(
+  scope: AccessScope,
+  input: JiraConnectionTestInput,
+  via?: WriteVia
+): Promise<{ ok: true; account: string } | { ok: false; message: string }> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "read");
   const t = await getServerTranslator("actionErrors");
 
   let token = input.apiToken;
   if (!token && input.connectionId) {
     const [row] = await db
-      .select({ apiToken: jiraConnections.apiToken })
+      .select({
+        apiToken: jiraConnections.apiToken,
+        baseUrl: jiraConnections.baseUrl,
+      })
       .from(jiraConnections)
       .where(eq(jiraConnections.id, input.connectionId))
       .limit(1);
     if (!row) return { ok: false, message: t("jiraNotFound") };
+    if (normalizeBaseUrl(input.baseUrl) !== row.baseUrl) {
+      return { ok: false, message: t("jiraTokenRequiredForTest") };
+    }
     token = decryptSecret(row.apiToken);
   }
   if (!token) return { ok: false, message: t("jiraTokenRequiredForTest") };

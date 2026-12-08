@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import { bestEffort } from "@/lib/activity-names";
+import { viaActivityData } from "@/lib/activity-via";
 import { ForbiddenError, requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import {
@@ -43,6 +45,7 @@ import {
 } from "@/lib/updates/request";
 import { CodedHTTPException, notFound } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 /**
  * Admin → Instance → Backups: Menara's own backup settings, history and
@@ -95,6 +98,33 @@ export async function requireInstanceManage() {
   }
 }
 
+/**
+ * requireInstanceManage for a scope-taking core: org instance:manage through
+ * the strong seam (a UI call's strong sign-in, an agent's strong approval for
+ * a write or its strong-read grant for a read). A UI call is refused as the
+ * route always was, with code `forbidden`; an agent keeps the seam's codes
+ * (the strong-sign-in one tells it what to ask for).
+ */
+export async function requireInstanceManageIn(
+  scope: AccessScope,
+  via: WriteVia | undefined,
+  mode: "read" | "write"
+): Promise<void> {
+  try {
+    await requireStrongOrgPermissionIn(
+      scope,
+      { instance: ["manage"] },
+      via,
+      mode
+    );
+  } catch (error) {
+    if (error instanceof ForbiddenError && !via) {
+      throw new ForbiddenError("Forbidden", "forbidden");
+    }
+    throw error;
+  }
+}
+
 async function coded(
   status: 400 | 409 | 503,
   code: string
@@ -130,7 +160,15 @@ function liveFingerprint(): string | null {
 }
 
 export async function getInstanceBackups(): Promise<InstanceBackupsPage> {
-  await requireInstanceManage();
+  return getInstanceBackupsFor(await accessScopeFromSession());
+}
+
+/** The Backups tab's data for a scope (an agent's under a strong-read grant). */
+export async function getInstanceBackupsFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<InstanceBackupsPage> {
+  await requireInstanceManageIn(scope, via, "read");
   const [row, backups] = await Promise.all([
     loadSettingsRow(),
     db
@@ -157,7 +195,15 @@ export async function getInstanceBackups(): Promise<InstanceBackupsPage> {
 export async function saveInstanceBackupSettings(
   input: InstanceBackupSettingsInput
 ): Promise<{ success: true }> {
-  const session = await requireInstanceManage();
+  return saveInstanceBackupSettingsFor(await accessScopeFromSession(), input);
+}
+
+export async function saveInstanceBackupSettingsFor(
+  scope: AccessScope,
+  input: InstanceBackupSettingsInput,
+  via?: WriteVia
+): Promise<{ success: true }> {
+  await requireInstanceManageIn(scope, via, "write");
   const before = await bestEffort(loadSettingsRow, null);
   await db
     .update(instanceSettings)
@@ -179,10 +225,10 @@ export async function saveInstanceBackupSettings(
     );
     if (Object.keys(changes).length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "instance.backupSettingsSaved",
         entityType: "instance",
-        data: changes,
+        data: { ...changes, ...viaActivityData(via) },
       });
     }
   }
@@ -198,7 +244,14 @@ export async function saveInstanceBackupSettings(
 
 /** Queues a manual backup; refused while one is running. */
 export async function requestInstanceBackup(): Promise<{ queued: true }> {
-  const session = await requireInstanceManage();
+  return requestInstanceBackupFor(await accessScopeFromSession());
+}
+
+export async function requestInstanceBackupFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<{ queued: true }> {
+  await requireInstanceManageIn(scope, via, "write");
   if (await isBackupRunning()) throw await coded(409, "backupAlreadyRunning");
   // A fixed job id: a second click while the first still waits is dropped.
   await enqueue(
@@ -207,10 +260,10 @@ export async function requestInstanceBackup(): Promise<{ queued: true }> {
     { jobId: INSTANCE_BACKUP_MANUAL_JOB_ID }
   );
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "instance.backupRequested",
     entityType: "instance",
-    data: { trigger: "manual" },
+    data: { trigger: "manual", ...viaActivityData(via) },
   });
   return { queued: true };
 }
@@ -219,7 +272,15 @@ export async function requestInstanceBackup(): Promise<{ queued: true }> {
 export async function acknowledgeInstanceBackup(
   id: string
 ): Promise<{ success: true }> {
-  const session = await requireInstanceManage();
+  return acknowledgeInstanceBackupFor(await accessScopeFromSession(), id);
+}
+
+export async function acknowledgeInstanceBackupFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<{ success: true }> {
+  await requireInstanceManageIn(scope, via, "write");
   const acked = await db
     .update(instanceBackups)
     .set({ acknowledgedAt: new Date() })
@@ -238,13 +299,14 @@ export async function acknowledgeInstanceBackup(
   const [done] = acked;
   if (done) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "instance.backupAcknowledged",
       entityType: "instanceBackup",
       entityId: done.id,
       data: {
         backupDate: done.startedAt.toISOString(),
         errorCode: done.errorCode ?? "",
+        ...viaActivityData(via),
       },
     });
   } else {

@@ -551,8 +551,8 @@ describe("move all", () => {
 
     const res = await request("POST", "/api/instance/ssh-key/move-all");
     expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ queued: true });
     const keyJobId = lastJob().id;
+    expect(await res.json()).toEqual({ queued: true, jobId: keyJobId });
     expect(state.enqueued).toEqual([
       {
         name: "server-key-move-all",
@@ -584,6 +584,7 @@ describe("move all", () => {
     expect(serverById(1)).toMatchObject({ auth: "password", password: "pw" });
     expect(serverById(2)).toMatchObject({ auth: "key", password: null });
     expect(state.activity.map((a) => [a.action, a.actorId])).toEqual([
+      ["instance.sshKeyJobRequested", USER_ID],
       ["server.keyInstalled", USER_ID],
       ["server.keyInstalled", USER_ID],
     ]);
@@ -665,6 +666,12 @@ describe("rotate", () => {
       expect(d.keysOffered.at(-1)).toBe(newBase64);
     }
     expect(state.activity).toEqual([
+      // The request itself, then each server's change as the job goes.
+      expect.objectContaining({
+        action: "instance.sshKeyJobRequested",
+        actorId: USER_ID,
+        data: { kind: "rotate" },
+      }),
       expect.objectContaining({
         action: "server.keyRotated",
         actorId: USER_ID,

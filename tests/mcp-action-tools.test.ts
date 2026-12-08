@@ -1019,6 +1019,69 @@ function setupCatalogListing(scope: AccessScope): string[] {
   ];
 }
 
+// Admin and instance settings, CI connections and Jira sites (batch 12b):
+// strong org rights listed by the job role (then asked), Home's backup card on
+// instance:manage, the CI options and repositories for the registrant roles.
+const ADMIN_INSTANCE_TOOLS = [
+  "get_instance_backup_attention",
+  "get_instance_backups",
+  "run_instance_backup",
+  "acknowledge_instance_backup",
+  "save_instance_backup_settings",
+  "get_backup_destination",
+  "save_backup_destination",
+  "test_backup_destination",
+  "clear_backup_destination",
+  "get_instance_updates",
+  "check_instance_updates",
+  "save_instance_update_settings",
+  "get_branding",
+  "save_branding",
+  "remove_brand_logo",
+  "get_mcp_settings",
+  "set_mcp_enabled",
+  "list_environment_archives",
+];
+const ADMIN_SERVER_TOOLS = [
+  "get_instance_ssh_key",
+  "get_instance_ssh_key_authorized_line",
+  "rotate_instance_ssh_key",
+  "move_all_servers_to_key",
+];
+const ADMIN_ASSISTANT_TOOLS = [
+  "get_assistant_settings",
+  "save_assistant_settings",
+  "get_assistant_usage",
+  "test_assistant_connection",
+];
+const ADMIN_INTEGRATION_TOOLS = [
+  "list_ci_connections",
+  "verify_ci_connection",
+  "update_ci_connection",
+  "list_jira_connections",
+  "get_jira_connection",
+  "create_jira_connection",
+  "update_jira_connection",
+  "delete_jira_connection",
+  "test_jira_connection",
+];
+const ADMIN_REGISTRANT_TOOLS = [
+  "list_ci_connection_options",
+  "list_ci_repositories",
+];
+
+function adminListing(scope: AccessScope): string[] {
+  const holds = (perms: Parameters<typeof canOrgAccess>[1]) =>
+    canOrgAccess(scope.orgRole, perms);
+  return [
+    ...(holds({ instance: ["manage"] }) ? ADMIN_INSTANCE_TOOLS : []),
+    ...(holds({ server: ["manage"] }) ? ADMIN_SERVER_TOOLS : []),
+    ...(holds({ assistant: ["manage"] }) ? ADMIN_ASSISTANT_TOOLS : []),
+    ...(holds({ integration: ["manage"] }) ? ADMIN_INTEGRATION_TOOLS : []),
+    ...(holdsEngineerAnywhere(scope.orgRole) ? ADMIN_REGISTRANT_TOOLS : []),
+  ];
+}
+
 function serversListing(scope: AccessScope): string[] {
   const manages = canOrgAccess(scope.orgRole, { server: ["manage"] });
   const projectRead = (role: ProjectRole) =>
@@ -1053,6 +1116,7 @@ function previousListing(scope: AccessScope): string[] {
     ...tunnelsListing(scope),
     ...filesListing(scope),
     ...setupCatalogListing(scope),
+    ...adminListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

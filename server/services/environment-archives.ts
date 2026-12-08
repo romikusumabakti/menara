@@ -2,6 +2,8 @@ import { createReadStream } from "node:fs";
 import { rm, stat } from "node:fs/promises";
 import { basename, dirname, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import type { WriteVia } from "@/lib/activity";
 import type { EnvironmentArchive } from "@/lib/db/schema";
 import { LOCAL_BACKUP_ROOT } from "@/lib/instance-backup/archive";
 import { legacy } from "@/lib/legacy";
@@ -20,7 +22,10 @@ import {
 import { normalizeKeyPrefix } from "@/lib/validation";
 import { CodedHTTPException, notFound } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
-import { requireInstanceManage } from "@/server/services/instance-backups";
+import {
+  requireInstanceManage,
+  requireInstanceManageIn,
+} from "@/server/services/instance-backups";
 
 // Admin → Instance → Backups, "Deleted environments": what a teardown kept
 // (lib/teardown/archive), listed and downloaded by org instance:manage, and
@@ -54,7 +59,15 @@ export type EnvironmentArchiveListItem = Pick<
 export async function listEnvironmentArchives(): Promise<
   EnvironmentArchiveListItem[]
 > {
-  await requireInstanceManage();
+  return listEnvironmentArchivesFor(await accessScopeFromSession());
+}
+
+/** The archive list (names and sizes; the files stay UI-only), for a scope. */
+export async function listEnvironmentArchivesFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<EnvironmentArchiveListItem[]> {
+  await requireInstanceManageIn(scope, via, "read");
   return (await listArchives()).map((archive) => ({
     id: archive.id,
     projectName: archive.projectName,

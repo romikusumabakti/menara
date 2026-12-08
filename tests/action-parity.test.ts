@@ -128,18 +128,31 @@ describe("route parity", () => {
     }
   });
 
-  it("defers the 12b areas and keeps the permanent exclusions permanent", () => {
-    const deferred = (key: string) => exclusionFor(key)?.until === "12b";
+  it("brings the 12b areas to agents and keeps the permanent exclusions permanent", () => {
     const permanent = (key: string) => {
       const exclusion = exclusionFor(key);
       return exclusion !== undefined && exclusion.until === undefined;
     };
-    // 12b: admin and instance.
+    // Batch 12b is done: nothing waits for it any more.
+    expect(routeExclusions.filter((e) => e.until === "12b")).toEqual([]);
+    // Admin and instance (batch 12b): actions now.
     for (const key of [
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",
+      "GET /api/integrations/jira/get-jira-connections",
     ]) {
-      expect(deferred(key), key).toBe(true);
+      expect(routeActionMap[key], key).toMatch(/^admin\./);
+    }
+    // Permanent (batch 12b): the instance restore and update requests, the
+    // secrets-key check and the Jira webhook URL.
+    for (const key of [
+      "POST /api/instance/backups/:id/restore",
+      "POST /api/instance/updates/apply",
+      "POST /api/instance/updates/restore-safety-backup",
+      "POST /api/instance/backups/verify-key",
+      "GET /api/integrations/jira/get-jira-webhook-url",
+    ]) {
+      expect(permanent(key), key).toBe(true);
     }
     // Permanent: sign-in and sessions, OAuth consent, approval decisions,
     // push devices, inbound webhooks, the terminal ticket, binary uploads

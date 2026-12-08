@@ -1,3 +1,4 @@
+import { ADMIN_ACTIONS } from "./areas/admin";
 import { ASSISTANT_ACTIONS } from "./areas/assistant";
 import { CLOCK_ACTIONS } from "./areas/clock";
 import { COMMAND_ACTIONS } from "./areas/commands";
@@ -54,6 +55,7 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...COMMAND_ACTIONS,
   ...SETUP_ACTIONS,
   ...SERVICE_CATALOG_ACTIONS,
+  ...ADMIN_ACTIONS,
 ];
 
 registerActions([...AGENT_ACTIONS]);

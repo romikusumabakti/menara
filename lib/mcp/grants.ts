@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import {
   instanceSettings,
@@ -188,7 +189,8 @@ export async function revokeGrant(
  */
 export async function setMcpEnabled(
   actorId: string,
-  enabled: boolean
+  enabled: boolean,
+  via?: WriteVia
 ): Promise<void> {
   await db
     .update(instanceSettings)
@@ -198,7 +200,7 @@ export async function setMcpEnabled(
   await recordActivity({
     actorId,
     action: "instance.mcpToggled",
-    data: { enabled: enabled ? "true" : "false" },
+    data: { enabled: enabled ? "true" : "false", ...viaActivityData(via) },
   });
 }
 

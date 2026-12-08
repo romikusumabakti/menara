@@ -508,6 +508,9 @@ function message(
         fields: format.list(fields, { type: "conjunction" }),
       });
     }
+    // Admin › Instance › SSH key: a rotation or "move all" queued.
+    case "instance.sshKeyJobRequested":
+      return t("instanceSshKeyJobRequested", { actor, kind: String(d.kind) });
     // Admin › Instance › MCP: the instance switch.
     case "instance.mcpToggled":
       return t("instanceMcpToggled", { actor, enabled: String(d.enabled) });

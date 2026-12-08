@@ -390,4 +390,48 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/db-client/saved-queries": "dbClient.createSavedQuery",
   "PATCH /api/db-client/saved-queries/:id": "dbClient.updateSavedQuery",
   "DELETE /api/db-client/saved-queries/:id": "dbClient.deleteSavedQuery",
+
+  // --- Admin and instance, CI connections, Jira sites ----------------------------
+  "GET /api/home/instance-backup-attention": "admin.backupAttention",
+  "GET /api/instance/backups": "admin.backups",
+  "POST /api/instance/backups/run": "admin.runBackup",
+  "POST /api/instance/backups/:id/acknowledge": "admin.acknowledgeBackup",
+  "PUT /api/instance/backups/settings": "admin.saveBackupSettings",
+  "GET /api/instance/backups/destination": "admin.backupDestination",
+  "PUT /api/instance/backups/destination": "admin.saveBackupDestination",
+  "DELETE /api/instance/backups/destination": "admin.clearBackupDestination",
+  "POST /api/instance/backups/destination/test": "admin.testBackupDestination",
+  "GET /api/instance/updates": "admin.updates",
+  "POST /api/instance/updates/check": "admin.checkUpdates",
+  "PUT /api/instance/updates/settings": "admin.saveUpdateSettings",
+  "GET /api/instance/ssh-key": "admin.sshKey",
+  "GET /api/instance/ssh-key/authorized-line": "admin.sshKeyAuthorizedLine",
+  "POST /api/instance/ssh-key/rotate": "admin.rotateSshKey",
+  "POST /api/instance/ssh-key/move-all": "admin.moveAllToKey",
+  "GET /api/instance/branding": "admin.branding",
+  "PUT /api/instance/branding": "admin.saveBranding",
+  "DELETE /api/instance/branding/logo": "admin.removeBrandLogo",
+  "GET /api/instance/mcp": "admin.mcp",
+  "PUT /api/instance/mcp": "admin.setMcpEnabled",
+  "GET /api/instance/environment-archives": "admin.environmentArchives",
+  "GET /api/assistant-settings": "admin.assistantSettings",
+  "PUT /api/assistant-settings": "admin.saveAssistantSettings",
+  "GET /api/assistant-settings/usage": "admin.assistantUsage",
+  "POST /api/assistant-settings/test": "admin.testAssistant",
+  "GET /api/ci-connections": "admin.ciConnections",
+  "GET /api/ci-connections/options": "admin.ciConnectionOptions",
+  "GET /api/ci-connections/:id/repos": "admin.ciRepos",
+  "PATCH /api/ci-connections/:id": "admin.updateCiConnection",
+  "POST /api/ci-connections/:id/verify": "admin.verifyCiConnection",
+  // Without the webhook URL (a credential): hasWebhook instead.
+  "GET /api/integrations/jira/get-jira-connections": "admin.jiraConnections",
+  "GET /api/integrations/jira/get-jira-connection": "admin.jiraConnection",
+  "POST /api/integrations/jira/create-jira-connection":
+    "admin.createJiraConnection",
+  "POST /api/integrations/jira/update-jira-connection":
+    "admin.updateJiraConnection",
+  "POST /api/integrations/jira/delete-jira-connection":
+    "admin.deleteJiraConnection",
+  "POST /api/integrations/jira/test-jira-connection":
+    "admin.testJiraConnection",
 };

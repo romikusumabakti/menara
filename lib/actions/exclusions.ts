@@ -8,7 +8,8 @@
 //     inbound webhooks, the terminal ticket, binary uploads and downloads,
 //     secret values, archive file reads, the Assistant chat itself, live
 //     event streams, the Microsoft photo import, the old-link redirect
-//     helper and the app's own UI plumbing;
+//     helper, the instance restore and update requests, the secrets-key
+//     check, the Jira webhook URL and the app's own UI plumbing;
 //   - `until: "12b"`: areas batch 12b brings to agents (servers and
 //     infrastructure, people and projects, admin and instance).
 //
@@ -228,54 +229,22 @@ const LEGACY_LINKS = excluded(
   ["GET /api/service-catalog/legacy-apps/:appKey"]
 );
 
-// --- Batch 12b ---------------------------------------------------------------
-
-const ADMIN_12B = excluded(
-  "Admin and instance settings: instance backups (incl. acknowledging their attention), updates, SSH key, branding, MCP switch, environment archives, Assistant settings, CI and Jira connections: batch 12b.",
-  "12b",
+const INSTANCE_RESTORE_AND_UPDATE = excluded(
+  "Restoring an instance backup, applying an update and restoring the safety backup replace Menara's own database and files and restart it through the host updater: a person does this in the web UI, never an agent, also with an approval.",
+  null,
   [
-    "GET /api/home/instance-backup-attention",
-    "GET /api/instance/backups",
-    "POST /api/instance/backups/run",
-    "POST /api/instance/backups/:id/acknowledge",
     "POST /api/instance/backups/:id/restore",
-    "POST /api/instance/backups/verify-key",
-    "PUT /api/instance/backups/settings",
-    "GET /api/instance/backups/destination",
-    "PUT /api/instance/backups/destination",
-    "DELETE /api/instance/backups/destination",
-    "POST /api/instance/backups/destination/test",
-    "GET /api/instance/updates",
-    "POST /api/instance/updates/check",
     "POST /api/instance/updates/apply",
     "POST /api/instance/updates/restore-safety-backup",
-    "PUT /api/instance/updates/settings",
-    "GET /api/instance/ssh-key",
-    "GET /api/instance/ssh-key/authorized-line",
-    "POST /api/instance/ssh-key/rotate",
-    "POST /api/instance/ssh-key/move-all",
-    "GET /api/instance/branding",
-    "PUT /api/instance/branding",
-    "DELETE /api/instance/branding/logo",
-    "GET /api/instance/mcp",
-    "PUT /api/instance/mcp",
-    "GET /api/instance/environment-archives",
-    "GET /api/assistant-settings",
-    "PUT /api/assistant-settings",
-    "GET /api/assistant-settings/usage",
-    "POST /api/assistant-settings/test",
-    "GET /api/ci-connections",
-    "GET /api/ci-connections/options",
-    "GET /api/ci-connections/:id/repos",
-    "PATCH /api/ci-connections/:id",
-    "POST /api/ci-connections/:id/verify",
-    "GET /api/integrations/jira/get-jira-connections",
-    "GET /api/integrations/jira/get-jira-connection",
+  ]
+);
+
+const INSTANCE_CREDENTIALS = excluded(
+  "Credentials an agent must never handle: verifying the secrets key takes the instance's master key as input (it would pass through transcripts and tool logs), and the Jira webhook URL's path is the webhook's secret (list_jira_connections answers hasWebhook instead).",
+  null,
+  [
+    "POST /api/instance/backups/verify-key",
     "GET /api/integrations/jira/get-jira-webhook-url",
-    "POST /api/integrations/jira/create-jira-connection",
-    "POST /api/integrations/jira/update-jira-connection",
-    "POST /api/integrations/jira/delete-jira-connection",
-    "POST /api/integrations/jira/test-jira-connection",
   ]
 );
 
@@ -295,7 +264,8 @@ export const routeExclusions: readonly RouteExclusion[] = [
   ...MILESTONES_COMPAT,
   ...LIVE_STREAMS_AND_IMPORTS,
   ...LEGACY_LINKS,
-  ...ADMIN_12B,
+  ...INSTANCE_RESTORE_AND_UPDATE,
+  ...INSTANCE_CREDENTIALS,
 ];
 
 const byKey = new Map(

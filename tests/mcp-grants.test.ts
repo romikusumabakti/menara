@@ -25,6 +25,18 @@ vi.mock("@/lib/auth-session", () => {
   return { requireSession: current, getServerSession: current };
 });
 
+// The instance MCP cores take the session's scope (no project lookups here).
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: state.user.id,
+    orgRole: state.user.role,
+    projectRoles: {},
+    seesAllProjects: state.user.role === "admin",
+    strongSignIn: true,
+  }),
+}));
+
 vi.mock("@/lib/mcp/config", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mcp/config")>()),
   isMcpEnabled: async () => state.enabled,
@@ -160,7 +172,7 @@ describe("connected apps routes", () => {
 
     const off = await send("PUT", "/api/instance/mcp", { enabled: false });
     expect(off.status).toBe(200);
-    expect(grants.setMcpEnabled).toHaveBeenCalledWith(ALICE, false);
+    expect(grants.setMcpEnabled).toHaveBeenCalledWith(ALICE, false, undefined);
     expect(
       (await send("PUT", "/api/instance/mcp", { enabled: "yes" })).status
     ).toBe(400);

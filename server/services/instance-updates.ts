@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import { bestEffort } from "@/lib/activity-names";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { instanceSettings } from "@/lib/db/schema";
 import { instanceName } from "@/lib/instance-backup/archive";
@@ -27,6 +29,7 @@ import { compareVersions, MENARA_VERSION, parseVersion } from "@/lib/version";
 import {
   assertUpdaterReady,
   requireInstanceManage,
+  requireInstanceManageIn,
   submitRestoreRequest,
   updateRefusal,
 } from "@/server/services/instance-backups";
@@ -113,7 +116,15 @@ async function loadSettings() {
 export async function getInstanceUpdates(
   opts: { force?: boolean } = {}
 ): Promise<InstanceUpdatesPage> {
-  await requireInstanceManage();
+  return getInstanceUpdatesFor(await accessScopeFromSession(), opts);
+}
+
+export async function getInstanceUpdatesFor(
+  scope: AccessScope,
+  opts: { force?: boolean } = {},
+  via?: WriteVia
+): Promise<InstanceUpdatesPage> {
+  await requireInstanceManageIn(scope, via, "read");
   const row = await loadSettings();
   const [check, installed] = await Promise.all([
     checkForUpdate(
@@ -147,7 +158,15 @@ export async function getInstanceUpdates(
 export async function saveInstanceUpdateSettings(
   input: UpdateSettingsInput
 ): Promise<{ success: true }> {
-  const session = await requireInstanceManage();
+  return saveInstanceUpdateSettingsFor(await accessScopeFromSession(), input);
+}
+
+export async function saveInstanceUpdateSettingsFor(
+  scope: AccessScope,
+  input: UpdateSettingsInput,
+  via?: WriteVia
+): Promise<{ success: true }> {
+  await requireInstanceManageIn(scope, via, "write");
   const before = await bestEffort(loadSettings, null);
   await db
     .update(instanceSettings)
@@ -169,10 +188,10 @@ export async function saveInstanceUpdateSettings(
     );
     if (Object.keys(changes).length > 0) {
       await recordActivity({
-        actorId: session.user.id,
+        actorId: scope.userId,
         action: "instance.updateSettingsSaved",
         entityType: "instance",
-        data: changes,
+        data: { ...changes, ...viaActivityData(via) },
       });
     }
   }

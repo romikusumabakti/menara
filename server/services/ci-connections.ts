@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
-import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import { bestEffort, withoutCredentials } from "@/lib/activity-names";
-import { requireOrgPermission } from "@/lib/authz";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   type BitbucketAuth,
   verifyBitbucketAuth,
@@ -21,8 +21,10 @@ import {
   ciConnections,
 } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/people/names";
+import type { OrgPermissions } from "@/lib/permissions";
 import { decryptSecret, encryptNullable } from "@/lib/secrets";
-import { badRequest, notFound } from "@/server/errors";
+import { badRequest, CodedHTTPException, notFound } from "@/server/errors";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 /**
  * Admin management of CI servers (Woodpecker). Credentials are encrypted on
@@ -85,8 +87,19 @@ async function findConnection(id: string): Promise<CiConnection> {
   return row ?? notFound();
 }
 
+const INTEGRATION_MANAGE = {
+  integration: ["manage"],
+} satisfies OrgPermissions;
+
 export async function listCiConnections(): Promise<SafeCiConnection[]> {
-  await requireOrgPermission({ integration: ["manage"] });
+  return listCiConnectionsFor(await accessScopeFromSession());
+}
+
+export async function listCiConnectionsFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<SafeCiConnection[]> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "read");
   const rows = await db
     .select()
     .from(ciConnections)
@@ -98,7 +111,16 @@ export async function updateCiConnection(
   id: string,
   input: z.infer<typeof updateCiConnectionSchema>
 ): Promise<SafeCiConnection> {
-  const session = await requireOrgPermission({ integration: ["manage"] });
+  return updateCiConnectionFor(await accessScopeFromSession(), id, input);
+}
+
+export async function updateCiConnectionFor(
+  scope: AccessScope,
+  id: string,
+  input: z.infer<typeof updateCiConnectionSchema>,
+  via?: WriteVia
+): Promise<SafeCiConnection> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "write");
   // For the activity diff only: a failed read never blocks the update.
   const before = await bestEffort(async () => {
     const [row] = await db
@@ -118,7 +140,10 @@ export async function updateCiConnection(
     if (baseUrl !== current.baseUrl) {
       // The stored token must not follow the connection to another host.
       if (!input.apiToken) {
-        badRequest("Enter the API token again when changing the URL");
+        badRequest(
+          "Enter the API token again when changing the URL",
+          "ciTokenRequiredForUrlChange"
+        );
       }
     }
     patch.baseUrl = baseUrl;
@@ -167,17 +192,23 @@ export async function updateCiConnection(
       );
       if (Object.keys(changes).length > 0) {
         await recordActivity({
-          actorId: session.user.id,
+          actorId: scope.userId,
           action: "ciConnection.updated",
           entityType: "ciConnection",
           entityId: id,
-          data: { connection: updated.name, ...changes },
+          data: {
+            connection: updated.name,
+            ...changes,
+            ...viaActivityData(via),
+          },
         });
       }
     }
     return toSafe(updated);
   } catch (error) {
-    if (isUniqueViolation(error)) badRequest("That name is already in use");
+    if (isUniqueViolation(error)) {
+      badRequest("That name is already in use", "ciConnectionNameTaken");
+    }
     throw error;
   }
 }
@@ -233,7 +264,15 @@ const FORGE_CODES = {
 export async function verifyCiConnection(
   id: string
 ): Promise<CiConnectionCheck> {
-  await requireOrgPermission({ integration: ["manage"] });
+  return verifyCiConnectionFor(await accessScopeFromSession(), id);
+}
+
+export async function verifyCiConnectionFor(
+  scope: AccessScope,
+  id: string,
+  via?: WriteVia
+): Promise<CiConnectionCheck> {
+  await requireStrongOrgPermissionIn(scope, INTEGRATION_MANAGE, via, "read");
   const row = await findConnection(id);
 
   let ci: Pick<CiConnectionCheck, "ci" | "ciCode">;
@@ -275,9 +314,11 @@ export async function verifyCiConnection(
 
 function providerFor(row: CiConnection): CiProvider {
   if (!row.apiToken) {
-    throw new HTTPException(409, {
-      message: "This CI connection has no API token",
-    });
+    throw new CodedHTTPException(
+      409,
+      "ciTokenMissing",
+      "This CI connection has no API token"
+    );
   }
   return createWoodpeckerProvider(row.baseUrl, decryptSecret(row.apiToken));
 }

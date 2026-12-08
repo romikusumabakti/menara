@@ -1,5 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { db } from "@/lib/db";
 import { type InstanceSettings, instanceSettings } from "@/lib/db/schema";
 import { testS3Connection } from "@/lib/explorer/s3";
@@ -16,7 +18,7 @@ import {
 } from "@/lib/validation";
 import { badRequest } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
-import { requireInstanceManage } from "@/server/services/instance-backups";
+import { requireInstanceManageIn } from "@/server/services/instance-backups";
 import {
   changesS3Location,
   SECRET_REQUIRED_FOR_LOCATION_CHANGE,
@@ -26,7 +28,7 @@ import {
 // backups and the archives of deleted environments go to, with its own
 // credentials (instance_settings.backup_s3_*), not an S3 connection, so no
 // environment can browse or edit it. Every function takes org
-// instance:manage with a strong sign-in (requireInstanceManage), as the rest
+// instance:manage with a strong sign-in (requireInstanceManageIn), as the rest
 // of the instance backup settings. The secret key is stored encrypted
 // (encryptSecret), never returned (`secretSet` only) and never logged; a
 // stored secret is only ever used with the location it was given for
@@ -72,7 +74,15 @@ async function secretRequiredForLocationChange(): Promise<never> {
 }
 
 export async function getBackupDestination(): Promise<BackupDestinationView | null> {
-  await requireInstanceManage();
+  return getBackupDestinationFor(await accessScopeFromSession());
+}
+
+/** The destination without its secret (`secretSet` only), for a scope. */
+export async function getBackupDestinationFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<BackupDestinationView | null> {
+  await requireInstanceManageIn(scope, via, "read");
   return backupDestinationView(await settingsRow());
 }
 
@@ -86,7 +96,15 @@ export async function getBackupDestination(): Promise<BackupDestinationView | nu
 export async function saveBackupDestination(
   input: BackupDestinationInput
 ): Promise<BackupDestinationView> {
-  const session = await requireInstanceManage();
+  return saveBackupDestinationFor(await accessScopeFromSession(), input);
+}
+
+export async function saveBackupDestinationFor(
+  scope: AccessScope,
+  input: BackupDestinationInput,
+  via?: WriteVia
+): Promise<BackupDestinationView> {
+  await requireInstanceManageIn(scope, via, "write");
   const location = await locationOf(input);
   const secretKey = input.secretKey ? input.secretKey : undefined;
   const stored = storedDestination(await settingsRow());
@@ -115,13 +133,14 @@ export async function saveBackupDestination(
     .returning();
   if (!updated) await secretRequiredForLocationChange();
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "instance.backupDestinationChanged",
     entityType: "instance",
     data: {
       state: "set",
       endpoint: location.endpoint,
       bucket: location.bucket,
+      ...viaActivityData(via),
     },
   });
   const view = updated ? backupDestinationView(updated) : null;
@@ -131,7 +150,14 @@ export async function saveBackupDestination(
 
 /** Removes the destination: backups stay on this server from the next run. */
 export async function clearBackupDestination(): Promise<{ success: true }> {
-  const session = await requireInstanceManage();
+  return clearBackupDestinationFor(await accessScopeFromSession());
+}
+
+export async function clearBackupDestinationFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<{ success: true }> {
+  await requireInstanceManageIn(scope, via, "write");
   const wasSet = storedDestination(await settingsRow()) !== null;
   await db
     .update(instanceSettings)
@@ -147,10 +173,15 @@ export async function clearBackupDestination(): Promise<{ success: true }> {
     .where(eq(instanceSettings.id, 1));
   if (wasSet) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "instance.backupDestinationChanged",
       entityType: "instance",
-      data: { state: "cleared", endpoint: "", bucket: "" },
+      data: {
+        state: "cleared",
+        endpoint: "",
+        bucket: "",
+        ...viaActivityData(via),
+      },
     });
   }
   return { success: true };
@@ -165,7 +196,19 @@ export async function clearBackupDestination(): Promise<{ success: true }> {
 export async function testBackupDestination(
   input: BackupDestinationInput
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  await requireInstanceManage();
+  return testBackupDestinationFor(await accessScopeFromSession(), input);
+}
+
+/**
+ * The probe for a scope. An agent's is a write (its own strong approval):
+ * it sends a secret, typed or stored, to the endpoint the call names.
+ */
+export async function testBackupDestinationFor(
+  scope: AccessScope,
+  input: BackupDestinationInput,
+  via?: WriteVia
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  await requireInstanceManageIn(scope, via, "write");
   const location = await locationOf(input);
   let secretKey = input.secretKey ? input.secretKey : undefined;
   if (!secretKey) {

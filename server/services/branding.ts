@@ -1,12 +1,17 @@
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { type AccentColor, accentSchema, isAccent } from "@/lib/accents";
-import { recordActivity } from "@/lib/activity";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { type LogoError, validateBrandLogo } from "@/lib/brand-logo-validate";
 import { type DbTransaction, db } from "@/lib/db";
 import { instanceBrandLogos, instanceSettings } from "@/lib/db/schema";
 import { invalidateBranding, type LogoType } from "@/lib/instance-branding";
-import { requireInstanceManage } from "@/server/services/instance-backups";
+import {
+  requireInstanceManage,
+  requireInstanceManageIn,
+} from "@/server/services/instance-backups";
 
 /**
  * Admin › Instance › Branding: the instance's name, company, default accent
@@ -105,7 +110,8 @@ async function afterWrite(
     accent?: boolean;
     logo?: boolean;
     logoDark?: boolean;
-  }
+  },
+  via?: WriteVia
 ): Promise<BrandingSettings> {
   invalidateBranding();
   // Which fields changed, never the bytes or the type.
@@ -119,20 +125,36 @@ async function afterWrite(
       accentChanged: String(Boolean(changed.accent)),
       logoChanged: String(Boolean(changed.logo)),
       logoDarkChanged: String(Boolean(changed.logoDark)),
+      ...viaActivityData(via),
     },
   });
   return (await loadRaw()).view;
 }
 
 export async function getBrandingSettings(): Promise<BrandingSettings> {
-  await requireInstanceManage();
+  return getBrandingSettingsFor(await accessScopeFromSession());
+}
+
+export async function getBrandingSettingsFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<BrandingSettings> {
+  await requireInstanceManageIn(scope, via, "read");
   return (await loadRaw()).view;
 }
 
 export async function saveBranding(
   input: BrandingInput
 ): Promise<BrandingSettings> {
-  const session = await requireInstanceManage();
+  return saveBrandingFor(await accessScopeFromSession(), input);
+}
+
+export async function saveBrandingFor(
+  scope: AccessScope,
+  input: BrandingInput,
+  via?: WriteVia
+): Promise<BrandingSettings> {
+  await requireInstanceManageIn(scope, via, "write");
   const before = await loadRaw();
   await db
     .update(instanceSettings)
@@ -143,11 +165,15 @@ export async function saveBranding(
       brandUpdatedAt: new Date(),
     })
     .where(eq(instanceSettings.id, 1));
-  return afterWrite(session.user.id, {
-    name: before.name !== input.name,
-    company: before.company !== input.company,
-    accent: before.accent !== input.accent,
-  });
+  return afterWrite(
+    scope.userId,
+    {
+      name: before.name !== input.name,
+      company: before.company !== input.company,
+      accent: before.accent !== input.accent,
+    },
+    via
+  );
 }
 
 /**
@@ -232,7 +258,15 @@ export async function saveBrandLogo(
 export async function removeBrandLogo(
   theme: BrandTheme
 ): Promise<BrandingSettings> {
-  const session = await requireInstanceManage();
+  return removeBrandLogoFor(await accessScopeFromSession(), theme);
+}
+
+export async function removeBrandLogoFor(
+  scope: AccessScope,
+  theme: BrandTheme,
+  via?: WriteVia
+): Promise<BrandingSettings> {
+  await requireInstanceManageIn(scope, via, "write");
   // The dark logo is a variant of the light one: it goes with it, whatever
   // the logos were when this request started.
   const themes: BrandTheme[] = theme === "light" ? ["light", "dark"] : ["dark"];
@@ -246,8 +280,12 @@ export async function removeBrandLogo(
     return rows.map((row) => row.theme);
   });
   if (!removed) return (await loadRaw()).view;
-  return afterWrite(session.user.id, {
-    logo: removed.includes("light"),
-    logoDark: removed.includes("dark"),
-  });
+  return afterWrite(
+    scope.userId,
+    {
+      logo: removed.includes("light"),
+      logoDark: removed.includes("dark"),
+    },
+    via
+  );
 }

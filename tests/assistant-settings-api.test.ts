@@ -12,18 +12,17 @@ vi.mock("@/lib/auth-session", () => ({
   requireSession: vi.fn(async () => ({ user: { id: "user-1" } })),
 }));
 
-vi.mock("@/lib/authz", async () => {
-  const { canOrg } = await import("@/lib/permissions");
-  const { HTTPException } = await import("hono/http-exception");
-  return {
-    requireOrgPermission: vi.fn(async (perms: Parameters<typeof canOrg>[1]) => {
-      if (!canOrg(state.role as "admin", perms)) {
-        throw new HTTPException(403, { message: "Forbidden" });
-      }
-      return { user: { id: "user-1", role: state.role } };
-    }),
-  };
-});
+// The cores take the session's scope (…For variants): a strong sign-in.
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: vi.fn(async () => ({
+    userId: "user-1",
+    orgRole: state.role,
+    projectRoles: {},
+    seesAllProjects: state.role === "admin",
+    strongSignIn: true,
+  })),
+}));
 
 // Mirrors the database: an update merges into the stored row.
 vi.mock("@/lib/db", () => ({

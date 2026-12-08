@@ -1,15 +1,14 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/auth-session";
 import { isMcpEnabled, MCP_RESOURCE } from "@/lib/mcp/config";
-import {
-  listAllGrants,
-  listGrantsFor,
-  revokeGrant,
-  setMcpEnabled,
-} from "@/lib/mcp/grants";
+import { listGrantsFor, revokeGrant } from "@/lib/mcp/grants";
 import { uuidSchema } from "@/lib/validation";
 import { sessionRouter } from "@/server/router";
 import { requireInstanceManage } from "@/server/services/instance-backups";
+import {
+  getInstanceMcpSettings,
+  setInstanceMcpEnabled,
+} from "@/server/services/instance-mcp";
 import { json, param } from "@/server/validation";
 
 // A client id is a URL (CIMD) or a random id; it travels percent-encoded.
@@ -47,19 +46,10 @@ export const instanceMcpRouter = sessionRouter()
     await requireInstanceManage();
     await next();
   })
-  .get("/", async (c) =>
-    c.json({
-      enabled: await isMcpEnabled(),
-      resourceUrl: MCP_RESOURCE,
-      grants: await listAllGrants(),
-    })
+  .get("/", async (c) => c.json(await getInstanceMcpSettings()))
+  .put("/", json(z.object({ enabled: z.boolean() })), async (c) =>
+    c.json(await setInstanceMcpEnabled(c.req.valid("json").enabled))
   )
-  .put("/", json(z.object({ enabled: z.boolean() })), async (c) => {
-    const { user } = await requireSession();
-    const { enabled } = c.req.valid("json");
-    await setMcpEnabled(user.id, enabled);
-    return c.json({ enabled });
-  })
   .delete(
     "/grants/:userId/:clientId",
     param(z.object({ userId: uuidSchema, clientId: clientIdSchema })),

@@ -4,8 +4,15 @@ import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/lib/db/schema";
 
-vi.mock("@/lib/authz", () => ({
-  requireOrgPermission: vi.fn(async () => ({})),
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: vi.fn(async () => ({
+    userId: "user-1",
+    orgRole: "admin",
+    projectRoles: {},
+    seesAllProjects: true,
+    strongSignIn: true,
+  })),
 }));
 
 // getAssistantUsage against a real Postgres: the local menara-postgres

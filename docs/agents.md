@@ -51,11 +51,13 @@ Exclusions are of two kinds:
   explorer files, raw mail); the live feeds (the notification bell's and the
   mail inbox's event streams) and the Microsoft photo import; secret values (variable reveal, the env-file
   value preview, a variable import read from a server); files inside an
-  environment archive; the Assistant's own chat; and UI plumbing (health,
+  environment archive; the Assistant's own chat; restoring an instance
+  backup, applying an update and restoring the safety backup (they replace
+  and restart Menara itself); verifying the secrets key and reading the Jira
+  webhook URL (credentials); and UI plumbing (health,
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
-- **Until batch 12b**: the file explorer, and admin and instance settings
-  (including instance backups and their acknowledgement).
+- **Until batch 12b**: the file explorer.
 
 The variables listing reveals values with `reveal=1` in the UI. Its route
 maps to `list_variables`, which never takes that switch and answers no value
@@ -338,6 +340,38 @@ registrant role within an hour of its registration). `asIntegrationManager: true
 manager's path (any branch) behind a strong approval, or a strong-read grant
 for the read. Registering, rotating and committing a pipeline file show on the
 activity feed.
+
+Admin and instance settings, CI connections and Jira sites (`admin:write`
+for the changes) are strong org rights: `instance:manage` for the instance
+backups, the backup destination, updates, branding, the MCP switch and the
+archives of deleted environments; `server:manage` for the instance SSH key;
+`assistant:manage` for the Assistant's settings; `integration:manage` for CI
+connections and Jira sites. Their reads (`get_instance_backups`,
+`get_backup_destination`, `get_instance_updates`, `check_instance_updates`,
+`get_instance_ssh_key`, `get_instance_ssh_key_authorized_line`,
+`get_branding`, `get_mcp_settings`, `list_environment_archives`,
+`get_assistant_settings`, `get_assistant_usage`, `test_assistant_connection`,
+`list_ci_connections`, `verify_ci_connection`, `list_jira_connections`,
+`get_jira_connection`, `test_jira_connection`) run under a strong-read grant;
+`get_instance_backup_attention` (Home's card) is a plain read, and
+`list_ci_connection_options` and `list_ci_repositories` are for every role
+that may register an app. Every change waits for a strong approval:
+`run_instance_backup`, `acknowledge_instance_backup`,
+`save_instance_backup_settings`, `save_backup_destination`,
+`test_backup_destination` (it sends a secret to the endpoint it names),
+`save_instance_update_settings`, `rotate_instance_ssh_key` and
+`move_all_servers_to_key` (queued as long jobs; they answer the job's id),
+`save_branding`, `set_mcp_enabled`, `save_assistant_settings`,
+`update_ci_connection`, `create_jira_connection` and `update_jira_connection`;
+`clear_backup_destination`, `remove_brand_logo` and `delete_jira_connection`
+are irreversible and wait for one too. The backup destination's `secretKey`,
+the Assistant's `apiKey`, the CI `apiToken` and `forgeToken` and the Jira
+`apiToken` are write-only; outputs carry `secretSet`, `hasApiKey`,
+`hasApiToken`/`hasForgeToken` and `hasToken` instead, and the Jira list
+answers `hasWebhook` instead of the webhook URL. A saved Jira site's token is
+only tested against that site's own base URL. `set_mcp_enabled` with `false`
+cuts every MCP client off, the calling agent included: the MCP endpoint
+answers 404 from its next call, and only the web UI turns it on again.
 
 The person's own notifications and profile (`profile:write`) act on the
 signed-in person alone: no input names another person, so another person's

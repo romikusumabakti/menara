@@ -24,7 +24,15 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-const { getJiraConnections } = await import("@/server/services/jira");
+const { getJiraConnectionsFor } = await import("@/server/services/jira");
+
+const admin = {
+  userId: "u1",
+  orgRole: "admin" as const,
+  projectRoles: {},
+  seesAllProjects: true,
+  strongSignIn: true,
+};
 
 describe("getJiraConnections", () => {
   beforeEach(() => {
@@ -35,7 +43,7 @@ describe("getJiraConnections", () => {
   });
 
   it("lists each connection with its webhook URL and no secrets", async () => {
-    const [first] = await getJiraConnections();
+    const [first] = await getJiraConnectionsFor(admin);
     expect(first?.webhookUrl).toBe("https://app.test/api/jira/webhook/s3cret");
     expect(first && "webhookSecret" in first).toBe(false);
     expect(first && "apiToken" in first).toBe(false);

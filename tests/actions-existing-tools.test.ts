@@ -459,6 +459,45 @@ const NEW_SETUP_CATALOG_TOOLS = [
   "commit_service_pipeline_file",
   "rotate_service_notify_secret",
 ];
+const NEW_ADMIN_TOOLS = [
+  "get_instance_backup_attention",
+  "get_instance_backups",
+  "run_instance_backup",
+  "acknowledge_instance_backup",
+  "save_instance_backup_settings",
+  "get_backup_destination",
+  "save_backup_destination",
+  "test_backup_destination",
+  "clear_backup_destination",
+  "get_instance_updates",
+  "check_instance_updates",
+  "save_instance_update_settings",
+  "get_instance_ssh_key",
+  "get_instance_ssh_key_authorized_line",
+  "rotate_instance_ssh_key",
+  "move_all_servers_to_key",
+  "get_branding",
+  "save_branding",
+  "remove_brand_logo",
+  "get_mcp_settings",
+  "set_mcp_enabled",
+  "list_environment_archives",
+  "get_assistant_settings",
+  "save_assistant_settings",
+  "get_assistant_usage",
+  "test_assistant_connection",
+  "list_ci_connections",
+  "list_ci_connection_options",
+  "list_ci_repositories",
+  "verify_ci_connection",
+  "update_ci_connection",
+  "list_jira_connections",
+  "get_jira_connection",
+  "create_jira_connection",
+  "update_jira_connection",
+  "delete_jira_connection",
+  "test_jira_connection",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -483,7 +522,7 @@ describe("the existing agent tools as actions", () => {
     }
     // The 45, the new DB client, database, deploy, environment, issue, run,
     // clock, knowledge, variable, people, project, server, Proxmox, tunnel, file,
-    // command, setup, provisioning and service catalog tools, and the
+    // command, setup, provisioning, service catalog and admin tools, and the
     // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
@@ -502,6 +541,7 @@ describe("the existing agent tools as actions", () => {
         NEW_TUNNEL_TOOLS.length +
         NEW_FILE_TOOLS.length +
         NEW_SETUP_CATALOG_TOOLS.length +
+        NEW_ADMIN_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -678,7 +718,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_PROXMOX_TOOLS.includes(a.mcpName) &&
           !NEW_TUNNEL_TOOLS.includes(a.mcpName) &&
           !NEW_FILE_TOOLS.includes(a.mcpName) &&
-          !NEW_SETUP_CATALOG_TOOLS.includes(a.mcpName)
+          !NEW_SETUP_CATALOG_TOOLS.includes(a.mcpName) &&
+          !NEW_ADMIN_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

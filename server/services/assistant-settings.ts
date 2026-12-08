@@ -9,7 +9,9 @@ import {
 } from "ai";
 import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { recordActivity } from "@/lib/activity";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import {
   ASSISTANT_EFFORTS,
   type AssistantEffort,
@@ -20,13 +22,14 @@ import {
   probeOptionsFor,
 } from "@/lib/assistant/providers";
 import { quotaDay } from "@/lib/assistant/usage";
-import { requireOrgPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { assistantUsage, instanceSettings, users } from "@/lib/db/schema";
+import type { OrgPermissions } from "@/lib/permissions";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import type { ActionResponse } from "@/lib/types";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 /**
  * Admin settings of the code assistant: provider, API key, base URL, model,
@@ -85,6 +88,8 @@ export type AssistantSettingsInput = z.infer<
   typeof assistantSettingsInputSchema
 >;
 
+const ASSISTANT_MANAGE = { assistant: ["manage"] } satisfies OrgPermissions;
+
 type SettingsRow = typeof instanceSettings.$inferSelect;
 
 async function loadRow(): Promise<SettingsRow> {
@@ -129,7 +134,14 @@ async function incompleteSettings(): Promise<CodedHTTPException> {
 }
 
 export async function getAssistantSettings(): Promise<AssistantSettings> {
-  await requireOrgPermission({ assistant: ["manage"] });
+  return getAssistantSettingsFor(await accessScopeFromSession());
+}
+
+export async function getAssistantSettingsFor(
+  scope: AccessScope,
+  via?: WriteVia
+): Promise<AssistantSettings> {
+  await requireStrongOrgPermissionIn(scope, ASSISTANT_MANAGE, via, "read");
   const row = await loadRow();
   return {
     enabled: row.assistantEnabled,
@@ -147,7 +159,15 @@ export async function getAssistantSettings(): Promise<AssistantSettings> {
 export async function saveAssistantSettings(
   input: AssistantSettingsInput
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ assistant: ["manage"] });
+  return saveAssistantSettingsFor(await accessScopeFromSession(), input);
+}
+
+export async function saveAssistantSettingsFor(
+  scope: AccessScope,
+  input: AssistantSettingsInput,
+  via?: WriteVia
+): Promise<ActionResponse> {
+  await requireStrongOrgPermissionIn(scope, ASSISTANT_MANAGE, via, "write");
   const parsed = assistantSettingsInputSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, message: "Invalid assistant settings" };
@@ -239,7 +259,7 @@ export async function saveAssistantSettings(
   const priceKey = (r: SettingsRow) => JSON.stringify(storedPrices(r));
   // Which fields changed, never the key, base URL, prices or context text.
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "assistant.configured",
     entityType: "instance",
     data: {
@@ -257,6 +277,7 @@ export async function saveAssistantSettings(
         before.assistantOrgContext,
         row.assistantOrgContext
       ),
+      ...viaActivityData(via),
     },
   });
   return { success: true, message: "Assistant settings saved" };
@@ -327,7 +348,15 @@ const okSchema = z.object({ ok: z.boolean() });
 export async function testAssistantConnection(
   deps: { createModel?: typeof createLanguageModel } = {}
 ): Promise<ConnectionTest> {
-  await requireOrgPermission({ assistant: ["manage"] });
+  return testAssistantConnectionFor(await accessScopeFromSession(), deps);
+}
+
+export async function testAssistantConnectionFor(
+  scope: AccessScope,
+  deps: { createModel?: typeof createLanguageModel } = {},
+  via?: WriteVia
+): Promise<ConnectionTest> {
+  await requireStrongOrgPermissionIn(scope, ASSISTANT_MANAGE, via, "read");
   const row = await loadRow();
   const {
     assistantProvider: provider,
@@ -471,7 +500,16 @@ export async function getAssistantUsage(
   input: AssistantUsageQuery,
   now: Date = new Date()
 ): Promise<AssistantUsage> {
-  await requireOrgPermission({ assistant: ["manage"] });
+  return getAssistantUsageFor(await accessScopeFromSession(), input, now);
+}
+
+export async function getAssistantUsageFor(
+  scope: AccessScope,
+  input: AssistantUsageQuery,
+  now: Date = new Date(),
+  via?: WriteVia
+): Promise<AssistantUsage> {
+  await requireStrongOrgPermissionIn(scope, ASSISTANT_MANAGE, via, "read");
   const { from, to } = parseUsageQuery(input, now);
   const rows = await db
     .select({

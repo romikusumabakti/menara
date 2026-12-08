@@ -45,7 +45,10 @@ describe("issue tables use a fixed layout", () => {
     expect(columns).not.toMatch(/min-w-80/);
     expect(columns).not.toMatch(/table-cell/);
     expect(columns).toMatch(/id: "status"[\s\S]*?headClassName: "w-36"/);
-    expect(columns).toMatch(/id: "assignee"[\s\S]*?headClassName: "w-40"/);
+    expect(columns).toMatch(/id: "priority"[\s\S]*?headClassName: "w-30"/);
+    expect(columns).toMatch(
+      /id: "assignee"[\s\S]*?headClassName: "w-32 2xl:w-40"/
+    );
     expect(global).toMatch(/tableClassName="table-fixed min-w-\[54\.5rem\]"/);
     expect(columns).toMatch(/secondaryFrom = "2xl"/);
     expect(global).not.toMatch(/secondaryFrom/);

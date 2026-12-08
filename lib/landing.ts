@@ -1,7 +1,6 @@
 /**
- * The top offset of the Assistant and Knowledge landing heroes. Both pages
- * place the hero at the same height instead of centering it vertically, so
- * switching between them doesn't move the title or the box, and Knowledge's
- * growing "Recently updated" list can't push its hero up.
+ * The top offset of the Assistant's empty-chat hero. A fixed offset instead
+ * of vertical centering keeps the title and the box in place as the
+ * suggestions below them change.
  */
 export const LANDING_TOP = "mt-[16vh]";

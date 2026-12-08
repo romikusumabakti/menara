@@ -1,4 +1,12 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 // lib/push/vapid.ts against an in-memory instance_settings row: generated on
 // first use, private key stored encrypted, kept in memory afterwards, and a
@@ -56,6 +64,10 @@ beforeAll(() => {
   process.env.SECRETS_KEY = Buffer.alloc(32, 9).toString("base64");
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeEach(async () => {
   mocks.row = { publicKey: null, privateKey: null };
   mocks.selects = 0;
@@ -67,6 +79,7 @@ beforeEach(async () => {
 
 describe("getVapidKeys", () => {
   it("generates a pair on first use and stores the private key encrypted", async () => {
+    vi.stubEnv("BETTER_AUTH_URL", "https://app.example.net");
     const { getVapidKeys } = await import("@/lib/push/vapid");
     const { decryptSecret, isEncrypted } = await import("@/lib/secrets");
 

@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import postgres from "postgres";
+import { MCP_SCOPE_MESSAGES, MCP_SCOPES } from "../lib/mcp/scopes";
+import en from "../messages/en.json" with { type: "json" };
 import {
   AUTH_FILE,
   enableMcp,
@@ -23,6 +25,12 @@ const CONSENT_TITLE = new RegExp(
   `^Allow ${CLIENT_NAME} to use your .+ account\\?$`
 );
 let clientId = "";
+// Every scope the user can untick (all but `read`), with its English label.
+const WRITE_SCOPES = MCP_SCOPES.filter(
+  (scope) => scope !== "read" && scope !== "database:read"
+);
+const scopeLabel = (scope: (typeof MCP_SCOPES)[number]) =>
+  en.oauthConsent[MCP_SCOPE_MESSAGES[scope]];
 
 // The specs before this one may leave the stored session's locale cookie on
 // another language; the copy checked here is English.
@@ -128,18 +136,11 @@ test.describe("signed in", () => {
     const { url } = mcpAuthorizeUrl(
       baseURL ?? "",
       clientId,
-      "read issues:write knowledge:write deploys:write databases:write services:write clock:write"
+      ["read", ...WRITE_SCOPES].join(" ")
     );
     await page.goto(url);
     await expect(page).toHaveURL(/\/en\/oauth\/consent\?.*sig=/);
-    for (const label of [
-      "Create, change and delete issues as you (comments, statuses, test runs, saved views, attachments and Jira links) and acknowledge failed runs; deletes and Jira link changes wait for your approval",
-      "Create, edit, publish and move knowledge documents as you",
-      "Deploy and roll back, lock and unlock deploys, and manage deploy targets, releases and repository imports, as you: on dev, QA and sandbox environments directly (deletes and force-unlocks wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
-      "Back up, create, rename, restore and drop databases and delete backups as you: on dev, QA and sandbox environments directly (a drop, a restore over a database and every delete or undo wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval. Also run SQL and edit table rows through the DB client (execute_sql, apply_table_edits, commit_transaction) at your DB client access level; destructive statements, and any change made with an admin's elevated access, wait for your approval",
-      "Restart, start and stop services as you: on dev, QA and sandbox environments directly (a stop always waits for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
-      "Move the mock clock as you: on dev, QA and sandbox environments directly, on demo after your approval, and on release and production only for admins and infra, after your approval",
-    ]) {
+    for (const label of WRITE_SCOPES.map(scopeLabel)) {
       const box = page.getByRole("checkbox", { name: label });
       await expect(box).toBeVisible();
       await expect(box).toBeChecked();

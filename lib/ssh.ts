@@ -178,6 +178,84 @@ export async function runRemoteScript(
   }
 }
 
+export type CappedRemoteResult = {
+  /** The exit code; null when the command was cut off locally. */
+  code: number | null;
+  /** stdout and stderr as they arrived, at most `maxBytes` of them. */
+  output: string;
+  /** More output arrived than `maxBytes`; the rest was discarded. */
+  truncated: boolean;
+  /** The local wall clock ran out before the command ended. */
+  timedOut: boolean;
+};
+
+/**
+ * Runs `command` and collects its stdout and stderr together, in arrival
+ * order, keeping at most `maxBytes` (the rest is read and discarded, so a
+ * flood never sits in memory nor stalls the remote writer). Never throws on
+ * a non-zero exit nor on the local timeout: it answers what arrived so far
+ * with `timedOut` and code null, and closes the connection. Closing does not
+ * stop the remote process (no pty, no signal): bound it remotely too (a
+ * `timeout` wrapper). Connection errors throw; nothing is logged.
+ */
+export async function runRemoteCommandCapped(
+  target: SshTarget,
+  command: string,
+  options: { timeoutMs: number; maxBytes: number; connect?: ConnectOptions }
+): Promise<CappedRemoteResult> {
+  const { timeoutMs, maxBytes } = options;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let truncated = false;
+  const keep = (chunk: Buffer) => {
+    const room = maxBytes - size;
+    if (chunk.length > room) truncated = true;
+    if (room <= 0) return;
+    const kept = chunk.length > room ? chunk.subarray(0, room) : chunk;
+    chunks.push(Buffer.from(kept));
+    size += kept.length;
+  };
+  // A cut through a multi-byte character decodes as a replacement character.
+  const output = () => new TextDecoder().decode(Buffer.concat(chunks));
+
+  let ssh: SshSession | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    ssh = await openSsh(target, { readyTimeout: 5000 }, options.connect ?? {});
+    const { client } = ssh;
+    const ended = await new Promise<{ code: number | null } | "timeout">(
+      (resolve, reject) => {
+        client.on("error", reject);
+        timer = setTimeout(() => resolve("timeout"), timeoutMs);
+        client.exec(command, (err, channel) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          let code: number | null = null;
+          // Every listener goes on before anything else: ssh2 can emit the
+          // exit status in the same tick as this callback.
+          channel.on("data", keep);
+          channel.stderr.on("data", keep);
+          channel.on("exit", (exitCode?: number | null) => {
+            code = typeof exitCode === "number" ? exitCode : null;
+          });
+          channel.on("close", () => resolve({ code }));
+          // No input: the command reads an immediate end of file.
+          channel.end();
+        });
+      }
+    );
+    if (ended === "timeout") {
+      return { code: null, output: output(), truncated, timedOut: true };
+    }
+    return { code: ended.code, output: output(), truncated, timedOut: false };
+  } finally {
+    clearTimeout(timer);
+    ssh?.dispose();
+  }
+}
+
 export type StreamToFileResult = {
   code: number | null;
   /** Bytes of stdout written to the file. */

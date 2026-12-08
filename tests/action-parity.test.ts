@@ -134,9 +134,9 @@ describe("route parity", () => {
       const exclusion = exclusionFor(key);
       return exclusion !== undefined && exclusion.until === undefined;
     };
-    // 12b: explorer, terminal, the service catalog, admin and instance.
+    // 12b: provisioning, the service catalog, admin and instance.
     for (const key of [
-      "GET /api/explorer/list-entries",
+      "GET /api/environments/:id/provisioning",
       "POST /api/service-catalog/:componentKey/build",
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",

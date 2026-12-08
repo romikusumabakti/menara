@@ -497,6 +497,16 @@ const WRITE_TOOLS = [
   "set_component_branch",
   // A disk check through a project using the server (batch 12b).
   "check_server_disk",
+  // Server and storage files and commands: the engineer grant's
+  // server:files and server:terminal (batch 12b).
+  "save_server_file",
+  "create_server_folder",
+  "rename_server_file",
+  "move_server_file",
+  "copy_server_file",
+  "compress_server_files",
+  "delete_server_file",
+  "run_command",
 ];
 // What the UI asks only a session for (the person's own saved views).
 const SIGNED_IN_WRITE_TOOLS = [

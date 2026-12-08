@@ -1,5 +1,6 @@
 import { ASSISTANT_ACTIONS } from "./areas/assistant";
 import { CLOCK_ACTIONS } from "./areas/clock";
+import { COMMAND_ACTIONS } from "./areas/commands";
 import { DATABASE_ACTIONS } from "./areas/databases";
 import {
   DB_CLIENT_AGENT_ACTIONS,
@@ -7,6 +8,7 @@ import {
 } from "./areas/db-client";
 import { DEPLOY_ACTIONS } from "./areas/deploys";
 import { ENVIRONMENT_ACTIONS } from "./areas/environments";
+import { FILE_ACTIONS } from "./areas/files";
 import { ISSUE_ACTIONS } from "./areas/issues";
 import { KNOWLEDGE_ACTIONS } from "./areas/knowledge";
 import { MAIL_ACTIONS } from "./areas/mail";
@@ -46,6 +48,8 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...PROXMOX_ACTIONS,
   ...SERVER_ACTIONS,
   ...TUNNEL_ACTIONS,
+  ...FILE_ACTIONS,
+  ...COMMAND_ACTIONS,
 ];
 
 registerActions([...AGENT_ACTIONS]);

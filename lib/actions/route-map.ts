@@ -232,6 +232,20 @@ export const routeActionMap: Readonly<Record<string, string>> = {
     "cloudflareAccount.identityProviders",
   "GET /api/s3-connections/get-s3-connection-location": "s3.connectionLocation",
 
+  // --- Server and storage files (the file explorer) ---------------------------
+  // run_command (commands.run) has no route: the UI's terminal is
+  // interactive (excluded).
+  "GET /api/explorer/list-entries": "serverFiles.list",
+  "GET /api/explorer/folder-stats": "serverFiles.folderStats",
+  "GET /api/explorer/read-file-text": "serverFiles.read",
+  "POST /api/explorer/save-file-text": "serverFiles.save",
+  "POST /api/explorer/create-folder": "serverFiles.createFolder",
+  "POST /api/explorer/rename-entry": "serverFiles.rename",
+  "POST /api/explorer/move-entry": "serverFiles.move",
+  "POST /api/explorer/copy-entry": "serverFiles.copy",
+  "POST /api/explorer/delete-entry": "serverFiles.delete",
+  "POST /api/explorer/compress-entries": "serverFiles.compress",
+
   // --- Environment mail (Mailpit) --------------------------------------------
   "GET /api/mail/configured": "mail.configured",
   "GET /api/mail/list-mail": "mail.list",

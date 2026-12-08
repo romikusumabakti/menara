@@ -6,6 +6,7 @@ import {
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import {
+  environmentRuleOf,
   needsApproval,
   riskOf,
   strongReadOf,
@@ -242,7 +243,7 @@ async function checkCall(
   // one is not found, never "unset" (which would refuse with the wrong code,
   // or ask an admin to approve a call on nothing).
   let env: TargetEnvironment | null = null;
-  if (def.environment !== "none") {
+  if (environmentRuleOf(def, input) !== "none") {
     env = (await def.environmentOf?.(input, scope)) ?? null;
     if (!env) throw targetNotFound();
   }

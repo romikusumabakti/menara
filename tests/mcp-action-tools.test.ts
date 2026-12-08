@@ -919,6 +919,39 @@ function tunnelsListing(scope: AccessScope): string[] {
   ];
 }
 
+const FILE_READ_TOOLS = [
+  "list_server_files",
+  "get_server_folder_stats",
+  "read_server_file",
+];
+const FILE_WRITE_TOOLS = [
+  "save_server_file",
+  "create_server_folder",
+  "rename_server_file",
+  "move_server_file",
+  "copy_server_file",
+  "compress_server_files",
+  "delete_server_file",
+];
+
+// A server's files (server:files), or an environment's storage (its
+// variable:read to read, environment:update to change); commands
+// (server:terminal).
+function filesListing(scope: AccessScope): string[] {
+  const files = canOrgAccess(scope.orgRole, { server: ["files"] });
+  const onProject = (perms: Parameters<typeof canProject>[1]) =>
+    Object.values(scope.projectRoles).some((role) => canProject(role, perms));
+  return [
+    ...(files || onProject({ variable: ["read"] }) ? FILE_READ_TOOLS : []),
+    ...(files || onProject({ environment: ["update"] })
+      ? FILE_WRITE_TOOLS
+      : []),
+    ...(canOrgAccess(scope.orgRole, { server: ["terminal"] })
+      ? ["run_command"]
+      : []),
+  ];
+}
+
 function serversListing(scope: AccessScope): string[] {
   const manages = canOrgAccess(scope.orgRole, { server: ["manage"] });
   const projectRead = (role: ProjectRole) =>
@@ -951,6 +984,7 @@ function previousListing(scope: AccessScope): string[] {
     ...projectsListing(scope),
     ...serversListing(scope),
     ...tunnelsListing(scope),
+    ...filesListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

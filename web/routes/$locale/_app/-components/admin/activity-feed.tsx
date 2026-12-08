@@ -1095,6 +1095,14 @@ function message(
       });
     case "terminal.open":
       return t("terminalOpened", { actor, server: String(d.server) });
+    // An agent's run_command; the command has its credential lines replaced.
+    case "server.command":
+      return t("serverCommand", {
+        actor,
+        server: String(d.server),
+        command: String(d.command),
+        timedOut: d.timedOut === "true" ? "true" : "false",
+      });
     case "terminal.close":
       return t("terminalClosed", {
         actor,

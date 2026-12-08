@@ -1,0 +1,439 @@
+import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccessScope } from "@/lib/access-scope";
+import type { OrgRole } from "@/lib/permissions";
+
+// run_command (batch 12b Task 10): a command on a server for agents, with
+// the terminal's rights (server:terminal; an infra-only server only to the
+// org role's own) and always a strong approval (reasons strong + command)
+// that shows the command with credential lines replaced. The command runs
+// under a remote `timeout` and a local one, its stdout and stderr are capped
+// at 64 KiB together and redacted, and a failing command is an answer, not
+// an error. SSH is a fake ssh2 client (openSsh mocked) that records the
+// command line and replays scripted output.
+
+const ME = "0197f3a0-1b2c-7def-8000-0123456789a9";
+const SERVER = "0197f3a0-1b2c-7def-8000-0123456789a1";
+const VIA = {
+  channel: "mcp" as const,
+  client: "ACME Agent",
+  clientId: "client-1",
+};
+const SECRET = "hunter2-live-db-password";
+
+type Script = {
+  /** Output chunks: [stream, text]. */
+  chunks?: ["stdout" | "stderr", string][];
+  code?: number | null;
+  /** Never close the channel (the local timeout ends the call). */
+  hang?: boolean;
+};
+
+const state = vi.hoisted(() => ({
+  activity: [] as Record<string, unknown>[],
+  rows: [] as Record<string, unknown>[],
+  commands: [] as string[],
+  script: {} as Script,
+  disposed: 0,
+  connectError: null as Error | null,
+}));
+
+vi.mock("@/lib/auth-session", () => ({
+  requireSession: vi.fn(async () => {
+    throw new Error("An agent call has no session");
+  }),
+  getServerSession: vi.fn(async () => null),
+}));
+vi.mock("@/lib/activity", () => ({
+  recordActivity: async (input: Record<string, unknown>) => {
+    state.activity.push(input);
+  },
+}));
+vi.mock("@/lib/secrets", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/secrets")>()),
+  decryptNullable: (value: string | null) => value,
+}));
+vi.mock("@/lib/db", () => {
+  const q: Record<string, unknown> = {};
+  for (const m of ["from", "where", "limit"]) q[m] = () => q;
+  // biome-ignore lint/suspicious/noThenProperty: a drizzle query is thenable.
+  q.then = (resolve: (v: unknown) => unknown) => resolve(state.rows);
+  return { db: { select: () => q }, pgClient: vi.fn() };
+});
+vi.mock("@/lib/ssh-session", () => ({
+  openSsh: vi.fn(async () => {
+    if (state.connectError) throw state.connectError;
+    const client = new EventEmitter() as EventEmitter & {
+      exec: (
+        command: string,
+        cb: (err: Error | undefined, channel: unknown) => void
+      ) => void;
+    };
+    client.exec = (command, cb) => {
+      state.commands.push(command);
+      const channel = new EventEmitter() as EventEmitter & {
+        stderr: EventEmitter;
+        end: () => void;
+      };
+      channel.stderr = new EventEmitter();
+      channel.end = () => {};
+      cb(undefined, channel);
+      const { chunks = [], code = 0, hang = false } = state.script;
+      queueMicrotask(() => {
+        for (const [stream, text] of chunks) {
+          (stream === "stdout" ? channel : channel.stderr).emit(
+            "data",
+            Buffer.from(text)
+          );
+        }
+        if (hang) return;
+        channel.emit("exit", code);
+        channel.emit("close");
+      });
+    };
+    return {
+      client,
+      dispose: () => {
+        state.disposed++;
+      },
+    };
+  }),
+}));
+
+const consumed = vi.hoisted(() => ({
+  consumedApproval: vi.fn(
+    async (): Promise<{ strong: boolean } | null> => null
+  ),
+  verifiedStrongReadGrant: vi.fn(async () => false),
+}));
+vi.mock("@/lib/approvals/consumed", () => consumed);
+const approvals = vi.hoisted(() => ({
+  requestApproval: vi.fn(async (_input: Record<string, unknown>) => ({
+    id: "approval-1",
+    url: "https://ops.example.com/approvals/approval-1",
+    expiresAt: new Date("2026-12-08T10:10:00Z"),
+    reused: false,
+  })),
+  consumeApproval: vi.fn(
+    async (): Promise<{ status: string; id?: string }> => ({ status: "none" })
+  ),
+  peekApproval: vi.fn(async () => "none"),
+  activeStrongReadGrant: vi.fn(async () => null),
+  recentlyDeniedStrongReadGrant: vi.fn(async () => null),
+  requestStrongReadGrant: vi.fn(),
+}));
+vi.mock("@/lib/approvals/store", () => approvals);
+
+const { REFUSALS } = await import("@/lib/actions/areas/commands");
+const { getAction } = await import("@/lib/actions/registry");
+const { needsApproval } = await import("@/lib/actions/approval-rule");
+const { actionScope } = await import("@/lib/mcp/tool-access");
+const { runAgentAction } = await import("@/lib/actions/run-agent");
+const { REDACTED_LINE } = await import("@/lib/assistant/secret-filter");
+const { runRemoteCommandCapped } = await import("@/lib/ssh");
+const { remoteCommandLine } = await import("@/server/services/server-commands");
+
+function scopeOf(orgRole: OrgRole): AccessScope {
+  return {
+    userId: ME,
+    orgRole,
+    projectRoles: {},
+    seesAllProjects: orgRole === "admin" || orgRole === "infra",
+  };
+}
+const admin = scopeOf("admin");
+const engineer = scopeOf("engineer");
+const caller = (scope: AccessScope) => ({
+  scope,
+  via: VIA,
+  bindingKey: "client-1",
+});
+
+const def = () => {
+  const found = getAction("commands.run");
+  if (!found) throw new Error("missing commands.run");
+  return found;
+};
+
+function approved(strong: boolean) {
+  approvals.consumeApproval.mockResolvedValue({
+    status: "consumed",
+    id: "approval-7",
+  });
+  consumed.consumedApproval.mockResolvedValue({ strong });
+}
+
+const serverRow = (extra: Record<string, unknown> = {}) => ({
+  id: SERVER,
+  name: "acme-node",
+  host: "10.0.0.5",
+  username: "ops",
+  password: "fictional",
+  auth: "password",
+  sftpRoot: "/srv/app",
+  infraOnly: false,
+  ...extra,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.activity = [];
+  state.rows = [serverRow()];
+  state.commands = [];
+  state.script = {};
+  state.disposed = 0;
+  state.connectError = null;
+  approvals.consumeApproval.mockResolvedValue({ status: "none" });
+  consumed.consumedApproval.mockResolvedValue(null);
+});
+
+const run = (input: Record<string, unknown>, scope = admin) =>
+  runAgentAction(caller(scope), "commands.run", { serverId: SERVER, ...input });
+
+describe("the run_command action", () => {
+  it("is commands.run under commands:run, always a strong approval with the command reason", () => {
+    expect(def().mcpName).toBe("run_command");
+    expect(def().area).toBe("commands");
+    expect(actionScope(def())).toBe("commands:run");
+    expect(
+      needsApproval(def(), { serverId: SERVER, command: "uptime" }, null, admin)
+        .reasons
+    ).toEqual(["strong", "command"]);
+  });
+
+  it("asks the approval with the command's credential lines replaced, running nothing", async () => {
+    const result = await run({
+      command: `PASSWORD=${SECRET} psql -c 'select 1'`,
+    });
+    expect(result.status).toBe("approvalRequired");
+    expect(approvals.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ reasons: ["strong", "command"], strong: true })
+    );
+    const summary = def().summary({
+      serverId: SERVER,
+      command: `PASSWORD=${SECRET} psql -c 'select 1'`,
+    });
+    expect(summary.params).toEqual({
+      serverId: SERVER,
+      command: REDACTED_LINE,
+      timeoutSeconds: 60,
+    });
+    expect(JSON.stringify(summary)).not.toContain(SECRET);
+    expect(state.commands).toEqual([]);
+  });
+
+  it("refuses a role without server:terminal before any approval", async () => {
+    const result = await run({ command: "uptime" }, scopeOf("qa"));
+    expect(result).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("refuses an approval not decided strongly", async () => {
+    approved(false);
+    const result = await run({ command: "uptime" });
+    expect(result).toMatchObject({
+      status: "refused",
+      code: "strong_sign_in_required",
+    });
+    expect(state.commands).toEqual([]);
+  });
+
+  it("keeps an infra-only server's commands with the org role's own right", async () => {
+    approved(true);
+    state.rows = [serverRow({ infraOnly: true })];
+    const result = await run({ command: "uptime" }, engineer);
+    expect(result).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(state.commands).toEqual([]);
+  });
+
+  it("answers a failing command's exit code and redacted output, recorded with the agent", async () => {
+    approved(true);
+    state.script = {
+      chunks: [
+        ["stdout", `config:\nDB_PASSWORD=${SECRET}\n`],
+        ["stderr", "error: relation missing\n"],
+      ],
+      code: 3,
+    };
+    const result = await run({ command: `PASSWORD=${SECRET} ./migrate.sh` });
+    expect(result).toEqual({
+      status: "ok",
+      output: {
+        exitCode: 3,
+        output: `config:\n${REDACTED_LINE}\nerror: relation missing\n`,
+        truncated: false,
+        timedOut: false,
+      },
+    });
+    expect(state.commands).toEqual([
+      `timeout --kill-after=5s 60s sh -c 'PASSWORD=${SECRET} ./migrate.sh'`,
+    ]);
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "server.command",
+        entityType: "server",
+        entityId: SERVER,
+        data: expect.objectContaining({
+          server: "acme-node",
+          command: REDACTED_LINE,
+          exitCode: 3,
+          approvalId: "approval-7",
+          viaChannel: "mcp",
+        }),
+      }),
+    ]);
+    expect(JSON.stringify(state.activity)).not.toContain(SECRET);
+    expect(state.disposed).toBe(1);
+  });
+
+  it("runs in a folder under the server's file root, and refuses one outside it", async () => {
+    approved(true);
+    await run({ command: "ls", cwd: "logs", timeoutSeconds: 5 });
+    expect(state.commands).toEqual([
+      `timeout --kill-after=5s 5s sh -c 'cd '\\''/srv/app/logs'\\'' && ls'`,
+    ]);
+    for (const cwd of ["../../etc", "logs'; reboot; '"]) {
+      expect(await run({ command: "ls", cwd }), cwd).toMatchObject({
+        status: "refused",
+        code: "invalidPath",
+      });
+    }
+    expect(state.commands).toHaveLength(1);
+  });
+
+  it("refuses a timeout outside 1–600 seconds and a command over 4000 characters by schema", async () => {
+    for (const input of [
+      { command: "uptime", timeoutSeconds: 0 },
+      { command: "uptime", timeoutSeconds: 601 },
+      { command: "x".repeat(4001) },
+    ]) {
+      expect(await run(input)).toMatchObject({
+        status: "refused",
+        code: "invalidInput",
+      });
+    }
+  });
+
+  it("caps the output at 64 KiB with the truncation flag", async () => {
+    approved(true);
+    state.script = {
+      chunks: [
+        ["stdout", "a".repeat(40 * 1024)],
+        ["stderr", "b".repeat(40 * 1024)],
+        ["stdout", "c".repeat(10)],
+      ],
+      code: 0,
+    };
+    const result = await run({ command: "yes" });
+    const output = (
+      result as { output: { output: string; truncated: boolean } }
+    ).output;
+    expect(output.truncated).toBe(true);
+    expect(output.output).toHaveLength(64 * 1024);
+    expect(output.output).not.toContain("c");
+  });
+
+  it("reports timeout's exit as timedOut only once its time has passed", async () => {
+    approved(true);
+    state.script = { code: 124 };
+    // A command that exits 124 by itself, at once.
+    expect(await run({ command: "exit 124", timeoutSeconds: 2 })).toMatchObject(
+      {
+        output: { exitCode: 124, timedOut: false },
+      }
+    );
+    const now = Date.now();
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockReturnValueOnce(now)
+      .mockReturnValue(now + 2_500);
+    expect(
+      await run({ command: "sleep 900", timeoutSeconds: 2 })
+    ).toMatchObject({
+      output: { exitCode: 124, timedOut: true },
+    });
+    clock.mockRestore();
+  });
+
+  it("answers an unreachable server as a coded refusal, recording nothing", async () => {
+    approved(true);
+    state.connectError = new Error("connect ECONNREFUSED");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await run({ command: "uptime" })).toMatchObject({
+      status: "refused",
+      code: "unreachable",
+    });
+    expect(state.activity).toEqual([]);
+  });
+
+  it("words every refusal code in all five locales", () => {
+    for (const locale of ["ar", "en", "es", "id", "zh"]) {
+      const errors = JSON.parse(readFileSync(`messages/${locale}.json`, "utf8"))
+        .actionErrors as Record<string, string>;
+      for (const code of REFUSALS) {
+        expect(errors[code], `${locale} ${code}`).toBeTruthy();
+      }
+    }
+  });
+});
+
+describe("the capped remote run", () => {
+  it("answers what arrived when the local clock runs out, and closes the connection", async () => {
+    vi.useFakeTimers();
+    try {
+      state.script = { chunks: [["stdout", "partial\n"]], hang: true };
+      const pending = runRemoteCommandCapped(
+        {
+          serverId: SERVER,
+          host: "10.0.0.5",
+          username: "ops",
+          password: "p",
+          auth: "password",
+        },
+        "sleep 900",
+        { timeoutMs: 12_000, maxBytes: 1024 }
+      );
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(await pending).toEqual({
+        code: null,
+        output: "partial\n",
+        truncated: false,
+        timedOut: true,
+      });
+      expect(state.disposed).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the remote command line", () => {
+  // The line runs through a real local sh (and coreutils timeout): what the
+  // command prints proves no quote, semicolon or newline escaped the script.
+  const sh = (line: string) =>
+    execFileSync("sh", ["-c", line], { encoding: "utf8" });
+
+  it("keeps quotes, semicolons, newlines and $ inside the script", () => {
+    const command = [
+      `printf '%s\\n' "it's" 'a "b"'; echo one;echo two`,
+      "echo three && echo $((1 + 1))",
+      `echo '$HOME stays literal'`,
+    ].join("\n");
+    expect(sh(remoteCommandLine(command, "", 5))).toBe(
+      `it's\na "b"\none\ntwo\nthree\n2\n$HOME stays literal\n`
+    );
+  });
+
+  it("hands the command to sh -c verbatim: a quote does not end the script", () => {
+    const command = `echo safe'; echo INJECTED; echo '`;
+    const line = remoteCommandLine(command, "", 5);
+    expect(line.startsWith("timeout --kill-after=5s 5s sh -c '")).toBe(true);
+    expect(sh(line)).toBe("safe; echo INJECTED; echo \n");
+  });
+
+  it("changes into the folder first", () => {
+    expect(sh(remoteCommandLine("pwd", "/tmp", 5))).toBe("/tmp\n");
+  });
+});

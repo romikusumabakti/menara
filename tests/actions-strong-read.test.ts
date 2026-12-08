@@ -394,7 +394,8 @@ describe("a strong read through the agent runner", () => {
     expect(
       await runAgentAction(mcp(), "server.saveFile", { path: "/a" })
     ).toMatchObject({ status: "approvalRequired", approvalId: "approval-2" });
-    expect(fake.approvals[0]?.reasons).toEqual(["strong"]);
+    // A file change also names rule (c), its own reason.
+    expect(fake.approvals[0]?.reasons).toEqual(["strong", "files"]);
     expect(store.activeStrongReadGrant).not.toHaveBeenCalled();
   });
 

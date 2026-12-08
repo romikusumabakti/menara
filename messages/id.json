@@ -2192,7 +2192,9 @@
     "tunnelNotRemote": "Hanya tunnel yang dikelola jarak jauh yang dapat didaftarkan: tunnel ini dikonfigurasi secara lokal.",
     "tunnelServerTaken": "Server ini sudah memiliki tunnel terdaftar.",
     "tunnelAlreadyRegistered": "Tunnel ini sudah didaftarkan untuk sebuah server.",
-    "tunnelBound": "Masih ada environment yang memakai tunnel ini."
+    "tunnelBound": "Masih ada environment yang memakai tunnel ini.",
+    "fileWithheld": "File ini tidak diberikan ke agen karena bisa berisi kredensial.",
+    "fileTooLargeForAgent": "File ini terlalu besar untuk dibaca agen (maksimal 128 KiB)."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -3174,7 +3176,8 @@
     "savedQueryCreated": "{actor} menyimpan query SQL \"{name}\"",
     "savedQueryUpdated": "{actor} mengubah query SQL tersimpan \"{name}\"",
     "savedQueryDeleted": "{actor} menghapus query SQL tersimpan \"{name}\"",
-    "proxmoxSynced": "{actor} menyinkronkan koneksi Proxmox ({connections} koneksi, {guests} guest, {failed} gagal)"
+    "proxmoxSynced": "{actor} menyinkronkan koneksi Proxmox ({connections} koneksi, {guests} guest, {failed} gagal)",
+    "serverCommand": "{actor} menjalankan perintah di {server}{timedOut, select, true { (dihentikan saat batas waktunya habis)} other {}}: {command}"
   },
   "jira": {
     "title": "Jira",
@@ -5137,7 +5140,18 @@
       "delete_tunnel": "Hapus pendaftaran tunnel",
       "delete_tunnel_route": "Tarik hostname dari sebuah tunnel",
       "delete_cloudflare_zone": "Hapus zone Cloudflare",
-      "delete_remote_tunnel": "Hapus pendaftaran tunnel remote"
+      "delete_remote_tunnel": "Hapus pendaftaran tunnel remote",
+      "list_server_files": "Daftar file di server atau storage",
+      "get_server_folder_stats": "Hitung isi folder",
+      "read_server_file": "Baca file teks di server atau storage",
+      "save_server_file": "Tulis file teks di server atau storage",
+      "create_server_folder": "Buat folder di server atau storage",
+      "rename_server_file": "Ganti nama file atau folder",
+      "move_server_file": "Pindahkan file atau folder",
+      "copy_server_file": "Salin file atau folder",
+      "compress_server_files": "Kompres file ke zip",
+      "delete_server_file": "Hapus file atau folder",
+      "run_command": "Jalankan perintah di server"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5541,7 +5555,9 @@
       "elevated": "Mengubah lingkungan release, produksi, atau tanpa jenis",
       "demo": "Mengubah lingkungan demo",
       "statement": "Menjalankan perintah database yang dapat menghilangkan data",
-      "strongRead": "Membaca data yang memerlukan sign-in yang kuat"
+      "strongRead": "Membaca data yang memerlukan sign-in yang kuat",
+      "files": "Mengubah file di server atau storage",
+      "command": "Menjalankan perintah di server"
     },
     "grant": {
       "strongReads": "Izinkan pembacaan yang memerlukan sign-in yang kuat selama {minutes} menit",
@@ -5958,6 +5974,21 @@
       "accessPolicies": "Daftar kebijakan Cloudflare Access",
       "identityProviders": "Daftar identity provider Cloudflare Access",
       "save": "Simpan akun Cloudflare"
+    },
+    "serverFiles": {
+      "list": "Daftar file di server atau storage",
+      "folderStats": "Hitung isi folder",
+      "read": "Baca file teks di server atau storage",
+      "save": "Tulis file teks di server atau storage",
+      "createFolder": "Buat folder di server atau storage",
+      "rename": "Ganti nama file atau folder",
+      "move": "Pindahkan file atau folder",
+      "copy": "Salin file atau folder",
+      "compress": "Kompres file ke zip",
+      "delete": "Hapus file atau folder"
+    },
+    "commands": {
+      "run": "Jalankan perintah di server"
     }
   }
 }

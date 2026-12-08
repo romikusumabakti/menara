@@ -2192,7 +2192,9 @@
     "tunnelNotRemote": "لا يمكن تسجيل سوى الأنفاق المُدارة عن بُعد: هذا النفق مُعدّ محليًا.",
     "tunnelServerTaken": "لهذا الخادم نفق مسجّل بالفعل.",
     "tunnelAlreadyRegistered": "هذا النفق مسجّل بالفعل لخادم.",
-    "tunnelBound": "ما زالت بيئات تستخدم هذا النفق."
+    "tunnelBound": "ما زالت بيئات تستخدم هذا النفق.",
+    "fileWithheld": "هذا الملف محجوب عن الوكلاء: قد يحتوي على بيانات اعتماد.",
+    "fileTooLargeForAgent": "هذا الملف أكبر من أن يقرأه وكيل (128 كيلوبايت كحد أقصى)."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -3174,7 +3176,8 @@
     "savedQueryCreated": "حفظ {actor} استعلام SQL «{name}»",
     "savedQueryUpdated": "غيّر {actor} استعلام SQL المحفوظ «{name}»",
     "savedQueryDeleted": "حذف {actor} استعلام SQL المحفوظ «{name}»",
-    "proxmoxSynced": "زامن {actor} اتصالات Proxmox ({connections} اتصالات، {guests} ضيوف، {failed} فاشلة)"
+    "proxmoxSynced": "زامن {actor} اتصالات Proxmox ({connections} اتصالات، {guests} ضيوف، {failed} فاشلة)",
+    "serverCommand": "شغّل {actor} أمرًا على {server}{timedOut, select, true { (أُوقف عند انتهاء مهلته)} other {}}: {command}"
   },
   "jira": {
     "title": "Jira",
@@ -5137,7 +5140,18 @@
       "delete_tunnel": "إزالة تسجيل نفق",
       "delete_tunnel_route": "سحب اسم مضيف من نفق",
       "delete_cloudflare_zone": "إزالة نطاق Cloudflare",
-      "delete_remote_tunnel": "إزالة تسجيل نفق بعيد"
+      "delete_remote_tunnel": "إزالة تسجيل نفق بعيد",
+      "list_server_files": "عرض ملفات خادم أو مساحة تخزين",
+      "get_server_folder_stats": "إحصاء محتوى مجلد",
+      "read_server_file": "قراءة ملف نصي على خادم أو في مساحة تخزين",
+      "save_server_file": "كتابة ملف نصي على خادم أو في مساحة تخزين",
+      "create_server_folder": "إنشاء مجلد على خادم أو في مساحة تخزين",
+      "rename_server_file": "إعادة تسمية ملف أو مجلد",
+      "move_server_file": "نقل ملف أو مجلد",
+      "copy_server_file": "نسخ ملف أو مجلد",
+      "compress_server_files": "ضغط ملفات في ملف zip",
+      "delete_server_file": "حذف ملف أو مجلد",
+      "run_command": "تشغيل أمر على خادم"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5541,7 +5555,9 @@
       "elevated": "يغيّر بيئة إصدار أو إنتاج أو بيئة بلا نوع",
       "demo": "يغيّر بيئة عرض توضيحي",
       "statement": "ينفّذ أمر قاعدة بيانات قد يفقد البيانات",
-      "strongRead": "يقرأ ما يتطلب تسجيل دخول قويًا"
+      "strongRead": "يقرأ ما يتطلب تسجيل دخول قويًا",
+      "files": "يغيّر ملفات على خادم أو في مساحة تخزين",
+      "command": "يشغّل أمرًا على خادم"
     },
     "grant": {
       "strongReads": "السماح بالقراءات التي تتطلب تسجيل دخول قويًا لمدة {minutes} دقيقة",
@@ -5958,6 +5974,21 @@
       "accessPolicies": "عرض سياسات Cloudflare Access",
       "identityProviders": "عرض موفّري الهوية في Cloudflare Access",
       "save": "حفظ حساب Cloudflare"
+    },
+    "serverFiles": {
+      "list": "عرض ملفات خادم أو مساحة تخزين",
+      "folderStats": "إحصاء محتوى مجلد",
+      "read": "قراءة ملف نصي على خادم أو في مساحة تخزين",
+      "save": "كتابة ملف نصي على خادم أو في مساحة تخزين",
+      "createFolder": "إنشاء مجلد على خادم أو في مساحة تخزين",
+      "rename": "إعادة تسمية ملف أو مجلد",
+      "move": "نقل ملف أو مجلد",
+      "copy": "نسخ ملف أو مجلد",
+      "compress": "ضغط ملفات في ملف zip",
+      "delete": "حذف ملف أو مجلد"
+    },
+    "commands": {
+      "run": "تشغيل أمر على خادم"
     }
   }
 }

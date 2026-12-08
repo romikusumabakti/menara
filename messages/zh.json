@@ -2192,7 +2192,9 @@
     "tunnelNotRemote": "只能注册远程管理的隧道：此隧道为本地配置。",
     "tunnelServerTaken": "此服务器已注册隧道。",
     "tunnelAlreadyRegistered": "此隧道已为某台服务器注册。",
-    "tunnelBound": "仍有环境在使用此隧道。"
+    "tunnelBound": "仍有环境在使用此隧道。",
+    "fileWithheld": "此文件不提供给代理：它可能包含凭据。",
+    "fileTooLargeForAgent": "此文件太大，代理无法读取（最多 128 KiB）。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -3174,7 +3176,8 @@
     "savedQueryCreated": "{actor} 保存了 SQL 查询“{name}”",
     "savedQueryUpdated": "{actor} 修改了已保存的 SQL 查询“{name}”",
     "savedQueryDeleted": "{actor} 删除了已保存的 SQL 查询“{name}”",
-    "proxmoxSynced": "{actor} 同步了 Proxmox 连接（{connections} 个连接，{guests} 个客户机，{failed} 个失败）"
+    "proxmoxSynced": "{actor} 同步了 Proxmox 连接（{connections} 个连接，{guests} 个客户机，{failed} 个失败）",
+    "serverCommand": "{actor} 在 {server} 上运行了命令{timedOut, select, true {（因达到时间限制而被停止）} other {}}：{command}"
   },
   "jira": {
     "title": "Jira",
@@ -5137,7 +5140,18 @@
       "delete_tunnel": "移除隧道的注册",
       "delete_tunnel_route": "从隧道撤回主机名",
       "delete_cloudflare_zone": "移除 Cloudflare 区域",
-      "delete_remote_tunnel": "移除远程隧道的注册"
+      "delete_remote_tunnel": "移除远程隧道的注册",
+      "list_server_files": "列出服务器或存储中的文件",
+      "get_server_folder_stats": "统计文件夹内容",
+      "read_server_file": "读取服务器或存储中的文本文件",
+      "save_server_file": "在服务器或存储中写入文本文件",
+      "create_server_folder": "在服务器或存储中创建文件夹",
+      "rename_server_file": "重命名文件或文件夹",
+      "move_server_file": "移动文件或文件夹",
+      "copy_server_file": "复制文件或文件夹",
+      "compress_server_files": "将文件压缩为 zip",
+      "delete_server_file": "删除文件或文件夹",
+      "run_command": "在服务器上运行命令"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5541,7 +5555,9 @@
       "elevated": "更改发布、生产或未分类的环境",
       "demo": "更改演示环境",
       "statement": "执行可能丢失数据的数据库语句",
-      "strongRead": "读取需要强登录的内容"
+      "strongRead": "读取需要强登录的内容",
+      "files": "更改服务器或存储中的文件",
+      "command": "在服务器上运行命令"
     },
     "grant": {
       "strongReads": "在 {minutes} 分钟内允许需要强登录的读取",
@@ -5958,6 +5974,21 @@
       "accessPolicies": "列出 Cloudflare Access 策略",
       "identityProviders": "列出 Cloudflare Access 身份提供商",
       "save": "保存 Cloudflare 账户"
+    },
+    "serverFiles": {
+      "list": "列出服务器或存储中的文件",
+      "folderStats": "统计文件夹内容",
+      "read": "读取服务器或存储中的文本文件",
+      "save": "在服务器或存储中写入文本文件",
+      "createFolder": "在服务器或存储中创建文件夹",
+      "rename": "重命名文件或文件夹",
+      "move": "移动文件或文件夹",
+      "copy": "复制文件或文件夹",
+      "compress": "将文件压缩为 zip",
+      "delete": "删除文件或文件夹"
+    },
+    "commands": {
+      "run": "在服务器上运行命令"
     }
   }
 }

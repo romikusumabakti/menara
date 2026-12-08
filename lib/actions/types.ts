@@ -56,7 +56,9 @@ export type AgentChannel = "mcp" | "assistant";
 /**
  * Why an agent call waits for the person (spec Goal 1 a–f). `strongRead`
  * marks a strong-read grant: a read whose UI needs a strong sign-in waits
- * for one (batch 12b), never for a one-shot approval.
+ * for one (batch 12b), never for a one-shot approval. `files` and `command`
+ * are rule (c): a change to a server's or a storage's files, and a command
+ * run on a server.
  */
 export type ApprovalReason =
   | "irreversible"
@@ -65,7 +67,9 @@ export type ApprovalReason =
   | "elevated"
   | "demo"
   | "statement"
-  | "strongRead";
+  | "strongRead"
+  | "files"
+  | "command";
 
 /**
  * A summary param's value for a write-only field the call sets (a password,
@@ -174,6 +178,12 @@ type RiskByInput<I> = {
   decide(input: I, env?: Pick<TargetEnvironment, "engine">): ActionRisk;
 }["decide"];
 
+// The environment rule for this input (a file action targets an
+// environment's storage or a server).
+type EnvironmentByInput<I> = {
+  decide(input: I): ActionEnvironment;
+}["decide"];
+
 // Whether the UI requires a strong sign-in for this input; an environment
 // action also reads the target's kind (production needs an admin's strong
 // sign-in). Without the target it must answer for any kind.
@@ -222,7 +232,11 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   permission: ActionPermission | PerInputPermission<z.infer<I>>;
   /** The UI requires a strong sign-in (per input, and target kind). */
   strong: boolean | StrongByInput<z.infer<I>>;
-  environment: ActionEnvironment;
+  /**
+   * The environment rule, per input when the input picks whether it
+   * targets an environment at all (environmentOf then resolves it).
+   */
+  environment: ActionEnvironment | EnvironmentByInput<z.infer<I>>;
   risk: ActionRisk | RiskByInput<z.infer<I>>;
   /** The call interrupts a running service (a stop; spec Goal 1 b). */
   interrupts?: boolean | ByInput<z.infer<I>, boolean>;

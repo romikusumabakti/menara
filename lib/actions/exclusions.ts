@@ -225,19 +225,9 @@ const LIVE_STREAMS_AND_IMPORTS = excluded(
 // --- Batch 12b ---------------------------------------------------------------
 
 const INFRASTRUCTURE_12B = excluded(
-  "The file explorer and environment provisioning on servers: batch 12b (server commands and file writes need approval).",
+  "Environment provisioning and the setup wizard on servers: batch 12b.",
   "12b",
   [
-    "GET /api/explorer/list-entries",
-    "GET /api/explorer/folder-stats",
-    "GET /api/explorer/read-file-text",
-    "POST /api/explorer/save-file-text",
-    "POST /api/explorer/create-folder",
-    "POST /api/explorer/rename-entry",
-    "POST /api/explorer/move-entry",
-    "POST /api/explorer/copy-entry",
-    "POST /api/explorer/delete-entry",
-    "POST /api/explorer/compress-entries",
     "GET /api/environments/:id/provisioning",
     "POST /api/environments/:id/provisioning",
     "GET /api/setup/detect",

@@ -2192,7 +2192,9 @@
     "tunnelNotRemote": "Solo se pueden registrar túneles gestionados de forma remota: este túnel se configura localmente.",
     "tunnelServerTaken": "Este servidor ya tiene un túnel registrado.",
     "tunnelAlreadyRegistered": "Este túnel ya está registrado para un servidor.",
-    "tunnelBound": "Todavía hay entornos que usan este túnel."
+    "tunnelBound": "Todavía hay entornos que usan este túnel.",
+    "fileWithheld": "Este archivo no se entrega a los agentes: puede contener credenciales.",
+    "fileTooLargeForAgent": "Este archivo es demasiado grande para que lo lea un agente (128 KiB como máximo)."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -3174,7 +3176,8 @@
     "savedQueryCreated": "{actor} guardó la consulta SQL \"{name}\"",
     "savedQueryUpdated": "{actor} cambió la consulta SQL guardada \"{name}\"",
     "savedQueryDeleted": "{actor} eliminó la consulta SQL guardada \"{name}\"",
-    "proxmoxSynced": "{actor} sincronizó las conexiones de Proxmox ({connections} conexiones, {guests} invitados, {failed} con error)"
+    "proxmoxSynced": "{actor} sincronizó las conexiones de Proxmox ({connections} conexiones, {guests} invitados, {failed} con error)",
+    "serverCommand": "{actor} ejecutó un comando en {server}{timedOut, select, true { (detenido al agotar su tiempo límite)} other {}}: {command}"
   },
   "jira": {
     "title": "Jira",
@@ -5137,7 +5140,18 @@
       "delete_tunnel": "Quitar el registro de un túnel",
       "delete_tunnel_route": "Retirar un nombre de host de un túnel",
       "delete_cloudflare_zone": "Quitar una zona de Cloudflare",
-      "delete_remote_tunnel": "Quitar el registro de un túnel remoto"
+      "delete_remote_tunnel": "Quitar el registro de un túnel remoto",
+      "list_server_files": "Listar archivos de un servidor o un almacenamiento",
+      "get_server_folder_stats": "Contar lo que contiene una carpeta",
+      "read_server_file": "Leer un archivo de texto de un servidor o un almacenamiento",
+      "save_server_file": "Escribir un archivo de texto en un servidor o un almacenamiento",
+      "create_server_folder": "Crear una carpeta en un servidor o un almacenamiento",
+      "rename_server_file": "Renombrar un archivo o una carpeta",
+      "move_server_file": "Mover un archivo o una carpeta",
+      "copy_server_file": "Copiar un archivo o una carpeta",
+      "compress_server_files": "Comprimir archivos en zip",
+      "delete_server_file": "Eliminar un archivo o una carpeta",
+      "run_command": "Ejecutar un comando en un servidor"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5541,7 +5555,9 @@
       "elevated": "Cambia un entorno de release, de producción o sin tipo",
       "demo": "Cambia un entorno de demo",
       "statement": "Ejecuta una sentencia de base de datos que puede perder datos",
-      "strongRead": "Lee datos que requieren un inicio de sesión fuerte"
+      "strongRead": "Lee datos que requieren un inicio de sesión fuerte",
+      "files": "Cambia archivos en un servidor o un almacenamiento",
+      "command": "Ejecuta un comando en un servidor"
     },
     "grant": {
       "strongReads": "Permitir lecturas que requieren un inicio de sesión fuerte durante {minutes} minutos",
@@ -5958,6 +5974,21 @@
       "accessPolicies": "Listar las políticas de Cloudflare Access",
       "identityProviders": "Listar los proveedores de identidad de Cloudflare Access",
       "save": "Guardar la cuenta de Cloudflare"
+    },
+    "serverFiles": {
+      "list": "Listar archivos de un servidor o un almacenamiento",
+      "folderStats": "Contar lo que contiene una carpeta",
+      "read": "Leer un archivo de texto de un servidor o un almacenamiento",
+      "save": "Escribir un archivo de texto en un servidor o un almacenamiento",
+      "createFolder": "Crear una carpeta en un servidor o un almacenamiento",
+      "rename": "Renombrar un archivo o una carpeta",
+      "move": "Mover un archivo o una carpeta",
+      "copy": "Copiar un archivo o una carpeta",
+      "compress": "Comprimir archivos en zip",
+      "delete": "Eliminar un archivo o una carpeta"
+    },
+    "commands": {
+      "run": "Ejecutar un comando en un servidor"
     }
   }
 }

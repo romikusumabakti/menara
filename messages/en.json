@@ -2192,7 +2192,9 @@
     "tunnelNotRemote": "Only remotely-managed tunnels can be registered: this tunnel is configured locally.",
     "tunnelServerTaken": "This server already has a registered tunnel.",
     "tunnelAlreadyRegistered": "This tunnel is already registered for a server.",
-    "tunnelBound": "Environments still use this tunnel."
+    "tunnelBound": "Environments still use this tunnel.",
+    "fileWithheld": "This file is withheld from agents: it may hold credentials.",
+    "fileTooLargeForAgent": "This file is too large for an agent to read (at most 128 KiB)."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -3174,7 +3176,8 @@
     "savedQueryCreated": "{actor} saved the SQL query \"{name}\"",
     "savedQueryUpdated": "{actor} changed the saved SQL query \"{name}\"",
     "savedQueryDeleted": "{actor} deleted the saved SQL query \"{name}\"",
-    "proxmoxSynced": "{actor} synced the Proxmox connections ({connections} connections, {guests} guests, {failed} failed)"
+    "proxmoxSynced": "{actor} synced the Proxmox connections ({connections} connections, {guests} guests, {failed} failed)",
+    "serverCommand": "{actor} ran a command on {server}{timedOut, select, true { (stopped at its time limit)} other {}}: {command}"
   },
   "jira": {
     "title": "Jira",
@@ -5137,7 +5140,18 @@
       "delete_tunnel": "Remove a tunnel's registration",
       "delete_tunnel_route": "Withdraw a hostname from a tunnel",
       "delete_cloudflare_zone": "Remove a Cloudflare zone",
-      "delete_remote_tunnel": "Remove a remote tunnel's registration"
+      "delete_remote_tunnel": "Remove a remote tunnel's registration",
+      "list_server_files": "List files on a server or a storage",
+      "get_server_folder_stats": "Count what a folder holds",
+      "read_server_file": "Read a text file on a server or a storage",
+      "save_server_file": "Write a text file on a server or a storage",
+      "create_server_folder": "Create a folder on a server or a storage",
+      "rename_server_file": "Rename a file or folder",
+      "move_server_file": "Move a file or folder",
+      "copy_server_file": "Copy a file or folder",
+      "compress_server_files": "Zip files",
+      "delete_server_file": "Delete a file or folder",
+      "run_command": "Run a command on a server"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5541,7 +5555,9 @@
       "elevated": "Changes a release, production or unclassified environment",
       "demo": "Changes a demo environment",
       "statement": "Runs a database statement that can lose data",
-      "strongRead": "Reads what needs a strong sign-in"
+      "strongRead": "Reads what needs a strong sign-in",
+      "files": "Changes files on a server or a storage",
+      "command": "Runs a command on a server"
     },
     "grant": {
       "strongReads": "Allow reads that need a strong sign-in for {minutes} minutes",
@@ -5958,6 +5974,21 @@
       "accessPolicies": "List the Cloudflare Access policies",
       "identityProviders": "List the Cloudflare Access identity providers",
       "save": "Save the Cloudflare account"
+    },
+    "serverFiles": {
+      "list": "List files on a server or a storage",
+      "folderStats": "Count what a folder holds",
+      "read": "Read a text file on a server or a storage",
+      "save": "Write a text file on a server or a storage",
+      "createFolder": "Create a folder on a server or a storage",
+      "rename": "Rename a file or folder",
+      "move": "Move a file or folder",
+      "copy": "Copy a file or folder",
+      "compress": "Zip files",
+      "delete": "Delete a file or folder"
+    },
+    "commands": {
+      "run": "Run a command on a server"
     }
   }
 }

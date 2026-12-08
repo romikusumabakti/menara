@@ -424,6 +424,19 @@ const NEW_TUNNEL_TOOLS = [
   "delete_cloudflare_zone",
   "delete_remote_tunnel",
 ];
+const NEW_FILE_TOOLS = [
+  "list_server_files",
+  "get_server_folder_stats",
+  "read_server_file",
+  "save_server_file",
+  "create_server_folder",
+  "rename_server_file",
+  "move_server_file",
+  "copy_server_file",
+  "compress_server_files",
+  "delete_server_file",
+  "run_command",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -447,7 +460,7 @@ describe("the existing agent tools as actions", () => {
       expect(actionFor(name).mcpName, name).toBe(name);
     }
     // The 45, the new DB client, database, deploy, environment, issue, run,
-    // clock, knowledge, variable, people, project, server, Proxmox and tunnel tools, and the
+    // clock, knowledge, variable, people, project, server, Proxmox, tunnel, file and command tools, and the
     // pinned-context variants of five Assistant reads.
     expect(AGENT_ACTIONS).toHaveLength(
       45 +
@@ -464,6 +477,7 @@ describe("the existing agent tools as actions", () => {
         NEW_SERVER_TOOLS.length +
         NEW_PROXMOX_TOOLS.length +
         NEW_TUNNEL_TOOLS.length +
+        NEW_FILE_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -638,7 +652,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_PROJECT_TOOLS.includes(a.mcpName) &&
           !NEW_SERVER_TOOLS.includes(a.mcpName) &&
           !NEW_PROXMOX_TOOLS.includes(a.mcpName) &&
-          !NEW_TUNNEL_TOOLS.includes(a.mcpName)
+          !NEW_TUNNEL_TOOLS.includes(a.mcpName) &&
+          !NEW_FILE_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

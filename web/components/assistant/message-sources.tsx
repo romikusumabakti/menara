@@ -108,6 +108,9 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_cloudflare_access_policies",
   "list_cloudflare_identity_providers",
   "test_cloudflare_zone",
+  "list_server_files",
+  "get_server_folder_stats",
+  "read_server_file",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

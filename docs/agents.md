@@ -174,7 +174,9 @@ The server file tools (`files:write` for changes) read text only: a read is
 capped at 128 KiB for agents, a binary file is refused, and withheld paths
 (`.env` files, private keys, `.git` and the like) are refused by name.
 Every write, move, delete and save needs an approval (strong; delete and
-save also count as irreversible). Known residual risk: the withheld-path
+save also count as irreversible). A save's approval page shows the whole new
+content verbatim, stored encrypted and visible to its owner only, as for a
+command. Known residual risk: the withheld-path
 check is by name, so a symlink to a withheld file is not resolved and could
 be read through its link name.
 

@@ -233,8 +233,8 @@ export function ApprovalCard({
               <dt className="font-mono text-xs leading-5 text-muted-foreground">
                 {key}
               </dt>
-              {/* Multi-line values (a SQL script, a command) keep their lines. */}
-              <dd className="min-w-0 whitespace-pre-wrap break-words font-mono text-xs leading-5">
+              {/* Multi-line values (a SQL script, a command, a file) keep their lines; a long one scrolls. */}
+              <dd className="max-h-96 min-w-0 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs leading-5">
                 {shown(value)}
               </dd>
             </React.Fragment>

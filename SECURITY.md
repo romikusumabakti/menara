@@ -74,8 +74,9 @@ What the design defends against:
   an agent only under a strong-read grant (30 minutes, per MCP client or
   Assistant conversation, reads only, revocable, approved with a strong
   sign-in). `run_command` and every server file change wait for a strong
-  approval on each call; the approval page shows the command verbatim, it
-  is stored encrypted and visible to its owner only, runs with a timeout
+  approval on each call; the approval page shows the command (and a file
+  save's whole content) verbatim, stored encrypted and visible to its owner
+  only. A command runs with a timeout
   (default 60 s, at most 600 s) that is enforced on the server, and its
   output is capped at 64 KiB and secret-redacted. Agent file reads are
   capped at 128 KiB, refuse binary files and withhold `.env` files, keys

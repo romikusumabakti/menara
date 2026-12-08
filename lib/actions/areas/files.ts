@@ -19,7 +19,6 @@ import {
   ENVIRONMENT_STORAGE_RIGHTS,
   type ExplorerIntent,
 } from "@/lib/restricted-targets";
-import { maskSecretValues } from "@/lib/secret-values";
 import type { ActionResponse } from "@/lib/types";
 import {
   explorerEolSchema,
@@ -128,9 +127,6 @@ const sourceParams = (input: Sourced) =>
     ? { serverId: input.source.serverId }
     : { environmentId: input.source.environmentId };
 
-/** How much of a saved file's content its approval shows. */
-const SAVE_PREVIEW_CHARS = 2000;
-
 type FileSpec<I extends z.ZodType<Sourced>, O> = {
   id: `serverFiles.${string}`;
   mcpName: string;
@@ -142,6 +138,8 @@ type FileSpec<I extends z.ZodType<Sourced>, O> = {
   risk: ActionRisk;
   idempotent?: boolean;
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
+  /** Params the approver reads verbatim, sealed (ActionDefinition.summarySealed). */
+  sealed?: (input: z.infer<I>) => Record<string, string>;
   inputDisplay?: Readonly<Record<string, (value: string) => string>>;
   run(
     scope: AccessScope,
@@ -192,6 +190,7 @@ function fileAction<I extends z.ZodType<Sourced>, O>(
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
     ...(spec.inputDisplay && { inputDisplay: spec.inputDisplay }),
+    ...(spec.sealed && { summarySealed: spec.sealed }),
     summary: (input: z.infer<I>) => ({
       titleKey: `actions.${spec.id}`,
       params: definedParams({
@@ -273,13 +272,14 @@ const save = fileAction({
   // A save may replace a file that exists: irreversible.
   risk: "destructive",
   idempotent: true,
-  // The content as the approver reads it: its start, secret values masked.
   params: (input) => ({
     path: input.path,
     bytes: Buffer.byteLength(input.content, "utf8"),
-    // Masked whole, then cut: a key crossing the cut still has its END.
-    content: maskSecretValues(input.content).slice(0, SAVE_PREVIEW_CHARS),
   }),
+  // The approver reads the whole content verbatim (a crontab, a unit or a
+  // script runs as written; no preview or masking may hide part of it):
+  // sealed, shown on its owner's approval page only (Ruling 27).
+  sealed: (input) => ({ content: input.content }),
   inputDisplay: { content: (value) => redactSecretLines(value).text },
   run: async (scope, input, via) => {
     unwrap(

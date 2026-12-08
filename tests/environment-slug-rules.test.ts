@@ -181,6 +181,8 @@ describe("only known sites read the environment slug", () => {
   const ALLOWED: Record<string, string> = {
     "lib/actions/areas/environments.ts":
       "an agent's created or updated environment, named by its slug",
+    "lib/actions/areas/setup.ts":
+      "KEY/slug names of the environments a create reaches, on its approval",
     "lib/assistant/tools/data-shared.ts":
       "KEY/slug references in answers (links)",
     "lib/canonical-path.ts": "the URL casing and the old-slug redirect path",

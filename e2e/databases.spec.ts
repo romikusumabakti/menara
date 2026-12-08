@@ -15,7 +15,10 @@ const LONG_NOTE = Array.from({ length: 60 }, (_, i) => `word${i + 1}`).join(
   " "
 );
 
-async function stub(page: Page) {
+async function stub(
+  page: Page,
+  { databases = 1, tables = 0 }: { databases?: number; tables?: number } = {}
+) {
   const author = { id: "u1", name: "Demo Admin", image: null };
   const now = Date.now();
   const day = 864e5;
@@ -63,15 +66,13 @@ async function stub(page: Page) {
     route.fulfill({
       json: {
         success: true,
-        data: [
-          {
-            name: "app",
-            isDefault: true,
-            sizeBytes: 1024,
-            hasPreviousCopy: false,
-            hasUnrecordedPreviousCopy: false,
-          },
-        ],
+        data: Array.from({ length: databases }, (_, i) => ({
+          name: i === 0 ? "app" : `app_copy_${i}`,
+          isDefault: i === 0,
+          sizeBytes: 1024,
+          hasPreviousCopy: false,
+          hasUnrecordedPreviousCopy: false,
+        })),
         orphanedCopies: [],
       },
     })
@@ -92,7 +93,23 @@ async function stub(page: Page) {
       });
     }
     if (path.endsWith("/objects")) {
-      return route.fulfill({ json: { schemas: [], truncated: false } });
+      return route.fulfill({
+        json: {
+          schemas: [
+            {
+              name: "public",
+              objects: Array.from({ length: tables }, (_, i) => ({
+                name: `table_${String(i).padStart(3, "0")}`,
+                type: "table",
+                rowEstimate: i,
+                columns: [{ name: "id", type: "int4", nullable: false }],
+                primaryKey: ["id"],
+              })),
+            },
+          ],
+          truncated: false,
+        },
+      });
     }
     if (path.endsWith("/history")) {
       return route.fulfill({ json: { entries: [], nextBefore: null } });
@@ -227,6 +244,44 @@ for (const viewport of VIEWPORTS) {
       const tooltip = page.locator('[data-slot="tooltip-content"]');
       await expect(tooltip).toBeVisible();
       await expect(tooltip).toContainText(LONG_NOTE);
+    });
+
+    test("the object tree and the database list scroll on their own", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page, { databases: 60, tables: 300 });
+      const rem = await page.evaluate(
+        () =>
+          Number.parseFloat(
+            getComputedStyle(document.documentElement).fontSize
+          ) || 16
+      );
+      for (const [tab, list] of [
+        ["data", "nav[aria-label] ul"],
+        ["manage", '[data-slot="card"] ul.divide-y'],
+      ] as const) {
+        await page.goto(`/en/${data.key}/${data.slug}/databases?tab=${tab}`);
+        const scroller = page
+          .locator(list)
+          .first()
+          .locator(
+            "xpath=ancestor-or-self::*[contains(@class,'overflow-y-auto')][1]"
+          );
+        await expect(scroller).toBeVisible();
+        const sizes = await scroller.evaluate((el) => ({
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+        }));
+        expect(sizes.scrollHeight).toBeGreaterThan(sizes.clientHeight);
+        expect(sizes.clientHeight).toBeLessThanOrEqual(32 * rem + 1);
+        // The page itself still reaches the bottom of the card.
+        const reachable = await card(page).evaluate((el) => {
+          el.scrollIntoView({ block: "end" });
+          return el.getBoundingClientRect().bottom <= window.innerHeight;
+        });
+        expect(reachable).toBe(true);
+      }
     });
   });
 }

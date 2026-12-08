@@ -233,7 +233,7 @@ function DataWorkspace({
         </DbClientAlert>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 gap-3">
+      <div className="flex items-start gap-3">
         <ObjectTree
           target={target}
           picked={picked}
@@ -348,7 +348,7 @@ function ObjectTree({
   return (
     <nav
       aria-label={t("objectsLabel")}
-      className="flex w-64 shrink-0 flex-col gap-2 overflow-hidden rounded-lg border p-2"
+      className="flex h-[32rem] w-64 shrink-0 flex-col gap-2 overflow-hidden rounded-lg border p-2"
     >
       <Input
         type="search"

@@ -5,8 +5,10 @@
 // Everything is keyed by a fixed key and kept when present. Rows that hang off
 // a parent (deployments, revisions) are added only with a parent created in
 // the same run; the last step (seed-steps/content) fills in issues it can
-// prove are demo data, deduplicating per row. So a second run adds only what
-// is missing; it never changes or deletes what a person edited.
+// prove are demo data, deduplicating per row (so a deleted content-step
+// comment comes back, a deleted fixture comment does not). So a second run
+// adds only what is missing; it never changes or deletes what a person
+// edited.
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";

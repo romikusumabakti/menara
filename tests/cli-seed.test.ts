@@ -12,6 +12,7 @@ import {
   seedDemo,
 } from "@/scripts/cli/seed";
 import { DEMO_PROJECTS } from "@/scripts/cli/seed-data/catalog";
+import { descriptionFor } from "@/scripts/cli/seed-data/content-issues";
 import {
   planBuilds,
   planDeployments,
@@ -57,6 +58,8 @@ describe("menara seed demo arguments", () => {
 
 // The fixed end of the demo history in these tests.
 const NOW = new Date("2026-11-16T08:00:00Z");
+// When the first seed wrote DEMOPORTAL's sample issues on that instance.
+const FIRST_SEED = new Date("2026-10-01T03:00:00Z");
 
 describe("demo deploy history plan", () => {
   const host = (p: { defaultServer: string }) => p.defaultServer;
@@ -195,8 +198,9 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     await sql`insert into projects (key, name) values ('DEMOPORTAL', 'Demo Portal')`;
     for (const issue of ORIGINAL_ISSUES) {
       await sql`
-        insert into issues (project_id, number, title, status, type, priority)
-        select id, ${issue.number}, ${issue.title}, ${issue.status}, ${issue.type}, ${issue.priority}
+        insert into issues (project_id, number, title, status, type, priority, created_at, updated_at)
+        select id, ${issue.number}, ${issue.title}, ${issue.status}, ${issue.type}, ${issue.priority},
+          ${FIRST_SEED}, ${FIRST_SEED}
         from projects where key = 'DEMOPORTAL'`;
     }
     await sql`
@@ -295,7 +299,7 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     expect(inserted.milestones).toBe(6);
     expect(inserted.testRuns).toBe(first.testRuns);
     expect(inserted.notifications).toBe(first.notifications);
-    expect(first.notifications).toBe(37);
+    expect(first.notifications).toBe(49);
     // DEMOPORTAL: 4 issues into its milestones, 2 children under a parent.
     expect(inserted.issueLinks).toBe(6);
     expect(lines).toEqual(
@@ -426,6 +430,63 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
         true
       );
     }
+  });
+
+  it("dates every comment within its issue's life, never after now", async () => {
+    const [{ n }] = (await sql`
+      select count(*)::int as n from issue_comments`) as unknown as [
+      { n: number },
+    ];
+    expect(n).toBeGreaterThan(100);
+    const outside = await sql`
+      select p.key, i.number from issue_comments c
+      join issues i on i.id = c.issue_id join projects p on p.id = i.project_id
+      where c.created_at < i.created_at or c.created_at > ${NOW}`;
+    expect(outside).toEqual([]);
+    // The 4 sample issues' threads span days, not one moment.
+    const spans = await sql`
+      select i.number, extract(epoch from max(c.created_at) - min(c.created_at))::int as span
+      from issue_comments c join issues i on i.id = c.issue_id
+      join projects p on p.id = i.project_id
+      where p.key = 'DEMOPORTAL' and i.number <= 4 group by i.number`;
+    expect(spans).toHaveLength(4);
+    for (const s of spans) expect(s.span).toBeGreaterThan(24 * 3600);
+  });
+
+  it("leaves an issue in a demo project alone once it no longer matches the fixture", async () => {
+    const [issue] = await sql`
+      update issues set title = 'Judul diubah manusia', description = ''
+      where number = 10 and project_id = (select id from projects where key = 'NPCP')
+      returning id`;
+    await sql`delete from issue_comments where issue_id = ${issue?.id}`;
+    await sql`delete from runs where issue_id = ${issue?.id}`;
+    await seedDemo(db, options());
+    const [after] = await sql`
+      select i.description, i.milestone_id, i.parent_id,
+        (select count(*) from issue_comments c where c.issue_id = i.id)::int as comments,
+        (select count(*) from runs r where r.issue_id = i.id)::int as runs
+      from issues i where i.id = ${issue?.id}`;
+    expect(after).toEqual({
+      description: "",
+      milestone_id: null,
+      parent_id: null,
+      comments: 0,
+      runs: 0,
+    });
+  });
+
+  it("fills a description a person cleared on a demo issue", async () => {
+    await sql`
+      update issues set description = ''
+      where number = 6 and project_id = (select id from projects where key = 'BSAC')`;
+    const inserted = await seedDemo(db, options());
+    expect(inserted.descriptions).toBe(1);
+    const [row] = await sql`
+      select description from issues
+      where number = 6 and project_id = (select id from projects where key = 'BSAC')`;
+    const fixture = PROJECT_ISSUES.BSAC?.find((i) => i.number === 6);
+    expect(fixture).toBeDefined();
+    if (fixture) expect(row?.description).toBe(descriptionFor("BSAC", fixture));
   });
 
   it("never overwrites a human edit", async () => {

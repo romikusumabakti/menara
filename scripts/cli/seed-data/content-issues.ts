@@ -796,7 +796,9 @@ export function planComments(
   const everyone = [
     ...new Set([...people.engineers, ...people.qa, ...people.others]),
   ];
-  const times = steps.map(() => 0.05 + next() * 0.9).sort((a, b) => a - b);
+  // One slot of the issue's life per comment, so a thread spreads out
+  // instead of bunching up.
+  const times = steps.map((_, i) => (i + 0.1 + next() * 0.8) / steps.length);
   return steps.map((step, i) => {
     let body = step.template(vars);
     let mentions: PersonRef | undefined;

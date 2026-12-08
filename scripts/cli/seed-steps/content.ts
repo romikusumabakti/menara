@@ -9,7 +9,9 @@
 // missing and never changes what is there: a description or milestone is set
 // only where empty, a comment is added unless the same author already wrote
 // the same text on the issue, a test run unless its note is there, a view
-// unless its owner has one by that name.
+// unless its owner has one by that name. A deleted comment of its own comes
+// back; a deleted comment from the issue fixture (seed-steps/issues, written
+// only with its issue) does not.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   activityLog,
@@ -55,6 +57,10 @@ export type SeededFiles = {
 };
 
 const PROJECT_KEYS = ["DEMO", "DEMOPORTAL", "NPMB", "NPCP", "BSAC"] as const;
+
+const MINUTE = 60_000;
+// A thread spreads over at least this long (resolved the same day or not).
+const MIN_SPAN = 4 * 24 * 60 * MINUTE;
 
 // Roles that see every project (lib/assignees ORG_WIDE_VISIBLE_ROLES).
 const ORG_WIDE = new Set(["admin", "infra", "observer"]);
@@ -168,15 +174,21 @@ async function rolesOf(ctx: SeedContext): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.id, r.role ?? "staff"]));
 }
 
-/** When something `at` (0–1) through the issue's life happened. */
+/**
+ * When something `at` (0–1) through the issue's life happened: between its
+ * creation and its resolution (or now), over at least a few days where the
+ * issue is old enough, never before it was opened and never after now.
+ */
 function lifetime(ctx: SeedContext, row: IssueRow, at: number): Date {
   const start = row.createdAt.getTime();
+  const latest = ctx.now.getTime() - MINUTE;
   const done = row.status === "resolved" || row.status === "closed";
-  const end = Math.max(
-    start,
-    done ? row.updatedAt.getTime() : ctx.now.getTime()
+  const end = Math.min(
+    latest,
+    Math.max(done ? row.updatedAt.getTime() : latest, start + MIN_SPAN)
   );
-  return notAfter(new Date(start + at * (end - start)), ctx.now);
+  const when = start + at * Math.max(0, end - start);
+  return new Date(Math.max(start, Math.min(when, latest)));
 }
 
 const keyOf = (projectKey: string, row: IssueRow) =>

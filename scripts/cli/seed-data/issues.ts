@@ -65,8 +65,10 @@ export const DEMO_LABELS = [
   { name: "laporan", color: "#14b8a6" },
 ] as const;
 
-// The original four sample issues (no people attached), kept exactly as the
-// first seed wrote them, for both demo projects.
+// The original four sample issues (no people attached), kept as the first
+// seed wrote them (number and title are what proves them demo data), for
+// both demo projects. A new instance dates them weeks back, so their comment
+// threads spread over days.
 export const ORIGINAL_ISSUES: readonly DemoIssue[] = [
   {
     number: 1,
@@ -74,6 +76,7 @@ export const ORIGINAL_ISSUES: readonly DemoIssue[] = [
     status: "open",
     type: "bug",
     priority: "high",
+    daysAgo: 12,
   },
   {
     number: 2,
@@ -81,6 +84,7 @@ export const ORIGINAL_ISSUES: readonly DemoIssue[] = [
     status: "in_progress",
     type: "story",
     priority: "medium",
+    daysAgo: 20,
   },
   {
     number: 3,
@@ -88,6 +92,7 @@ export const ORIGINAL_ISSUES: readonly DemoIssue[] = [
     status: "resolved",
     type: "task",
     priority: "low",
+    daysAgo: 30,
   },
   {
     number: 4,
@@ -95,6 +100,7 @@ export const ORIGINAL_ISSUES: readonly DemoIssue[] = [
     status: "closed",
     type: "task",
     priority: "low",
+    daysAgo: 35,
   },
 ];
 

@@ -100,6 +100,13 @@ export async function openMysql(
       supportBigNumbers: true,
       bigNumberStrings: true,
       multipleStatements: false,
+      // MySQL 8's default caching_sha2_password needs the server's RSA key
+      // for a login's first full authentication without TLS. The stream is
+      // always the SSH channel (a tunnel, or the exec bridge to the
+      // container's loopback), so nothing between Menara and the engine can
+      // swap the key: the same reasoning as SQL Server's
+      // trustServerCertificate.
+      allowPublicKeyRetrieval: true,
     } as mysql.ConnectionOptions) as unknown as MysqlConnection;
     try {
       await new Promise<void>((resolve, reject) =>

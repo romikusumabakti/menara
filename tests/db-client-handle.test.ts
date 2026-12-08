@@ -909,6 +909,9 @@ describe("mysql handle", () => {
       dateStrings: true,
       supportBigNumbers: true,
       bigNumberStrings: true,
+      // A fresh caching_sha2_password login (MySQL 8) authenticates over the
+      // SSH channel without TLS.
+      allowPublicKeyRetrieval: true,
     });
     const stream = my.options[0]?.stream as { setNoDelay(): unknown };
     expect(stream.setNoDelay()).toBe(stream);

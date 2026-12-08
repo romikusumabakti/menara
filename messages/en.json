@@ -5012,7 +5012,20 @@
       "list_saved_queries": "List saved SQL queries",
       "create_saved_query": "Save a SQL query",
       "update_saved_query": "Change a saved SQL query",
-      "delete_saved_query": "Delete a saved SQL query"
+      "delete_saved_query": "Delete a saved SQL query",
+      "list_users": "List the people with an account",
+      "get_access_matrix": "Get who is a member of which project",
+      "list_invitations": "List the pending invitations",
+      "invite_user": "Invite a person",
+      "resend_invitation": "Resend an invitation",
+      "revoke_invitation": "Revoke an invitation",
+      "bulk_revoke_invitations": "Revoke several invitations",
+      "update_user_role": "Change a person's job role",
+      "update_user_profile": "Change another person's name and title",
+      "remove_user_avatar": "Remove another person's avatar",
+      "offboard_user": "Offboard a person",
+      "delete_user": "Delete a person's account",
+      "bulk_delete_users": "Delete several accounts"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5607,7 +5620,20 @@
       "list": "List builds"
     },
     "people": {
-      "list": "List people"
+      "list": "List people",
+      "listUsers": "List the people with an account",
+      "accessMatrix": "Get who is a member of which project",
+      "listInvitations": "List the pending invitations",
+      "invite": "Invite a person",
+      "resendInvitation": "Resend an invitation",
+      "revokeInvitation": "Revoke an invitation",
+      "bulkRevokeInvitations": "Revoke several invitations",
+      "updateRole": "Change a person's job role",
+      "adminUpdateProfile": "Change another person's name and title",
+      "adminRemoveAvatar": "Remove another person's avatar",
+      "offboard": "Offboard a person",
+      "delete": "Delete a person's account",
+      "bulkDelete": "Delete several accounts"
     },
     "overview": {
       "get": "Get an overview"

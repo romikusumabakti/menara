@@ -126,6 +126,21 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "PUT /api/profile/locale": "profile.setLocale",
   "DELETE /api/avatars": "profile.removeAvatar",
 
+  // --- People, invitations and access (the admin's) -------------------------
+  "GET /api/users/list-users": "people.listUsers",
+  "GET /api/users/list-pending-invitations": "people.listInvitations",
+  "POST /api/users/invite-user": "people.invite",
+  "POST /api/users/resend-invitation": "people.resendInvitation",
+  "POST /api/users/revoke-invitation": "people.revokeInvitation",
+  "POST /api/users/bulk-revoke-invitations": "people.bulkRevokeInvitations",
+  "POST /api/users/update-user-role": "people.updateRole",
+  "POST /api/users/delete-user": "people.delete",
+  "POST /api/users/bulk-delete-users": "people.bulkDelete",
+  "GET /api/access/get-access-matrix": "people.accessMatrix",
+  "POST /api/access/offboard-user": "people.offboard",
+  "POST /api/profile/admin-update-profile": "people.adminUpdateProfile",
+  "POST /api/profile/admin-remove-avatar": "people.adminRemoveAvatar",
+
   // --- Environment mail (Mailpit) --------------------------------------------
   "GET /api/mail/configured": "mail.configured",
   "GET /api/mail/list-mail": "mail.list",

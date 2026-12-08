@@ -5012,7 +5012,20 @@
       "list_saved_queries": "Daftar query SQL tersimpan",
       "create_saved_query": "Simpan query SQL",
       "update_saved_query": "Ubah query SQL tersimpan",
-      "delete_saved_query": "Hapus query SQL tersimpan"
+      "delete_saved_query": "Hapus query SQL tersimpan",
+      "list_users": "Lihat daftar orang yang punya akun",
+      "get_access_matrix": "Lihat siapa anggota proyek mana",
+      "list_invitations": "Lihat undangan yang tertunda",
+      "invite_user": "Undang seseorang",
+      "resend_invitation": "Kirim ulang undangan",
+      "revoke_invitation": "Batalkan undangan",
+      "bulk_revoke_invitations": "Batalkan beberapa undangan",
+      "update_user_role": "Ubah peran kerja seseorang",
+      "update_user_profile": "Ubah nama dan jabatan orang lain",
+      "remove_user_avatar": "Hapus avatar orang lain",
+      "offboard_user": "Offboard seseorang",
+      "delete_user": "Hapus akun seseorang",
+      "bulk_delete_users": "Hapus beberapa akun"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5607,7 +5620,20 @@
       "list": "Daftar build"
     },
     "people": {
-      "list": "Daftar orang"
+      "list": "Daftar orang",
+      "listUsers": "Lihat daftar orang yang punya akun",
+      "accessMatrix": "Lihat siapa anggota proyek mana",
+      "listInvitations": "Lihat undangan yang tertunda",
+      "invite": "Undang seseorang",
+      "resendInvitation": "Kirim ulang undangan",
+      "revokeInvitation": "Batalkan undangan",
+      "bulkRevokeInvitations": "Batalkan beberapa undangan",
+      "updateRole": "Ubah peran kerja seseorang",
+      "adminUpdateProfile": "Ubah nama dan jabatan orang lain",
+      "adminRemoveAvatar": "Hapus avatar orang lain",
+      "offboard": "Offboard seseorang",
+      "delete": "Hapus akun seseorang",
+      "bulkDelete": "Hapus beberapa akun"
     },
     "overview": {
       "get": "Lihat ringkasan"

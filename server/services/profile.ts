@@ -1,11 +1,10 @@
 import { eq } from "drizzle-orm";
 import type { Locale } from "@/i18n/locales";
 import { accentSchema } from "@/lib/accents";
-import type { AccessScope } from "@/lib/access-scope";
+import { type AccessScope, accessScopeFromSession } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
-import { requireOrgPermission } from "@/lib/authz";
 import { removeAvatar } from "@/lib/avatars";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -23,6 +22,12 @@ import {
 } from "@/lib/validation";
 import { CodedHTTPException, notFound } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
+import {
+  type PeopleOutcome,
+  refusedPeople,
+  respondPeople,
+} from "@/server/services/people-outcome";
 
 // Self-service profile edits. Every action here edits only the caller,
 // except adminUpdateProfile and adminRemoveAvatar, which need user:update.
@@ -231,23 +236,22 @@ export async function clearStatus(): Promise<ActionResponse> {
   return respond(await clearStatusFor(await ownOf()), "statusCleared");
 }
 
-export async function adminUpdateProfile(input: {
-  userId: string;
-  name: string;
-  title: string | null;
-}): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ user: ["update"] });
-  const t = await getServerTranslator("actionErrors");
+export async function adminUpdateProfileFor(
+  scope: AccessScope,
+  input: { userId: string; name: string; title: string | null },
+  via?: WriteVia
+): Promise<PeopleOutcome<{ name: string; title: string | null }>> {
+  await requireStrongOrgPermissionIn(scope, { user: ["update"] }, via, "write");
   if (!uuidSchema.safeParse(input.userId).success) {
-    return { success: false, message: t("invalidInput") };
+    return refusedPeople("invalidInput");
   }
   const name = normalizeDisplayName(input.name);
   const title = input.title?.trim() || null;
-  if (!name) return { success: false, message: t("nameRequired") };
-  if (name.length > PROFILE_LIMITS.name)
-    return { success: false, message: t("nameTooLong") };
-  if (title && title.length > PROFILE_LIMITS.title)
-    return { success: false, message: t("invalidInput") };
+  if (!name) return refusedPeople("nameRequired");
+  if (name.length > PROFILE_LIMITS.name) return refusedPeople("nameTooLong");
+  if (title && title.length > PROFILE_LIMITS.title) {
+    return refusedPeople("invalidInput");
+  }
 
   let result: { id: string }[];
   try {
@@ -257,48 +261,66 @@ export async function adminUpdateProfile(input: {
       .where(eq(users.id, input.userId))
       .returning({ id: users.id });
   } catch (error) {
-    if (isUniqueViolation(error))
-      return { success: false, message: t("nameTaken") };
+    if (isUniqueViolation(error)) return refusedPeople("nameTaken");
     throw error;
   }
-  if (result.length === 0)
-    return { success: false, message: t("errorGeneric") };
+  if (result.length === 0) return refusedPeople("errorGeneric");
 
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "profile.updated",
     entityType: "user",
     entityId: input.userId,
-    data: { user: name },
+    data: { user: name, ...viaActivityData(via) },
   });
-  return { success: true, message: t("nameUpdated") };
+  return { ok: true, name, title };
 }
 
-export async function adminRemoveAvatar(input: {
+export async function adminUpdateProfile(input: {
   userId: string;
+  name: string;
+  title: string | null;
 }): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ user: ["update"] });
-  const t = await getServerTranslator("actionErrors");
+  return respondPeople(
+    await adminUpdateProfileFor(await accessScopeFromSession(), input),
+    "nameUpdated"
+  );
+}
+
+export async function adminRemoveAvatarFor(
+  scope: AccessScope,
+  input: { userId: string },
+  via?: WriteVia
+): Promise<PeopleOutcome> {
+  await requireStrongOrgPermissionIn(scope, { user: ["update"] }, via, "write");
   if (!uuidSchema.safeParse(input.userId).success) {
-    return { success: false, message: t("invalidInput") };
+    return refusedPeople("invalidInput");
   }
   const [target] = await db
     .select({ name: users.name })
     .from(users)
     .where(eq(users.id, input.userId))
     .limit(1);
-  if (!target) return { success: false, message: t("errorGeneric") };
+  if (!target) return refusedPeople("errorGeneric");
 
   await removeAvatar(input.userId);
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "profile.updated",
     entityType: "user",
     entityId: input.userId,
-    data: { user: target.name },
+    data: { user: target.name, ...viaActivityData(via) },
   });
-  // The avatar shows wherever the user appears, not just on admin pages.
-  return { success: true, message: t("avatarRemoved") };
+  return { ok: true };
+}
+
+export async function adminRemoveAvatar(input: {
+  userId: string;
+}): Promise<ActionResponse> {
+  return respondPeople(
+    await adminRemoveAvatarFor(await accessScopeFromSession(), input),
+    "avatarRemoved"
+  );
 }
 
 export async function setMyTimeZoneFor(

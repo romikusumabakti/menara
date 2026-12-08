@@ -77,6 +77,9 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "get_mailpit_settings",
   "list_db_client_history",
   "list_saved_queries",
+  "list_users",
+  "get_access_matrix",
+  "list_invitations",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

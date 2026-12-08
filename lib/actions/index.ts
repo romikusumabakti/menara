@@ -10,6 +10,7 @@ import { ENVIRONMENT_ACTIONS } from "./areas/environments";
 import { ISSUE_ACTIONS } from "./areas/issues";
 import { KNOWLEDGE_ACTIONS } from "./areas/knowledge";
 import { MAIL_ACTIONS } from "./areas/mail";
+import { PEOPLE_ACTIONS } from "./areas/people";
 import { PROFILE_ACTIONS } from "./areas/profile";
 import { READ_ACTIONS } from "./areas/read";
 import { RUN_ACTIONS } from "./areas/runs";
@@ -36,6 +37,7 @@ export const AGENT_ACTIONS: readonly AnyActionDefinition[] = [
   ...VARIABLE_ACTIONS,
   ...PROFILE_ACTIONS,
   ...MAIL_ACTIONS,
+  ...PEOPLE_ACTIONS,
 ];
 
 registerActions([...AGENT_ACTIONS]);

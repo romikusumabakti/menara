@@ -5012,7 +5012,20 @@
       "list_saved_queries": "列出已保存的 SQL 查询",
       "create_saved_query": "保存 SQL 查询",
       "update_saved_query": "修改已保存的 SQL 查询",
-      "delete_saved_query": "删除已保存的 SQL 查询"
+      "delete_saved_query": "删除已保存的 SQL 查询",
+      "list_users": "列出有账号的人员",
+      "get_access_matrix": "查看谁是哪个项目的成员",
+      "list_invitations": "列出待处理的邀请",
+      "invite_user": "邀请一个人",
+      "resend_invitation": "重新发送邀请",
+      "revoke_invitation": "撤销邀请",
+      "bulk_revoke_invitations": "撤销多个邀请",
+      "update_user_role": "更改某人的职务角色",
+      "update_user_profile": "更改他人的姓名和职称",
+      "remove_user_avatar": "移除他人的头像",
+      "offboard_user": "为某人办理离职",
+      "delete_user": "删除某人的账号",
+      "bulk_delete_users": "删除多个账号"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5607,7 +5620,20 @@
       "list": "列出构建"
     },
     "people": {
-      "list": "列出人员"
+      "list": "列出人员",
+      "listUsers": "列出有账号的人员",
+      "accessMatrix": "查看谁是哪个项目的成员",
+      "listInvitations": "列出待处理的邀请",
+      "invite": "邀请一个人",
+      "resendInvitation": "重新发送邀请",
+      "revokeInvitation": "撤销邀请",
+      "bulkRevokeInvitations": "撤销多个邀请",
+      "updateRole": "更改某人的职务角色",
+      "adminUpdateProfile": "更改他人的姓名和职称",
+      "adminRemoveAvatar": "移除他人的头像",
+      "offboard": "为某人办理离职",
+      "delete": "删除某人的账号",
+      "bulkDelete": "删除多个账号"
     },
     "overview": {
       "get": "查看概览"

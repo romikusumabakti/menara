@@ -323,6 +323,21 @@ const NEW_PROFILE_MAIL_TOOLS = [
   "update_saved_query",
   "delete_saved_query",
 ];
+const NEW_PEOPLE_TOOLS = [
+  "list_users",
+  "get_access_matrix",
+  "list_invitations",
+  "invite_user",
+  "resend_invitation",
+  "revoke_invitation",
+  "bulk_revoke_invitations",
+  "update_user_role",
+  "update_user_profile",
+  "remove_user_avatar",
+  "offboard_user",
+  "delete_user",
+  "bulk_delete_users",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -358,6 +373,7 @@ describe("the existing agent tools as actions", () => {
         NEW_KNOWLEDGE_TOOLS.length +
         NEW_VARIABLE_TOOLS.length +
         NEW_PROFILE_MAIL_TOOLS.length +
+        NEW_PEOPLE_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -527,7 +543,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_ISSUE_AREA_TOOLS.includes(a.mcpName) &&
           !NEW_KNOWLEDGE_TOOLS.includes(a.mcpName) &&
           !NEW_VARIABLE_TOOLS.includes(a.mcpName) &&
-          !NEW_PROFILE_MAIL_TOOLS.includes(a.mcpName)
+          !NEW_PROFILE_MAIL_TOOLS.includes(a.mcpName) &&
+          !NEW_PEOPLE_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

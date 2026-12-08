@@ -143,7 +143,6 @@ describe("route parity", () => {
       "PUT /api/cloudflare-account",
       "GET /api/s3-connections/get-s3-connection-location",
       "GET /api/explorer/list-entries",
-      "POST /api/users/invite-user",
       "POST /api/project-members/add-project-member",
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",

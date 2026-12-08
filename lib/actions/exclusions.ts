@@ -314,22 +314,9 @@ const INFRASTRUCTURE_12B = excluded(
 );
 
 const PEOPLE_PROJECTS_12B = excluded(
-  "People, roles, invitations, projects, project groups, members, sources and the service catalog (components, pipeline files, builds): batch 12b.",
+  "Projects, project groups, members, sources and the service catalog (components, pipeline files, builds): batch 12b.",
   "12b",
   [
-    "GET /api/users/list-users",
-    "GET /api/users/list-pending-invitations",
-    "POST /api/users/invite-user",
-    "POST /api/users/resend-invitation",
-    "POST /api/users/revoke-invitation",
-    "POST /api/users/bulk-revoke-invitations",
-    "POST /api/users/update-user-role",
-    "POST /api/users/delete-user",
-    "POST /api/users/bulk-delete-users",
-    "GET /api/access/get-access-matrix",
-    "POST /api/access/offboard-user",
-    "POST /api/profile/admin-update-profile",
-    "POST /api/profile/admin-remove-avatar",
     "POST /api/project-catalog/add-project",
     "POST /api/project-catalog/edit-project",
     "POST /api/project-catalog/remove-project",

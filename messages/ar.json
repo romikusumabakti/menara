@@ -5012,7 +5012,20 @@
       "list_saved_queries": "عرض استعلامات SQL المحفوظة",
       "create_saved_query": "حفظ استعلام SQL",
       "update_saved_query": "تغيير استعلام SQL محفوظ",
-      "delete_saved_query": "حذف استعلام SQL محفوظ"
+      "delete_saved_query": "حذف استعلام SQL محفوظ",
+      "list_users": "عرض الأشخاص الذين لديهم حساب",
+      "get_access_matrix": "عرض من هو عضو في أي مشروع",
+      "list_invitations": "عرض الدعوات المعلّقة",
+      "invite_user": "دعوة شخص",
+      "resend_invitation": "إعادة إرسال دعوة",
+      "revoke_invitation": "إلغاء دعوة",
+      "bulk_revoke_invitations": "إلغاء عدة دعوات",
+      "update_user_role": "تغيير الدور الوظيفي لشخص",
+      "update_user_profile": "تغيير اسم شخص آخر ومسماه الوظيفي",
+      "remove_user_avatar": "إزالة الصورة الرمزية لشخص آخر",
+      "offboard_user": "إنهاء وصول شخص",
+      "delete_user": "حذف حساب شخص",
+      "bulk_delete_users": "حذف عدة حسابات"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5607,7 +5620,20 @@
       "list": "عرض عمليات البناء"
     },
     "people": {
-      "list": "عرض الأشخاص"
+      "list": "عرض الأشخاص",
+      "listUsers": "عرض الأشخاص الذين لديهم حساب",
+      "accessMatrix": "عرض من هو عضو في أي مشروع",
+      "listInvitations": "عرض الدعوات المعلّقة",
+      "invite": "دعوة شخص",
+      "resendInvitation": "إعادة إرسال دعوة",
+      "revokeInvitation": "إلغاء دعوة",
+      "bulkRevokeInvitations": "إلغاء عدة دعوات",
+      "updateRole": "تغيير الدور الوظيفي لشخص",
+      "adminUpdateProfile": "تغيير اسم شخص آخر ومسماه الوظيفي",
+      "adminRemoveAvatar": "إزالة الصورة الرمزية لشخص آخر",
+      "offboard": "إنهاء وصول شخص",
+      "delete": "حذف حساب شخص",
+      "bulkDelete": "حذف عدة حسابات"
     },
     "overview": {
       "get": "عرض نظرة عامة"

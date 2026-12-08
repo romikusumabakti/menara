@@ -55,9 +55,8 @@ Exclusions are of two kinds:
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
 - **Until batch 12b**: servers, database hosts, Proxmox, tunnels,
-  Cloudflare, S3, the file explorer and environment provisioning, people,
-  roles, invitations, projects, groups, members, sources and the service
-  catalog, and admin and instance settings (including instance backups and
+  Cloudflare, S3, the file explorer and environment provisioning, projects,
+  groups, members, sources and the service catalog, and admin and instance settings (including instance backups and
   their acknowledgement).
 
 The variables listing reveals values with `reveal=1` in the UI. Its route
@@ -212,6 +211,18 @@ templates are org `integration:manage`, which the UI asks a strong sign-in
 for: `list_variable_templates` reads under a strong-read grant (a secret
 template's default is never shown), `set_variable_template` and
 `delete_variable_template` wait for a strong approval each call.
+
+People, invitations and access (`people:write` for the changes): `list_users`
+(the admin's user list) and `get_access_matrix` are weak reads
+(`user:list`, `audit:read`). Everything else is a strong org right:
+`list_invitations` reads under a strong-read grant and never carries an
+invitation's token or link (the link is only ever mailed); `invite_user`,
+`resend_invitation`, `update_user_role`, `update_user_profile` wait for a
+strong approval each call; `revoke_invitation`, `bulk_revoke_invitations`,
+`remove_user_avatar`, `offboard_user`, `delete_user` and `bulk_delete_users`
+are irreversible and wait for one too. The UI's self-protections hold for an
+agent: no change of its own role, no deleting or offboarding itself (a bulk
+delete skips it) and no demoting or offboarding the last admin.
 
 The person's own notifications and profile (`profile:write`) act on the
 signed-in person alone: no input names another person, so another person's

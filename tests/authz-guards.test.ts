@@ -872,11 +872,11 @@ describe("lookups by client-supplied id check the caller first", () => {
 // Org-level access changes leave an audit trail (entityType "access"), and the
 // activity page renders each action.
 const ACCESS_AUDIT: Record<string, string> = {
-  deleteUser: "user.deleted",
-  bulkDeleteUsers: "user.deleted",
-  revokeInvitation: "user.invitationRevoked",
-  bulkRevokeInvitations: "user.invitationRevoked",
-  resendInvitation: "user.invitationResent",
+  deleteUserFor: "user.deleted",
+  bulkDeleteUsersFor: "user.deleted",
+  // The one-and-many revokes share the recording helper.
+  recordRevoked: "user.invitationRevoked",
+  resendInvitationFor: "user.invitationResent",
 };
 
 describe("access changes are recorded in the activity log", () => {
@@ -1241,16 +1241,27 @@ describe("users and access live on one guarded page", () => {
       expect(at).toBeLessThan(query);
     };
     first(
-      body(access, "getAccessMatrix"),
-      /requireOrgPermission\(\{ audit: \["read"\] \}\)/
+      body(access, "getAccessMatrixFor"),
+      /requireOrgPermissionIn\(scope, \{ audit: \["read"\] \}\)/
     );
     first(
-      body(access, "offboardUser"),
-      /requireOrgPermission\(\{ user: \["offboard"\] \}\)/
+      body(access, "offboardUserFor"),
+      /requireStrongOrgPermissionIn\(\s*scope,\s*\{ user: \["offboard"\] \}/
     );
     first(
-      body(users, "listUsers"),
-      /requireOrgPermission\(\{ user: \["list"\] \}\)/
+      body(users, "listUsersFor"),
+      /requireOrgPermissionIn\(scope, \{ user: \["list"\] \}\)/
+    );
+    first(
+      body(users, "listPendingInvitationsFor"),
+      /requireStrongOrgPermissionIn\(scope, \{ user: \["invite"\] \}/
+    );
+    // The session wrappers hand their scope to the cores.
+    expect(body(users, "listUsers")).toMatch(
+      /return listUsersFor\(await accessScopeFromSession\(\)\)/
+    );
+    expect(body(access, "offboardUser")).toMatch(
+      /offboardUserFor\(await accessScopeFromSession\(\)/
     );
   });
 });

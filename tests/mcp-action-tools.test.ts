@@ -725,6 +725,30 @@ const JIRA_LINK_TOOLS = [
   "sync_jira_project",
 ];
 
+// Batch 12b's people tools: org rights, strong ones included (a strong
+// sign-in is asked at the call, as for the Jira link tools).
+const PEOPLE_TOOLS: Record<string, OrgPermissions> = {
+  list_users: { user: ["list"] },
+  get_access_matrix: { audit: ["read"] },
+  list_invitations: { user: ["invite"] },
+  invite_user: { user: ["invite"] },
+  resend_invitation: { user: ["invite"] },
+  revoke_invitation: { user: ["invite"] },
+  bulk_revoke_invitations: { user: ["invite"] },
+  update_user_role: { user: ["set-role"] },
+  update_user_profile: { user: ["update"] },
+  remove_user_avatar: { user: ["update"] },
+  offboard_user: { user: ["offboard"] },
+  delete_user: { user: ["delete"] },
+  bulk_delete_users: { user: ["delete"] },
+};
+
+function peopleListing(scope: AccessScope): string[] {
+  return Object.entries(PEOPLE_TOOLS)
+    .filter(([, perms]) => canOrgAccess(scope.orgRole, perms))
+    .map(([name]) => name);
+}
+
 function issueAreaListing(scope: AccessScope): string[] {
   const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
     Object.values(scope.projectRoles).some((role) =>
@@ -761,6 +785,7 @@ function previousListing(scope: AccessScope): string[] {
     ...knowledgeListing(scope),
     ...variableListing(scope),
     ...profileMailListing(scope),
+    ...peopleListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

@@ -5012,7 +5012,20 @@
       "list_saved_queries": "Listar consultas SQL guardadas",
       "create_saved_query": "Guardar una consulta SQL",
       "update_saved_query": "Cambiar una consulta SQL guardada",
-      "delete_saved_query": "Eliminar una consulta SQL guardada"
+      "delete_saved_query": "Eliminar una consulta SQL guardada",
+      "list_users": "Listar las personas con cuenta",
+      "get_access_matrix": "Ver quién es miembro de qué proyecto",
+      "list_invitations": "Listar las invitaciones pendientes",
+      "invite_user": "Invitar a una persona",
+      "resend_invitation": "Reenviar una invitación",
+      "revoke_invitation": "Revocar una invitación",
+      "bulk_revoke_invitations": "Revocar varias invitaciones",
+      "update_user_role": "Cambiar el rol laboral de una persona",
+      "update_user_profile": "Cambiar el nombre y el cargo de otra persona",
+      "remove_user_avatar": "Quitar el avatar de otra persona",
+      "offboard_user": "Dar de baja a una persona",
+      "delete_user": "Eliminar la cuenta de una persona",
+      "bulk_delete_users": "Eliminar varias cuentas"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5607,7 +5620,20 @@
       "list": "Listar compilaciones"
     },
     "people": {
-      "list": "Listar personas"
+      "list": "Listar personas",
+      "listUsers": "Listar las personas con cuenta",
+      "accessMatrix": "Ver quién es miembro de qué proyecto",
+      "listInvitations": "Listar las invitaciones pendientes",
+      "invite": "Invitar a una persona",
+      "resendInvitation": "Reenviar una invitación",
+      "revokeInvitation": "Revocar una invitación",
+      "bulkRevokeInvitations": "Revocar varias invitaciones",
+      "updateRole": "Cambiar el rol laboral de una persona",
+      "adminUpdateProfile": "Cambiar el nombre y el cargo de otra persona",
+      "adminRemoveAvatar": "Quitar el avatar de otra persona",
+      "offboard": "Dar de baja a una persona",
+      "delete": "Eliminar la cuenta de una persona",
+      "bulkDelete": "Eliminar varias cuentas"
     },
     "overview": {
       "get": "Ver un resumen"

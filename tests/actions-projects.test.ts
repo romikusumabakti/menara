@@ -435,14 +435,22 @@ describe("editing a project", () => {
     expect(state.writes).toEqual([]);
   });
 
-  it("refuses a role without server:manage with defaultServerForbidden", async () => {
-    approved(true);
+  it("refuses a role without server:manage before any approval row exists", async () => {
     expect(
       await runAgentAction(caller(engineer), "projects.edit", {
         projectId: P,
+        defaultServerId: SERVER,
+      })
+    ).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("keeps the core's defaultServerForbidden for the UI's engineer", async () => {
+    await expect(
+      catalogService.editProjectFor(scopeOf("engineer", "engineer", true), P, {
         defaultServerId: null,
       })
-    ).toMatchObject({ status: "refused", code: "defaultServerForbidden" });
+    ).rejects.toMatchObject({ code: "defaultServerForbidden" });
     expect(state.writes).toEqual([]);
   });
 
@@ -552,6 +560,8 @@ describe("deleting a project", () => {
 
     state.selects = queries(escrowed);
     state.returns = [[{ id: P, name: "Acme", key: "ACME" }]];
+    approvals.consumeApproval.mockClear();
+    consumed.consumedApproval.mockClear();
     expect(
       await runAgentAction(caller(admin), "projects.remove", {
         projectId: P,
@@ -561,6 +571,13 @@ describe("deleting a project", () => {
     expect(state.activity[0]?.data).toMatchObject({
       confirmEscrowedDeletion: "true",
     });
+    // The integration:manage check re-reads the consumed approval (a select);
+    // it never consumes or asks for a second one.
+    expect(approvals.consumeApproval).toHaveBeenCalledTimes(1);
+    expect(consumed.consumedApproval.mock.calls.length).toBeGreaterThanOrEqual(
+      2
+    );
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
   });
 
   it("serves the UI's session scope the same core", async () => {

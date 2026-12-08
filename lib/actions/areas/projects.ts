@@ -7,6 +7,7 @@ import type {
   ActionContext,
   ActionPermission,
   ActionRisk,
+  PerInputPermission,
 } from "@/lib/actions/types";
 import type { Project, ProjectGroup } from "@/lib/db/schema";
 import { branchSchema, componentKeySchema } from "@/lib/deploy/validation";
@@ -69,6 +70,7 @@ const ENVIRONMENT_UPDATE: ActionPermission = {
 const ENVIRONMENT_CREATE: ActionPermission = {
   project: { environment: ["create"] },
 };
+const SERVER_MANAGE: ActionPermission = { org: { server: ["manage"] } };
 const MEMBER_MANAGE: ActionPermission = { project: { member: ["manage"] } };
 
 /**
@@ -162,7 +164,7 @@ type ProjectSpec<I extends z.ZodType, O> = {
   mcpTitle: string;
   description: string;
   input: I;
-  permission: ActionPermission;
+  permission: ActionPermission | PerInputPermission<z.infer<I>>;
   /** The UI asks a strong sign-in for this input. */
   strong?: boolean | ((input: z.infer<I>) => boolean);
   risk: ActionRisk;
@@ -243,7 +245,13 @@ const editProject = projectAction({
   description:
     "Change a project's name, key (a new key renames its issue keys), description, group (null ungroups it) or default server. Only the fields you send change. Needs environment:update on the project; changing the default server also needs server:manage and waits for a strong approval.",
   input: editInput,
-  permission: ENVIRONMENT_UPDATE,
+  // Setting the default server also takes the org right server:manage, so a
+  // role without it is refused before any approval is asked for.
+  permission: {
+    variants: [ENVIRONMENT_UPDATE, SERVER_MANAGE],
+    of: (input: { defaultServerId?: string | null }) =>
+      input.defaultServerId !== undefined ? SERVER_MANAGE : ENVIRONMENT_UPDATE,
+  },
   strong: (input) => input.defaultServerId !== undefined,
   risk: "write",
   idempotent: true,

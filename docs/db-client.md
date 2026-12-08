@@ -424,9 +424,11 @@ characters; SQL Server duplicate-key messages lose their key values.
 ## Known gaps
 
 - **Kubernetes**: not supported.
-- **SQL Server and MySQL/MariaDB** were verified only against local
-  containers (SQL Server 2022, MariaDB 11), and the **exec bridge** only
-  against rootless Podman on a local machine. Rootful Docker is untested.
+- **Engines and runtimes verified end to end**: SQL Server 2022 and MySQL
+  8.4 in rootless Podman containers on a remote host, through the exec
+  bridge (enable, queries, typed confirm, Data tab, a restore and its
+  undo); MariaDB 11 in local containers. Rootful Docker and the direct
+  tunnel to a container IP are covered by unit tests only.
 - **SQL tab on SQL Server**: `decimal`/`numeric` values beyond 15
   significant digits and `money` values lose precision (the Data tab reads
   decimals as text and keeps them exact).

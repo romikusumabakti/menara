@@ -12,7 +12,7 @@ export type DfMount = {
 // the capacity column, so paths containing spaces survive.
 const ROW = /^(.+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+%|-)\s+(\S.*)$/;
 
-const MOUNTS_MARKER = "#menara-mounts";
+export const MOUNTS_MARKER = "#menara-mounts";
 
 // Without a mounts section (older output), read-only image filesystems are
 // recognised by name: they always report 100% used and cannot be written.

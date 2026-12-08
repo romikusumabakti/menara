@@ -1,4 +1,4 @@
-import { type DfMount, parseDf } from "@/lib/disk/df";
+import { type DfMount, MOUNTS_MARKER, parseDf } from "@/lib/disk/df";
 import { DiskFullError } from "@/lib/disk/errors";
 import { GiB } from "@/lib/disk/status";
 import type { ServerDiskMount } from "@/lib/disk/types";
@@ -65,12 +65,13 @@ export function dbShellCommand(
  * `df` for one path. A path that does not exist yet (a backup folder the job
  * is about to create) is measured at its nearest existing ancestor, the mount
  * it will be created on. Never fails: no row means "could not measure".
+ * The mounts of the same shell follow, so parseDf can drop read-only ones.
  */
 function measureScript(path: string): string {
   const script =
     `p=${shq(path)}; ` +
     `while [ ! -e "$p" ] && [ "$p" != / ]; do p="\${p%/*}"; [ -n "$p" ] || p=/; done; ` +
-    `df -PB1 -- "$p"`;
+    `df -PB1 -- "$p"; echo ${shq(MOUNTS_MARKER)}; cat /proc/self/mounts`;
   return `${REMOTE_MEASURE_TIMEOUT} sh -c ${shq(script)} 2>/dev/null || true`;
 }
 

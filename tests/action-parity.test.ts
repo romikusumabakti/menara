@@ -135,7 +135,7 @@ describe("route parity", () => {
       return exclusion !== undefined && exclusion.until === undefined;
     };
     // 12b: servers, Proxmox, tunnels, Cloudflare, S3, explorer, terminal,
-    // people and roles, projects and members, admin and instance.
+    // the service catalog, admin and instance.
     for (const key of [
       "POST /api/servers/create-server",
       "POST /api/proxmox/sync",
@@ -143,7 +143,7 @@ describe("route parity", () => {
       "PUT /api/cloudflare-account",
       "GET /api/s3-connections/get-s3-connection-location",
       "GET /api/explorer/list-entries",
-      "POST /api/project-members/add-project-member",
+      "POST /api/service-catalog/:componentKey/build",
       "PUT /api/instance/branding",
       "POST /api/instance/backups/:id/acknowledge",
     ]) {

@@ -314,27 +314,9 @@ const INFRASTRUCTURE_12B = excluded(
 );
 
 const PEOPLE_PROJECTS_12B = excluded(
-  "Projects, project groups, members, sources and the service catalog (components, pipeline files, builds): batch 12b.",
+  "The service catalog (components, pipeline files, builds): batch 12b.",
   "12b",
   [
-    "POST /api/project-catalog/add-project",
-    "POST /api/project-catalog/edit-project",
-    "POST /api/project-catalog/remove-project",
-    "GET /api/project-groups/list-groups",
-    "POST /api/project-groups/create-group",
-    "POST /api/project-groups/rename-group",
-    "POST /api/project-groups/reorder-group",
-    "POST /api/project-groups/merge-groups",
-    "POST /api/project-groups/delete-group",
-    "GET /api/project-members/list-project-members",
-    "GET /api/project-members/list-member-candidates",
-    "GET /api/project-members/list-org-wide-access",
-    "POST /api/project-members/add-project-member",
-    "POST /api/project-members/remove-project-member",
-    "GET /api/project-sources/list-project-sources",
-    "POST /api/project-sources/add-project-source",
-    "POST /api/project-sources/remove-project-source",
-    "POST /api/project-sources/set-component-branch",
     "GET /api/service-catalog",
     "GET /api/service-catalog/overview",
     "GET /api/service-catalog/pipeline-preview",

@@ -13,6 +13,7 @@ import { MCP_RESOURCE } from "@/lib/mcp/config";
 import {
   canOrgAccess,
   canProject,
+  holdsEngineerAnywhere,
   type OrgPermissions,
   type ProjectPermissions,
   projectRoleForOrgRole,
@@ -749,6 +750,55 @@ function peopleListing(scope: AccessScope): string[] {
     .map(([name]) => name);
 }
 
+// Batch 12b's project tools: reads are offered on the job role too, writes on
+// a visible project (or the org right, or any engineer-set role to create).
+const PROJECT_READS: Record<string, ProjectPermissions> = {
+  list_project_groups: { project: ["read"] },
+  list_project_members: { member: ["manage"] },
+  list_member_candidates: { member: ["manage"] },
+  list_project_sources: { environment: ["update"] },
+};
+const PROJECT_PROJECT_WRITES: Record<string, ProjectPermissions> = {
+  update_project: { environment: ["update"] },
+  add_project_member: { member: ["manage"] },
+  remove_project_member: { member: ["manage"] },
+  add_project_source: { environment: ["create"] },
+  remove_project_source: { environment: ["create"] },
+  set_component_branch: { environment: ["update"] },
+};
+const PROJECT_ORG_WRITES: Record<string, OrgPermissions> = {
+  delete_project: { project: ["delete"] },
+  create_project_group: { project: ["create"] },
+  rename_project_group: { project: ["create"] },
+  reorder_project_group: { project: ["create"] },
+  merge_project_groups: { project: ["create"] },
+  delete_project_group: { project: ["create"] },
+};
+
+function projectsListing(scope: AccessScope): string[] {
+  const roleRoles = [
+    ...Object.values(scope.projectRoles),
+    projectRoleForOrgRole(scope.orgRole),
+  ];
+  const reads = Object.entries(PROJECT_READS)
+    .filter(([, statement]) => roleRoles.some((r) => canProject(r, statement)))
+    .map(([name]) => name);
+  const projectWrites = Object.entries(PROJECT_PROJECT_WRITES)
+    .filter(([, statement]) =>
+      Object.values(scope.projectRoles).some((r) => canProject(r, statement))
+    )
+    .map(([name]) => name);
+  const orgWrites = Object.entries(PROJECT_ORG_WRITES)
+    .filter(([, perms]) => canOrgAccess(scope.orgRole, perms))
+    .map(([name]) => name);
+  return [
+    ...reads,
+    ...projectWrites,
+    ...orgWrites,
+    ...(holdsEngineerAnywhere(scope.orgRole) ? ["create_project"] : []),
+  ];
+}
+
 function issueAreaListing(scope: AccessScope): string[] {
   const held = (statement: ProjectPermissions, orgRoleToo: boolean) =>
     Object.values(scope.projectRoles).some((role) =>
@@ -786,6 +836,7 @@ function previousListing(scope: AccessScope): string[] {
     ...variableListing(scope),
     ...profileMailListing(scope),
     ...peopleListing(scope),
+    ...projectsListing(scope),
   ];
   const writes = Object.entries(PREVIOUS_WRITES)
     .filter(([, permission]) => {

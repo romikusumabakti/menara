@@ -80,6 +80,10 @@ export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_users",
   "get_access_matrix",
   "list_invitations",
+  "list_project_groups",
+  "list_project_members",
+  "list_member_candidates",
+  "list_project_sources",
 ]);
 
 /** The message key of a tool's label (`assistant.toolLabels.<tool>`). */

@@ -1,16 +1,19 @@
 import { and, asc, count, eq, isNotNull, notExists, or } from "drizzle-orm";
-import { recordActivity } from "@/lib/activity";
+import {
+  type AccessScope,
+  accessScopeFromSession,
+  requireProjectPermissionIn,
+} from "@/lib/access-scope";
+import { recordActivity, type WriteVia } from "@/lib/activity";
 import { changedFields } from "@/lib/activity-diff";
 import { bestEffort, joinNames } from "@/lib/activity-names";
+import { viaActivityData } from "@/lib/activity-via";
 import { requireSession } from "@/lib/auth-session";
 import {
   ForbiddenError,
   getProjectRole,
-  orgGrantAllows,
   projectIdsWhere,
   projectScope,
-  requireOrgPermission,
-  requireProjectPermission,
 } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { one } from "@/lib/db/one";
@@ -28,6 +31,7 @@ import {
   projects,
   releases,
   servers,
+  users,
 } from "@/lib/db/schema";
 import { pgErrorCode } from "@/lib/domains/errors";
 import { drainLegacyConnections } from "@/lib/environment-storage";
@@ -42,6 +46,7 @@ import {
 } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 
 /** All logical projects, name-ordered. Used by the environment-form picker. */
 export async function listProjects(): Promise<Project[]> {
@@ -170,8 +175,20 @@ export async function getProjectByKeyWithEnvironments(
 export async function addProject(
   data: unknown
 ): Promise<ActionResponse<Project>> {
-  const session = await requireSession();
-  if (!canCreateProject(session.user.role)) {
+  return addProjectFor(await accessScopeFromSession(), data);
+}
+
+/**
+ * addProject for an explicit scope (the agent actions): the rule is the
+ * UI's, admins and every job role that holds the engineer set create
+ * projects, and the creator becomes a member.
+ */
+export async function addProjectFor(
+  scope: AccessScope,
+  data: unknown,
+  via?: WriteVia
+): Promise<ActionResponse<Project>> {
+  if (!canCreateProject(scope.orgRole)) {
     throw new ForbiddenError();
   }
   const parsed = projectMetaInputSchema.safeParse(data);
@@ -189,19 +206,23 @@ export async function addProject(
       );
       await tx
         .insert(projectMembers)
-        .values({ projectId: project.id, userId: session.user.id });
+        .values({ projectId: project.id, userId: scope.userId });
       return project;
     });
     // The membership is logged like one added on the Members tab.
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "member.added",
       entityType: "member",
-      entityId: session.user.id,
-      data: { user: session.user.name ?? "?", project: created.name },
+      entityId: scope.userId,
+      data: {
+        user: await userNameOf(scope.userId),
+        project: created.name,
+        ...viaActivityData(via),
+      },
     });
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "project.created",
       entityType: "project",
       entityId: created.id,
@@ -209,6 +230,7 @@ export async function addProject(
         project: created.name,
         key: created.key,
         group: await groupNameOf(created.groupId),
+        ...viaActivityData(via),
       },
     });
     return { success: true, data: created };
@@ -229,7 +251,22 @@ export async function editProject(
   id: string,
   data: unknown
 ): Promise<ActionResponse<Project>> {
-  const { session } = await requireProjectPermission(
+  return editProjectFor(await accessScopeFromSession(), id, data);
+}
+
+/**
+ * editProject for an explicit scope (the agent actions). Setting or clearing
+ * the default server is a strong-only org right (server:manage): the UI's
+ * strong sign-in, or an agent's strong approval.
+ */
+export async function editProjectFor(
+  scope: AccessScope,
+  id: string,
+  data: unknown,
+  via?: WriteVia
+): Promise<ActionResponse<Project>> {
+  await requireProjectPermissionIn(
+    scope,
     { projectId: id },
     { environment: ["update"] }
   );
@@ -240,15 +277,8 @@ export async function editProject(
   // The default server is where engineers may place this project's
   // environments even when it is restricted, so only server:manage sets or
   // clears it.
-  if (
-    parsed.data.defaultServerId !== undefined &&
-    !orgGrantAllows(session, { server: ["manage"] })
-  ) {
-    const t = await getServerTranslator("actionErrors");
-    throw new ForbiddenError(
-      t("defaultServerForbidden"),
-      "defaultServerForbidden"
-    );
+  if (parsed.data.defaultServerId !== undefined) {
+    await requireDefaultServerRight(scope, via);
   }
   const changesDefaultServer = parsed.data.defaultServerId !== undefined;
   const sendsGroup = parsed.data.groupId !== undefined;
@@ -280,10 +310,10 @@ export async function editProject(
       changesDefaultServer &&
       before?.defaultServerId !== updated.defaultServerId
     ) {
-      await recordDefaultServerChange(session.user.id, updated);
+      await recordDefaultServerChange(scope.userId, updated, via);
     }
-    if (changesGroup) await recordGroupChange(session.user.id, updated);
-    await recordProjectEdit(session.user.id, before, parsed.data, updated);
+    if (changesGroup) await recordGroupChange(scope.userId, updated, via);
+    await recordProjectEdit(scope.userId, before, parsed.data, updated, via);
     return { success: true, data: updated };
   } catch (error) {
     if (pgErrorCode(error) === "23505") {
@@ -297,6 +327,44 @@ export async function editProject(
     console.error(`Failed to update project ${id}:`, error);
     return { success: false, message: "Failed to update project" };
   }
+}
+
+/**
+ * The right to set or clear a project's default server: server:manage, strong
+ * only. A role without it gets the coded `defaultServerForbidden`; a role with
+ * it and no strong sign-in (or approval) gets the strong sign-in refusal.
+ */
+async function requireDefaultServerRight(
+  scope: AccessScope,
+  via: WriteVia | undefined
+): Promise<void> {
+  try {
+    await requireStrongOrgPermissionIn(
+      scope,
+      { server: ["manage"] },
+      via,
+      "write"
+    );
+  } catch (error) {
+    if (error instanceof ForbiddenError && error.code === undefined) {
+      const t = await getServerTranslator("actionErrors");
+      throw new ForbiddenError(
+        t("defaultServerForbidden"),
+        "defaultServerForbidden"
+      );
+    }
+    throw error;
+  }
+}
+
+/** A person's display name for the activity ("?" = unknown). */
+async function userNameOf(userId: string): Promise<string> {
+  const [row] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row?.name ?? "?";
 }
 
 async function refuseGroupNotFound(): Promise<never> {
@@ -341,7 +409,8 @@ async function recordProjectEdit(
   actorId: string,
   before: { name: string; key: string; description: string | null } | undefined,
   sent: { name?: string; key?: string; description?: string | null },
-  project: Project
+  project: Project,
+  via: WriteVia | undefined
 ): Promise<void> {
   if (!before) return;
   // "" and null are both an empty description.
@@ -366,14 +435,15 @@ async function recordProjectEdit(
     action: "project.edited",
     entityType: "project",
     entityId: project.id,
-    data: { project: project.name, ...diff },
+    data: { project: project.name, ...diff, ...viaActivityData(via) },
   });
 }
 
 /** The activity entry for a project's new group (`group: ""` = none). */
 async function recordGroupChange(
   actorId: string,
-  project: Project
+  project: Project,
+  via: WriteVia | undefined
 ): Promise<void> {
   const [group] = project.groupId
     ? await db
@@ -387,14 +457,19 @@ async function recordGroupChange(
     action: "project.groupChanged",
     entityType: "project",
     entityId: project.id,
-    data: { project: project.name, group: group?.name ?? "" },
+    data: {
+      project: project.name,
+      group: group?.name ?? "",
+      ...viaActivityData(via),
+    },
   });
 }
 
 /** The activity entry for a new (or cleared, `server: ""`) default server. */
 async function recordDefaultServerChange(
   actorId: string,
-  project: Project
+  project: Project,
+  via: WriteVia | undefined
 ): Promise<void> {
   const [server] = project.defaultServerId
     ? await db
@@ -408,11 +483,34 @@ async function recordDefaultServerChange(
     action: "project.defaultServerChanged",
     entityType: "project",
     entityId: project.id,
-    data: { project: project.name, server: server?.name ?? "" },
+    data: {
+      project: project.name,
+      server: server?.name ?? "",
+      ...viaActivityData(via),
+    },
   });
 }
 
 class DeleteRefused extends Error {}
+
+/** Whether the caller may delete escrowed variables with the project (an admin: integration:manage). */
+async function mayConfirmEscrowedDeletion(
+  scope: AccessScope,
+  via: WriteVia | undefined
+): Promise<boolean> {
+  try {
+    await requireStrongOrgPermissionIn(
+      scope,
+      { integration: ["manage"] },
+      via,
+      "write"
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof ForbiddenError) return false;
+    throw error;
+  }
+}
 
 /**
  * Delete a project. Cascades to its environments (their runs and variables)
@@ -441,11 +539,30 @@ class DeleteRefused extends Error {}
  */
 export async function removeProject(
   id: string,
+  options: { confirmEscrowedDeletion?: boolean } = {}
+): Promise<ActionResponse> {
+  return removeProjectFor(await accessScopeFromSession(), id, options);
+}
+
+/**
+ * removeProject for an explicit scope (the agent actions): project:delete and
+ * integration:manage are strong-only org rights, so an agent's call stands on
+ * its strong approval, as the UI's on a strong sign-in.
+ */
+export async function removeProjectFor(
+  scope: AccessScope,
+  id: string,
   {
     confirmEscrowedDeletion = false,
-  }: { confirmEscrowedDeletion?: boolean } = {}
+  }: { confirmEscrowedDeletion?: boolean } = {},
+  via?: WriteVia
 ): Promise<ActionResponse> {
-  const session = await requireOrgPermission({ project: ["delete"] });
+  await requireStrongOrgPermissionIn(
+    scope,
+    { project: ["delete"] },
+    via,
+    "write"
+  );
   const refuse = async (
     code:
       | "projectHasReleases"
@@ -510,8 +627,7 @@ export async function removeProject(
     .where(eq(environments.projectId, id))
     .orderBy(asc(environments.name), asc(environmentVariables.name));
   const confirmed =
-    confirmEscrowedDeletion &&
-    orgGrantAllows(session, { integration: ["manage"] });
+    confirmEscrowedDeletion && (await mayConfirmEscrowedDeletion(scope, via));
   if (!confirmed && variables.some((v) => v.escrow)) {
     await refuse("projectHasEscrowedVariables");
   }
@@ -606,7 +722,7 @@ export async function removeProject(
     return { success: false, message: "Project not found" };
   }
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "project.deleted",
     entityType: "project",
     entityId: id,
@@ -619,6 +735,7 @@ export async function removeProject(
         variables.some((v) => v.escrow) && {
           confirmEscrowedDeletion: "true",
         }),
+      ...viaActivityData(via),
     },
   });
   const byEnvironment = new Map<
@@ -635,11 +752,16 @@ export async function removeProject(
   }
   for (const [environmentId, { environment, names }] of byEnvironment) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "environment.deletedWithVariables",
       entityType: "environment",
       entityId: environmentId,
-      data: { environment, count: names.length, names: names.join(", ") },
+      data: {
+        environment,
+        count: names.length,
+        names: names.join(", "),
+        ...viaActivityData(via),
+      },
     });
   }
   return { success: true };

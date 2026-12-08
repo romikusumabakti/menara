@@ -55,8 +55,8 @@ Exclusions are of two kinds:
   brand assets, slug helpers, form pickers, dashboard aggregates, and the
   person's recently-opened list, the only thing among them that changes).
 - **Until batch 12b**: servers, database hosts, Proxmox, tunnels,
-  Cloudflare, S3, the file explorer and environment provisioning, projects,
-  groups, members, sources and the service catalog, and admin and instance settings (including instance backups and
+  Cloudflare, S3, the file explorer and environment provisioning, the service
+  catalog, and admin and instance settings (including instance backups and
   their acknowledgement).
 
 The variables listing reveals values with `reveal=1` in the UI. Its route
@@ -223,6 +223,22 @@ strong approval each call; `revoke_invitation`, `bulk_revoke_invitations`,
 are irreversible and wait for one too. The UI's self-protections hold for an
 agent: no change of its own role, no deleting or offboarding itself (a bulk
 delete skips it) and no demoting or offboarding the last admin.
+
+Projects, groups, members and sources (`people:write` for the changes):
+`create_project` is for admins and every role that holds the engineer set (you
+become a member), `update_project` needs `environment:update` on the project and
+waits for a strong approval only when it sets or clears the default server
+(which also needs `server:manage`), and `delete_project` is a strong org right,
+irreversible and refused while the project has releases or database logins (or
+escrowed variables, unless an admin sets `confirmEscrowedDeletion`). Groups are
+the admin's (`project:create`): `merge_project_groups` and
+`delete_project_group` are irreversible and wait for approval, the other group
+tools run freely. Members (`list_project_members`, `list_member_candidates`,
+`add_project_member`, `remove_project_member`) need `member:manage` on the
+project; sources (`list_project_sources`, `add_project_source`,
+`remove_project_source`, `set_component_branch`) need `environment:create` or
+`environment:update`, and a source an environment still deploys cannot be
+removed.
 
 The person's own notifications and profile (`profile:write`) act on the
 signed-in person alone: no input names another person, so another person's

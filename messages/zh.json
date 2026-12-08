@@ -2162,7 +2162,10 @@
     "mailpitRequestFailed": "Mailpit 无法完成请求：{message}",
     "mailpitSettingsRejected": "未保存 Mailpit 设置：{message}",
     "mailpitConnectionFailed": "Mailpit 连接测试失败：{message}",
-    "agentImpersonation": "管理员正在模拟用户时，代理无法操作。"
+    "agentImpersonation": "管理员正在模拟用户时，代理无法操作。",
+    "keyTaken": "已存在使用该标识的项目。",
+    "projectNotFound": "该项目已不存在。",
+    "componentNotFound": "该服务尚未注册。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -5028,7 +5031,24 @@
       "remove_user_avatar": "移除他人的头像",
       "offboard_user": "为某人办理离职",
       "delete_user": "删除某人的账号",
-      "bulk_delete_users": "删除多个账号"
+      "bulk_delete_users": "删除多个账号",
+      "create_project": "创建项目",
+      "update_project": "修改项目",
+      "delete_project": "删除项目",
+      "list_project_groups": "列出项目分组",
+      "create_project_group": "创建项目分组",
+      "rename_project_group": "重命名项目分组",
+      "reorder_project_group": "移动项目分组",
+      "merge_project_groups": "合并项目分组",
+      "delete_project_group": "删除项目分组",
+      "list_project_members": "列出项目成员",
+      "list_member_candidates": "列出可添加到项目的人员",
+      "add_project_member": "添加项目成员",
+      "remove_project_member": "移除项目成员",
+      "list_project_sources": "列出项目的来源",
+      "add_project_source": "将服务添加到项目的来源",
+      "remove_project_source": "从项目的来源中移除服务",
+      "set_component_branch": "设置来源的默认分支"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5571,7 +5591,10 @@
       "get": "查看模拟时间"
     },
     "projects": {
-      "list": "列出项目"
+      "list": "列出项目",
+      "add": "创建项目",
+      "edit": "修改项目",
+      "remove": "删除项目"
     },
     "files": {
       "list": "列出仓库文件"
@@ -5753,6 +5776,26 @@
       "get": "查看 Mailpit 连接",
       "save": "保存 Mailpit 连接",
       "test": "测试 Mailpit 连接"
+    },
+    "projectGroups": {
+      "list": "列出项目分组",
+      "create": "创建项目分组",
+      "rename": "重命名项目分组",
+      "reorder": "移动项目分组",
+      "merge": "合并项目分组",
+      "delete": "删除项目分组"
+    },
+    "projectMembers": {
+      "list": "列出项目成员",
+      "candidates": "列出可添加到项目的人员",
+      "add": "添加项目成员",
+      "remove": "移除项目成员"
+    },
+    "projectSources": {
+      "list": "列出项目的来源",
+      "add": "将服务添加到项目的来源",
+      "remove": "从项目的来源中移除服务",
+      "setComponentBranch": "设置来源的默认分支"
     }
   }
 }

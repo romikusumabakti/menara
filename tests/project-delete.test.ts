@@ -57,9 +57,16 @@ vi.mock("@/lib/authz", async (importOriginal) => ({
   projectScope: () => undefined,
   getProjectRole: async () => "engineer",
   requireProjectPermission: async () => undefined,
-  requireOrgPermission: async () => ({
-    user: { id: USER_ID, role: state.orgRole },
-    session: { signInMethod: "passkey" },
+}));
+// The caller's scope: a strong sign-in, no project lookups.
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: USER_ID,
+    orgRole: state.orgRole,
+    projectRoles: {},
+    seesAllProjects: false,
+    strongSignIn: true,
   }),
 }));
 vi.mock("@/lib/activity", () => ({
@@ -207,14 +214,14 @@ describe("removeProject and escrowed variables", () => {
     expect(state.activity).toEqual([]);
   });
 
-  it("ignores the confirmation from a caller without integration:manage", async () => {
+  it("refuses a caller without project:delete, confirmation or not", async () => {
     state.rows = [
       { environmentId: ENV_A, environment: "Dev", name: "KEY", escrow: true },
     ];
     state.orgRole = "engineer";
     await expect(
       removeProject(PROJECT_ID, { confirmEscrowedDeletion: true })
-    ).rejects.toMatchObject({ status: 409 });
+    ).rejects.toMatchObject({ status: 403 });
     expect(state.deletes).toBe(0);
   });
 

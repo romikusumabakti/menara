@@ -184,12 +184,16 @@ type StrongByInput<I> = {
 /**
  * One UI permission statement, on a project (the target's) or the org; or
  * `signedIn`, what the UI asks only a session for (the person's own saved
- * views, the workspace labels): every signed-in person, no project.
+ * views, the workspace labels): every signed-in person, no project; or
+ * `engineerAnywhere`, what the UI asks of every job role that holds the
+ * engineer set (admin, infra, engineer; lib/permissions#holdsEngineerAnywhere)
+ * with no project in play, such as creating a project.
  */
 export type ActionPermission =
   | { project: ProjectPermissions }
   | { org: OrgPermissions }
-  | { signedIn: true };
+  | { signedIn: true }
+  | { engineerAnywhere: true };
 
 /**
  * A statement per input: `of` picks the one a call needs (by the input, and

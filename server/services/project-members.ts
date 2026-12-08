@@ -4,9 +4,9 @@ import {
   accessScopeFromSession,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
-import { recordActivity } from "@/lib/activity";
+import { recordActivity, type WriteVia } from "@/lib/activity";
+import { viaActivityData } from "@/lib/activity-via";
 import { MEMBERSHIP_VISIBLE_ROLES } from "@/lib/assignees";
-import { requireProjectPermission } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { projectMembers, projects, users as userTable } from "@/lib/db/schema";
 import { normalizeOrgRole, type OrgRole } from "@/lib/permissions";
@@ -72,10 +72,26 @@ export async function listProjectMembersFor(
 // project's current members (unlike listAssignableUsers).
 export async function listMemberCandidates(
   projectId: string
-): Promise<
-  { id: string; name: string; email: string; image: string | null }[]
-> {
-  await requireProjectPermission({ projectId }, { member: ["manage"] });
+): Promise<MemberCandidate[]> {
+  return listMemberCandidatesFor(await accessScopeFromSession(), projectId);
+}
+
+export type MemberCandidate = {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+};
+
+export async function listMemberCandidatesFor(
+  scope: AccessScope,
+  projectId: string
+): Promise<MemberCandidate[]> {
+  await requireProjectPermissionIn(
+    scope,
+    { projectId },
+    { member: ["manage"] }
+  );
   return db
     .select({
       id: userTable.id,
@@ -111,20 +127,52 @@ async function memberNames(projectId: string, userId: string) {
   return { user: u?.name ?? "?", project: p?.name ?? "?" };
 }
 
-export async function addProjectMember(input: {
-  projectId: string;
-  userId: string;
-}): Promise<ActionResponse> {
-  const { session } = await requireProjectPermission(
+/** What the member cores answer: done, or why not (an actionErrors key). */
+export type MemberOutcome =
+  | { ok: true }
+  | { ok: false; error: "invalidInput" | "errorGeneric" };
+
+type MemberInput = { projectId: string; userId: string };
+
+/** How the UI words an outcome (projectMembers namespace). */
+async function respondMember(
+  outcome: MemberOutcome,
+  success: "addedSuccess" | "removedSuccess"
+): Promise<ActionResponse> {
+  const t = await getServerTranslator("projectMembers");
+  if (outcome.ok) return { success: true, message: t(success) };
+  return {
+    success: false,
+    message: t(
+      outcome.error === "invalidInput" ? "errorInvalidInput" : "errorAddFailed"
+    ),
+  };
+}
+
+export async function addProjectMember(
+  input: MemberInput
+): Promise<ActionResponse> {
+  return respondMember(
+    await addProjectMemberFor(await accessScopeFromSession(), input),
+    "addedSuccess"
+  );
+}
+
+export async function addProjectMemberFor(
+  scope: AccessScope,
+  input: MemberInput,
+  via?: WriteVia
+): Promise<MemberOutcome> {
+  await requireProjectPermissionIn(
+    scope,
     { projectId: input.projectId },
     { member: ["manage"] }
   );
-  const t = await getServerTranslator("projectMembers");
   if (
     !uuidSchema.safeParse(input.projectId).success ||
     !uuidSchema.safeParse(input.userId).success
   ) {
-    return { success: false, message: t("errorInvalidInput") };
+    return { ok: false, error: "invalidInput" };
   }
   let inserted: { userId: string }[];
   try {
@@ -136,30 +184,43 @@ export async function addProjectMember(input: {
       .onConflictDoNothing()
       .returning({ userId: projectMembers.userId });
   } catch {
-    return { success: false, message: t("errorAddFailed") };
+    return { ok: false, error: "errorGeneric" };
   }
   // Only a row that was really added is logged.
   if (inserted.length > 0) {
     await recordActivity({
-      actorId: session.user.id,
+      actorId: scope.userId,
       action: "member.added",
       entityType: "member",
       entityId: input.userId,
-      data: await memberNames(input.projectId, input.userId),
+      data: {
+        ...(await memberNames(input.projectId, input.userId)),
+        ...viaActivityData(via),
+      },
     });
   }
-  return { success: true, message: t("addedSuccess") };
+  return { ok: true };
 }
 
-export async function removeProjectMember(input: {
-  projectId: string;
-  userId: string;
-}): Promise<ActionResponse> {
-  const { session } = await requireProjectPermission(
+export async function removeProjectMember(
+  input: MemberInput
+): Promise<ActionResponse> {
+  return respondMember(
+    await removeProjectMemberFor(await accessScopeFromSession(), input),
+    "removedSuccess"
+  );
+}
+
+export async function removeProjectMemberFor(
+  scope: AccessScope,
+  input: MemberInput,
+  via?: WriteVia
+): Promise<MemberOutcome> {
+  await requireProjectPermissionIn(
+    scope,
     { projectId: input.projectId },
     { member: ["manage"] }
   );
-  const t = await getServerTranslator("projectMembers");
   // Capture names before the row is gone.
   const names = await memberNames(input.projectId, input.userId);
   await db
@@ -171,11 +232,11 @@ export async function removeProjectMember(input: {
       )
     );
   await recordActivity({
-    actorId: session.user.id,
+    actorId: scope.userId,
     action: "member.removed",
     entityType: "member",
     entityId: input.userId,
-    data: names,
+    data: { ...names, ...viaActivityData(via) },
   });
-  return { success: true, message: t("removedSuccess") };
+  return { ok: true };
 }

@@ -2162,7 +2162,10 @@
     "mailpitRequestFailed": "Mailpit no pudo completar la solicitud: {message}",
     "mailpitSettingsRejected": "No se guardaron los ajustes de Mailpit: {message}",
     "mailpitConnectionFailed": "La prueba de conexión de Mailpit falló: {message}",
-    "agentImpersonation": "Los agentes no pueden actuar mientras un administrador suplanta a un usuario."
+    "agentImpersonation": "Los agentes no pueden actuar mientras un administrador suplanta a un usuario.",
+    "keyTaken": "Ya existe un proyecto con esa clave.",
+    "projectNotFound": "Ese proyecto ya no existe.",
+    "componentNotFound": "Ese servicio no está registrado."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -5028,7 +5031,24 @@
       "remove_user_avatar": "Quitar el avatar de otra persona",
       "offboard_user": "Dar de baja a una persona",
       "delete_user": "Eliminar la cuenta de una persona",
-      "bulk_delete_users": "Eliminar varias cuentas"
+      "bulk_delete_users": "Eliminar varias cuentas",
+      "create_project": "Crear un proyecto",
+      "update_project": "Cambiar un proyecto",
+      "delete_project": "Eliminar un proyecto",
+      "list_project_groups": "Listar los grupos de proyectos",
+      "create_project_group": "Crear un grupo de proyectos",
+      "rename_project_group": "Renombrar un grupo de proyectos",
+      "reorder_project_group": "Mover un grupo de proyectos",
+      "merge_project_groups": "Fusionar grupos de proyectos",
+      "delete_project_group": "Eliminar un grupo de proyectos",
+      "list_project_members": "Listar los miembros de un proyecto",
+      "list_member_candidates": "Listar a quién se puede añadir a un proyecto",
+      "add_project_member": "Añadir un miembro a un proyecto",
+      "remove_project_member": "Quitar un miembro de un proyecto",
+      "list_project_sources": "Listar las fuentes de un proyecto",
+      "add_project_source": "Añadir un servicio a las fuentes de un proyecto",
+      "remove_project_source": "Quitar un servicio de las fuentes de un proyecto",
+      "set_component_branch": "Fijar la rama predeterminada de una fuente"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5571,7 +5591,10 @@
       "get": "Consultar la hora simulada"
     },
     "projects": {
-      "list": "Listar proyectos"
+      "list": "Listar proyectos",
+      "add": "Crear un proyecto",
+      "edit": "Cambiar un proyecto",
+      "remove": "Eliminar un proyecto"
     },
     "files": {
       "list": "Listar archivos del repositorio"
@@ -5753,6 +5776,26 @@
       "get": "Consultar la conexión de Mailpit",
       "save": "Guardar la conexión de Mailpit",
       "test": "Probar una conexión de Mailpit"
+    },
+    "projectGroups": {
+      "list": "Listar los grupos de proyectos",
+      "create": "Crear un grupo de proyectos",
+      "rename": "Renombrar un grupo de proyectos",
+      "reorder": "Mover un grupo de proyectos",
+      "merge": "Fusionar grupos de proyectos",
+      "delete": "Eliminar un grupo de proyectos"
+    },
+    "projectMembers": {
+      "list": "Listar los miembros de un proyecto",
+      "candidates": "Listar a quién se puede añadir a un proyecto",
+      "add": "Añadir un miembro a un proyecto",
+      "remove": "Quitar un miembro de un proyecto"
+    },
+    "projectSources": {
+      "list": "Listar las fuentes de un proyecto",
+      "add": "Añadir un servicio a las fuentes de un proyecto",
+      "remove": "Quitar un servicio de las fuentes de un proyecto",
+      "setComponentBranch": "Fijar la rama predeterminada de una fuente"
     }
   }
 }

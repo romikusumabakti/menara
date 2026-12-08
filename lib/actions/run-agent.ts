@@ -40,7 +40,11 @@ import {
   requestApproval,
   requestStrongReadGrant,
 } from "@/lib/approvals/store";
-import { canOrgAccess, canProject } from "@/lib/permissions";
+import {
+  canOrgAccess,
+  canProject,
+  holdsEngineerAnywhere,
+} from "@/lib/permissions";
 import { CodedHTTPException, refusalCode } from "@/server/errors";
 
 // The one path every agent call takes (spec Goals 1, 3, 5), whichever
@@ -121,6 +125,9 @@ export function permittedAnywhere(
 ): boolean {
   return permissionVariants({ permission }).some((statement) => {
     if ("signedIn" in statement) return true;
+    if ("engineerAnywhere" in statement) {
+      return holdsEngineerAnywhere(scope.orgRole);
+    }
     return "org" in statement
       ? canOrgAccess(scope.orgRole, statement.org)
       : Object.values(scope.projectRoles).some((role) =>
@@ -145,6 +152,10 @@ async function assertPermitted(
   const permission = permissionFor(def, input, env);
   // A session is all the UI asks: the scope is that person's.
   if ("signedIn" in permission) return;
+  if ("engineerAnywhere" in permission) {
+    if (!holdsEngineerAnywhere(scope.orgRole)) throw new ForbiddenError();
+    return;
+  }
   if ("org" in permission) {
     if (!canOrgAccess(scope.orgRole, permission.org)) {
       throw new ForbiddenError();

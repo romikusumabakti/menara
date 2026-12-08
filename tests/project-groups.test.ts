@@ -21,6 +21,17 @@ vi.mock("@/lib/auth-session", () => {
   });
   return { requireSession: current, getServerSession: current };
 });
+// The caller's scope without its project lookups (the groups' rules read the
+// job role only): the queries the stub below counts are the service's own.
+vi.mock("@/lib/access-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/access-scope")>()),
+  accessScopeFromSession: async () => ({
+    userId: USER_ID,
+    orgRole: state.orgRole,
+    projectRoles: {},
+    seesAllProjects: false,
+  }),
+}));
 // Any query fails the test: every refusal here must come before the database.
 vi.mock("@/lib/db", () => ({
   db: new Proxy(

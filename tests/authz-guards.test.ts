@@ -16,8 +16,8 @@ const SCOPED_READS: Record<string, string[]> = {
     "getProjectWithEnvironments",
     "getProjectByKeyWithEnvironments",
   ],
-  // Every group is listed, but its count covers visible projects only.
-  "server/services/project-groups.ts": ["listGroups"],
+  // The group list (listGroupsFor, SCOPE_CORES below) lists every group, but
+  // its count covers visible projects only.
   // listEnvironments and getEnvironmentById are session wrappers of scope
   // cores (SCOPE_CORES below).
   "server/services/environments.ts": ["getEnvironmentsLastOpened"],
@@ -150,6 +150,13 @@ const SCOPE_CORES: Record<
       check:
         /Object\.keys\(scope\.projectRoles\)[\s\S]*requireProjectPermissionIn\(\s*scope,\s*\{ projectId \},\s*\{ project: \["read"\] \}/,
       wrapper: "listPeople",
+    },
+  },
+  // Every group is listed, but its count covers visible projects only.
+  "server/services/project-groups.ts": {
+    listGroupsFor: {
+      check: /scopedProjectFilter\(scope, projects\.id\)/,
+      wrapper: "listGroups",
     },
   },
   "server/services/project-members.ts": {
@@ -407,12 +414,20 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   },
   // Org-wide, not project-scoped: the right that creates projects (admin).
   "server/services/project-groups.ts": {
-    createGroup: /requireManageGroups\(/,
-    renameGroup: /requireManageGroups\(/,
-    reorderGroup: /requireManageGroups\(/,
-    mergeGroups: /requireManageGroups\(/,
-    deleteGroup: /requireManageGroups\(/,
-    requireManageGroups: /requireOrgPermission\(\{ project: \["create"\] \}\)/,
+    createGroupFor: /requireManageGroups\(scope\)/,
+    renameGroupFor: /requireManageGroups\(scope\)/,
+    reorderGroupFor: /requireManageGroups\(scope\)/,
+    mergeGroupsFor: /requireManageGroups\(scope\)/,
+    deleteGroupFor: /requireManageGroups\(scope\)/,
+    requireManageGroups:
+      /requireOrgPermissionIn\(scope, \{ project: \["create"\] \}\)/,
+  },
+  "server/services/project-catalog.ts": {
+    addProjectFor: /canCreateProject\(scope\.orgRole\)/,
+    editProjectFor:
+      /requireProjectPermissionIn\([\s\S]*environment: \["update"\]/,
+    removeProjectFor:
+      /requireStrongOrgPermissionIn\([\s\S]*project: \["delete"\]/,
   },
   "server/services/test-runs.ts": {
     listIssueTestRuns:
@@ -599,15 +614,15 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     teardownStatusAs: /project: \["read"\]/,
   },
   "server/services/project-members.ts": {
-    listMemberCandidates: /member: \["manage"\]/,
-    addProjectMember: /member: \["manage"\]/,
-    removeProjectMember: /member: \["manage"\]/,
+    listMemberCandidatesFor: /member: \["manage"\]/,
+    addProjectMemberFor: /member: \["manage"\]/,
+    removeProjectMemberFor: /member: \["manage"\]/,
   },
   "server/services/project-sources.ts": {
-    listProjectSources: /environment: \["update"\]/,
-    addProjectSource: /environment: \["create"\]/,
-    removeProjectSource: /environment: \["create"\]/,
-    setComponentBranch: /environment: \["update"\]/,
+    listProjectSourcesFor: /environment: \["update"\]/,
+    addProjectSourceFor: /environment: \["create"\]/,
+    removeProjectSourceFor: /environment: \["create"\]/,
+    setComponentBranchFor: /environment: \["update"\]/,
   },
   "server/services/environment-setup.ts": {
     // authorize() asks SETUP_PERMISSIONS (below) of the target project.

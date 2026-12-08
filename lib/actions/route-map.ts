@@ -141,6 +141,27 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/profile/admin-update-profile": "people.adminUpdateProfile",
   "POST /api/profile/admin-remove-avatar": "people.adminRemoveAvatar",
 
+  // --- Projects, groups, members and sources -------------------------------
+  "POST /api/project-catalog/add-project": "projects.add",
+  "POST /api/project-catalog/edit-project": "projects.edit",
+  "POST /api/project-catalog/remove-project": "projects.remove",
+  "GET /api/project-groups/list-groups": "projectGroups.list",
+  "POST /api/project-groups/create-group": "projectGroups.create",
+  "POST /api/project-groups/rename-group": "projectGroups.rename",
+  "POST /api/project-groups/reorder-group": "projectGroups.reorder",
+  "POST /api/project-groups/merge-groups": "projectGroups.merge",
+  "POST /api/project-groups/delete-group": "projectGroups.delete",
+  "GET /api/project-members/list-project-members": "projectMembers.list",
+  "GET /api/project-members/list-member-candidates":
+    "projectMembers.candidates",
+  "POST /api/project-members/add-project-member": "projectMembers.add",
+  "POST /api/project-members/remove-project-member": "projectMembers.remove",
+  "GET /api/project-sources/list-project-sources": "projectSources.list",
+  "POST /api/project-sources/add-project-source": "projectSources.add",
+  "POST /api/project-sources/remove-project-source": "projectSources.remove",
+  "POST /api/project-sources/set-component-branch":
+    "projectSources.setComponentBranch",
+
   // --- Environment mail (Mailpit) --------------------------------------------
   "GET /api/mail/configured": "mail.configured",
   "GET /api/mail/list-mail": "mail.list",

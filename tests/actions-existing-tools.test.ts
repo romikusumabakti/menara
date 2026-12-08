@@ -338,6 +338,25 @@ const NEW_PEOPLE_TOOLS = [
   "delete_user",
   "bulk_delete_users",
 ];
+const NEW_PROJECT_TOOLS = [
+  "create_project",
+  "update_project",
+  "delete_project",
+  "list_project_groups",
+  "create_project_group",
+  "rename_project_group",
+  "reorder_project_group",
+  "merge_project_groups",
+  "delete_project_group",
+  "list_project_members",
+  "list_member_candidates",
+  "add_project_member",
+  "remove_project_member",
+  "list_project_sources",
+  "add_project_source",
+  "remove_project_source",
+  "set_component_branch",
+];
 /** Replaced by DB client actions: new descriptions and inputs (Ruling 3). */
 const REPLACED = new Set(["list_tables", "query_database"]);
 
@@ -374,6 +393,7 @@ describe("the existing agent tools as actions", () => {
         NEW_VARIABLE_TOOLS.length +
         NEW_PROFILE_MAIL_TOOLS.length +
         NEW_PEOPLE_TOOLS.length +
+        NEW_PROJECT_TOOLS.length +
         PINNED_VARIANTS.length
     );
   });
@@ -544,7 +564,8 @@ describe("the classification of the 45 tools", () => {
           !NEW_KNOWLEDGE_TOOLS.includes(a.mcpName) &&
           !NEW_VARIABLE_TOOLS.includes(a.mcpName) &&
           !NEW_PROFILE_MAIL_TOOLS.includes(a.mcpName) &&
-          !NEW_PEOPLE_TOOLS.includes(a.mcpName)
+          !NEW_PEOPLE_TOOLS.includes(a.mcpName) &&
+          !NEW_PROJECT_TOOLS.includes(a.mcpName)
       )
         .map((a) => a.mcpName)
         .sort()

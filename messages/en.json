@@ -2162,7 +2162,10 @@
     "mailpitRequestFailed": "Mailpit could not complete the request: {message}",
     "mailpitSettingsRejected": "The Mailpit settings were not saved: {message}",
     "mailpitConnectionFailed": "The Mailpit connection test failed: {message}",
-    "agentImpersonation": "Agents cannot act while an admin impersonates a user."
+    "agentImpersonation": "Agents cannot act while an admin impersonates a user.",
+    "keyTaken": "A project with that key already exists.",
+    "projectNotFound": "That project no longer exists.",
+    "componentNotFound": "That service is not registered."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -5028,7 +5031,24 @@
       "remove_user_avatar": "Remove another person's avatar",
       "offboard_user": "Offboard a person",
       "delete_user": "Delete a person's account",
-      "bulk_delete_users": "Delete several accounts"
+      "bulk_delete_users": "Delete several accounts",
+      "create_project": "Create a project",
+      "update_project": "Change a project",
+      "delete_project": "Delete a project",
+      "list_project_groups": "List the project groups",
+      "create_project_group": "Create a project group",
+      "rename_project_group": "Rename a project group",
+      "reorder_project_group": "Move a project group",
+      "merge_project_groups": "Merge project groups",
+      "delete_project_group": "Delete a project group",
+      "list_project_members": "List a project's members",
+      "list_member_candidates": "List who can be added to a project",
+      "add_project_member": "Add a project member",
+      "remove_project_member": "Remove a project member",
+      "list_project_sources": "List a project's sources",
+      "add_project_source": "Add a service to a project's sources",
+      "remove_project_source": "Remove a service from a project's sources",
+      "set_component_branch": "Set a source's default branch"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5571,7 +5591,10 @@
       "get": "Get the mock time"
     },
     "projects": {
-      "list": "List projects"
+      "list": "List projects",
+      "add": "Create a project",
+      "edit": "Change a project",
+      "remove": "Delete a project"
     },
     "files": {
       "list": "List repository files"
@@ -5753,6 +5776,26 @@
       "get": "Get the Mailpit connection",
       "save": "Save the Mailpit connection",
       "test": "Test a Mailpit connection"
+    },
+    "projectGroups": {
+      "list": "List the project groups",
+      "create": "Create a project group",
+      "rename": "Rename a project group",
+      "reorder": "Move a project group",
+      "merge": "Merge project groups",
+      "delete": "Delete a project group"
+    },
+    "projectMembers": {
+      "list": "List a project's members",
+      "candidates": "List who can be added to a project",
+      "add": "Add a project member",
+      "remove": "Remove a project member"
+    },
+    "projectSources": {
+      "list": "List a project's sources",
+      "add": "Add a service to a project's sources",
+      "remove": "Remove a service from a project's sources",
+      "setComponentBranch": "Set a source's default branch"
     }
   }
 }

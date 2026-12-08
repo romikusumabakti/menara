@@ -2162,7 +2162,10 @@
     "mailpitRequestFailed": "تعذّر على Mailpit إكمال الطلب: {message}",
     "mailpitSettingsRejected": "لم تُحفظ إعدادات Mailpit: {message}",
     "mailpitConnectionFailed": "فشل اختبار اتصال Mailpit: {message}",
-    "agentImpersonation": "لا يمكن للوكلاء العمل أثناء انتحال مسؤول لهوية مستخدم."
+    "agentImpersonation": "لا يمكن للوكلاء العمل أثناء انتحال مسؤول لهوية مستخدم.",
+    "keyTaken": "يوجد مشروع بهذا المفتاح بالفعل.",
+    "projectNotFound": "هذا المشروع لم يعد موجودًا.",
+    "componentNotFound": "هذه الخدمة غير مسجلة."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -5028,7 +5031,24 @@
       "remove_user_avatar": "إزالة الصورة الرمزية لشخص آخر",
       "offboard_user": "إنهاء وصول شخص",
       "delete_user": "حذف حساب شخص",
-      "bulk_delete_users": "حذف عدة حسابات"
+      "bulk_delete_users": "حذف عدة حسابات",
+      "create_project": "إنشاء مشروع",
+      "update_project": "تعديل مشروع",
+      "delete_project": "حذف مشروع",
+      "list_project_groups": "عرض مجموعات المشاريع",
+      "create_project_group": "إنشاء مجموعة مشاريع",
+      "rename_project_group": "إعادة تسمية مجموعة مشاريع",
+      "reorder_project_group": "نقل مجموعة مشاريع",
+      "merge_project_groups": "دمج مجموعات المشاريع",
+      "delete_project_group": "حذف مجموعة مشاريع",
+      "list_project_members": "عرض أعضاء مشروع",
+      "list_member_candidates": "عرض من يمكن إضافتهم إلى مشروع",
+      "add_project_member": "إضافة عضو إلى مشروع",
+      "remove_project_member": "إزالة عضو من مشروع",
+      "list_project_sources": "عرض مصادر مشروع",
+      "add_project_source": "إضافة خدمة إلى مصادر مشروع",
+      "remove_project_source": "إزالة خدمة من مصادر مشروع",
+      "set_component_branch": "تعيين الفرع الافتراضي لمصدر"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5571,7 +5591,10 @@
       "get": "عرض الوقت المحاكى"
     },
     "projects": {
-      "list": "عرض المشاريع"
+      "list": "عرض المشاريع",
+      "add": "إنشاء مشروع",
+      "edit": "تعديل مشروع",
+      "remove": "حذف مشروع"
     },
     "files": {
       "list": "عرض ملفات المستودع"
@@ -5753,6 +5776,26 @@
       "get": "عرض اتصال Mailpit",
       "save": "حفظ اتصال Mailpit",
       "test": "اختبار اتصال Mailpit"
+    },
+    "projectGroups": {
+      "list": "عرض مجموعات المشاريع",
+      "create": "إنشاء مجموعة مشاريع",
+      "rename": "إعادة تسمية مجموعة مشاريع",
+      "reorder": "نقل مجموعة مشاريع",
+      "merge": "دمج مجموعات المشاريع",
+      "delete": "حذف مجموعة مشاريع"
+    },
+    "projectMembers": {
+      "list": "عرض أعضاء مشروع",
+      "candidates": "عرض من يمكن إضافتهم إلى مشروع",
+      "add": "إضافة عضو إلى مشروع",
+      "remove": "إزالة عضو من مشروع"
+    },
+    "projectSources": {
+      "list": "عرض مصادر مشروع",
+      "add": "إضافة خدمة إلى مصادر مشروع",
+      "remove": "إزالة خدمة من مصادر مشروع",
+      "setComponentBranch": "تعيين الفرع الافتراضي لمصدر"
     }
   }
 }

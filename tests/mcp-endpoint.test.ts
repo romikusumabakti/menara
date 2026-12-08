@@ -487,6 +487,14 @@ const WRITE_TOOLS = [
   "delete_issue_attachment",
   "acknowledge_failed_runs",
   "unacknowledge_runs",
+  // Batch 12b: projects, members and sources (the engineer's).
+  "create_project",
+  "update_project",
+  "add_project_member",
+  "remove_project_member",
+  "add_project_source",
+  "remove_project_source",
+  "set_component_branch",
 ];
 // What the UI asks only a session for (the person's own saved views).
 const SIGNED_IN_WRITE_TOOLS = [
@@ -530,6 +538,13 @@ const ADMIN_WRITE_TOOLS = [
   // integration:manage (variable templates) is admin-only.
   "set_variable_template",
   "delete_variable_template",
+  // project:create and project:delete are admin-only.
+  "delete_project",
+  "create_project_group",
+  "rename_project_group",
+  "reorder_project_group",
+  "merge_project_groups",
+  "delete_project_group",
 ];
 
 const callBody = (name: string, id = 1) => ({

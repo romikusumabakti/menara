@@ -1,15 +1,16 @@
 // `menara seed demo`: fictional sample data for beta instances — projects
 // with environments, placeholder servers, services, a month of deploy history,
-// staff, issues with descriptions, comment threads, test runs and attachments,
-// a knowledge base and finished Assistant chats — plus one sign-in account per
-// role. The sample files go to the instance's bucket before the transaction.
-// Everything is keyed by a fixed key and kept when present. Rows that hang off
-// a parent (deployments, revisions) are added only with a parent created in
-// the same run; the last step (seed-steps/content) fills in issues it can
-// prove are demo data, deduplicating per row (so a deleted content-step
-// comment comes back, a deleted fixture comment does not). So a second run
-// adds only what is missing; it never changes or deletes what a person
-// edited.
+// environment variables and their service templates, staff, issues with
+// descriptions, comment threads, test runs and attachments, a knowledge base
+// and finished Assistant chats — plus one sign-in account per role. The sample
+// files go to the instance's bucket before the transaction. Everything is
+// keyed by a fixed key and kept when present. Rows that hang off a parent
+// (deployments, revisions) are added only with a parent created in the same
+// run; the last step (seed-steps/content) fills in issues it can prove are
+// demo data, and the variables of the seed's environments, deduplicating per
+// row (so a deleted content-step comment comes back, a deleted fixture
+// comment does not). So a second run adds only what is missing; it never
+// changes or deletes what a person edited.
 import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -41,6 +42,9 @@ Creates (or keeps, when present) fictional demo data:
 - the Demo Membership, Demo Portal and Demo Accounting services
   (repositories under demo-org/, a placeholder CI connection, no apps) as
   the projects' services, with a deploy target per environment and service, and 30 days of finished builds and deployments;
+- variable templates for those services and each environment's variables
+  (plain, secret and generated, values on example.invalid; one QA
+  environment lacks a required one);
 - ten staff members @example.invalid who cannot sign in, project
   memberships, issues with markdown descriptions, comment threads (with
   mentions), labels, milestones, parent issues and QA test runs, the

@@ -1,7 +1,8 @@
 // What makes the demo issues look used: descriptions, comment threads with
 // the activity and notifications posting them leaves, QA test runs, the
 // DEMO/DEMOPORTAL milestones and parent links, file attachments, saved views
-// for the sign-in accounts, and more knowledge documents (content-files).
+// for the sign-in accounts, more knowledge documents (content-files), and
+// the demo environments' variables with their services' templates.
 //
 // Unlike the steps before it, this one also fills in an instance seeded by an
 // older release, so it touches only rows it can prove are demo data: issues of
@@ -11,12 +12,16 @@
 // the same text on the issue, a test run unless its note is there, a view
 // unless its owner has one by that name, an attachment unless the issue has
 // a file by that name, a document unless its slug is taken (in a demo
-// collection only). A deleted comment of its own comes back; a deleted
-// comment from the issue fixture (seed-steps/issues, written only with its
-// issue) does not.
+// collection only), a variable template unless its service has that name,
+// a variable unless its environment (a seeded one) has that name. A deleted
+// comment or variable of its own comes back; a deleted comment from the
+// issue fixture (seed-steps/issues, written only with its issue) does not.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   activityLog,
+  appComponents,
+  ciConnections,
+  environmentVariables,
   issueComments,
   issues,
   labels,
@@ -24,10 +29,18 @@ import {
   projectMembers,
   runs,
   savedViews,
+  serviceVariableTemplates,
   users,
 } from "@/lib/db/schema";
 import { issueKey, parseIssueKey } from "@/lib/issue-key";
 import { resolveMentions } from "@/lib/mentions";
+import {
+  appByKey,
+  DEMO_APPS,
+  DEMO_CI_CONNECTION,
+  DEMO_ENVIRONMENTS,
+  DEMO_PROJECTS,
+} from "../seed-data/catalog";
 import {
   DEMO_MILESTONE_ISSUES,
   DEMO_MILESTONES,
@@ -40,8 +53,9 @@ import {
   planTestRuns,
   SAVED_VIEWS,
 } from "../seed-data/content-issues";
+import { planVariables, templatesFor } from "../seed-data/content-variables";
 import type { DemoIssue, PersonRef } from "../seed-data/issues";
-import { addMinutes, notAfter, prng } from "../seed-data/random";
+import { addDays, addMinutes, notAfter, prng } from "../seed-data/random";
 import { seedIssueAttachments, seedKnowledgeContent } from "./content-files";
 import { count, personId, type SeedContext } from "./context";
 import { seedMilestones } from "./issues";
@@ -182,6 +196,7 @@ export async function seedDemoContent(
   }
   await seedSavedViews(ctx, roles);
   await seedKnowledgeContent(ctx, files.knowledge);
+  await seedVariables(ctx);
 }
 
 /** The org role of each person the seed knows. */
@@ -446,6 +461,96 @@ async function seedSavedViews(
         createdAt: addMinutes(ctx.now, -60 * 24 * 7),
       });
       count(ctx, "savedViews");
+    }
+  }
+}
+
+/**
+ * Variable templates for the demo services, and the variables of every demo
+ * environment, the way the Variables page stores them: plain values in
+ * clear, secret and generated ones encrypted. A template is added unless its
+ * service has one by that name, a variable unless its environment has one:
+ * what a person changed (or added) stays as it is.
+ */
+async function seedVariables(ctx: SeedContext): Promise<void> {
+  const { tx } = ctx;
+  // Demo services only: the catalog's keys on the placeholder CI connection.
+  const demoKeys = DEMO_APPS.flatMap((a) => a.components).map(
+    (c) => c.componentKey
+  );
+  const services = await tx
+    .select({ key: appComponents.componentKey })
+    .from(appComponents)
+    .innerJoin(
+      ciConnections,
+      eq(ciConnections.id, appComponents.ciConnectionId)
+    )
+    .where(
+      and(
+        inArray(appComponents.componentKey, demoKeys),
+        eq(ciConnections.name, DEMO_CI_CONNECTION.name),
+        eq(ciConnections.baseUrl, DEMO_CI_CONNECTION.baseUrl)
+      )
+    );
+  const demoServices = new Set(services.map((s) => s.key));
+  for (const component of DEMO_APPS.flatMap((a) => a.components)) {
+    if (!demoServices.has(component.componentKey)) continue;
+    const createdAt = addDays(ctx.now, -34);
+    const added = await tx
+      .insert(serviceVariableTemplates)
+      .values(
+        templatesFor(component).map((t) => ({
+          componentKey: component.componentKey,
+          ...t,
+          createdAt,
+          updatedAt: createdAt,
+        }))
+      )
+      .onConflictDoNothing({
+        target: [
+          serviceVariableTemplates.componentKey,
+          serviceVariableTemplates.name,
+        ],
+      })
+      .returning({ id: serviceVariableTemplates.id });
+    count(ctx, "variableTemplates", added.length);
+  }
+
+  // Set by the infra engineer when the environments were set up.
+  const infra = personId(ctx, "joko") ?? personId(ctx, "demo-infra");
+  for (const [index, project] of DEMO_PROJECTS.entries()) {
+    for (const { slug } of DEMO_ENVIRONMENTS) {
+      const env = ctx.environments.get(`${project.key}/${slug}`);
+      if (!env?.seeded) continue;
+      const at = addMinutes(addDays(ctx.now, -33), 60 + index * 10);
+      const planned = planVariables(
+        project,
+        slug,
+        appByKey(project.app).components,
+        env.id
+      );
+      const added = await tx
+        .insert(environmentVariables)
+        .values(
+          planned.map((v) => ({
+            environmentId: env.id,
+            name: v.name,
+            kind: v.kind,
+            // server/services/variables encode: plain in clear.
+            value: v.kind === "plain" ? v.value : ctx.encryptSecret(v.value),
+            updatedBy: infra,
+            createdAt: at,
+            updatedAt: at,
+          }))
+        )
+        .onConflictDoNothing({
+          target: [
+            environmentVariables.environmentId,
+            environmentVariables.name,
+          ],
+        })
+        .returning({ id: environmentVariables.id });
+      count(ctx, "variables", added.length);
     }
   }
 }

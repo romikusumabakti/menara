@@ -196,7 +196,9 @@ menara knowledge import <folder> --as <email> [--dry-run] [--update-visibility]
 
 **`seed demo`** fills a beta or test instance with fictional data: five
 projects with Dev/QA/Demo environments on placeholder `.invalid` servers, a
-month of finished deploys, issues with descriptions, comment threads,
+month of finished deploys, environment variables (plain, secret and
+generated) with the services' variable templates, issues with descriptions,
+comment threads,
 milestones and QA test runs, a small knowledge base, a few finished Assistant
 chats, staff who can't sign in, and one sign-in account per role with saved
 issue views and notifications. With object storage configured (`S3_ENDPOINT`

@@ -4,6 +4,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pgClient } from "@/lib/db";
+import { isEncrypted } from "@/lib/secrets";
 import {
   DEMO_ACCOUNTS,
   runSeed,
@@ -176,6 +178,8 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
         (select count(*) from knowledge_links)::int as links,
         (select count(*) from knowledge_attachments)::int as "knowledgeAssets",
         (select count(*) from issue_attachments)::int as attachments,
+        (select count(*) from environment_variables)::int as variables,
+        (select count(*) from service_variable_templates)::int as "variableTemplates",
         (select count(*) from assistant_conversations)::int as conversations,
         (select count(*) from assistant_messages)::int as "assistantMessages"`;
     return row as Record<string, number>;
@@ -224,6 +228,10 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
   });
 
   afterAll(async () => {
+    // The app's own pool, when a test used the services on this database.
+    if (process.env.DATABASE_URL?.endsWith(`/${dbName}`)) {
+      await pgClient().end();
+    }
     await sql?.end();
     await admin.unsafe(`drop database if exists ${dbName} with (force)`);
     await admin.end();
@@ -272,6 +280,11 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
       links: 3,
       knowledgeAssets: 0,
       attachments: 0,
+      // DEMOPORTAL and NPCP 14 per environment (DEMOPORTAL QA 13), BSAC 12;
+      // DEMO's real Dev none.
+      variables: 119,
+      // 11 per backend, 2 per frontend, on all 5 demo services.
+      variableTemplates: 37,
       // demo-admin's chats: the one pinned to DEMO (real here) is skipped.
       conversations: 2,
       assistantMessages: 4,
@@ -312,6 +325,8 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     expect(first.notifications).toBe(49);
     // DEMOPORTAL: 4 issues into its milestones, 2 children under a parent.
     expect(inserted.issueLinks).toBe(6);
+    expect(inserted.variables).toBe(119);
+    expect(inserted.variableTemplates).toBe(37);
     expect(lines).toEqual(
       expect.arrayContaining([
         "skipped DEMO (not demo data)",
@@ -346,6 +361,114 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     expect(lines.at(-1)).toBe("demo data added: nothing (already present)");
     // A later clock plans different times, but still nothing new.
     await seedDemo(db, options({ now: new Date("2026-12-24T08:00:00Z") }));
+    expect(await counts()).toEqual(first);
+  });
+
+  it("gives every demo environment its variables, secrets encrypted, hosts fictional", async () => {
+    const rows = await sql`
+      select p.key, e.slug, v.name, v.kind, v.value, v.updated_by is not null as "byPerson"
+      from environment_variables v
+      join environments e on e.id = v.environment_id
+      join projects p on p.id = e.project_id`;
+    const byEnv = Map.groupBy(rows, (r) => `${r.key}/${r.slug}`);
+    expect([...byEnv.keys()].sort()).toEqual(
+      ["BSAC", "DEMOPORTAL", "NPCP"].flatMap((k) =>
+        ["demo", "dev", "qa"].map((s) => `${k}/${s}`)
+      )
+    );
+    for (const [at, vars] of byEnv) {
+      expect(vars.length, at).toBeGreaterThanOrEqual(8);
+      expect(vars.length, at).toBeLessThanOrEqual(14);
+      expect(new Set(vars.map((v) => v.kind)), at).toEqual(
+        new Set(["plain", "secret", "generated"])
+      );
+    }
+    for (const r of rows) {
+      const at = `${r.key}/${r.slug} ${r.name}`;
+      expect(r.byPerson, at).toBe(true);
+      if (r.kind === "plain") {
+        expect(isEncrypted(r.value), at).toBe(false);
+        for (const [host] of r.value.matchAll(
+          /[a-z0-9-]+(\.[a-z0-9-]+)+(?=[/:]|$)/gi
+        )) {
+          expect(host, at).toMatch(/\.example\.invalid$/);
+        }
+      } else {
+        // Stored through ctx.encryptSecret, as the Variables page stores it.
+        expect(isEncrypted(r.value), at).toBe(true);
+      }
+    }
+    const templates = await sql`
+      select component_key, name, kind, required, default_value, generated_length
+      from service_variable_templates`;
+    expect(
+      templates.every(
+        (t) =>
+          (t.default_value === null || t.kind === "plain") &&
+          (t.generated_length === null || t.kind === "generated")
+      )
+    ).toBe(true);
+  });
+
+  it("keeps a variable and a template a person changed, and adds back a deleted variable", async () => {
+    const envId = (key: string, slug: string) => sql`
+      select e.id from environments e join projects p on p.id = e.project_id
+      where p.key = ${key} and e.slug = ${slug}`;
+    const [dev] = await envId("DEMOPORTAL", "dev");
+    const [npcp] = await envId("NPCP", "qa");
+    await sql`
+      update environment_variables set value = 'trace'
+      where environment_id = ${dev?.id} and name = 'LOG_LEVEL'`;
+    await sql`
+      update service_variable_templates set required = false, default_value = 'warn'
+      where component_key = 'demo-portal-backend' and name = 'LOG_LEVEL'`;
+    await sql`
+      delete from environment_variables
+      where environment_id = ${npcp?.id} and name = 'TZ'`;
+    const again = await seedDemo(db, options());
+    expect(again.variables).toBe(1);
+    expect(again.variableTemplates ?? 0).toBe(0);
+    const [level] = await sql`
+      select value from environment_variables
+      where environment_id = ${dev?.id} and name = 'LOG_LEVEL'`;
+    expect(level?.value).toBe("trace");
+    const [template] = await sql`
+      select required, default_value from service_variable_templates
+      where component_key = 'demo-portal-backend' and name = 'LOG_LEVEL'`;
+    expect(template).toEqual({ required: false, default_value: "warn" });
+    const [tz] = await sql`
+      select value from environment_variables
+      where environment_id = ${npcp?.id} and name = 'TZ'`;
+    expect(tz?.value).toBe("Asia/Jakarta");
+    expect(await counts()).toEqual(first);
+  });
+
+  it("leaves one required variable unset in one QA environment, as the Variables page reports it", async () => {
+    // The app's own services, on this database.
+    process.env.DATABASE_URL = `${base}/${dbName}`;
+    const { accessScopeForUser } = await import("@/lib/access-scope");
+    const { applyTemplateFor } = await import("@/server/services/variables");
+    const [adminUser] = await sql`
+      select id from users where email = 'demo-admin@example.invalid'`;
+    const scope = await accessScopeForUser(adminUser?.id);
+    const envs = await sql`
+      select e.id, p.key || '/' || e.slug as at from environments e
+      join projects p on p.id = e.project_id
+      where p.key in ('DEMOPORTAL', 'NPCP', 'BSAC') order by at`;
+    expect(envs).toHaveLength(9);
+    const reported: Record<string, string[]> = {};
+    for (const env of envs) {
+      // Fill from template: every template variable is there already, so it
+      // adds nothing and reports what it cannot fill.
+      const { added, missing, conflicts } = await applyTemplateFor(
+        scope,
+        env.id
+      );
+      expect(added, env.at).toEqual([]);
+      expect(conflicts, env.at).toEqual([]);
+      if (missing.length > 0) reported[env.at] = missing;
+    }
+    expect(reported).toEqual({ "DEMOPORTAL/qa": ["MAIL_PASSWORD"] });
     expect(await counts()).toEqual(first);
   });
 

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { resolveMentions } from "@/lib/mentions";
 import {
+  isReservedVariableName,
+  variableNameSchema,
+  variableValueSchema,
+} from "@/lib/variables/validation";
+import {
+  appByKey,
+  DEMO_ENVIRONMENTS,
+  DEMO_PROJECTS,
+} from "@/scripts/cli/seed-data/catalog";
+import {
   COMMENTERS,
   DEMO_MILESTONE_ISSUES,
   DEMO_PARENT,
@@ -12,6 +22,13 @@ import {
   planComments,
   planTestRuns,
 } from "@/scripts/cli/seed-data/content-issues";
+import {
+  BACKEND_TEMPLATES,
+  FRONTEND_TEMPLATES,
+  MISSING_REQUIRED,
+  planVariables,
+  templatesFor,
+} from "@/scripts/cli/seed-data/content-variables";
 import type { PersonRef } from "@/scripts/cli/seed-data/issues";
 
 // The plan behind seedDemoContent; the scratch suite (cli-seed.test.ts)
@@ -196,5 +213,112 @@ describe("demo milestones and parents", () => {
     expect(planned.every((n) => numbers.has(n))).toBe(true);
     expect(numbers.has(DEMO_PARENT.parent)).toBe(true);
     expect(DEMO_PARENT.children.every((n) => numbers.has(n))).toBe(true);
+  });
+});
+
+describe("demo environment variables", () => {
+  const envs = DEMO_PROJECTS.flatMap((project) =>
+    DEMO_ENVIRONMENTS.map((e) => ({
+      project,
+      slug: e.slug,
+      components: appByKey(project.app).components,
+      at: `${project.key}/${e.slug}`,
+    }))
+  );
+  const plan = (e: (typeof envs)[number], seed = `seed-${e.at}`) =>
+    planVariables(e.project, e.slug, e.components, seed);
+  // Spelled out, as in naming-guard.test.ts, so this file does not say it.
+  const productWord = new RegExp(["p", "a", "n", "e", "l"].join(""), "i");
+
+  it("is deterministic per environment seed, and differs between seeds", () => {
+    for (const e of envs) expect(plan(e)).toEqual(plan(e));
+    const [a] = envs;
+    if (!a) throw new Error("no demo environments");
+    const secretOf = (seed: string) =>
+      plan(a, seed).find((v) => v.name === "DB_PASSWORD")?.value;
+    expect(secretOf("one")).not.toBe(secretOf("two"));
+  });
+
+  it("plans 8–14 valid variables of every kind per environment", () => {
+    for (const e of envs) {
+      const vars = plan(e);
+      expect(vars.length, e.at).toBeGreaterThanOrEqual(8);
+      expect(vars.length, e.at).toBeLessThanOrEqual(14);
+      expect(new Set(vars.map((v) => v.name)).size, e.at).toBe(vars.length);
+      expect(new Set(vars.map((v) => v.kind)), e.at).toEqual(
+        new Set(["plain", "secret", "generated"])
+      );
+      for (const v of vars) {
+        expect(variableNameSchema().safeParse(v.name).success, v.name).toBe(
+          true
+        );
+        expect(isReservedVariableName(v.name)).toBe(false);
+        expect(variableValueSchema.safeParse(v.value).success, v.name).toBe(
+          true
+        );
+      }
+    }
+  });
+
+  it("fits values to the environment and keeps hosts fictional", () => {
+    for (const e of envs) {
+      const vars = new Map(plan(e).map((v) => [v.name, v]));
+      expect(vars.get("APP_URL")?.value).toBe(
+        `https://${e.project.key.toLowerCase()}-${e.slug}.example.invalid`
+      );
+      expect(vars.get("DB_HOST")?.value).toBe(`db-${e.slug}.example.invalid`);
+      for (const v of vars.values()) {
+        expect(v.value).not.toMatch(productWord);
+        if (v.kind !== "plain") continue;
+        for (const [host] of v.value.matchAll(
+          /[a-z0-9-]+(\.[a-z0-9-]+)+(?=[/:]|$)/gi
+        )) {
+          expect(host, `${e.at} ${v.name}`).toMatch(/\.example\.invalid$/);
+        }
+      }
+      expect(vars.get("JWT_SECRET")?.value).toMatch(/^[A-Za-z0-9_-]{48}$/);
+    }
+    const levels = envs
+      .filter((e) => e.project.key === "BSAC")
+      .map((e) => plan(e).find((v) => v.name === "LOG_LEVEL")?.value);
+    expect(levels).toEqual(["debug", "info", "warn"]);
+  });
+
+  it("defines templates the way the Variables page accepts them", () => {
+    for (const t of [...BACKEND_TEMPLATES, ...FRONTEND_TEMPLATES]) {
+      expect(variableNameSchema().safeParse(t.name).success, t.name).toBe(true);
+      expect(t.description).not.toMatch(productWord);
+      if (t.defaultValue !== null) {
+        expect(t.kind, t.name).toBe("plain");
+        expect(t.defaultValue).not.toContain("{host}");
+      }
+      if (t.generatedLength !== null) {
+        expect(t.kind, t.name).toBe("generated");
+        expect(t.generatedLength).toBeGreaterThanOrEqual(16);
+        expect(t.generatedLength).toBeLessThanOrEqual(128);
+      }
+    }
+    // A backend and a frontend never define the same name (no conflict).
+    const backend = new Set(BACKEND_TEMPLATES.map((t) => t.name));
+    expect(FRONTEND_TEMPLATES.some((t) => backend.has(t.name))).toBe(false);
+  });
+
+  it("fills every required template variable but one, in one QA environment", () => {
+    const gaps = envs.flatMap((e) => {
+      const names = new Set(plan(e).map((v) => v.name));
+      return e.components
+        .flatMap(templatesFor)
+        .filter((t) => t.required && !names.has(t.name))
+        .map((t) => ({ at: e.at, name: t.name }));
+    });
+    expect(gaps).toEqual([
+      { at: MISSING_REQUIRED.environment, name: MISSING_REQUIRED.name },
+    ]);
+    expect(MISSING_REQUIRED.environment).toMatch(/\/qa$/);
+    const missing = [...BACKEND_TEMPLATES, ...FRONTEND_TEMPLATES].find(
+      (t) => t.name === MISSING_REQUIRED.name
+    );
+    // A secret: Fill from template cannot fill it, so the warning stays.
+    expect(missing?.kind).toBe("secret");
   });
 });

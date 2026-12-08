@@ -221,6 +221,55 @@ describe("ApprovalCard", () => {
     expect(container.textContent).toContain(messages.strongSignIn.refusal);
   });
 
+  it("sends the person to the approval's page to read a sealed command before approving", async () => {
+    await render(
+      <ApprovalCard
+        approval={approval({
+          actionId: "commands.run",
+          summary: {
+            titleKey: "actions.commands.run",
+            params: { serverId: "s1", timeoutSeconds: 60 },
+            target: "acme-node (10.0.0.5)",
+            hidden: ["command"],
+          },
+          reasons: ["strong", "command"],
+          strong: true,
+        })}
+        href="/approvals/0193a000-0000-7000-8000-000000000001"
+      />
+    );
+    expect(button("Approve")).toBeUndefined();
+    expect(button("Deny")).toBeDefined();
+    const review = [...container.querySelectorAll("a")].find(
+      (a) => a.textContent?.trim() === "Review"
+    );
+    expect(review?.getAttribute("href")).toBe(
+      "/approvals/0193a000-0000-7000-8000-000000000001"
+    );
+    expect(container.textContent).toContain(
+      "Open the approval to read its command in full before you approve."
+    );
+  });
+
+  it("shows the owner the command verbatim, lines kept, with Approve", async () => {
+    const command =
+      "PGPASSWORD=hunter2 psql -c 'select 1'\nsystemctl restart app";
+    await render(
+      <ApprovalCard
+        approval={approval({
+          actionId: "commands.run",
+          summary: {
+            titleKey: "actions.commands.run",
+            params: { serverId: "s1", timeoutSeconds: 60, command },
+          },
+          strong: false,
+        })}
+      />
+    );
+    expect(container.textContent).toContain(command);
+    expect(button("Approve")).toBeDefined();
+  });
+
   it("disables the decision once the approval has lapsed", async () => {
     await render(
       <ApprovalCard

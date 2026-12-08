@@ -35,7 +35,9 @@ import { signOut } from "@/web/sign-out";
 // waits. The approval page, the pending list and the Assistant's chat card
 // (`compact`) all render this. Approve/Deny only while it is pending and
 // unexpired; a `strong` approval on a weak session shows the strong sign-in
-// guidance in place of Approve (the server refuses it anyway).
+// guidance in place of Approve (the server refuses it anyway). A list's card
+// whose sealed params (a command) it does not carry sends the person to the
+// approval's page to read them before approving.
 //
 // A strong-read grant (kind `strongReads`) says what it allows (reads that
 // need a strong sign-in, for 30 minutes, nothing else) and, once approved,
@@ -92,6 +94,7 @@ export function ApprovalCard({
     (approval.strong && !isStrongSignIn(me?.session.signInMethod));
 
   const { titleKey, params, target } = approval.summary;
+  const hidden = approval.summary.hidden ?? [];
   const title = tRoot.has(titleKey as never)
     ? tRoot(titleKey as never, params as never)
     : approval.actionId;
@@ -255,6 +258,11 @@ export function ApprovalCard({
             </ul>
           </div>
         ) : null}
+        {pending && !lapsed && hidden.length > 0 ? (
+          <p className="text-pretty text-muted-foreground">
+            {t("openToReview", { fields: hidden.join(", ") })}
+          </p>
+        ) : null}
         {pending && !lapsed && needsStrongSignIn ? (
           <StrongSignInGuidance approvalId={approval.id} />
         ) : null}
@@ -269,7 +277,15 @@ export function ApprovalCard({
           >
             {t("deny")}
           </Button>
-          {needsStrongSignIn ? null : (
+          {hidden.length > 0 ? (
+            <Button
+              size={compact ? "sm" : "default"}
+              nativeButton={false}
+              render={<Link href={href ?? `/approvals/${approval.id}`} />}
+            >
+              {t("review")}
+            </Button>
+          ) : needsStrongSignIn ? null : (
             <Button
               size={compact ? "sm" : "default"}
               disabled={busy || lapsed}

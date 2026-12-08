@@ -162,7 +162,9 @@ const { REDACTED_LINE } = await import("@/lib/assistant/secret-filter");
 const { canonicalInputHash } = await import("@/lib/actions/input-hash");
 const { MASKED_VALUE } = await import("@/lib/secret-values");
 const { runRemoteCommandCapped } = await import("@/lib/ssh");
-const { remoteCommandLine } = await import("@/server/services/server-commands");
+const { commandForDisplay, remoteCommandLine } = await import(
+  "@/server/services/server-commands"
+);
 
 function scopeOf(orgRole: OrgRole): AccessScope {
   return {
@@ -240,16 +242,15 @@ describe("the run_command action", () => {
     expect(approvals.requestApproval).toHaveBeenCalledWith(
       expect.objectContaining({ reasons: ["strong", "command"], strong: true })
     );
-    const summary = def().summary({
-      serverId: SERVER,
-      command: `PGPASSWORD=${SECRET} psql -c 'select 1'\nsystemctl restart app`,
-    });
-    expect(summary.params).toEqual({
-      serverId: SERVER,
-      command: `PGPASSWORD=${MASKED_VALUE} psql -c 'select 1'\nsystemctl restart app`,
-      timeoutSeconds: 60,
-    });
+    const command = `PGPASSWORD=${SECRET} psql -c 'select 1'\nsystemctl restart app`;
+    const summary = def().summary({ serverId: SERVER, command });
+    // The shared summary (the list, the row's plain columns) has no command;
+    // the approver reads it verbatim from the sealed params (store-encrypted).
+    expect(summary.params).toEqual({ serverId: SERVER, timeoutSeconds: 60 });
     expect(JSON.stringify(summary)).not.toContain(SECRET);
+    expect(def().summarySealed?.({ serverId: SERVER, command })).toEqual({
+      command,
+    });
     expect(state.commands).toEqual([]);
   });
 
@@ -272,9 +273,9 @@ describe("the run_command action", () => {
       { ...base, cwd: "logs" },
       { ...base, timeoutSeconds: 61 },
     ];
-    // The masked command is the same for the first variant: the hash is not.
-    expect(def().summary(def().input.parse(variants[0])).params.command).toBe(
-      def().summary(def().input.parse(base)).params.command
+    // The audit's masked command is the same for the first variant: the hash is not.
+    expect(commandForDisplay(variants[0]!.command)).toBe(
+      commandForDisplay(base.command)
     );
     for (const variant of variants) {
       expect(hashOf(variant), JSON.stringify(variant)).not.toBe(hashOf(base));

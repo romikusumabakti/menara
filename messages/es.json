@@ -5568,7 +5568,9 @@
     },
     "revoke": "Revocar",
     "revoked": "Revocado. El agente tiene que volver a pedirlo.",
-    "revokeFailed": "No se pudo revocar el acceso."
+    "revokeFailed": "No se pudo revocar el acceso.",
+    "openToReview": "Abre la aprobación para leer su {fields} completo antes de aprobar.",
+    "review": "Revisar"
   },
   "actions": {
     "dbClient": {

@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -512,6 +513,53 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     );
     expect(view.status).toBe("approved");
     expect(await row(out.id)).toMatchObject({ decidedBy: OWNER });
+  });
+
+  it("keeps a run_command's command encrypted in the row, verbatim for its owner only, out of the list", async () => {
+    process.env.SECRETS_KEY ??= randomBytes(32).toString("base64");
+    const { COMMAND_ACTIONS } = await import("@/lib/actions/areas/commands");
+    const run = COMMAND_ACTIONS.find((def) => def.id === "commands.run");
+    if (!run) throw new Error("missing commands.run");
+    const SECRET = "hunter2-live-db-password";
+    const command = `PGPASSWORD=${SECRET} psql -c 'select 1'\nsystemctl restart app`;
+    const commandInput = {
+      serverId: "0197f3a0-1b2c-7def-8000-0123456789a1",
+      command,
+    };
+    const out = await store.requestApproval({
+      scope,
+      via: mcp,
+      action: run,
+      input: commandInput,
+      inputHash: canonicalInputHash(run.id, commandInput),
+      reasons: ["strong", "command"],
+      strong: true,
+    });
+    // Nothing in the row, its notification or its activity holds the text.
+    const raw = psql(DB_NAME, [
+      "-At",
+      "-c",
+      `select a::text from agent_approvals a where id = '${out.id}'`,
+    ]);
+    expect(raw).toContain("enc:v1:");
+    for (const text of [
+      raw,
+      JSON.stringify(await d.select().from(schema.notifications)),
+      JSON.stringify(await d.select().from(schema.activityLog)),
+    ]) {
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toContain("psql");
+    }
+    const owned = await decisions.getApprovalFor(session(OWNER), out.id);
+    expect(owned.summary.params.command).toBe(command);
+    expect(owned.summary.sealed).toBeUndefined();
+    const [listed] = await decisions.listPendingApprovals(session(OWNER));
+    expect(listed?.summary.hidden).toEqual(["command"]);
+    expect(listed?.summary.sealed).toBeUndefined();
+    expect(JSON.stringify(listed)).not.toContain("psql");
+    await expect(
+      decisions.getApprovalFor(session(OTHER), out.id)
+    ).rejects.toMatchObject({ status: 404 });
   });
 
   it("hides an approval from anyone but its owner", async () => {

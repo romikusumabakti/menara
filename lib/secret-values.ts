@@ -1,10 +1,13 @@
 import { TOKEN_PATTERNS } from "@/lib/assistant/secret-filter";
 
-// Text a person must read to decide on it (a command an agent asks to run, a
-// file it asks to write), shown with only the secret VALUES masked in place:
-// everything around a value stays visible, so a credential never hides what
-// runs or what is written (lib/assistant/secret-filter#redactSecretLines,
-// which replaces whole lines, is for text nobody approves).
+// Text kept after the fact (a command's activity row, the Assistant's tool
+// parts and audit; a file's preview on its approval) with only the secret
+// VALUES masked in place: everything around a value stays visible
+// (lib/assistant/secret-filter#redactSecretLines replaces whole lines). A
+// command's approval never uses it: the approver reads the command
+// verbatim (ApprovalSummary.sealed), since no masking is sure to hide
+// nothing that runs. Values that may be what runs stay shown: a non-token,
+// a path, a helper or command key's, a variable the text expands later.
 //
 // Masked: the value of a secret-named assignment or option
 // (`PGPASSWORD=…`, `--password=…`, `--token …`, `"api_key": "…"`), an
@@ -54,7 +57,7 @@ const TOKEN_SAFE = /^[A-Za-z0-9._~+/=:@%-]+$/;
  * `RESTIC_PASSWORD_COMMAND`, msmtp `passwordeval`), not the secret itself.
  */
 const SHOWN_KEY =
-  /(?:file|dir|path|command|cmd|helper|eval|exec|program|prog|script|hook)$/i;
+  /(?:file|dir|path|command|cmd|helper|eval|exec|program|prog|script|hook|process)$/i;
 
 /** A path or an executable reference (`/…`, `./…`, `../…`, `~…`). */
 const PATH_LIKE = /^(?:\/|\.\.?\/|~)/;
@@ -87,6 +90,12 @@ function maskKeyBodies(lines: string[]): string[] {
   return out;
 }
 
+/** The text expands `key` as a variable (`$KEY`, `${KEY}`): it may run. */
+function expandedLater(text: string, key: string): boolean {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return false;
+  return new RegExp(`\\$(?:\\{)?${key}(?![A-Za-z0-9_])`).test(text);
+}
+
 export function maskSecretValues(text: string): string {
   let out = maskKeyBodies(text.split("\n")).join("\n");
   out = out.replace(PEM_MARKER, MASKED_VALUE);
@@ -103,7 +112,7 @@ export function maskSecretValues(text: string): string {
   out = out.replace(
     ASSIGNMENT,
     (_m, key: string, sep: string, value: string) =>
-      `${key}${sep}${maskValue(key, value)}`
+      `${key}${sep}${expandedLater(text, key) ? value : maskValue(key, value)}`
   );
   out = out.replace(OPTION, (_m, key: string, sep: string, value: string) =>
     value.startsWith("-")

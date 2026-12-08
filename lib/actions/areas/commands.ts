@@ -67,17 +67,19 @@ const run = defineAction({
   mcpName: "run_command",
   mcpTitle: "Run a command on a server",
   inputDisplay: { command: commandForDisplay },
+  // The approver reads the command verbatim (no masking can be trusted to
+  // hide nothing that runs): sealed, shown on its owner's approval page only.
   summary: (input) => ({
     titleKey: "actions.commands.run",
     params: definedParams({
       serverId: input.serverId,
-      command: commandForDisplay(input.command),
       cwd: input.cwd,
       timeoutSeconds:
         input.timeoutSeconds ?? SERVER_COMMAND_DEFAULT_TIMEOUT_SECONDS,
     }),
   }),
   summaryTarget: (input) => serverForDisplay(input.serverId),
+  summarySealed: (input) => ({ command: input.command }),
   run: (scope, input, ctx) =>
     runServerCommandFor(scope, input, writeViaOf(ctx)),
 });

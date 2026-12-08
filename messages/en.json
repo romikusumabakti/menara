@@ -5568,7 +5568,9 @@
     },
     "revoke": "Revoke",
     "revoked": "Revoked. The agent has to ask again.",
-    "revokeFailed": "Could not revoke the access."
+    "revokeFailed": "Could not revoke the access.",
+    "openToReview": "Open the approval to read its {fields} in full before you approve.",
+    "review": "Review"
   },
   "actions": {
     "dbClient": {

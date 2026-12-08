@@ -33,6 +33,7 @@ import {
 import { errorSummary } from "@/lib/error-summary";
 import { createNotification } from "@/lib/notifications";
 import { ORG_ROLES } from "@/lib/permissions";
+import { decryptSecret, encryptSecret } from "@/lib/secrets";
 
 // The agent_approvals store (spec Goal 3). An agent call that needs the
 // person's approval opens one row bound to the person, the channel and its
@@ -222,14 +223,45 @@ export async function requestApproval(input: {
   );
 }
 
-/** The action's approval summary, with the target it looks up (if any). */
+/**
+ * The action's approval summary, with the target it looks up (if any) and
+ * its sealed params encrypted under the instance's secrets key.
+ */
 async function summaryOf(
   action: ActionDefinition,
   input: unknown
 ): Promise<ApprovalSummary> {
   const summary = action.summary(input);
   const target = await action.summaryTarget?.(input);
-  return target ? { ...summary, target } : summary;
+  const sealed = action.summarySealed?.(input);
+  return {
+    ...summary,
+    ...(target && { target }),
+    ...(sealed && {
+      sealed: Object.fromEntries(
+        Object.entries(sealed).map(([key, value]) => [
+          key,
+          encryptSecret(value),
+        ])
+      ),
+    }),
+  };
+}
+
+/** The owner's approval page: sealed params decrypted into `params`. */
+function openedSummary(summary: ApprovalSummary): ApprovalSummary {
+  const { sealed, hidden: _hidden, ...rest } = summary;
+  if (!sealed) return rest;
+  const opened = Object.fromEntries(
+    Object.entries(sealed).map(([key, value]) => [key, decryptSecret(value)])
+  );
+  return { ...rest, params: { ...rest.params, ...opened } };
+}
+
+/** A list's summary: sealed params left out, named in `hidden`. */
+function listedSummary(summary: ApprovalSummary): ApprovalSummary {
+  const { sealed, hidden: _hidden, ...rest } = summary;
+  return sealed ? { ...rest, hidden: Object.keys(sealed) } : rest;
 }
 
 type OpenedApproval = {
@@ -653,10 +685,14 @@ const viewFields = {
 
 type ViewRow = Awaited<ReturnType<typeof selectViews>>[number];
 
-function toView(row: ViewRow): ApprovalView {
+function toView(
+  row: ViewRow,
+  summary: (summary: ApprovalSummary) => ApprovalSummary
+): ApprovalView {
   const { environmentId, environmentName, environmentKind, ...rest } = row;
   return {
     ...rest,
+    summary: summary(rest.summary),
     environment:
       environmentId && environmentName !== null
         ? { id: environmentId, name: environmentName, kind: environmentKind }
@@ -688,7 +724,7 @@ export async function findOwnedApproval(
     .limit(1);
   if (!row) return null;
   const { lapsed, ...view } = row;
-  return { view: toView(view), lapsed };
+  return { view: toView(view, openedSummary), lapsed };
 }
 
 /** The owner's approvals still waiting for them, newest first. */
@@ -702,7 +738,7 @@ export async function listOpenApprovals(
       gt(agentApprovals.expiresAt, sql`now()`)
     )
   ).orderBy(desc(agentApprovals.createdAt), desc(agentApprovals.id));
-  return rows.map(toView);
+  return rows.map((row) => toView(row, listedSummary));
 }
 
 /**

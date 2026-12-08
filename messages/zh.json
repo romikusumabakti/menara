@@ -5568,7 +5568,9 @@
     },
     "revoke": "撤销",
     "revoked": "已撤销。智能体需要重新申请。",
-    "revokeFailed": "无法撤销该访问权限。"
+    "revokeFailed": "无法撤销该访问权限。",
+    "openToReview": "请打开此审批，完整阅读其 {fields} 后再批准。",
+    "review": "查看"
   },
   "actions": {
     "dbClient": {

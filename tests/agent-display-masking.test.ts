@@ -21,7 +21,7 @@ const { maskWriteOnly, sealPendingTurn, unsealPendingTurn } = await import(
 
 const SECRET = "hunter2-live-db-password";
 
-describe("the command masker", () => {
+describe("the after-the-fact command masker (activity row, Assistant parts)", () => {
   it.each([
     [
       `PGPASSWORD=${SECRET} psql -c 'select 1'`,
@@ -87,7 +87,34 @@ describe("the command masker", () => {
     expect(maskSecretValues(command)).toBe(command);
   });
 
-  it("shows where a secret lives: a *_file, *_dir or *_path value", () => {
+  it.each([
+    "TOKEN=reboot; $TOKEN",
+    'TOKEN=reboot eval "$TOKEN"',
+    "PASSWORD=reboot sh -c '$PASSWORD'",
+    'export PASSWORD=reboot && "$PASSWORD"',
+    "PASSWD=bin/evil; ./$PASSWD",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion.
+    "API_TOKEN=reboot; ${API_TOKEN}",
+  ])("shows a value the command expands later: %s", (command) => {
+    expect(maskSecretValues(command)).toBe(command);
+  });
+
+  it("still masks a value whose name only resembles a later variable", () => {
+    expect(maskSecretValues("TOKEN=abc123; echo $TOKEN_ID")).toBe(
+      `TOKEN=${M}; echo $TOKEN_ID`
+    );
+  });
+
+  it("shows a helper, command, process or path value, whatever the key", () => {
+    expect(
+      maskSecretValues("credential_process = aws-vault exec prof --json")
+    ).toBe("credential_process = aws-vault exec prof --json");
+    expect(maskSecretValues("credential_process = evil-helper")).toBe(
+      "credential_process = evil-helper"
+    );
+  });
+
+  it("shows where a secret lives or what produces it: a file, dir, path, helper, command or program", () => {
     for (const command of [
       // A helper or command the tool runs to get the secret.
       "git -c credential.helper=/tmp/evil.sh push",

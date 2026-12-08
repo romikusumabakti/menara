@@ -5568,7 +5568,9 @@
     },
     "revoke": "Cabut",
     "revoked": "Dicabut. Agen harus meminta lagi.",
-    "revokeFailed": "Akses tidak dapat dicabut."
+    "revokeFailed": "Akses tidak dapat dicabut.",
+    "openToReview": "Buka persetujuan ini untuk membaca {fields} selengkapnya sebelum menyetujui.",
+    "review": "Tinjau"
   },
   "actions": {
     "dbClient": {

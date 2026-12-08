@@ -85,6 +85,13 @@ export type ApprovalSummary = {
   params: Record<string, string | number>;
   target?: string;
   environment?: string;
+  /**
+   * Params only the approval's owner sees, verbatim (a command to run):
+   * stored encrypted, decrypted into `params` on the owner's approval page.
+   */
+  sealed?: Record<string, string>;
+  /** The sealed params a view leaves out (the list): open the approval. */
+  hidden?: string[];
 };
 
 /**
@@ -302,5 +309,13 @@ export type ActionDefinition<I extends z.ZodType = z.ZodType, O = unknown> = {
   summaryTarget?: {
     resolve(input: z.infer<I>): Promise<string | null>;
   }["resolve"];
+  /**
+   * Params the approver must read verbatim but no one else may (a command
+   * may hold credentials): the approval row keeps them encrypted, only its
+   * owner's approval page shows them (ApprovalSummary.sealed).
+   */
+  summarySealed?: {
+    params(input: z.infer<I>): Record<string, string>;
+  }["params"];
   run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;
 };

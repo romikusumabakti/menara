@@ -1,6 +1,7 @@
 // Knowledge documents the content step adds to the demo collections: more
-// how-tos and technical notes, one with an embedded diagram and one linking a
-// report attached to a demo issue. Indonesian, fictional, in the editor's
+// how-tos and technical notes, one with an embedded diagram (knowledge
+// supports image assets only, so no document carries another kind of file).
+// Indonesian, fictional, in the editor's
 // stored format (markdown; an image is `![alt](/api/knowledge/asset/<id>)`,
 // as the editor saves an uploaded image).
 import type { DemoFileName } from "./files";
@@ -10,12 +11,11 @@ const F = "```";
 
 export interface ContentDocument extends Omit<DemoDocument, "content"> {
   /**
-   * A stored file the body points at: an image embedded through the
-   * knowledge asset route, or an issue attachment linked for download. The
-   * document waits (is not added) until the file is stored.
+   * An image the body embeds through the knowledge asset route. The document
+   * waits (is not added) until the image is stored.
    */
-  file?: { name: DemoFileName; as: "image" | "attachment" };
-  /** The body; `url` is the file's link when `file` is set. */
+  image?: DemoFileName;
+  /** The body; `url` is the image's link when `image` is set. */
   content: (url: string) => string;
 }
 
@@ -24,9 +24,6 @@ export const knowledgeImage = (alt: string, url: string) => `![${alt}](${url})`;
 
 export const knowledgeAssetUrl = (id: string) =>
   `/api/knowledge/asset/${id.toLowerCase()}`;
-
-export const issueAttachmentUrl = (id: string) =>
-  `/api/issues/attachments/${id}`;
 
 export const CONTENT_DOCUMENTS: readonly ContentDocument[] = [
   {
@@ -37,7 +34,7 @@ export const CONTENT_DOCUMENTS: readonly ContentDocument[] = [
     author: "fajar",
     daysAgo: 22,
     published: true,
-    file: { name: "diagram", as: "image" },
+    image: "diagram",
     content: (url) => `# Diagram alur rilis Dev, QA dan Demo
 
 Setiap build berjalan dari kiri ke kanan. Sebuah tag hanya naik ke environment berikutnya setelah lolos di environment sebelumnya.
@@ -61,15 +58,13 @@ Langkah rinci deploy ke QA ada di [Alur rilis ke environment QA](/knowledge/demo
     project: "NPCP",
     daysAgo: 6,
     published: true,
-    file: { name: "report", as: "attachment" },
-    content: (url) => `# Hasil uji regresi rilis 2.1
+    content: () => `# Hasil uji regresi rilis 2.1
 
 Uji regresi kandidat rilis **2.1.0-rc.2** selesai di environment QA.
 
 - 48 skenario dijalankan: 45 lulus, 2 gagal, 1 ditunda.
 - Dua skenario yang gagal sudah dibuatkan issue dan ditautkan ke milestone rilis.
-
-Laporan lengkap: [laporan-uji-regresi.pdf](${url})
+- Laporan lengkap terlampir di issue uji regresi rilis 2.1.
 
 Checklist yang dipakai ada di [Checklist uji regresi portal peserta](/knowledge/demo-checklist-uji-regresi-portal).`,
   },

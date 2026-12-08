@@ -32,6 +32,7 @@ import {
   DEMO_MILESTONE_ISSUES,
   DEMO_MILESTONES,
   DEMO_PARENT,
+  DEMO_PROJECT_KEYS,
   descriptionFor,
   fixtureIssues,
   fixtureSet,
@@ -39,7 +40,6 @@ import {
   planTestRuns,
   SAVED_VIEWS,
 } from "../seed-data/content-issues";
-import type { DemoFileName } from "../seed-data/files";
 import type { DemoIssue, PersonRef } from "../seed-data/issues";
 import { addMinutes, notAfter, prng } from "../seed-data/random";
 import { seedIssueAttachments, seedKnowledgeContent } from "./content-files";
@@ -55,12 +55,15 @@ export type StoredFile = {
   sizeBytes: number;
 };
 
+/**
+ * The objects stored for this run: attachments by `<projectKey>/<number>/<file>`
+ * and document images by `<slug>/<file>` (content-files attachmentSlot,
+ * imageSlot).
+ */
 export type SeededFiles = {
   attachments: Map<string, StoredFile>;
   knowledge: Map<string, StoredFile>;
 };
-
-const PROJECT_KEYS = ["DEMO", "DEMOPORTAL", "NPMB", "NPCP", "BSAC"] as const;
 
 const MINUTE = 60_000;
 // A thread spreads over at least this long (resolved the same day or not).
@@ -94,11 +97,8 @@ export async function seedDemoContent(
     DEMO_ACCOUNTS.flatMap((a) => ctx.people.get(a.name)?.id ?? [])
   );
   const roles = await rolesOf(ctx);
-  // The attachment id of each planned file, from the first demo issue that
-  // has it (a knowledge document links the report).
-  const attached = new Map<DemoFileName, string>();
 
-  for (const key of PROJECT_KEYS) {
+  for (const key of DEMO_PROJECT_KEYS) {
     const project = ctx.projects.get(key);
     const set = fixtureSet(key);
     if (!project || !set) continue;
@@ -161,10 +161,11 @@ export async function seedDemoContent(
         accounts,
       });
       await seedTestRuns(ctx, key, row, fixture);
-      const ids = await seedIssueAttachments(
+      await seedIssueAttachments(
         ctx,
         {
           id: row.id,
+          projectKey: key,
           number: row.number,
           key: keyOf(key, row),
           set,
@@ -173,9 +174,6 @@ export async function seedDemoContent(
         files.attachments,
         (userId) => visibleIds.has(userId) && accounts.has(userId)
       );
-      for (const [name, id] of ids) {
-        if (!attached.has(name)) attached.set(name, id);
-      }
     }
 
     if (set === "DEMO") {
@@ -183,7 +181,7 @@ export async function seedDemoContent(
     }
   }
   await seedSavedViews(ctx, roles);
-  await seedKnowledgeContent(ctx, files.knowledge, attached);
+  await seedKnowledgeContent(ctx, files.knowledge);
 }
 
 /** The org role of each person the seed knows. */

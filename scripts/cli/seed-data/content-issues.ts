@@ -17,6 +17,15 @@ import { between, prng } from "./random";
 
 const F = "```";
 
+/** The demo projects the content step fills in, in the order it does. */
+export const DEMO_PROJECT_KEYS = [
+  "DEMO",
+  "DEMOPORTAL",
+  "NPMB",
+  "NPCP",
+  "BSAC",
+] as const;
+
 /** The fixture a demo project's issues come from (DEMO and DEMOPORTAL share one). */
 export type FixtureSet = "DEMO" | "NPMB" | "NPCP" | "BSAC";
 

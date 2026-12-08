@@ -13,7 +13,7 @@ import {
 } from "@/scripts/cli/seed-data/content-knowledge";
 import {
   DEMO_FILES,
-  demoFileKey,
+  demoObjectKey,
   ISSUE_ATTACHMENTS,
 } from "@/scripts/cli/seed-data/files";
 import { crc32 } from "@/scripts/cli/seed-data/files/png";
@@ -22,6 +22,9 @@ import {
   DEMO_DOCUMENTS,
 } from "@/scripts/cli/seed-data/knowledge";
 import {
+  attachmentSlot,
+  imageSlot,
+  plannedUploads,
   type SeedStorage,
   uploadDemoFiles,
 } from "@/scripts/cli/seed-steps/content-files";
@@ -108,14 +111,32 @@ describe("demo fixture files", () => {
     expect(log).not.toMatch(/password|secret|token/i);
   });
 
-  it("go to fixed keys under issues/ and knowledge/", () => {
+  it("go to fixed keys, one object per attachment and per embedded image", () => {
     for (const file of DEMO_FILES) {
-      const hash = createHash("sha256").update(file.path).digest("hex");
+      const hash = createHash("sha256")
+        .update(`DEMO/2/${file.path}`)
+        .digest("hex");
       const prefix = file.use === "issue" ? "issues" : "knowledge";
-      expect(demoFileKey(file)).toBe(`${prefix}/demo-${hash.slice(0, 16)}`);
+      expect(demoObjectKey(file, "DEMO/2")).toBe(
+        `${prefix}/demo-${hash.slice(0, 16)}`
+      );
     }
-    const keys = DEMO_FILES.map(demoFileKey);
+    const uploads = plannedUploads();
+    // DEMO 6, DEMOPORTAL 6, NPMB 6, NPCP 5, BSAC 4, and the diagram.
+    expect(uploads).toHaveLength(28);
+    const keys = uploads.map((u) => u.key);
     expect(new Set(keys).size).toBe(keys.length);
+    expect(plannedUploads()).toEqual(uploads);
+    expect(uploads.filter((u) => u.use === "knowledge")).toEqual([
+      {
+        use: "knowledge",
+        slot: imageSlot("demo-diagram-alur-rilis", "diagram"),
+        file: fileOf("diagram"),
+        key: demoObjectKey(fileOf("diagram"), "demo-diagram-alur-rilis"),
+      },
+    ]);
+    expect(uploads[0]?.slot).toBe(attachmentSlot("DEMO", 1, "csv"));
+    expect(uploads[0]?.key).toBe(demoObjectKey(fileOf("csv"), "DEMO/1"));
   });
 });
 
@@ -165,10 +186,10 @@ describe("demo knowledge documents with files", () => {
   });
 
   it("embeds the diagram the way the editor stores an uploaded image", () => {
-    const withImage = CONTENT_DOCUMENTS.filter((d) => d.file?.as === "image");
+    const withImage = CONTENT_DOCUMENTS.filter((d) => d.image);
     expect(withImage).toHaveLength(1);
     const [doc] = withImage;
-    expect(doc?.file?.name).toBe("diagram");
+    expect(doc?.image).toBe("diagram");
     const id = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
     const body = doc?.content(knowledgeAssetUrl(id)) ?? "";
     // `![alt](/api/knowledge/asset/<id>)`; lib/knowledge loadVisibleAttachment
@@ -178,15 +199,11 @@ describe("demo knowledge documents with files", () => {
     );
   });
 
-  it("links one document to an issue attachment for download", () => {
-    const withFile = CONTENT_DOCUMENTS.filter(
-      (d) => d.file?.as === "attachment"
-    );
-    expect(withFile).toHaveLength(1);
-    expect(withFile[0]?.file?.name).toBe("report");
-    expect(withFile[0]?.content("/api/issues/attachments/x")).toContain(
-      "](/api/issues/attachments/x)"
-    );
+  it("links no document to a non-image file (knowledge has image assets only)", () => {
+    for (const doc of CONTENT_DOCUMENTS) {
+      const body = doc.content("/api/knowledge/asset/x");
+      expect(body, doc.slug).not.toContain("/api/issues/attachments/");
+    }
   });
 });
 
@@ -204,24 +221,26 @@ describe("uploadDemoFiles", () => {
     return { storage, puts };
   };
 
-  it("stores every fixture and returns where each went", async () => {
+  it("stores every planned object and returns where each went", async () => {
     const { storage, puts } = fake();
     const lines: string[] = [];
     const files = await uploadDemoFiles(storage, (l) => lines.push(l));
     expect(lines).toEqual([]);
-    expect(puts.map((p) => p.key)).toEqual(DEMO_FILES.map(demoFileKey));
-    expect([...files.attachments.keys()]).toEqual(
-      DEMO_FILES.filter((f) => f.use === "issue").map((f) => f.name)
-    );
-    expect([...files.knowledge.keys()]).toEqual(["diagram"]);
-    for (const file of DEMO_FILES) {
-      const stored =
-        files.attachments.get(file.name) ?? files.knowledge.get(file.name);
+    const uploads = plannedUploads();
+    expect(puts.map((p) => p.key)).toEqual(uploads.map((u) => u.key));
+    expect(files.attachments.size).toBe(27);
+    expect([...files.knowledge.keys()]).toEqual([
+      imageSlot("demo-diagram-alur-rilis", "diagram"),
+    ]);
+    for (const upload of uploads) {
+      const stored = (
+        upload.use === "issue" ? files.attachments : files.knowledge
+      ).get(upload.slot);
       expect(stored).toEqual({
-        key: demoFileKey(file),
-        filename: file.filename,
-        mime: file.mime,
-        sizeBytes: file.bytes().byteLength,
+        key: upload.key,
+        filename: upload.file.filename,
+        mime: upload.file.mime,
+        sizeBytes: upload.file.bytes().byteLength,
       });
     }
   });
@@ -232,11 +251,15 @@ describe("uploadDemoFiles", () => {
     const files = await uploadDemoFiles(storage, (l) => lines.push(l));
     expect(puts).toHaveLength(2);
     expect([...files.attachments.keys()]).toEqual(
-      DEMO_FILES.slice(0, 2).map((f) => f.name)
+      plannedUploads()
+        .slice(0, 2)
+        .map((u) => u.slot)
     );
     expect(files.knowledge.size).toBe(0);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^demo files skipped: .*ECONNREFUSED/);
+    expect(lines[0]).toMatch(
+      /^demo files skipped: 26 of 28 not stored \(Error: connect ECONNREFUSED\)$/
+    );
   });
 
   it("skips everything without storage, with one line, never throwing", async () => {

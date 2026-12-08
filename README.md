@@ -202,7 +202,7 @@ chats, staff who can't sign in, and one sign-in account per role with saved
 issue views and notifications. With object storage configured (`S3_ENDPOINT`
 and `S3_BUCKET`), it also stores sample files in the bucket (`issues/demo-*`,
 `knowledge/demo-*`): attachments on about a third of the issues, and an image
-and a report in knowledge documents; without it they are skipped. Running it
+embedded in a knowledge document; without it they are skipped. Running it
 again adds only what is missing; it never changes or deletes what a person
 edited.
 

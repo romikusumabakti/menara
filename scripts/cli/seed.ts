@@ -47,7 +47,7 @@ Creates (or keeps, when present) fictional demo data:
   notifications and activity entries they leave, and a small knowledge base;
 - with object storage (S3_ENDPOINT and S3_BUCKET set), sample files in the
   bucket under issues/demo-* and knowledge/demo-*: attachments on about a
-  third of the issues, and a diagram and a report in knowledge documents
+  third of the issues, and a diagram embedded in a knowledge document
   (without it they are skipped, and added by a later run that has it);
 - sign-in accounts for most roles (demo-admin, demo-infra, demo-observer,
   demo-engineer, demo-qa, demo-ba, demo-staff @example.invalid) with

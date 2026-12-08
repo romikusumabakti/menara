@@ -19,7 +19,7 @@ export type DemoFileName =
 export interface DemoFile {
   /** Fixture name: what SeededFiles is keyed by. */
   name: DemoFileName;
-  /** Stable identity; the object key is derived from it. */
+  /** Stable identity; object keys are derived from it (demoObjectKey). */
   path: string;
   /** The name shown in the app (sanitized as an upload would be). */
   filename: string;
@@ -186,9 +186,19 @@ export const DEMO_FILES: readonly DemoFile[] = [
   },
 ];
 
-/** The bucket key of a fixture: fixed, so a re-run overwrites it. */
-export function demoFileKey(file: Pick<DemoFile, "path" | "use">): string {
-  const hash = createHash("sha256").update(file.path).digest("hex");
+/**
+ * The bucket key of one use of a fixture: `owner` is where it is used (the
+ * issue, `<projectKey>/<number>`, or the knowledge document's slug). One
+ * object per attachment or embedded image, so deleting one in the app never
+ * breaks another; fixed, so a re-run overwrites the same object.
+ */
+export function demoObjectKey(
+  file: Pick<DemoFile, "path" | "use">,
+  owner: string
+): string {
+  const hash = createHash("sha256")
+    .update(`${owner}/${file.path}`)
+    .digest("hex");
   return `${file.use === "issue" ? "issues" : "knowledge"}/demo-${hash.slice(0, 16)}`;
 }
 

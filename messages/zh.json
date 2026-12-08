@@ -2150,7 +2150,8 @@
     "toolRefused": "请求被拒绝：{message}",
     "unknownServer": "此环境中没有名为“{name}”的服务器。",
     "unknownTunnel": "没有名为“{name}”的远程隧道。",
-    "unknownZone": "没有名为“{name}”的区域。"
+    "unknownZone": "没有名为“{name}”的区域。",
+    "variableEscrowedForAgents": "{name} 已托管，代理无法更改它。管理员可以在 Web 应用中清除该标记。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",

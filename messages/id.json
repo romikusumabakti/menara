@@ -2150,7 +2150,8 @@
     "toolRefused": "Permintaan ditolak: {message}",
     "unknownServer": "Tidak ada server \"{name}\" di environment ini.",
     "unknownTunnel": "Tidak ada remote tunnel \"{name}\".",
-    "unknownZone": "Tidak ada zona \"{name}\"."
+    "unknownZone": "Tidak ada zona \"{name}\".",
+    "variableEscrowedForAgents": "{name} di-escrow, jadi agen tidak dapat mengubahnya. Admin dapat menghapus tanda tersebut di aplikasi web."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",

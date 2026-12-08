@@ -2150,7 +2150,8 @@
     "toolRefused": "The request was refused: {message}",
     "unknownServer": "No server \"{name}\" in this environment.",
     "unknownTunnel": "No remote tunnel \"{name}\".",
-    "unknownZone": "No zone \"{name}\"."
+    "unknownZone": "No zone \"{name}\".",
+    "variableEscrowedForAgents": "{name} is escrowed, so agents cannot change it. An admin can clear the flag in the web app."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",

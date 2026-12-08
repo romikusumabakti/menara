@@ -2150,7 +2150,8 @@
     "toolRefused": "Se rechazó la solicitud: {message}",
     "unknownServer": "No hay ningún servidor \"{name}\" en este entorno.",
     "unknownTunnel": "No hay ningún túnel remoto \"{name}\".",
-    "unknownZone": "No hay ninguna zona \"{name}\"."
+    "unknownZone": "No hay ninguna zona \"{name}\".",
+    "variableEscrowedForAgents": "{name} está en custodia, así que los agentes no pueden cambiarla. Un administrador puede quitar la marca en la aplicación web."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",

@@ -2150,7 +2150,8 @@
     "toolRefused": "رُفض الطلب: {message}",
     "unknownServer": "لا يوجد خادم \"{name}\" في هذه البيئة.",
     "unknownTunnel": "لا يوجد نفق بعيد \"{name}\".",
-    "unknownZone": "لا توجد منطقة \"{name}\"."
+    "unknownZone": "لا توجد منطقة \"{name}\".",
+    "variableEscrowedForAgents": "المتغير {name} محفوظ في الضمان، لذا لا يمكن للوكلاء تغييره. يمكن للمسؤول إزالة العلامة من تطبيق الويب."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",

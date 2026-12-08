@@ -329,6 +329,15 @@ export async function putVariableFor(
       );
       escrow = false;
       escrowRemoved = true;
+    } else if (via) {
+      // An agent gets one answer whatever value it gives: comparing the
+      // value with the stored one would let it test guesses (Ruling 10).
+      throw new CodedHTTPException(
+        409,
+        "variableEscrowedForAgents",
+        "This variable is escrowed: agents cannot change it",
+        { name }
+      );
     } else if (
       input.kind !== existing.kind ||
       (input.value !== undefined &&

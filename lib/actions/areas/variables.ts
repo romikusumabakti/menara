@@ -392,30 +392,43 @@ const putTemplate = templateAction({
   mcpTitle: "Set a service's variable template",
   description:
     "Create or replace one variable template of a service. A default value only on a plain template (placeholders such as {url} resolve per environment), a length (16-128) only on a generated one, neither on a secret. Waits for a strong approval.",
-  input: z.object({
-    component,
-    name: variableName,
-    kind,
-    required: z
-      .boolean()
-      .optional()
-      .describe("Every environment of the service must define it"),
-    defaultValue: z
-      .string()
-      .max(VARIABLE_VALUE_MAX_LENGTH)
-      .nullish()
-      .describe("A plain template's default value"),
-    generatedLength: z
-      .number()
-      .int()
-      .nullish()
-      .describe("A generated template's length, 16 to 128"),
-    escrow: z
-      .boolean()
-      .optional()
-      .describe("Variables filled from it are escrowed"),
-    description: z.string().trim().max(500).nullish(),
-  }),
+  input: z
+    .object({
+      component,
+      name: variableName,
+      kind,
+      required: z
+        .boolean()
+        .optional()
+        .describe("Every environment of the service must define it"),
+      defaultValue: z
+        .string()
+        .max(VARIABLE_VALUE_MAX_LENGTH)
+        .nullish()
+        .describe("A plain template's default value"),
+      generatedLength: z
+        .number()
+        .int()
+        .nullish()
+        .describe("A generated template's length, 16 to 128"),
+      escrow: z
+        .boolean()
+        .optional()
+        .describe("Variables filled from it are escrowed"),
+      description: z.string().trim().max(500).nullish(),
+    })
+    // Refused before any approval, summary or audit row holds it: a
+    // secret's (or a generated one's) default would be a stored secret.
+    .refine(
+      (input) =>
+        input.kind === "plain" ||
+        input.defaultValue === undefined ||
+        input.defaultValue === null,
+      {
+        path: ["defaultValue"],
+        message: "Only a plain template can have a default value",
+      }
+    ),
   risk: "write",
   idempotent: true,
   params: (input) => ({

@@ -60,6 +60,7 @@ const state = vi.hoisted(() => ({
   activity: [] as Record<string, unknown>[],
   vars: new Map<string, Row>(),
   templates: [] as Template[],
+  services: ["acme-backend"] as string[],
 }));
 
 vi.mock("@/lib/auth-session", () => ({
@@ -235,7 +236,7 @@ vi.mock("@/lib/variables/repository", () => {
       }
     ),
     setEnvFileManaged: vi.fn(async () => {}),
-    listEnvironmentServiceKeys: vi.fn(async () => ["acme-backend"]),
+    listEnvironmentServiceKeys: vi.fn(async () => [...state.services]),
     serviceKeyExists: vi.fn(async (key: string) => key === "acme-backend"),
     listServiceTemplates: vi.fn(async (keys: string[]) =>
       state.templates.filter((t) => keys.includes(t.componentKey))
@@ -349,6 +350,7 @@ beforeEach(() => {
   state.activity = [];
   state.vars = new Map();
   state.templates = [];
+  state.services = ["acme-backend"];
   approvals.consumeApproval.mockResolvedValue({ status: "none" });
   approvals.activeStrongReadGrant.mockResolvedValue(null);
   consumed.consumedApproval.mockResolvedValue(null);
@@ -679,6 +681,48 @@ describe("setting, regenerating and deleting variables", () => {
   });
 });
 
+describe("an escrowed variable answers an agent the same whatever value", () => {
+  const ESCROWED = "escrowed-0123456789abcdef";
+
+  it.each([
+    ["the stored value", ESCROWED],
+    ["another value", "some-other-guess-0123456789"],
+  ])("refuses a set with %s, before comparing it", async (_label, value) => {
+    stored("DATA_KEY", "secret", ESCROWED, true);
+    const before = state.vars.get("DATA_KEY");
+    const result = await runAgentAction(caller(engineer), "variables.set", {
+      ...where,
+      name: "DATA_KEY",
+      kind: "secret",
+      value,
+    });
+    expect(result).toEqual({
+      status: "refused",
+      code: "variableEscrowedForAgents",
+      params: { name: "DATA_KEY" },
+      message: "This variable is escrowed: agents cannot change it",
+    });
+    expect(state.vars.get("DATA_KEY")).toEqual(before);
+    expect(state.activity).toEqual([]);
+  });
+
+  it("keeps the UI's own answers for a session's call", async () => {
+    stored("DATA_KEY", "secret", ESCROWED, true);
+    await expect(
+      variables.putVariableFor(engineer, ENV_ID, "DATA_KEY", {
+        kind: "secret",
+        value: ESCROWED,
+      })
+    ).resolves.toMatchObject({ name: "DATA_KEY", escrow: true });
+    await expect(
+      variables.putVariableFor(engineer, ENV_ID, "DATA_KEY", {
+        kind: "secret",
+        value: "another-value",
+      })
+    ).rejects.toMatchObject({ status: 409 });
+  });
+});
+
 describe("clearing an escrow flag stands on a strong approval", () => {
   const clear = {
     ...where,
@@ -785,7 +829,7 @@ describe("importing .env text", () => {
 });
 
 describe("filling from templates and the managed .env", () => {
-  it("adds the missing template variables and masks a secret option's default", async () => {
+  it("adds the missing template variables without answering a value", async () => {
     state.templates = [
       template({ name: "APP_URL", defaultValue: "{url}" }),
       template({ name: "SESSION_KEY", kind: "generated", generatedLength: 32 }),
@@ -800,6 +844,52 @@ describe("filling from templates and the managed .env", () => {
       output: { added: ["APP_URL", "SESSION_KEY"], missing: [], conflicts: [] },
     });
     expect(JSON.stringify(result)).not.toContain("qa.acme.example.com");
+  });
+
+  it("masks a secret option's default in a conflict", async () => {
+    state.services = ["acme-backend", "acme-web"];
+    state.templates = [
+      template({ name: "API_TOKEN", defaultValue: "public-default" }),
+      // A stored default on a secret template (defence in depth).
+      template({
+        componentKey: "acme-web",
+        name: "API_TOKEN",
+        kind: "secret",
+        defaultValue: SECRET,
+      }),
+    ];
+    const result = await runAgentAction(
+      caller(engineer),
+      "variables.applyTemplate",
+      where
+    );
+    expect(result).toEqual({
+      status: "ok",
+      output: {
+        added: [],
+        missing: [],
+        conflicts: [
+          {
+            name: "API_TOKEN",
+            required: false,
+            options: [
+              {
+                componentKeys: ["acme-backend"],
+                kind: "plain",
+                defaultValue: "public-default",
+              },
+              {
+                componentKeys: ["acme-web"],
+                kind: "secret",
+                defaultValue: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain(SECRET);
+    expect(state.vars.size).toBe(0);
   });
 
   it("switches the managed .env with deploy:configure", async () => {
@@ -907,6 +997,31 @@ describe("variable templates (org integration:manage, strong)", () => {
         approvalId: "approval-7",
       }),
     });
+  });
+
+  it("refuses a secret template's default before any approval", async () => {
+    for (const kind of ["secret", "generated"]) {
+      const result = await runAgentAction(
+        caller(admin),
+        "variableTemplates.put",
+        {
+          component: "acme-backend",
+          name: "API_TOKEN",
+          kind,
+          defaultValue: SECRET,
+        }
+      );
+      expect(result).toMatchObject({
+        status: "refused",
+        code: "invalidInput",
+        params: { issues: [{ path: "defaultValue" }] },
+      });
+      expect(JSON.stringify(result)).not.toContain(SECRET);
+    }
+    expect(approvals.consumeApproval).not.toHaveBeenCalled();
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(state.templates).toEqual([]);
+    expect(state.activity).toEqual([]);
   });
 
   it("deletes a template on a strong approval only", async () => {

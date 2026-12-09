@@ -468,6 +468,25 @@ describe("Teardown banner polling and the end of a teardown", () => {
     expect(api.getTeardown).toHaveBeenCalledTimes(3);
   });
 
+  it("keeps the inline log open after a running teardown fails", async () => {
+    api.getTeardown.mockResolvedValueOnce(running).mockResolvedValue(stopped);
+    await render(<TeardownBanner environmentId={ENV} projectKey="HRIS" />);
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(`live-run ${RUN}`)
+    );
+    // Running: no actions, so no View log beside the open log.
+    expect(button(tt.banner.viewLog)).toBeUndefined();
+    await advance(3000);
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(tt.banner.failedTitle)
+    );
+    expect(container.textContent).toContain(`live-run ${RUN}`);
+    expect(button(tt.banner.viewLog)).toBeUndefined();
+    await act(async () => button("dismiss-log")?.click());
+    expect(container.textContent).not.toContain(`live-run ${RUN}`);
+    expect(button(tt.banner.viewLog)).not.toBeUndefined();
+  });
+
   it("says deleted and goes to the project page when a running teardown's environment is gone", async () => {
     api.getTeardown
       .mockResolvedValueOnce(running)

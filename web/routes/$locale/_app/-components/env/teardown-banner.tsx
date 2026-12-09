@@ -72,7 +72,8 @@ export function TeardownBanner({
     integration: ["manage"],
   });
   const errorText = useTeardownErrorText();
-  // The log after a stop, opened from View log; a running teardown shows it.
+  // Whether the log shows inline: always while running (and it stays open
+  // after a stop it was showing for), else opened from View log.
   const [logOpen, setLogOpen] = React.useState(false);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -96,6 +97,9 @@ export function TeardownBanner({
   }, [gone, projectKey, router, t]);
 
   const teardown = query.data;
+  // A log shown while running stays after the run fails, so the failure's
+  // last lines remain in view (state adjusted during render, not in an effect).
+  if (teardown?.running && teardown.runId && !logOpen) setLogOpen(true);
   if (!teardown) return null;
   const step = currentStep(teardown.steps);
   if (!step) return null;
@@ -118,8 +122,9 @@ export function TeardownBanner({
     }
   }
 
-  const logRunId =
-    teardown.runId && (running || logOpen) ? teardown.runId : null;
+  const logRunId = teardown.runId && logOpen ? teardown.runId : null;
+  const showViewLog = Boolean(teardown.runId) && !logRunId;
+  const hasActions = showViewLog || (!running && canDelete);
   const escrowStop = step.lastError === "environmentHasEscrowedVariables";
 
   async function retry() {
@@ -147,41 +152,46 @@ export function TeardownBanner({
         <AlertTitle>
           {running ? t("banner.runningTitle") : t("banner.failedTitle")}
         </AlertTitle>
-        <AlertDescription className="flex flex-col gap-2">
+        {/* Paragraphs space themselves (the registry's mb-4); the actions
+            row renders only when it has a button, so a running banner ends
+            on its step line. */}
+        <AlertDescription>
           <p>
             {running
               ? t("banner.runningStep", { step: stepName })
               : t("banner.failedStep", { step: stepName })}
           </p>
           {!running && step.lastError && <p>{errorText(step.lastError)}</p>}
-          <div className="flex flex-wrap gap-2">
-            {teardown.runId && !logRunId && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setLogOpen(true)}
-              >
-                <ScrollText data-icon="inline-start" />
-                {t("banner.viewLog")}
-              </Button>
-            )}
-            {!running && canDelete && (
-              <Button size="sm" disabled={busy} onClick={() => void retry()}>
-                <RotateCw data-icon="inline-start" />
-                {t("banner.retry")}
-              </Button>
-            )}
-            {!running && canDelete && teardown.cancelable && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => setConfirmCancel(true)}
-              >
-                {t("banner.cancel")}
-              </Button>
-            )}
-          </div>
+          {hasActions && (
+            <div className="flex flex-wrap gap-2">
+              {showViewLog && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setLogOpen(true)}
+                >
+                  <ScrollText data-icon="inline-start" />
+                  {t("banner.viewLog")}
+                </Button>
+              )}
+              {!running && canDelete && (
+                <Button size="sm" disabled={busy} onClick={() => void retry()}>
+                  <RotateCw data-icon="inline-start" />
+                  {t("banner.retry")}
+                </Button>
+              )}
+              {!running && canDelete && teardown.cancelable && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setConfirmCancel(true)}
+                >
+                  {t("banner.cancel")}
+                </Button>
+              )}
+            </div>
+          )}
         </AlertDescription>
       </Alert>
       {logRunId && (

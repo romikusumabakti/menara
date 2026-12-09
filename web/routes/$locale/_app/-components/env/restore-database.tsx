@@ -4,8 +4,8 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { DatabasePicker } from "@/components/database-picker";
 import { useDialog } from "@/components/dialog-provider";
-import { LiveRunDialog } from "@/components/live-run-dialog";
 import { useProjectCan } from "@/components/project-role";
+import { useEnvPath, useRunToast } from "@/components/run-toasts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -56,7 +56,8 @@ export function RestoreDatabase({
     dbService(environment).dbName ?? ""
   );
   const [restartBackend, setRestartBackend] = React.useState(false);
-  const [activeTaskId, setActiveTaskId] = React.useState<string | null>(null);
+  const runToast = useRunToast();
+  const envPath = useEnvPath();
   const [submitting, startTransition] = React.useTransition();
 
   // Backup source. Defaults to this environment; the picker (shown only when
@@ -136,9 +137,15 @@ export function RestoreDatabase({
             ? sourceEnvironmentId
             : undefined,
         });
-        setActiveTaskId(runId);
-        toast.success(t("successTitle"), {
-          description: t("successDescription", { dbName: database }),
+        runToast({
+          id: runId,
+          title: `${t("title")} · ${database}`,
+          envPath,
+          // The databases (and their previous copies) changed, and with a
+          // restart so did the backend's status.
+          invalidate: restartBackend
+            ? [["databases"], ["services"]]
+            : [["databases"]],
         });
       } catch (err) {
         toast.error(
@@ -155,6 +162,8 @@ export function RestoreDatabase({
     sourceEnvironmentId,
     t,
     tCommon,
+    runToast,
+    envPath,
   ]);
 
   function onRestore() {
@@ -376,25 +385,6 @@ export function RestoreDatabase({
           </Label>
         </div>
       )}
-      <LiveRunDialog
-        runId={activeTaskId}
-        onOpenChange={(open) => {
-          if (!open) setActiveTaskId(null);
-        }}
-        title={t("title")}
-        onRetry={runRestore}
-        description={
-          <>
-            <code className="font-mono text-sm">{database}</code>
-            {backup && (
-              <>
-                <span>·</span>
-                <code className="font-mono text-sm">{backup.name}</code>
-              </>
-            )}
-          </>
-        }
-      />
     </div>
   );
 }

@@ -3,8 +3,8 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
-import { LiveRunDialog } from "@/components/live-run-dialog";
 import { useProjectCan } from "@/components/project-role";
+import { useEnvPath, useRunToast } from "@/components/run-toasts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +17,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { useRouter } from "@/i18n/navigation";
 import { formatBytes } from "@/lib/utils";
 import {
   createDatabase,
@@ -48,11 +47,19 @@ export function ManageDatabases({
   const canDrop = useProjectCan({ database: ["drop"] });
   const canRename = useProjectCan({ database: ["rename"] });
   const dialog = useDialog();
-  const router = useRouter();
+  const runToast = useRunToast();
+  const envPath = useEnvPath();
   const [query, setQuery] = React.useState("");
-  const [activeTaskId, setActiveTaskId] = React.useState<string | null>(null);
-  const [taskTitle, setTaskTitle] = React.useState("");
-  const [taskTarget, setTaskTarget] = React.useState("");
+  // The run's toast; when it ends the database list (a remote probe) is
+  // refetched so it reflects the create, rename or drop.
+  function started(runId: string, title: string, target: string) {
+    runToast({
+      id: runId,
+      title: `${title} · ${target}`,
+      envPath,
+      invalidate: [["databases"]],
+    });
+  }
   const [submitting, startTransition] = React.useTransition();
   // The one database whose previous version is open: it alone is fetched.
   const [expanded, setExpanded] = React.useState<string | null>(null);
@@ -87,12 +94,7 @@ export function ManageDatabases({
           const { runId } = await createDatabase(environment.id, {
             database: name,
           });
-          setTaskTitle(t("createTaskTitle"));
-          setTaskTarget(name);
-          setActiveTaskId(runId);
-          toast.success(t("createQueuedTitle"), {
-            description: t("createQueuedDescription", { dbName: name }),
-          });
+          started(runId, t("createTaskTitle"), name);
         } catch (err) {
           toast.error(
             err instanceof Error ? err.message : tCommon("errorGeneric")
@@ -120,15 +122,7 @@ export function ManageDatabases({
             from: name,
             to: target,
           });
-          setTaskTitle(t("renameTaskTitle"));
-          setTaskTarget(`${name} → ${target}`);
-          setActiveTaskId(runId);
-          toast.success(t("renameQueuedTitle"), {
-            description: t("renameQueuedDescription", {
-              from: name,
-              to: target,
-            }),
-          });
+          started(runId, t("renameTaskTitle"), `${name} → ${target}`);
         } catch (err) {
           toast.error(
             err instanceof Error ? err.message : tCommon("errorGeneric")
@@ -155,12 +149,7 @@ export function ManageDatabases({
           const { runId } = await dropDatabase(environment.id, {
             database: name,
           });
-          setTaskTitle(t("dropTaskTitle"));
-          setTaskTarget(name);
-          setActiveTaskId(runId);
-          toast.success(t("dropQueuedTitle"), {
-            description: t("dropQueuedDescription", { dbName: name }),
-          });
+          started(runId, t("dropTaskTitle"), name);
         } catch (err) {
           toast.error(
             err instanceof Error ? err.message : tCommon("errorGeneric")
@@ -310,20 +299,6 @@ export function ManageDatabases({
           ))}
         </ul>
       )}
-
-      <LiveRunDialog
-        runId={activeTaskId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setActiveTaskId(null);
-            // The run finished out of band: refetch the database list (a
-            // remote probe) so it reflects the create/drop result.
-            router.refresh({ includeRemote: true });
-          }
-        }}
-        title={taskTitle}
-        description={<code className="font-mono text-sm">{taskTarget}</code>}
-      />
     </div>
   );
 }

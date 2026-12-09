@@ -8,9 +8,19 @@ import { DialogProvider } from "@/components/dialog-provider";
 import { ProjectRoleProvider } from "@/components/project-role";
 import messages from "../messages/en.json";
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useRouter: () => runToasts.router,
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),

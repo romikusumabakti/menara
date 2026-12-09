@@ -329,3 +329,31 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+test("starting a backup shows a toast and View log opens the run page", async ({
+  page,
+}) => {
+  const data = await seedDatabaseEnvironment(page);
+  await stub(page);
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+  await page.getByRole("button", { name: "Run backup" }).click();
+  // The real start request: it writes the run row the run page reads. The
+  // job itself can't reach the documentation-range host, which is fine here.
+  await page
+    .getByRole("dialog", { name: "Backup database" })
+    .getByRole("button", { name: "Backup", exact: true })
+    .click();
+
+  const toast = page
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "Backup database · app" });
+  await expect(toast).toBeVisible();
+  await toast.getByRole("button", { name: "View log" }).click();
+
+  await expect(page).toHaveURL(
+    new RegExp(`/en/${data.key}/${data.slug}/history/[0-9a-f-]{36}$`)
+  );
+  await expect(
+    page.getByRole("heading", { name: "Backup database (app)" })
+  ).toBeVisible();
+});

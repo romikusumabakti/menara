@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ActiveRun } from "@/web/api/runs";
 
 // The currently-running runs, streamed from /api/runs/running/stream. Two
@@ -9,12 +16,28 @@ import type { ActiveRun } from "@/web/api/runs";
 // consumers appear.
 const ActiveRunsContext = createContext<ActiveRun[]>([]);
 
+/** Called with every running-list snapshot as it arrives. */
+export type RunSnapshotListener = (runs: ActiveRun[]) => void;
+type SubscribeToSnapshots = (listener: RunSnapshotListener) => () => void;
+
+// Snapshots as events rather than state, for consumers that care about each
+// arrival, not just the latest list: the run toasts read "a snapshot received
+// after the run started no longer lists it" as "the run ended".
+const RunSnapshotsContext = createContext<SubscribeToSnapshots>(() => () => {});
+
 export function ActiveRunsProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const [runs, setRuns] = useState<ActiveRun[]>([]);
+  const listeners = useRef(new Set<RunSnapshotListener>());
+  const subscribe = useCallback<SubscribeToSnapshots>((listener) => {
+    listeners.current.add(listener);
+    return () => {
+      listeners.current.delete(listener);
+    };
+  }, []);
 
   // EventSource auto-reconnects on transient errors and after the server's
   // 10-minute max-duration close.
@@ -22,12 +45,14 @@ export function ActiveRunsProvider({
     const es = new EventSource("/api/runs/running/stream");
 
     es.addEventListener("snapshot", (ev) => {
+      let data: ActiveRun[];
       try {
-        const data = JSON.parse((ev as MessageEvent).data) as ActiveRun[];
-        setRuns(data);
+        data = JSON.parse((ev as MessageEvent).data) as ActiveRun[];
       } catch {
-        /* ignore malformed frame */
+        return; // ignore malformed frame
       }
+      setRuns(data);
+      for (const listener of listeners.current) listener(data);
     });
 
     return () => {
@@ -36,14 +61,21 @@ export function ActiveRunsProvider({
   }, []);
 
   return (
-    <ActiveRunsContext.Provider value={runs}>
-      {children}
-    </ActiveRunsContext.Provider>
+    <RunSnapshotsContext.Provider value={subscribe}>
+      <ActiveRunsContext.Provider value={runs}>
+        {children}
+      </ActiveRunsContext.Provider>
+    </RunSnapshotsContext.Provider>
   );
 }
 
 export function useActiveRuns(): ActiveRun[] {
   return useContext(ActiveRunsContext);
+}
+
+/** Subscribe to each running-list snapshot; returns the unsubscribe. */
+export function useRunSnapshots(): SubscribeToSnapshots {
+  return useContext(RunSnapshotsContext);
 }
 
 /** How many runs are in flight for one environment. 0 when none. */

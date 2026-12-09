@@ -1,11 +1,10 @@
-import { Database, FileArchive } from "lucide-react";
+import { Database } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
-import { CopyButton } from "@/components/copy-button";
 import { DatabasePicker } from "@/components/database-picker";
-import { LiveRunDialog } from "@/components/live-run-dialog";
 import { useProjectCan } from "@/components/project-role";
+import { useEnvPath, useRunToast } from "@/components/run-toasts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -18,26 +17,15 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useRouter } from "@/i18n/navigation";
 import { dbService } from "@/lib/services";
 import { BACKUP_NOTE_MAX } from "@/lib/validation";
-import { createDatabaseBackup } from "@/web/api/backups";
+import { createDatabaseBackup, getBackupListQuery } from "@/web/api/backups";
 import type { DatabaseEntry } from "@/web/api/databases";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 
-// Matches the marker emitted by lib/jobs/processor.ts after a successful dump.
-// Kept here as a single source of truth for the parser — if the marker text
-// ever changes in the worker, update both sides.
-const FILENAME_MARKER = /✓ Backup file created:\s*(.+?)\s*$/m;
-
-function extractFilename(output: string): string | null {
-  const match = output.match(FILENAME_MARKER);
-  return match?.[1] ?? null;
-}
-
 // The "Run backup" button. It opens a small dialog for the target database and
 // compression (defaults: the environment's database, compressed); confirming
-// there queues the backup and streams the run.
+// there queues the backup, whose toast follows the run.
 export function BackupDatabase({
   environment,
   databases,
@@ -48,11 +36,10 @@ export function BackupDatabase({
   const t = useTranslations("backupDb");
   const tCommon = useTranslations("common");
   const canRunOps = useProjectCan({ database: ["backup"] });
-  const router = useRouter();
+  const runToast = useRunToast();
+  const envPath = useEnvPath();
   const dbSvc = dbService(environment);
   const [optionsOpen, setOptionsOpen] = React.useState(false);
-  const [activeTaskId, setActiveTaskId] = React.useState<string | null>(null);
-  const [lastFilename, setLastFilename] = React.useState<string | null>(null);
   const [compress, setCompress] = React.useState(true);
   const [note, setNote] = React.useState("");
   const [database, setDatabase] = React.useState(dbSvc.dbName ?? "");
@@ -68,9 +55,13 @@ export function BackupDatabase({
         });
         setOptionsOpen(false);
         setNote("");
-        setActiveTaskId(runId);
-        toast.success(t("successTitle"), {
-          description: t("successDescription", { dbName: database }),
+        runToast({
+          id: runId,
+          title: `${t("title")} · ${database}`,
+          envPath,
+          // The run finished out of band, so no mutation response refetched
+          // the backup listing (a remote probe with a 30s staleTime).
+          invalidate: [getBackupListQuery(environment.id).queryKey],
         });
       } catch (err) {
         toast.error(
@@ -78,31 +69,7 @@ export function BackupDatabase({
         );
       }
     });
-  }, [environment, compress, database, note, t, tCommon]);
-
-  async function onTaskSuccess(snapshot: { output: string }) {
-    // The run finished out of band, so no mutation response invalidated the
-    // backup listing (a remote probe with a 30s staleTime): refetch it now so
-    // the just-created file shows up.
-    router.refresh({ includeRemote: true });
-    const filename = extractFilename(snapshot.output);
-    if (!filename) return;
-    setLastFilename(filename);
-    toast.success(t("createdToast"), {
-      description: filename,
-      action: {
-        label: tCommon("copy"),
-        onClick: async () => {
-          try {
-            await navigator.clipboard.writeText(filename);
-            toast.success(tCommon("copied"));
-          } catch {
-            toast.error(tCommon("copyFailed"));
-          }
-        },
-      },
-    });
-  }
+  }, [environment, compress, database, note, t, tCommon, runToast, envPath]);
 
   return (
     <>
@@ -178,30 +145,6 @@ export function BackupDatabase({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <LiveRunDialog
-        runId={activeTaskId}
-        onOpenChange={(open) => {
-          if (!open) setActiveTaskId(null);
-        }}
-        title={t("title")}
-        description={<code className="font-mono text-sm">{database}</code>}
-        onSuccess={onTaskSuccess}
-        onRetry={runBackup}
-        footer={
-          lastFilename && activeTaskId ? (
-            <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-              <FileArchive className="size-4 shrink-0 text-muted-foreground" />
-              <span className="text-muted-foreground shrink-0">
-                {t("lastFileLabel")}
-              </span>
-              <code className="font-mono text-sm truncate flex-1 min-w-0">
-                {lastFilename}
-              </code>
-              <CopyButton value={lastFilename} label={tCommon("copy")} />
-            </div>
-          ) : null
-        }
-      />
     </>
   );
 }

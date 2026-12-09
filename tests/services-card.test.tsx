@@ -24,6 +24,15 @@ const { getAllServiceStatuses, controlService, getRunning, toastError } =
     toastError: vi.fn(),
   }));
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: toastError },
 }));
@@ -41,10 +50,6 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
       {children}
     </a>
   ),
-}));
-vi.mock("@/components/live-run-dialog", () => ({
-  LiveRunDialog: ({ runId }: { runId: string | null }) =>
-    runId ? <div data-testid="live-run">{runId}</div> : null,
 }));
 // Stable query keys: the card must not refetch on every render.
 vi.mock("@/web/api/services", () => ({
@@ -540,7 +545,7 @@ describe("ServicesCard service actions", () => {
     expect(hasClasses(moreActions(apiRow), ICON_SM)).toBe(true);
   });
 
-  it("Stop from More actions confirms, then opens the run dialog", async () => {
+  it("Stop from More actions confirms, then shows the run's toast", async () => {
     controlService.mockResolvedValue({ runId: "r2" });
     await mount();
     await settle();
@@ -557,9 +562,13 @@ describe("ServicesCard service actions", () => {
     await act(async () => button(dialog, "Stop").click());
     await settle();
     expect(controlService).toHaveBeenCalledWith("e1", "backend", "stop");
-    expect(
-      container.querySelector('[data-testid="live-run"]')?.textContent
-    ).toBe("r2");
+    expect(runToasts.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: "r2",
+        envPath: "/ACME/dev",
+        invalidate: [["services", "getAllServiceStatuses", ["e1"]]],
+      })
+    );
   });
 
   it("qa sees Restart and Logs but no Start or Stop", async () => {
@@ -600,20 +609,19 @@ describe("ServicesCard service actions", () => {
     await settle();
   }
 
-  it("Restart confirms, then opens the run dialog", async () => {
+  it("Restart confirms, then shows the run's toast", async () => {
     await restartBackend();
     expect(controlService).toHaveBeenCalledWith("e1", "backend", "restart");
-    expect(
-      container.querySelector('[data-testid="live-run"]')?.textContent
-    ).toBe("r1");
+    expect(runToasts.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "r1" })
+    );
   });
 
-  it("Refresh refetches without unmounting an open run dialog", async () => {
+  it("Refresh refetches the statuses after a restart", async () => {
     await restartBackend();
     await act(async () => button(container, "Refresh").click());
     await settle();
     expect(getAllServiceStatuses).toHaveBeenCalledTimes(2);
-    expect(container.querySelector('[data-testid="live-run"]')).not.toBeNull();
   });
 
   it("a failed probe leaves Restart disabled and Logs available", async () => {

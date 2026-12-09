@@ -11,11 +11,19 @@ import messages from "../messages/en.json";
 const ENV = "0197f3a0-1b2c-7def-8000-0123456789e1";
 const ENGINEER = "engineer" as const;
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/dialog-provider", () => ({
   useDialog: () => ({ confirm: vi.fn() }),
 }));
-vi.mock("@/components/live-run-dialog", () => ({ LiveRunDialog: () => null }));
 vi.mock("@/web/api/backups", () => ({
   getBackupList: vi.fn(),
   restoreDatabaseBackup: vi.fn(),

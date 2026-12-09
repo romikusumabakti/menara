@@ -278,9 +278,7 @@ test("a database with a previous version shows it, and Undo and Delete ask first
   expect(mutations).toEqual([]);
 });
 
-test("confirming Undo starts one run and opens the run dialog", async ({
-  page,
-}) => {
+test("confirming Undo starts one run and shows its toast", async ({ page }) => {
   const data = await seed(page);
   const mutations = await stubServer(page, data);
 
@@ -300,12 +298,12 @@ test("confirming Undo starts one run and opens the run dialog", async ({
     .getByRole("button", { name: "Undo restore" })
     .click();
 
-  // The run dialog: titled for the task, naming the database, streaming the run.
-  const run = page.getByRole("dialog");
-  await expect(
-    run.getByRole("heading", { name: "Undo restore" })
-  ).toBeVisible();
-  await expect(run.getByText("app", { exact: true })).toBeVisible();
+  // The run's toast: titled for the task and the database, with its log.
+  const toast = page
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "Undo restore · app" });
+  await expect(toast).toBeVisible();
+  await expect(toast.getByRole("button", { name: "View log" })).toBeVisible();
   expect(mutations).toEqual([
     `POST /api/environments/${data.environmentId}/databases/app/previous/undo`,
   ]);

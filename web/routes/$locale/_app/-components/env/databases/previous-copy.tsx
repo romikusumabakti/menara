@@ -10,8 +10,8 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useNow, useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
-import { LiveRunDialog } from "@/components/live-run-dialog";
 import { useProjectCan } from "@/components/project-role";
+import { useEnvPath, useRunToast } from "@/components/run-toasts";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "@/i18n/navigation";
 import { dbService } from "@/lib/services";
@@ -37,24 +37,18 @@ function useWhen() {
     iso ? format.relativeTime(new Date(iso), now) : t("previousTimeUnknown");
 }
 
-// The run a previous-copy action started, shown in the usual live dialog; when
-// it closes the page re-reads the database list and the copy (a remote probe).
-function useRunDialog() {
-  const router = useRouter();
-  const [run, setRun] = React.useState<Run | null>(null);
-  const dialog = (
-    <LiveRunDialog
-      runId={run?.runId ?? null}
-      onOpenChange={(open) => {
-        if (open) return;
-        setRun(null);
-        router.refresh({ includeRemote: true });
-      }}
-      title={run?.title ?? ""}
-      description={<code className="font-mono text-sm">{run?.target}</code>}
-    />
-  );
-  return { start: setRun, dialog };
+// The run a previous-copy action started, as a toast; when it ends the page
+// re-reads the database list and the copy (remote probes).
+function useStartRun() {
+  const runToast = useRunToast();
+  const envPath = useEnvPath();
+  return (run: Run) =>
+    runToast({
+      id: run.runId,
+      title: `${run.title} · ${run.target}`,
+      envPath,
+      invalidate: [["databases"]],
+    });
 }
 
 const fail = (error: unknown, fallback: string) =>
@@ -80,7 +74,7 @@ export function PreviousCopySection({
   const canRestore = useProjectCan({ database: ["restore"] });
   const canDrop = useProjectCan({ database: ["drop"] });
   const canBackup = useProjectCan({ database: ["backup"] });
-  const runs = useRunDialog();
+  const startRun = useStartRun();
   const [busy, startTransition] = React.useTransition();
   const query = useQuery(getPreviousCopyQuery(environmentId, database));
   const view: PreviousCopyView | null | undefined = query.data;
@@ -139,7 +133,7 @@ export function PreviousCopySection({
     startTransition(async () => {
       try {
         const { runId } = await undoRestore(environmentId, database);
-        runs.start({
+        startRun({
           runId,
           title: restoreAs
             ? t("restorePreviousAsTaskTitle")
@@ -167,7 +161,7 @@ export function PreviousCopySection({
       try {
         const result = await deletePreviousCopy(environmentId, database);
         if (result?.runId) {
-          runs.start({
+          startRun({
             runId: result.runId,
             title: t("deleteTaskTitle"),
             target: database,
@@ -281,7 +275,6 @@ export function PreviousCopySection({
           </div>
         </>
       )}
-      {runs.dialog}
     </div>
   );
 }

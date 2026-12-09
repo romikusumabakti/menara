@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { BuildSpec } from "@/lib/ci/build-spec";
 import { db } from "@/lib/db";
 import {
@@ -94,6 +94,84 @@ export async function latestComponentPipelineUrl(
     .orderBy(desc(builds.receivedAt), desc(builds.id))
     .limit(1);
   return row?.pipelineUrl ?? null;
+}
+
+/**
+ * The pipeline URL (`…/repos/<id>/pipeline/<n>`) of the newest build of any
+ * component on the CI connection, or null: a stored public link to the CI
+ * server when the component's own builds carry none.
+ */
+export async function latestConnectionPipelineUrl(
+  ciConnectionId: string
+): Promise<string | null> {
+  const [row] = await db
+    .select({ pipelineUrl: builds.pipelineUrl })
+    .from(builds)
+    .innerJoin(
+      appComponents,
+      eq(appComponents.componentKey, builds.componentKey)
+    )
+    .where(
+      and(
+        eq(appComponents.ciConnectionId, ciConnectionId),
+        sql`${builds.pipelineUrl} ~ '^https?://.+/repos/[0-9]+/pipeline/[0-9]+$'`
+      )
+    )
+    .orderBy(desc(builds.receivedAt), desc(builds.id))
+    .limit(1);
+  return row?.pipelineUrl ?? null;
+}
+
+/**
+ * The component's builds that may have registered one of the given pipelines
+ * of its CI repository: a pipeline URL of the repo naming one of `numbers`
+ * (any branch: a pipeline number is unique per repo), or a build of `branch`
+ * at one of `commitShas`. The caller parses the URLs.
+ */
+export async function buildsOfPipelines(
+  componentKey: string,
+  branch: string,
+  ciRepoId: string,
+  numbers: number[],
+  commitShas: string[]
+): Promise<
+  { branch: string; commitSha: string; pipelineUrl: string | null }[]
+> {
+  const shas = commitShas.filter((sha) => sha !== "");
+  const ints = numbers.filter((n) => Number.isSafeInteger(n) && n > 0);
+  const byUrl =
+    /^[0-9]+$/.test(ciRepoId) && ints.length > 0
+      ? sql`${builds.pipelineUrl} ~ ${`^https?://.+/repos/${ciRepoId}/pipeline/(${ints.join("|")})$`}`
+      : undefined;
+  const byCommit =
+    shas.length > 0
+      ? and(eq(builds.branch, branch), inArray(builds.commitSha, shas))
+      : undefined;
+  if (!byUrl && !byCommit) return [];
+  return db
+    .select({
+      branch: builds.branch,
+      commitSha: builds.commitSha,
+      pipelineUrl: builds.pipelineUrl,
+    })
+    .from(builds)
+    .where(and(eq(builds.componentKey, componentKey), or(byUrl, byCommit)));
+}
+
+/** When the newest build of the component's branch arrived, or null. */
+export async function newestBuildReceivedAt(
+  componentKey: string,
+  branch: string
+): Promise<Date | null> {
+  const [row] = await db
+    .select({ receivedAt: builds.receivedAt })
+    .from(builds)
+    .where(
+      and(eq(builds.componentKey, componentKey), eq(builds.branch, branch))
+    )
+    .orderBy(desc(builds.receivedAt))
+    .limit(1);
+  return row?.receivedAt ?? null;
 }
 
 /** The given component keys that are already taken. */

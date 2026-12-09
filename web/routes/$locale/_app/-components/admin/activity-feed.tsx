@@ -876,6 +876,21 @@ function message(
         component: String(d.component),
         branch: String(d.branch),
       });
+    case "app.build.cancel":
+      return t("appBuildCanceled", {
+        actor,
+        component: String(d.component),
+        branch: String(d.branch),
+        number: String(d.number),
+      });
+    case "app.build.restart":
+      return t("appBuildRestarted", {
+        actor,
+        component: String(d.component),
+        branch: String(d.branch),
+        number: String(d.number),
+        newNumber: String(d.newNumber),
+      });
     case "deployLock.locked":
       return typeof d.reason === "string"
         ? t("deployLockLocked", {

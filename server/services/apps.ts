@@ -15,6 +15,7 @@ import {
   componentTargetBranches,
   getComponent,
   latestComponentPipelineUrl,
+  latestConnectionPipelineUrl,
   linkedCiRepos,
   type NewAppComponent,
   setNotifySecret,
@@ -1182,10 +1183,7 @@ export async function getActiveComponentBuildFor(
       await provider.listPipelines(ciRepoId, branch, ACTIVE_PIPELINES_PAGE)
     ).find((p) => p.status === "pending" || p.status === "running");
     if (!newest) return null;
-    const stored = await latestComponentPipelineUrl(
-      component.componentKey,
-      ciRepoId
-    );
+    const stored = await storedPipelineUrls(component, ciRepoId);
     return {
       number: newest.number,
       url: pipelineUrlFor(stored, ciRepoId, newest.number),
@@ -1199,18 +1197,61 @@ export async function getActiveComponentBuildFor(
 // Woodpecker caps a page at 50; an active pipeline is among the latest few.
 const ACTIVE_PIPELINES_PAGE = 20;
 
-const STORED_PIPELINE_URL = /^(https?:\/\/.+\/repos\/(\d+)\/pipeline\/)\d+$/;
+const STORED_PIPELINE_URL = /^(https?:\/\/.+\/repos\/)(\d+)\/pipeline\/\d+$/;
+
+/** A stored pipeline URL's prefix up to `/repos/` and its repo id, or null. */
+function storedUrlParts(
+  url: string | null
+): { prefix: string; repoId: string } | null {
+  const match = url ? STORED_PIPELINE_URL.exec(url) : null;
+  return match
+    ? { prefix: match[1] as string, repoId: match[2] as string }
+    : null;
+}
 
 /**
- * Pipeline `number`'s page, from a stored pipeline URL of the same Woodpecker
- * repo with its number swapped; null when there is none of that shape.
+ * Stored public pipeline URLs to build Woodpecker links from (see
+ * pipelineUrlFor): the newest of the component's own builds in its repo,
+ * else the newest of any component's builds on the same CI connection (read
+ * only then).
  */
-function pipelineUrlFor(
-  stored: string | null,
+export type StoredPipelineUrls = {
+  repo: string | null;
+  connection: string | null;
+};
+
+export async function storedPipelineUrls(
+  component: { componentKey: string; ciConnectionId: string },
+  ciRepoId: string
+): Promise<StoredPipelineUrls> {
+  const repo = await latestComponentPipelineUrl(
+    component.componentKey,
+    ciRepoId
+  );
+  if (storedUrlParts(repo)?.repoId === ciRepoId) {
+    return { repo, connection: null };
+  }
+  return {
+    repo: null,
+    connection: await latestConnectionPipelineUrl(component.ciConnectionId),
+  };
+}
+
+/**
+ * Pipeline `number`'s page in the repo `ciRepoId`: a stored URL of the same
+ * repo with its number swapped, else a stored URL of the same CI connection
+ * with its repo id and number swapped; null when neither has that shape.
+ * Never built from the connection's base URL, which may be an internal
+ * address.
+ */
+export function pipelineUrlFor(
+  stored: StoredPipelineUrls,
   ciRepoId: string,
   number: number
 ): string | null {
-  const match = stored ? STORED_PIPELINE_URL.exec(stored) : null;
-  if (!match || match[2] !== ciRepoId) return null;
-  return `${match[1]}${number}`;
+  if (!/^[0-9]+$/.test(ciRepoId)) return null;
+  const own = storedUrlParts(stored.repo);
+  const base =
+    own?.repoId === ciRepoId ? own : storedUrlParts(stored.connection);
+  return base ? `${base.prefix}${ciRepoId}/pipeline/${number}` : null;
 }

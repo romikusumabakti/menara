@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   secretWriteError: null as Error | null,
   // The newest stored pipeline URL of the component's builds.
   storedPipelineUrl: null as string | null,
+  // The newest stored pipeline URL of any build on the CI connection.
+  connectionPipelineUrl: null as string | null,
 }));
 
 vi.mock("@/lib/auth-session", () => ({
@@ -127,6 +129,7 @@ vi.mock("@/lib/apps", async (importOriginal) => {
     }),
     componentTargetBranches: vi.fn(async () => [...state.targetBranches]),
     latestComponentPipelineUrl: vi.fn(async () => state.storedPipelineUrl),
+    latestConnectionPipelineUrl: vi.fn(async () => state.connectionPipelineUrl),
     // A service is found by key alone, with or without a legacy app.
     getComponent: vi.fn(async (componentKey: string) =>
       state.components.find((x) => x.componentKey === componentKey)
@@ -310,6 +313,7 @@ beforeEach(() => {
   state.insertError = null;
   state.secretWriteError = null;
   state.storedPipelineUrl = null;
+  state.connectionPipelineUrl = null;
   connections.getProviderForConnection.mockResolvedValue(provider);
   connections.getForgeCredentials.mockResolvedValue({
     forge: "bitbucket",
@@ -1280,6 +1284,14 @@ describe("GET active build", () => {
     state.storedPipelineUrl = "https://ci.example.net/repos/1/pipeline/9";
     const res = await send("GET", PATH);
     expect(await res.json()).toEqual({
+      number: 14,
+      url: "https://ci.example.net/repos/1/pipeline/14",
+    });
+  });
+
+  it("falls back to a stored URL of another repository on the same connection", async () => {
+    state.connectionPipelineUrl = "https://ci.example.net/repos/7/pipeline/9";
+    expect(await (await send("GET", PATH)).json()).toEqual({
       number: 14,
       url: "https://ci.example.net/repos/1/pipeline/14",
     });

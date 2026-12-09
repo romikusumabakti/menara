@@ -111,6 +111,7 @@ const apps = vi.hoisted(() => ({
   ),
   setNotifySecret: vi.fn(async () => undefined),
   latestComponentPipelineUrl: vi.fn(async () => null),
+  latestConnectionPipelineUrl: vi.fn(async () => null),
   setPipelineFileCommit: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/apps", async (importOriginal) => ({

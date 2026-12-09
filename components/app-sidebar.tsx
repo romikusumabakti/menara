@@ -321,117 +321,120 @@ export function AppSidebar({
         </SidebarMenu>
       </SidebarHeader>
 
-      <div className="relative isolate flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+      {/* Header and footer stay fixed; every nav group, the global one first,
+          scrolls inside the one SidebarContent. This wrapper only isolates the
+          motif behind them (-z-10): it is not a scroll box, the motif clips
+          itself. */}
+      <div className="relative isolate flex min-h-0 flex-1 flex-col">
         <SidebarMotif />
-        {/* The global group is pinned; only the contextual group (admin or
-            environment) scrolls, so Home…Admin never leave a short viewport. */}
-        <SidebarGroup className="shrink-0">
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  render={<Link href="/" />}
-                  isActive={pathname === "/"}
-                  tooltip={tNav("home")}
-                >
-                  <House />
-                  <span>{tNav("home")}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              {seesProjects && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href="/projects" />}
-                    isActive={pathname === "/projects"}
-                    tooltip={tNav("projects")}
-                  >
-                    <FolderKanban />
-                    <span>{tNav("projects")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-              {seesProjects && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href="/issues" />}
-                    isActive={pathname.startsWith("/issues")}
-                    tooltip={rowTooltip(
-                      tNav("allIssues"),
-                      issueCounts.total,
-                      assignedLabel
-                    )}
-                  >
-                    <CircleDot />
-                    <span>{tNav("allIssues")}</span>
-                  </SidebarMenuButton>
-                  <SidebarCountBadge
-                    count={issueCounts.total}
-                    label={assignedLabel}
-                  />
-                </SidebarMenuItem>
-              )}
-              {seesProjects && assistantEnabled && projects.length > 0 && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href="/assistant" />}
-                    isActive={pathname === "/assistant"}
-                    tooltip={tNav("assistant")}
-                  >
-                    <Bot />
-                    <span>{tNav("assistant")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  render={<Link href="/knowledge" />}
-                  isActive={pathname.startsWith("/knowledge")}
-                  tooltip={tNav("knowledge")}
-                >
-                  <BookOpen />
-                  <span>{tNav("knowledge")}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              {seesProjects && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href="/people" />}
-                    isActive={pathname.startsWith("/people")}
-                    tooltip={tNav("people")}
-                  >
-                    <UsersRound />
-                    <span>{tNav("people")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-              {canSeeServers && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href="/servers" />}
-                    isActive={pathname.startsWith("/servers")}
-                    tooltip={tNav("servers")}
-                  >
-                    <Server />
-                    <span>{tNav("servers")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-              {canSeeAdmin && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link href="/admin" />}
-                    isActive={inAdmin}
-                    tooltip={tNav("admin")}
-                  >
-                    <ShieldUser />
-                    <span>{tNav("admin")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
         <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<Link href="/" />}
+                    isActive={pathname === "/"}
+                    tooltip={tNav("home")}
+                  >
+                    <House />
+                    <span>{tNav("home")}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                {seesProjects && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      render={<Link href="/projects" />}
+                      isActive={pathname === "/projects"}
+                      tooltip={tNav("projects")}
+                    >
+                      <FolderKanban />
+                      <span>{tNav("projects")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
+                {seesProjects && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      render={<Link href="/issues" />}
+                      isActive={pathname.startsWith("/issues")}
+                      tooltip={rowTooltip(
+                        tNav("allIssues"),
+                        issueCounts.total,
+                        assignedLabel
+                      )}
+                    >
+                      <CircleDot />
+                      <span>{tNav("allIssues")}</span>
+                    </SidebarMenuButton>
+                    <SidebarCountBadge
+                      count={issueCounts.total}
+                      label={assignedLabel}
+                    />
+                  </SidebarMenuItem>
+                )}
+                {seesProjects && assistantEnabled && projects.length > 0 && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      render={<Link href="/assistant" />}
+                      isActive={pathname === "/assistant"}
+                      tooltip={tNav("assistant")}
+                    >
+                      <Bot />
+                      <span>{tNav("assistant")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    render={<Link href="/knowledge" />}
+                    isActive={pathname.startsWith("/knowledge")}
+                    tooltip={tNav("knowledge")}
+                  >
+                    <BookOpen />
+                    <span>{tNav("knowledge")}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                {seesProjects && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      render={<Link href="/people" />}
+                      isActive={pathname.startsWith("/people")}
+                      tooltip={tNav("people")}
+                    >
+                      <UsersRound />
+                      <span>{tNav("people")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
+                {canSeeServers && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      render={<Link href="/servers" />}
+                      isActive={pathname.startsWith("/servers")}
+                      tooltip={tNav("servers")}
+                    >
+                      <Server />
+                      <span>{tNav("servers")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
+                {canSeeAdmin && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      render={<Link href="/admin" />}
+                      isActive={inAdmin}
+                      tooltip={tNav("admin")}
+                    >
+                      <ShieldUser />
+                      <span>{tNav("admin")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+
           {/* The admin sections only appear once you're inside /admin, the same
             way the environment sections appear inside an environment. */}
           {inAdmin &&

@@ -61,11 +61,11 @@ export default function FileEditorDialog({
   useUnsavedChanges(dirty);
 
   React.useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     setLoading(true);
     setError(null);
     readFileText(source, entry.path).then((result) => {
-      if (cancelled) return;
+      if (canceled) return;
       if (result.success) {
         setSaved(result.content);
         setValue(result.content);
@@ -76,7 +76,7 @@ export default function FileEditorDialog({
       setLoading(false);
     });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [source, entry.path]);
 

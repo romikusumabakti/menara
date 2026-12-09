@@ -476,7 +476,10 @@ describe("MCP operations tools", () => {
     for (const result of [backup, created, control]) {
       expect(result.isError).toBeFalsy();
       expect(result.structuredContent).toMatchObject({ runId: RUN_ID });
-      expect(result.structuredContent?.runUrl).toMatch(/\/ACME\/qa\/history$/);
+      // The run's own page, not the History list.
+      expect(result.structuredContent?.runUrl).toMatch(
+        new RegExp(`/ACME/qa/history/${RUN_ID}$`)
+      );
     }
   });
 
@@ -534,6 +537,9 @@ describe("MCP operations tools", () => {
       mode: "legacy",
       runId: RUN_ID,
     });
+    expect(legacy.structuredContent?.runUrl).toMatch(
+      new RegExp(`/ACME/qa/history/${RUN_ID}$`)
+    );
   });
 
   // Demo waits for an approval instead (tests/mcp-action-tools).

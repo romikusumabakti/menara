@@ -9,7 +9,7 @@ export const DEFAULT_APP_NAME = "Menara";
  * watchtower of two tapered slabs under a round beacon, with a slit at the
  * 1:30 position that makes the beacon a clock dial too. One gap size runs
  * through the mark: between the slabs, between the beacon and the tower, and
- * the slit's width. The tower takes the accent's colour (--logo in the app,
+ * the slit's width. The tower takes the accent's color (--logo in the app,
  * ACCENT_PALETTE for the favicon); the beacon is always signal amber, and
  * breathes while runs are active (motion in web/styles.css).
  *
@@ -20,7 +20,7 @@ export const DEFAULT_APP_NAME = "Menara";
  */
 
 /**
- * The Tailwind colours the standalone SVGs use (the favicon and the app icon
+ * The Tailwind colors the standalone SVGs use (the favicon and the app icon
  * cannot read the page's CSS), copied verbatim from tailwindcss/theme.css;
  * tests/brand-logos.test.ts keeps them equal. The in-app mark uses the
  * classes instead (fill-amber-500, and --logo for the tower).
@@ -36,7 +36,7 @@ export const LOGO_COLORS = {
 export const BEACON_COLOR = LOGO_COLORS["amber-500"];
 
 type Grid = {
-  /** Beacon centre and radius. */
+  /** Beacon center and radius. */
   cx: number;
   cy: number;
   radius: number;
@@ -78,7 +78,7 @@ const GRID_16: Grid = {
 
 const n = (v: number) => String(Math.round(v * 1000) / 1000);
 
-/** A trapezoid centred on cx, its corners rounded by `corner`. */
+/** A trapezoid centerd on cx, its corners rounded by `corner`. */
 function slabPath(
   cx: number,
   [top, bottom]: [number, number],
@@ -107,7 +107,7 @@ function slabPath(
     .join("")}Z`;
 }
 
-/** The beacon: a disc with a slit from its centre out through the 1:30 edge. */
+/** The beacon: a disc with a slit from its center out through the 1:30 edge. */
 function beaconPath({ cx, cy, radius: r, gap }: Grid): string {
   const s = Math.SQRT1_2;
   const h = gap / 2;
@@ -163,7 +163,7 @@ function iconColors(accent: AccentColor): { light: Colors; dark: Colors } {
 
 /**
  * The favicon: static, on the 16-unit grid. With `scheme`, that scheme's fixed
- * colours (the app asks for its own resolved theme); without, coloured by the
+ * colors (the app asks for its own resolved theme); without, colored by the
  * browser scheme, for the first paint before the app runs.
  */
 export function renderBrandIcon(
@@ -188,7 +188,7 @@ export function renderBrandIcon(
 
 /**
  * The app icon (README, docs): the 24-unit mark in a dark rounded square, in
- * the brand's fixed colours. docs/images/menara-icon.svg is this output
+ * the brand's fixed colors. docs/images/menara-icon.svg is this output
  * (tests/brand-logos.test.ts keeps them equal).
  */
 export function renderAppIcon(): string {

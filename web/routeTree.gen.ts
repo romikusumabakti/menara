@@ -59,7 +59,6 @@ import { Route as LocaleAppProjectKeyEnvSlugBackupDatabaseRouteImport } from './
 import { Route as LocaleAppProjectKeyEnvSlugBackupRestoreRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.backup-restore'
 import { Route as LocaleAppProjectKeyEnvSlugDatabasesRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.databases'
 import { Route as LocaleAppProjectKeyEnvSlugDeploysRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.deploys'
-import { Route as LocaleAppProjectKeyEnvSlugHistoryRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.history'
 import { Route as LocaleAppProjectKeyEnvSlugIssuesRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.issues'
 import { Route as LocaleAppProjectKeyEnvSlugMailRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.mail'
 import { Route as LocaleAppProjectKeyEnvSlugMockTimeRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.mock-time'
@@ -94,6 +93,8 @@ import { Route as LocaleAppServersIdFilesRouteImport } from './routes/$locale/_a
 import { Route as LocaleAppServersIdTerminalRouteImport } from './routes/$locale/_app/servers.$id.terminal'
 import { Route as LocaleAppStorageIdIndexRouteImport } from './routes/$locale/_app/storage.$id.index'
 import { Route as LocaleAppStorageIdFilesRouteImport } from './routes/$locale/_app/storage.$id.files'
+import { Route as LocaleAppProjectKeyEnvSlugHistoryIndexRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.history.index'
+import { Route as LocaleAppProjectKeyEnvSlugHistoryRunIdRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.history.$runId'
 import { Route as LocaleAppProjectKeyEnvSlugServicesIndexRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.services.index'
 import { Route as LocaleAppProjectKeyEnvSlugStorageIndexRouteImport } from './routes/$locale/_app/$projectKey.$envSlug.storage.index'
 import { Route as LocaleAppAdminCloudflareLocalTunnelsNewRouteImport } from './routes/$locale/_app/admin.cloudflare.local-tunnels.new'
@@ -378,12 +379,6 @@ const LocaleAppProjectKeyEnvSlugDeploysRoute =
     path: '/deploys',
     getParentRoute: () => LocaleAppProjectKeyEnvSlugRouteRoute,
   } as any)
-const LocaleAppProjectKeyEnvSlugHistoryRoute =
-  LocaleAppProjectKeyEnvSlugHistoryRouteImport.update({
-    id: '/history',
-    path: '/history',
-    getParentRoute: () => LocaleAppProjectKeyEnvSlugRouteRoute,
-  } as any)
 const LocaleAppProjectKeyEnvSlugIssuesRoute =
   LocaleAppProjectKeyEnvSlugIssuesRouteImport.update({
     id: '/issues',
@@ -578,6 +573,18 @@ const LocaleAppStorageIdFilesRoute = LocaleAppStorageIdFilesRouteImport.update({
   path: '/storage/$id/files',
   getParentRoute: () => LocaleAppRouteRoute,
 } as any)
+const LocaleAppProjectKeyEnvSlugHistoryIndexRoute =
+  LocaleAppProjectKeyEnvSlugHistoryIndexRouteImport.update({
+    id: '/history/',
+    path: '/history/',
+    getParentRoute: () => LocaleAppProjectKeyEnvSlugRouteRoute,
+  } as any)
+const LocaleAppProjectKeyEnvSlugHistoryRunIdRoute =
+  LocaleAppProjectKeyEnvSlugHistoryRunIdRouteImport.update({
+    id: '/history/$runId',
+    path: '/history/$runId',
+    getParentRoute: () => LocaleAppProjectKeyEnvSlugRouteRoute,
+  } as any)
 const LocaleAppProjectKeyEnvSlugServicesIndexRoute =
   LocaleAppProjectKeyEnvSlugServicesIndexRouteImport.update({
     id: '/services/',
@@ -736,7 +743,6 @@ export interface FileRoutesByFullPath {
   '/$locale/$projectKey/$envSlug/backup-restore': typeof LocaleAppProjectKeyEnvSlugBackupRestoreRoute
   '/$locale/$projectKey/$envSlug/databases': typeof LocaleAppProjectKeyEnvSlugDatabasesRoute
   '/$locale/$projectKey/$envSlug/deploys': typeof LocaleAppProjectKeyEnvSlugDeploysRoute
-  '/$locale/$projectKey/$envSlug/history': typeof LocaleAppProjectKeyEnvSlugHistoryRoute
   '/$locale/$projectKey/$envSlug/issues': typeof LocaleAppProjectKeyEnvSlugIssuesRoute
   '/$locale/$projectKey/$envSlug/mail': typeof LocaleAppProjectKeyEnvSlugMailRoute
   '/$locale/$projectKey/$envSlug/mock-time': typeof LocaleAppProjectKeyEnvSlugMockTimeRoute
@@ -772,6 +778,7 @@ export interface FileRoutesByFullPath {
   '/$locale/projects/$key/': typeof LocaleAppProjectsKeyIndexRoute
   '/$locale/servers/$id/': typeof LocaleAppServersIdIndexRoute
   '/$locale/storage/$id/': typeof LocaleAppStorageIdIndexRoute
+  '/$locale/$projectKey/$envSlug/history/$runId': typeof LocaleAppProjectKeyEnvSlugHistoryRunIdRoute
   '/$locale/admin/cloudflare/local-tunnels/new': typeof LocaleAppAdminCloudflareLocalTunnelsNewRoute
   '/$locale/admin/cloudflare/zones/$id': typeof LocaleAppAdminCloudflareZonesIdRoute
   '/$locale/admin/cloudflare/zones/new': typeof LocaleAppAdminCloudflareZonesNewRoute
@@ -780,6 +787,7 @@ export interface FileRoutesByFullPath {
   '/$locale/admin/tunnels/zones/$id': typeof LocaleAppAdminTunnelsZonesIdRoute
   '/$locale/admin/tunnels/zones/new': typeof LocaleAppAdminTunnelsZonesNewRoute
   '/$locale/apps/$appKey/environments/new': typeof LocaleAppAppsAppKeyEnvironmentsNewRoute
+  '/$locale/$projectKey/$envSlug/history/': typeof LocaleAppProjectKeyEnvSlugHistoryIndexRoute
   '/$locale/$projectKey/$envSlug/services/': typeof LocaleAppProjectKeyEnvSlugServicesIndexRoute
   '/$locale/$projectKey/$envSlug/storage/': typeof LocaleAppProjectKeyEnvSlugStorageIndexRoute
   '/$locale/admin/repositories/$appKey/': typeof LocaleAppAdminRepositoriesAppKeyIndexRoute
@@ -836,7 +844,6 @@ export interface FileRoutesByTo {
   '/$locale/$projectKey/$envSlug/backup-restore': typeof LocaleAppProjectKeyEnvSlugBackupRestoreRoute
   '/$locale/$projectKey/$envSlug/databases': typeof LocaleAppProjectKeyEnvSlugDatabasesRoute
   '/$locale/$projectKey/$envSlug/deploys': typeof LocaleAppProjectKeyEnvSlugDeploysRoute
-  '/$locale/$projectKey/$envSlug/history': typeof LocaleAppProjectKeyEnvSlugHistoryRoute
   '/$locale/$projectKey/$envSlug/issues': typeof LocaleAppProjectKeyEnvSlugIssuesRoute
   '/$locale/$projectKey/$envSlug/mail': typeof LocaleAppProjectKeyEnvSlugMailRoute
   '/$locale/$projectKey/$envSlug/mock-time': typeof LocaleAppProjectKeyEnvSlugMockTimeRoute
@@ -872,6 +879,7 @@ export interface FileRoutesByTo {
   '/$locale/projects/$key': typeof LocaleAppProjectsKeyIndexRoute
   '/$locale/servers/$id': typeof LocaleAppServersIdIndexRoute
   '/$locale/storage/$id': typeof LocaleAppStorageIdIndexRoute
+  '/$locale/$projectKey/$envSlug/history/$runId': typeof LocaleAppProjectKeyEnvSlugHistoryRunIdRoute
   '/$locale/admin/cloudflare/local-tunnels/new': typeof LocaleAppAdminCloudflareLocalTunnelsNewRoute
   '/$locale/admin/cloudflare/zones/$id': typeof LocaleAppAdminCloudflareZonesIdRoute
   '/$locale/admin/cloudflare/zones/new': typeof LocaleAppAdminCloudflareZonesNewRoute
@@ -880,6 +888,7 @@ export interface FileRoutesByTo {
   '/$locale/admin/tunnels/zones/$id': typeof LocaleAppAdminTunnelsZonesIdRoute
   '/$locale/admin/tunnels/zones/new': typeof LocaleAppAdminTunnelsZonesNewRoute
   '/$locale/apps/$appKey/environments/new': typeof LocaleAppAppsAppKeyEnvironmentsNewRoute
+  '/$locale/$projectKey/$envSlug/history': typeof LocaleAppProjectKeyEnvSlugHistoryIndexRoute
   '/$locale/$projectKey/$envSlug/services': typeof LocaleAppProjectKeyEnvSlugServicesIndexRoute
   '/$locale/$projectKey/$envSlug/storage': typeof LocaleAppProjectKeyEnvSlugStorageIndexRoute
   '/$locale/admin/repositories/$appKey': typeof LocaleAppAdminRepositoriesAppKeyIndexRoute
@@ -942,7 +951,6 @@ export interface FileRoutesById {
   '/$locale/_app/$projectKey/$envSlug/backup-restore': typeof LocaleAppProjectKeyEnvSlugBackupRestoreRoute
   '/$locale/_app/$projectKey/$envSlug/databases': typeof LocaleAppProjectKeyEnvSlugDatabasesRoute
   '/$locale/_app/$projectKey/$envSlug/deploys': typeof LocaleAppProjectKeyEnvSlugDeploysRoute
-  '/$locale/_app/$projectKey/$envSlug/history': typeof LocaleAppProjectKeyEnvSlugHistoryRoute
   '/$locale/_app/$projectKey/$envSlug/issues': typeof LocaleAppProjectKeyEnvSlugIssuesRoute
   '/$locale/_app/$projectKey/$envSlug/mail': typeof LocaleAppProjectKeyEnvSlugMailRoute
   '/$locale/_app/$projectKey/$envSlug/mock-time': typeof LocaleAppProjectKeyEnvSlugMockTimeRoute
@@ -978,6 +986,7 @@ export interface FileRoutesById {
   '/$locale/_app/projects/$key/': typeof LocaleAppProjectsKeyIndexRoute
   '/$locale/_app/servers/$id/': typeof LocaleAppServersIdIndexRoute
   '/$locale/_app/storage/$id/': typeof LocaleAppStorageIdIndexRoute
+  '/$locale/_app/$projectKey/$envSlug/history/$runId': typeof LocaleAppProjectKeyEnvSlugHistoryRunIdRoute
   '/$locale/_app/admin/cloudflare/local-tunnels/new': typeof LocaleAppAdminCloudflareLocalTunnelsNewRoute
   '/$locale/_app/admin/cloudflare/zones/$id': typeof LocaleAppAdminCloudflareZonesIdRoute
   '/$locale/_app/admin/cloudflare/zones/new': typeof LocaleAppAdminCloudflareZonesNewRoute
@@ -986,6 +995,7 @@ export interface FileRoutesById {
   '/$locale/_app/admin/tunnels/zones/$id': typeof LocaleAppAdminTunnelsZonesIdRoute
   '/$locale/_app/admin/tunnels/zones/new': typeof LocaleAppAdminTunnelsZonesNewRoute
   '/$locale/_app/apps/$appKey/environments/new': typeof LocaleAppAppsAppKeyEnvironmentsNewRoute
+  '/$locale/_app/$projectKey/$envSlug/history/': typeof LocaleAppProjectKeyEnvSlugHistoryIndexRoute
   '/$locale/_app/$projectKey/$envSlug/services/': typeof LocaleAppProjectKeyEnvSlugServicesIndexRoute
   '/$locale/_app/$projectKey/$envSlug/storage/': typeof LocaleAppProjectKeyEnvSlugStorageIndexRoute
   '/$locale/_app/admin/repositories/$appKey/': typeof LocaleAppAdminRepositoriesAppKeyIndexRoute
@@ -1048,7 +1058,6 @@ export interface FileRouteTypes {
     | '/$locale/$projectKey/$envSlug/backup-restore'
     | '/$locale/$projectKey/$envSlug/databases'
     | '/$locale/$projectKey/$envSlug/deploys'
-    | '/$locale/$projectKey/$envSlug/history'
     | '/$locale/$projectKey/$envSlug/issues'
     | '/$locale/$projectKey/$envSlug/mail'
     | '/$locale/$projectKey/$envSlug/mock-time'
@@ -1084,6 +1093,7 @@ export interface FileRouteTypes {
     | '/$locale/projects/$key/'
     | '/$locale/servers/$id/'
     | '/$locale/storage/$id/'
+    | '/$locale/$projectKey/$envSlug/history/$runId'
     | '/$locale/admin/cloudflare/local-tunnels/new'
     | '/$locale/admin/cloudflare/zones/$id'
     | '/$locale/admin/cloudflare/zones/new'
@@ -1092,6 +1102,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/tunnels/zones/$id'
     | '/$locale/admin/tunnels/zones/new'
     | '/$locale/apps/$appKey/environments/new'
+    | '/$locale/$projectKey/$envSlug/history/'
     | '/$locale/$projectKey/$envSlug/services/'
     | '/$locale/$projectKey/$envSlug/storage/'
     | '/$locale/admin/repositories/$appKey/'
@@ -1148,7 +1159,6 @@ export interface FileRouteTypes {
     | '/$locale/$projectKey/$envSlug/backup-restore'
     | '/$locale/$projectKey/$envSlug/databases'
     | '/$locale/$projectKey/$envSlug/deploys'
-    | '/$locale/$projectKey/$envSlug/history'
     | '/$locale/$projectKey/$envSlug/issues'
     | '/$locale/$projectKey/$envSlug/mail'
     | '/$locale/$projectKey/$envSlug/mock-time'
@@ -1184,6 +1194,7 @@ export interface FileRouteTypes {
     | '/$locale/projects/$key'
     | '/$locale/servers/$id'
     | '/$locale/storage/$id'
+    | '/$locale/$projectKey/$envSlug/history/$runId'
     | '/$locale/admin/cloudflare/local-tunnels/new'
     | '/$locale/admin/cloudflare/zones/$id'
     | '/$locale/admin/cloudflare/zones/new'
@@ -1192,6 +1203,7 @@ export interface FileRouteTypes {
     | '/$locale/admin/tunnels/zones/$id'
     | '/$locale/admin/tunnels/zones/new'
     | '/$locale/apps/$appKey/environments/new'
+    | '/$locale/$projectKey/$envSlug/history'
     | '/$locale/$projectKey/$envSlug/services'
     | '/$locale/$projectKey/$envSlug/storage'
     | '/$locale/admin/repositories/$appKey'
@@ -1253,7 +1265,6 @@ export interface FileRouteTypes {
     | '/$locale/_app/$projectKey/$envSlug/backup-restore'
     | '/$locale/_app/$projectKey/$envSlug/databases'
     | '/$locale/_app/$projectKey/$envSlug/deploys'
-    | '/$locale/_app/$projectKey/$envSlug/history'
     | '/$locale/_app/$projectKey/$envSlug/issues'
     | '/$locale/_app/$projectKey/$envSlug/mail'
     | '/$locale/_app/$projectKey/$envSlug/mock-time'
@@ -1289,6 +1300,7 @@ export interface FileRouteTypes {
     | '/$locale/_app/projects/$key/'
     | '/$locale/_app/servers/$id/'
     | '/$locale/_app/storage/$id/'
+    | '/$locale/_app/$projectKey/$envSlug/history/$runId'
     | '/$locale/_app/admin/cloudflare/local-tunnels/new'
     | '/$locale/_app/admin/cloudflare/zones/$id'
     | '/$locale/_app/admin/cloudflare/zones/new'
@@ -1297,6 +1309,7 @@ export interface FileRouteTypes {
     | '/$locale/_app/admin/tunnels/zones/$id'
     | '/$locale/_app/admin/tunnels/zones/new'
     | '/$locale/_app/apps/$appKey/environments/new'
+    | '/$locale/_app/$projectKey/$envSlug/history/'
     | '/$locale/_app/$projectKey/$envSlug/services/'
     | '/$locale/_app/$projectKey/$envSlug/storage/'
     | '/$locale/_app/admin/repositories/$appKey/'
@@ -1666,13 +1679,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleAppProjectKeyEnvSlugDeploysRouteImport
       parentRoute: typeof LocaleAppProjectKeyEnvSlugRouteRoute
     }
-    '/$locale/_app/$projectKey/$envSlug/history': {
-      id: '/$locale/_app/$projectKey/$envSlug/history'
-      path: '/history'
-      fullPath: '/$locale/$projectKey/$envSlug/history'
-      preLoaderRoute: typeof LocaleAppProjectKeyEnvSlugHistoryRouteImport
-      parentRoute: typeof LocaleAppProjectKeyEnvSlugRouteRoute
-    }
     '/$locale/_app/$projectKey/$envSlug/issues': {
       id: '/$locale/_app/$projectKey/$envSlug/issues'
       path: '/issues'
@@ -1911,6 +1917,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleAppStorageIdFilesRouteImport
       parentRoute: typeof LocaleAppRouteRoute
     }
+    '/$locale/_app/$projectKey/$envSlug/history/': {
+      id: '/$locale/_app/$projectKey/$envSlug/history/'
+      path: '/history'
+      fullPath: '/$locale/$projectKey/$envSlug/history/'
+      preLoaderRoute: typeof LocaleAppProjectKeyEnvSlugHistoryIndexRouteImport
+      parentRoute: typeof LocaleAppProjectKeyEnvSlugRouteRoute
+    }
+    '/$locale/_app/$projectKey/$envSlug/history/$runId': {
+      id: '/$locale/_app/$projectKey/$envSlug/history/$runId'
+      path: '/history/$runId'
+      fullPath: '/$locale/$projectKey/$envSlug/history/$runId'
+      preLoaderRoute: typeof LocaleAppProjectKeyEnvSlugHistoryRunIdRouteImport
+      parentRoute: typeof LocaleAppProjectKeyEnvSlugRouteRoute
+    }
     '/$locale/_app/$projectKey/$envSlug/services/': {
       id: '/$locale/_app/$projectKey/$envSlug/services/'
       path: '/services'
@@ -2142,7 +2162,6 @@ interface LocaleAppProjectKeyEnvSlugRouteRouteChildren {
   LocaleAppProjectKeyEnvSlugBackupRestoreRoute: typeof LocaleAppProjectKeyEnvSlugBackupRestoreRoute
   LocaleAppProjectKeyEnvSlugDatabasesRoute: typeof LocaleAppProjectKeyEnvSlugDatabasesRoute
   LocaleAppProjectKeyEnvSlugDeploysRoute: typeof LocaleAppProjectKeyEnvSlugDeploysRoute
-  LocaleAppProjectKeyEnvSlugHistoryRoute: typeof LocaleAppProjectKeyEnvSlugHistoryRoute
   LocaleAppProjectKeyEnvSlugIssuesRoute: typeof LocaleAppProjectKeyEnvSlugIssuesRoute
   LocaleAppProjectKeyEnvSlugMailRoute: typeof LocaleAppProjectKeyEnvSlugMailRoute
   LocaleAppProjectKeyEnvSlugMockTimeRoute: typeof LocaleAppProjectKeyEnvSlugMockTimeRoute
@@ -2150,6 +2169,8 @@ interface LocaleAppProjectKeyEnvSlugRouteRouteChildren {
   LocaleAppProjectKeyEnvSlugSettingsRoute: typeof LocaleAppProjectKeyEnvSlugSettingsRoute
   LocaleAppProjectKeyEnvSlugVariablesRoute: typeof LocaleAppProjectKeyEnvSlugVariablesRoute
   LocaleAppProjectKeyEnvSlugIndexRoute: typeof LocaleAppProjectKeyEnvSlugIndexRoute
+  LocaleAppProjectKeyEnvSlugHistoryRunIdRoute: typeof LocaleAppProjectKeyEnvSlugHistoryRunIdRoute
+  LocaleAppProjectKeyEnvSlugHistoryIndexRoute: typeof LocaleAppProjectKeyEnvSlugHistoryIndexRoute
   LocaleAppProjectKeyEnvSlugServicesIndexRoute: typeof LocaleAppProjectKeyEnvSlugServicesIndexRoute
   LocaleAppProjectKeyEnvSlugStorageIndexRoute: typeof LocaleAppProjectKeyEnvSlugStorageIndexRoute
   LocaleAppProjectKeyEnvSlugServicesRoleLogsRoute: typeof LocaleAppProjectKeyEnvSlugServicesRoleLogsRoute
@@ -2169,8 +2190,6 @@ const LocaleAppProjectKeyEnvSlugRouteRouteChildren: LocaleAppProjectKeyEnvSlugRo
       LocaleAppProjectKeyEnvSlugDatabasesRoute,
     LocaleAppProjectKeyEnvSlugDeploysRoute:
       LocaleAppProjectKeyEnvSlugDeploysRoute,
-    LocaleAppProjectKeyEnvSlugHistoryRoute:
-      LocaleAppProjectKeyEnvSlugHistoryRoute,
     LocaleAppProjectKeyEnvSlugIssuesRoute:
       LocaleAppProjectKeyEnvSlugIssuesRoute,
     LocaleAppProjectKeyEnvSlugMailRoute: LocaleAppProjectKeyEnvSlugMailRoute,
@@ -2183,6 +2202,10 @@ const LocaleAppProjectKeyEnvSlugRouteRouteChildren: LocaleAppProjectKeyEnvSlugRo
     LocaleAppProjectKeyEnvSlugVariablesRoute:
       LocaleAppProjectKeyEnvSlugVariablesRoute,
     LocaleAppProjectKeyEnvSlugIndexRoute: LocaleAppProjectKeyEnvSlugIndexRoute,
+    LocaleAppProjectKeyEnvSlugHistoryRunIdRoute:
+      LocaleAppProjectKeyEnvSlugHistoryRunIdRoute,
+    LocaleAppProjectKeyEnvSlugHistoryIndexRoute:
+      LocaleAppProjectKeyEnvSlugHistoryIndexRoute,
     LocaleAppProjectKeyEnvSlugServicesIndexRoute:
       LocaleAppProjectKeyEnvSlugServicesIndexRoute,
     LocaleAppProjectKeyEnvSlugStorageIndexRoute:

@@ -19,8 +19,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { createCollection } from "@/web/api/knowledge";
 
@@ -73,32 +73,35 @@ export function CollectionCreateDialog() {
           <DialogTitle>{t("newCollection")}</DialogTitle>
           <DialogDescription>{t("newCollectionHint")}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="collection-name">{t("collectionName")}</Label>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="collection-name">
+              {t("collectionName")}
+            </FieldLabel>
             <Input
               id="collection-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoFocus
+              required
             />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="collection-desc">
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="collection-desc">
               {t("collectionDescription")}
-            </Label>
+            </FieldLabel>
             <Input
               id="collection-desc"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
-          </div>
+          </Field>
           <CollectionVisibilityField
             idPrefix="collection-visibility"
             value={visibility}
             onChange={setVisibility}
           />
-        </div>
+        </FieldGroup>
         <DialogFooter>
           <Button
             variant="ghost"

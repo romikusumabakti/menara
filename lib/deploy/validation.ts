@@ -4,7 +4,7 @@ import { hasReservedPrefix } from "@/lib/variables/validation";
 
 // Input validation for the deploy feature. Every value here ends up in a shell
 // script that runs on a client's Compose host or in an image reference, so the
-// formats are deliberately narrow: they are a second line of defence behind
+// formats are deliberately narrow: they are a second line of defense behind
 // `shq`, and they keep values safe in places quoting alone does not cover
 // (a `sed` replacement, an image reference, a `.env` line).
 

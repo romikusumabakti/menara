@@ -464,7 +464,7 @@ describe("settings", () => {
     expect((await (await send("GET", BASE)).json()).hasApiKey).toBe(false);
   });
 
-  it("stores the organisation context trimmed and clears it when blank", async () => {
+  it("stores the organization context trimmed and clears it when blank", async () => {
     await send("PUT", BASE, { orgContext: "  Example Org runs funds.  " });
     expect(state.row?.assistantOrgContext).toBe("Example Org runs funds.");
     expect((await (await send("GET", BASE)).json()).orgContext).toBe(
@@ -479,7 +479,7 @@ describe("settings", () => {
     expect(state.row?.assistantOrgContext).toBeNull();
   });
 
-  it("rejects an organisation context over 4000 characters", async () => {
+  it("rejects an organization context over 4000 characters", async () => {
     const res = await send("PUT", BASE, { orgContext: "x".repeat(4001) });
     expect(res.status).toBe(400);
     expect(state.lastSet).toBeNull();

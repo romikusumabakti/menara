@@ -118,3 +118,120 @@ test("sticky properties, compact header, collapsed description, quick comment", 
   await expect(composer).toBeFocused();
   await expect(composer).toHaveText("");
 });
+
+// scrollIntoView scrolls every scrollable ancestor, `overflow: hidden` ones
+// included: a jump to a section near the end (the scroller cannot bring it to
+// the top) used to push the whole app frame up, header bar and all, and leave
+// blank space at the bottom. Only #main-content may move.
+test("header jumps keep the shell in place", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto(`/en/${KEY}/issues/1`);
+  await expect(page.getByLabel("Title")).toHaveValue(TITLE);
+
+  const main = page.locator("#main-content");
+  const bar = page.locator('[data-slot="issue-compact-bar"]');
+  const composer = page.locator('[data-slot="comment-composer"] .ProseMirror');
+  await expect(composer).toBeVisible();
+
+  /** Waits until no box under <body> has scrolled for 10 frames. */
+  async function scrollSettled() {
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const sample = () =>
+            Array.from(
+              document.querySelectorAll("body, body *"),
+              (el) => el.scrollTop
+            ).join();
+          let last = sample();
+          let still = 0;
+          const tick = () => {
+            const now = sample();
+            still = now === last ? still + 1 : 0;
+            last = now;
+            if (still >= 10) resolve();
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        })
+    );
+  }
+
+  async function expectShellInPlace() {
+    await scrollSettled();
+    const shell = await page.evaluate(() => {
+      const top = (selector: string) =>
+        document.querySelector(selector)?.scrollTop ?? -1;
+      // Any box above the scroller that moved, by its slot or tag.
+      const scrolled: string[] = [];
+      let el = document.getElementById("main-content")?.parentElement;
+      for (; el; el = el.parentElement) {
+        if (el.scrollTop !== 0 || el.scrollLeft !== 0) {
+          scrolled.push(el.dataset.slot ?? el.tagName.toLowerCase());
+        }
+      }
+      return {
+        inset: top("[data-slot=sidebar-inset]"),
+        wrapper: top("[data-slot=sidebar-wrapper]"),
+        header:
+          document.querySelector("[data-app-header]")?.getBoundingClientRect()
+            .top ?? -1,
+        scrolled,
+      };
+    });
+    expect(shell).toEqual({ inset: 0, wrapper: 0, header: 0, scrolled: [] });
+  }
+
+  /**
+   * The section's top sits just under the scroller's top (clear of the
+   * compact bar), or the scroller is at its end: a section near the bottom
+   * cannot be brought further up.
+   */
+  async function expectAtTop(selector: string) {
+    await scrollSettled();
+    const at = await page.evaluate((s) => {
+      const section = document.querySelector(s);
+      const scroller = document.getElementById("main-content");
+      if (!section || !scroller) return null;
+      return {
+        offset:
+          section.getBoundingClientRect().top -
+          scroller.getBoundingClientRect().top,
+        atEnd:
+          scroller.scrollTop + scroller.clientHeight >=
+          scroller.scrollHeight - 1,
+      };
+    }, selector);
+    if (!at) throw new Error(`no ${selector} or #main-content`);
+    expect(at.offset).toBeGreaterThanOrEqual(0);
+    if (!at.atEnd) expect(at.offset).toBeLessThanOrEqual(80);
+  }
+
+  // Show the compact bar.
+  await main.evaluate((el) => el.scrollTo({ top: el.scrollHeight / 2 }));
+  await expect(bar).toBeVisible();
+
+  await bar.getByRole("button", { name: "Comments (3)" }).click();
+  await expectShellInPlace();
+  await expectAtTop('[data-slot="issue-comments"]');
+
+  // Comment centers the composer rather than putting it at the top.
+  await bar
+    .getByRole("button", { name: "Write a comment", exact: true })
+    .click();
+  await expect(composer).toBeFocused();
+  await expectShellInPlace();
+  await expect(composer).toBeInViewport();
+
+  // Description last among the bar's jumps: at 1440 it brings the title back
+  // into view, which hides the bar.
+  await composer.blur();
+  await bar.getByRole("button", { name: "Description", exact: true }).click();
+  await expectShellInPlace();
+  await expectAtTop('[data-slot="issue-description"]');
+
+  await page.keyboard.press("c");
+  await expect(composer).toBeFocused();
+  await expectShellInPlace();
+  await expect(composer).toBeInViewport();
+});

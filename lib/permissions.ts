@@ -383,7 +383,7 @@ export function canCreateProject(orgRole: string | null | undefined): boolean {
   return holdsEngineerAnywhere(orgRole);
 }
 
-// Project groups are organisational and grant nothing; creating, renaming,
+// Project groups are organizational and grant nothing; creating, renaming,
 // reordering, merging and deleting them take the org project:create statement
 // (admin). Unlike canCreateProject, the engineer set does not reach it.
 // Assigning an existing group to a project is part of creating or editing it.

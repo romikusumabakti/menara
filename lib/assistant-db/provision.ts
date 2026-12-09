@@ -135,7 +135,7 @@ export function generateAssistantDbPassword(): string {
   }
 }
 
-// Raised inside the provisioning scripts, recognised in their error output.
+// Raised inside the provisioning scripts, recognized in their error output.
 export const LOGIN_EXISTS = "menara-assistant-login-exists";
 const LOGIN_MAPPED = "menara-assistant-login-mapped";
 export const LOGIN_MISSING = "menara-assistant-login-missing";

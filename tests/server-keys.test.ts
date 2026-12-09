@@ -30,7 +30,7 @@ import { parseableKeyPair } from "@/lib/ssh-keypair";
 // whose exec handler runs each command with /bin/sh in a temp home: the
 // install script really reads, merges and replaces a real authorized_keys,
 // and key login is accepted only for a key that file holds. The servers table
-// is in memory and honours the conditional updates (eq / isNull / and / or).
+// is in memory and honors the conditional updates (eq / isNull / and / or).
 
 type Row = Record<string, unknown>;
 type Cond =
@@ -223,7 +223,7 @@ vi.mock("@/server/i18n", () => ({
   getServerTranslator: async () => (key: string) => key,
 }));
 
-const { moveServerToKey, normaliseSubnet, ownSubnet, rotateServerKey } =
+const { moveServerToKey, normalizeSubnet, ownSubnet, rotateServerKey } =
   await import("@/server/services/server-keys");
 const { serverKeyLock, sshFingerprint } = await import("@/lib/ssh-keys");
 const { app } = await import("@/server/app");
@@ -806,12 +806,12 @@ describe("moveServerToKey", () => {
   });
 });
 
-describe("normaliseSubnet", () => {
+describe("normalizeSubnet", () => {
   it("zeroes host bits", () => {
-    expect(normaliseSubnet("172.29.5.7/16")).toBe("172.29.0.0/16");
-    expect(normaliseSubnet(" 10.1.2.3/8 ")).toBe("10.0.0.0/8");
-    expect(normaliseSubnet("192.168.10.113/32")).toBe("192.168.10.113/32");
-    expect(normaliseSubnet("fd00:1::5/64")).toBe("fd00:1:0:0:0:0:0:0/64");
+    expect(normalizeSubnet("172.29.5.7/16")).toBe("172.29.0.0/16");
+    expect(normalizeSubnet(" 10.1.2.3/8 ")).toBe("10.0.0.0/8");
+    expect(normalizeSubnet("192.168.10.113/32")).toBe("192.168.10.113/32");
+    expect(normalizeSubnet("fd00:1::5/64")).toBe("fd00:1:0:0:0:0:0:0/64");
   });
 
   it("rejects subnets that are too wide or malformed", () => {
@@ -825,7 +825,7 @@ describe("normaliseSubnet", () => {
       "fe80::1%eth0/64",
       "1.2.3.4/16/1",
     ]) {
-      expect(normaliseSubnet(bad), bad).toBeNull();
+      expect(normalizeSubnet(bad), bad).toBeNull();
     }
   });
 });
@@ -871,7 +871,7 @@ describe("ownSubnet", () => {
     ).toBeNull();
   });
 
-  it("normalises the env subnet and refuses one that is too wide", () => {
+  it("normalizes the env subnet and refuses one that is too wide", () => {
     const source = { inContainer: () => true, routeTable: () => ROUTES };
     expect(
       ownSubnet({ ...source, env: { MENARA_NETWORK_SUBNET: "10.5.0.9/24" } })

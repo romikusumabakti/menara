@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // (archive, bring down, remove), /retry resumes it, GET shows its steps, and
 // DELETE /api/environments/:id is the row-only "Remove from Menara only", now
 // for org server:manage only. Refusals are coded; the body carries the code
-// and the fixed catalogue text, nothing else.
+// and the fixed catalog text, nothing else.
 
 const ENV_ID = "0197f3a0-1b2c-7def-8000-0123456789e1";
 const RUN_ID = "0197f3a0-1b2c-7def-8000-0123456789c1";
@@ -212,7 +212,7 @@ beforeEach(() => {
   repo.saveTeardownSteps.mockResolvedValue(undefined);
   repo.listTeardownSteps.mockResolvedValue([]);
   repo.latestTeardownRunId.mockResolvedValue(null);
-  repo.cancelTeardownSteps.mockResolvedValue({ cancelled: true });
+  repo.cancelTeardownSteps.mockResolvedValue({ canceled: true });
   plan.buildTeardownPlan.mockResolvedValue({ steps: STEPS });
 });
 
@@ -502,7 +502,7 @@ describe("POST /api/environments/:id/teardown/cancel", () => {
   it("drops the steps of a teardown that has not got past its archives", async () => {
     const res = await cancel();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ cancelled: true });
+    expect(await res.json()).toEqual({ canceled: true });
     expect(repo.cancelTeardownSteps).toHaveBeenCalledWith(ENV_ID);
   });
 
@@ -559,7 +559,7 @@ describe("GET /api/environments/:id/teardown", () => {
     expect(await res.json()).toEqual({
       runId: RUN_ID,
       running: false,
-      cancellable: true,
+      cancelable: true,
       steps: [
         { kind: "check_stack", status: "done", lastError: null },
         {
@@ -571,7 +571,7 @@ describe("GET /api/environments/:id/teardown", () => {
     });
   });
 
-  it("says whether it is running and whether it can still be cancelled", async () => {
+  it("says whether it is running and whether it can still be canceled", async () => {
     const steps = (kinds: string[]) =>
       kinds.map((kind, i) => ({
         id: `x${i}`,
@@ -586,7 +586,7 @@ describe("GET /api/environments/:id/teardown", () => {
     let res = await send("GET", `/api/environments/${ENV_ID}/teardown`);
     expect(await res.json()).toMatchObject({
       running: false,
-      cancellable: false,
+      cancelable: false,
     });
 
     // The stop before the file archives is not destructive.
@@ -599,7 +599,7 @@ describe("GET /api/environments/:id/teardown", () => {
       ])
     );
     res = await send("GET", `/api/environments/${ENV_ID}/teardown`);
-    expect(await res.json()).toMatchObject({ cancellable: true });
+    expect(await res.json()).toMatchObject({ cancelable: true });
 
     repo.listTeardownSteps.mockResolvedValue(steps(["check_stack"]));
     repo.teardownState.mockResolvedValue({
@@ -610,7 +610,7 @@ describe("GET /api/environments/:id/teardown", () => {
     res = await send("GET", `/api/environments/${ENV_ID}/teardown`);
     expect(await res.json()).toMatchObject({
       running: true,
-      cancellable: false,
+      cancelable: false,
     });
   });
 });

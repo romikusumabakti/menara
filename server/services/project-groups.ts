@@ -24,7 +24,7 @@ import {
 import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 
-// Project groups: an organisational label for projects (a client, a team),
+// Project groups: an organizational label for projects (a client, a team),
 // one per project or none. They grant nothing. Any caller who works with
 // projects lists them; managing them takes the org project:create statement
 // (admin, lib/permissions#canManageProjectGroups). Names are unique ignoring
@@ -70,7 +70,7 @@ async function groupId(id: string): Promise<string> {
   return id;
 }
 
-// Creating and reordering read neighbouring ranks and write one between them;
+// Creating and reordering read neighboring ranks and write one between them;
 // one at a time, so two of them never compute the same rank.
 async function lockRanks(tx: Tx): Promise<void> {
   await tx.execute(
@@ -117,7 +117,7 @@ async function lockGroup(tx: Tx, id: string): Promise<ProjectGroup> {
 
 /**
  * Every group in rank order, with the number of its projects the caller can
- * see. Names are organisational and listed to everyone who works with
+ * see. Names are organizational and listed to everyone who works with
  * projects; a group none of whose projects is visible counts 0.
  */
 export async function listGroups(): Promise<ProjectGroupSummary[]> {
@@ -228,7 +228,7 @@ export async function renameGroupFor(
 }
 
 /**
- * Move a group between new neighbours: after `after`, before `before`. Given
+ * Move a group between new neighbors: after `after`, before `before`. Given
  * one, the other side is the group adjacent to it. Only the moved row is
  * written (a fractional-index rank between the two).
  */
@@ -261,12 +261,12 @@ export async function reorderGroupFor(
   const moved = await db.transaction(async (tx) => {
     await lockRanks(tx);
     const group = await lockGroup(tx, id);
-    const rankOf = async (neighbour: string | undefined) => {
-      if (neighbour === undefined) return undefined;
+    const rankOf = async (neighbor: string | undefined) => {
+      if (neighbor === undefined) return undefined;
       const [row] = await tx
         .select({ rank: projectGroups.rank })
         .from(projectGroups)
-        .where(eq(projectGroups.id, neighbour))
+        .where(eq(projectGroups.id, neighbor))
         .limit(1);
       return row?.rank ?? refuse("groupNotFound");
     };

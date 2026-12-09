@@ -358,7 +358,7 @@ export function KnowledgeTree({
   }
 
   // Rank-ordered siblings under (parentId, collectionId), optionally excluding
-  // the node being dragged so its own rank never skews neighbour lookups.
+  // the node being dragged so its own rank never skews neighbor lookups.
   function siblingsOf(
     parentId: string | null,
     collectionId: string,
@@ -375,7 +375,7 @@ export function KnowledgeTree({
   }
 
   // Compute the destination (parent, collection, rank) from the drop zone and
-  // commit. The rank is generated strictly between the two neighbours at the
+  // commit. The rank is generated strictly between the two neighbors at the
   // drop site, so no sibling is renumbered.
   function dropOnNode(targetId: string, zone: Zone) {
     const dragId = draggingId;
@@ -425,7 +425,7 @@ export function KnowledgeTree({
   }
 
   // Reorder a collection among its siblings, ranking it between the drop
-  // neighbours. Collections are already rank-sorted by the loader.
+  // neighbors. Collections are already rank-sorted by the loader.
   function reorderCollection(targetId: string, edge: Edge) {
     const dragId = draggingId;
     clearDrag();

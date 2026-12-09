@@ -694,7 +694,7 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
           },
           {
             id: "5",
-            name: "Cancelled",
+            name: "Canceled",
             category: "done",
             status: "closed",
             isDefault: true,
@@ -714,7 +714,7 @@ describe.skipIf(!enabled)("issue writes on Postgres", () => {
       expect(await issueRow(id)).toMatchObject({
         status: "closed",
         jiraStatusId: "5",
-        jiraStatusName: "Cancelled",
+        jiraStatusName: "Canceled",
         jiraStatusCategory: "done",
       });
       expect(queue.jobs).toMatchObject([

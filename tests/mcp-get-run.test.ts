@@ -294,6 +294,9 @@ function snapshot(over: Record<string, unknown> = {}) {
     errorParams: null,
     runAt: new Date("2026-12-04T01:00:00Z"),
     completedAt: new Date("2026-12-04T01:00:09Z"),
+    triggeredBy: null,
+    user: { id: USER_ID, name: "Ada Lovelace", image: null },
+    autoUser: null,
     ...over,
   };
 }
@@ -316,9 +319,11 @@ describe("MCP get_run", () => {
       error: null,
       log: "start\ndone",
       logTruncated: false,
+      actor: { kind: "user", name: "Ada Lovelace" },
     });
+    // The run's own page, not the History list.
     expect(String(result.structuredContent?.runUrl)).toMatch(
-      /\/ACME\/qa\/history$/
+      new RegExp(`/ACME/qa/history/${RUN_ID}$`)
     );
 
     const client = await connect("read");
@@ -328,6 +333,8 @@ describe("MCP get_run", () => {
       );
       expect(tool?.annotations?.readOnlyHint).toBe(true);
       expect(tool?.description).not.toMatch(/Needs scope/);
+      // It says what runUrl is: the run's page.
+      expect(tool?.description).toMatch(/runUrl[^.]*run's page/);
     } finally {
       await client.close();
     }

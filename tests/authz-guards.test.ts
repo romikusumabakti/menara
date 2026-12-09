@@ -27,6 +27,7 @@ const SCOPED_READS: Record<string, string[]> = {
   "server/services/runs.ts": [
     "getEnvironmentsLastActivity",
     "getActiveRuns",
+    "getRunningSnapshot",
     "getEnvironmentRuns",
   ],
   // notifications are deliberately absent: they're per-user rows with no
@@ -92,7 +93,8 @@ const SCOPE_CORES: Record<
   },
   "server/services/runs.ts": {
     getRunSnapshotFor: {
-      check: /projectRoleIn\(scope, \{ environmentId: row\.environmentId \}\)/,
+      check:
+        /projectRoleIn\(scope, \{ environmentId: row\.run\.environmentId \}\)/,
       wrapper: "getRunSnapshot",
     },
     getEnvironmentKpisFor: {
@@ -898,7 +900,7 @@ describe("lookups by client-supplied id check the caller first", () => {
     );
     expect(fn).toMatch(/uuidSchema\.safeParse\(runId\)/);
     expect(fn.indexOf("uuidSchema.safeParse(runId)")).toBeLessThan(
-      fn.indexOf("findFirst(")
+      fn.indexOf(".select(")
     );
   });
   it("deleteIssueAttachment requires a session before its lookup", () => {

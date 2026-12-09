@@ -51,7 +51,7 @@ function MicrosoftLogo({ className }: { className?: string }) {
 
 /**
  * Map the error codes better-auth appends to `errorCallbackURL` onto our own
- * message keys. Anything unrecognised falls back to a generic message so a raw
+ * message keys. Anything unrecognized falls back to a generic message so a raw
  * slug never reaches the user.
  */
 function oauthErrorKey(code: string) {
@@ -77,7 +77,7 @@ function oauthErrorKey(code: string) {
  * dismissed the browser sheet, or it was aborted because another ceremony
  * started. There is nothing to tell them, so these never surface as an error.
  */
-const PASSKEY_CANCELLED_CODES = new Set([
+const PASSKEY_CANCELED_CODES = new Set([
   "AUTH_CANCELLED",
   "ERROR_CEREMONY_ABORTED",
 ]);
@@ -301,18 +301,18 @@ export function SignInForm({
   // password instead — so every failure here is silent by design.
   useEffect(() => {
     if (!emailExpanded || autofillStarted.current) return;
-    let cancelled = false;
+    let canceled = false;
     (async () => {
-      if (!(await isPasskeyAutofillSupported()) || cancelled) return;
+      if (!(await isPasskeyAutofillSupported()) || canceled) return;
       autofillStarted.current = true;
       const { data, error } = await authClient.signIn.passkey({
         autoFill: true,
       });
-      if (cancelled || error) return;
+      if (canceled || error) return;
       await enterApp(data);
     })();
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [emailExpanded, enterApp]);
 
@@ -350,10 +350,10 @@ export function SignInForm({
     }
     setPasskeyPending(false);
 
-    // `error.message` from the server is not localised, so map the one code
+    // `error.message` from the server is not localized, so map the one code
     // worth explaining and fall back to a generic line for the rest.
     const code = "code" in error ? error.code : undefined;
-    if (code && PASSKEY_CANCELLED_CODES.has(code)) return;
+    if (code && PASSKEY_CANCELED_CODES.has(code)) return;
     setSubmitError(
       code === "PASSKEY_NOT_FOUND"
         ? t("errorPasskeyNotFound")

@@ -239,7 +239,7 @@ describe.skipIf(!enabled)("project groups service on Postgres", () => {
   });
 
   describe("rank", () => {
-    it("appends new groups and moves one between its neighbours", async () => {
+    it("appends new groups and moves one between its neighbors", async () => {
       const a = await svc.createGroup({ name: "Alpha" });
       const b = await svc.createGroup({ name: "Bravo" });
       const c = await svc.createGroup({ name: "Charlie" });
@@ -278,7 +278,7 @@ describe.skipIf(!enabled)("project groups service on Postgres", () => {
       expect((await groupRows()).at(-1)?.name).toBe("Delta");
     });
 
-    it("refuses a missing neighbour, itself, or no neighbour", async () => {
+    it("refuses a missing neighbor, itself, or no neighbor", async () => {
       const a = await svc.createGroup({ name: "Alpha" });
       const b = await svc.createGroup({ name: "Bravo" });
       expect(await refusal(svc.reorderGroup(a.id, { after: MISSING }))).toEqual(
@@ -291,7 +291,7 @@ describe.skipIf(!enabled)("project groups service on Postgres", () => {
         (await refusal(svc.reorderGroup(a.id, { after: a.id }))).status
       ).toBe(400);
       expect((await refusal(svc.reorderGroup(a.id, {}))).status).toBe(400);
-      // Neighbours in the wrong order.
+      // Neighbors in the wrong order.
       const c = await svc.createGroup({ name: "Charlie" });
       expect(
         (await refusal(svc.reorderGroup(c.id, { after: b.id, before: a.id })))

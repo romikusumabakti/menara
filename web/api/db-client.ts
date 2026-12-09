@@ -28,7 +28,7 @@ const RAN_ON_SESSION = new Set([
   "dbClientStatementFailed",
   "dbClientPermissionDenied",
   "dbClientStatementTimeout",
-  "dbClientCancelled",
+  "dbClientCanceled",
   "dbClientInvalidRead",
   "dbClientTransactionAborted",
 ]);

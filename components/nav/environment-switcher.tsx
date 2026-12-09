@@ -19,14 +19,12 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useRouter } from "@/i18n/navigation";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
 import type { EnvironmentListItem } from "@/web/api/environments";
 
 export function EnvironmentSwitcher({
   environments,
   activeEnvironment,
-  projectName,
   createHref,
   onSelect,
 }: {
@@ -34,7 +32,6 @@ export function EnvironmentSwitcher({
   environments: readonly EnvironmentListItem[];
   // Null on project-level pages: the trigger shows a placeholder.
   activeEnvironment: EnvironmentListItem | null;
-  projectName: string;
   createHref: string | null;
   onSelect: (env: EnvironmentListItem) => void;
 }) {
@@ -47,9 +44,7 @@ export function EnvironmentSwitcher({
     if (env.id !== activeEnvironment?.id) onSelect(env);
   }
 
-  const activeLabel = activeEnvironment
-    ? stripProjectPrefix(activeEnvironment.name, projectName)
-    : null;
+  const activeLabel = activeEnvironment ? activeEnvironment.name : null;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -105,7 +100,7 @@ export function EnvironmentSwitcher({
                       onSelect={() => select(env)}
                     >
                       <span className="flex-1 min-w-0 truncate">
-                        {stripProjectPrefix(env.name, projectName)}
+                        {env.name}
                       </span>
                       <EnvironmentHost url={env.url} className="max-w-[40%]" />
                       <EnvironmentKindBadge kind={env.kind} />

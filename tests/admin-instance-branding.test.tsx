@@ -160,7 +160,7 @@ describe("Admin → Instance → Branding", () => {
     expect(name?.closest("[data-slot='field']")?.textContent).toContain(
       t.nameRestartHint
     );
-    // The radio's labelled input (Base UI keeps a hidden one per radio).
+    // The radio's labeled input (Base UI keeps a hidden one per radio).
     expect(byId("brand-accent-blue")?.checked).toBe(true);
     expect(byId("brand-accent-default")?.checked).toBe(false);
     expect(preview()?.getAttribute("data-accent")).toBe("blue");

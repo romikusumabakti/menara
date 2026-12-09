@@ -39,7 +39,7 @@ import {
 import { drainLegacyConnections } from "@/lib/environment-storage";
 import { replaceSteps } from "@/lib/steps/replace-steps";
 import { holdEnvironmentExclusive } from "@/lib/teardown/guard";
-import { normaliseHost } from "@/lib/teardown/paths";
+import { normalizeHost } from "@/lib/teardown/paths";
 import type { TeardownStepSpec } from "@/lib/teardown/plan";
 import { ENV_ARCHIVE_RETENTION_DAYS } from "@/lib/teardown/retention";
 
@@ -101,7 +101,7 @@ export async function loadTeardownEnvironment(
     .where(eq(deployTargets.environmentId, environmentId))
     .orderBy(asc(deployTargets.createdAt), asc(deployTargets.id));
   // Every other environment's target with its host: planTeardown matches
-  // machines by normalised host, since two server rows (another login, say)
+  // machines by normalized host, since two server rows (another login, say)
   // can be one machine. Menara has tens of targets, not thousands.
   const otherTargets =
     targets.length === 0
@@ -233,7 +233,7 @@ export type StackGuard = {
 /**
  * The current rows a server step checks against (another environment may
  * have been created since the plan), for the machine behind `serverId`:
- * matched by normalised host, as planTeardown does. Null when the server row
+ * matched by normalized host, as planTeardown does. Null when the server row
  * is gone.
  */
 export async function loadStackGuard(
@@ -245,9 +245,9 @@ export async function loadStackGuard(
     .from(servers);
   const ours = all.find((server) => server.id === serverId);
   if (!ours) return null;
-  const host = normaliseHost(ours.host);
+  const host = normalizeHost(ours.host);
   const machine = all
-    .filter((server) => normaliseHost(server.host) === host)
+    .filter((server) => normalizeHost(server.host) === host)
     .map((server) => server.id);
 
   const otherTargets = await db
@@ -737,10 +737,10 @@ export async function startTeardownRun(
 }
 
 /**
- * The steps a cancelled teardown may have finished: checks, archives and the
+ * The steps a canceled teardown may have finished: checks, archives and the
  * stop before the file archives (the stacks then stay stopped).
  */
-export const CANCELLABLE_DONE_KINDS: ReadonlySet<string> = new Set<
+export const CANCELABLE_DONE_KINDS: ReadonlySet<string> = new Set<
   TeardownStep["kind"]
 >([
   "check_stack",
@@ -763,7 +763,7 @@ export const CANCELLABLE_DONE_KINDS: ReadonlySet<string> = new Set<
 export async function cancelTeardownSteps(
   environmentId: string
 ): Promise<
-  | { cancelled: true }
+  | { canceled: true }
   | { nothing: true }
   | { refusal: "teardownRunning" | "teardownCannotCancel" }
 > {
@@ -781,7 +781,7 @@ export async function cancelTeardownSteps(
           eq(teardownSteps.status, "done")
         )
       );
-    if (done.some((step) => !CANCELLABLE_DONE_KINDS.has(step.kind))) {
+    if (done.some((step) => !CANCELABLE_DONE_KINDS.has(step.kind))) {
       return { refusal: "teardownCannotCancel" as const };
     }
     await tx
@@ -799,7 +799,7 @@ export async function cancelTeardownSteps(
           isNull(environmentArchives.completedAt)
         )
       );
-    return { cancelled: true as const };
+    return { canceled: true as const };
   });
 }
 
@@ -882,7 +882,7 @@ export async function getArchive(
  * The archives the daily prune deletes: completed ones past `expires_at`,
  * and open ones created before `incompleteBefore` whose environment has no
  * teardown steps left (the teardown was abandoned, the row removed from
- * Menara, or the teardown cancelled: a detached archive's null
+ * Menara, or the teardown canceled: a detached archive's null
  * environment_id matches no step). An open archive whose teardown still has steps is kept even
  * past expiry: its finished archive steps are not taken again, so a retry
  * would go on to the destructive steps with the files gone.

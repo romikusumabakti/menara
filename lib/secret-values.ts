@@ -12,7 +12,7 @@ import { TOKEN_PATTERNS } from "@/lib/assistant/secret-filter";
 // Masked: the value of a secret-named assignment or option
 // (`PGPASSWORD=…`, `--password=…`, `--token …`, `"api_key": "…"`), an
 // Authorization scheme's credential (`Bearer …`), a URL's password
-// (`://user:…@`), a credential recognisable by its shape (an AWS key, a
+// (`://user:…@`), a credential recognizable by its shape (an AWS key, a
 // GitHub token, …), and a private key: its BEGIN and END markers and, only
 // between a BEGIN and its END, the lines made of base64 alone. A marker
 // without its END masks only itself.

@@ -13,8 +13,8 @@ import {
  * invitation). Keeping it in one place means the brand lockup, card width and
  * vertical rhythm stay identical across them.
  *
- * The card is not centred on the exact vertical midpoint: the two flexible
- * spacers grow at a 4:5 ratio, which parks it slightly above centre where the
+ * The card is not centerd on the exact vertical midpoint: the two flexible
+ * spacers grow at a 4:5 ratio, which parks it slightly above center where the
  * eye expects it. On short viewports both spacers collapse and the content
  * simply flows from the top.
  *

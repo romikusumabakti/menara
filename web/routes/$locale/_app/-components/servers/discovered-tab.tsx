@@ -17,7 +17,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Label } from "@/components/ui/label";
+import { Field, FieldLabel } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -232,14 +232,16 @@ export function DiscoveredTab({
               </SelectContent>
             </Select>
           ) : null}
-          <div className="flex items-center gap-2">
+          <Field orientation="horizontal" className="w-auto">
             <Switch
               id="discovered-show-hidden"
               checked={showHidden}
               onCheckedChange={setShowHidden}
             />
-            <Label htmlFor="discovered-show-hidden">{t("showHidden")}</Label>
-          </div>
+            <FieldLabel htmlFor="discovered-show-hidden">
+              {t("showHidden")}
+            </FieldLabel>
+          </Field>
         </div>
       </div>
       {list.isSuccess && guests.length === 0 ? (
@@ -316,7 +318,7 @@ function LinkSuggestions({
   );
 }
 
-/** Each address with where it came from; a guess is labelled as one. */
+/** Each address with where it came from; a guess is labeled as one. */
 function Addresses({ guest }: { guest: DiscoveredGuestRow }) {
   const t = useTranslations("serversProxmox");
   if (guest.addresses.length === 0) {

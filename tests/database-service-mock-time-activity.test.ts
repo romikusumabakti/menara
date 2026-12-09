@@ -255,7 +255,7 @@ describe("mock-time activity", () => {
     await mockTime.resetClock(ENV_ID);
     expect(recorded.calls.map((c) => [c.action, c.data])).toEqual([
       [
-        "mockTime.travelled",
+        "mockTime.traveled",
         { environment: "ACME Staging", target: "2026-03-01T00:00:00Z" },
       ],
       ["mockTime.frozen", { environment: "ACME Staging", at: "now" }],
@@ -283,7 +283,7 @@ describe("mock-time activity", () => {
     await mockTime.advanceClockLegacy(ENV_ID, "PT1H");
     await mockTime.resetClockLegacy(ENV_ID);
     expect(recorded.calls.map((c) => c.action)).toEqual([
-      "mockTime.travelled",
+      "mockTime.traveled",
       "mockTime.advanced",
       "mockTime.reset",
     ]);

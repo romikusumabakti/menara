@@ -23,7 +23,7 @@ import type { RemarkContext, RemarkItem } from "@/lib/remark/types";
 // server and tunnel names mirroring external resources, app/service variable
 // templates and environment variables an app reads, stored build specs that
 // hold repository paths, images and `build_` secret names); the company name
-// (an organisation, not the product); and the columns other steps convert
+// (an organization, not the product); and the columns other steps convert
 // (notify_secret_name: woodpecker, assistant_db_login: assistant-logins,
 // backup and archive keys: s3).
 

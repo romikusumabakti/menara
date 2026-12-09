@@ -140,7 +140,9 @@ import {
   type DatabaseType,
   dbAdminUser,
   dbConfig,
+  findService,
   getServiceConfig,
+  hasService,
 } from "@/lib/services";
 import { shq } from "@/lib/sh";
 import {
@@ -548,13 +550,38 @@ async function runMysqlBackup(
   return fname;
 }
 
+/**
+ * The refusal for a job that needs the environment's backend service when it
+ * has none (an environment may have no services at all): coded, so the run
+ * is worded from `runErrors.noBackendService`.
+ */
+function noBackendService(environment: { name: string }): CodedRunFailure {
+  return new CodedRunFailure(
+    "noBackendService",
+    {},
+    `Environment ${environment.name} has no backend service`
+  );
+}
+
+/** The backend service, or the run failed with noBackendService. */
+async function backendOrFailRun(
+  environment: EnvironmentWithServers,
+  runId: string
+) {
+  const backend = findService(environment, "backend");
+  if (backend) return backend;
+  const err = noBackendService(environment);
+  await failRunFrom(runId, err);
+  throw err;
+}
+
 async function handleMockEnvironmentTimeLegacy(
   data: JobMap["environment/mock-time.legacy"]
 ): Promise<{ success: true; mockedAt: string }> {
   const { environmentId, mockedAt, runId } = data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error(`Environment ${environmentId} not found`);
-  const backend = backendService(environment);
+  const backend = await backendOrFailRun(environment, runId);
 
   const credentials = { ...sshTarget(backend.server), run: runId };
 
@@ -658,7 +685,7 @@ async function handleMockEnvironmentTimeResetLegacy(
   const { environmentId, runId } = data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error(`Environment ${environmentId} not found`);
-  const backend = backendService(environment);
+  const backend = await backendOrFailRun(environment, runId);
 
   const credentials = { ...sshTarget(backend.server), run: runId };
 
@@ -838,11 +865,15 @@ async function handleRestoreDatabaseBackup(
   //   directly — the target's DB server already reaches that path.
   // - Same dbType but different server/service: physically stage the file into
   //   the target's backup dir first (see transferBackupToTarget). Re-validate
-  //   the dbType match here (defence in depth — the action already checked).
+  //   the dbType match here (defense in depth — the action already checked).
   let backupPath = db.dbBackupPath;
   let cleanupTransfer: (() => Promise<void>) | null = null;
   try {
     if (!filename) throw new Error("Filename is required");
+    // Refused before the database is touched: the restart could not run.
+    if (restartBackend && !hasService(environment, "backend")) {
+      throw noBackendService(environment);
+    }
 
     // Set when the file must be copied over from another DB location.
     let transferFrom: EnvironmentWithServers | null = null;
@@ -1583,7 +1614,7 @@ function bothLocks(a: LocationLock, b: LocationLock): LocationLock {
 
 // The safety dump recorded for `from` follows a rename to `to`: the file is
 // renamed in its recorded folder to `to`'s safety name (same stamp), so the
-// next restore of `to` recognises and replaces it, and the record follows.
+// next restore of `to` recognizes and replaces it, and the record follows.
 // A file that is gone only loses its record. Never fails the rename itself,
 // which has already happened.
 async function carryDumpCopy(
@@ -1822,7 +1853,7 @@ async function handleDropDatabase(
 
   try {
     if (!database) throw new Error("Database name is required");
-    // Defence in depth: the action layer already blocks dropping the environment's
+    // Defense in depth: the action layer already blocks dropping the environment's
     // configured database, but re-check here so a hand-crafted event can't
     // wipe the default DB out from under Menara.
     if (database === db.dbName) {
@@ -1939,7 +1970,7 @@ async function handleRenameDatabase(
   try {
     if (!from || !to) throw new Error("Source and target names are required");
     if (from === to) throw new Error("New name must differ from the old name");
-    // Defence in depth: the action layer already blocks renaming the environment's
+    // Defense in depth: the action layer already blocks renaming the environment's
     // configured database, but re-check here so a hand-crafted event can't
     // orphan the default DB out from under Menara.
     if (from === db.dbName) {

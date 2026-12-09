@@ -1,4 +1,4 @@
-/** Relative luminance of an opaque oklch() colour (L as 0–1 or a percentage). */
+/** Relative luminance of an opaque oklch() color (L as 0–1 or a percentage). */
 export function luminance(value: string): number {
   const m = value.match(/^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/);
   if (!m?.[1] || !m[3] || !m[4])
@@ -19,7 +19,7 @@ export function luminance(value: string): number {
   );
 }
 
-/** WCAG contrast ratio between two opaque oklch() colours. */
+/** WCAG contrast ratio between two opaque oklch() colors. */
 export function contrastRatio(fg: string, bg: string): number {
   const [a, b] = [luminance(fg), luminance(bg)];
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);

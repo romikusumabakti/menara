@@ -29,6 +29,7 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { useLoadMore } from "@/hooks/use-load-more";
 import { ACTIVITY_AREAS, type ActivityArea } from "@/lib/activity-areas";
 import { getDateFnsLocale } from "@/lib/date-fns-locale";
+import { toRunOutcome } from "@/lib/db-client/outcome";
 import type { SignInMethod } from "@/lib/sign-in-method";
 import { cn } from "@/lib/utils";
 import {
@@ -49,7 +50,9 @@ const VARIABLE_MESSAGES = {
 const TEARDOWN_MESSAGES = {
   "environment.teardownStarted": "environmentTeardownStarted",
   "environment.teardownRetried": "environmentTeardownRetried",
-  "environment.teardownCancelled": "environmentTeardownCancelled",
+  "environment.teardownCanceled": "environmentTeardownCanceled",
+  // Written before the American spelling; old activity rows keep it.
+  "environment.teardownCancelled": "environmentTeardownCanceled",
 } as const;
 
 const AUTH_METHODS: readonly SignInMethod[] = [
@@ -749,6 +752,7 @@ function message(
       });
     case "environment.teardownStarted":
     case "environment.teardownRetried":
+    case "environment.teardownCanceled":
     case "environment.teardownCancelled":
       return t(TEARDOWN_MESSAGES[row.action], {
         actor,
@@ -1284,7 +1288,7 @@ function message(
         count: Number(d.count) || 0,
         database: String(d.database),
         environment: String(d.environment),
-        outcome: String(d.outcome ?? "ok"),
+        outcome: toRunOutcome(String(d.outcome ?? "ok")),
         statements: statementsPreview(d.statements),
       });
     case "database.transactionCommitted":
@@ -1309,8 +1313,10 @@ function message(
         service: String(d.serviceName),
         verb: row.action.slice("service.".length),
       });
+    // "mockTime.travelled" was written before the American spelling.
     case "mockTime.travelled":
-      return t("mockTimeTravelled", {
+    case "mockTime.traveled":
+      return t("mockTimeTraveled", {
         actor,
         environment: String(d.environment),
         target: String(d.target),

@@ -37,6 +37,7 @@ export function TargetCard({
   environmentBusy,
   environmentId,
   onRun,
+  onViewLog,
 }: {
   target: DeployTargetState;
   serverName: string;
@@ -45,7 +46,10 @@ export function TargetCard({
   // A deploy is queued or running somewhere in the environment.
   environmentBusy: boolean;
   environmentId: string;
+  // A deploy or rollback started.
   onRun: (run: ActiveRun) => void;
+  // A past run's log was asked for.
+  onViewLog: (runId: string) => void;
 }) {
   const t = useTranslations("deploys");
   const tCommon = useTranslations("common");
@@ -171,8 +175,8 @@ export function TargetCard({
         commitSha: d.build.commitSha,
       });
     },
-    viewLog({ runId, tag }) {
-      onRun({ runId, tag, componentKey: target.componentKey });
+    viewLog({ runId }) {
+      onViewLog(runId);
     },
     pending,
   };

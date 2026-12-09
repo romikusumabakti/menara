@@ -54,7 +54,7 @@ describe("buildSystemPrompt", () => {
     );
   });
 
-  it("names no project: the cached part depends only on the user and the organisation", () => {
+  it("names no project: the cached part depends only on the user and the organization", () => {
     const text = buildSystemPrompt(ctx());
     expect(text).not.toMatch(/^Project:/m);
     expect(text).toContain("You are talking with Widya.");
@@ -234,13 +234,13 @@ describe("buildSystemPrompt", () => {
   it("tunes the guidance to the role group", () => {
     for (const role of ["qa", "ba", "pm", "staff", "observer"] as const) {
       const text = buildSystemPrompt(ctx({ role }));
-      expect(text, role).toContain("behaviour before code");
+      expect(text, role).toContain("behavior before code");
       expect(text, role).not.toContain("show commands and queries");
     }
     for (const role of ["engineer", "infra", "admin"] as const) {
       const text = buildSystemPrompt(ctx({ role }));
       expect(text, role).toContain("show commands and queries");
-      expect(text, role).not.toContain("behaviour before code");
+      expect(text, role).not.toContain("behavior before code");
     }
   });
 

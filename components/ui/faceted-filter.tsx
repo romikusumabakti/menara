@@ -20,7 +20,7 @@ export type FacetOption = {
 };
 
 /**
- * Multi-select filter: a button naming the facet (with the selection summarised
+ * Multi-select filter: a button naming the facet (with the selection summarized
  * as a count badge) that opens a searchable checklist. Controlled — the caller
  * owns `selected`; an empty list means "no filter".
  */

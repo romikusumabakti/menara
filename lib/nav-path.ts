@@ -35,6 +35,8 @@ export type NavPath =
       section: string | null;
       // /KEY/env/services/<role>/logs — a log viewer, reached from the Dashboard.
       logs: boolean;
+      // /KEY/env/history/<runId> — one run's page, reached from History.
+      runId: string | null;
     }
   | {
       scope: "project";
@@ -57,7 +59,9 @@ const PROJECT_PAGES: Record<string, ProjectPage> = {
 };
 
 export function parseNavPath(pathname: string): NavPath {
-  const [key, second, third, , fifth] = pathname.split("/").filter(Boolean);
+  const [key, second, third, fourth, fifth] = pathname
+    .split("/")
+    .filter(Boolean);
   if (!key || !PROJECT_KEY.test(key) || RESERVED_PROJECT_KEYS.has(key)) {
     return { scope: null };
   }
@@ -94,7 +98,13 @@ export function parseNavPath(pathname: string): NavPath {
     envSlug: second,
     section: third ?? null,
     logs: third === "services" && fifth === "logs",
+    runId: third === "history" && fourth ? fourth : null,
   };
+}
+
+/** A run's page, under its environment's History (`envPath` = `/KEY/slug`). */
+export function runHref(envPath: string, runId: string): string {
+  return `${envPath}/history/${runId}`;
 }
 
 // Kind decides an environment's position within its project so lists read in
@@ -117,27 +127,10 @@ export function compareEnvironments(
   );
 }
 
-// Drop the redundant project-name prefix from an environment's name when it's
-// shown under that project (e.g. "Heron Membership P2SK (137)" -> "P2SK (137)").
-// Falls back to the full name when nothing would be left.
-export function stripProjectPrefix(
-  envName: string,
-  projectName: string
-): string {
-  if (
-    projectName &&
-    envName.toLowerCase().startsWith(projectName.toLowerCase())
-  ) {
-    const rest = envName.slice(projectName.length).replace(/^[\s:–—-]+/, "");
-    return rest.trim() || envName;
-  }
-  return envName;
-}
-
 // An environment name for display outside its project's own pages, where the
 // project must be named too (e.g. "Kestrel Membership · Dev 1").
 export function qualifiedEnvName(envName: string, projectName: string): string {
-  return `${projectName} · ${stripProjectPrefix(envName, projectName)}`;
+  return `${projectName} · ${envName}`;
 }
 
 type Sortable = { projectId: string; kind: string | null; name: string };

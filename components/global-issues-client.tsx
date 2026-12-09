@@ -58,7 +58,6 @@ import {
   useSearchParams,
 } from "@/i18n/navigation";
 import { BOARD_LIMIT, TABLE_URL_KEY } from "@/lib/issue-query";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import type { UserRef } from "@/lib/types";
 import type { NO_REFETCH } from "@/web/api/client";
 import {
@@ -456,9 +455,7 @@ function GlobalIssuesClient({
                 jiraKey: i.jiraKey,
                 jiraStatusName: i.jiraStatusName,
                 projectName: i.project.name,
-                envName: i.environment
-                  ? stripProjectPrefix(i.environment.name, i.project.name)
-                  : null,
+                envName: i.environment ? i.environment.name : null,
                 assignee: i.assignee,
                 labels: i.labels,
               }))}

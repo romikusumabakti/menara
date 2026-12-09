@@ -283,7 +283,7 @@ describe("project issues columns", () => {
     pages = {
       first: {
         rows: [
-          issue(1, { environment: { id: "e1", name: "ACME Staging" } }),
+          issue(1, { environment: { id: "e1", name: "Staging" } }),
           issue(2),
         ],
         total: 2,
@@ -300,7 +300,6 @@ describe("project issues columns", () => {
     expect(headers).not.toContain(enMessages.issues.columnUpdated);
     const [first, second] = tableRows();
     expect(first?.textContent).toContain("Staging");
-    expect(first?.textContent).not.toContain("ACME Staging");
     expect(second?.textContent).toContain(enMessages.issues.allEnvironments);
   });
 });

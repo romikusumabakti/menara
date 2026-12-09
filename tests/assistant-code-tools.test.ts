@@ -155,7 +155,7 @@ describe("searchCode", () => {
     expect(r.ok).toBe(false);
   });
 
-  it("treats the pattern literally unless regex, honours ignoreCase", async () => {
+  it("treats the pattern literally unless regex, honors ignoreCase", async () => {
     await put("a.ts", "a.b\nAxB\n");
     const r = await searchCode([snap], { pattern: "a.b", ignoreCase: true });
     expect(r.ok && r.data.matches.length).toBe(1);

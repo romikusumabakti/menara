@@ -390,7 +390,7 @@ describe.skipIf(!enabled)("read cores match their session wrappers", () => {
     await expect(deploys.getDeploymentFor(scope, "nope")).rejects.toMatchObject(
       { status: 404 }
     );
-    // The build list honours the limit, newest first.
+    // The build list honors the limit, newest first.
     const limited = await builds.listProjectBuildsFor(scope, p1.project.id, 1);
     expect(limited.map((b) => b.tag)).toEqual(["alpha-2"]);
   });

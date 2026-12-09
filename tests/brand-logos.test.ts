@@ -22,7 +22,7 @@ describe("built-in Menara mark", () => {
     }
   });
 
-  it("renders one scheme's fixed colours without a media query", () => {
+  it("renders one scheme's fixed colors without a media query", () => {
     const dark = renderBrandIcon("blue", "dark");
     expect(dark).not.toContain("@media");
     expect(dark).toContain("oklch(80.9% 0.105 251.813)"); // blue-300
@@ -35,7 +35,7 @@ describe("built-in Menara mark", () => {
     );
   });
 
-  it("uses Tailwind's own colour values", () => {
+  it("uses Tailwind's own color values", () => {
     const theme = readFileSync(
       join(import.meta.dirname, "../node_modules/tailwindcss/theme.css"),
       "utf8"

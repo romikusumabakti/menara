@@ -25,6 +25,27 @@ vi.mock("@/web/api/provisioning", async (importOriginal) => ({
   startProvisioning: api.startProvisioning,
 }));
 
+// The live log streams over EventSource: a marker stands in for it.
+vi.mock("@/components/live-run-panel", () => ({
+  LiveRunPanel: ({ runId }: { runId: string }) => <p>{`live-run ${runId}`}</p>,
+}));
+vi.mock("@/i18n/navigation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useParams: () => ({ projectKey: "ACME", envSlug: "qa" }),
+  Link: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children?: React.ReactNode;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 import {
   type ProvisioningLookups,
   ProvisioningPanel,
@@ -135,8 +156,8 @@ function view(
         activeRunId={null}
         canRun
         lookups={lookups}
+        envPath="/ACME/qa"
         onProvision={() => {}}
-        onViewLog={() => {}}
         {...props}
       />
     )
@@ -193,13 +214,28 @@ describe("ProvisioningPanelView", () => {
     expect(html).not.toContain(">Provision<");
   });
 
-  it("disables the button and links the log while a run is active", () => {
+  it("provisioning shows progress inline, without a second View log", () => {
     const html = view({
-      steps: [step(0, "running")],
+      steps: [step(0, "running", { lastRunId: "run-0" })],
       activeRunId: "run-1",
     });
     expect(html).toMatch(/<button[^>]*disabled[^>]*>.*Provisioning…/);
-    expect(html).toContain("View log");
+    expect(html).toContain("live-run run-1");
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain("View log");
+  });
+
+  it("links the last failed run's page without the live log once no run is active", () => {
+    const html = view({
+      steps: [
+        step(0, "done", { lastRunId: "run-0" }),
+        step(1, "failed", { lastRunId: "run-2" }),
+      ],
+    });
+    expect(html).not.toContain("live-run");
+    expect(html).toMatch(
+      /<a[^>]*href="\/ACME\/qa\/history\/run-2"[^>]*>.*View log/
+    );
   });
 
   it("shows the error for a refused start", () => {
@@ -474,7 +510,7 @@ describe("ProvisioningPanel", () => {
       expect(api.startProvisioning).toHaveBeenCalledExactlyOnceWith("e1");
     });
 
-    it("sends nothing when the dialog is cancelled", async () => {
+    it("sends nothing when the dialog is canceled", async () => {
       await mount();
       await act(async () => button("Provision")?.click());
       await act(async () => button("Cancel")?.click());

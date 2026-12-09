@@ -5,7 +5,7 @@ import {
 } from "@/lib/ci/registration";
 
 // Turns a registerAppSchema issue into a message key of the `appForm.issues`
-// catalogue, so the register form never shows zod's or a shared schema's
+// catalog, so the register form never shows zod's or a shared schema's
 // English text. Pure and client-safe.
 
 export const ISSUE_KEYS = [

@@ -167,7 +167,7 @@ export type RunTurnDeps = {
 
 /**
  * The turn's UI message chunks as a stream: written as the recorder makes
- * them, closed once. Writes after the close (or after the reader cancelled)
+ * them, closed once. Writes after the close (or after the reader canceled)
  * are dropped.
  */
 function chunkChannel() {

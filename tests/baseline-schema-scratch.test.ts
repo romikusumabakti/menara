@@ -18,7 +18,7 @@ import {
   adoptBaseline,
   baselineSchemaDiff,
   diffSchemaDumps,
-  normaliseSchemaDump,
+  normalizeSchemaDump,
   postgresMigrationsTable,
 } from "@/scripts/cli/migrate";
 
@@ -154,7 +154,7 @@ describe.skipIf(!prefix)("baseline on scratch", () => {
   it("baseline reproduces the production schema", async () => {
     const prod = readFileSync(PROD_SCHEMA, "utf8");
     const b = await podmanDump(urlFor(baselineDb));
-    expect(normaliseSchemaDump(prod).length).toBeGreaterThan(100);
+    expect(normalizeSchemaDump(prod).length).toBeGreaterThan(100);
     expect(diffSchemaDumps(prod, b)).toEqual([]);
 
     const client = postgres(urlFor(baselineDb), { max: 1 });

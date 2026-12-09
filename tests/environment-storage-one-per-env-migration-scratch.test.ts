@@ -245,7 +245,7 @@ describe.skipIf(!enabled)(
       expect(await count()).toEqual(first);
     });
 
-    it("rejects a key prefix that is not normalised", async () => {
+    it("rejects a key prefix that is not normalized", async () => {
       for (const prefix of ["", "/team-a/", "team-a"]) {
         await expect(
           sql`update environment_storage set key_prefix = ${prefix}

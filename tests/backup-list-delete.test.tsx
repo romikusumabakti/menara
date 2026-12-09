@@ -228,7 +228,7 @@ describe("backup list delete", () => {
     expect(buttonByText(messages.common.delete)).toBeUndefined();
   });
 
-  it("calls nothing when the dialog is cancelled", async () => {
+  it("calls nothing when the dialog is canceled", async () => {
     dialog.confirm.mockResolvedValue(false);
     await render(true);
     await click(rowOf(NAMES[0] as string)?.querySelector('[role="checkbox"]'));

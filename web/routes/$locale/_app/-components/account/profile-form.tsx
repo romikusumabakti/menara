@@ -2,8 +2,13 @@ import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { AvatarCropper } from "@/components/user/avatar-cropper";
@@ -192,133 +197,137 @@ export function ProfileForm({
         />
       )}
 
-      <div className="grid gap-2">
-        <Label htmlFor="pf-name">{t("name")}</Label>
-        <Input
-          id="pf-name"
-          value={name}
-          maxLength={PROFILE_LIMITS.name}
-          required
-          onChange={(e) => setName(e.target.value)}
-        />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="pf-preferred-name">{t("preferredName")}</Label>
-        <Input
-          id="pf-preferred-name"
-          value={preferredName}
-          maxLength={PROFILE_LIMITS.preferredName}
-          aria-describedby="pf-preferred-name-hint"
-          onChange={(e) => setPreferredName(e.target.value)}
-        />
-        <p
-          id="pf-preferred-name-hint"
-          className="text-xs text-muted-foreground"
-        >
-          {t("preferredNameHint")}
-        </p>
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="pf-title">{t("jobTitle")}</Label>
-        <Input
-          id="pf-title"
-          value={title}
-          maxLength={PROFILE_LIMITS.title}
-          placeholder={t("jobTitlePlaceholder")}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="pf-bio">{t("bio")}</Label>
-        <Textarea
-          id="pf-bio"
-          value={bio}
-          maxLength={PROFILE_LIMITS.bio}
-          rows={3}
-          onChange={(e) => setBio(e.target.value)}
-        />
-        <p className="text-end text-xs text-muted-foreground">
-          {bio.length}/{PROFILE_LIMITS.bio}
-        </p>
-      </div>
-      <div className="grid gap-2">
-        <Label>{t("timezone")}</Label>
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <TimezoneSelect
-              value={timezone}
-              defaultZone={appTimeZone}
-              onChange={setTimezone}
-            />
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setTimezone(browserTimeZone())}
-          >
-            {t("detectTimezone")}
-          </Button>
-        </div>
-      </div>
-      <div className="grid gap-3">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="pf-hours">{t("workingHours")}</Label>
-          <Switch
-            id="pf-hours"
-            checked={hours !== null}
-            onCheckedChange={(on) => setHours(on ? DEFAULT_HOURS : null)}
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="pf-name">{t("name")}</FieldLabel>
+          <Input
+            id="pf-name"
+            value={name}
+            maxLength={PROFILE_LIMITS.name}
+            required
+            onChange={(e) => setName(e.target.value)}
           />
-        </div>
-        {hours && (
-          <>
-            <div
-              className="flex flex-wrap gap-1"
-              role="group"
-              aria-label={t("workingDays")}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="pf-preferred-name">
+            {t("preferredName")}
+          </FieldLabel>
+          <Input
+            id="pf-preferred-name"
+            value={preferredName}
+            maxLength={PROFILE_LIMITS.preferredName}
+            aria-describedby="pf-preferred-name-hint"
+            onChange={(e) => setPreferredName(e.target.value)}
+          />
+          <FieldDescription id="pf-preferred-name-hint">
+            {t("preferredNameHint")}
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="pf-title">{t("jobTitle")}</FieldLabel>
+          <Input
+            id="pf-title"
+            value={title}
+            maxLength={PROFILE_LIMITS.title}
+            placeholder={t("jobTitlePlaceholder")}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="pf-bio">{t("bio")}</FieldLabel>
+          <Textarea
+            id="pf-bio"
+            value={bio}
+            maxLength={PROFILE_LIMITS.bio}
+            rows={3}
+            onChange={(e) => setBio(e.target.value)}
+          />
+          <FieldDescription className="text-end">
+            {bio.length}/{PROFILE_LIMITS.bio}
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="pf-timezone">{t("timezone")}</FieldLabel>
+          <div className="flex gap-2">
+            <div className="flex-1">
+              <TimezoneSelect
+                id="pf-timezone"
+                value={timezone}
+                defaultZone={appTimeZone}
+                onChange={setTimezone}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTimezone(browserTimeZone())}
             >
-              {weekdays.map(({ d, label }) => {
-                const on = hours.days.includes(d);
-                return (
-                  <Button
-                    key={d}
-                    type="button"
-                    size="sm"
-                    variant={on ? "default" : "outline"}
-                    aria-pressed={on}
-                    onClick={() =>
-                      setHours({
-                        ...hours,
-                        days: on
-                          ? hours.days.filter((x) => x !== d)
-                          : [...hours.days, d].sort((a, b) => a - b),
-                      })
-                    }
-                  >
-                    {label}
-                  </Button>
-                );
-              })}
-            </div>
-            <div className="flex items-center gap-2">
-              <Input
-                type="time"
-                className="w-32"
-                aria-label={t("start")}
-                value={hours.start}
-                onChange={(e) => setHours({ ...hours, start: e.target.value })}
-              />
-              <span aria-hidden>–</span>
-              <Input
-                type="time"
-                className="w-32"
-                aria-label={t("end")}
-                value={hours.end}
-                onChange={(e) => setHours({ ...hours, end: e.target.value })}
-              />
-            </div>
-          </>
-        )}
-      </div>
+              {t("detectTimezone")}
+            </Button>
+          </div>
+        </Field>
+        <Field>
+          <Field orientation="horizontal">
+            <FieldLabel htmlFor="pf-hours">{t("workingHours")}</FieldLabel>
+            <Switch
+              id="pf-hours"
+              checked={hours !== null}
+              onCheckedChange={(on) => setHours(on ? DEFAULT_HOURS : null)}
+            />
+          </Field>
+          {hours && (
+            <>
+              <div
+                className="flex flex-wrap gap-1"
+                role="group"
+                aria-label={t("workingDays")}
+              >
+                {weekdays.map(({ d, label }) => {
+                  const on = hours.days.includes(d);
+                  return (
+                    <Button
+                      key={d}
+                      type="button"
+                      size="sm"
+                      variant={on ? "default" : "outline"}
+                      aria-pressed={on}
+                      onClick={() =>
+                        setHours({
+                          ...hours,
+                          days: on
+                            ? hours.days.filter((x) => x !== d)
+                            : [...hours.days, d].sort((a, b) => a - b),
+                        })
+                      }
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="time"
+                  className="w-32"
+                  aria-label={t("start")}
+                  value={hours.start}
+                  onChange={(e) =>
+                    setHours({ ...hours, start: e.target.value })
+                  }
+                />
+                <span aria-hidden>–</span>
+                <Input
+                  type="time"
+                  className="w-32"
+                  aria-label={t("end")}
+                  value={hours.end}
+                  onChange={(e) => setHours({ ...hours, end: e.target.value })}
+                />
+              </div>
+            </>
+          )}
+        </Field>
+      </FieldGroup>
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={pending}>
           {t("save")}

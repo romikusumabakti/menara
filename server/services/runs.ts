@@ -59,17 +59,19 @@ export type ActiveRun = Pick<
   Run,
   "id" | "environmentId" | "description" | "runAt"
 > & {
+  // slug and project key build the run's page (`/KEY/slug/history/<id>`).
   environment: {
     id: string;
     name: string;
-    project: { name: string };
+    slug: string;
+    project: { key: string; name: string };
   } | null;
 };
 
 // Returns currently-running runs across all projects, newest first. Used by
 // the global header indicator so users can see and jump back into long
-// background jobs (backup/restore/mock-time) even after dismissing the
-// per-page dialog. Capped at 10 — more than that is a system-health issue,
+// background jobs (backup/restore/mock-time) after leaving the page that
+// started them. Capped at 10 — more than that is a system-health issue,
 // not a UX problem.
 export type EnvironmentActivity = {
   status: Run["status"];
@@ -116,7 +118,14 @@ export async function getEnvironmentsLastActivity(): Promise<
 
 export async function getActiveRuns(): Promise<ActiveRun[]> {
   await requireSession();
-  const projectIds = await projectIdsWhere();
+  return activeRunsIn(await projectIdsWhere());
+}
+
+type ProjectIdsFilter = Awaited<ReturnType<typeof projectIdsWhere>>;
+
+async function activeRunsIn(
+  projectIds: ProjectIdsFilter
+): Promise<ActiveRun[]> {
   try {
     const rows = await db.query.runs.findMany({
       where: {
@@ -131,8 +140,8 @@ export async function getActiveRuns(): Promise<ActiveRun[]> {
       },
       with: {
         environment: {
-          columns: { id: true, name: true },
-          with: { project: { columns: { name: true } } },
+          columns: { id: true, name: true, slug: true },
+          with: { project: { columns: { key: true, name: true } } },
         },
       },
       orderBy: { runAt: "desc" },
@@ -141,6 +150,54 @@ export async function getActiveRuns(): Promise<ActiveRun[]> {
     return rows as ActiveRun[];
   } catch (error) {
     console.error("Failed to fetch running runs:", error);
+    return [];
+  }
+}
+
+/** How long a finished run stays in the running stream's `recentlyFinished`. */
+export const RECENTLY_FINISHED_MS = 30_000;
+const RECENTLY_FINISHED_LIMIT = 50;
+
+/**
+ * What the running-runs stream sends: the running list, plus the ids of runs
+ * that finished in the last 30 s. The stream only sends a frame when this
+ * changes, and a run that starts and ends between two polls (or never makes
+ * the 10-row list) leaves the running list as it was; its id arriving here
+ * still changes the frame, so a client waiting for that run hears it ended.
+ * Both lists are scoped to the caller's projects.
+ */
+export type RunningSnapshot = {
+  running: ActiveRun[];
+  recentlyFinished: string[];
+};
+
+export async function getRunningSnapshot(): Promise<RunningSnapshot> {
+  await requireSession();
+  const projectIds = await projectIdsWhere();
+  const [running, recentlyFinished] = await Promise.all([
+    activeRunsIn(projectIds),
+    recentlyFinishedIn(projectIds),
+  ]);
+  return { running, recentlyFinished };
+}
+
+async function recentlyFinishedIn(
+  projectIds: ProjectIdsFilter
+): Promise<string[]> {
+  try {
+    const rows = await db.query.runs.findMany({
+      where: {
+        status: { ne: "started" },
+        completedAt: { gte: new Date(Date.now() - RECENTLY_FINISHED_MS) },
+        environment: { projectId: projectIds },
+      },
+      columns: { id: true },
+      orderBy: { completedAt: "desc" },
+      limit: RECENTLY_FINISHED_LIMIT,
+    });
+    return rows.map((row) => row.id);
+  } catch (error) {
+    console.error("Failed to fetch recently finished runs:", error);
     return [];
   }
 }
@@ -400,9 +457,12 @@ export type RunSnapshot = Pick<
   | "errorMessage"
   | "errorCode"
   | "errorParams"
+  | "triggeredBy"
   | "runAt"
   | "completedAt"
->;
+> &
+  // Who ran it, as History's "By" column reads it (lib/deploy/run-actor).
+  Pick<RunWithUser, "user" | "autoUser">;
 
 export async function getRunSnapshot(
   runId: string
@@ -410,9 +470,23 @@ export async function getRunSnapshot(
   return getRunSnapshotFor(await accessScopeFromSession(), runId);
 }
 
+const snapshotColumns = {
+  id: runs.id,
+  environmentId: runs.environmentId,
+  description: runs.description,
+  status: runs.status,
+  output: runs.output,
+  errorMessage: runs.errorMessage,
+  errorCode: runs.errorCode,
+  errorParams: runs.errorParams,
+  triggeredBy: runs.triggeredBy,
+  runAt: runs.runAt,
+  completedAt: runs.completedAt,
+};
+
 /**
- * getRunSnapshot for an explicit scope: the run (its log in `output`) when
- * the scope holds any role on the run's project, else null.
+ * getRunSnapshot for an explicit scope: the run (its log in `output`) and its
+ * actor when the scope holds any role on the run's project, else null.
  */
 export async function getRunSnapshotFor(
   scope: AccessScope,
@@ -420,28 +494,33 @@ export async function getRunSnapshotFor(
 ): Promise<RunSnapshot | null> {
   // Ids come from the client; a non-uuid is "not found", not a Postgres error.
   if (!uuidSchema.safeParse(runId).success) return null;
-  const row = await db.query.runs.findFirst({
-    where: { id: runId },
-    columns: {
-      id: true,
-      environmentId: true,
-      description: true,
-      status: true,
-      output: true,
-      errorMessage: true,
-      errorCode: true,
-      errorParams: true,
-      runAt: true,
-      completedAt: true,
-    },
-  });
+  const [row] = await db
+    .select({
+      run: snapshotColumns,
+      userId: users.id,
+      userName: users.name,
+      userImage: users.image,
+      ...autoUserColumns,
+    })
+    .from(runs)
+    .leftJoin(users, eq(users.id, runs.userId))
+    .leftJoinLateral(autoUsers, autoUserOn)
+    .where(eq(runs.id, runId))
+    .limit(1);
   if (
     !row ||
-    !(await projectRoleIn(scope, { environmentId: row.environmentId }))
+    !(await projectRoleIn(scope, { environmentId: row.run.environmentId }))
   ) {
     return null;
   }
-  return row;
+  return {
+    ...row.run,
+    user:
+      row.userId && row.userName
+        ? { id: row.userId, name: row.userName, image: row.userImage }
+        : null,
+    autoUser: autoUserRef(row),
+  };
 }
 
 export type KpiKind = "backup" | "restore" | "mock";

@@ -78,7 +78,7 @@ export function notFound(): never {
 
 // Every API error is `{ error }` with the status, plus `code` (and `params`,
 // when it has any) for a coded refusal (CodedHTTPException), so the client has one shape to parse and can
-// localise a refusal it knows by code. An HTTPException thrown without a message (hono/csrf's 403, for one)
+// localize a refusal it knows by code. An HTTPException thrown without a message (hono/csrf's 403, for one)
 // gets its status's standard text ("Forbidden"), which is what the client then
 // shows. Anything that is not an HTTPException is a bug: log it, and answer
 // with a generic 500 so internals (SQL, stack traces, file paths) never reach

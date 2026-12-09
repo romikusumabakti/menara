@@ -93,8 +93,8 @@
   --sidebar-hover: oklch(0.97 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  /* Logo tower colour (components/brand-mark.tsx). Neutral is black/white;
-     coloured accents override it in the role blocks below. */
+  /* Logo tower color (components/brand-mark.tsx). Neutral is black/white;
+     colored accents override it in the role blocks below. */
   --logo: var(--foreground);
 }
 
@@ -134,10 +134,10 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-/* Accent colours. The root layout sets data-accent on <html> from the user's
-   choice (lib/accents.ts), falling back to the brand default. Each colour
+/* Accent colors. The root layout sets data-accent on <html> from the user's
+   choice (lib/accents.ts), falling back to the brand default. Each color
    binds its Tailwind steps to --tint-*; the two role blocks then map those to
-   the shadcn tokens for every colour except neutral, which stays stock.
+   the shadcn tokens for every color except neutral, which stays stock.
    Steps: primary 900 light / 300 dark; ring 500 / 400 unless that falls
    below 3:1 against the page in light (600 for orange through sky, 700 for
    yellow).
@@ -326,7 +326,7 @@
 }
 
 /* Neutral is the stock tokens; re-declared for a nested neutral subtree,
-   which would otherwise inherit a coloured accent from <html>. The values
+   which would otherwise inherit a colored accent from <html>. The values
    mirror :root and .dark (tests/accent-theme.test.ts checks they agree). */
 [data-accent="neutral"]:not(.dark) {
   --primary: oklch(0.205 0 0);

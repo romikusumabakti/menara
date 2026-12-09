@@ -7,8 +7,8 @@
     "output_format": "png"
   },
   "templates": {
-    "v1": "A faithful, authentic rendering of the traditional Indonesian ornament: {subject}.\nStyle: monochrome line ornament only, pure solid black (#000000) strokes on a fully transparent background, no shading, no gradients, no grey, no texture, no text, no border, no frame.\nComposition: a corner ornament like a letterhead flourish or document watermark — the motif is anchored in the bottom-right corner and grows from there, filling roughly the bottom-right two thirds and fading out (fewer, sparser elements) toward the top-left, which stays empty.\nAccuracy matters more than decoration: keep the motif's real, recognisable shapes, proportions and symmetry as craftspeople make it; do not invent a generic spiral or mix in other cultures' motifs.",
-    "v2": "A faithful, authentic rendering of the traditional Indonesian ornament: {subject}.\nStyle: single-colour line ornament, pure solid black (#000000) on a fully transparent background; no shading, no gradients, no grey, no texture, no text, no border, no frame.\nLine weight (important, must be consistent): every stroke a uniform MEDIUM weight, about 10 to 14 pixels wide on this 1024 px canvas — no hairlines and no very thin double lines, and no large solid black filled areas or heavy silhouettes. Overall the black ink should cover roughly 15 percent of the canvas.\nComposition: a corner ornament like a letterhead flourish or document watermark — anchored in the bottom-right corner, touching the bottom and right edges, filling roughly the bottom-right two thirds and thinning out organically (fewer, sparser elements, natural motif shapes) toward the top-left, which stays empty. Never cut the pattern off along a straight diagonal line.\nAccuracy matters more than decoration: keep the motif's real, recognisable shapes, proportions and symmetry as craftspeople make them; do not invent generic spirals or mix in other cultures' motifs."
+    "v1": "A faithful, authentic rendering of the traditional Indonesian ornament: {subject}.\nStyle: monochrome line ornament only, pure solid black (#000000) strokes on a fully transparent background, no shading, no gradients, no gray, no texture, no text, no border, no frame.\nComposition: a corner ornament like a letterhead flourish or document watermark — the motif is anchored in the bottom-right corner and grows from there, filling roughly the bottom-right two thirds and fading out (fewer, sparser elements) toward the top-left, which stays empty.\nAccuracy matters more than decoration: keep the motif's real, recognizable shapes, proportions and symmetry as craftspeople make it; do not invent a generic spiral or mix in other cultures' motifs.",
+    "v2": "A faithful, authentic rendering of the traditional Indonesian ornament: {subject}.\nStyle: single-color line ornament, pure solid black (#000000) on a fully transparent background; no shading, no gradients, no gray, no texture, no text, no border, no frame.\nLine weight (important, must be consistent): every stroke a uniform MEDIUM weight, about 10 to 14 pixels wide on this 1024 px canvas — no hairlines and no very thin double lines, and no large solid black filled areas or heavy silhouettes. Overall the black ink should cover roughly 15 percent of the canvas.\nComposition: a corner ornament like a letterhead flourish or document watermark — anchored in the bottom-right corner, touching the bottom and right edges, filling roughly the bottom-right two thirds and thinning out organically (fewer, sparser elements, natural motif shapes) toward the top-left, which stays empty. Never cut the pattern off along a straight diagonal line.\nAccuracy matters more than decoration: keep the motif's real, recognizable shapes, proportions and symmetry as craftspeople make them; do not invent generic spirals or mix in other cultures' motifs."
   },
   "motifs": {
     "pintu-aceh": {
@@ -29,7 +29,7 @@
     },
     "kawung": {
       "template": "v1",
-      "subject": "Batik Kawung from Yogyakarta, Java: four ellipses (stylised sugar-palm fruit) meeting at a centre point to form a four-petal cross, repeated on a square diagonal grid, with a small dot or cross in each gap"
+      "subject": "Batik Kawung from Yogyakarta, Java: four ellipses (stylized sugar-palm fruit) meeting at a center point to form a four-petal cross, repeated on a square diagonal grid, with a small dot or cross in each gap"
     },
     "batang-garing": {
       "template": "v2",
@@ -41,7 +41,7 @@
     },
     "pa-barre-allo": {
       "template": "v2",
-      "subject": "Passura', the carved and painted wall ornament of the Toraja tongkonan house (South Sulawesi), as an elegant corner ornament: a few framed panels clustered in the bottom-right corner — one square panel with Pa' Barre Allo (a sun: a circle with short triangular rays), one with Pa' Tedong (a stylised, flat, geometric buffalo head with wide curved horns, carved-ornament style), a few Pa' Daun Bolu betel leaves and Pa' Bua Kapa' cotton-boll circles — the panels step down in size toward the top-left and toward the left, ending in small single motifs, never a long strip running to the left edge. Thin panel frames, open outlines. Geometric, angular. NOT baroque scrolls, NOT acanthus, NOT European flourish, NOT Greek meander, NOT Aztec, NOT a realistic cow face."
+      "subject": "Passura', the carved and painted wall ornament of the Toraja tongkonan house (South Sulawesi), as an elegant corner ornament: a few framed panels clustered in the bottom-right corner — one square panel with Pa' Barre Allo (a sun: a circle with short triangular rays), one with Pa' Tedong (a stylized, flat, geometric buffalo head with wide curved horns, carved-ornament style), a few Pa' Daun Bolu betel leaves and Pa' Bua Kapa' cotton-boll circles — the panels step down in size toward the top-left and toward the left, ending in small single motifs, never a long strip running to the left edge. Thin panel frames, open outlines. Geometric, angular. NOT baroque scrolls, NOT acanthus, NOT European flourish, NOT Greek meander, NOT Aztec, NOT a realistic cow face."
     },
     "mamuli": {
       "template": "v2",
@@ -49,7 +49,7 @@
     },
     "tenun-tanimbar": {
       "template": "v2",
-      "subject": "Tenun ikat Tanimbar (tais) from the Tanimbar Islands, Maluku: a few large, clearly readable warp-ikat motifs with the characteristic stepped, slightly feathered ikat edges — a stylised orchid (anggrek) flower as the main motif, with crescent moons, small paired flag shapes and twin arrowheads (tunis) as accents — arranged loosely, drawn as bold outlines. NOT cross-stitch, NOT embroidery, NOT Nordic knitting, NOT fleur-de-lis."
+      "subject": "Tenun ikat Tanimbar (tais) from the Tanimbar Islands, Maluku: a few large, clearly readable warp-ikat motifs with the characteristic stepped, slightly feathered ikat edges — a stylized orchid (anggrek) flower as the main motif, with crescent moons, small paired flag shapes and twin arrowheads (tunis) as accents — arranged loosely, drawn as bold outlines. NOT cross-stitch, NOT embroidery, NOT Nordic knitting, NOT fleur-de-lis."
     },
     "ukiran-asmat": {
       "template": "v2",

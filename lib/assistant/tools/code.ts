@@ -72,7 +72,7 @@ export const MAX_READ_LINES = 250;
 export const MAX_READ_BYTES = 48 * 1024;
 /**
  * Lines longer than this are cut before matching and output. This only bounds
- * output size and per-line work; it is NOT a ReDoS defence (see `unsafeRegex`).
+ * output size and per-line work; it is NOT a ReDoS defense (see `unsafeRegex`).
  */
 export const MAX_LINE_CHARS = 2000;
 /** Total budget for one search result (paths + text + context). */

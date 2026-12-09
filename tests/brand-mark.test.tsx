@@ -97,7 +97,7 @@ describe("BrandLogoView", () => {
     expect(second).not.toBe(first);
   });
 
-  it("shows a labelled pulsing dot for active runs on an uploaded logo", () => {
+  it("shows a labeled pulsing dot for active runs on an uploaded logo", () => {
     render(<BrandLogoView logo={LOGO} active runsLabel="Runs in progress" />);
     const dot = status();
     expect(dot?.getAttribute("role")).toBe("status");

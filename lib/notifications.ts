@@ -8,6 +8,7 @@ import {
   type runKindEnum,
 } from "@/lib/db/schema";
 import { issueKey, parseIssueKey } from "@/lib/issue-key";
+import { runHref } from "@/lib/nav-path";
 import { publishNotification } from "@/lib/notifications/bus";
 import type { OrgRole } from "@/lib/permissions";
 import {
@@ -357,6 +358,8 @@ type RunOutcomeInput = {
   projectId: string;
   projectKey: string;
   envSlug: string;
+  /** The run's id; the notification opens its run page. */
+  runId: string;
   environmentName: string;
   description: string;
   /** The run's kind; the bell titles the item by it ("Deploy failed"). */
@@ -388,7 +391,7 @@ async function notifyRunOutcome(
       description: input.description,
       ...(input.kind && { kind: input.kind }),
     },
-    href: `/${input.projectKey}/${input.envSlug}/history`,
+    href: runHref(`/${input.projectKey}/${input.envSlug}`, input.runId),
     audience: { projectId: input.projectId },
   });
 }

@@ -31,7 +31,7 @@ export function allowanceMeter(allowance: Allowance) {
   };
 }
 
-/** The progress bar of today's limit, coloured by `allowanceMeter`. */
+/** The progress bar of today's limit, colored by `allowanceMeter`. */
 export function AllowanceBar({
   allowance,
   label,

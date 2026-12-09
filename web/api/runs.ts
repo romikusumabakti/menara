@@ -132,6 +132,20 @@ export const getRunSnapshotQuery = (
     queryFn: () => getRunSnapshot(...args),
   });
 
+/**
+ * One run for its page, with its actor; rejects with a 404 ApiError for an
+ * unknown run or one in a project the caller can't see.
+ */
+export async function getRun(runId: string) {
+  return parseResponse(routes[":id"].$get({ param: { id: runId } }));
+}
+
+export const getRunQuery = (...args: Parameters<typeof getRun>) =>
+  queryOptions({
+    queryKey: ["runs", "getRun", args],
+    queryFn: () => getRun(...args),
+  });
+
 export async function getEnvironmentKpis(environmentId: string) {
   return parseResponse(
     routes["get-environment-kpis"].$get({ query: { environmentId } })
@@ -159,5 +173,6 @@ export type RunPageRow = Awaited<
 export type RunsPageFacets = NonNullable<
   Awaited<ReturnType<typeof listEnvironmentRunsPage>>["facets"]
 >;
+export type RunDetail = Awaited<ReturnType<typeof getRun>>;
 export type EnvironmentKpis = Awaited<ReturnType<typeof getEnvironmentKpis>>;
 export type KpiEntry = EnvironmentKpis["lastBackup"];

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Activity rows for starting, resuming and cancelling a teardown: names and
+// Activity rows for starting, resuming and canceling a teardown: names and
 // the run id once the job is queued (or the steps are gone), and `production`
 // only for a production environment.
 
@@ -34,7 +34,7 @@ vi.mock("@/lib/teardown/plan", () => ({
   buildTeardownPlan: async () => ({ steps: [] }),
 }));
 vi.mock("@/lib/teardown/repository", () => ({
-  CANCELLABLE_DONE_KINDS: new Set<string>(),
+  CANCELABLE_DONE_KINDS: new Set<string>(),
   loadTeardownSubject: async () => ({
     name: "ACME Staging",
     kind: state.kind,
@@ -105,7 +105,7 @@ describe("teardown activity", () => {
         "environment.teardownRetried",
         { environment: "ACME Staging", runId: RUN_ID },
       ],
-      ["environment.teardownCancelled", { environment: "ACME Staging" }],
+      ["environment.teardownCanceled", { environment: "ACME Staging" }],
     ]);
   });
 });

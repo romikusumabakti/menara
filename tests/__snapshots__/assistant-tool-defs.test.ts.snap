@@ -382,11 +382,11 @@ exports[`buildTools > sends the draft tools and schemas, the same in both contex
           "type": "array",
         },
         "description": {
-          "description": "Markdown: background, current behaviour (with code references), the requested change, open questions.",
+          "description": "Markdown: background, current behavior (with code references), the requested change, open questions.",
           "type": "string",
         },
         "issueType": {
-          "description": ""Bug" for behaviour that differs from what is expected, "Story" for new or changed user-facing behaviour, "Task" otherwise.",
+          "description": ""Bug" for behavior that differs from what is expected, "Story" for new or changed user-facing behavior, "Task" otherwise.",
           "enum": [
             "Story",
             "Task",

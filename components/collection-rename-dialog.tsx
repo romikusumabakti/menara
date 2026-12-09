@@ -16,8 +16,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { updateCollection } from "@/web/api/knowledge";
 
 // Edits a collection's name and visibility. Mount it per edit (`key` by
@@ -73,22 +73,25 @@ export function CollectionRenameDialog({
           <DialogHeader>
             <DialogTitle>{t("editCollection")}</DialogTitle>
           </DialogHeader>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="collection-rename-name">
-              {t("collectionName")}
-            </Label>
-            <Input
-              id="collection-rename-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoFocus
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="collection-rename-name">
+                {t("collectionName")}
+              </FieldLabel>
+              <Input
+                id="collection-rename-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+                required
+              />
+            </Field>
+            <CollectionVisibilityField
+              idPrefix="collection-edit-visibility"
+              value={visibility}
+              onChange={setVisibility}
             />
-          </div>
-          <CollectionVisibilityField
-            idPrefix="collection-edit-visibility"
-            value={visibility}
-            onChange={setVisibility}
-          />
+          </FieldGroup>
           <DialogFooter>
             <Button
               type="button"

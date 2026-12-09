@@ -12,7 +12,7 @@ export interface DemoProject {
   key: string;
   name: string;
   // Fictional group on the Projects page. The first seed wrote the same text
-  // into the legacy `client` column, which is how it is still recognised.
+  // into the legacy `client` column, which is how it is still recognized.
   group: string;
   description: string;
   app: DemoAppKey;

@@ -1,0 +1,97 @@
+import { expect, test } from "@playwright/test";
+import { AUTH_FILE } from "./support";
+
+test.use({ storageState: AUTH_FILE });
+
+// Every nav group scrolls in the one sidebar-content area; only the header and
+// the account footer stay fixed.
+
+const RUN = Math.random().toString(36).slice(2, 6);
+const KEY = `SB${RUN.replace(/[0-9]/g, "X").toUpperCase()}`;
+
+let envPath = "";
+
+test.beforeAll(async ({ request }) => {
+  const project = await request.post("/api/project-catalog/add-project", {
+    data: { data: { name: `E2E Sidebar ${RUN}`, key: KEY } },
+  });
+  expect(project.ok()).toBe(true);
+  const projectId = ((await project.json()) as { data: { id: string } }).data
+    .id;
+  const server = await request.post("/api/servers/create-server", {
+    data: {
+      data: {
+        name: `E2E sidebar server ${RUN}`,
+        host: "192.0.2.50",
+        username: "ops",
+        password: "secret",
+      },
+    },
+  });
+  expect(server.ok()).toBe(true);
+  const serverId = ((await server.json()) as { data: { id: string } }).data.id;
+  const env = await request.post("/api/environments/create-environment", {
+    data: {
+      data: {
+        projectId,
+        name: "Staging",
+        host: "192.0.2.50:8080",
+        url: "https://staging.example.com",
+        dbServerId: serverId,
+        dbServiceType: "docker",
+        dbServiceName: "db",
+        dbType: "postgres",
+        dbName: "app",
+        dbBackupPath: "/backups",
+        backendServerId: serverId,
+        backendServiceType: "docker",
+        backendServiceName: "api",
+        frontendServerId: serverId,
+        frontendServiceType: "docker",
+        frontendServiceName: "web",
+      },
+    },
+  });
+  expect(env.ok()).toBe(true);
+  const body = (await env.json()) as { data: { slug: string } };
+  envPath = `/en/${KEY}/${body.data.slug}`;
+});
+
+test("sidebar scrolls as one area", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto(envPath);
+
+  const content = page.locator("[data-slot=sidebar-content]");
+  const home = content.getByRole("link", { name: "Home", exact: true });
+  const footer = page.locator("[data-slot=sidebar-footer]");
+  await expect(home).toBeVisible();
+  await expect(footer).toBeVisible();
+
+  // Home sits inside the scroll area, so scrolling to the bottom moves it out
+  // of view while the footer stays put.
+  const scrolls = await content.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollHeight > el.clientHeight;
+  });
+  expect(scrolls).toBe(true);
+  await expect(home).not.toBeInViewport();
+  await expect(footer).toBeInViewport();
+});
+
+test("collapsed sidebar still shows the Home tooltip", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto(envPath);
+  await expect(page.locator("[data-slot=sidebar-content]")).toBeVisible();
+  await page.keyboard.press("Control+b");
+  await expect(page.locator("[data-slot=sidebar]")).toHaveAttribute(
+    "data-state",
+    "collapsed"
+  );
+  const home = page
+    .locator("[data-slot=sidebar-content]")
+    .getByRole("link", { name: "Home", exact: true });
+  await home.hover();
+  await expect(
+    page.locator("[data-slot=tooltip-content]", { hasText: "Home" })
+  ).toBeVisible();
+});

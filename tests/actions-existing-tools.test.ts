@@ -941,7 +941,7 @@ describe("through the agent runner (fix round 1)", () => {
     );
     expect(output).toEqual({
       runId: "run-2",
-      runUrl: expect.stringContaining("/ACME/qa"),
+      runUrl: expect.stringMatching(/\/ACME\/qa\/history\/run-2$/),
     });
   });
 

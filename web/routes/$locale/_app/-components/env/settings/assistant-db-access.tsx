@@ -11,7 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { assistantDbUnavailableReason } from "@/lib/assistant-db/availability";
 import { findService } from "@/lib/services";
@@ -83,15 +83,15 @@ export function AssistantDbAccess({
           <TriangleAlert />
           <AlertDescription>{t("warning")}</AlertDescription>
         </Alert>
-        <div className="flex items-center gap-2">
+        <Field orientation="horizontal">
           <Switch
             id="env-assistant-db"
             checked={enabled}
             disabled={!canManageServers || blocked || busy}
             onCheckedChange={(checked) => void onChange(checked)}
           />
-          <Label htmlFor="env-assistant-db">{t("toggle")}</Label>
-        </div>
+          <FieldLabel htmlFor="env-assistant-db">{t("toggle")}</FieldLabel>
+        </Field>
         {service.dbKind === "external" && <Hint>{t("externalNote")}</Hint>}
         {enabled && service.assistantDbLogin && (
           <Hint>{t("enabledAs", { login: service.assistantDbLogin })}</Hint>

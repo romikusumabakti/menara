@@ -195,7 +195,7 @@ describe("typed key parameters (fix round 1)", () => {
 });
 
 describe("numeric text and typed parameters (fix round 2)", () => {
-  it("recognises numeric types only as plain scalars (no arrays, no money)", async () => {
+  it("recognizes numeric types only as plain scalars (no arrays, no money)", async () => {
     const { isNumericType } = await import("@/lib/db-client/edits");
     for (const type of [
       "integer",

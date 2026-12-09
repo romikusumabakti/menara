@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 // Shared shell for the workspace pages (Knowledge, Assistant): a left sidebar,
 // the main column and an optional right aside, filling the viewport below the
-// app header and cancelling the page padding.
+// app header and canceling the page padding.
 export function WorkspaceLayout({
   sidebar,
   aside,

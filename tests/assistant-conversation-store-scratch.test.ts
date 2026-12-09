@@ -261,7 +261,7 @@ describe.skipIf(!enabled)(
         resultMeta: { paths: ["backend/Iuran.java"] },
       });
 
-      // Every conversation of the user, newest first, labelled with the
+      // Every conversation of the user, newest first, labeled with the
       // latest question's context.
       const listed = await store.listConversationsOf(user.id);
       expect(listed.pinned).toEqual([]);

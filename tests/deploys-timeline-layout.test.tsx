@@ -17,9 +17,19 @@ const state = vi.hoisted(() => ({
   deployTag: vi.fn(),
 }));
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useRouter: () => runToasts.router,
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
@@ -27,10 +37,6 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
 vi.mock("@/web/api/service-catalog", () => ({
   startComponentBuild: vi.fn(),
   getActiveBuild: vi.fn().mockResolvedValue(null),
-}));
-vi.mock("@/components/live-run-dialog", () => ({
-  LiveRunDialog: ({ runId }: { runId: string | null }) =>
-    runId && <p>run:{runId}</p>,
 }));
 vi.mock("@/web/api/deploys", async (importOriginal) => ({
   ...(await importOriginal<object>()),

@@ -8,14 +8,23 @@ import { DialogProvider } from "@/components/dialog-provider";
 import { ProjectRoleProvider } from "@/components/project-role";
 import messages from "../messages/en.json";
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useRouter: () => runToasts.router,
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
 }));
-vi.mock("@/components/live-run-dialog", () => ({ LiveRunDialog: () => null }));
 vi.mock(
   "../web/routes/$locale/_app/-components/env/deploys/deploy-lock",
   () => ({ DeployLockControl: () => null, useDeployLock: () => ({}) })
@@ -146,7 +155,7 @@ async function rowMenu(id: string, tag: string): Promise<HTMLElement[]> {
   return snapshot;
 }
 
-const labelled = (items: HTMLElement[], label: string) =>
+const labeled = (items: HTMLElement[], label: string) =>
   items.find((el) => el.textContent?.startsWith(label));
 
 afterEach(() => {
@@ -165,9 +174,9 @@ describe("Deploy buttons while a deploy is active", () => {
       }),
     ]);
     const items = await rowMenu("a", "new");
-    expect(labelled(items, d.deployThis)).toBeUndefined();
-    expect(labelled(items, d.redeploy)).toBeUndefined();
-    expect(labelled(items, d.viewLog)).toBeDefined();
+    expect(labeled(items, d.deployThis)).toBeUndefined();
+    expect(labeled(items, d.redeploy)).toBeUndefined();
+    expect(labeled(items, d.viewLog)).toBeDefined();
   });
 
   it("treats a queued deployment as active too", async () => {
@@ -177,7 +186,7 @@ describe("Deploy buttons while a deploy is active", () => {
       }),
     ]);
     const items = await rowMenu("a", "new");
-    expect(labelled(items, d.deployThis)).toBeUndefined();
+    expect(labeled(items, d.deployThis)).toBeUndefined();
   });
 
   it("keeps the other rows enabled and says they start after the running one", async () => {
@@ -185,7 +194,7 @@ describe("Deploy buttons while a deploy is active", () => {
       target("a", { recentDeployments: [deployment("new", "running")] }),
       target("b"),
     ]);
-    const other = labelled(await rowMenu("a", "old"), d.deployThis);
+    const other = labeled(await rowMenu("a", "old"), d.deployThis);
     expect(other?.getAttribute("aria-disabled")).not.toBe("true");
     expect(other?.textContent).toBe(`${d.deployThis}${d.startsAfterRunning}`);
     // One service shows at a time: open the other one's tab.
@@ -193,14 +202,14 @@ describe("Deploy buttons while a deploy is active", () => {
       ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
     ].find((el) => el.textContent?.startsWith("app-b"));
     await act(async () => tabB?.click());
-    const elsewhere = labelled(await rowMenu("b", "new"), d.deployThis);
+    const elsewhere = labeled(await rowMenu("b", "new"), d.deployThis);
     expect(elsewhere?.getAttribute("aria-disabled")).not.toBe("true");
     expect(elsewhere?.textContent).toContain(d.startsAfterRunning);
   });
 
   it("shows no hint when nothing is active", async () => {
     await mount([target("a")]);
-    const item = labelled(await rowMenu("a", "new"), d.deployThis);
+    const item = labeled(await rowMenu("a", "new"), d.deployThis);
     expect(item?.getAttribute("aria-disabled")).not.toBe("true");
     expect(item?.textContent).toBe(d.deployThis);
   });
@@ -214,8 +223,8 @@ describe("Deploy buttons while a deploy is active", () => {
       }),
     ]);
     const items = await rowMenu("a", "new");
-    const redeploy = labelled(items, d.redeploy);
+    const redeploy = labeled(items, d.redeploy);
     expect(redeploy?.getAttribute("aria-disabled")).not.toBe("true");
-    expect(labelled(items, d.deployThis)).toBeUndefined();
+    expect(labeled(items, d.deployThis)).toBeUndefined();
   });
 });

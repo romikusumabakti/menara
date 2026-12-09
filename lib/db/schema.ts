@@ -358,7 +358,7 @@ export const databaseHosts = pgTable(
   ]
 );
 
-// An organisational group for projects (a client, a team). Managed by admins;
+// An organizational group for projects (a client, a team). Managed by admins;
 // grants no permissions. Names are unique ignoring case and surrounding spaces
 // (the lower(trim(name)) unique index). The 80-character limit is enforced by
 // the service, not a CHECK: legacy `client` values are backfilled untruncated.
@@ -396,7 +396,7 @@ export const projects = pgTable(
     // Legacy free-text client label, superseded by `groupId`. No longer written;
     // kept for the rolling update and dropped in a later contract migration.
     client: text("client"),
-    // Organisational group; null = ungrouped. Ungrouped when the group is deleted.
+    // Organizational group; null = ungrouped. Ungrouped when the group is deleted.
     groupId: uuid("group_id").references(() => projectGroups.id, {
       name: "projects_group_id_fkey",
       onDelete: "set null",
@@ -431,7 +431,7 @@ export const environments = pgTable(
     // URL-friendly identifier, unique within a project. Lowercase. Kept stable
     // across renames so a shared link doesn't rot. Routed as /[key]/[slug]/….
     slug: text("slug").notNull(),
-    // The slug the environment was created with. Names materialised from the
+    // The slug the environment was created with. Names materialized from the
     // slug (the `{envSlug}` template placeholder) use it, so they never follow
     // a rename. Null only for rows inserted outside insertEnvironmentIn
     // (seed, tests): readers fall back to `slug`.
@@ -805,6 +805,11 @@ export const runs = pgTable(
     index("runs_attention_idx")
       .on(t.runAt.desc())
       .where(sql`${t.status} = 'failed' and ${t.acknowledgedAt} is null`),
+    // The live-runs poll (getActiveRuns' recentlyFinishedIn) reads the runs
+    // closed in the last few seconds, newest first, every 2 s per open tab.
+    index("runs_recently_finished_idx")
+      .on(t.completedAt.desc())
+      .where(sql`${t.status} <> 'started'`),
   ]
 );
 
@@ -1368,7 +1373,7 @@ export const deployments = pgTable(
         name: "deployments_target_id_deploy_targets_id_fk",
         onDelete: "cascade",
       }),
-    // Denormalised from the target so the partial unique index below can
+    // Denormalized from the target so the partial unique index below can
     // enforce one running deploy per environment.
     environmentId: uuid("environment_id")
       .notNull()
@@ -2825,7 +2830,7 @@ export const knowledgeCollections = pgTable("knowledge_collections", {
   icon: text("icon"),
   description: text("description"),
   // Sibling ordering among collections via a fractional-index rank string —
-  // inserting between two ranks never renumbers neighbours. The column is
+  // inserting between two ranks never renumbers neighbors. The column is
   // C-collated (see migration) so byte order matches the rank alphabet.
   rank: text("rank").notNull(),
   // Org roles (ORG_ROLES) that may read this collection and its documents.
@@ -3314,7 +3319,7 @@ export const instanceSettings = pgTable(
     backupS3ForcePathStyle: boolean("backup_s3_force_path_style")
       .notNull()
       .default(true),
-    // Normalised like s3_connections.key_prefix; null = the bucket root.
+    // Normalized like s3_connections.key_prefix; null = the bucket root.
     backupS3KeyPrefix: text("backup_s3_key_prefix"),
     // HH:MM in the instance time zone.
     backupTime: text("backup_time").notNull().default("02:30"),
@@ -3366,7 +3371,7 @@ export const instanceSettings = pgTable(
     })
       .notNull()
       .default("1.50"),
-    // What the assistant is told about the organisation (at most 4000
+    // What the assistant is told about the organization (at most 4000
     // characters); null = a generic description.
     assistantOrgContext: text("assistant_org_context"),
     // Instance branding (lib/instance-branding.ts). All null = the defaults;
@@ -4001,7 +4006,13 @@ export const dbClientHistory = pgTable(
     // The kinds of the statements that ran (read, write, destructive).
     kinds: text("kinds").array().notNull(),
     durationMs: integer("duration_ms").notNull(),
-    outcome: text("outcome", { enum: ["ok", "error", "cancelled"] }).notNull(),
+    // Expand step: "cancelled" is the legacy spelling. Rows are rewritten to
+    // "canceled" and new code writes only that, but the check still accepts the
+    // old value so an older build keeps working after a rollback. A future
+    // release may contract: drop "cancelled" here and in the check below.
+    outcome: text("outcome", {
+      enum: ["ok", "error", "canceled", "cancelled"],
+    }).notNull(),
     errorCode: text("error_code"),
     rowsAffected: bigint("rows_affected", { mode: "number" }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -4018,7 +4029,7 @@ export const dbClientHistory = pgTable(
     index("db_client_history_environment_idx").on(t.environmentId),
     check(
       "db_client_history_outcome_check",
-      sql`${t.outcome} in ('ok', 'error', 'cancelled')`
+      sql`${t.outcome} in ('ok', 'error', 'canceled', 'cancelled')`
     ),
   ]
 );

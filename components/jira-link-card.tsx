@@ -77,7 +77,7 @@ export function JiraLinkCard({
   const [statusMap, setStatusMap] = useState<JiraStatusMapEntry[]>(
     link?.statusMap ?? []
   );
-  // A saved or re-fetched link carries the server's normalised map.
+  // A saved or re-fetched link carries the server's normalized map.
   useEffect(() => {
     setStatusMap(link?.statusMap ?? []);
   }, [link?.statusMap]);

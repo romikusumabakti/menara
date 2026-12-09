@@ -11,7 +11,7 @@ import {
   projectNavItems,
   projectSwitchHref,
   qualifiedEnvName,
-  stripProjectPrefix,
+  runHref,
 } from "@/lib/nav-path";
 import { canProject } from "@/lib/permissions";
 
@@ -27,6 +27,7 @@ describe("parseNavPath", () => {
         envSlug: "prod",
         section: null,
         logs: false,
+        runId: null,
       },
     ],
     [
@@ -37,6 +38,7 @@ describe("parseNavPath", () => {
         envSlug: "prod",
         section: "services",
         logs: false,
+        runId: null,
       },
     ],
     [
@@ -47,6 +49,7 @@ describe("parseNavPath", () => {
         envSlug: "prod",
         section: "services",
         logs: true,
+        runId: null,
       },
     ],
     [
@@ -57,6 +60,18 @@ describe("parseNavPath", () => {
         envSlug: "fee-daily-129",
         section: "mock-time",
         logs: false,
+        runId: null,
+      },
+    ],
+    [
+      "/CMEM/prod/history/0197f3a0-1b2c-7def-8000-0000000000b1",
+      {
+        scope: "env",
+        projectKey: "CMEM",
+        envSlug: "prod",
+        section: "history",
+        logs: false,
+        runId: "0197f3a0-1b2c-7def-8000-0000000000b1",
       },
     ],
   ])("reads environment path %s", (path, expected) => {
@@ -192,33 +207,15 @@ describe("compareEnvironments", () => {
   });
 });
 
-describe("stripProjectPrefix", () => {
-  it.each([
-    ["Heron Membership P2SK (137)", "Heron Membership", "P2SK (137)"],
-    ["heron membership - Release", "Heron Membership", "Release"],
-    ["Heron Membership", "Heron Membership", "Heron Membership"],
-    ["Fee Daily (129)", "Heron Membership", "Fee Daily (129)"],
-    ["Anything", "", "Anything"],
-  ])("%s under %s -> %s", (env, project, expected) => {
-    expect(stripProjectPrefix(env, project)).toBe(expected);
-  });
-});
-
 describe("qualifiedEnvName", () => {
-  it.each([
-    ["Dev 1", "Kestrel Membership", "Kestrel Membership · Dev 1"],
-    [
-      "Kestrel Membership Dev 1",
-      "Kestrel Membership",
-      "Kestrel Membership · Dev 1",
-    ],
-    [
-      "Kestrel Membership",
-      "Kestrel Membership",
-      "Kestrel Membership · Kestrel Membership",
-    ],
-  ])("%s in %s -> %s", (envName, project, expected) => {
-    expect(qualifiedEnvName(envName, project)).toBe(expected);
+  it("keeps the stored name", () => {
+    expect(qualifiedEnvName("ACME Dev 1", "ACME")).toBe("ACME · ACME Dev 1");
+  });
+
+  it("never cuts mid-word", () => {
+    expect(qualifiedEnvName("Demonstration", "Demo")).toBe(
+      "Demo · Demonstration"
+    );
   });
 });
 
@@ -580,5 +577,22 @@ describe("projectSwitchHref for the active project", () => {
         from: parseNavPath(path),
       })
     ).toBe("/KESTREL");
+  });
+});
+
+describe("runHref", () => {
+  it("is the run's page under the environment's History", () => {
+    expect(runHref("/ACME/qa", "0197f3a0-1b2c-7def-8000-0000000000b1")).toBe(
+      "/ACME/qa/history/0197f3a0-1b2c-7def-8000-0000000000b1"
+    );
+  });
+
+  it("reads back as the run of that environment", () => {
+    const nav = parseNavPath(runHref("/ACME/qa", "r1"));
+    expect(nav).toMatchObject({
+      scope: "env",
+      section: "history",
+      runId: "r1",
+    });
   });
 });

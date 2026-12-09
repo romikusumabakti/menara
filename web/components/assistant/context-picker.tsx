@@ -16,11 +16,7 @@ import {
   ComboboxTrigger,
 } from "@/components/ui/combobox";
 import type { QuestionContextInput } from "@/lib/assistant/context";
-import {
-  compareEnvironments,
-  qualifiedEnvName,
-  stripProjectPrefix,
-} from "@/lib/nav-path";
+import { compareEnvironments, qualifiedEnvName } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
 import { listEnvironmentsQuery } from "@/web/api/environments";
 import { listProjectsQuery } from "@/web/api/project-catalog";
@@ -66,7 +62,7 @@ export function useContextOptions(): {
             .sort(compareEnvironments)
             .map((e) => ({
               id: e.id,
-              name: stripProjectPrefix(e.name, p.name),
+              name: e.name,
               label: qualifiedEnvName(e.name, p.name),
             })),
         })),

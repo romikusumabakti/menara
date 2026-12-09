@@ -54,7 +54,7 @@ const MYSQL_EXEC_COMMENT = /^\/\*M?!\d*/;
 /** `GO`, `GO 5`, optionally followed by a line comment (sqlcmd). */
 const GO_LINE = /^[ \t]*go(?:[ \t]+(\d+))?[ \t]*(?:--.*)?\r?$/i;
 const DELIMITER_LINE = /^[ \t]*delimiter[ \t]+(\S+)/i;
-/** Highest `GO <count>` honoured; a larger count is left to the engine. */
+/** Highest `GO <count>` honored; a larger count is left to the engine. */
 export const MAX_GO_COUNT = 1000;
 
 function lineEnd(s: string, i: number): number {

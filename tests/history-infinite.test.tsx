@@ -12,9 +12,10 @@ import { stubTableLayout } from "./support/table-layout";
 // and a run event for this environment refetches the list.
 
 const search = new URLSearchParams();
+const push = vi.fn();
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push, replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/acme/dev/history",
   useSearchParams: () => search,
 }));
@@ -89,7 +90,11 @@ function tree(searchProp: Record<string, string>, environmentId = "env1") {
   return (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={enMessages} timeZone="UTC">
-        <HistoryClient environmentId={environmentId} search={searchProp} />
+        <HistoryClient
+          environmentId={environmentId}
+          envPath="/ACME/dev"
+          search={searchProp}
+        />
       </IntlProvider>
     </QueryClientProvider>
   );
@@ -116,6 +121,7 @@ const descriptions = () =>
   );
 
 beforeEach(() => {
+  push.mockClear();
   restoreLayout = stubTableLayout({ regionHeight: () => 2000 });
   calls.length = 0;
   active = [];
@@ -259,4 +265,24 @@ it("refetches on a run event for this environment only", async () => {
   await act(async () => root.render(tree({})));
   await settle();
   expect(invalidate).toHaveBeenCalledTimes(2);
+});
+
+it("a row opens its run's page, by click or by Enter", async () => {
+  await render();
+  const row = container.querySelector<HTMLTableRowElement>(
+    "tbody tr[data-index]"
+  );
+  expect(row?.tabIndex).toBe(0);
+  await act(async () => {
+    row
+      ?.querySelector("td:nth-child(2)")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(push).toHaveBeenLastCalledWith("/ACME/dev/history/r3");
+  await act(async () => {
+    row?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    );
+  });
+  expect(push).toHaveBeenCalledTimes(2);
 });

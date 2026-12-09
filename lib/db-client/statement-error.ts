@@ -12,7 +12,7 @@ import { CodedHTTPException } from "@/server/errors";
 //   25006 read-only transaction; MySQL access-denied errors; SQL Server
 //   permission and read-only errors). This is how a read session's write,
 //   or a data session's DDL, ends: the engine refuses.
-// - dbClientCancelled: the user's cancel ended it.
+// - dbClientCanceled: the user's cancel ended it.
 // - dbClientStatementTimeout: the session's statement timeout ended it.
 // - dbClientStatementFailed: any other engine error.
 // Connection-layer failures keep their own codes (dbClientConnectionLost, …).
@@ -72,7 +72,7 @@ export function statementFailure(
     code: "dbClientStatementTimeout",
     params: { seconds: ctx.timeoutSeconds ?? 0 },
   });
-  const cancelled = { code: "dbClientCancelled", params: {} };
+  const canceled = { code: "dbClientCanceled", params: {} };
 
   let engineCode = code;
   let permission = false;
@@ -80,18 +80,18 @@ export function statementFailure(
     if (code === "57014") {
       if (/statement timeout/i.test(message)) return timeout();
       if (ctx.cancelRequested || /user request/i.test(message)) {
-        return cancelled;
+        return canceled;
       }
     }
     permission = PG_PERMISSION.has(code);
   } else if (engine === "mysql") {
     const errno = Number(e.errno);
-    if (errno === MYSQL_INTERRUPTED && ctx.cancelRequested) return cancelled;
+    if (errno === MYSQL_INTERRUPTED && ctx.cancelRequested) return canceled;
     if (MYSQL_TIMEOUT.has(errno)) return timeout();
     permission = MYSQL_PERMISSION.has(errno);
     engineCode = code || String(errno);
   } else {
-    if (code === "ECANCEL") return cancelled;
+    if (code === "ECANCEL") return canceled;
     if (code === "ETIMEOUT" && ctx.timeoutSeconds !== null) return timeout();
     const number = Number(e.number ?? e.originalError?.info?.number);
     permission = MSSQL_PERMISSION.has(number);
@@ -126,7 +126,7 @@ function withoutKeyValues(message: string): string {
 
 const STATUS: Record<string, 403 | 409 | 422 | 504> = {
   dbClientPermissionDenied: 403,
-  dbClientCancelled: 409,
+  dbClientCanceled: 409,
   dbClientStatementTimeout: 504,
 };
 

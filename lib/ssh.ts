@@ -423,7 +423,7 @@ const PIPE_OUTPUT_LIMIT = 64 * 1024;
  * large body (a registry blob) never sits in memory. Resolves with the
  * output on exit code 0; throws with the (redacted) stderr otherwise. If the
  * command exits before the body is consumed (tar failing), or the call fails
- * for any reason, the body stream is cancelled. Fresh connection per call;
+ * for any reason, the body stream is canceled. Fresh connection per call;
  * on timeout the connection is torn down. `secrets` are redacted from every
  * thrown message.
  */
@@ -475,12 +475,12 @@ export async function pipeToRemoteCommand(
           // Reading the body failed (the registry dropped): fail the call.
           // Destroying the source after a premature close is not an error.
           source.on("error", reject);
-          // pipe() honours the channel's backpressure and ends stdin at EOF.
+          // pipe() honors the channel's backpressure and ends stdin at EOF.
           source.pipe(channel);
         }),
       () => {
         // Never reached the channel (connect/exec failure, timeout first):
-        // the body is still unread and must be cancelled by hand.
+        // the body is still unread and must be canceled by hand.
         if (source) source.destroy();
         else void body.cancel().catch(() => {});
       }

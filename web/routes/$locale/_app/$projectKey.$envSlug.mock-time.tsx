@@ -4,6 +4,7 @@ import { Clock, ServerCog } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -11,10 +12,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import apiDocs from "@/docs/time-mocking-api.md?raw";
-import { useProjectName } from "@/hooks/use-project-name";
-import { stripProjectPrefix } from "@/lib/nav-path";
-import { backendService, hasService } from "@/lib/services";
+import { Link } from "@/i18n/navigation";
+import { canProject } from "@/lib/permissions";
+import { findService } from "@/lib/services";
 import { getEnvironmentByIdQuery } from "@/web/api/environments";
 import { loaderQuery } from "@/web/query-client";
 import { ApiDocsSheet } from "./-components/env/mock-time/api-docs-sheet";
@@ -32,33 +41,68 @@ export const Route = createFileRoute(
 });
 
 function MockTimePage() {
-  const { environmentId } = Route.useRouteContext();
+  const { projectKey, envSlug } = Route.useParams();
+  const { environmentId, role } = Route.useRouteContext();
   const t = useTranslations("mockTime");
   const tCommon = useTranslations("common");
   const environment = useSuspenseQuery(
     getEnvironmentByIdQuery(environmentId)
   ).data;
-  const projectName = useProjectName(environment?.projectId ?? "");
 
   if (!environment) {
     return <p>{tCommon("environmentNotFound")}</p>;
   }
 
-  if (!hasService(environment, "backend")) {
-    return <p className="text-muted-foreground">{t("noBackend")}</p>;
+  const header = (
+    <PageHeader
+      title={t("title")}
+      subtitle={t("subtitle", {
+        name: environment.name,
+      })}
+      action={<ApiDocsSheet content={apiDocs} />}
+    />
+  );
+
+  // Mock time acts on the backend (its clock API or its server's clock); an
+  // environment may have no backend service at all.
+  const backend = findService(environment, "backend");
+  if (!backend) {
+    return (
+      <>
+        {header}
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ServerCog />
+            </EmptyMedia>
+            <EmptyTitle>{t("noBackend")}</EmptyTitle>
+            <EmptyDescription>{t("noBackendDescription")}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent className="empty:hidden">
+            {canProject(role, { environment: ["update"] }) ? (
+              <Button
+                render={
+                  <Link
+                    href={`/${projectKey}/${envSlug}/settings?tab=source`}
+                  />
+                }
+                nativeButton={false}
+                variant="outline"
+              >
+                {t("openSettings")}
+              </Button>
+            ) : undefined}
+          </EmptyContent>
+        </Empty>
+      </>
+    );
   }
 
-  const hasApi = Boolean(backendService(environment).mockTimeApiUrl?.trim());
+  const hasApi = Boolean(backend.mockTimeApiUrl?.trim());
 
   return (
     <>
-      <PageHeader
-        title={t("title")}
-        subtitle={t("subtitle", {
-          name: stripProjectPrefix(environment.name, projectName),
-        })}
-        action={<ApiDocsSheet content={apiDocs} />}
-      />
+      {header}
 
       <Card className="max-w-4xl w-full">
         <CardHeader>

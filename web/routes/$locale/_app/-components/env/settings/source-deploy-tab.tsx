@@ -9,12 +9,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import {
   Field,
   FieldContent,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
   deployDirCopy,
@@ -299,8 +299,8 @@ export function SourceDeployTab({
               </div>
             )}
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="env-server">{tForm("server")}</Label>
+            <Field data-invalid={sharedDbElsewhere}>
+              <FieldLabel htmlFor="env-server">{tForm("server")}</FieldLabel>
               <ServerSelect
                 id="env-server"
                 value={mixed ? "" : backendServerId}
@@ -309,19 +309,17 @@ export function SourceDeployTab({
                 disabled={locked || mixed}
               />
               {sharedDbElsewhere ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {t("serverSharedDbElsewhere")}
-                </p>
+                <FieldError>{t("serverSharedDbElsewhere")}</FieldError>
               ) : locked ? (
-                <Hint>{t("serverLocked")}</Hint>
+                <FieldDescription>{t("serverLocked")}</FieldDescription>
               ) : mixed ? (
-                <Hint>
+                <FieldDescription>
                   {t(canManageServers ? "serverMixed" : "serverMixedAdminOnly")}
-                </Hint>
+                </FieldDescription>
               ) : (
-                <Hint>{t("serverHint")}</Hint>
+                <FieldDescription>{t("serverHint")}</FieldDescription>
               )}
-            </div>
+            </Field>
 
             <AdvancedOptions
               attempt={form.formState.submitCount}

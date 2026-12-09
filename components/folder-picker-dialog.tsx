@@ -72,11 +72,11 @@ export default function FolderPickerDialog({
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     setLoading(true);
     setError(null);
     listEntries(source, path).then((result) => {
-      if (cancelled) return;
+      if (canceled) return;
       if (result.success) {
         setDirs(result.data.filter((entry) => entry.type === "dir"));
       } else {
@@ -86,7 +86,7 @@ export default function FolderPickerDialog({
       setLoading(false);
     });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [source, path]);
 

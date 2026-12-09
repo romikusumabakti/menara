@@ -9,7 +9,7 @@ import type { MailAttachment } from "./schemas";
 export const MAX_INLINE_PART_BYTES = 2 * 1024 * 1024;
 export const MAX_INLINE_TOTAL_BYTES = 10 * 1024 * 1024;
 
-// Defence in depth on top of the sandbox (which already blocks scripts): no
+// Defense in depth on top of the sandbox (which already blocks scripts): no
 // scripts/plugins/form posts, no Referer leaking the Menara URL to remote
 // image hosts, and links open in a new tab instead of navigating the frame.
 // Mail clients give unstyled mail a sans-serif default; a bare frame would
@@ -24,7 +24,7 @@ export const HTML_PRELUDE =
 const CID_RE = /cid:([^"'\s)>]+)/gi;
 const SAFE_CONTENT_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
 
-function normaliseCid(id: string): string {
+function normalizeCid(id: string): string {
   let value = id;
   try {
     value = decodeURIComponent(id);
@@ -37,7 +37,7 @@ function normaliseCid(id: string): string {
 export function referencedCids(html: string): Set<string> {
   const found = new Set<string>();
   for (const match of html.matchAll(CID_RE)) {
-    if (match[1]) found.add(normaliseCid(match[1]));
+    if (match[1]) found.add(normalizeCid(match[1]));
   }
   return found;
 }
@@ -49,7 +49,7 @@ export function pickInlineParts(
   const picked: MailAttachment[] = [];
   let total = 0;
   for (const part of inline) {
-    if (!part.ContentID || !referenced.has(normaliseCid(part.ContentID))) {
+    if (!part.ContentID || !referenced.has(normalizeCid(part.ContentID))) {
       continue;
     }
     if (part.Size > MAX_INLINE_PART_BYTES) continue;
@@ -74,11 +74,11 @@ export function inlineCids(
   dataUris: Map<string, string>
 ): string {
   const lookup = new Map(
-    [...dataUris].map(([cid, uri]) => [normaliseCid(cid), uri])
+    [...dataUris].map(([cid, uri]) => [normalizeCid(cid), uri])
   );
   return html.replace(
     CID_RE,
-    (match, id: string) => lookup.get(normaliseCid(id)) ?? match
+    (match, id: string) => lookup.get(normalizeCid(id)) ?? match
   );
 }
 

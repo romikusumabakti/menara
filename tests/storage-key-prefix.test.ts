@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeKeyPrefix } from "@/lib/validation";
 
 // The key prefix an environment's storage connection is confined to. The
-// form sends whatever was typed; the service stores only the normalised form
+// form sends whatever was typed; the service stores only the normalized form
 // (no leading "/", one trailing "/"), or null for the whole bucket, and
 // refuses anything that could name a key outside it.
 

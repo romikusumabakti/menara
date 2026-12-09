@@ -9,17 +9,26 @@ import { DialogProvider } from "@/components/dialog-provider";
 import { ProjectRoleProvider } from "@/components/project-role";
 import messages from "../messages/en.json";
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("@/web/api/apps", () => ({
   startComponentBuild: vi.fn(),
   getActiveBuild: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useRouter: () => runToasts.router,
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
 }));
-vi.mock("@/components/live-run-dialog", () => ({ LiveRunDialog: () => null }));
 vi.mock(
   "../web/routes/$locale/_app/-components/env/deploys/deploy-lock",
   () => ({ DeployLockControl: () => null, useDeployLock: () => ({}) })

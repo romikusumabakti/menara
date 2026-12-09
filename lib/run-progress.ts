@@ -233,6 +233,7 @@ async function notifyRunOutcome(
         projectId: env.projectId,
         projectKey: env.projectKey,
         envSlug: env.slug,
+        runId,
         environmentName: qualifiedEnvName(env.name, env.projectName),
         description: run.description,
         kind: run.kind,

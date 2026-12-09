@@ -43,8 +43,8 @@ function sizeParts(bytes: number) {
   return { value: bytes / 1024 ** i, unit: UNITS[i] ?? "byte" };
 }
 
-// This environment's backup files, newest first. "Run backup" sits in the
-// header (backup permission only); each row offers "Restore" (restore
+// This environment's backup files, newest first. "Run backup" sits at the end
+// of the table toolbar (backup permission only); each row offers "Restore" (restore
 // permission only), which hands the file name to the Restore tab, and
 // "Delete" (backup permission only), which also works on a selection.
 export function BackupList({
@@ -264,16 +264,16 @@ export function BackupList({
   );
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">{t("backupListTitle")}</h2>
-        {canBackup ? (
-          <BackupDatabase environment={environment} databases={databases} />
-        ) : null}
-      </div>
+    <section aria-label={t("backupListTitle")} className="flex flex-col gap-3">
       <DataTable
         countLabel={(count) => t("backupsCount", { count })}
         label={t("backupListTitle")}
+        countAtStart
+        toolbarEnd={
+          canBackup ? (
+            <BackupDatabase environment={environment} databases={databases} />
+          ) : null
+        }
         columns={columns}
         data={backups}
         getRowId={(row) => row.name}
@@ -333,6 +333,6 @@ export function BackupList({
               })}
         </p>
       ) : null}
-    </div>
+    </section>
   );
 }

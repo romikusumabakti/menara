@@ -28,7 +28,7 @@ export function detectLogLevel(line: string): LogLevel {
 // zerolog, slog, …). Log shippers (Fluent Bit, Vector, Promtail, …) often
 // wrap each line in an envelope of `{ timestamp, labels, line }`, where the
 // inner `line` is itself the original — frequently JSON — log line. We
-// normalise all of these into a common shape so the viewer can show
+// normalize all of these into a common shape so the viewer can show
 // timestamp / level / message / fields instead of an opaque blob, while
 // leaving plain-text lines untouched.
 

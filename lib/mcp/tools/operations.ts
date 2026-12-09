@@ -126,10 +126,10 @@ export async function resolveOperationEnvironment(
   return { id: environment.id, project: project.key, slug: environment.slug };
 }
 
-/** A queued operation's run and the link to follow it. */
+/** A queued operation's run and the link to its page. */
 export const queued = (env: OperationEnvironment, runId: string) => ({
   runId,
-  runUrl: runUrl(env.project, env.slug),
+  runUrl: runUrl(env.project, env.slug, runId),
 });
 
 /** An operation tool's core, once its environment passed the rule. */
@@ -324,7 +324,7 @@ export const setMockTimeCore: OperationCore<typeof mockTimeInput> = async (
     ? {
         mode: "legacy",
         runId: outcome.runId,
-        runUrl: runUrl(env.project, env.slug),
+        runUrl: runUrl(env.project, env.slug, outcome.runId),
       }
     : { mode: "native", clock: outcome.clock };
 };

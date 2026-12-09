@@ -13,8 +13,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { formatBytes } from "@/lib/utils";
 import { listIssueAttachmentsQuery } from "@/web/api/assistant";
 import { useAssistantErrorText } from "./error-text";
@@ -102,8 +107,10 @@ export function AttachmentPicker({
         </DialogHeader>
 
         <form onSubmit={show} className="flex items-end gap-2">
-          <div className="flex flex-1 flex-col gap-1.5">
-            <Label htmlFor="assistant-issue-key">{t("issueKey")}</Label>
+          <Field className="flex-1">
+            <FieldLabel htmlFor="assistant-issue-key">
+              {t("issueKey")}
+            </FieldLabel>
             <Input
               id="assistant-issue-key"
               value={keyInput}
@@ -111,8 +118,9 @@ export function AttachmentPicker({
               placeholder={t("issueKeyPlaceholder")}
               maxLength={64}
               autoComplete="off"
+              required
             />
-          </div>
+          </Field>
           <Button type="submit" variant="outline" disabled={!keyInput.trim()}>
             {t("showAttachments")}
           </Button>
@@ -139,22 +147,26 @@ export function AttachmentPicker({
               const checked = already || ticked.has(a.id);
               const id = `assistant-attachment-${a.id}`;
               return (
-                <li key={a.id} className="flex items-start gap-2">
-                  <Checkbox
-                    id={id}
-                    checked={checked}
-                    disabled={already || (!checked && full)}
-                    onCheckedChange={(value) => toggle(a.id, value)}
-                  />
-                  <Label
-                    htmlFor={id}
-                    className="flex min-w-0 flex-col items-start gap-0.5 font-normal"
-                  >
-                    <span className="break-all">{a.filename}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {a.mime} · {formatBytes(a.sizeBytes)}
-                    </span>
-                  </Label>
+                <li key={a.id}>
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id={id}
+                      checked={checked}
+                      disabled={already || (!checked && full)}
+                      onCheckedChange={(value) => toggle(a.id, value)}
+                    />
+                    <FieldContent className="min-w-0">
+                      <FieldLabel
+                        htmlFor={id}
+                        className="break-all font-normal"
+                      >
+                        {a.filename}
+                      </FieldLabel>
+                      <FieldDescription>
+                        {a.mime} · {formatBytes(a.sizeBytes)}
+                      </FieldDescription>
+                    </FieldContent>
+                  </Field>
                 </li>
               );
             })}

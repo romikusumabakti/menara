@@ -107,7 +107,7 @@ describe.skipIf(!enabled)("DB client exec bridge (throwaway Postgres)", () => {
       `POSTGRES_PASSWORD=${PG_PASSWORD}`,
       IMAGE,
     ]);
-    // The entrypoint initialises, restarts once, then accepts connections.
+    // The entrypoint initializes, restarts once, then accepts connections.
     await eventually(
       () =>
         logs().includes("PostgreSQL init process complete") &&

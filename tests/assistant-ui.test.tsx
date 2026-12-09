@@ -175,11 +175,11 @@ function seedCatalog() {
   queryClient.setQueryData(
     ["environments", "listEnvironments", []],
     [
-      { id: ENV_2, projectId: "p1", name: "Heron Membership UAT", kind: "qa" },
+      { id: ENV_2, projectId: "p1", name: "UAT", kind: "qa" },
       {
         id: ENV_ID,
         projectId: "p1",
-        name: "Heron Membership Dev 1",
+        name: "Dev 1",
         kind: "dev",
       },
       { id: ENV_3, projectId: "p2", name: "Staging", kind: "qa" },
@@ -3069,7 +3069,7 @@ describe("context picker", () => {
       answer,
       userMessage("u2", {
         kind: "environment",
-        label: "Heron Membership UAT",
+        label: "UAT",
         deleted: false,
         projectId: "p1",
         environmentId: ENV_2,
@@ -3083,7 +3083,7 @@ describe("context picker", () => {
     await renderWorkspace({ conversationId: CONV_ID }, [
       userMessage("u1", {
         kind: "environment",
-        label: "Heron Membership Old",
+        label: "Old",
         deleted: true,
         projectId: "p1",
         environmentId: null,
@@ -3112,9 +3112,9 @@ describe("context picker", () => {
     await renderWorkspace({ conversationId: CONV_ID }, [
       userMessage("u1", contextOf("user", null, null)),
       answer,
-      userMessage("u2", contextOf("user", ENV_ID, "Heron Membership Dev 1")),
+      userMessage("u2", contextOf("user", ENV_ID, "Dev 1")),
       { ...answer, id: "a2" },
-      userMessage("u3", contextOf("user", null, "Heron Membership Old", true)),
+      userMessage("u3", contextOf("user", null, "Old", true)),
       { ...answer, id: "a3" },
     ]);
     const labels = [
@@ -4156,7 +4156,7 @@ describe("context picker", () => {
       await renderWorkspace({}, [
         userMessage("u1", {
           kind: "environment",
-          label: "Heron Membership UAT",
+          label: "UAT",
           deleted: false,
           projectId: "p1",
           environmentId: ENV_2,
@@ -4228,7 +4228,7 @@ describe("context picker", () => {
       expect(text()).not.toContain("Start asking");
     });
 
-    it("the composer dock keeps max-w-3xl in both the centred and docked states", async () => {
+    it("the composer dock keeps max-w-3xl in both the centerd and docked states", async () => {
       await renderWorkspace();
       expect(dock()?.className).toContain("max-w-3xl");
       expect(dock()?.className).toContain(LANDING_TOP);
@@ -4728,7 +4728,7 @@ describe("question bubble context", () => {
   });
 
   it("names the environment with its project", async () => {
-    await renderQuestion(contextOf("user", ENV_ID, "Heron Membership Dev 1"));
+    await renderQuestion(contextOf("user", ENV_ID, "Dev 1"));
     expect(label()).toBe("Heron Membership · Dev 1");
     expect(text()).not.toContain(t.contextDeleted);
   });
@@ -4745,9 +4745,7 @@ describe("question bubble context", () => {
   });
 
   it("marks a deleted context (deleted)", async () => {
-    await renderQuestion(
-      contextOf("user", null, "Heron Membership Dev 1", true)
-    );
+    await renderQuestion(contextOf("user", null, "Dev 1", true));
     expect(label()).toBe(`Heron Membership · Dev 1 ${t.contextDeleted}`);
     act(() => root.unmount());
     container.remove();
@@ -4913,7 +4911,7 @@ describe("message actions", () => {
     expect(byLabel(t.copyAnswer)).toHaveLength(0);
   });
 
-  it("message actions are focusable and labelled", async () => {
+  it("message actions are focusable and labeled", async () => {
     seed([msg("m1", "user", "Q1"), msg("m2", "assistant", "A1")]);
     await render(<ChatThread conversationId="c1" onRetry={() => {}} />);
     for (const label of [t.copyAnswer, t.copyQuestion, t.retry]) {

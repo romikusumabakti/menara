@@ -26,7 +26,7 @@ export type InstanceBranding = {
 /**
  * The favicon for `b`: the built-in mark; the uploaded logo (a PNG of a raster
  * one); or, with a dark logo too, an SVG that shows the one for the browser's
- * colour scheme, whatever their types (server/routes/brand.ts).
+ * color scheme, whatever their types (server/routes/brand.ts).
  */
 export function brandIcon(b: InstanceBranding): BootstrapIcon {
   if (!b.logo) {

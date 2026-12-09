@@ -39,7 +39,7 @@ describe("GET /brand/icon.svg", () => {
     expect(body).toMatch(/^<svg/);
   });
 
-  it("colours the mark with the requested accent", async () => {
+  it("colors the mark with the requested accent", async () => {
     const { body } = await fetchIcon("?accent=rose");
     expect(body).toContain("oklch(41% 0.159 10.272)"); // rose-900
     expect(body).toContain("oklch(81% 0.117 11.638)"); // rose-300
@@ -74,14 +74,14 @@ describe("GET /brand/icon.svg", () => {
     );
   });
 
-  it("adapts to the browser's colour scheme, since it can't see the app theme", async () => {
+  it("adapts to the browser's color scheme, since it can't see the app theme", async () => {
     for (const accent of ["neutral", "blue", "yellow"]) {
       const { body } = await fetchIcon(`?accent=${accent}`);
       expect(body).toContain("prefers-color-scheme: dark");
     }
   });
 
-  it("draws one scheme's fixed colours, with no media query, for ?scheme", async () => {
+  it("draws one scheme's fixed colors, with no media query, for ?scheme", async () => {
     const light = await fetchIcon("?accent=blue&scheme=light");
     const dark = await fetchIcon("?accent=blue&scheme=dark");
     for (const { body } of [light, dark]) {

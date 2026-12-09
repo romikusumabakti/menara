@@ -25,10 +25,10 @@ export type BrandLogoSource = { src: string; darkSrc: string | null } | null;
  * Decorative: the app name is always beside it or in a tooltip.
  *
  * With no uploaded logo it is the built-in Menara mark, inline so its tower
- * takes the accent's colour (--logo, set per accent in web/styles.css) and it
+ * takes the accent's color (--logo, set per accent in web/styles.css) and it
  * animates (motion under `.brand-logo` there); `active` makes its amber beacon
  * breathe. An uploaded logo is shown as uploaded, its
- * dark variant in dark mode; `active` adds a pulsing corner dot labelled
+ * dark variant in dark mode; `active` adds a pulsing corner dot labeled
  * `runsLabel`. Set `active` while runs are in progress.
  */
 export function BrandLogoView({

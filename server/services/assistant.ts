@@ -718,7 +718,7 @@ export async function createJiraIssue(
   if (draft.issueId)
     throw await refusal(409, "assistant.draft_already_created");
   try {
-    // The project just authorised: a draft moved since is refused.
+    // The project just authorized: a draft moved since is refused.
     return await createJiraIssueFromDraft(
       input.draftId,
       userId,

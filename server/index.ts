@@ -20,7 +20,7 @@ import { applyLegacyEnvAndWarn } from "@/lib/legacy";
 applyLegacyEnvAndWarn(process.env);
 validateEnv();
 // Seed the stored branding from env once and load it before the app is
-// imported: better-auth initialises while server/app loads and must see the
+// imported: better-auth initializes while server/app loads and must see the
 // primed instance name, hence the dynamic imports below.
 await primeBranding();
 const { startAssistantWorker } = await import("@/lib/assistant/queue");

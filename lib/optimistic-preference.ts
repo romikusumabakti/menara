@@ -1,6 +1,6 @@
 /**
  * Latest-wins state for a user preference that the UI applies at once and
- * saves in the background (accent colour, background motif). `shown` is what
+ * saves in the background (accent color, background motif). `shown` is what
  * the page displays, `confirmed` the last value the server accepted, `latest`
  * the id of the most recent request, and `inFlight` how many requests have
  * been made but not yet settled or skipped.

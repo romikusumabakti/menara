@@ -29,7 +29,7 @@ describe("disambiguateName", () => {
 });
 
 describe("baseDisplayName", () => {
-  it("normalises whitespace", () => {
+  it("normalizes whitespace", () => {
     expect(baseDisplayName("  Budi   Santoso ", "budi@example.net")).toBe(
       "Budi Santoso"
     );

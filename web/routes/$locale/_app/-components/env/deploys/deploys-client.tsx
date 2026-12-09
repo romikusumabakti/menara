@@ -1,11 +1,10 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Loader2, Plus, Rocket, Settings } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import { LiveRunDialog } from "@/components/live-run-dialog";
 import { PageHeader } from "@/components/page-header";
 import { useProjectCan } from "@/components/project-role";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useEnvPath, useRunToast } from "@/components/run-toasts";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -16,8 +15,9 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { targetStatus } from "@/lib/deploy/target-status";
+import { runHref } from "@/lib/nav-path";
 import type { DeployTargetState } from "@/web/api/deploys";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import { ProvisioningPanel } from "../provisioning-panel";
@@ -75,9 +75,10 @@ export function DeploysClient({
 }) {
   const t = useTranslations("deploys");
   const tCommon = useTranslations("common");
-  const queryClient = useQueryClient();
+  const router = useRouter();
+  const runToast = useRunToast();
+  const envPath = useEnvPath();
   const canConfigure = useProjectCan({ deploy: ["configure"] });
-  const [run, setRun] = React.useState<ActiveRun | null>(null);
   const lock = useDeployLock(environment.id).data?.lock ?? null;
   const lockedReason = lock
     ? t("lock.disabledHint", { reason: lock.reason })
@@ -101,16 +102,21 @@ export function DeploysClient({
     [environment]
   );
 
-  // The run keeps going server-side if the dialog is dismissed early; the
-  // refetch on close shows whatever state the deployment has reached.
-  function onRunOpenChange(open: boolean) {
-    if (open) return;
-    setRun(null);
-    queryClient.invalidateQueries({ queryKey: ["deploys"] });
-    // The dashboard's Running card shows what the deployment left running.
-    queryClient.invalidateQueries({
-      queryKey: ["environments", "getEnvironmentRunning"],
+  // A deploy or rollback just started: its toast follows the run, and when
+  // it ends the deploy list and the dashboard's Running card (what the
+  // deployment left running) are read again.
+  function onRun(run: ActiveRun) {
+    runToast({
+      id: run.runId,
+      title: t("runTitle", { tag: run.tag }),
+      envPath,
+      invalidate: [["deploys"], ["environments", "getEnvironmentRunning"]],
     });
+  }
+
+  // A past deploy's log: its run page.
+  function onViewLog(runId: string) {
+    router.push(runHref(envPath, runId));
   }
 
   return (
@@ -142,9 +148,9 @@ export function DeploysClient({
       {refreshFailed && (
         <Alert variant="destructive">
           <CircleAlert aria-hidden />
-          <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            {t("loadFailed")}
-            {onRetry && (
+          <AlertDescription>{t("loadFailed")}</AlertDescription>
+          {onRetry && (
+            <AlertAction>
               <Button
                 variant="outline"
                 size="sm"
@@ -156,8 +162,8 @@ export function DeploysClient({
                 )}
                 {tCommon("tryAgain")}
               </Button>
-            )}
-          </AlertDescription>
+            </AlertAction>
+          )}
         </Alert>
       )}
 
@@ -229,25 +235,13 @@ export function DeploysClient({
                 lockedReason={lockedReason}
                 environmentBusy={environmentBusy}
                 environmentId={environment.id}
-                onRun={setRun}
+                onRun={onRun}
+                onViewLog={onViewLog}
               />
             </TabsContent>
           ))}
         </Tabs>
       )}
-
-      <LiveRunDialog
-        runId={run?.runId ?? null}
-        onOpenChange={onRunOpenChange}
-        title={run ? t("runTitle", { tag: run.tag }) : t("title")}
-        description={
-          run ? (
-            <code className="font-mono text-sm">
-              {run.componentKey} · {run.tag}
-            </code>
-          ) : undefined
-        }
-      />
     </>
   );
 }

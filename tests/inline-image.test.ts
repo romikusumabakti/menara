@@ -26,7 +26,7 @@ describe("isInlineImageMime", () => {
       expect(isInlineImageMime(m)).toBe(false);
     }
   });
-  it("normalises the essence", () => {
+  it("normalizes the essence", () => {
     expect(mimeEssence("Image/PNG; a=b")).toBe("image/png");
   });
 });

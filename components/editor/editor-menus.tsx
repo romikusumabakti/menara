@@ -161,7 +161,7 @@ export function focusVisibleMenu(menus: (HTMLElement | null)[]): boolean {
 
 /**
  * The surface every contextual menu shares: a BubbleMenu styled as a Base UI
- * popover (same radius, ring, shadow and colours as PopoverContent) holding a
+ * popover (same radius, ring, shadow and colors as PopoverContent) holding a
  * WAI-ARIA toolbar. Arrow keys follow visual order (swapped in RTL),
  * Home/End jump to the ends, Escape hands focus back to the text with the
  * selection intact. Buttons keep their natural tab stops.

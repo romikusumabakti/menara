@@ -35,7 +35,7 @@ export const PARENT_DIRS = new Set([
  * The canonical form used for every comparison: `.`/`..`/`//` resolved
  * (`path.posix.normalize`), no trailing slash; `/` stays `/`.
  */
-export function normaliseDeployDir(dir: string): string {
+export function normalizeDeployDir(dir: string): string {
   const normal = posix.normalize(dir);
   return normal.length > 1 ? normal.replace(/\/+$/, "") : normal;
 }
@@ -72,7 +72,7 @@ export function isSafeDeployDir(dir: string): boolean {
 export function composeProjectName(dir: string): string {
   return (
     posix
-      .basename(normaliseDeployDir(dir))
+      .basename(normalizeDeployDir(dir))
       .toLowerCase()
       .match(/[a-z0-9_-]/g) ?? []
   )
@@ -81,7 +81,7 @@ export function composeProjectName(dir: string): string {
 }
 
 /** The machine a server row points at, for comparing rows. */
-export function normaliseHost(host: string): string {
+export function normalizeHost(host: string): string {
   return host.trim().toLowerCase();
 }
 

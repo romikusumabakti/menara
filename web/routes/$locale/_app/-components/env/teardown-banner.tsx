@@ -4,7 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
-import { LiveRunDialog } from "@/components/live-run-dialog";
+import { LiveRunPanel } from "@/components/live-run-panel";
 import { useProjectCan } from "@/components/project-role";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -48,10 +48,11 @@ function currentStep(steps: Step[]): Step | undefined {
 
 /**
  * The banner of the environment pages while the environment is being deleted
- * (or its deletion stopped): the current step, the run log, and once stopped
- * the failure's message with Retry, and Cancel deletion while the backend
- * still allows it. Once the environment is gone, goes to the project page.
- * A stop for escrowed variables lets an admin with integration:manage
+ * (or its deletion stopped): the current step, the run log inline (no link
+ * to the run's page: the run is deleted with the environment), and once
+ * stopped the failure's message with Retry, and Cancel deletion while the
+ * backend still allows it. Once the environment is gone, goes to the project
+ * page. A stop for escrowed variables lets an admin with integration:manage
  * confirm their deletion with the retry.
  */
 export function TeardownBanner({
@@ -71,7 +72,9 @@ export function TeardownBanner({
     integration: ["manage"],
   });
   const errorText = useTeardownErrorText();
-  const [logRunId, setLogRunId] = React.useState<string | null>(null);
+  // Whether the log shows inline: always while running (and it stays open
+  // after a stop it was showing for), else opened from View log.
+  const [logOpen, setLogOpen] = React.useState(false);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
@@ -94,6 +97,9 @@ export function TeardownBanner({
   }, [gone, projectKey, router, t]);
 
   const teardown = query.data;
+  // A log shown while running stays after the run fails, so the failure's
+  // last lines remain in view (state adjusted during render, not in an effect).
+  if (teardown?.running && teardown.runId && !logOpen) setLogOpen(true);
   if (!teardown) return null;
   const step = currentStep(teardown.steps);
   if (!step) return null;
@@ -116,6 +122,9 @@ export function TeardownBanner({
     }
   }
 
+  const logRunId = teardown.runId && logOpen ? teardown.runId : null;
+  const showViewLog = Boolean(teardown.runId) && !logRunId;
+  const hasActions = showViewLog || (!running && canDelete);
   const escrowStop = step.lastError === "environmentHasEscrowedVariables";
 
   async function retry() {
@@ -137,49 +146,61 @@ export function TeardownBanner({
   }
 
   return (
-    <>
-      <Alert variant={running ? "default" : "destructive"} className="mb-6">
+    <div className="mb-6 flex flex-col gap-3">
+      <Alert variant={running ? "default" : "destructive"}>
         {running ? <Loader2 className="animate-spin" /> : <CircleAlert />}
         <AlertTitle>
           {running ? t("banner.runningTitle") : t("banner.failedTitle")}
         </AlertTitle>
-        <AlertDescription className="flex flex-col gap-2">
+        {/* Paragraphs space themselves (the registry's mb-4); the actions
+            row renders only when it has a button, so a running banner ends
+            on its step line. */}
+        <AlertDescription>
           <p>
             {running
               ? t("banner.runningStep", { step: stepName })
               : t("banner.failedStep", { step: stepName })}
           </p>
           {!running && step.lastError && <p>{errorText(step.lastError)}</p>}
-          <div className="flex flex-wrap gap-2">
-            {teardown.runId && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setLogRunId(teardown.runId)}
-              >
-                <ScrollText data-icon="inline-start" />
-                {t("banner.viewLog")}
-              </Button>
-            )}
-            {!running && canDelete && (
-              <Button size="sm" disabled={busy} onClick={() => void retry()}>
-                <RotateCw data-icon="inline-start" />
-                {t("banner.retry")}
-              </Button>
-            )}
-            {!running && canDelete && teardown.cancellable && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => setConfirmCancel(true)}
-              >
-                {t("banner.cancel")}
-              </Button>
-            )}
-          </div>
+          {hasActions && (
+            <div className="flex flex-wrap gap-2">
+              {showViewLog && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setLogOpen(true)}
+                >
+                  <ScrollText data-icon="inline-start" />
+                  {t("banner.viewLog")}
+                </Button>
+              )}
+              {!running && canDelete && (
+                <Button size="sm" disabled={busy} onClick={() => void retry()}>
+                  <RotateCw data-icon="inline-start" />
+                  {t("banner.retry")}
+                </Button>
+              )}
+              {!running && canDelete && teardown.cancelable && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setConfirmCancel(true)}
+                >
+                  {t("banner.cancel")}
+                </Button>
+              )}
+            </div>
+          )}
         </AlertDescription>
       </Alert>
+      {logRunId && (
+        <LiveRunPanel
+          key={logRunId}
+          runId={logRunId}
+          onDismiss={running ? undefined : () => setLogOpen(false)}
+        />
+      )}
       <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -195,7 +216,7 @@ export function TeardownBanner({
                 setConfirmCancel(false);
                 void run(
                   () => cancelTeardown(environmentId),
-                  t("banner.cancelled")
+                  t("banner.canceled")
                 );
               }}
             >
@@ -204,13 +225,6 @@ export function TeardownBanner({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <LiveRunDialog
-        runId={logRunId}
-        onOpenChange={(open) => {
-          if (!open) setLogRunId(null);
-        }}
-        title={t("banner.logTitle")}
-      />
-    </>
+    </div>
   );
 }

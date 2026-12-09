@@ -64,24 +64,30 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-const clockApi = vi.hoisted(() => ({ url: "https://clock.example.com/clock" }));
+const clockApi = vi.hoisted(() => ({
+  url: "https://clock.example.com/clock",
+  // false: the environment has no backend service at all.
+  backend: true,
+}));
 const server = { id: "s1", host: "10.0.0.5", username: "ops", password: "x" };
 vi.mock("@/lib/environments", () => ({
   loadEnvironmentWithServers: async () => ({
     id: "0197f3a0-1b2c-7def-8000-0123456789e1",
     name: "Sandbox One",
     projectId: "0197f3a0-1b2c-7def-8000-0123456789f1",
-    services: [
-      {
-        role: "backend",
-        serverId: "s1",
-        server,
-        serviceType: "docker",
-        serviceName: "acme-api",
-        mockTimeApiUrl: clockApi.url,
-        mockTimeApiKey: "k",
-      },
-    ],
+    services: clockApi.backend
+      ? [
+          {
+            role: "backend",
+            serverId: "s1",
+            server,
+            serviceType: "docker",
+            serviceName: "acme-api",
+            mockTimeApiUrl: clockApi.url,
+            mockTimeApiKey: "k",
+          },
+        ]
+      : [],
   }),
 }));
 vi.mock("@/lib/ssh", () => ({
@@ -109,7 +115,7 @@ vi.mock("@/lib/deploy/repository", () => ({
   countHeldDeployments: async () => 0,
   insertDeployLock: async (lock: NonNullable<typeof lockStore.lock>) => {
     lockStore.lock = { ...lock, lockerName: "Someone" };
-    return { held: [], cancelled: [] };
+    return { held: [], canceled: [] };
   },
   updateDeployLock: async () => true,
   releaseDeployLock: async () => {
@@ -156,6 +162,7 @@ beforeEach(() => {
   dbState.inserted.length = 0;
   sessionScope.calls = 0;
   clockApi.url = "https://clock.example.com/clock";
+  clockApi.backend = true;
   lockStore.lock = null;
   lockStore.ownerId = null;
   fetchMock.mockImplementation(async () => clockResponse());
@@ -174,7 +181,7 @@ describe("setMockTimeFor on a native environment", () => {
     );
     expect(out).toMatchObject({ mode: "native", clock: { mocked: true } });
     expect(recorded.calls[0]).toMatchObject({
-      action: "mockTime.travelled",
+      action: "mockTime.traveled",
       data: ACTIVITY_VIA,
     });
   });
@@ -303,7 +310,7 @@ describe("setMockTimeFor on a legacy environment", () => {
   it.each([
     [
       { action: "travel", to: "2026-03-01T00:00:00Z" } as const,
-      "mockTime.travelled",
+      "mockTime.traveled",
     ],
     [{ action: "advance", by: "PT90M" } as const, "mockTime.advanced"],
     [{ action: "reset" } as const, "mockTime.reset"],
@@ -372,6 +379,48 @@ describe("setMockTimeFor on a legacy environment", () => {
     ).rejects.toMatchObject({ status: 409, code: "mockTimeFreezeUnsupported" });
     expect(jobs.enqueue).not.toHaveBeenCalled();
     expect(recorded.calls).toHaveLength(0);
+  });
+});
+
+describe("mock time on an environment without a backend service", () => {
+  beforeEach(() => {
+    clockApi.backend = false;
+  });
+
+  const noBackend = { status: 409, code: "noBackendService" };
+
+  it.each([
+    { action: "travel", to: "2026-03-01T00:00:00Z" } as const,
+    { action: "reset" } as const,
+  ])("refuses setMockTimeFor %o with noBackendService", async (change) => {
+    await expect(
+      mockTime.setMockTimeFor(scopeOf("engineer"), ENV_ID, change, VIA)
+    ).rejects.toMatchObject(noBackend);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+    expect(recorded.calls).toHaveLength(0);
+  });
+
+  it("refuses getMockTimeFor with noBackendService", async () => {
+    await expect(
+      mockTime.getMockTimeFor(scopeOf("engineer"), ENV_ID)
+    ).rejects.toMatchObject(noBackend);
+  });
+
+  it.each([
+    ["travelClock", () => mockTime.travelClock(ENV_ID, "2026-03-01T00:00:00Z")],
+    ["resetClock", () => mockTime.resetClock(ENV_ID)],
+    ["getClockState", () => mockTime.getClockState(ENV_ID)],
+    [
+      "mockProjectTimeLegacy",
+      () => mockTime.mockProjectTimeLegacy(ENV_ID, "2026-03-01T00:00:00Z"),
+    ],
+    ["resetClockLegacy", () => mockTime.resetClockLegacy(ENV_ID)],
+    ["getClockStateLegacy", () => mockTime.getClockStateLegacy(ENV_ID)],
+  ])("refuses the session route %s with noBackendService", async (_, call) => {
+    await expect(call()).rejects.toMatchObject(noBackend);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(jobs.enqueue).not.toHaveBeenCalled();
   });
 });
 

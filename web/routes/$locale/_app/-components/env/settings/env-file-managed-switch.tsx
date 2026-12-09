@@ -4,7 +4,12 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useProjectCan } from "@/components/project-role";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { setEnvFileManaged } from "@/web/api/variables";
 import {
@@ -12,7 +17,6 @@ import {
   type EnvFilePreviewMode,
   useManagedSwitchErrorText,
 } from "../variables/env-file-preview-dialog";
-import { Hint } from "./fields";
 import type { SettingsEnvironment } from "./settings-form";
 
 /**
@@ -62,7 +66,7 @@ export function EnvFileManagedSwitch({
 
   return (
     <section className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
+      <Field orientation="horizontal">
         <Switch
           id="env-file-managed"
           checked={environment.envFileManaged}
@@ -72,7 +76,12 @@ export function EnvFileManagedSwitch({
             else void turnOff();
           }}
         />
-        <Label htmlFor="env-file-managed">{t("managedTitle")}</Label>
+        <FieldContent>
+          <FieldLabel htmlFor="env-file-managed">
+            {t("managedTitle")}
+          </FieldLabel>
+          <FieldDescription>{t("managedDescription")}</FieldDescription>
+        </FieldContent>
         {canPreview && (
           <Button
             type="button"
@@ -84,8 +93,7 @@ export function EnvFileManagedSwitch({
             {t("envPreview.link")}
           </Button>
         )}
-      </div>
-      <Hint>{t("managedDescription")}</Hint>
+      </Field>
       <EnvFilePreviewDialog
         open={previewOpen}
         onOpenChange={setPreviewOpen}

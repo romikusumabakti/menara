@@ -10,7 +10,7 @@ import type { ExplorerEntry, StorageBackend } from "./types";
 // A ceiling on how much of a tree one request will enumerate. A folder download
 // holds the whole listing in memory before streaming, and an accidental archive
 // of a 10M-object bucket would take the process down; failing loudly at a known
-// bound is the safer behaviour.
+// bound is the safer behavior.
 export const MAX_TREE_ENTRIES = 20_000;
 
 export class TreeTooLargeError extends Error {}
@@ -32,7 +32,7 @@ export type Tree = {
 };
 
 // Depth-first walk of everything under `dirPath` ("" = root). Directories are
-// listed one at a time — parallelising would multiply SFTP round trips onto a
+// listed one at a time — parallelizing would multiply SFTP round trips onto a
 // single pooled channel for no real gain, since listings are already fast.
 export async function collectTree(
   backend: StorageBackend,

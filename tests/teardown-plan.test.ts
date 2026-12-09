@@ -17,7 +17,7 @@ vi.mock("@/lib/teardown/repository", () => ({
 const {
   buildTeardownPlan,
   isSafeDeployDir,
-  normaliseDeployDir,
+  normalizeDeployDir,
   planTeardown,
   teardownStepSpecSchema,
 } = await import("@/lib/teardown/plan");
@@ -124,14 +124,14 @@ describe("isSafeDeployDir", () => {
     expect(isSafeDeployDir(dir)).toBe(true);
   });
 
-  it("normalises a trailing slash away", () => {
-    expect(normaliseDeployDir("/deployments/acme-dms/")).toBe(
+  it("normalizes a trailing slash away", () => {
+    expect(normalizeDeployDir("/deployments/acme-dms/")).toBe(
       "/deployments/acme-dms"
     );
-    expect(normaliseDeployDir("/deployments/acme-dms//")).toBe(
+    expect(normalizeDeployDir("/deployments/acme-dms//")).toBe(
       "/deployments/acme-dms"
     );
-    expect(normaliseDeployDir("/")).toBe("/");
+    expect(normalizeDeployDir("/")).toBe("/");
   });
 });
 

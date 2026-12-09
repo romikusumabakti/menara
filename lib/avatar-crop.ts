@@ -22,7 +22,7 @@ export function centerOffset(layout: Size, view: number): Offset {
   return { x: (view - layout.width) / 2, y: (view - layout.height) / 2 };
 }
 
-/** New offset after a zoom change that keeps the viewport centre on the same image point. */
+/** New offset after a zoom change that keeps the viewport center on the same image point. */
 export function zoomOffset(
   o: Offset,
   from: Size,

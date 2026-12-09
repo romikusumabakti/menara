@@ -4,8 +4,8 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { DatabasePicker } from "@/components/database-picker";
 import { useDialog } from "@/components/dialog-provider";
-import { LiveRunDialog } from "@/components/live-run-dialog";
 import { useProjectCan } from "@/components/project-role";
+import { useEnvPath, useRunToast } from "@/components/run-toasts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -18,8 +18,14 @@ import {
   ComboboxTrigger,
   ComboboxValue,
 } from "@/components/ui/combobox";
-import { Label } from "@/components/ui/label";
-import { backendService, dbService } from "@/lib/services";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { dbService, findService } from "@/lib/services";
 import type { Backup } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getBackupList, restoreDatabaseBackup } from "@/web/api/backups";
@@ -56,7 +62,8 @@ export function RestoreDatabase({
     dbService(environment).dbName ?? ""
   );
   const [restartBackend, setRestartBackend] = React.useState(false);
-  const [activeTaskId, setActiveTaskId] = React.useState<string | null>(null);
+  const runToast = useRunToast();
+  const envPath = useEnvPath();
   const [submitting, startTransition] = React.useTransition();
 
   // Backup source. Defaults to this environment; the picker (shown only when
@@ -108,6 +115,9 @@ export function RestoreDatabase({
   }
 
   const backup = sourceBackups.find((b) => b.name === value);
+  // An environment may have no backend service: then there is nothing to
+  // restart and the option is not offered.
+  const backend = findService(environment, "backend");
   const isDefaultDatabase =
     databases.find((d) => d.name === database)?.isDefault ?? false;
 
@@ -133,9 +143,15 @@ export function RestoreDatabase({
             ? sourceEnvironmentId
             : undefined,
         });
-        setActiveTaskId(runId);
-        toast.success(t("successTitle"), {
-          description: t("successDescription", { dbName: database }),
+        runToast({
+          id: runId,
+          title: `${t("title")} · ${database}`,
+          envPath,
+          // The databases (and their previous copies) changed, and with a
+          // restart so did the backend's status.
+          invalidate: restartBackend
+            ? [["databases"], ["services"]]
+            : [["databases"]],
         });
       } catch (err) {
         toast.error(
@@ -152,6 +168,8 @@ export function RestoreDatabase({
     sourceEnvironmentId,
     t,
     tCommon,
+    runToast,
+    envPath,
   ]);
 
   function onRestore() {
@@ -180,6 +198,109 @@ export function RestoreDatabase({
 
   return (
     <div className="flex flex-col gap-3">
+      {/* Required first, advanced last: the backup and Restore lead, the
+          source and target overrides sit behind the toggle below. */}
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="restore-backup-picker">
+            {t("selectBackupLabel")}
+          </FieldLabel>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Combobox
+              autoHighlight
+              items={sourceBackups}
+              value={backup ?? null}
+              onValueChange={(b) => {
+                if (b) setValue(b.name);
+              }}
+              itemToStringLabel={(b) => b.name}
+              itemToStringValue={(b) => b.name}
+              disabled={submitting || loadingBackups}
+            >
+              <ComboboxTrigger
+                render={
+                  <Button
+                    id="restore-backup-picker"
+                    variant="outline"
+                    className="flex-1 justify-between font-normal"
+                  />
+                }
+              >
+                <ComboboxValue>
+                  {(b: Backup | null) =>
+                    loadingBackups ? (
+                      <span className="text-muted-foreground">
+                        {t("loadingBackups")}
+                      </span>
+                    ) : b ? (
+                      <span className="truncate font-mono text-sm">
+                        {b.name}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {t("selectBackup")}
+                      </span>
+                    )
+                  }
+                </ComboboxValue>
+              </ComboboxTrigger>
+              <ComboboxContent>
+                <ComboboxInput
+                  showTrigger={false}
+                  placeholder={t("searchBackup")}
+                />
+                <ComboboxEmpty>{t("noBackup")}</ComboboxEmpty>
+                <ComboboxList>
+                  {(b: Backup) => (
+                    <ComboboxItem key={b.name} value={b}>
+                      <span className="truncate font-mono text-sm">
+                        {b.name}
+                      </span>
+                    </ComboboxItem>
+                  )}
+                </ComboboxList>
+              </ComboboxContent>
+            </Combobox>
+            <Button
+              variant="destructive"
+              disabled={!backup || submitting || !canRunOps}
+              onClick={onRestore}
+              className="shrink-0"
+            >
+              <RotateCcw className="size-4" />
+              {submitting ? t("queuing") : t("restore")}
+            </Button>
+          </div>
+          {backup && (
+            <FieldDescription>
+              {t("backupSize", {
+                sizeMb: (backup.size / 1_024 / 1_024).toFixed(2),
+                sizeBytes: backup.size.toLocaleString(),
+              })}
+            </FieldDescription>
+          )}
+        </Field>
+        {isDefaultDatabase && backend && (
+          <Field orientation="horizontal">
+            <Checkbox
+              id="restore-restart-backend"
+              checked={restartBackend}
+              onCheckedChange={(checked) => setRestartBackend(checked === true)}
+              disabled={submitting}
+            />
+            <FieldContent>
+              <FieldLabel htmlFor="restore-restart-backend">
+                {t("restartBackendLabel")}
+              </FieldLabel>
+              <FieldDescription>
+                {t("restartBackendHint", {
+                  backendName: backend.serviceName,
+                })}
+              </FieldDescription>
+            </FieldContent>
+          </Field>
+        )}
+      </FieldGroup>
       <button
         type="button"
         onClick={() => setAdvancedOpen((v) => !v)}
@@ -195,12 +316,12 @@ export function RestoreDatabase({
         {t("advancedOptions")}
       </button>
       {advancedOpen && (
-        <>
+        <FieldGroup>
           {sourceEnvironments.length > 0 && (
-            <>
-              <Label htmlFor="restore-source-picker">
+            <Field>
+              <FieldLabel htmlFor="restore-source-picker">
                 {t("sourceEnvironmentLabel")}
-              </Label>
+              </FieldLabel>
               <Combobox
                 autoHighlight
                 items={sourceOptions}
@@ -254,144 +375,28 @@ export function RestoreDatabase({
                   </ComboboxList>
                 </ComboboxContent>
               </Combobox>
-              <p className="text-xs text-muted-foreground">
-                {t("sourceEnvironmentHint")}
-              </p>
-            </>
+              <FieldDescription>{t("sourceEnvironmentHint")}</FieldDescription>
+            </Field>
           )}
-          <Label htmlFor="restore-database-picker">
-            {t("targetDatabaseLabel")}
-          </Label>
-          <DatabasePicker
-            id="restore-database-picker"
-            databases={databases}
-            value={database}
-            onChange={onDatabaseChange}
-            disabled={submitting}
-            defaultSuffix={t("defaultSuffix")}
-            placeholder={t("selectDatabase")}
-            searchPlaceholder={t("searchDatabase")}
-            emptyText={t("noDatabase")}
-          />
-          <p className="text-xs text-muted-foreground">
-            {t("targetDatabaseHint")}
-          </p>
-        </>
-      )}
-      <Label htmlFor="restore-backup-picker">{t("selectBackupLabel")}</Label>
-      <div className="flex flex-col sm:flex-row gap-2">
-        <Combobox
-          autoHighlight
-          items={sourceBackups}
-          value={backup ?? null}
-          onValueChange={(b) => {
-            if (b) setValue(b.name);
-          }}
-          itemToStringLabel={(b) => b.name}
-          itemToStringValue={(b) => b.name}
-          disabled={submitting || loadingBackups}
-        >
-          <ComboboxTrigger
-            render={
-              <Button
-                id="restore-backup-picker"
-                variant="outline"
-                className="flex-1 justify-between font-normal"
-              />
-            }
-          >
-            <ComboboxValue>
-              {(b: Backup | null) =>
-                loadingBackups ? (
-                  <span className="text-muted-foreground">
-                    {t("loadingBackups")}
-                  </span>
-                ) : b ? (
-                  <span className="truncate font-mono text-sm">{b.name}</span>
-                ) : (
-                  <span className="text-muted-foreground">
-                    {t("selectBackup")}
-                  </span>
-                )
-              }
-            </ComboboxValue>
-          </ComboboxTrigger>
-          <ComboboxContent>
-            <ComboboxInput
-              showTrigger={false}
-              placeholder={t("searchBackup")}
+          <Field>
+            <FieldLabel htmlFor="restore-database-picker">
+              {t("targetDatabaseLabel")}
+            </FieldLabel>
+            <DatabasePicker
+              id="restore-database-picker"
+              databases={databases}
+              value={database}
+              onChange={onDatabaseChange}
+              disabled={submitting}
+              defaultSuffix={t("defaultSuffix")}
+              placeholder={t("selectDatabase")}
+              searchPlaceholder={t("searchDatabase")}
+              emptyText={t("noDatabase")}
             />
-            <ComboboxEmpty>{t("noBackup")}</ComboboxEmpty>
-            <ComboboxList>
-              {(b: Backup) => (
-                <ComboboxItem key={b.name} value={b}>
-                  <span className="truncate font-mono text-sm">{b.name}</span>
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-          </ComboboxContent>
-        </Combobox>
-        <Button
-          variant="destructive"
-          disabled={!backup || submitting || !canRunOps}
-          onClick={onRestore}
-          className="shrink-0"
-        >
-          <RotateCcw className="size-4" />
-          {submitting ? t("queuing") : t("restore")}
-        </Button>
-      </div>
-      {backup && (
-        <p className="text-xs text-muted-foreground">
-          {t("backupSize", {
-            sizeMb: (backup.size / 1_024 / 1_024).toFixed(2),
-            sizeBytes: backup.size.toLocaleString(),
-          })}
-        </p>
+            <FieldDescription>{t("targetDatabaseHint")}</FieldDescription>
+          </Field>
+        </FieldGroup>
       )}
-      {isDefaultDatabase && (
-        <div className="flex items-start gap-2 mt-1">
-          <Checkbox
-            id="restore-restart-backend"
-            checked={restartBackend}
-            onCheckedChange={(checked) => setRestartBackend(checked === true)}
-            disabled={submitting}
-            className="mt-0.5"
-          />
-          <Label
-            htmlFor="restore-restart-backend"
-            className="text-sm font-normal cursor-pointer"
-          >
-            <span className="flex flex-col gap-0.5">
-              <span>{t("restartBackendLabel")}</span>
-              <span className="text-xs text-muted-foreground">
-                {t("restartBackendHint", {
-                  backendName: backendService(environment).serviceName,
-                })}
-              </span>
-            </span>
-          </Label>
-        </div>
-      )}
-      <LiveRunDialog
-        runId={activeTaskId}
-        onOpenChange={(open) => {
-          if (!open) setActiveTaskId(null);
-        }}
-        title={t("title")}
-        onRetry={runRestore}
-        description={
-          <>
-            <code className="font-mono text-sm">{database}</code>
-            {backup && (
-              <>
-                <span>·</span>
-                <code className="font-mono text-sm">{backup.name}</code>
-              </>
-            )}
-          </>
-        }
-      />
     </div>
   );
 }

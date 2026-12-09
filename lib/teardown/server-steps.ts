@@ -18,7 +18,7 @@ import {
   dirsCollide,
   dirsOverlap,
   isSafeDeployDir,
-  normaliseDeployDir,
+  normalizeDeployDir,
   PARENT_DIRS,
   SYSTEM_TREES,
 } from "@/lib/teardown/paths";
@@ -179,7 +179,7 @@ function safeDir(params: DirParams): string {
   if (!isSafeDeployDir(params.deployDir)) {
     throw new StepFailed("unsafeDeployDir");
   }
-  const dir = normaliseDeployDir(params.deployDir);
+  const dir = normalizeDeployDir(params.deployDir);
   if (!isSafeDeployDir(dir)) throw new StepFailed("unsafeDeployDir");
   return dir;
 }
@@ -348,7 +348,7 @@ async function runStackStep(
 ): Promise<{ dir: string; report: StackReport }> {
   const dir = safeDir(params);
   const { guard, target } = await load(ctx, params.serverId);
-  const others = guard.otherDeployDirs.map(normaliseDeployDir);
+  const others = guard.otherDeployDirs.map(normalizeDeployDir);
   if (others.some((other) => dirsCollide(dir, other))) {
     throw new StepFailed("deployDirShared");
   }
@@ -378,7 +378,7 @@ export async function checkStack(
  * stop_stack: after the guard, in the same script, `docker compose stop`
  * pinned to the project just checked, so the deploy dir and the volumes do
  * not change while they are archived. Ok without a stack. Not destructive:
- * a cancelled teardown leaves the stack stopped.
+ * a canceled teardown leaves the stack stopped.
  */
 export async function stopStack(
   ctx: TeardownContext,
@@ -394,7 +394,7 @@ export async function stopStack(
 }
 
 /**
- * The project's real volumes (labelled with its name), after the guard, each
+ * The project's real volumes (labeled with its name), after the guard, each
  * checked against Docker's name rule; none when there is no stack. Changes
  * nothing: stop_stack has already stopped the stack.
  */
@@ -459,7 +459,7 @@ export async function removeDeployDir(
 ): Promise<string> {
   const dir = safeDir(params);
   const { guard, target } = await load(ctx, params.serverId);
-  const others = guard.otherDeployDirs.map(normaliseDeployDir);
+  const others = guard.otherDeployDirs.map(normalizeDeployDir);
   if (others.some((other) => dirsOverlap(dir, other))) {
     throw new StepFailed("deployDirShared");
   }

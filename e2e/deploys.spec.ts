@@ -237,7 +237,7 @@ const rowFor = (page: Page, tag: string) =>
     .locator('[data-slot="timeline-row"]')
     .filter({ has: page.locator('[data-slot="row-tag"]', { hasText: tag }) });
 
-/** Whether `inner`'s box centre sits left of `outer`'s. */
+/** Whether `inner`'s box center sits left of `outer`'s. */
 async function isLeftOf(inner: Locator, outer: Locator) {
   const [a, b] = await Promise.all([inner.boundingBox(), outer.boundingBox()]);
   if (!a || !b) throw new Error("element not rendered");
@@ -255,7 +255,11 @@ test("live badge, failed row and its log", async ({ page }) => {
   const failure = page.locator('[data-slot="deploy-failure"]');
   await expect(failure).toContainText("Last deploy of v3 failed");
   await failure.getByRole("button", { name: "View log" }).click();
-  await expect(page.getByRole("dialog")).toContainText(FAILED_LOG);
+  // The failed deploy's run page, with its log.
+  await expect(page).toHaveURL(
+    new RegExp(`/en/${KEY}/${envSlug}/history/[0-9a-f-]{36}$`)
+  );
+  await expect(page.locator("#main-content")).toContainText(FAILED_LOG);
 });
 
 test("menu deploy asks for confirmation first", async ({ page }) => {

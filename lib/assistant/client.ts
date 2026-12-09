@@ -19,7 +19,7 @@ export type AssistantRuntime = {
   /** USD per million tokens, as configured. */
   prices: Prices;
   dailyCapUsd: number;
-  /** Admin → Assistant organisation context; null = the generic one. */
+  /** Admin → Assistant organization context; null = the generic one. */
   orgContext: string | null;
 };
 

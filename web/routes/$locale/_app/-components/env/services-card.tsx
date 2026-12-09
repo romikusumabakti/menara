@@ -274,7 +274,6 @@ export function ServicesCard({
                         logsHref={`${envPath}/services/${service.role}/logs`}
                         pending={pending}
                         onPendingChange={setPending}
-                        onRefresh={refreshStatus}
                       />
                     }
                   >

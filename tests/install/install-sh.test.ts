@@ -20,7 +20,7 @@ import { hostTools, lintToolAvailable } from "../support/host-tools";
 // ops/install/install.sh runs as root on a systemd Linux host. Here only its
 // --dry-run runs (unprivileged, against a temp root through
 // MENARA_INSTALL_ROOT and a fake host through MENARA_INSTALL_SYSROOT, both
-// honoured with --dry-run only), with stub `docker`, `curl`, `id`, `uname`,
+// honored with --dry-run only), with stub `docker`, `curl`, `id`, `uname`,
 // `dpkg` and `dpkg-query` on PATH next to plain host tools only
 // (support/host-tools): the host running the tests is never probed. A dry
 // run reads (release assets, the old .env, volumes) but changes nothing; it
@@ -515,7 +515,7 @@ describe("install.sh --dry-run", () => {
 
   it("checks the host: root, systemd (notices in a dry run)", () => {
     // The fake host comes from MENARA_INSTALL_SYSROOT, which install.sh
-    // honours with --dry-run only (next to MENARA_INSTALL_ROOT in main()); a
+    // honors with --dry-run only (next to MENARA_INSTALL_ROOT in main()); a
     // real run always reads /etc/os-release and /run/systemd/system.
     const ctx = setup();
     writeFileSync(join(ctx.sysroot, "etc/os-release"), "ID=fedora\n");
@@ -587,7 +587,7 @@ describe("install.sh --dry-run", () => {
     expect(r.stderr).toMatch(pattern);
   });
 
-  it("honours MENARA_INSTALL_ROOT only with --dry-run", () => {
+  it("honors MENARA_INSTALL_ROOT only with --dry-run", () => {
     const ctx = setup();
     const r = install(ctx, ["--version", "v1.2.0", "--dir", ctx.dir]);
     expect(r.status).toBe(1);

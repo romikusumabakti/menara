@@ -46,9 +46,23 @@ vi.mock("@/web/api/environments", () => ({
     queryFn: () => api.getTeardown(id),
   }),
 }));
-vi.mock("@/components/live-run-dialog", () => ({
-  LiveRunDialog: ({ runId }: { runId: string | null }) =>
-    runId ? <p>live-run {runId}</p> : null,
+vi.mock("@/components/live-run-panel", () => ({
+  LiveRunPanel: ({
+    runId,
+    onDismiss,
+  }: {
+    runId: string;
+    onDismiss?: () => void;
+  }) => (
+    <div>
+      <p>live-run {runId}</p>
+      {onDismiss && (
+        <button type="button" onClick={onDismiss}>
+          dismiss-log
+        </button>
+      )}
+    </div>
+  ),
 }));
 
 import { DialogProvider } from "@/components/dialog-provider";
@@ -272,11 +286,11 @@ describe("Teardown banner", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("shows the running step and the run log", async () => {
+  it("shows the running step and its log inline, without a run link", async () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: true,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("check_stack", "done"),
         step("archive_database", "running"),
@@ -289,15 +303,41 @@ describe("Teardown banner", () => {
     );
     expect(container.textContent).toContain(tt.banner.runningTitle);
     expect(button(tt.banner.retry)).toBeUndefined();
+    // Progress shows inline in the page; the run cascades away with the
+    // environment, so there is no link to its page.
+    expect(container.textContent).toContain(`live-run ${RUN}`);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.querySelector("a[href*='/history']")).toBeNull();
+  });
+
+  it("after a stop, opens the log inline from View log and closes it again", async () => {
+    api.getTeardown.mockResolvedValue({
+      runId: RUN,
+      running: false,
+      cancelable: false,
+      steps: [
+        step("check_stack", "done"),
+        step("remove_deploy_dir", "failed", "serverCommandFailed"),
+      ],
+    });
+    await render(<TeardownBanner environmentId={ENV} projectKey="HRIS" />);
+    await vi.waitFor(() =>
+      expect(button(tt.banner.viewLog)).not.toBeUndefined()
+    );
+    expect(container.textContent).not.toContain(`live-run ${RUN}`);
     await act(async () => button(tt.banner.viewLog)?.click());
-    expect(body()).toContain(`live-run ${RUN}`);
+    expect(container.textContent).toContain(`live-run ${RUN}`);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.querySelector("a[href*='/history']")).toBeNull();
+    await act(async () => button("dismiss-log")?.click());
+    expect(container.textContent).not.toContain(`live-run ${RUN}`);
   });
 
   it("on a failed step shows the step, the code's message and Retry", async () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("check_stack", "done"),
         step("stack_down", "done"),
@@ -322,13 +362,13 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: true,
+      cancelable: true,
       steps: [
         step("check_stack", "done"),
         step("archive_database", "failed", "archiveFailed"),
       ],
     });
-    api.cancelTeardown.mockResolvedValue({ cancelled: true });
+    api.cancelTeardown.mockResolvedValue({ canceled: true });
     await render(<TeardownBanner environmentId={ENV} projectKey="HRIS" />);
     await vi.waitFor(() =>
       expect(button(tt.banner.cancel)).not.toBeUndefined()
@@ -345,7 +385,7 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("remove_deploy_dir", "done"),
         step("delete_environment", "failed", "environmentHasEscrowedVariables"),
@@ -368,7 +408,7 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("delete_environment", "failed", "environmentHasEscrowedVariables"),
       ],
@@ -385,7 +425,7 @@ describe("Teardown banner polling and the end of a teardown", () => {
   const running = {
     runId: RUN,
     running: true,
-    cancellable: false,
+    cancelable: false,
     steps: [step("delete_environment", "running")],
   };
   const stopped = {
@@ -426,6 +466,25 @@ describe("Teardown banner polling and the end of a teardown", () => {
     );
     await advance(15_000);
     expect(api.getTeardown).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the inline log open after a running teardown fails", async () => {
+    api.getTeardown.mockResolvedValueOnce(running).mockResolvedValue(stopped);
+    await render(<TeardownBanner environmentId={ENV} projectKey="HRIS" />);
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(`live-run ${RUN}`)
+    );
+    // Running: no actions, so no View log beside the open log.
+    expect(button(tt.banner.viewLog)).toBeUndefined();
+    await advance(3000);
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain(tt.banner.failedTitle)
+    );
+    expect(container.textContent).toContain(`live-run ${RUN}`);
+    expect(button(tt.banner.viewLog)).toBeUndefined();
+    await act(async () => button("dismiss-log")?.click());
+    expect(container.textContent).not.toContain(`live-run ${RUN}`);
+    expect(button(tt.banner.viewLog)).not.toBeUndefined();
   });
 
   it("says deleted and goes to the project page when a running teardown's environment is gone", async () => {

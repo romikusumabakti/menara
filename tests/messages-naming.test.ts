@@ -10,7 +10,7 @@ import { locales } from "@/i18n/locales";
 
 type Tree = { [key: string]: Tree | string };
 
-const catalogue = (locale: string): Tree =>
+const catalog = (locale: string): Tree =>
   JSON.parse(readFileSync(`messages/${locale}.json`, "utf8"));
 
 function flatten(tree: Tree, prefix = ""): Map<string, string> {
@@ -24,7 +24,7 @@ function flatten(tree: Tree, prefix = ""): Map<string, string> {
 }
 
 const flat = Object.fromEntries(
-  locales.map((locale) => [locale, flatten(catalogue(locale))])
+  locales.map((locale) => [locale, flatten(catalog(locale))])
 ) as Record<string, Map<string, string>>;
 
 const en = flat.en as Map<string, string>;

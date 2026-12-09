@@ -13,9 +13,19 @@ const state = vi.hoisted(() => ({
   deployTag: vi.fn(),
 }));
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useRouter: () => runToasts.router,
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
@@ -23,10 +33,6 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
 vi.mock("@/web/api/service-catalog", () => ({
   startComponentBuild: vi.fn(),
   getActiveBuild: vi.fn().mockResolvedValue(null),
-}));
-vi.mock("@/components/live-run-dialog", () => ({
-  LiveRunDialog: ({ runId }: { runId: string | null }) =>
-    runId && <p>run:{runId}</p>,
 }));
 vi.mock("@/web/api/deploys", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -469,7 +475,9 @@ describe("Deploy timeline", () => {
     expect(marker?.textContent).toContain(d.row.redeployFailed);
     expect(marker?.querySelector("svg")).not.toBeNull();
     await act(async () => buttonIn(status, d.viewLog)?.click());
-    expect(container.textContent).toContain("run:run-v2-redeploy");
+    expect(runToasts.router.push).toHaveBeenLastCalledWith(
+      "/ACME/dev/history/run-v2-redeploy"
+    );
     // The previous row has no failure of its own.
     expect(
       statusOf("v1")?.querySelector('[data-slot="row-later-failure"]')
@@ -650,7 +658,9 @@ describe("Deploy timeline", () => {
     expect(statusOf("v3")?.textContent).toContain("Deploying · 1m 5s");
     const viewLog = buttonIn(row("v3"), d.viewLog);
     await act(async () => viewLog?.click());
-    expect(container.textContent).toContain("run:run-v3");
+    expect(runToasts.router.push).toHaveBeenLastCalledWith(
+      "/ACME/dev/history/run-v3"
+    );
   });
 
   it("history lists every deployment of a tag with who and when", async () => {

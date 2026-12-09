@@ -17,7 +17,7 @@ const TEXT_COLOR = {
 
 /**
  * A server's fullest mount: a used-space bar, "12 GB free" and the status
- * colour. "—" until the server has been measured (or while it cannot be).
+ * color. "—" until the server has been measured (or while it cannot be).
  */
 export function DiskUsage({ disk }: { disk: ServerDisk | null | undefined }) {
   const t = useTranslations("disk");

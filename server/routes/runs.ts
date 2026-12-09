@@ -1,13 +1,16 @@
+import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { routeProjectGuard } from "@/lib/authz";
 import { db } from "@/lib/db";
 import { uuidSchema } from "@/lib/validation";
+import { notFound } from "@/server/errors";
 import { sessionRouter } from "@/server/router";
 import {
   getActiveRuns,
   getEnvironmentKpis,
   getEnvironmentRuns,
   getEnvironmentsLastActivity,
+  getRunningSnapshot,
   getRunSnapshot,
   listEnvironmentRunsPage,
 } from "@/server/services/runs";
@@ -37,6 +40,23 @@ const runsPageQuerySchema = z.object({
 
 const environmentIdQuery = query(z.object({ environmentId: uuidSchema }));
 
+/**
+ * Authorize a run read against the run's project. A malformed or unknown id
+ * is a 404, same as a run in a project the caller can't see.
+ */
+async function runGuard(id: string) {
+  const owner = uuidSchema.safeParse(id).success
+    ? await db.query.runs.findFirst({
+        where: { id },
+        columns: { environmentId: true },
+      })
+    : undefined;
+  return routeProjectGuard(
+    { environmentId: owner?.environmentId ?? "" },
+    { project: ["read"] }
+  );
+}
+
 export const runsRouter = sessionRouter()
   .get("/get-environments-last-activity", async (c) =>
     c.json(await getEnvironmentsLastActivity())
@@ -61,7 +81,9 @@ export const runsRouter = sessionRouter()
   )
   /**
    * The global running-runs list as SSE (ported from
-   * app/api/runs/running/stream). Registered before `/:id/stream` so "running"
+   * app/api/runs/running/stream), with the runs that finished in the last
+   * 30 s so a run shorter than one poll still changes the frame
+   * (getRunningSnapshot). Registered before `/:id/stream` so "running"
    * is never read as a run id. The service scopes the list to the caller's
    * projects; the session router has already authenticated.
    */
@@ -71,7 +93,10 @@ export const runsRouter = sessionRouter()
         intervalMs: RUNNING_POLL_INTERVAL_MS,
         maxDurationMs: MAX_DURATION_MS,
         logLabel: "running-runs stream",
-        read: async () => ({ snapshot: await getActiveRuns(), done: false }),
+        read: async () => ({
+          snapshot: await getRunningSnapshot(),
+          done: false,
+        }),
       })
     )
   )
@@ -81,19 +106,8 @@ export const runsRouter = sessionRouter()
    */
   .get("/:id/stream", async (c) => {
     const id = c.req.param("id");
-    // Authorize against the run's project before opening the stream. A
-    // malformed or unknown id is a 404, same as a run in a project the caller
-    // can't see.
-    const owner = uuidSchema.safeParse(id).success
-      ? await db.query.runs.findFirst({
-          where: { id },
-          columns: { environmentId: true },
-        })
-      : undefined;
-    const guard = await routeProjectGuard(
-      { environmentId: owner?.environmentId ?? "" },
-      { project: ["read"] }
-    );
+    // Authorize before opening the stream.
+    const guard = await runGuard(id);
     if (!guard.ok) return guard.response;
 
     return eventStream(c, (stream) =>
@@ -111,4 +125,22 @@ export const runsRouter = sessionRouter()
         },
       })
     );
+  })
+  /**
+   * One run for its page: the snapshot (environmentId, log, actor). Last, so
+   * the static reads and `/running/stream` above are never read as an id.
+   */
+  .get("/:id", async (c) => {
+    const id = c.req.param("id");
+    const guard = await runGuard(id);
+    // Thrown, not returned: an untyped Response here would erase the RPC
+    // client's type of the run. The error handler answers the same body.
+    if (!guard.ok) {
+      throw new HTTPException(guard.response.status as 401 | 403 | 404, {
+        res: guard.response,
+      });
+    }
+    const run = await getRunSnapshot(id);
+    if (!run) notFound();
+    return c.json(run);
   });

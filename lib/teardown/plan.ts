@@ -3,8 +3,8 @@ import type { TeardownRefusal } from "@/lib/teardown/errors";
 import {
   dirsCollide,
   isSafeDeployDir,
-  normaliseDeployDir,
-  normaliseHost,
+  normalizeDeployDir,
+  normalizeHost,
 } from "@/lib/teardown/paths";
 import {
   loadTeardownEnvironment,
@@ -16,8 +16,8 @@ export {
   dirsCollide,
   dirsOverlap,
   isSafeDeployDir,
-  normaliseDeployDir,
-  normaliseHost,
+  normalizeDeployDir,
+  normalizeHost,
 } from "@/lib/teardown/paths";
 
 type DirParams = { serverId: string; deployDir: string };
@@ -126,7 +126,7 @@ export type TeardownPlan =
  * under tar), bring the stacks down, drop shared databases, remove the Cloudflare objects Menara created (only those whose
  * ids are recorded), remove the deploy directories, then the environment row.
  * Nothing destructive comes before the archives; stopping is not
- * destructive (a cancelled teardown leaves the stacks stopped). Refuses an unsafe deploy
+ * destructive (a canceled teardown leaves the stacks stopped). Refuses an unsafe deploy
  * dir, a dir that collides with another environment's on the same machine
  * (compared by host, so two server rows for one machine count as one), a
  * database Menara cannot dump (only Postgres is), and a Cloudflare object
@@ -142,16 +142,16 @@ export function planTeardown(env: TeardownEnvironment): TeardownPlan {
     // drops their records, so their dirs get no server steps.
     if (target.kind && target.kind !== "compose") {
       legacyDirs.push({
-        host: normaliseHost(target.host),
-        deployDir: normaliseDeployDir(target.deployDir),
+        host: normalizeHost(target.host),
+        deployDir: normalizeDeployDir(target.deployDir),
       });
       continue;
     }
     if (!isSafeDeployDir(target.deployDir)) {
       return { refusal: "unsafeDeployDir" };
     }
-    const deployDir = normaliseDeployDir(target.deployDir);
-    machineDirs.push({ host: normaliseHost(target.host), deployDir });
+    const deployDir = normalizeDeployDir(target.deployDir);
+    machineDirs.push({ host: normalizeHost(target.host), deployDir });
     const key = JSON.stringify([target.serverId, deployDir]);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -163,8 +163,8 @@ export function planTeardown(env: TeardownEnvironment): TeardownPlan {
   const shared = machineDirs.some((ours) =>
     [...env.otherTargets, ...legacyDirs].some(
       (other) =>
-        normaliseHost(other.host) === ours.host &&
-        dirsCollide(ours.deployDir, normaliseDeployDir(other.deployDir))
+        normalizeHost(other.host) === ours.host &&
+        dirsCollide(ours.deployDir, normalizeDeployDir(other.deployDir))
     )
   );
   if (shared) return { refusal: "deployDirShared" };

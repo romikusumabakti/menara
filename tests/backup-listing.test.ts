@@ -135,7 +135,7 @@ describe("parseBackupListing", () => {
     expect(parseBackupListing(out, SQL).map((b) => b.name)).toEqual(["ok.sql"]);
   });
 
-  it("honours the mssql pattern", () => {
+  it("honors the mssql pattern", () => {
     const out = "db.bak\t3\t1761912000.0\ndb.sql\t3\t1761912000.0\n";
     expect(parseBackupListing(out, "\\.bak").map((b) => b.name)).toEqual([
       "db.bak",

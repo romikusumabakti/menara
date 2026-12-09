@@ -125,7 +125,7 @@ test("in Arabic the handle sits on the right of the block", async ({
   }
 });
 
-/** The point at a locator's centre hits it (or a child): drawn, not clipped. */
+/** The point at a locator's center hits it (or a child): drawn, not clipped. */
 async function hitsItself(target: Locator) {
   return target.evaluate((el) => {
     const r = el.getBoundingClientRect();

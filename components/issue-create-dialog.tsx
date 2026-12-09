@@ -22,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { createIssue, getIssueFormOptionsQuery } from "@/web/api/issues";
 import { listTreeNodesQuery } from "@/web/api/knowledge";
@@ -316,16 +316,16 @@ function IssueCreateForm({
         ) : null}
       </div>
       <div className="flex items-center justify-end gap-4 border-t px-5 py-3">
-        <div className="flex items-center gap-2">
+        <Field orientation="horizontal" className="w-auto">
           <Switch
             id={createMoreId}
             checked={createMore}
             onCheckedChange={onCreateMoreChange}
           />
-          <Label htmlFor={createMoreId} className="font-normal">
+          <FieldLabel htmlFor={createMoreId} className="font-normal">
             {t("createMore")}
-          </Label>
-        </div>
+          </FieldLabel>
+        </Field>
         <Button
           type="button"
           onClick={() => void submit()}

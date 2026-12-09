@@ -34,7 +34,7 @@ Headers:
   answers `403` before the hook runs.
 - `X-Menara-Signature: sha256=<hex>`, where `<hex>` is the HMAC-SHA256 of the
   **exact raw request body** under the component's notify secret, 64 lowercase or
-  uppercase hex digits. Sign the same bytes you send; do not re-serialise.
+  uppercase hex digits. Sign the same bytes you send; do not re-serialize.
 
 Body (JSON, at most 16 KiB):
 
@@ -379,7 +379,7 @@ images and bundle.
   every 15 s.
 - A new `auto` deployment supersedes older **queued** `auto` deployments of the
   same target (status `superseded`). Manual and rollback deployments are not
-  superseded. A running deployment is never cancelled.
+  superseded. A running deployment is never canceled.
 - The worker records a heartbeat every minute. A `running` deployment with no
   heartbeat for 5 minutes is failed by the stale sweep (on worker start, and
   whenever a deploy finds its environment busy), and its run is failed too. A
@@ -538,8 +538,8 @@ Values an instance sets for itself, outside any app's `.env`:
   `BRAND=acme` seeds the blue accent. After that the instance name, company,
   logo and default accent are set in Admin › Instance › Branding, and these
   variables are ignored. `install.sh` still adopts them from an older `.env`.
-- Assistant organisation context (Admin → Assistant): a paragraph about the
-  organisation and its business that the code assistant and its drafts get in
+- Assistant organization context (Admin → Assistant): a paragraph about the
+  organization and its business that the code assistant and its drafts get in
   their system prompt. Empty: a generic description is used.
 
 ## Migrating an install from a previous product name

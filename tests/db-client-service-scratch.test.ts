@@ -481,13 +481,13 @@ describe.skipIf(!enabled)("DB client cores on a real Postgres", () => {
     ).rejects.toMatchObject({ code: "dbClientBusy" });
     await expect(
       svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
-    ).resolves.toEqual({ cancelled: true });
+    ).resolves.toEqual({ canceled: true });
     const run = await running;
     expect(Date.now() - started).toBeLessThan(15_000);
     expect(run.results[0]).toMatchObject({
-      error: { code: "dbClientCancelled" },
+      error: { code: "dbClientCanceled" },
     });
-    expect(state.activity.at(-1)?.data).toMatchObject({ outcome: "cancelled" });
+    expect(state.activity.at(-1)?.data).toMatchObject({ outcome: "canceled" });
     // The session is usable afterwards.
     const after = await svc.runQueryFor(
       scope("engineer"),

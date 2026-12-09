@@ -4,7 +4,7 @@ Restoring a backup over a database never starts by destroying what is there.
 Every restore keeps the version it replaced as a single **previous version**,
 and the database's row on the Databases page offers **Undo restore**. The
 mechanism depends on the database engine. Note the difference in failure
-behaviour: a swap restore loads on the side, so a failed restore leaves the
+behavior: a swap restore loads on the side, so a failed restore leaves the
 live database untouched. A safety-dump restore runs **in place**, so after a
 failed restore the way back is **Undo restore** from the safety file.
 
@@ -78,7 +78,7 @@ The previous version follows a rename of `D` to `E`, in the same run:
   fails.
 - Safety dump (MySQL/MariaDB, shared PostgreSQL): the file is renamed in its
   recorded folder to `E`'s safety name with the same stamp, so the next
-  restore of `E` recognises and replaces it. If that name is taken or the
+  restore of `E` recognizes and replaces it. If that name is taken or the
   rename does not happen, the file keeps its old name and the record still
   follows `E`; a file that is gone loses only its record.
 - A rename is refused when `E` already has a previous version

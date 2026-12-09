@@ -28,7 +28,7 @@ type Mode = { type: "create" } | { type: "edit"; tunnel: Serialized<Tunnel> };
  * Register an EXISTING tunnel with Menara.
  *
  * Deliberately not a "create tunnel" form. Creating one needs the account-wide
- * origin certificate, which authorises publishing hostnames anywhere in the
+ * origin certificate, which authorizes publishing hostnames anywhere in the
  * zone — a far broader credential than the zone-scoped DNS token this Menara
  * stores, and one the runbook shreds after every use. Creating tunnels stays a
  * manual, audited step; this form only records where an existing one lives.

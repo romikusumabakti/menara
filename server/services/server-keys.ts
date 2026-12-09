@@ -97,7 +97,7 @@ if [ $(( 0$m & 022 )) -ne 0 ]; then exit 24; fi`;
 
 // Prints the file as base64 (nothing when missing), so its bytes cross the
 // wire untouched; creates ~/.ssh 0700 when missing, with its SELinux label
-// where there is one (sshd may not read a mislabelled ~/.ssh).
+// where there is one (sshd may not read a mislabeled ~/.ssh).
 const READ_SCRIPT = `${KEYS_PATHS}
 if [ -L "$d" ]; then exit 21; fi
 if [ ! -e "$d" ]; then
@@ -864,7 +864,7 @@ function bigIntToIpv6(n: bigint): string {
  * than /8 (IPv4) or /32 (IPv6): from= that wide is no restriction worth the
  * name, so the plain address is used instead.
  */
-export function normaliseSubnet(cidr: string): string | null {
+export function normalizeSubnet(cidr: string): string | null {
   const [address = "", prefix, ...rest] = cidr.trim().split("/");
   if (rest.length > 0 || prefix === undefined || !/^\d{1,3}$/.test(prefix)) {
     return null;
@@ -970,22 +970,22 @@ function bridgeSubnet(table: string): string | null {
   );
   if (!isPrivate) return null;
   if (defaultRoute.gateway !== connected.destination + 1) return null;
-  return normaliseSubnet(`${intToIpv4(connected.destination)}/${bits}`);
+  return normalizeSubnet(`${intToIpv4(connected.destination)}/${bits}`);
 }
 
 // Residual: the route table cannot tell every network mode apart. With
 // network_mode: host, rootless Podman's own netns (pasta or slirp4netns),
 // macvlan or ipvlan, the subnet read here can be the LAN's (say a /24), and
-// from= would then admit every neighbour. The shipped compose file uses a
+// from= would then admit every neighbor. The shipped compose file uses a
 // bridge network; any other setup sets MENARA_NETWORK_SUBNET.
 
 /**
  * The CIDR of the network Menara's container sits in, which servers on the
  * same host see its connections come from (the compose bridge, whose
- * addresses change on recreate). MENARA_NETWORK_SUBNET wins (normalised; one
+ * addresses change on recreate). MENARA_NETWORK_SUBNET wins (normalized; one
  * wider than /8 or /32 means none); otherwise the bridge subnet read from the
  * container's route table. Outside a container there is none: the host's LAN
- * subnet would widen from= to every neighbour. The install compose file does
+ * subnet would widen from= to every neighbor. The install compose file does
  * not set the env var (install.sh cannot know the subnet before the first
  * start), so installs rely on the route table.
  */
@@ -993,7 +993,7 @@ export function ownSubnet(
   source: NetworkSource = systemNetwork
 ): string | null {
   const configured = source.env.MENARA_NETWORK_SUBNET?.trim();
-  if (configured) return normaliseSubnet(configured);
+  if (configured) return normalizeSubnet(configured);
   if (!source.inContainer()) return null;
   const table = source.routeTable();
   return table ? bridgeSubnet(table) : null;

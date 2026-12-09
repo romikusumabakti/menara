@@ -52,9 +52,9 @@ async function buildWithServerConfig(entry: string, outDir: string) {
 /**
  * The CLI bundle minus jsdom's sync-XHR worker module, which only the CLI
  * pulls in (through the require.resolve the plugin removes), and with the
- * patched line normalised.
+ * patched line normalized.
  */
-function normaliseCliBundle(code: string): string {
+function normalizeCliBundle(code: string): string {
   const lines = code.split("\n");
   const start = lines.findIndex(
     (line) =>
@@ -117,7 +117,7 @@ describe("server bundle (scripts/build-server.ts)", () => {
   it("matches the CLI build except for the stubbed jsdom worker", () => {
     const code = readFileSync(join(outDir, "index.js"), "utf8");
     expect(code).not.toContain("jsxDEV(");
-    const cli = normaliseCliBundle(
+    const cli = normalizeCliBundle(
       readFileSync(join(cliDir, "index.js"), "utf8")
     );
     // Compare without a 27 MB diff on failure: the first differing line.

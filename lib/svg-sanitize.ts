@@ -25,7 +25,7 @@ const DECLARATION = /<!(?:DOCTYPE|ENTITY)/i;
 //   - old IE script-in-CSS;
 //   - any backslash: a CSS escape (`u\72l(`, `@\69mport`) hides the rest.
 // A file carrying one is refused, not stripped: dropping a fill, a style or a
-// stylesheet would recolour the logo without telling the admin.
+// stylesheet would recolor the logo without telling the admin.
 const UNSAFE_VALUE = [
   /url\((?!['"]?#)/i,
   /@import/i,

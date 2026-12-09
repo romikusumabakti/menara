@@ -11,7 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { dbClientUnavailableReason } from "@/lib/db-client/availability";
 import { findService } from "@/lib/services";
@@ -85,15 +85,15 @@ export function DbClientAccess({
           <TriangleAlert />
           <AlertDescription>{t("warning")}</AlertDescription>
         </Alert>
-        <div className="flex items-center gap-2">
+        <Field orientation="horizontal">
           <Switch
             id="env-db-client"
             checked={enabled}
             disabled={!canManageServers || blocked || busy}
             onCheckedChange={(checked) => void onChange(checked)}
           />
-          <Label htmlFor="env-db-client">{t("toggle")}</Label>
-        </div>
+          <FieldLabel htmlFor="env-db-client">{t("toggle")}</FieldLabel>
+        </Field>
         {service.dbKind === "shared" && <Hint>{t("sharedNote")}</Hint>}
         {enabled && service.dbClientLogin && (
           <Hint>

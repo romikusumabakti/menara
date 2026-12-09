@@ -597,7 +597,7 @@ describe("createJiraIssueFromDraft idempotency", () => {
   });
 });
 
-describe("createJiraIssueFromDraft stays in the authorised project", () => {
+describe("createJiraIssueFromDraft stays in the authorized project", () => {
   it("refuses with assistant.draft_changed when the locked draft moved to another project", async () => {
     const calls = mockJira();
     const { resolveLink } = await import("@/lib/jira/sync");

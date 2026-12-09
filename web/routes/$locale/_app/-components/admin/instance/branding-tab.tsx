@@ -59,7 +59,7 @@ type LogoErrorCode = (typeof LOGO_ERRORS)[number] | "failed";
 
 const LOGO_ACCEPT = "image/svg+xml,image/png,image/webp";
 
-/** The accent choices: the stored null ("default", neutral) and each colour. */
+/** The accent choices: the stored null ("default", neutral) and each color. */
 type AccentChoice = "default" | Exclude<AccentColor, "neutral">;
 const ACCENT_CHOICES: AccentChoice[] = [
   "default",

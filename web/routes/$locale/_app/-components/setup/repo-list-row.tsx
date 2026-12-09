@@ -1,9 +1,8 @@
 import { TriangleAlert, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import type { NewEnvironmentPlan } from "@/lib/setup/new-environment";
 
 type PlanTarget = NewEnvironmentPlan["setup"]["targets"][number];
@@ -19,10 +18,10 @@ function BranchField({
 }) {
   const t = useTranslations("newEnvironment");
   return (
-    <div className="flex items-center gap-2">
-      <Label htmlFor={id} className="shrink-0 font-normal">
+    <Field orientation="horizontal">
+      <FieldLabel htmlFor={id} className="shrink-0 flex-none font-normal">
         {t("branch")}
-      </Label>
+      </FieldLabel>
       <Input
         id={id}
         className="font-mono"
@@ -30,7 +29,7 @@ function BranchField({
         value={branch}
         onChange={(e) => onBranch(e.target.value.trim())}
       />
-    </div>
+    </Field>
   );
 }
 

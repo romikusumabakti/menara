@@ -92,7 +92,7 @@ export const REFUSALS: readonly string[] = [
   "dbClientAuthFailed",
   "dbClientBindingPasswordMissing",
   "dbClientBusy",
-  "dbClientCancelled",
+  "dbClientCanceled",
   "dbClientConfirmRequired",
   "dbClientConnectionLost",
   "dbClientCursorExpired",

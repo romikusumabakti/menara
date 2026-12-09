@@ -74,7 +74,7 @@ describe("resolveStatusTarget", () => {
     ).toEqual({ status: "resolved", jiraStatusId: null });
   });
 
-  it("without a map, a status edit keeps the stored id (v0.12.1 behaviour)", () => {
+  it("without a map, a status edit keeps the stored id (v0.12.1 behavior)", () => {
     expect(
       resolveStatusTarget(
         { status: "closed" },

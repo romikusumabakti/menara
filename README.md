@@ -42,7 +42,7 @@ apart:
 
 ## Features
 
-Work is organised as **projects**, each with **environments** (Dev, QA, Demo,
+Work is organized as **projects**, each with **environments** (Dev, QA, Demo,
 …).
 
 <picture>

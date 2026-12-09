@@ -20,7 +20,6 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, redirect } from "@/i18n/navigation";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import { canProject, SETUP_PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import {
@@ -145,7 +144,7 @@ function ProjectOverviewPage() {
           // this panel to keep pinned. `content-start` because a grid that is
           // taller than its rows stretches them by default, which would blow
           // up the cards to fill the panel when there are only a few. The
-          // scroll box clips at its padding box, so `p-1` (cancelled by
+          // scroll box clips at its padding box, so `p-1` (canceled by
           // `-m-1`) keeps the cards' outside ring and hover shadow visible.
           <div className="grid content-start flex-1 min-h-0 -m-1 grid-cols-1 gap-4 overflow-y-auto p-1 sm:grid-cols-2 lg:grid-cols-3">
             {environments.map((env) => {
@@ -175,7 +174,7 @@ function ProjectOverviewPage() {
                               "font-medium truncate after:absolute after:inset-0 after:rounded-xl focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
                             )}
                           >
-                            {stripProjectPrefix(env.name, project.name)}
+                            {env.name}
                           </Link>
                           <EnvironmentUrlButton
                             url={env.url}

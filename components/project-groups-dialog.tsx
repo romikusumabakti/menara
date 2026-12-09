@@ -110,13 +110,13 @@ export function ProjectGroupsDialog({
 
   function move(index: number, direction: -1 | 1) {
     const group = groups[index];
-    const neighbour = groups[index + direction];
-    if (!(group && neighbour)) return;
+    const neighbor = groups[index + direction];
+    if (!(group && neighbor)) return;
     act(
       () =>
         reorderGroup(
           group.id,
-          direction === -1 ? { before: neighbour.id } : { after: neighbour.id }
+          direction === -1 ? { before: neighbor.id } : { after: neighbor.id }
         ),
       t("moved")
     );

@@ -9,7 +9,7 @@ import {
 
 // The favicon can't read CSS variables, so lib/accent-palette.ts copies the
 // Tailwind values it needs. This pins the copy to the installed palette: a
-// Tailwind upgrade that shifts a colour fails here instead of drifting.
+// Tailwind upgrade that shifts a color fails here instead of drifting.
 const theme = readFileSync(
   join(import.meta.dirname, "../node_modules/tailwindcss/theme.css"),
   "utf8"

@@ -28,7 +28,7 @@ export type DbClientErrorCode =
   | "dbClientScriptTooLarge"
   | "dbClientPermissionDenied"
   | "dbClientStatementFailed"
-  | "dbClientCancelled"
+  | "dbClientCanceled"
   | "dbClientStatementTimeout"
   | "dbClientRequestTooLarge"
   | "dbClientSavedQueryInvalid"

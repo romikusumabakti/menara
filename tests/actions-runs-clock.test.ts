@@ -89,18 +89,20 @@ vi.mock("@/lib/db", async () => {
 vi.mock("@/lib/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/environments")>()),
   environmentName: vi.fn(async () => "ACME QA"),
-  loadEnvironmentWithServers: vi.fn(async () => ({ id: ENV_ID })),
+  loadEnvironmentWithServers: vi.fn(async () => ({
+    id: ENV_ID,
+    services: [
+      {
+        role: "backend",
+        mockTimeApiUrl: clock.url,
+        mockTimeApiKey: SECRET,
+        server: { host: "192.0.2.10" },
+      },
+    ],
+  })),
 }));
 const clock = vi.hoisted(() => ({
   url: "https://clock.example.com/api/clock" as string | null,
-}));
-vi.mock("@/lib/services", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/services")>()),
-  backendService: () => ({
-    mockTimeApiUrl: clock.url,
-    mockTimeApiKey: SECRET,
-    server: { host: "192.0.2.10" },
-  }),
 }));
 const ssh = vi.hoisted(() => ({
   executeRemoteCommand: vi.fn(async () => "2030-01-01T00:00:00Z\n"),

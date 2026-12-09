@@ -11,7 +11,7 @@ import { getLocale, getServerSession } from "@/server/context";
 
 // The messages are untyped JSON. This is use-intl's own `IntlMessages` shape;
 // its stricter `AbstractIntlMessages` makes the translator's key-inference
-// collapse to `never` when there is no typed message catalogue to infer from.
+// collapse to `never` when there is no typed message catalog to infer from.
 // biome-ignore lint/suspicious/noExplicitAny: matches use-intl's IntlMessages
 type Messages = Record<string, any>;
 
@@ -24,8 +24,8 @@ const brandedMessages = new Map<Locale, Promise<Messages>>();
 
 // One literal import per locale rather than a template `import()`: `bun build`
 // bundles only specifiers it can see, and the Record makes a new locale a type
-// error here until its catalogue is listed.
-const catalogues: Record<Locale, () => Promise<{ default: unknown }>> = {
+// error here until its catalog is listed.
+const catalogs: Record<Locale, () => Promise<{ default: unknown }>> = {
   ar: () => import("../messages/ar.json"),
   en: () => import("../messages/en.json"),
   es: () => import("../messages/es.json"),
@@ -48,7 +48,7 @@ function loadMessages(
   }
   let messages = brandedMessages.get(locale);
   if (!messages) {
-    messages = catalogues[locale]().then((module) =>
+    messages = catalogs[locale]().then((module) =>
       applyBranding(module.default as Messages, {
         appName: branding.name,
         companyName: branding.company,
@@ -86,7 +86,7 @@ export async function getServerTranslator(
 /**
  * A translator for a given locale with no request around it, e.g. a push
  * rendered in the worker in its recipient's language. Dates format in the
- * app time zone. `has` tells whether the catalogue holds a key.
+ * app time zone. `has` tells whether the catalog holds a key.
  */
 export async function getTranslatorFor(
   locale: Locale,

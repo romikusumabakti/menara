@@ -179,7 +179,7 @@ describe.skipIf(!enabled)(
       expect(row).toEqual({ environment_id: null, key_prefix: "team-a/" });
     });
 
-    it("rejects a key prefix that is not normalised", async () => {
+    it("rejects a key prefix that is not normalized", async () => {
       for (const prefix of ["", "/team-a/", "team-a"]) {
         await expect(
           sql`update s3_connections set key_prefix = ${prefix}

@@ -107,8 +107,10 @@ export function BackupNoteCell({
     );
   }
 
+  // Centered: the text (or its dash) shares the row's vertical center with
+  // the other cells instead of riding the taller edit button's top edge.
   return (
-    <div className="flex items-start gap-1">
+    <div className="flex items-center gap-1">
       {note ? (
         <Tooltip>
           <TooltipTrigger

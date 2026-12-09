@@ -28,7 +28,7 @@ const mention = (label: string) => ({
 });
 
 describe("comment mentions", () => {
-  it("serialises a mention as @Name", () => {
+  it("serializes a mention as @Name", () => {
     const e = editor();
     e.commands.setContent({
       type: "doc",
@@ -47,7 +47,7 @@ describe("comment mentions", () => {
     e.destroy();
   });
 
-  it("serialises the chosen person's full name", () => {
+  it("serializes the chosen person's full name", () => {
     const e = editor();
     e.commands.setContent({
       type: "doc",

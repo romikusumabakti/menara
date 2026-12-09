@@ -38,9 +38,16 @@ type Props = {
   // Fires once when the run transitions into success — handy for parents
   // that want to surface a result (e.g. copy generated filename to clipboard).
   onSuccess?: (snapshot: RunSnapshot) => void;
+  // Fires once when the stream reports the run finished (success or
+  // failure), including a run that had already finished when it opened.
+  onSettled?: (snapshot: RunSnapshot) => void;
   // When set, a Retry button is shown on failure. The parent re-triggers the
   // original operation (it owns the action + its params, not this panel).
   onRetry?: () => void;
+  // Drops the description/elapsed/status row: the run page's own header
+  // already carries them, so the card shows only the log (GitHub Actions'
+  // job page shape).
+  hideHeader?: boolean;
 };
 
 // Last non-empty output line, stripped of its `[timestamp]` prefix — used as a
@@ -64,7 +71,14 @@ function formatDuration(ms: number): string {
   return `${m}m ${rs}s`;
 }
 
-export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
+export function LiveRunPanel({
+  runId,
+  onDismiss,
+  onSuccess,
+  onSettled,
+  onRetry,
+  hideHeader = false,
+}: Props) {
   const t = useTranslations("liveTask");
   const runErrorText = useRunErrorText();
   const [snapshot, setSnapshot] = React.useState<RunSnapshot | null>(null);
@@ -96,6 +110,10 @@ export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
   React.useEffect(() => {
     onSuccessRef.current = onSuccess;
   }, [onSuccess]);
+  const onSettledRef = React.useRef(onSettled);
+  React.useEffect(() => {
+    onSettledRef.current = onSettled;
+  }, [onSettled]);
   // Same treatment for the translator: `useTranslations` can hand back a fresh
   // `t` reference on re-render (e.g. after a parent's router.refresh()). If the
   // EventSource effect depended on `t`, it would re-subscribe and reset
@@ -132,6 +150,7 @@ export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
         }
         if (data.status !== "started") {
           es.close();
+          onSettledRef.current?.(data);
         }
       } catch {
         /* ignore malformed frame */
@@ -201,39 +220,41 @@ export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
       )}
       aria-live="polite"
     >
-      <div className="flex items-center gap-3 px-4 py-3 border-b bg-muted/30">
-        <StatusIcon status={status} />
-        <div className="flex-1 min-w-0 flex flex-col">
-          <span className="text-sm font-medium truncate">
-            {snapshot?.description ?? t("starting")}
-          </span>
-          <span className="text-xs text-muted-foreground truncate">
-            <span className="tabular-nums">
-              {t("elapsed", { duration: formatDuration(elapsed) })}
+      {!hideHeader && (
+        <div className="flex items-center gap-3 px-4 py-3 border-b bg-muted/30">
+          <StatusIcon status={status} />
+          <div className="flex-1 min-w-0 flex flex-col">
+            <span className="text-sm font-medium truncate">
+              {snapshot?.description ?? t("starting")}
             </span>
-            {step ? ` · ${step}` : ""}
-          </span>
-        </div>
-        <StatusBadge status={status} t={t} />
-        {onRetry && status === "failed" && (
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            <RotateCcw className="size-3.5" />
-            {t("retry")}
-          </Button>
-        )}
-        {onDismiss && status !== "started" && (
-          <TooltipHint label={t("dismiss")}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={onDismiss}
-              aria-label={t("dismiss")}
-            >
-              <X className="size-4" />
+            <span className="text-xs text-muted-foreground truncate">
+              <span className="tabular-nums">
+                {t("elapsed", { duration: formatDuration(elapsed) })}
+              </span>
+              {step ? ` · ${step}` : ""}
+            </span>
+          </div>
+          <StatusBadge status={status} t={t} />
+          {onRetry && status === "failed" && (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              <RotateCcw className="size-3.5" />
+              {t("retry")}
             </Button>
-          </TooltipHint>
-        )}
-      </div>
+          )}
+          {onDismiss && status !== "started" && (
+            <TooltipHint label={t("dismiss")}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onDismiss}
+                aria-label={t("dismiss")}
+              >
+                <X className="size-4" />
+              </Button>
+            </TooltipHint>
+          )}
+        </div>
+      )}
 
       {status === "started" && (
         <div

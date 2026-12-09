@@ -91,7 +91,7 @@ afterAll(() => {
 function bodyOf(
   chunks: number,
   chunkSize: number,
-  state: { pulled: number; cancelled: boolean }
+  state: { pulled: number; canceled: boolean }
 ) {
   return new ReadableStream<Uint8Array>({
     pull(controller) {
@@ -104,14 +104,14 @@ function bodyOf(
       controller.enqueue(chunk);
     },
     cancel() {
-      state.cancelled = true;
+      state.canceled = true;
     },
   });
 }
 
 describe("pipeToRemoteCommand", () => {
   it("delivers a 1 MiB body in order and complete", async () => {
-    const state = { pulled: 0, cancelled: false };
+    const state = { pulled: 0, canceled: false };
     const expected = createHash("sha256");
     for (let i = 0; i < 16; i += 1) {
       expected.update(new Uint8Array(64 * 1024).fill(i % 251));
@@ -128,18 +128,18 @@ describe("pipeToRemoteCommand", () => {
   });
 
   it("rejects with stderr on a non-zero exit and cancels the body", async () => {
-    const state = { pulled: 0, cancelled: false };
+    const state = { pulled: 0, canceled: false };
     // Large and endless enough that it cannot all be buffered.
     const body = bodyOf(100_000, 64 * 1024, state);
     await expect(
       pipeToRemoteCommand(target, "fail-early", body, { timeoutMs: 10_000 })
     ).rejects.toThrow(/exit 2.*tar: invalid magic/s);
-    expect(state.cancelled).toBe(true);
+    expect(state.canceled).toBe(true);
     expect(state.pulled).toBeLessThan(1000);
   });
 
   it("redacts secrets from the thrown message", async () => {
-    const state = { pulled: 0, cancelled: false };
+    const state = { pulled: 0, canceled: false };
     await expect(
       pipeToRemoteCommand(target, "fail-early", bodyOf(1, 10, state), {
         timeoutMs: 10_000,
@@ -149,7 +149,7 @@ describe("pipeToRemoteCommand", () => {
   });
 
   it("rejects on timeout and cancels the body", async () => {
-    const state = { pulled: 0, cancelled: false };
+    const state = { pulled: 0, canceled: false };
     const started = Date.now();
     await expect(
       pipeToRemoteCommand(target, "hang", bodyOf(100_000, 64 * 1024, state), {
@@ -157,11 +157,11 @@ describe("pipeToRemoteCommand", () => {
       })
     ).rejects.toThrow(/timed out after 300ms/);
     expect(Date.now() - started).toBeLessThan(5000);
-    expect(state.cancelled).toBe(true);
+    expect(state.canceled).toBe(true);
   });
 
   it("cancels the body when the connection cannot be opened", async () => {
-    const state = { pulled: 0, cancelled: false };
+    const state = { pulled: 0, canceled: false };
     connectFail.on = true;
     try {
       await expect(
@@ -172,7 +172,7 @@ describe("pipeToRemoteCommand", () => {
     } finally {
       connectFail.on = false;
     }
-    expect(state.cancelled).toBe(true);
+    expect(state.canceled).toBe(true);
   });
 
   it("rejects promptly when the body errors mid-stream", async () => {

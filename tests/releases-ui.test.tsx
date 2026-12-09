@@ -19,6 +19,15 @@ const api = vi.hoisted(() => ({
   orgRole: "admin" as string,
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast: api.toast }));
 vi.mock("@/web/api/apps", () => ({
   startComponentBuild: vi.fn(),
@@ -47,11 +56,11 @@ vi.mock("@/web/api/releases", async (importOriginal) => {
 });
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useRouter: () => runToasts.router,
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
 }));
-vi.mock("@/components/live-run-dialog", () => ({ LiveRunDialog: () => null }));
 vi.mock(
   "../web/routes/$locale/_app/-components/env/deploys/deploy-lock",
   () => ({ DeployLockControl: () => null, useDeployLock: () => ({}) })
@@ -646,7 +655,7 @@ describe("Releases page", () => {
     ];
     const failed = rows.find((r) => r.textContent?.includes("build exploded"));
     expect(failed).toBeDefined();
-    // Muted by text colour (keeps AA contrast), not by opacity, and announced
+    // Muted by text color (keeps AA contrast), not by opacity, and announced
     // to screen readers.
     expect(failed?.className).not.toContain("opacity-");
     expect(failed?.querySelector(".font-mono.text-sm")?.className).toContain(

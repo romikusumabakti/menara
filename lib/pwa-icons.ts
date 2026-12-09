@@ -23,7 +23,7 @@ import {
 export const PWA_ICONS = {
   "192.png": { size: 192, shape: "rounded" },
   "512.png": { size: 512, shape: "rounded" },
-  // Android crops it to any shape inside the centre circle (80% across).
+  // Android crops it to any shape inside the center circle (80% across).
   "maskable-512.png": { size: 512, shape: "maskable" },
   // iOS rounds the corners itself and turns transparency black.
   "apple-touch-icon.png": { size: 180, shape: "square" },
@@ -39,14 +39,14 @@ export function isPwaIconFile(value: string): value is PwaIconFile {
 }
 
 /**
- * An `oklch(L% C H)` colour (Tailwind's notation; `none` hue = 0) as sRGB
+ * An `oklch(L% C H)` color (Tailwind's notation; `none` hue = 0) as sRGB
  * hex, clipped to the gamut. Manifests and resvg want plain sRGB.
  */
 export function oklchToHex(css: string): string {
   const match = /^oklch\(\s*([\d.]+)%\s+([\d.]+)\s+([\d.]+|none)\s*\)$/.exec(
     css
   );
-  if (!match) throw new Error(`Not an oklch() colour: ${css}`);
+  if (!match) throw new Error(`Not an oklch() color: ${css}`);
   const l = Number(match[1]) / 100;
   const c = Number(match[2]);
   const h = match[3] === "none" ? 0 : (Number(match[3]) * Math.PI) / 180;
@@ -72,7 +72,7 @@ export function oklchToHex(css: string): string {
 }
 
 /**
- * The installed app's colour (title bar, splash, icon tile): the accent's
+ * The installed app's color (title bar, splash, icon tile): the accent's
  * logo step, the one the in-app mark takes in the light theme.
  */
 export function themeColor(accent: AccentColor): string {
@@ -111,7 +111,7 @@ function markSvg(shape: Shape, accent: AccentColor): string {
   const tower =
     shape === "badge" ? "#ffffff" : oklchToHex(LOGO_COLORS["neutral-50"]);
   const light = shape === "badge" ? "#ffffff" : oklchToHex(BEACON_COLOR);
-  // The mark spans 24 x 23 units; centre it on the canvas.
+  // The mark spans 24 x 23 units; center it on the canvas.
   const dx = (canvas - 24) / 2;
   const dy = (canvas - 23) / 2;
   return svgDoc(canvas, [

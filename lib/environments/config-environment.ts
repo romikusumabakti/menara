@@ -12,7 +12,7 @@ import { uniqueEnvSlug } from "@/server/services/environments";
 
 /**
  * Config environments: a client target Menara never deploys to (a client's
- * UAT or production servers), modelled as an environment with no deploy
+ * UAT or production servers), modeled as an environment with no deploy
  * target, linked to the static components it holds runtime config for. Its
  * variables and templates then work like any environment's.
  */

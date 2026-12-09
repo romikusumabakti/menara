@@ -933,7 +933,7 @@ describe.skipIf(!enabled)("menara seed demo on a real Postgres", () => {
     );
     expect(pinned?.projectName).toBe("Demo Portal");
     const automatic = rows.find(
-      (r) => r.role === "user" && r.title.startsWith("Summarise")
+      (r) => r.role === "user" && r.title.startsWith("Summarize")
     );
     expect(automatic?.projectName).toBeNull();
   });

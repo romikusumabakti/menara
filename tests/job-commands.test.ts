@@ -53,7 +53,7 @@ import {
 
 // These builders produce the exact text that runs on a customer's database
 // server over SSH. The tests assert on the produced command rather than on
-// behaviour, because the command IS the behaviour — and the failure mode being
+// behavior, because the command IS the behavior — and the failure mode being
 // guarded against is a quoting rule that stops holding.
 
 // Values that a database name, filename or path could carry if any layer above

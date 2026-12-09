@@ -121,7 +121,7 @@ export function getMotif(slug: MotifSlug): MotifEntry {
 
 /**
  * The user's preference. Unset or unknown stored values (a hand edit, a motif
- * removed later) fall back to daily, like effectiveAccent does for colours.
+ * removed later) fall back to daily, like effectiveAccent does for colors.
  */
 export function effectiveMotifPreference(
   user: { motif?: string | null } | null | undefined

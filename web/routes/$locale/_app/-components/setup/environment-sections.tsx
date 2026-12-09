@@ -17,10 +17,10 @@ import {
   FieldContent,
   FieldDescription,
   FieldError,
+  FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import {
   Select,
@@ -120,7 +120,7 @@ function SectionShell({
   );
 }
 
-/** A labelled control with the issue for its field under it. */
+/** A labeled control with the issue for its field under it. */
 function FieldRow({
   label,
   hint,
@@ -979,8 +979,8 @@ export function DeploySection(
                 }
               />
             </FieldRow>
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
+            <FieldGroup data-slot="checkbox-group">
+              <Field orientation="horizontal">
                 <Checkbox
                   id={id("auto")}
                   checked={target.autoDeploy}
@@ -988,11 +988,11 @@ export function DeploySection(
                     patchTarget(i, { autoDeploy: checked === true })
                   }
                 />
-                <Label htmlFor={id("auto")} className="font-normal">
+                <FieldLabel htmlFor={id("auto")} className="font-normal">
                   {tf("autoDeploy")}
-                </Label>
-              </div>
-              <div className="flex items-center gap-2">
+                </FieldLabel>
+              </Field>
+              <Field orientation="horizontal">
                 <Checkbox
                   id={id("backup")}
                   checked={target.backupBeforeDeploy}
@@ -1000,16 +1000,16 @@ export function DeploySection(
                     patchTarget(i, { backupBeforeDeploy: checked === true })
                   }
                 />
-                <Label htmlFor={id("backup")} className="font-normal">
+                <FieldLabel htmlFor={id("backup")} className="font-normal">
                   {tf("backupBeforeDeploy")}
-                </Label>
-              </div>
+                </FieldLabel>
+              </Field>
               <IssueText
                 field={field("backupBeforeDeploy")}
                 issues={issues}
                 projectKey={key}
               />
-            </div>
+            </FieldGroup>
           </fieldset>
         );
       })}

@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Issue properties drawn two ways around the existing pickers (whose lists and
- * behaviour stay theirs): `chip` — a small pill for the New issue dialog's
+ * behavior stay theirs): `chip` — a small pill for the New issue dialog's
  * chip row, showing the value or, when empty, the property's name; `row` — a
  * label/value line for the issue page's properties sidebar, showing the value
  * or its "none" wording. With `readOnly` (the caller may not change it) the

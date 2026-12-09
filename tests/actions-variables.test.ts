@@ -851,7 +851,7 @@ describe("filling from templates and the managed .env", () => {
     state.services = ["acme-backend", "acme-web"];
     state.templates = [
       template({ name: "API_TOKEN", defaultValue: "public-default" }),
-      // A stored default on a secret template (defence in depth).
+      // A stored default on a secret template (defense in depth).
       template({
         componentKey: "acme-web",
         name: "API_TOKEN",
@@ -916,7 +916,7 @@ describe("variable templates (org integration:manage, strong)", () => {
         name: "APP_URL",
         defaultValue: "https://{envSlug}.example.com",
       }),
-      // A stored default on a secret template (defence in depth).
+      // A stored default on a secret template (defense in depth).
       template({ name: "API_TOKEN", kind: "secret", defaultValue: SECRET }),
     ];
     expect(

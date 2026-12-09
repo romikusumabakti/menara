@@ -20,16 +20,22 @@ const state = vi.hoisted(() => ({
   deployTag: vi.fn(),
 }));
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useRouter: () => runToasts.router,
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
-}));
-vi.mock("@/components/live-run-dialog", () => ({
-  LiveRunDialog: ({ runId }: { runId: string | null }) =>
-    runId && <p>run:{runId}</p>,
 }));
 vi.mock("@/web/api/deploys", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -362,7 +368,9 @@ describe("Deploy target header", () => {
       (b) => b.textContent === d.viewLog
     );
     await act(async () => viewLog?.click());
-    expect(container.textContent).toContain("run:run-v2");
+    expect(runToasts.router.push).toHaveBeenLastCalledWith(
+      "/ACME/dev/history/run-v2"
+    );
     const title = header().querySelector('[data-slot="card-title"]');
     expect(title?.querySelector('[data-variant="destructive"]')).toBeNull();
   });

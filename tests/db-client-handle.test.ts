@@ -237,7 +237,7 @@ vi.mock("mssql", async () => {
     stream = false;
     arrayRowMode = false;
     inputs: [string, unknown][] = [];
-    cancelled = false;
+    canceled = false;
     record: (typeof ms.requests)[number] | null = null;
     constructor(readonly parent: unknown) {
       super();
@@ -247,7 +247,7 @@ vi.mock("mssql", async () => {
       return this;
     }
     cancel = vi.fn(() => {
-      this.cancelled = true;
+      this.canceled = true;
       queueMicrotask(() => {
         this.emit(
           "error",
@@ -349,7 +349,7 @@ vi.mock("mssql", async () => {
           },
         ]);
         for (const row of ms.rows) {
-          if (this.cancelled) return;
+          if (this.canceled) return;
           this.emit("row", row);
         }
         if (text.startsWith("select two")) second();

@@ -308,6 +308,21 @@ describe.skipIf(!enabled)(
       expect(older.entries.map((e) => e.text)).toEqual(["select 'first'"]);
     });
 
+    it("reads a legacy outcome spelling as canceled and stores canceled", async () => {
+      // A row written by a build before the American spelling (the check
+      // constraint still accepts it).
+      await sql`insert into db_client_history
+        (user_id, environment_id, database, text, kinds, duration_ms, outcome)
+        values (${AUTHOR}, ${ENV}, 'acme_legacy', 'select 1', ${["read"]}, 3, 'cancelled')`;
+      await run({
+        database: "acme_legacy",
+        script: "select 2",
+        outcome: "canceled",
+      });
+      const { entries } = await svc.listHistoryFor(author, ENV, "acme_legacy");
+      expect(entries.map((e) => e.outcome)).toEqual(["canceled", "canceled"]);
+    });
+
     it("refuses history without database:query (403) or the project (404)", async () => {
       expect(await refusal(svc.listHistoryFor(viewer, ENV, "acme_qa"))).toEqual(
         {

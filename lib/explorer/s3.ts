@@ -15,7 +15,7 @@ import { basename, normalizeS3Key, PathError, storedKeyPrefix } from "./path";
 import type { DownloadTarget, ExplorerEntry, StorageBackend } from "./types";
 
 // How long a presigned GET stays valid. Short by design: the URL embeds signed
-// credentials, so it is a bearer token for one object — minimise the window.
+// credentials, so it is a bearer token for one object — minimize the window.
 const PRESIGN_TTL_SECONDS = 300;
 
 // Credentials to probe without persisting — used by the "Test connection"
@@ -68,7 +68,7 @@ export async function testS3Connection(
 // "folder"), the rest are files.
 //
 // A storage with a key prefix is confined to it: the prefix is the
-// explorer's root, every path the client sends is normalised (normalizeS3Key:
+// explorer's root, every path the client sends is normalized (normalizeS3Key:
 // no "..", no encoded or lookalike separators) and then put under the prefix,
 // and every key handed back has the prefix taken off again. The prefix root
 // itself can be listed but never deleted, renamed, copied or written as a

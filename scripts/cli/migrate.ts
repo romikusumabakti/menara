@@ -100,7 +100,7 @@ export async function adoptBaseline({
  * ($$ … $$ or $tag$ … $tag$, e.g. a function) nothing is dropped and a line
  * ending in ";" does not end the statement.
  */
-export function normaliseSchemaDump(dump: string): string[] {
+export function normalizeSchemaDump(dump: string): string[] {
   const statements: string[] = [];
   let current: string[] = [];
   let openTag: string | null = null;
@@ -133,11 +133,11 @@ export function normaliseSchemaDump(dump: string): string[] {
 /** Statements only in `baseline` ("- …") or only in `live` ("+ …"), sorted. */
 export function diffSchemaDumps(live: string, baseline: string): string[] {
   const remaining = new Map<string, number>();
-  for (const s of normaliseSchemaDump(live)) {
+  for (const s of normalizeSchemaDump(live)) {
     remaining.set(s, (remaining.get(s) ?? 0) + 1);
   }
   const lines: { statement: string; line: string }[] = [];
-  for (const s of normaliseSchemaDump(baseline)) {
+  for (const s of normalizeSchemaDump(baseline)) {
     const n = remaining.get(s) ?? 0;
     if (n > 0) remaining.set(s, n - 1);
     else lines.push({ statement: s, line: `- ${s}` });

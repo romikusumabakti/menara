@@ -1,10 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Clock, Info, RotateCcw } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
-import { LiveRunDialog } from "@/components/live-run-dialog";
 import { useProjectCan } from "@/components/project-role";
+import { useEnvPath, useRunToast } from "@/components/run-toasts";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { browserTimeZone, DATE_TIME } from "@/lib/format-date";
@@ -12,8 +13,7 @@ import { cn } from "@/lib/utils";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import {
   advanceClockLegacy,
-  type ClockState,
-  getClockStateLegacy,
+  getClockStateLegacyQuery,
   mockProjectTimeLegacy,
   resetClockLegacy,
 } from "@/web/api/mock-time";
@@ -42,15 +42,33 @@ export function MockTimeLegacy({
     new Date().getMinutes()
   );
 
-  const [clock, setClock] = React.useState<ClockState | null>(null);
-  const [clockError, setClockError] = React.useState<string | null>(null);
-  const [clockLoading, setClockLoading] = React.useState(true);
+  // A query, so a finished run's toast refetches it wherever the user is.
+  const clockQuery = useQuery(getClockStateLegacyQuery(environment.id));
+  const clockResult = clockQuery.data;
+  const clock = clockResult?.success ? clockResult.data : null;
+  const clockError =
+    clockResult && !clockResult.success
+      ? clockResult.error
+      : clockQuery.error
+        ? clockQuery.error.message || tCommon("errorGeneric")
+        : null;
+  const clockLoading = clockQuery.isFetching;
 
   const [pendingAction, setPendingAction] = React.useState<
     null | "travel" | `advance:${AdvanceDirection}` | "reset" | "refresh"
   >(null);
-  const [activeTaskId, setActiveTaskId] = React.useState<string | null>(null);
-  const [activeTaskLabel, setActiveTaskLabel] = React.useState<string>("");
+  const runToast = useRunToast();
+  const envPath = useEnvPath();
+  // The run's toast; when it ends the clock is read again (it may have
+  // changed).
+  function started(runId: string, label: string) {
+    runToast({
+      id: runId,
+      title: `${t("title")} · ${label}`,
+      envPath,
+      invalidate: [getClockStateLegacyQuery(environment.id).queryKey],
+    });
+  }
 
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
 
@@ -68,37 +86,15 @@ export function MockTimeLegacy({
     timeZone: browserTimeZone(),
   });
 
-  const refreshClock = React.useCallback(
-    async (silent = false) => {
-      if (!silent) setPendingAction("refresh");
-      setClockLoading(true);
-      setClockError(null);
-      try {
-        const result = await getClockStateLegacy(environment.id);
-        if (!result.success) {
-          setClock(null);
-          setClockError(result.error);
-          return;
-        }
-        setClock(result.data);
-      } catch (err) {
-        // A thrown action (not an ApiResult failure) must not leave the panel
-        // stuck loading with every control disabled.
-        setClock(null);
-        setClockError(
-          err instanceof Error ? err.message : tCommon("errorGeneric")
-        );
-      } finally {
-        setClockLoading(false);
-        if (!silent) setPendingAction(null);
-      }
-    },
-    [environment, tCommon]
-  );
-
-  React.useEffect(() => {
-    refreshClock(true);
-  }, [refreshClock]);
+  const { refetch: refetchClock } = clockQuery;
+  async function refreshClock() {
+    setPendingAction("refresh");
+    try {
+      await refetchClock();
+    } finally {
+      setPendingAction(null);
+    }
+  }
 
   async function onTravel() {
     const ok = await dialog.confirm({
@@ -118,13 +114,7 @@ export function MockTimeLegacy({
         toast.error(t("failureTitle"), { description: result.error });
         return;
       }
-      setActiveTaskLabel(displayLabel);
-      setActiveTaskId(result.runId);
-      toast.success(t("successTitle"), {
-        description: t("travel.queuedDescriptionLegacy", {
-          dateTime: displayLabel,
-        }),
-      });
+      started(result.runId, displayLabel);
     } finally {
       setPendingAction(null);
     }
@@ -153,11 +143,7 @@ export function MockTimeLegacy({
         toast.error(t("failureTitle"), { description: result.error });
         return;
       }
-      setActiveTaskLabel(duration);
-      setActiveTaskId(result.runId);
-      toast.success(t("advance.successTitle"), {
-        description: t("advance.queuedDescriptionLegacy", { duration }),
-      });
+      started(result.runId, duration);
     } finally {
       setPendingAction(null);
     }
@@ -178,11 +164,7 @@ export function MockTimeLegacy({
         toast.error(t("failureTitle"), { description: result.error });
         return;
       }
-      setActiveTaskLabel(t("reset.title"));
-      setActiveTaskId(result.runId);
-      toast.success(t("reset.successTitle"), {
-        description: t("reset.queuedDescriptionLegacy"),
-      });
+      started(result.runId, t("reset.title"));
     } finally {
       setPendingAction(null);
     }
@@ -209,7 +191,7 @@ export function MockTimeLegacy({
             clockLoading={clockLoading}
             disabled={anyPending}
             sticky={false}
-            onRefresh={() => refreshClock(false)}
+            onRefresh={() => void refreshClock()}
           >
             <Button
               variant="destructive"
@@ -299,20 +281,6 @@ export function MockTimeLegacy({
           )}
         </div>
       </div>
-
-      <LiveRunDialog
-        runId={activeTaskId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setActiveTaskId(null);
-            // After a legacy run completes, the clock may have changed —
-            // pull the new state so the user doesn't have to refresh manually.
-            refreshClock(true);
-          }
-        }}
-        title={t("title")}
-        description={<span>{activeTaskLabel}</span>}
-      />
     </div>
   );
 }

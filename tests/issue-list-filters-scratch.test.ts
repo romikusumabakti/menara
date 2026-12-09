@@ -244,8 +244,8 @@ describe.skipIf(!enabled)("issue list filters on Postgres", () => {
       "a-open-bug-urgent",
     ]);
     // Any of the labels, and an issue with two matching labels counts once.
-    const labelled = await titles({ labelIds: [ids.bug, ids.ui] });
-    expect(labelled).toEqual({
+    const labeled = await titles({ labelIds: [ids.bug, ids.ui] });
+    expect(labeled).toEqual({
       total: 2,
       titles: ["a-open-bug-urgent", "b-progress-task-low"],
     });

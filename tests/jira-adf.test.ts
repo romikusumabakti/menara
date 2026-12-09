@@ -300,7 +300,7 @@ describe("markdownToRichText", () => {
 });
 
 describe("adfToMarkdown edge whitespace in marked text", () => {
-  // Neighbours keep the paragraph trim from hiding the edge spaces.
+  // Neighbors keep the paragraph trim from hiding the edge spaces.
   const render = (value: string, type: string) =>
     adfToMarkdown(
       doc({

@@ -178,7 +178,7 @@ describe("/brand routes", () => {
     expect(cached.headers.get("etag")).toBe('"kx1-icon"');
   });
 
-  it("/brand/icon.svg follows the colour scheme when a dark logo is set", async () => {
+  it("/brand/icon.svg follows the color scheme when a dark logo is set", async () => {
     storeLogo("light", { bytes: LOGO, type: "image/svg+xml" });
     storeLogo("dark", { bytes: DARK, type: "image/svg+xml" });
     const res = await app.request("/brand/icon.svg");

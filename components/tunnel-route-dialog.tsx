@@ -13,8 +13,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -138,9 +144,11 @@ export function TunnelRouteDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="tunnel-route-label">{t("fieldLabel")}</Label>
+        <FieldGroup>
+          <Field data-invalid={(label.length > 0 && !labelValid) || duplicate}>
+            <FieldLabel htmlFor="tunnel-route-label">
+              {t("fieldLabel")}
+            </FieldLabel>
             <div className="flex items-center gap-2">
               <Input
                 id="tunnel-route-label"
@@ -148,6 +156,8 @@ export function TunnelRouteDialog({
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="harbor-foo"
+                required
+                aria-invalid={(label.length > 0 && !labelValid) || duplicate}
                 onChange={(e) => setLabel(e.target.value.trim().toLowerCase())}
               />
               <span className="text-sm text-muted-foreground font-mono shrink-0">
@@ -157,21 +167,19 @@ export function TunnelRouteDialog({
             {/* Not a style rule: Cloudflare's free Universal SSL covers exactly
                 one level under the zone, so a dotted name would be served a
                 certificate that doesn't match it. */}
-            <p className="text-xs text-muted-foreground">
-              {t("fieldLabelHint")}
-            </p>
+            <FieldDescription>{t("fieldLabelHint")}</FieldDescription>
             {label.length > 0 && !labelValid && (
-              <p className="text-xs text-destructive">{t("labelInvalid")}</p>
+              <FieldError>{t("labelInvalid")}</FieldError>
             )}
             {duplicate && (
-              <p className="text-xs text-destructive">
-                {t("labelDuplicate", { hostname })}
-              </p>
+              <FieldError>{t("labelDuplicate", { hostname })}</FieldError>
             )}
-          </div>
+          </Field>
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="tunnel-route-origin">{t("fieldOrigin")}</Label>
+          <Field>
+            <FieldLabel htmlFor="tunnel-route-origin">
+              {t("fieldOrigin")}
+            </FieldLabel>
             <SearchSelect
               id="tunnel-route-origin"
               value={originHost || null}
@@ -183,13 +191,13 @@ export function TunnelRouteDialog({
               }))}
               placeholder={t("fieldOriginPlaceholder")}
             />
-            <p className="text-xs text-muted-foreground">
-              {t("fieldOriginHint")}
-            </p>
-          </div>
+            <FieldDescription>{t("fieldOriginHint")}</FieldDescription>
+          </Field>
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="tunnel-route-port">{t("fieldPort")}</Label>
+          <Field>
+            <FieldLabel htmlFor="tunnel-route-port">
+              {t("fieldPort")}
+            </FieldLabel>
             {selected && selected.ports.length > 1 ? (
               <Select
                 value={originPort}
@@ -212,15 +220,14 @@ export function TunnelRouteDialog({
                 inputMode="numeric"
                 value={originPort}
                 placeholder="80"
+                required
                 onChange={(e) =>
                   setOriginPort(e.target.value.replace(/\D/g, ""))
                 }
               />
             )}
-            <p className="text-xs text-muted-foreground">
-              {t("fieldPortHint")}
-            </p>
-          </div>
+            <FieldDescription>{t("fieldPortHint")}</FieldDescription>
+          </Field>
 
           {selected && !selected.reachable && (
             <Alert variant="destructive">
@@ -264,7 +271,7 @@ export function TunnelRouteDialog({
               <span className="font-mono font-medium">{hostname}</span>
             </p>
           )}
-        </div>
+        </FieldGroup>
 
         <DialogFooter>
           <Button

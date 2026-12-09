@@ -28,6 +28,15 @@ const dialog = vi.hoisted(() => ({
 }));
 const refresh = vi.hoisted(() => vi.fn());
 
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/components/dialog-provider", () => ({
   useDialog: () => ({
@@ -41,10 +50,6 @@ vi.mock("@/components/project-role", () => ({
     Object.entries(p).every(([resource, actions]) =>
       actions.every((a) => perms.granted.has(`${resource}:${a}`))
     ),
-}));
-vi.mock("@/components/live-run-dialog", () => ({
-  LiveRunDialog: ({ runId, title }: { runId: string | null; title: string }) =>
-    runId ? <div data-testid="run">{`${title} #${runId}`}</div> : null,
 }));
 // A stable object: a new one per render would loop the effects that list it.
 vi.mock("@/i18n/navigation", () => {
@@ -253,8 +258,8 @@ describe("previous version section", () => {
       "acme goes back to the version from 3 hours ago; the current version becomes the previous version"
     );
     expect(api.undoRestore).toHaveBeenCalledWith("e1", "acme");
-    expect(container.querySelector('[data-testid="run"]')?.textContent).toBe(
-      "Undo restore #run-undo"
+    expect(runToasts.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "run-undo", title: "Undo restore · acme" })
     );
   });
 
@@ -272,8 +277,11 @@ describe("previous version section", () => {
     await click(button("Delete previous version"));
     expect(confirmText()).toContain("Undo will no longer be possible");
     expect(api.deletePreviousCopy).toHaveBeenCalledWith("e1", "acme");
-    expect(container.querySelector('[data-testid="run"]')?.textContent).toBe(
-      "Delete previous version #run-delete"
+    expect(runToasts.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: "run-delete",
+        title: "Delete previous version · acme",
+      })
     );
   });
 
@@ -414,7 +422,9 @@ describe("previous version section", () => {
         "gone is created again from its previous version."
       );
       expect(api.undoRestore).toHaveBeenCalledWith("e1", "gone");
-      expect(container.querySelector('[data-testid="run"]')).not.toBeNull();
+      expect(runToasts.start).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: "Restore previous version · gone" })
+      );
     });
 
     it("does nothing when that confirm is declined", async () => {

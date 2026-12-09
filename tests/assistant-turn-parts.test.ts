@@ -290,7 +290,7 @@ describe("TurnRecorder", () => {
 });
 
 describe("summarizeToolInput", () => {
-  it("summarises tool input", () => {
+  it("summarizes tool input", () => {
     const summary = summarizeToolInput("query_database", {
       sql: "x".repeat(500),
       limit: 5,

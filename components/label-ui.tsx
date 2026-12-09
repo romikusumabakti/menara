@@ -34,7 +34,7 @@ export function LabelChip({ label }: { label: LabelLite }) {
 
 // `max` caps how many chips render; the rest collapse into a `+N` chip that
 // lists them on hover. Dense rows (table cells) pass a small max so a heavily
-// labelled issue can't wrap the row into three lines.
+// labeled issue can't wrap the row into three lines.
 export function LabelChips({
   labels,
   className,

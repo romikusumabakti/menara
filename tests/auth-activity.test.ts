@@ -184,7 +184,7 @@ describe("authActivityFor", () => {
     ).toBeNull();
   });
 
-  describe("enrolment confirm (verify-totp with a session, not yet enabled)", () => {
+  describe("enrollment confirm (verify-totp with a session, not yet enabled)", () => {
     const session = { user: { ...user, twoFactorEnabled: false } };
 
     test("logs two_factor_enabled and no sign-in", () => {

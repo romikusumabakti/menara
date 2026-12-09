@@ -21,7 +21,7 @@ export interface SeedContext {
   newPassword: () => string;
   emailDomain: string;
   servers: Map<string, string>;
-  // Only projects the seed owns (created now, or recognised as demo data).
+  // Only projects the seed owns (created now, or recognized as demo data).
   projects: Map<string, { id: string; name: string }>;
   // Keyed by `${projectKey}/${slug}`.
   environments: Map<string, SeedEnvironment>;

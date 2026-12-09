@@ -282,7 +282,7 @@ describe.skipIf(!enabled)("the backup destination on Postgres", () => {
       expect(JSON.stringify(page)).not.toContain("enc:v1:");
     });
 
-    it("stores the secret encrypted, normalises the endpoint and the prefix", async () => {
+    it("stores the secret encrypted, normalizes the endpoint and the prefix", async () => {
       await svc.saveBackupDestination(
         destination({ endpoint: `${ENDPOINT}/`, keyPrefix: "/acme/backups" })
       );

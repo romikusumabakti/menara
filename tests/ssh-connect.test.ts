@@ -14,7 +14,7 @@ import {
 import { parseableKeyPair } from "@/lib/ssh-keypair";
 
 // The connection factory against a real in-process sshd (ssh2's Server) with a
-// fixed host key, and an in-memory servers table that honours the conditional
+// fixed host key, and an in-memory servers table that honors the conditional
 // pin update (`WHERE id = ? AND host_key IS NULL AND host = ?`).
 
 type Row = Record<string, unknown>;

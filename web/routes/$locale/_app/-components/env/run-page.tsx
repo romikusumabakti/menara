@@ -1,0 +1,102 @@
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
+import * as React from "react";
+import { useFormatter, useTranslations } from "use-intl";
+import { LiveRunPanel } from "@/components/live-run-panel";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { useRunErrorText } from "@/hooks/use-run-error-text";
+import { Link } from "@/i18n/navigation";
+import { DATE_TIME } from "@/lib/format-date";
+import { getRunQuery } from "@/web/api/runs";
+import { formatDuration, RunActorCell, StatusBadge } from "./history-client";
+
+/**
+ * One run's page: what ran, who ran it, when and for how long, and its live
+ * log. The header comes from the run read; the log streams like it does
+ * anywhere else (LiveRunPanel), and a run that ends while the page is open
+ * refreshes the header.
+ */
+export function RunPage({
+  runId,
+  envPath,
+}: {
+  runId: string;
+  /** `/KEY/slug`: History is under it. */
+  envPath: string;
+}) {
+  const t = useTranslations("history");
+  const format = useFormatter();
+  const runErrorText = useRunErrorText();
+  const queryClient = useQueryClient();
+  const query = getRunQuery(runId);
+  const run = useSuspenseQuery(query).data;
+  const running = run.status === "started";
+
+  // Tick while running so the elapsed time advances.
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+
+  const startedAt = new Date(run.runAt);
+  const endMs = run.completedAt ? new Date(run.completedAt).getTime() : now;
+  const elapsed = Math.max(0, endMs - startedAt.getTime());
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={run.description}
+        badge={
+          <StatusBadge
+            status={run.status}
+            errorText={runErrorText(run)}
+            t={t}
+          />
+        }
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <span>{t("colUser")}</span>
+              <RunActorCell run={run} />
+            </span>
+            <span>
+              {t("runStarted")}{" "}
+              <time dateTime={startedAt.toISOString()}>
+                {format.dateTime(startedAt, DATE_TIME)}
+              </time>
+            </span>
+            <span>
+              {t("runElapsed")}{" "}
+              <span className="font-mono tabular-nums">
+                {formatDuration(elapsed)}
+              </span>
+            </span>
+          </span>
+        }
+        action={
+          <Button
+            render={<Link href={`${envPath}/history`} />}
+            nativeButton={false}
+            variant="outline"
+          >
+            <ArrowLeft className="size-4" />
+            {t("runBackToHistory")}
+          </Button>
+        }
+      />
+      <LiveRunPanel
+        runId={runId}
+        hideHeader
+        onSettled={() => {
+          // Only a run this page saw running has a stale header.
+          if (running) {
+            void queryClient.invalidateQueries({ queryKey: query.queryKey });
+          }
+        }}
+      />
+    </div>
+  );
+}

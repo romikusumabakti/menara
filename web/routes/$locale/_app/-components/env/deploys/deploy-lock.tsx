@@ -20,8 +20,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Popover,
   PopoverContent,
@@ -269,7 +275,11 @@ function LockDialog({
   const tCommon = useTranslations("common");
   const [reason, setReason] = React.useState("");
   const [expiry, setExpiry] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  const [errors, setErrors] = React.useState<{
+    reason?: string;
+    expiry?: string;
+    form?: string;
+  }>({});
   const [saving, setSaving] = React.useState(false);
 
   // Read through a ref so a parent re-render (the lock refetches every 30 s)
@@ -292,16 +302,21 @@ function LockDialog({
           : defaultLockExpiry(new Date())
       )
     );
-    setError(null);
+    setErrors({});
   }, [open]);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     const date = new Date(expiry);
-    if (reason.trim() === "" || Number.isNaN(date.getTime())) {
-      setError(tCommon("required"));
+    const missing = {
+      ...(reason.trim() === "" && { reason: tCommon("required") }),
+      ...(Number.isNaN(date.getTime()) && { expiry: tCommon("required") }),
+    };
+    if (Object.keys(missing).length > 0) {
+      setErrors(missing);
       return;
     }
+    setErrors({});
     setSaving(true);
     try {
       await lockEnvironment(environmentId, {
@@ -311,7 +326,7 @@ function LockDialog({
       toast.success(t("locked"));
       onOpenChange(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("failed"));
+      setErrors({ form: e instanceof Error ? e.message : t("failed") });
     } finally {
       setSaving(false);
       onDone();
@@ -325,30 +340,43 @@ function LockDialog({
           <DialogTitle>{t("dialogTitle")}</DialogTitle>
           <DialogDescription>{t("dialogDescription")}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="deploy-lock-reason">{t("reason")}</Label>
-            <Input
-              id="deploy-lock-reason"
-              value={reason}
-              maxLength={LOCK_REASON_MAX}
-              autoComplete="off"
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="deploy-lock-expiry">{t("expiry")}</Label>
-            <Input
-              id="deploy-lock-expiry"
-              type="datetime-local"
-              min={toLocalInput(new Date())}
-              max={toLocalInput(new Date(Date.now() + 7 * 86_400_000))}
-              value={expiry}
-              onChange={(e) => setExpiry(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">{t("expiryHint")}</p>
-          </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+          <FieldGroup>
+            <Field data-invalid={Boolean(errors.reason)}>
+              <FieldLabel htmlFor="deploy-lock-reason">
+                {t("reason")}
+              </FieldLabel>
+              <Input
+                id="deploy-lock-reason"
+                value={reason}
+                maxLength={LOCK_REASON_MAX}
+                autoComplete="off"
+                required
+                aria-invalid={Boolean(errors.reason)}
+                onChange={(e) => setReason(e.target.value)}
+              />
+              <FieldDescription>{t("reasonHint")}</FieldDescription>
+              <FieldError>{errors.reason}</FieldError>
+            </Field>
+            <Field data-invalid={Boolean(errors.expiry)}>
+              <FieldLabel htmlFor="deploy-lock-expiry">
+                {t("expiry")}
+              </FieldLabel>
+              <Input
+                id="deploy-lock-expiry"
+                type="datetime-local"
+                min={toLocalInput(new Date())}
+                max={toLocalInput(new Date(Date.now() + 7 * 86_400_000))}
+                value={expiry}
+                required
+                aria-invalid={Boolean(errors.expiry)}
+                onChange={(e) => setExpiry(e.target.value)}
+              />
+              <FieldDescription>{t("expiryHint")}</FieldDescription>
+              <FieldError>{errors.expiry}</FieldError>
+            </Field>
+            <FieldError>{errors.form}</FieldError>
+          </FieldGroup>
           <DialogFooter>
             <Button
               type="button"
@@ -381,29 +409,33 @@ function ForceUnlockDialog({
   const t = useTranslations("deploys.lock");
   const tCommon = useTranslations("common");
   const [reason, setReason] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+  const [errors, setErrors] = React.useState<{
+    reason?: string;
+    form?: string;
+  }>({});
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
       setReason("");
-      setError(null);
+      setErrors({});
     }
   }, [open]);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (reason.trim() === "") {
-      setError(tCommon("required"));
+      setErrors({ reason: tCommon("required") });
       return;
     }
+    setErrors({});
     setSaving(true);
     try {
       await forceUnlockEnvironment(environmentId, reason.trim());
       toast.success(t("unlocked"));
       onOpenChange(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("failed"));
+      setErrors({ form: e instanceof Error ? e.message : t("failed") });
     } finally {
       setSaving(false);
       onDone();
@@ -417,18 +449,26 @@ function ForceUnlockDialog({
           <DialogTitle>{t("forceTitle")}</DialogTitle>
           <DialogDescription>{t("forceDescription")}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="deploy-force-reason">{t("forceReason")}</Label>
-            <Input
-              id="deploy-force-reason"
-              value={reason}
-              maxLength={LOCK_REASON_MAX}
-              autoComplete="off"
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+          <FieldGroup>
+            <Field data-invalid={Boolean(errors.reason)}>
+              <FieldLabel htmlFor="deploy-force-reason">
+                {t("forceReason")}
+              </FieldLabel>
+              <Input
+                id="deploy-force-reason"
+                value={reason}
+                maxLength={LOCK_REASON_MAX}
+                autoComplete="off"
+                required
+                aria-invalid={Boolean(errors.reason)}
+                onChange={(e) => setReason(e.target.value)}
+              />
+              <FieldDescription>{t("forceReasonHint")}</FieldDescription>
+              <FieldError>{errors.reason}</FieldError>
+            </Field>
+            <FieldError>{errors.form}</FieldError>
+          </FieldGroup>
           <DialogFooter>
             <Button
               type="button"

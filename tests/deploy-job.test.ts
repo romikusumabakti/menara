@@ -266,7 +266,7 @@ describe("handleDeploy", () => {
 
   it.each([
     ["held", "held"],
-    ["cancelled", "cancelled"],
+    ["canceled", "canceled"],
   ])(
     "a deployment the lock stopped at claim (%s) is done: nothing runs, nothing more is written",
     async (claim, status) => {
@@ -277,7 +277,7 @@ describe("handleDeploy", () => {
       expect(ssh.executeRemoteCommand).not.toHaveBeenCalled();
       expect(processor.handleCreateDatabaseBackup).not.toHaveBeenCalled();
       expect(repo.finishDeployment).not.toHaveBeenCalled();
-      // Held: the run was deleted; cancelled: the claim already failed it.
+      // Held: the run was deleted; canceled: the claim already failed it.
       expect(progress.appendRunOutput).not.toHaveBeenCalled();
       expect(progress.completeRun).not.toHaveBeenCalled();
       expect(progress.failRun).not.toHaveBeenCalled();

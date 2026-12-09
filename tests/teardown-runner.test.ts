@@ -28,7 +28,7 @@ const state = vi.hoisted(() => ({
   listError: false,
   executed: [] as string[],
   // kind -> what the fake step does instead of succeeding.
-  behaviour: {} as Record<string, () => Promise<string>>,
+  behavior: {} as Record<string, () => Promise<string>>,
   activity: [] as Record<string, unknown>[],
   deleted: false,
   escrowed: false,
@@ -59,7 +59,7 @@ const fakeStep =
   (kind: string) =>
   async (..._args: unknown[]): Promise<string> => {
     state.executed.push(kind);
-    const custom = state.behaviour[kind];
+    const custom = state.behavior[kind];
     return custom ? custom() : `${kind} ok`;
   };
 
@@ -285,7 +285,7 @@ beforeEach(() => {
   state.envGone = false;
   state.listError = false;
   state.executed = [];
-  state.behaviour = {};
+  state.behavior = {};
   state.activity = [];
   state.deleted = false;
   state.escrowed = false;
@@ -370,7 +370,7 @@ describe("runTeardown", () => {
 
   it("stops at a failed step with its code; later steps stay pending", async () => {
     seed(["check_stack", "archive_database", "stack_down"]);
-    state.behaviour.archive_database = async () => {
+    state.behavior.archive_database = async () => {
       throw new StepFailed("archiveFailed", `S3 is down ${CF_TOKEN}`);
     };
     expect(await run()).toEqual({ status: "failed" });
@@ -383,7 +383,7 @@ describe("runTeardown", () => {
 
   it("stores a generic code for an unexpected error", async () => {
     seed(["check_stack", "remove_dns_record"]);
-    state.behaviour.check_stack = async () => {
+    state.behavior.check_stack = async () => {
       throw new Error("boom");
     };
     expect(await run()).toEqual({ status: "failed" });
@@ -406,7 +406,7 @@ describe("runTeardown", () => {
   it("leaves a step running after a crash mid-step; the next run retries it", async () => {
     seed(["check_stack", "archive_database", "stack_down"]);
     // The worker dies inside the step: its promise never settles.
-    state.behaviour.archive_database = () => new Promise<string>(() => {});
+    state.behavior.archive_database = () => new Promise<string>(() => {});
     void run();
     await vi.waitFor(() => {
       expect(state.executed).toContain("archive_database");
@@ -415,7 +415,7 @@ describe("runTeardown", () => {
 
     // A new run (the old one was failed by the boot sweep or a retry).
     state.executed = [];
-    state.behaviour = {};
+    state.behavior = {};
     state.run = { status: "started" };
     state.steps.push({
       id: "s3",

@@ -170,7 +170,7 @@ describe("knowledge landing", () => {
     const h1 = container.querySelector("h1") as HTMLElement;
     expect(h1.textContent).toBe(messages.nav.knowledge);
     expect(h1.closest(".text-center")).toBeNull();
-    // Not centred: a long "Recently updated" list must not push the hero up.
+    // Not centerd: a long "Recently updated" list must not push the hero up.
     expect([...column.classList]).not.toContain("justify-center");
     expect([...column.classList]).not.toContain("max-w-2xl");
     // Left-aligned: the column hugs the left edge of the content area.

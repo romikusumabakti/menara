@@ -30,7 +30,6 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group";
-import { Label } from "@/components/ui/label";
 import { useRouter } from "@/i18n/navigation";
 import { repoRepresentative } from "@/lib/ci/registration";
 import {
@@ -849,7 +848,7 @@ export function NewEnvironmentForm({
   const serverIssue = byField.serverId ?? byField["server.serverId"];
 
   // `?from=` may name an environment of another project: list it too
-  // (labelled "Loading…" until its name arrives).
+  // (labeled "Loading…" until its name arrives).
   const outsideSourceName =
     startFrom && !copySources.some((e) => e.id === startFrom)
       ? (sourceQuery.data?.environment.name ?? null)
@@ -1108,7 +1107,7 @@ export function NewEnvironmentForm({
                   </InputGroupAddon>
                 )}
               </InputGroup>
-              <div className="flex items-center gap-2">
+              <Field orientation="horizontal">
                 <Checkbox
                   id="env-no-address"
                   checked={address === null}
@@ -1118,10 +1117,10 @@ export function NewEnvironmentForm({
                     setAddress(value === true ? null : { label: "" });
                   }}
                 />
-                <Label htmlFor="env-no-address" className="font-normal">
+                <FieldLabel htmlFor="env-no-address" className="font-normal">
                   {t("noAddress")}
-                </Label>
-              </div>
+                </FieldLabel>
+              </Field>
               <FieldDescription>
                 {edited.has("domain")
                   ? t("setInAdvanced")

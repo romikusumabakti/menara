@@ -19,6 +19,15 @@ const api = vi.hoisted(() => ({
   sources: [] as { componentKey: string; repoFullName: string }[],
   services: [] as { key: string; buildSpec: unknown }[],
 }));
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({
+  start: vi.fn(),
+  router: { push: vi.fn() },
+}));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
 vi.mock("sonner", () => ({ toast: api.toast }));
 vi.mock("@/web/api/deploys", () => ({
   createDeployTarget: api.createDeployTarget,
@@ -45,11 +54,11 @@ vi.mock("@/web/api/project-sources", () => ({
 vi.mock("@/web/api/variables", () => ({ setEnvFileManaged: vi.fn() }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useRouter: () => runToasts.router,
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
 }));
-vi.mock("@/components/live-run-dialog", () => ({ LiveRunDialog: () => null }));
 vi.mock(
   "../web/routes/$locale/_app/-components/env/deploys/deploy-lock",
   () => ({ DeployLockControl: () => null, useDeployLock: () => ({}) })

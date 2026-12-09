@@ -60,7 +60,7 @@ describe("splitScript", () => {
     ]);
   });
 
-  it("honours backslash escapes in Postgres E'' strings only", () => {
+  it("honors backslash escapes in Postgres E'' strings only", () => {
     expect(texts("postgres", "SELECT E'it\\'s;'; SELECT 2")).toEqual([
       "SELECT E'it\\'s;'",
       "SELECT 2",
@@ -78,7 +78,7 @@ describe("splitScript", () => {
     expect(texts("postgres", `${fn}; SELECT 3`)).toEqual([fn, "SELECT 3"]);
   });
 
-  it("honours MySQL backslash escapes, # comments and backticks", () => {
+  it("honors MySQL backslash escapes, # comments and backticks", () => {
     expect(
       texts(
         "mysql",

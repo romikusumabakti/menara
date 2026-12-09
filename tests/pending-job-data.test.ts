@@ -14,7 +14,7 @@ vi.mock("bullmq", () => ({
 process.env.REDIS_URL ??= "redis://test";
 const { pendingJobData } = await import("@/lib/queue");
 
-it("returns unfinished jobs of one name, legacy payloads normalised", async () => {
+it("returns unfinished jobs of one name, legacy payloads normalized", async () => {
   getJobs.mockResolvedValue([
     {
       name: "db/restore.requested",

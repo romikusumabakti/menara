@@ -130,7 +130,7 @@ describe("manage project groups", () => {
     expect(text).toContain("0 projects");
   });
 
-  it("moves a group up before its neighbour and down after its neighbour", async () => {
+  it("moves a group up before its neighbor and down after its neighbor", async () => {
     expect(label("Move Banking up")?.hasAttribute("disabled")).toBe(true);
     await click(label("Move Insurance up"));
     expect(api.reorder).toHaveBeenCalledWith(B, { before: A });

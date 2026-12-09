@@ -42,7 +42,7 @@ describe("copy button", () => {
   it("CopyButton keeps the muted ghost look by default", () => {
     expect(renderCopyButton()).toContain("text-muted-foreground");
   });
-  it("CopyButton outline matches its toolbar neighbours", () => {
+  it("CopyButton outline matches its toolbar neighbors", () => {
     const cls = renderCopyButton("outline");
     expect(cls).toContain("border-border");
     expect(cls).not.toContain("text-muted-foreground");

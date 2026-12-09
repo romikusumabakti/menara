@@ -117,10 +117,13 @@ describe("contextListLabel", () => {
     });
   });
 
-  it("drops the project prefix an environment name repeats", () => {
+  it("keeps the stored environment name", () => {
     expect(
       contextListLabel({ ...row, environmentName: "Kestrel Membership Dev 1" })
-    ).toEqual({ label: "Kestrel Membership · Dev 1", deleted: false });
+    ).toEqual({
+      label: "Kestrel Membership · Kestrel Membership Dev 1",
+      deleted: false,
+    });
   });
 
   it("keeps the project name for a deleted environment and marks it", () => {

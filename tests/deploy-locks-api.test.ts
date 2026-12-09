@@ -146,7 +146,7 @@ vi.mock("@/lib/deploy/repository", async () => {
     insertDeployLock: vi.fn(async (lock: NonNullable<typeof store.lock>) => {
       if (store.lock) return null;
       store.lock = { ...lock };
-      return { held: [], cancelled: [] };
+      return { held: [], canceled: [] };
     }),
     updateDeployLock: vi.fn(
       async (

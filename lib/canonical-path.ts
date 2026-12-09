@@ -1,7 +1,7 @@
 import { RESERVED_PROJECT_KEYS } from "@/lib/reserved-paths";
 
 // Projects sit at the root of the URL space (`/[KEY]`, `/[KEY]/[envSlug]/…`).
-// Keys are stored uppercase, slugs lowercase, and both lookups normalise their
+// Keys are stored uppercase, slugs lowercase, and both lookups normalize their
 // input — so `/tmem/DEV` would serve the same page as `/TMEM/dev` under a second
 // URL. The proxy redirects to the canonical casing instead of answering on both.
 // Dependency-free so it runs in the edge middleware.

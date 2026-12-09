@@ -23,6 +23,7 @@ import {
   uuidSchema,
 } from "@/lib/validation";
 import { CodedHTTPException, notFound } from "@/server/errors";
+import { requireBackendService } from "@/server/services/backend-guard";
 
 // Run descriptions are read in the audit log, so instants go in as
 // `yyyy-MM-dd HH:mm <zone>` in the app zone rather than raw ISO strings.
@@ -79,6 +80,9 @@ const API_TIMEOUT_MS = 30_000;
 // Validate + auth + load the environment for a mock-time action in one place. The
 // API URL/key come from the loaded (trusted) DB record, never the client — so
 // the server-side `fetch` below can't be redirected to an attacker URL (SSRF).
+// Mock time acts on the backend (its clock API, or its server's clock), so an
+// environment without a backend service is refused here with the coded 409
+// `noBackendService`; past this check every helper may read backendService().
 async function requireEnvironment(
   scope: AccessScope,
   environmentId: string,
@@ -95,6 +99,7 @@ async function requireEnvironment(
   await requireProjectPermissionIn(scope, { environmentId }, perms);
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) return { ok: false, error: "Environment not found" };
+  await requireBackendService(environment);
   return { ok: true, environment, userId: scope.userId };
 }
 
@@ -185,7 +190,7 @@ async function recordAudit(
 async function recordClockActivity(
   environment: EnvironmentWithServers,
   userId: string,
-  action: "travelled" | "frozen" | "advanced" | "reset",
+  action: "traveled" | "frozen" | "advanced" | "reset",
   data: Record<string, string>,
   runId?: string,
   via?: WriteVia
@@ -331,7 +336,7 @@ async function travelClockIn(
   await recordClockActivity(
     ctx.environment,
     ctx.userId,
-    "travelled",
+    "traveled",
     { target },
     undefined,
     via
@@ -468,7 +473,7 @@ async function mockProjectTimeLegacyIn(
     await recordClockActivity(
       ctx.environment,
       ctx.userId,
-      "travelled",
+      "traveled",
       { target: mockedAt, legacy: "true" },
       runId,
       via

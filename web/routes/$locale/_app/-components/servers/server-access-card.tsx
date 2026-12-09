@@ -24,8 +24,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useKeyErrorMessage } from "@/hooks/use-key-error-message";
@@ -311,16 +311,19 @@ function PasswordOnceDialog({
               {t("passwordOnceDescription", { username })}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="server-key-password">{t("passwordLabel")}</Label>
+          <Field>
+            <FieldLabel htmlFor="server-key-password">
+              {t("passwordLabel")}
+            </FieldLabel>
             <PasswordInput
               id="server-key-password"
               autoComplete="off"
               autoFocus
+              required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-          </div>
+          </Field>
           <DialogFooter>
             <Button
               type="button"
@@ -379,8 +382,8 @@ function KeyInstallCheck({ server }: { server: ServerRow }) {
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border bg-muted/30 p-4">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="server-ssh-from">{tForm("sshFrom")}</Label>
+      <Field>
+        <FieldLabel htmlFor="server-ssh-from">{tForm("sshFrom")}</FieldLabel>
         <Input
           id="server-ssh-from"
           name="sshFrom"
@@ -389,10 +392,8 @@ function KeyInstallCheck({ server }: { server: ServerRow }) {
           value={from}
           onChange={(e) => setFrom(e.target.value)}
         />
-        <p className="text-sm text-muted-foreground">
-          {tForm("sshFromDescription")}
-        </p>
-      </div>
+        <FieldDescription>{tForm("sshFromDescription")}</FieldDescription>
+      </Field>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">{tForm("installCommand")}</span>
         {typed.length === 0 ? (

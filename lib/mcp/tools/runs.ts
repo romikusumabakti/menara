@@ -5,6 +5,7 @@ import { safeText } from "@/lib/assistant/tools/data-shared";
 import { runUrl } from "@/lib/assistant/tools/links";
 import { db } from "@/lib/db";
 import { environments, projects, runs } from "@/lib/db/schema";
+import { runActorLabel } from "@/lib/deploy/run-actor";
 import { getRunSnapshotFor } from "@/server/services/runs";
 import { ToolRefusal, type ToolSpec, type ViewerRef } from "../tool-kit";
 
@@ -27,7 +28,7 @@ export const getRunSpec = {
   name: "get_run",
   title: "Get run",
   description:
-    "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, and the tail of its log (secrets redacted). Only runs of projects you can see.",
+    "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, the tail of its log (secrets redacted), and runUrl, the run's page in Menara with its live log. Only runs of projects you can see.",
   input: runInput,
 } as const satisfies ToolSpec<typeof runInput>;
 
@@ -59,6 +60,12 @@ export async function getRunCore(
     kind: where?.kind ?? null,
     description: snapshot.description,
     status: snapshot.status,
+    // Who started it, as the run page and History show it.
+    actor: runActorLabel({
+      userName: snapshot.user?.name,
+      autoUserName: snapshot.autoUser?.name,
+      triggeredBy: snapshot.triggeredBy,
+    }),
     startedAt: snapshot.runAt.toISOString(),
     finishedAt: snapshot.completedAt?.toISOString() ?? null,
     error:
@@ -71,6 +78,6 @@ export async function getRunCore(
         : null,
     log: tail.log,
     logTruncated: tail.truncated,
-    runUrl: where ? runUrl(where.projectKey, where.slug) : null,
+    runUrl: where ? runUrl(where.projectKey, where.slug, snapshot.id) : null,
   };
 }

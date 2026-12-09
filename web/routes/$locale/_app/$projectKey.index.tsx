@@ -117,7 +117,7 @@ function ProjectOverviewPage() {
         }
       />
 
-      <div className="flex flex-1 min-h-0 flex-col gap-4">
+      <div className="flex flex-col gap-4">
         {project.environments.length === 0 ? (
           <Empty className="shrink-0 flex-none border border-dashed">
             <EmptyHeader>
@@ -149,7 +149,7 @@ function ProjectPending() {
   return (
     <>
       <PageHeaderSkeleton />
-      <div className="flex flex-1 min-h-0 flex-col gap-4">
+      <div className="flex flex-col gap-4">
         <Card className="py-0 overflow-hidden">
           <CardContent className="p-0">
             <ul className="flex flex-col divide-y">

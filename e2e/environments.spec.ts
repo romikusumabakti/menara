@@ -157,3 +157,32 @@ test("project page lists environments as rows in kind order", async ({
   );
   expect(clipped).toBe(false);
 });
+
+test("a long environment list on the project page scrolls with the page", async ({
+  page,
+}) => {
+  const key = "ELNG";
+  await seedEnvironment(
+    page.request,
+    key,
+    Array.from({ length: 20 }, (_, i) => ({
+      name: `Env ${String(i + 1).padStart(2, "0")}`,
+    }))
+  );
+
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto(`/en/${key}`);
+  const rows = page.locator("main li");
+  await expect(rows).toHaveCount(20);
+  const last = rows.last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+
+  // The card is not clipped: it is as tall as all its rows.
+  const card = page.locator("main [data-slot=card]");
+  const cardHeight = (await card.boundingBox())?.height ?? 0;
+  const rowsHeight = await rows.evaluateAll((els) =>
+    els.reduce((sum, el) => sum + el.getBoundingClientRect().height, 0)
+  );
+  expect(cardHeight).toBeGreaterThanOrEqual(rowsHeight);
+});

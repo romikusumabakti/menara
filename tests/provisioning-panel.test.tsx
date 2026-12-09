@@ -214,17 +214,15 @@ describe("ProvisioningPanelView", () => {
     expect(html).not.toContain(">Provision<");
   });
 
-  it("provisioning shows progress inline and links to the run page", () => {
+  it("provisioning shows progress inline, without a second View log", () => {
     const html = view({
-      steps: [step(0, "running")],
+      steps: [step(0, "running", { lastRunId: "run-0" })],
       activeRunId: "run-1",
     });
     expect(html).toMatch(/<button[^>]*disabled[^>]*>.*Provisioning…/);
     expect(html).toContain("live-run run-1");
     expect(html).not.toContain('role="dialog"');
-    expect(html).toMatch(
-      /<a[^>]*href="\/ACME\/qa\/history\/run-1"[^>]*>.*View log/
-    );
+    expect(html).not.toContain("View log");
   });
 
   it("links the last failed run's page without the live log once no run is active", () => {

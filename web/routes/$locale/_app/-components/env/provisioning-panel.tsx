@@ -285,11 +285,13 @@ export function ProvisioningPanelView({
   const rows = provisioningRows(plan, steps);
   const failed = rows.some((row) => row.status === "failed");
   const busy = activeRunId !== null || starting;
-  const logRunId =
-    activeRunId ??
-    rows.findLast((row) => row.status === "failed" && row.runId)?.runId ??
-    rows.findLast((row) => row.runId)?.runId ??
-    null;
+  // View log opens the last run's page once no run is active; while one
+  // runs, its log is already inline below and needs no second entry point.
+  const logRunId = activeRunId
+    ? null
+    : (rows.findLast((row) => row.status === "failed" && row.runId)?.runId ??
+      rows.findLast((row) => row.runId)?.runId ??
+      null);
 
   return (
     <Card>
@@ -350,7 +352,7 @@ export function ProvisioningPanelView({
           </ol>
         )}
         {activeRunId && (
-          // Progress inline while it runs; View log opens the run's page.
+          // Progress inline while it runs; View log returns once it ends.
           <LiveRunPanel
             key={activeRunId}
             runId={activeRunId}

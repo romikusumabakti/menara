@@ -104,7 +104,10 @@ function LocaleLayout() {
                 did under Next: state built from the old messages (a form's
                 validation copy, an open menu) starts over in the new one. */}
             <Outlet key={locale} />
-            <Toaster />
+            {/* Sonner spaces the text and an action (View log) by its 6px
+                toast gap only, so a long description ran up to the button;
+                the content's end padding gives it room. */}
+            <Toaster toastOptions={{ classNames: { content: "pe-2" } }} />
           </NavigationGuardProvider>
         </DialogProvider>
       </ThemeProvider>

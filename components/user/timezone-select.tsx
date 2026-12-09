@@ -17,7 +17,9 @@ export function TimezoneSelect({
   value,
   defaultZone,
   onChange,
+  id,
 }: {
+  id?: string;
   value: string | null;
   defaultZone: string;
   onChange: (zone: string | null) => void;
@@ -45,6 +47,7 @@ export function TimezoneSelect({
       <ComboboxTrigger
         render={
           <Button
+            id={id}
             variant="outline"
             className="w-full justify-between font-normal"
           />

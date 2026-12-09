@@ -1878,6 +1878,7 @@
     "cannotOffboardLastAdmin": "Admin terakhir tidak bisa dihapus",
     "jira_unavailable": "Jira sedang tidak tersedia.",
     "knowledgeVisibilityInvalid": "Pilih hanya role dari daftar. Admin selalu bisa melihat semua koleksi.",
+    "backendFieldsRequired": "Server, tipe service, dan nama service wajib diisi semua untuk menambahkan backend.",
     "environmentKindProductionAdminOnly": "Hanya admin yang bisa menandai environment sebagai produksi atau mengubah jenis environment produksi.",
     "environmentSlugInvalid": "Gunakan 1–40 huruf kecil, angka, dan tanda hubung tunggal, tidak diawali atau diakhiri tanda hubung.",
     "environmentSlugReserved": "Nama URL ini dipakai salah satu halaman proyek. Pilih nama lain.",

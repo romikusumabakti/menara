@@ -1878,6 +1878,7 @@
     "cannotOffboardLastAdmin": "لا يمكن إزالة آخر مسؤول",
     "jira_unavailable": "Jira غير متاح حاليًا.",
     "knowledgeVisibilityInvalid": "اختر الأدوار من القائمة فقط. يرى المسؤولون جميع المجموعات دائمًا.",
+    "backendFieldsRequired": "يلزم تحديد الخادم ونوع الخدمة واسم الخدمة معًا لإضافة واجهة خلفية.",
     "environmentKindProductionAdminOnly": "يمكن للمسؤول فقط تمييز بيئة على أنها بيئة إنتاج أو تغيير نوع بيئة إنتاج.",
     "environmentSlugInvalid": "استخدم من 1 إلى 40 حرفًا لاتينيًا صغيرًا وأرقامًا وشرطات مفردة، دون أن يبدأ أو ينتهي بشرطة.",
     "environmentSlugReserved": "اسم الرابط هذا هو إحدى صفحات المشروع نفسه. اختر اسمًا آخر.",

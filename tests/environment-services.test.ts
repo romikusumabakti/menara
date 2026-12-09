@@ -307,6 +307,46 @@ describe("updateEnvironment with optional services", () => {
   });
 });
 
+describe("updateEnvironment backend", () => {
+  const withoutBackend = () => {
+    state.stored.services = state.stored.services.filter(
+      (s) => s.role !== "backend"
+    );
+  };
+
+  it("adds a backend to an environment without one", async () => {
+    withoutBackend();
+    const result = await updateEnvironment(ENV_ID, { ...backend });
+    expect(result.success).toBe(true);
+    expect(rolesInserted()).toEqual(["backend"]);
+  });
+
+  it("refuses partial backend fields when none is stored", async () => {
+    withoutBackend();
+    const result = await updateEnvironment(ENV_ID, {
+      backendServiceName: "api",
+      name: "Renamed",
+    });
+    expect(result).toEqual({
+      success: false,
+      message: "backendFieldsRequired",
+    });
+    expect(state.calls).toEqual([]);
+  });
+
+  it("patches an existing backend as before", async () => {
+    const result = await updateEnvironment(ENV_ID, {
+      backendServiceName: "api2",
+    });
+    expect(result.success).toBe(true);
+    expect(rolesInserted()).toEqual([]);
+    const updatedRoles = state.calls
+      .filter((c) => c.op === "update" && Array.isArray(c.where))
+      .map((c) => (c.where as unknown[])[1]);
+    expect(updatedRoles).toEqual(["backend"]);
+  });
+});
+
 describe("insertEnvironmentIn project sources", () => {
   const input = {
     projectId: UUID,

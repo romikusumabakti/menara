@@ -156,7 +156,10 @@ function dbServiceValues(d: EnvironmentUpdate): ServiceValues | undefined {
   };
 }
 
-function backendServiceValues(d: EnvironmentInput): ServiceValues {
+function backendServiceValues(d: EnvironmentUpdate): ServiceValues | undefined {
+  if (!(d.backendServerId && d.backendServiceType && d.backendServiceName)) {
+    return undefined;
+  }
   return {
     role: "backend",
     serverId: d.backendServerId,
@@ -630,10 +633,18 @@ const BINDING_FIELDS = {
   frontend: ["frontendServerId", "frontendServiceName"],
 } as const satisfies Record<ServiceRole, readonly [string, string]>;
 
-function bindingFlag(input: EnvironmentUpdate, role: ServiceRole) {
+// Backend has no flag (environments made through the form always have one):
+// a payload that carries all its required fields while none is stored adds it.
+function bindingFlag(
+  input: EnvironmentUpdate,
+  role: ServiceRole,
+  stored: EnvironmentWithServers
+) {
   if (role === "db") return input.hasDatabase;
   if (role === "frontend") return input.hasFrontend;
-  return undefined;
+  return !hasService(stored, "backend") && backendServiceValues(input)
+    ? true
+    : undefined;
 }
 
 // The bindings an update leaves the environment with: stored services patched
@@ -644,7 +655,7 @@ function updatedBindings(
 ): Binding[] {
   const bindings: Binding[] = [];
   for (const role of ["db", "backend", "frontend"] as const) {
-    const flag = bindingFlag(input, role);
+    const flag = bindingFlag(input, role, stored);
     const service = findService(stored, role);
     if (flag === false || (!service && flag !== true)) continue;
     const [serverKey, nameKey] = BINDING_FIELDS[role];
@@ -825,7 +836,7 @@ function changesBindings(
 ): boolean {
   return (["db", "backend", "frontend"] as const).some((role) => {
     const service = findService(stored, role);
-    if (bindingFlag(input, role) === true && !service) return true;
+    if (bindingFlag(input, role, stored) === true && !service) return true;
     const [serverKey, nameKey] = BINDING_FIELDS[role];
     return (
       (input[serverKey] !== undefined &&
@@ -1212,7 +1223,8 @@ function addsService(
   stored: EnvironmentWithServers
 ): boolean {
   return (["db", "backend", "frontend"] as const).some(
-    (role) => bindingFlag(input, role) === true && !findService(stored, role)
+    (role) =>
+      bindingFlag(input, role, stored) === true && !findService(stored, role)
   );
 }
 
@@ -1292,6 +1304,16 @@ async function updateEnvironmentAs(
       "environmentKindProductionAdminOnly",
       t("environmentKindProductionAdminOnly")
     );
+  }
+  // Backend fields without a stored backend must be complete: a partial set
+  // would be a silent no-op (nothing to patch) or half a binding.
+  if (
+    !hasService(stored, "backend") &&
+    Object.keys(backendServicePatch(input)).length > 0 &&
+    !backendServiceValues(input)
+  ) {
+    const t = await getServerTranslator("actionErrors");
+    return { success: false, message: t("backendFieldsRequired") };
   }
   const removesService =
     (input.hasDatabase === false && hasService(stored, "db")) ||
@@ -1413,11 +1435,20 @@ async function updateEnvironmentAs(
         missingMessage: "Frontend fields are required",
       },
     ];
-    const servicePatches: { role: ServiceRole; patch: object }[] = [
-      { role: "backend", patch: backendServicePatch(input) },
-    ];
+    const servicePatches: { role: ServiceRole; patch: object }[] = [];
     const removeRoles: ServiceRole[] = [];
     const insertValues: ServiceValues[] = [];
+    // Backend: patched when stored, inserted when missing and complete (the
+    // incomplete case was refused above).
+    const backendValues = backendServiceValues(input);
+    if (hasService(stored, "backend")) {
+      servicePatches.push({
+        role: "backend",
+        patch: backendServicePatch(input),
+      });
+    } else if (backendValues) {
+      insertValues.push(backendValues);
+    }
     for (const { role, flag, values, patch, missingMessage } of optional) {
       if (flag === false) {
         removeRoles.push(role);

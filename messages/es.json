@@ -1878,6 +1878,7 @@
     "cannotOffboardLastAdmin": "No se puede quitar al último administrador",
     "jira_unavailable": "Jira no está disponible ahora.",
     "knowledgeVisibilityInvalid": "Elige solo roles de la lista. Los administradores siempre ven todas las colecciones.",
+    "backendFieldsRequired": "Se requieren el servidor, el tipo de servicio y el nombre del servicio para añadir un backend.",
     "environmentKindProductionAdminOnly": "Solo un administrador puede marcar un entorno como producción o cambiar el tipo de un entorno de producción.",
     "environmentSlugInvalid": "Usa de 1 a 40 letras minúsculas, dígitos y guiones simples, sin empezar ni terminar con guion.",
     "environmentSlugReserved": "Este nombre de URL es una de las páginas del propio proyecto. Elige otro.",

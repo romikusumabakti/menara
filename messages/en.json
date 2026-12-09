@@ -1878,6 +1878,7 @@
     "cannotOffboardLastAdmin": "The last admin can't be removed",
     "jira_unavailable": "Jira is not available right now.",
     "knowledgeVisibilityInvalid": "Choose only roles from the list. Admins always see every collection.",
+    "backendFieldsRequired": "Server, service type and service name are all required to add a backend.",
     "environmentKindProductionAdminOnly": "Only an admin can mark an environment as production or change a production environment's kind.",
     "environmentSlugInvalid": "Use 1–40 lowercase letters, digits and single hyphens, not starting or ending with a hyphen.",
     "environmentSlugReserved": "This URL name is one of the project's own pages. Choose another.",

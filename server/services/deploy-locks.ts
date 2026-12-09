@@ -140,7 +140,8 @@ export async function getDeployLockStateFor(
 
 /**
  * Locks the environment's deploys, or changes the reason and expiry of a lock
- * the caller may unlock. The reason is optional (blank is none). The expiry
+ * the caller may unlock. The reason is optional: blank is none, and when
+ * changing a lock an omitted reason keeps the current one. The expiry
  * defaults to 17:00 Asia/Jakarta (now + 2 h after 16:00), at most 7 days
  * ahead. An expired lock still in place is released first, so its held
  * builds deploy as they would have on the sweep.
@@ -179,7 +180,7 @@ export async function lockEnvironmentFor(
     if (!parsed.success) badRequest(t("deployLockExpiryInvalid"));
     expiresAt = parsed.data;
   }
-  const lock = { reason: reason.data, expiresAt };
+  let lock = { reason: reason.data, expiresAt };
 
   let action = "deployLock.locked";
   const existing = await getDeployLock(environmentId);
@@ -189,6 +190,8 @@ export async function lockEnvironmentFor(
         message: await deployLockedMessage(existing),
       });
     }
+    // An omitted reason keeps the current one; a blank one clears it.
+    if (input.reason === undefined) lock = { ...lock, reason: existing.reason };
     if (!(await updateDeployLock(environmentId, existing.createdAt, lock))) {
       throw new HTTPException(409, { message: t("deployLockChanged") });
     }

@@ -463,6 +463,31 @@ describe("PUT deploy-lock (optional reason)", () => {
     );
   });
 
+  it("keeps the reason when updating without one", async () => {
+    setLock(MAINTAINER);
+    const res = await send("PUT", lockPath, { expiresAt: LATER.toISOString() });
+    expect(res.status).toBe(200);
+    expect(store.lock).toMatchObject({
+      reason: "UAT with the client",
+      expiresAt: LATER,
+    });
+    expect((await res.json()).lock.reason).toBe("UAT with the client");
+    expect(activity.recordActivity.mock.calls[0]?.[0]).toMatchObject({
+      action: "deployLock.updated",
+      data: { reason: "UAT with the client" },
+    });
+  });
+
+  it("clears the reason with a blank one", async () => {
+    for (const reason of ["", "   "]) {
+      setLock(MAINTAINER);
+      const res = await send("PUT", lockPath, { reason });
+      expect(res.status).toBe(200);
+      expect(store.lock).toMatchObject({ reason: null });
+      expect((await res.json()).lock.reason).toBeNull();
+    }
+  });
+
   it("refuses someone else's reasonless lock with a 409 naming who and until when", async () => {
     setLock(OWNER, LATER, null);
     const res = await send("PUT", lockPath, { reason: "mine now" });

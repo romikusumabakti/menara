@@ -237,7 +237,8 @@ describe("list_environments", () => {
     });
   });
 
-  it("keeps 30 environments under 8 KB, 12 KB with one project's deploy state", async () => {
+  // 13 KB with deploy state since locks also name who and until when.
+  it("keeps 30 environments under 8 KB, 13 KB with one project's deploy state", async () => {
     const envs = Array.from({ length: 30 }, (_, i) =>
       env(i, {
         name: `Customer acceptance ${i}`,
@@ -269,7 +270,7 @@ describe("list_environments", () => {
     });
     for (const [project, budget] of [
       [null, 8 * 1024],
-      ["ACME", 12 * 1024],
+      ["ACME", 13 * 1024],
     ] as const) {
       const result = await executeTool(
         "list_environments",
@@ -280,6 +281,31 @@ describe("list_environments", () => {
       const size = JSON.stringify(result.ok && result.data).length;
       expect(size, String(project)).toBeLessThan(budget);
     }
+  });
+
+  it("says who locked an environment and until when, also without a reason", async () => {
+    const cores = fakeCores([env(1, { slug: "uat", name: "UAT" })]);
+    cores.listDeployTargets.mockResolvedValue([]);
+    cores.getDeployLockState.mockResolvedValue({
+      lock: {
+        lockedBy: { id: "u2", name: "Sari" },
+        reason: null,
+        expiresAt: new Date("2026-11-20T10:00:00Z"),
+      },
+      heldCount: 0,
+    });
+    const result = await executeTool(
+      "list_environments",
+      { project: "acme" },
+      contextFor(engineer, cores)
+    );
+    const [entry] = (result as { data: { environments: { lock: object }[] } })
+      .data.environments;
+    expect(entry?.lock).toEqual({
+      locked: true,
+      by: "Sari",
+      expiresAt: "2026-11-20T10:00:00Z",
+    });
   });
 
   it("adds each environment's last deploy and lock only for one project", async () => {

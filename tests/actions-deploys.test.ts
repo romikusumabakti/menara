@@ -8,6 +8,7 @@ import type {
   EnvironmentKind,
 } from "@/lib/actions/types";
 import { REDACTED_LINE } from "@/lib/assistant/secret-filter";
+import type { DeployLockWithLocker } from "@/lib/deploy/repository";
 import type { ProjectRole } from "@/lib/permissions";
 
 // The Deploys area for agents (batch 12a Task 10): the scope-taking cores
@@ -122,7 +123,7 @@ const repo = vi.hoisted(() => ({
   deleteTarget: vi.fn(async () => {}),
   listTargetDirsOnMachine: vi.fn(async () => []),
   supersedeHeldDeployments: vi.fn(async () => {}),
-  getDeployLock: vi.fn(async (): Promise<unknown> => null),
+  getDeployLock: vi.fn(async (): Promise<DeployLockWithLocker | null> => null),
   insertDeployLock: vi.fn(async () => ({ held: [], canceled: [] })),
   countHeldDeployments: vi.fn(async () => 0),
   getEnvironmentForLock: vi.fn(async () => ({

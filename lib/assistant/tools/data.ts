@@ -295,7 +295,7 @@ const environmentArg = str(
 /** Tools every viewer gets, in order. */
 const ALWAYS = {
   list_environments: {
-    description: `List the Menara environments the user can see (at most ${MAX_ENVIRONMENTS}): reference ("PROJECTKEY/slug"), name, kind, URL, owner. With a project, each environment also has its last deploy (status, time, tag) and whether deploys are locked; without one these are left out, so pass a project or use get_environment_status. Database data only; use get_environment_status for live service state and running versions.`,
+    description: `List the Menara environments the user can see (at most ${MAX_ENVIRONMENTS}): reference ("PROJECTKEY/slug"), name, kind, URL, owner. With a project, each environment also has its last deploy (status, time, tag) and whether deploys are locked (by whom, until when, and why if a reason was given); without one these are left out, so pass a project or use get_environment_status. Database data only; use get_environment_status for live service state and running versions.`,
     inputSchema: z.strictObject({
       project: nullable(
         z.string(),
@@ -667,7 +667,14 @@ async function environmentDeployState(
           }
         : {}),
       lock: lock.lock
-        ? compact({ locked: true, reason: safeText(lock.lock.reason).text })
+        ? compact({
+            locked: true,
+            // The name only (no profile link) keeps the overview small;
+            // get_environment_status links the person.
+            by: lock.lock.lockedBy?.name || null,
+            reason: safeText(lock.lock.reason).text,
+            expiresAt: iso(lock.lock.expiresAt),
+          })
         : { locked: false },
     };
   } catch (error) {

@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Trash2, UserPlus } from "lucide-react";
+import { Trash, UserPlus } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -191,7 +191,7 @@ export function ProjectMembersClient({
                         className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                         onClick={() => confirmRemove(m)}
                       >
-                        <Trash2 className="size-4" />
+                        <Trash className="size-4" />
                       </Button>
                     </TooltipHint>
                   </TableCell>

@@ -5,13 +5,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
-  MoreHorizontal,
+  Ellipsis,
   Pencil,
   Pin,
   PinOff,
   Plus,
   Search,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -259,7 +259,7 @@ export function ConversationList({
             />
           }
         >
-          <MoreHorizontal />
+          <Ellipsis />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" finalFocus={renameAfterClose !== c.id}>
           <DropdownMenuItem
@@ -279,7 +279,7 @@ export function ConversationList({
             variant="destructive"
             onClick={() => setDeleting(c)}
           >
-            <Trash2 />
+            <Trash />
             {t("deleteChat")}
           </DropdownMenuItem>
         </DropdownMenuContent>

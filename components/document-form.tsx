@@ -1,4 +1,4 @@
-import { Folder, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
+import { Ellipsis, Folder, LoaderCircle, Trash } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
@@ -287,7 +287,7 @@ export function DocumentForm({
             {tCommon("cancel")}
           </Button>
           <Button size="sm" onClick={onSubmit} disabled={!canSubmit}>
-            {isPending && <Loader2 className="size-4 animate-spin" />}
+            {isPending && <LoaderCircle className="size-4 animate-spin" />}
             {tCommon("save")}
           </Button>
 
@@ -304,7 +304,7 @@ export function DocumentForm({
                     />
                   }
                 >
-                  <MoreHorizontal className="size-4" />
+                  <Ellipsis className="size-4" />
                 </DropdownMenuTrigger>
               </TooltipHint>
               <DropdownMenuContent align="end">
@@ -312,7 +312,7 @@ export function DocumentForm({
                   variant="destructive"
                   onClick={() => setConfirmOpen(true)}
                 >
-                  <Trash2 className="size-4" />
+                  <Trash className="size-4" />
                   {tCommon("delete")}
                 </DropdownMenuItem>
               </DropdownMenuContent>

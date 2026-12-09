@@ -1,6 +1,11 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
-import { AlertTriangle, FileQuestion, Home, RotateCcw } from "lucide-react";
+import {
+  FileQuestionMark,
+  House,
+  RotateCcw,
+  TriangleExclamationPoint,
+} from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -25,7 +30,7 @@ export function LocaleErrorContent({ error, reset }: ErrorComponentProps) {
     <div className="flex flex-1 items-center justify-center py-12">
       <div className="flex flex-col items-center gap-4 text-center max-w-md">
         <div className="size-12 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-          <AlertTriangle className="size-6" />
+          <TriangleExclamationPoint className="size-6" />
         </div>
         <h1 className="text-xl font-semibold">{t("errorTitle")}</h1>
         <p className="text-sm text-muted-foreground">{t("errorDescription")}</p>
@@ -45,7 +50,7 @@ export function LocaleErrorContent({ error, reset }: ErrorComponentProps) {
             nativeButton={false}
             variant="outline"
           >
-            <Home className="size-4" />
+            <House className="size-4" />
             {t("backToHome")}
           </Button>
           <Button
@@ -71,7 +76,7 @@ export function LocaleNotFoundContent() {
     <div className="flex flex-1 items-center justify-center py-12">
       <div className="flex flex-col items-center gap-4 text-center max-w-md">
         <div className="size-12 rounded-full bg-muted text-muted-foreground flex items-center justify-center">
-          <FileQuestion className="size-6" />
+          <FileQuestionMark className="size-6" />
         </div>
         <h1 className="text-xl font-semibold">{t("notFoundTitle")}</h1>
         <p className="text-sm text-muted-foreground">
@@ -82,7 +87,7 @@ export function LocaleNotFoundContent() {
           nativeButton={false}
           className="mt-2"
         >
-          <Home className="size-4" />
+          <House className="size-4" />
           {t("backToHome")}
         </Button>
       </div>

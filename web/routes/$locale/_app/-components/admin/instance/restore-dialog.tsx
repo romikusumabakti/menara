@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, RotateCcw } from "lucide-react";
+import { LoaderCircle, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -103,7 +103,10 @@ export function RestoreDialog({
               disabled={sending || typed !== instance}
             >
               {sending && (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <LoaderCircle
+                  data-icon="inline-start"
+                  className="animate-spin"
+                />
               )}
               {t("confirm")}
             </Button>

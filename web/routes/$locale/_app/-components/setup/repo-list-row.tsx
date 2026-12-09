@@ -1,4 +1,4 @@
-import { TriangleAlert, X } from "lucide-react";
+import { TriangleExclamationPoint, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -194,7 +194,7 @@ export function RepoListRow({
       )}
       {notNotifying && (
         <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+          <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0" />
           <span>
             {t.rich("pipelineNotNotifying", {
               code: (chunks) => (
@@ -206,7 +206,7 @@ export function RepoListRow({
       )}
       {fileMissing && (
         <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+          <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0" />
           <span>{t("pipelineFileMissing")}</span>
         </p>
       )}

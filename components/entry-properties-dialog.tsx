@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import * as React from "react";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
@@ -100,7 +100,7 @@ export default function EntryPropertiesDialog({
                 onClick={calculate}
                 disabled={counting}
               >
-                {counting ? <Loader2 className="animate-spin" /> : null}
+                {counting ? <LoaderCircle className="animate-spin" /> : null}
                 {t("calculateSize")}
               </Button>
             )}

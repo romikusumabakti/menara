@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  FileCheck2,
+  FileCheckCorner,
   FileText,
   FolderKanban,
   ImageIcon,
-  Loader2,
+  LoaderCircle,
   Paperclip,
   Pencil,
   RotateCcw,
@@ -340,7 +340,7 @@ export function MessageView({
       )}
       {pending && (
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
+          <LoaderCircle className="size-4 animate-spin" />
           {message.status === "queued" ? t("queued") : t("streaming")}
         </span>
       )}
@@ -369,7 +369,10 @@ export function MessageView({
             data-draft-chip
             className="flex w-fit items-center gap-2 rounded-lg border px-3 py-1.5 text-sm"
           >
-            <FileCheck2 className="size-4 text-muted-foreground" aria-hidden />
+            <FileCheckCorner
+              className="size-4 text-muted-foreground"
+              aria-hidden
+            />
             <span>{t("draftReady")}</span>
             <Button
               type="button"

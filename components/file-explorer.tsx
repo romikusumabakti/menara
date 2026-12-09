@@ -4,6 +4,7 @@ import {
   Columns3,
   Copy,
   Download,
+  Ellipsis,
   FileArchive,
   File as FileIcon,
   FileUp,
@@ -16,14 +17,13 @@ import {
   LayoutGrid,
   List,
   ListChecks,
-  Loader2,
-  MoreHorizontal,
+  LoaderCircle,
   Pencil,
   RefreshCw,
   Scissors,
   SquarePen,
   SquareTerminal,
-  Trash2,
+  Trash,
   Upload,
   X,
 } from "lucide-react";
@@ -1039,7 +1039,7 @@ export function FileExplorer({ source, rootLabel }: Props) {
                 aria-label={tCommon("more")}
                 onContextMenu={stopContextMenu}
               >
-                <MoreHorizontal className="size-4" />
+                <Ellipsis className="size-4" />
               </Button>
             }
           />
@@ -1058,7 +1058,7 @@ export function FileExplorer({ source, rootLabel }: Props) {
               inMultiSelection(entry) ? onDeleteSelected() : onDelete(entry)
             }
           >
-            <Trash2 className="size-4" />
+            <Trash className="size-4" />
             {tCommon("delete")}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -1082,7 +1082,7 @@ export function FileExplorer({ source, rootLabel }: Props) {
             inMultiSelection(entry) ? onDeleteSelected() : onDelete(entry)
           }
         >
-          <Trash2 className="size-4" />
+          <Trash className="size-4" />
           {tCommon("delete")}
         </ContextMenuItem>
       </>
@@ -1358,7 +1358,7 @@ export function FileExplorer({ source, rootLabel }: Props) {
                   onClick={onDeleteSelected}
                   disabled={busy}
                 >
-                  <Trash2 className="size-4" />
+                  <Trash className="size-4" />
                   {tCommon("delete")}
                 </Button>
                 <TooltipHint label={t("clearSelection")}>
@@ -1537,7 +1537,7 @@ export function FileExplorer({ source, rootLabel }: Props) {
               render={
                 <Button type="button" size="sm" disabled={busy}>
                   {busy ? (
-                    <Loader2 className="size-4 animate-spin" />
+                    <LoaderCircle className="size-4 animate-spin" />
                   ) : (
                     <Upload className="size-4" />
                   )}

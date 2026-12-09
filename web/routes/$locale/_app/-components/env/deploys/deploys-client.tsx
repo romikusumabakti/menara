@@ -1,4 +1,10 @@
-import { CircleAlert, Loader2, Plus, Rocket, Settings } from "lucide-react";
+import {
+  CircleExclamationPoint,
+  LoaderCircle,
+  Plus,
+  Rocket,
+  Settings,
+} from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
@@ -160,7 +166,7 @@ export function DeploysClient({
 
       {refreshFailed && (
         <Alert variant="destructive">
-          <CircleAlert aria-hidden />
+          <CircleExclamationPoint aria-hidden />
           <AlertDescription>{t("loadFailed")}</AlertDescription>
           {onRetry && (
             <AlertAction>
@@ -171,7 +177,10 @@ export function DeploysClient({
                 onClick={onRetry}
               >
                 {retrying && (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                  <LoaderCircle
+                    data-icon="inline-start"
+                    className="animate-spin"
+                  />
                 )}
                 {tCommon("tryAgain")}
               </Button>

@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { TriangleExclamationPoint } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -80,7 +80,7 @@ export function AssistantDbAccess({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <Alert>
-          <TriangleAlert />
+          <TriangleExclamationPoint />
           <AlertDescription>{t("warning")}</AlertDescription>
         </Alert>
         <Field orientation="horizontal">

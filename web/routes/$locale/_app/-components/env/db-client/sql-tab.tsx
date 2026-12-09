@@ -4,8 +4,8 @@ import {
   Play,
   Save,
   Square,
+  SquareDashedText,
   TextCursorInput,
-  TextSelect,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -306,7 +306,7 @@ function SqlWorkspace({
           disabled={running || script.trim() === ""}
           onClick={runSelection}
         >
-          <TextSelect data-icon="inline-start" />
+          <SquareDashedText data-icon="inline-start" />
           {t("runSelection")}
         </Button>
         <Button

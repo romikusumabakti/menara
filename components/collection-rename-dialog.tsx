@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -102,7 +102,7 @@ export function CollectionRenameDialog({
               {tCommon("cancel")}
             </Button>
             <Button type="submit" disabled={!canSave || isPending}>
-              {isPending && <Loader2 className="size-4 animate-spin" />}
+              {isPending && <LoaderCircle className="size-4 animate-spin" />}
               {tCommon("save")}
             </Button>
           </DialogFooter>

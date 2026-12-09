@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { ListTree, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ListTree, Lock, Pencil, Plus, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -159,7 +159,7 @@ export function ServiceTemplates({ componentKey }: { componentKey: string }) {
                       items={[
                         {
                           label: tVariables("delete"),
-                          icon: Trash2,
+                          icon: Trash,
                           destructive: true,
                           onSelect: () => void onDelete(template),
                         },

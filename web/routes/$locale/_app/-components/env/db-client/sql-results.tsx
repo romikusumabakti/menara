@@ -1,4 +1,4 @@
-import { AlertTriangle, Scissors } from "lucide-react";
+import { Scissors, TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
@@ -92,7 +92,7 @@ export function SqlResults({
             title={script.slice(result.start, result.end).slice(0, 500)}
           >
             {"error" in result ? (
-              <AlertTriangle className="size-4 text-destructive" />
+              <TriangleExclamationPoint className="size-4 text-destructive" />
             ) : null}
             {t("resultTab", { number: i + 1 })}
           </TabsTrigger>

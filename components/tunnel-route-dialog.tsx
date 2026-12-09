@@ -1,4 +1,4 @@
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { LoaderCircle, TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -231,7 +231,7 @@ export function TunnelRouteDialog({
 
           {selected && !selected.reachable && (
             <Alert variant="destructive">
-              <AlertTriangle className="size-4" />
+              <TriangleExclamationPoint className="size-4" />
               <AlertDescription className="flex flex-col items-start gap-2">
                 {t("originUnreachableWarning", {
                   container: tunnel.containerName,
@@ -248,7 +248,9 @@ export function TunnelRouteDialog({
                     disabled={attaching}
                     onClick={() => onAttach(selected.networks[0] as string)}
                   >
-                    {attaching && <Loader2 className="size-4 animate-spin" />}
+                    {attaching && (
+                      <LoaderCircle className="size-4 animate-spin" />
+                    )}
                     {t("attachNetwork")}
                   </Button>
                 )}
@@ -258,7 +260,7 @@ export function TunnelRouteDialog({
 
           {selected?.state !== "running" && selected && (
             <Alert>
-              <AlertTriangle className="size-4" />
+              <TriangleExclamationPoint className="size-4" />
               <AlertDescription>
                 {t("originStoppedWarning", { origin: selected.name })}
               </AlertDescription>
@@ -282,7 +284,7 @@ export function TunnelRouteDialog({
             {tCommon("cancel")}
           </Button>
           <Button onClick={onSubmit} disabled={!canSubmit}>
-            {submitting && <Loader2 className="size-4 animate-spin" />}
+            {submitting && <LoaderCircle className="size-4 animate-spin" />}
             {submitting ? t("publishing") : t("publish")}
           </Button>
         </DialogFooter>

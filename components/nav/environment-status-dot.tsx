@@ -1,4 +1,8 @@
-import { CheckCircle2, CircleAlert, Loader2 } from "lucide-react";
+import {
+  CircleCheck,
+  CircleExclamationPoint,
+  LoaderCircle,
+} from "lucide-react";
 import type * as React from "react";
 import { useTranslations } from "use-intl";
 import { useRelativeTimeText } from "@/components/relative-time";
@@ -31,13 +35,17 @@ export function EnvironmentStatusDot({
   let icon: React.ReactNode;
   let label: string | null = null;
   if (activity && status === "started") {
-    icon = <Loader2 className="size-3.5 text-primary animate-spin shrink-0" />;
+    icon = (
+      <LoaderCircle className="size-3.5 text-primary animate-spin shrink-0" />
+    );
     label = t("statusRunning");
   } else if (activity && status === "failed") {
-    icon = <CircleAlert className="size-3.5 text-destructive shrink-0" />;
+    icon = (
+      <CircleExclamationPoint className="size-3.5 text-destructive shrink-0" />
+    );
     label = t("statusFailed", { relative: relativeText(activity.runAt) });
   } else if (activity && status === "success") {
-    icon = <CheckCircle2 className="size-3.5 text-success shrink-0" />;
+    icon = <CircleCheck className="size-3.5 text-success shrink-0" />;
     label = t("statusSucceeded", { relative: relativeText(activity.runAt) });
   } else {
     icon = (

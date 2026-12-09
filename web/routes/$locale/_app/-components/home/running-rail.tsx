@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { useActiveRuns } from "@/components/active-runs-provider";
@@ -34,7 +34,7 @@ export function RunningRail() {
 
   return (
     <HomeSection
-      icon={Loader2}
+      icon={LoaderCircle}
       iconClassName="animate-spin text-primary"
       title={t("running.title")}
       count={runs.length}

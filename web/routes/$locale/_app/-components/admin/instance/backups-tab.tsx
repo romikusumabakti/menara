@@ -6,8 +6,8 @@ import {
   CircleX,
   DatabaseBackup,
   KeyRound,
-  Loader2,
-  TriangleAlert,
+  LoaderCircle,
+  TriangleExclamationPoint,
 } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -96,7 +96,7 @@ export function BackupsTab() {
     <div className="flex flex-col gap-4">
       {data.destination === null && (
         <Alert>
-          <TriangleAlert className="text-amber-600 dark:text-amber-500" />
+          <TriangleExclamationPoint className="text-amber-600 dark:text-amber-500" />
           <AlertTitle>{t("notOffsiteTitle")}</AlertTitle>
           <AlertDescription>{t("notOffsiteDescription")}</AlertDescription>
         </Alert>
@@ -168,7 +168,7 @@ function VerifyKey() {
           disabled={checking || !key.trim()}
         >
           {checking && (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <LoaderCircle data-icon="inline-start" className="animate-spin" />
           )}
           {t("verifyKey")}
         </Button>
@@ -267,7 +267,7 @@ function SettingsCard({ data }: { data: InstanceBackupsData }) {
             disabled={running}
           >
             {running ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <LoaderCircle data-icon="inline-start" className="animate-spin" />
             ) : (
               <DatabaseBackup data-icon="inline-start" />
             )}
@@ -363,7 +363,10 @@ function SettingsCard({ data }: { data: InstanceBackupsData }) {
             </Button>
             <Button type="submit" disabled={loading}>
               {loading && (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <LoaderCircle
+                  data-icon="inline-start"
+                  className="animate-spin"
+                />
               )}
               {tCommon("save")}
             </Button>

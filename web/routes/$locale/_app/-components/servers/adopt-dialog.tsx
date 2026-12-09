@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { ServerForm } from "@/components/server-form";
 import { Button } from "@/components/ui/button";
@@ -72,7 +72,7 @@ export function AdoptDialog({
             </Button>
           </div>
         ) : (
-          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
         )}
       </DialogContent>
     </Dialog>

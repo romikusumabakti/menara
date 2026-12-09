@@ -1,12 +1,12 @@
 import {
-  AlertTriangle,
   CircleCheck,
   Globe,
-  Link2Off,
-  Loader2,
+  LinkHorizontalOff,
+  LoaderCircle,
   Plug,
   Plus,
-  Trash2,
+  Trash,
+  TriangleExclamationPoint,
 } from "lucide-react";
 import * as React from "react";
 import { useTransition } from "react";
@@ -119,7 +119,7 @@ export function RoutesClient({
   if (view.error) {
     return (
       <Alert variant="destructive">
-        <AlertTriangle className="size-4" />
+        <TriangleExclamationPoint className="size-4" />
         <AlertTitle>{t("readFailedTitle")}</AlertTitle>
         <AlertDescription>{view.error}</AlertDescription>
       </Alert>
@@ -147,7 +147,7 @@ export function RoutesClient({
         {canManage ? (
           <Button onClick={() => setAddOpen(true)} disabled={isPending}>
             {isPending ? (
-              <Loader2 className="size-4 animate-spin" />
+              <LoaderCircle className="size-4 animate-spin" />
             ) : (
               <Plus className="size-4" />
             )}
@@ -225,7 +225,7 @@ export function RoutesClient({
                       </Badge>
                     ) : !canManage ? (
                       <Badge variant="outline">
-                        <Link2Off className="size-3 text-destructive" />
+                        <LinkHorizontalOff className="size-3 text-destructive" />
                         {t("reachableNo")}
                       </Badge>
                     ) : (
@@ -243,7 +243,7 @@ export function RoutesClient({
                           if (network) onAttachNetwork(network);
                         }}
                       >
-                        <Link2Off className="size-3 text-destructive" />
+                        <LinkHorizontalOff className="size-3 text-destructive" />
                         {t("reachableNo")}
                       </Button>
                     )}
@@ -256,7 +256,7 @@ export function RoutesClient({
                         items={[
                           {
                             label: tCommon("delete"),
-                            icon: Trash2,
+                            icon: Trash,
                             destructive: true,
                             onSelect: () => onDelete(route),
                           },

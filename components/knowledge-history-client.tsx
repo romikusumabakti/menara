@@ -1,4 +1,4 @@
-import { Loader2, RotateCcw } from "lucide-react";
+import { LoaderCircle, RotateCcw } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -86,7 +86,7 @@ export function KnowledgeHistoryClient({
                   }
                 >
                   {isPending && restoringId === rev.id ? (
-                    <Loader2 className="size-4 animate-spin" />
+                    <LoaderCircle className="size-4 animate-spin" />
                   ) : (
                     <RotateCcw className="size-4" />
                   )}

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert, Code } from "lucide-react";
+import { CircleExclamationPoint, Code } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { BrandLogoView } from "@/components/brand-mark";
 import { buttonVariants } from "@/components/ui/button";
@@ -83,7 +83,7 @@ export function AboutDialog({
             rel="noreferrer"
             className={buttonVariants({ variant: "outline" })}
           >
-            <CircleAlert />
+            <CircleExclamationPoint />
             {t("reportIssue")}
           </a>
           <a

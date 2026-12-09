@@ -11,13 +11,13 @@ import {
   DatabaseZap,
   FolderKanban,
   HardDrive,
-  History,
   House,
   LayoutDashboard,
   type LucideIcon,
   Mail,
   PackageCheck,
   Rocket,
+  RotateCcwClock,
   Server,
   Settings,
   ShieldUser,
@@ -107,7 +107,7 @@ const environmentItems: EnvironmentItem[] = [
     icon: HardDrive,
     perm: SECTION_PERMS.storage,
   },
-  { key: "history", url: "/history", icon: History },
+  { key: "history", url: "/history", icon: RotateCcwClock },
   {
     key: "settings",
     url: "/settings",
@@ -294,7 +294,7 @@ export function AppSidebar({
   const projectIssueCount = activeProject
     ? (openCounts[activeProject.id] ?? 0)
     : 0;
-  // Live from the shared run stream: the History badge is "something is
+  // Live from the shared run stream: the RotateCcwClock badge is "something is
   // happening right now", not a stored count.
   const envRunCount = useActiveRunCount(activeEnv?.id ?? null);
   const anyRunActive = useActiveRuns().length > 0;

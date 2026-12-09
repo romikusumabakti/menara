@@ -1,4 +1,4 @@
-import { Bot, ShieldAlert } from "lucide-react";
+import { Bot, ShieldExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useNow, useTranslations } from "use-intl";
@@ -329,7 +329,7 @@ function StrongSignInGuidance({ approvalId }: { approvalId: string }) {
 
   return (
     <Alert>
-      <ShieldAlert />
+      <ShieldExclamationPoint />
       <AlertDescription className="text-foreground">
         <p>{t("refusal")}</p>
         <div className="flex flex-wrap gap-2 pt-1">

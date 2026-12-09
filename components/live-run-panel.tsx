@@ -1,9 +1,9 @@
 import {
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  CircleAlert,
-  Loader2,
+  CircleCheck,
+  CircleExclamationPoint,
+  LoaderCircle,
   RotateCcw,
   Terminal,
   X,
@@ -268,14 +268,14 @@ export function LiveRunPanel({
 
       {reconnecting && status === "started" && (
         <div className="px-4 py-2 text-xs text-muted-foreground border-b flex items-center gap-2">
-          <Loader2 className="size-3 animate-spin shrink-0" />
+          <LoaderCircle className="size-3 animate-spin shrink-0" />
           {t("reconnecting")}
         </div>
       )}
 
       {streamError && (
         <div className="px-4 py-3 text-sm text-destructive border-b flex items-center gap-2">
-          <CircleAlert className="size-4 shrink-0" />
+          <CircleExclamationPoint className="size-4 shrink-0" />
           {streamError}
         </div>
       )}
@@ -283,7 +283,7 @@ export function LiveRunPanel({
       {snapshot?.errorMessage && (
         <div className="px-4 py-3 text-sm border-b bg-destructive/5 text-destructive">
           <div className="flex items-start gap-2">
-            <CircleAlert className="size-4 shrink-0 mt-0.5" />
+            <CircleExclamationPoint className="size-4 shrink-0 mt-0.5" />
             <div className="flex flex-col gap-1 min-w-0 flex-1">
               <span className="font-medium">{t("errorLabel")}</span>
               <code className="font-mono text-sm break-all">
@@ -331,10 +331,12 @@ export function LiveRunPanel({
 
 function StatusIcon({ status }: { status: TaskStatus }) {
   if (status === "success")
-    return <CheckCircle2 className="size-5 text-success shrink-0" />;
+    return <CircleCheck className="size-5 text-success shrink-0" />;
   if (status === "failed")
-    return <CircleAlert className="size-5 text-destructive shrink-0" />;
-  return <Loader2 className="size-5 text-primary animate-spin shrink-0" />;
+    return (
+      <CircleExclamationPoint className="size-5 text-destructive shrink-0" />
+    );
+  return <LoaderCircle className="size-5 text-primary animate-spin shrink-0" />;
 }
 
 function StatusBadge({

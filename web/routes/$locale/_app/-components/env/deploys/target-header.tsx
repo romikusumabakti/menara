@@ -1,7 +1,7 @@
 import {
-  CircleAlert,
+  CircleExclamationPoint,
   GitBranch,
-  Loader2,
+  LoaderCircle,
   Lock,
   Package,
   Rocket,
@@ -155,7 +155,7 @@ export function TargetHeader({
                   onClick={() => actions.rollback()}
                 >
                   {pending?.kind === "rollback" ? (
-                    <Loader2
+                    <LoaderCircle
                       data-icon="inline-start"
                       className="animate-spin"
                     />
@@ -179,7 +179,7 @@ export function TargetHeader({
                   onClick={() => actions.deploy(latest.tag)}
                 >
                   {pending?.kind === "deploy" && pending.tag === latest.tag ? (
-                    <Loader2
+                    <LoaderCircle
                       data-icon="inline-start"
                       className="animate-spin"
                     />
@@ -336,7 +336,7 @@ function NoteLine({
       data-slot="deploy-note"
       className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-destructive"
     >
-      <CircleAlert className="size-4 shrink-0" aria-hidden />
+      <CircleExclamationPoint className="size-4 shrink-0" aria-hidden />
       <span
         title={
           d ? format.dateTime(new Date(settledAt(d)), DATE_TIME) : undefined
@@ -374,7 +374,7 @@ function FailureLine({
       data-slot="deploy-failure"
       className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-destructive"
     >
-      <CircleAlert className="size-4 shrink-0" aria-hidden />
+      <CircleExclamationPoint className="size-4 shrink-0" aria-hidden />
       <span title={format.dateTime(new Date(settledAt(d)), DATE_TIME)}>
         {t("failureLine", { tag: failure.tag, time: relative(settledAt(d)) })}
       </span>

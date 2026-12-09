@@ -5,12 +5,12 @@ import {
   FileText,
   KeyRound,
   ListPlus,
-  Loader2,
+  LoaderCircle,
   Lock,
   Pencil,
   Plus,
   RefreshCw,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -287,7 +287,10 @@ export function VariablesClient({
               onClick={onReveal}
             >
               {busy === "reveal" ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <LoaderCircle
+                  data-icon="inline-start"
+                  className="animate-spin"
+                />
               ) : revealed ? (
                 <EyeOff data-icon="inline-start" />
               ) : (
@@ -304,7 +307,10 @@ export function VariablesClient({
               onClick={() => onApplyTemplate()}
             >
               {busy === "template" ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <LoaderCircle
+                  data-icon="inline-start"
+                  className="animate-spin"
+                />
               ) : (
                 <ListPlus data-icon="inline-start" />
               )}
@@ -508,7 +514,7 @@ function VariableActions({
           : []),
         {
           label: t("delete"),
-          icon: Trash2,
+          icon: Trash,
           onSelect: onDelete,
           destructive: true,
           disabled: variable.escrow,

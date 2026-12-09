@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { CircleAlert } from "lucide-react";
+import { CircleExclamationPoint } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { AuthShell } from "@/components/auth-shell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -63,7 +63,7 @@ function ConsentError({ error }: { error?: unknown }) {
   return (
     <AuthShell title={t("errorTitle")}>
       <Alert variant="destructive">
-        <CircleAlert />
+        <CircleExclamationPoint />
         <AlertDescription>{message}</AlertDescription>
       </Alert>
     </AuthShell>

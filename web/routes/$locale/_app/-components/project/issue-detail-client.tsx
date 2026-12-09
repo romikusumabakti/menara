@@ -7,8 +7,8 @@ import {
   Eye,
   Paperclip,
   RotateCw,
-  Trash2,
-  TriangleAlert,
+  Trash,
+  TriangleExclamationPoint,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -604,7 +604,7 @@ function IssueDetailView({
         >
           {conflict ? (
             <Alert>
-              <TriangleAlert />
+              <TriangleExclamationPoint />
               <AlertTitle>{t("conflictTitle")}</AlertTitle>
               <AlertDescription>
                 <p>{t("conflictBody")}</p>
@@ -873,7 +873,7 @@ function IssueDetailView({
                           aria-label={t("attachmentDelete")}
                           onClick={() => onDeleteAttachment(a.id)}
                         >
-                          <Trash2 className="size-4 text-destructive" />
+                          <Trash className="size-4 text-destructive" />
                         </Button>
                       </TooltipHint>
                     ) : null}

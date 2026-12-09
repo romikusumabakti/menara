@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -184,7 +184,7 @@ function SourceCard({
       disabled={source.inUse || isPending}
       onClick={confirmRemove}
     >
-      <Trash2 className="size-4" />
+      <Trash className="size-4" />
       {t("remove")}
     </Button>
   );

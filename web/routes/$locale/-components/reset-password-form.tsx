@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CircleAlert } from "lucide-react";
+import { CircleExclamationPoint } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -62,7 +62,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       <FieldGroup>
         {submitError && (
           <Alert variant="destructive">
-            <CircleAlert />
+            <CircleExclamationPoint />
             <AlertDescription>{submitError}</AlertDescription>
           </Alert>
         )}

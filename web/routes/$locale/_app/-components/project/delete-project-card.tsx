@@ -1,4 +1,4 @@
-import { Trash2 } from "lucide-react";
+import { Trash } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -78,7 +78,7 @@ export function DeleteProjectCard({
       onClick={onDelete}
       disabled={isPending}
     >
-      <Trash2 className="size-4" />
+      <Trash className="size-4" />
       {t("deleteButton")}
     </Button>
   );

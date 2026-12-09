@@ -2,12 +2,12 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import {
   ArrowDownRight,
   ArrowUpRight,
-  CheckCircle2,
-  CircleAlert,
+  CircleCheck,
+  CircleExclamationPoint,
   Clock,
   Database,
   DatabaseBackup,
-  Loader2,
+  LoaderCircle,
   Minus,
   TrendingUp,
 } from "lucide-react";
@@ -306,12 +306,16 @@ function DeltaBadge({
 
 function StatusDot({ status }: { status: Run["status"] }) {
   if (status === "started") {
-    return <Loader2 className="size-3 text-primary animate-spin shrink-0" />;
+    return (
+      <LoaderCircle className="size-3 text-primary animate-spin shrink-0" />
+    );
   }
   if (status === "failed") {
-    return <CircleAlert className="size-3 text-destructive shrink-0" />;
+    return (
+      <CircleExclamationPoint className="size-3 text-destructive shrink-0" />
+    );
   }
-  return <CheckCircle2 className="size-3 text-success shrink-0" />;
+  return <CircleCheck className="size-3 text-success shrink-0" />;
 }
 
 export function DashboardKpisSkeleton() {

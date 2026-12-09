@@ -1,4 +1,4 @@
-import { Loader2, RotateCw } from "lucide-react";
+import { LoaderCircle, RotateCw } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,7 +73,7 @@ export function PipelineFileStatus({
                   onClick={() => onRetry(branch)}
                 >
                   {retrying === branch ? (
-                    <Loader2 className="animate-spin" />
+                    <LoaderCircle className="animate-spin" />
                   ) : (
                     <RotateCw />
                   )}

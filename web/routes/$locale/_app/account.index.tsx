@@ -4,7 +4,7 @@ import {
   Bell,
   ChartNoAxesColumn,
   KeyRound,
-  Loader2,
+  LoaderCircle,
   Monitor,
   Plug,
   UserRound,
@@ -189,7 +189,7 @@ function AccountPage() {
                 <SessionsList currentToken={authSession.session.token} />
               ) : (
                 <div className="flex items-center justify-center py-10 text-muted-foreground">
-                  <Loader2 className="size-5 animate-spin" />
+                  <LoaderCircle className="size-5 animate-spin" />
                 </div>
               )}
             </CardContent>

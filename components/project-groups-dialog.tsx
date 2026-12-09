@@ -6,7 +6,7 @@ import {
   Layers,
   Pencil,
   Plus,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -244,7 +244,7 @@ export function ProjectGroupsDialog({
                         aria-label={t("delete", { name: group.name })}
                         onClick={() => setPending({ type: "delete", group })}
                       >
-                        <Trash2 />
+                        <Trash />
                       </Button>
                     </>
                   )}

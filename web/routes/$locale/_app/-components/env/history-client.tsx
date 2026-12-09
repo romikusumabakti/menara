@@ -3,10 +3,10 @@ import {
   useSuspenseInfiniteQuery,
 } from "@tanstack/react-query";
 import {
-  CheckCircle2,
-  CircleAlert,
-  History as HistoryIcon,
-  Loader2,
+  CircleCheck,
+  CircleExclamationPoint,
+  RotateCcwClock as HistoryIcon,
+  LoaderCircle,
   Zap,
 } from "lucide-react";
 import * as React from "react";
@@ -355,7 +355,7 @@ export function StatusBadge({
   if (status === "success") {
     return (
       <Badge className="bg-success/15 text-success hover:bg-success/15 border-transparent gap-1">
-        <CheckCircle2 className="size-3" />
+        <CircleCheck className="size-3" />
         {t("statusSuccess")}
       </Badge>
     );
@@ -363,7 +363,7 @@ export function StatusBadge({
   if (status === "failed") {
     const badge = (
       <Badge variant="destructive" className="gap-1">
-        <CircleAlert className="size-3" />
+        <CircleExclamationPoint className="size-3" />
         {t("statusFailed")}
       </Badge>
     );
@@ -380,7 +380,7 @@ export function StatusBadge({
   }
   return (
     <Badge variant="secondary" className="gap-1">
-      <Loader2 className="size-3 animate-spin" />
+      <LoaderCircle className="size-3 animate-spin" />
       {t("statusRunning")}
     </Badge>
   );

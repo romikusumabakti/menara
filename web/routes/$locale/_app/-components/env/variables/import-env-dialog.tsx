@@ -1,5 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import { Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import {
+  LoaderCircle,
+  RefreshCw,
+  TriangleExclamationPoint,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -409,13 +413,13 @@ function ImportEnvBody({
             </Field>
             {upload?.notUtf8 && (
               <Alert>
-                <TriangleAlert />
+                <TriangleExclamationPoint />
                 <AlertDescription>{t("uploadNotUtf8")}</AlertDescription>
               </Alert>
             )}
             {uploadPreview.isPending && (
               <p className="flex items-center gap-2 text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" aria-hidden />
+                <LoaderCircle className="size-4 animate-spin" aria-hidden />
                 {t("reviewing")}
               </p>
             )}
@@ -453,14 +457,14 @@ function ImportEnvBody({
         )}
         {error && (
           <Alert variant="destructive" role="alert">
-            <TriangleAlert />
+            <TriangleExclamationPoint />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
         {loading && (
           <p className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" aria-hidden />
+            <LoaderCircle className="size-4 animate-spin" aria-hidden />
             {t("serverLoading")}
           </p>
         )}
@@ -496,7 +500,7 @@ function ImportEnvBody({
           onClick={() => review && save.mutate({ review, tab: source })}
         >
           {save.isPending && (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <LoaderCircle data-icon="inline-start" className="animate-spin" />
           )}
           {t("submit", { count })}
         </Button>
@@ -555,7 +559,7 @@ function PasteSource({
           onClick={onReview}
         >
           {busy && (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <LoaderCircle data-icon="inline-start" className="animate-spin" />
           )}
           {t("review")}
         </Button>

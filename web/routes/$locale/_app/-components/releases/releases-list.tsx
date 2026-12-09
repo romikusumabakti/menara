@@ -1,12 +1,12 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
-  CheckCircle2,
-  CircleAlert,
+  CircleCheck,
+  CircleExclamationPoint,
   Copy,
   Download,
-  Loader2,
+  LoaderCircle,
   PackageCheck,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -230,7 +230,7 @@ function ReleaseRow({
       ? [
           {
             label: t("delete"),
-            icon: Trash2,
+            icon: Trash,
             destructive: true,
             onSelect: onDelete,
           },
@@ -310,21 +310,21 @@ function StatusBadge({ status }: { status: ReleaseListItem["status"] }) {
     case "ready":
       return (
         <Badge className="bg-success/15 text-success border-transparent">
-          <CheckCircle2 data-icon="inline-start" />
+          <CircleCheck data-icon="inline-start" />
           {label}
         </Badge>
       );
     case "failed":
       return (
         <Badge variant="destructive">
-          <CircleAlert data-icon="inline-start" />
+          <CircleExclamationPoint data-icon="inline-start" />
           {label}
         </Badge>
       );
     default:
       return (
         <Badge variant="secondary">
-          <Loader2 data-icon="inline-start" className="animate-spin" />
+          <LoaderCircle data-icon="inline-start" className="animate-spin" />
           {label}
         </Badge>
       );

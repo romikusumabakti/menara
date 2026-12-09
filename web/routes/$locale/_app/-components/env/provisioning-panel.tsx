@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CheckCircle2,
-  CircleAlert,
+  CircleCheck,
   CircleDashed,
-  Loader2,
+  CircleExclamationPoint,
+  LoaderCircle,
   Play,
   RotateCw,
   ScrollText,
@@ -105,9 +105,9 @@ export function provisioningRows(
 
 const STATUS_ICON = {
   pending: CircleDashed,
-  running: Loader2,
-  done: CheckCircle2,
-  failed: CircleAlert,
+  running: LoaderCircle,
+  done: CircleCheck,
+  failed: CircleExclamationPoint,
 } as const;
 
 /**
@@ -312,7 +312,7 @@ export function ProvisioningPanelView({
           )}
           <Button size="sm" disabled={busy} onClick={() => setConfirming(true)}>
             {busy ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <LoaderCircle data-icon="inline-start" className="animate-spin" />
             ) : failed ? (
               <RotateCw data-icon="inline-start" />
             ) : (

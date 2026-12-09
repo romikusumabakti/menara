@@ -3,7 +3,7 @@ import {
   ArrowUpRight,
   Atom,
   Boxes,
-  CircleAlert,
+  CircleExclamationPoint,
   Database,
   GitCommitHorizontal,
   Package,
@@ -240,7 +240,7 @@ export function ServicesCard({
             data-slot="deploys-error"
             className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
           >
-            <CircleAlert className="size-4 shrink-0" />
+            <CircleExclamationPoint className="size-4 shrink-0" />
             <span className="flex-1 min-w-0">{t("loadFailed")}</span>
             <Button
               variant="outline"
@@ -366,7 +366,7 @@ function ServiceRow({
         )}
         {status?.error && (
           <div className="text-xs text-destructive flex items-start gap-1.5">
-            <CircleAlert className="size-3.5 shrink-0 mt-0.5" />
+            <CircleExclamationPoint className="size-3.5 shrink-0 mt-0.5" />
             <code className="font-mono break-all">{status.error}</code>
           </div>
         )}

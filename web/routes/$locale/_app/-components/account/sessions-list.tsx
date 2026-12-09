@@ -1,4 +1,4 @@
-import { Loader2, LogOut, Monitor } from "lucide-react";
+import { LoaderCircle, LogOut, Monitor } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -82,7 +82,7 @@ export function SessionsList({ currentToken }: { currentToken: string }) {
   if (sessions === null) {
     return (
       <div className="py-10 flex items-center justify-center text-muted-foreground">
-        <Loader2 className="size-5 animate-spin" />
+        <LoaderCircle className="size-5 animate-spin" />
       </div>
     );
   }

@@ -1,4 +1,4 @@
-import { FileWarning, Loader2 } from "lucide-react";
+import { FileExclamationPoint, LoaderCircle } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -142,7 +142,7 @@ export default function FileEditorDialog({
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
-                  <FileWarning />
+                  <FileExclamationPoint />
                 </EmptyMedia>
                 <EmptyTitle>{t("editUnavailable")}</EmptyTitle>
                 <EmptyDescription>{error}</EmptyDescription>
@@ -190,7 +190,7 @@ export default function FileEditorDialog({
               onClick={save}
               disabled={saving || loading || !!error || !dirty}
             >
-              {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+              {saving ? <LoaderCircle className="size-4 animate-spin" /> : null}
               {tCommon("save")}
             </Button>
           </div>

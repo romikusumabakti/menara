@@ -7,7 +7,6 @@ import { BubbleMenu } from "@tiptap/react/menus";
 import {
   BetweenHorizontalEnd,
   BetweenVerticalEnd,
-  Bold,
   Code,
   Columns3,
   FileText,
@@ -15,7 +14,8 @@ import {
   Heading3,
   ImageOff,
   Italic,
-  Link2,
+  LetterB,
+  LinkHorizontal,
   List,
   ListOrdered,
   ListTodo,
@@ -23,7 +23,7 @@ import {
   Rows3,
   Strikethrough,
   TextCursorInput,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -414,7 +414,7 @@ export function SelectionMenu({
         onClick={run((c) => c.toggleBold().run())}
         label={labels?.bold ?? "Bold"}
       >
-        <Bold className="size-4" />
+        <LetterB className="size-4" />
       </MenuButton>
       <MenuButton
         active={active.italic}
@@ -450,7 +450,7 @@ export function SelectionMenu({
               />
             }
           >
-            <Link2 className="size-4" />
+            <LinkHorizontal className="size-4" />
           </PopoverTrigger>
         </TooltipHint>
         <PopoverContent
@@ -612,7 +612,7 @@ export function TableMenu({
         onClick={run((c) => c.deleteTable().run())}
         label={labels?.deleteTable ?? "Delete table"}
       >
-        <Trash2 className="size-4" />
+        <Trash className="size-4" />
       </MenuButton>
     </EditorMenu>
   );

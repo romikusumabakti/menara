@@ -8,9 +8,9 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   Bookmark,
   Bug,
+  Ellipsis,
   Layers,
   type LucideIcon,
-  MoreHorizontal,
   SquareCheck,
 } from "lucide-react";
 import * as React from "react";
@@ -421,7 +421,7 @@ function IssueCardMenu({
           />
         }
       >
-        <MoreHorizontal />
+        <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuSub>

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Loader2, ShieldAlert } from "lucide-react";
+import { KeyRound, LoaderCircle, ShieldExclamationPoint } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -133,7 +133,7 @@ export function ServerAccessCard({
       <CardContent className="flex flex-col gap-4">
         {server.hostKeyMismatch && server.offeredFingerprint ? (
           <Alert variant="destructive">
-            <ShieldAlert />
+            <ShieldExclamationPoint />
             <AlertTitle>{t("mismatchTitle")}</AlertTitle>
             <AlertDescription className="flex flex-col gap-2">
               <p>{t("mismatchDescription")}</p>
@@ -228,7 +228,10 @@ export function ServerAccessCard({
             {server.auth === "password" ? (
               <Button variant="outline" disabled={busy} onClick={onMove}>
                 {busy ? (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                  <LoaderCircle
+                    data-icon="inline-start"
+                    className="animate-spin"
+                  />
                 ) : null}
                 {t("moveToKey")}
               </Button>
@@ -335,7 +338,10 @@ function PasswordOnceDialog({
             </Button>
             <Button type="submit" disabled={submitting || !password}>
               {submitting ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <LoaderCircle
+                  data-icon="inline-start"
+                  className="animate-spin"
+                />
               ) : null}
               {t("install")}
             </Button>
@@ -414,7 +420,7 @@ function KeyInstallCheck({ server }: { server: ServerRow }) {
             <CopyButton value={line.data.command} />
           </div>
         ) : (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
         )}
       </div>
       <Button
@@ -424,7 +430,7 @@ function KeyInstallCheck({ server }: { server: ServerRow }) {
         onClick={() => void check()}
       >
         {checking ? (
-          <Loader2 data-icon="inline-start" className="animate-spin" />
+          <LoaderCircle data-icon="inline-start" className="animate-spin" />
         ) : null}
         {t("checkKeyLogin")}
       </Button>

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Hourglass, Loader2, Play } from "lucide-react";
+import { ExternalLink, Hourglass, LoaderCircle, Play } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -89,7 +89,7 @@ export function FirstBuild({
         role="status"
         className="flex items-center gap-1.5 text-sm text-muted-foreground"
       >
-        <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+        <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden />
         {active.url ? (
           <a
             href={active.url}
@@ -119,7 +119,7 @@ export function FirstBuild({
       onClick={onStart}
     >
       {starting ? (
-        <Loader2 data-icon="inline-start" className="animate-spin" />
+        <LoaderCircle data-icon="inline-start" className="animate-spin" />
       ) : (
         <Play data-icon="inline-start" />
       )}

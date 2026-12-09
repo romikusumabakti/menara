@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BellOff, Loader2, Smartphone } from "lucide-react";
+import { BellOff, LoaderCircle, Smartphone } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -278,7 +278,9 @@ function ThisDeviceCard({
                     onClick={sendTest}
                     disabled={busy !== null}
                   >
-                    {busy === "test" && <Loader2 className="animate-spin" />}
+                    {busy === "test" && (
+                      <LoaderCircle className="animate-spin" />
+                    )}
                     {t("sendTest")}
                   </Button>
                   <Button
@@ -286,13 +288,17 @@ function ThisDeviceCard({
                     onClick={disable}
                     disabled={busy !== null}
                   >
-                    {busy === "toggle" && <Loader2 className="animate-spin" />}
+                    {busy === "toggle" && (
+                      <LoaderCircle className="animate-spin" />
+                    )}
                     {t("disable")}
                   </Button>
                 </>
               ) : (
                 <Button onClick={enable} disabled={busy !== null}>
-                  {busy === "toggle" && <Loader2 className="animate-spin" />}
+                  {busy === "toggle" && (
+                    <LoaderCircle className="animate-spin" />
+                  )}
                   {t("enable")}
                 </Button>
               )}

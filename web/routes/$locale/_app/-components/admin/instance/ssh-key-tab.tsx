@@ -1,5 +1,5 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { KeyRound, Loader2 } from "lucide-react";
+import { KeyRound, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -173,7 +173,7 @@ function JobCard({ job }: { job: NonNullable<InstanceSshKeyData["lastJob"]> }) {
               aria-live="polite"
               className="inline-flex items-center gap-1.5"
             >
-              <Loader2 className="size-4 animate-spin" />
+              <LoaderCircle className="size-4 animate-spin" />
               {job.kind === "moveAll"
                 ? t("runningMoveAll", { count })
                 : t("runningRotate", { count })}

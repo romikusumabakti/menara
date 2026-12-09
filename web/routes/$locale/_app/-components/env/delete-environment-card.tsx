@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Trash2, TriangleAlert } from "lucide-react";
+import { Trash, TriangleExclamationPoint } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -186,7 +186,7 @@ export function DeleteEnvironmentCard({
   return (
     <>
       <Button type="button" variant="destructive" onClick={() => setOpen(true)}>
-        <Trash2 data-icon="inline-start" />
+        <Trash data-icon="inline-start" />
         {t("deleteButton")}
       </Button>
       <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -208,7 +208,7 @@ export function DeleteEnvironmentCard({
 
           {blocked ? (
             <Alert>
-              <TriangleAlert />
+              <TriangleExclamationPoint />
               <AlertDescription>
                 {t("deleteProductionEngineer")}
               </AlertDescription>

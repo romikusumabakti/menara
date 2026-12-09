@@ -1,4 +1,8 @@
-import { CircleAlert, Loader2, TriangleAlert } from "lucide-react";
+import {
+  CircleExclamationPoint,
+  LoaderCircle,
+  TriangleExclamationPoint,
+} from "lucide-react";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -165,7 +169,7 @@ export function ConsentCard({
                   </FieldLabel>
                   {scope === "database:read" && (
                     <FieldDescription className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400">
-                      <TriangleAlert
+                      <TriangleExclamationPoint
                         className="mt-0.5 size-4 shrink-0"
                         aria-hidden="true"
                       />
@@ -182,7 +186,7 @@ export function ConsentCard({
       <div aria-live="polite" aria-atomic="true" className="empty:hidden">
         {failed && (
           <Alert variant="destructive">
-            <CircleAlert />
+            <CircleExclamationPoint />
             <AlertDescription>{t("failed")}</AlertDescription>
           </Alert>
         )}
@@ -199,7 +203,7 @@ export function ConsentCard({
             aria-busy={pending === "deny"}
           >
             {pending === "deny" && (
-              <Loader2 className="animate-spin" aria-hidden="true" />
+              <LoaderCircle className="animate-spin" aria-hidden="true" />
             )}
             {t("deny")}
           </Button>
@@ -211,7 +215,7 @@ export function ConsentCard({
             aria-busy={pending === "allow"}
           >
             {pending === "allow" && (
-              <Loader2 className="animate-spin" aria-hidden="true" />
+              <LoaderCircle className="animate-spin" aria-hidden="true" />
             )}
             {t("allow")}
           </Button>

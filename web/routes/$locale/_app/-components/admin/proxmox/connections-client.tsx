@@ -5,7 +5,7 @@ import {
   Server,
   ShieldCheck,
   Stethoscope,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -169,7 +169,7 @@ export function ConnectionsClient({
                   : []),
                 {
                   label: tCommon("delete"),
-                  icon: Trash2,
+                  icon: Trash,
                   destructive: true,
                   onSelect: () => onDelete(connection),
                 },

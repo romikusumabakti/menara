@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { DatabaseBackup, RotateCcw, Trash2 } from "lucide-react";
+import { DatabaseBackup, RotateCcw, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -226,7 +226,7 @@ export function BackupList({
                       ? [
                           {
                             label: tCommon("delete"),
-                            icon: Trash2,
+                            icon: Trash,
                             destructive: true,
                             onSelect: () =>
                               void removeBackups([row.original.name]),
@@ -296,7 +296,7 @@ export function BackupList({
                       disabled={deleting || tooMany}
                       onClick={() => void removeBackups(ids, clearSelection)}
                     >
-                      <Trash2 className="size-4" />
+                      <Trash className="size-4" />
                       {tCommon("delete")}
                     </Button>
                   </>

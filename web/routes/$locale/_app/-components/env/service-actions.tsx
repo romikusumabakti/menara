@@ -1,7 +1,7 @@
 import {
+  Ellipsis,
   FileText,
-  Loader2,
-  MoreHorizontal,
+  LoaderCircle,
   Play,
   RotateCcw,
   Square,
@@ -118,7 +118,7 @@ export function ServiceActions({
 
   function icon(action: ServiceAction, Icon: typeof Play) {
     return pending?.role === role && pending.action === action ? (
-      <Loader2 className="animate-spin" />
+      <LoaderCircle className="animate-spin" />
     ) : (
       <Icon />
     );
@@ -178,7 +178,7 @@ export function ServiceActions({
               />
             }
           >
-            {icon(toggle, MoreHorizontal)}
+            {icon(toggle, Ellipsis)}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={() => onAction(toggle)}>

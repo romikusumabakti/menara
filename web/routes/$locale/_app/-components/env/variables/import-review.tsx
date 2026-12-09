@@ -1,4 +1,4 @@
-import { ChevronDown, TriangleAlert } from "lucide-react";
+import { ChevronDown, TriangleExclamationPoint } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -309,7 +309,10 @@ function RowFlags({ row }: { row: ImportRow }) {
           key={line}
           className="flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400"
         >
-          <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
+          <TriangleExclamationPoint
+            className="mt-0.5 size-3 shrink-0"
+            aria-hidden
+          />
           <span>{line}</span>
         </li>
       ))}

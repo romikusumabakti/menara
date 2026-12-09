@@ -1,9 +1,9 @@
 import {
   AtSign,
   Bell,
-  CircleAlert,
   CircleCheck,
   CircleDot,
+  CircleExclamationPoint,
   HardDrive,
   MessageSquare,
   Settings,
@@ -74,7 +74,7 @@ function NotificationIcon({ type }: { type: string }) {
   switch (type) {
     case "run_failed":
     case "jira_push_failed":
-      return <CircleAlert className="size-4 text-destructive" />;
+      return <CircleExclamationPoint className="size-4 text-destructive" />;
     case "run_succeeded":
     case "server_disk_recovered":
       return <CircleCheck className="size-4" />;

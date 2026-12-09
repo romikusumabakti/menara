@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   CircleCheck,
   CircleX,
-  Loader2,
+  LoaderCircle,
   ShieldCheck,
   Workflow,
 } from "lucide-react";
@@ -98,7 +98,7 @@ function CiConnectionVerify({ connectionId }: { connectionId: string }) {
           disabled={checking}
         >
           {checking ? (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <LoaderCircle data-icon="inline-start" className="animate-spin" />
           ) : (
             <ShieldCheck data-icon="inline-start" />
           )}

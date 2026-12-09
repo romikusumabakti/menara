@@ -5,7 +5,7 @@ import {
   MessageSquare,
   Pencil,
   Settings,
-  SquareArrowOutUpRight,
+  SquareArrowUpRightExit,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
 import { CopyButton } from "@/components/copy-button";
@@ -211,7 +211,7 @@ function PersonPage() {
                     <a href={card.jiraUrl} target="_blank" rel="noreferrer" />
                   }
                 >
-                  <SquareArrowOutUpRight />
+                  <SquareArrowUpRightExit />
                   {t("jira")}
                 </Button>
               )}

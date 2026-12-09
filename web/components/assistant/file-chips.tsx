@@ -1,4 +1,4 @@
-import { FileText, ImageIcon, Loader2, X } from "lucide-react";
+import { FileText, ImageIcon, LoaderCircle, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Progress } from "@/components/ui/progress";
@@ -108,7 +108,7 @@ export function FileChips({
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 {f.status === "uploading" ? (
-                  <Loader2
+                  <LoaderCircle
                     className="size-3.5 shrink-0 animate-spin"
                     aria-hidden
                   />

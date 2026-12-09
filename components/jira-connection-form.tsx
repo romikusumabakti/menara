@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { CircleCheck, CircleX, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -286,7 +286,7 @@ export function JiraConnectionForm({ mode }: { mode: Mode }) {
             disabled={!canTest}
           >
             {testState.kind === "testing" ? (
-              <Loader2 className="size-4 animate-spin" />
+              <LoaderCircle className="size-4 animate-spin" />
             ) : null}
             {t("testConnection")}
           </Button>
@@ -326,14 +326,14 @@ function TestStatus({
   if (state.kind === "ok") {
     return (
       <span className="text-sm text-success inline-flex items-center gap-1">
-        <CheckCircle2 className="size-4" />
+        <CircleCheck className="size-4" />
         {t("testSuccess", { account: state.account })}
       </span>
     );
   }
   return (
     <span className="text-sm text-destructive inline-flex items-center gap-1 break-all">
-      <XCircle className="size-4 shrink-0" />
+      <CircleX className="size-4 shrink-0" />
       <span>
         {t("testFailed")}: {state.message}
       </span>

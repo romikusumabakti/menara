@@ -1,5 +1,10 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Activity, CheckCircle2, CircleAlert, Loader2 } from "lucide-react";
+import {
+  Activity,
+  CircleCheck,
+  CircleExclamationPoint,
+  LoaderCircle,
+} from "lucide-react";
 import { useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
@@ -93,20 +98,20 @@ function StatusGlyph({ status }: { status: RunWithUser["status"] }) {
   if (status === "success") {
     return (
       <span className="size-7 rounded-full bg-success/15 text-success flex items-center justify-center shrink-0">
-        <CheckCircle2 className="size-3.5" />
+        <CircleCheck className="size-3.5" />
       </span>
     );
   }
   if (status === "failed") {
     return (
       <span className="size-7 rounded-full bg-destructive/15 text-destructive flex items-center justify-center shrink-0">
-        <CircleAlert className="size-3.5" />
+        <CircleExclamationPoint className="size-3.5" />
       </span>
     );
   }
   return (
     <span className="size-7 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
-      <Loader2 className="size-3.5 animate-spin" />
+      <LoaderCircle className="size-3.5 animate-spin" />
     </span>
   );
 }

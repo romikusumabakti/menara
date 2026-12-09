@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { TriangleAlert } from "lucide-react";
+import { TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -179,7 +179,7 @@ export function AttachmentPicker({
         )}
 
         <Alert>
-          <TriangleAlert />
+          <TriangleExclamationPoint />
           <AlertDescription>{t("attachmentWarning")}</AlertDescription>
         </Alert>
 

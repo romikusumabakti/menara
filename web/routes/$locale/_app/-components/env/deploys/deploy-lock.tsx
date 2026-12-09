@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, Lock, LockOpen, ShieldAlert } from "lucide-react";
+import { Ellipsis, Lock, LockOpen, ShieldExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -248,7 +248,7 @@ export function DeployLockControl({
                 variant="destructive"
                 onClick={() => setDialog("force")}
               >
-                <ShieldAlert />
+                <ShieldExclamationPoint />
                 {t("forceUnlock")}
               </DropdownMenuItem>
             )}

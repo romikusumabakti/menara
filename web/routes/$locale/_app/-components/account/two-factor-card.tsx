@@ -1,4 +1,4 @@
-import { Loader2, ShieldCheck, ShieldOff } from "lucide-react";
+import { LoaderCircle, ShieldCheck, ShieldOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
@@ -212,7 +212,7 @@ export function TwoFactorCard({ hasPassword }: { hasPassword: boolean }) {
               <div className="flex gap-2">
                 <Button type="submit" disabled={pending} aria-busy={pending}>
                   {pending && (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
+                    <LoaderCircle className="animate-spin" aria-hidden="true" />
                   )}
                   {t("verify")}
                 </Button>
@@ -259,7 +259,7 @@ export function TwoFactorCard({ hasPassword }: { hasPassword: boolean }) {
                   aria-busy={pending}
                 >
                   {pending && (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
+                    <LoaderCircle className="animate-spin" aria-hidden="true" />
                   )}
                   {t(`${action}Confirm`)}
                 </Button>

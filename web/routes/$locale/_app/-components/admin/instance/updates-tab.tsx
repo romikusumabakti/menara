@@ -1,16 +1,16 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
-  CircleAlert,
   CircleCheck,
   CircleDashed,
+  CircleExclamationPoint,
   CircleX,
   Download,
   ExternalLink,
-  Loader2,
+  LoaderCircle,
   RefreshCw,
   RotateCcw,
-  TriangleAlert,
+  TriangleExclamationPoint,
 } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -112,7 +112,7 @@ export function UpdatesTab() {
     <div className="flex flex-col gap-4">
       {!data.updaterInstalled && (
         <Alert>
-          <TriangleAlert className="text-amber-600 dark:text-amber-500" />
+          <TriangleExclamationPoint className="text-amber-600 dark:text-amber-500" />
           <AlertTitle>{t("updaterMissingTitle")}</AlertTitle>
           <AlertDescription>{t("updaterMissingDescription")}</AlertDescription>
         </Alert>
@@ -192,7 +192,7 @@ function VersionCard({ data }: { data: InstanceUpdatesData }) {
                     }
                   >
                     {applying ? (
-                      <Loader2
+                      <LoaderCircle
                         data-icon="inline-start"
                         className="animate-spin"
                       />
@@ -262,7 +262,7 @@ function VersionCard({ data }: { data: InstanceUpdatesData }) {
         )}
         {data.checkError && (
           <p className="flex items-center gap-1.5 text-sm text-amber-700 dark:text-amber-500">
-            <CircleAlert className="size-4" />
+            <CircleExclamationPoint className="size-4" />
             {t("checkFailed")}
           </p>
         )}
@@ -282,7 +282,7 @@ function VersionCard({ data }: { data: InstanceUpdatesData }) {
             onClick={() => void checkNow()}
           >
             {checking ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <LoaderCircle data-icon="inline-start" className="animate-spin" />
             ) : (
               <RefreshCw data-icon="inline-start" />
             )}
@@ -342,7 +342,7 @@ function StepList({ status }: { status: Status }) {
             {done ? (
               <CircleCheck className="size-4 text-success" />
             ) : active ? (
-              <Loader2 className="size-4 animate-spin" />
+              <LoaderCircle className="size-4 animate-spin" />
             ) : failed ? (
               <CircleX className="size-4 text-destructive" />
             ) : (
@@ -395,7 +395,7 @@ function StatusCard({ data }: { data: InstanceUpdatesData }) {
       <CardContent className="flex flex-col gap-4">
         {data.pending && (
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
+            <LoaderCircle className="size-4 animate-spin" />
             {t("pending")}
           </p>
         )}
@@ -427,7 +427,7 @@ function StatusCard({ data }: { data: InstanceUpdatesData }) {
             <Alert
               variant={status.state === "failed" ? "destructive" : "default"}
             >
-              <CircleAlert />
+              <CircleExclamationPoint />
               <AlertTitle>{t(`states.${status.state}`)}</AlertTitle>
               <AlertDescription>
                 {updateStatusMessage(t, status.code, status.state)}
@@ -615,7 +615,10 @@ function SettingsCard({ data }: { data: InstanceUpdatesData }) {
             </Button>
             <Button type="submit" disabled={loading}>
               {loading && (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <LoaderCircle
+                  data-icon="inline-start"
+                  className="animate-spin"
+                />
               )}
               {tCommon("save")}
             </Button>

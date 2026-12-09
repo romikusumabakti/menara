@@ -1,5 +1,5 @@
 import type { SortingState } from "@tanstack/react-table";
-import { Trash2 } from "lucide-react";
+import { Trash } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
@@ -174,7 +174,7 @@ export function UsersTable({
           onClick={() => onBulkDelete(ids, clearSelection)}
           disabled={isPending}
         >
-          <Trash2 className="size-4" />
+          <Trash className="size-4" />
           {t("bulkDelete")}
         </Button>
       )}

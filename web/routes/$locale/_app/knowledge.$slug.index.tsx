@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Link2 } from "lucide-react";
+import { LinkHorizontal } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
 import { DocumentActions } from "@/components/document-actions";
 import { DocumentTocRail } from "@/components/document-toc";
@@ -106,7 +106,7 @@ function DocumentPage() {
             {backlinks.length > 0 && (
               <section className="border-t pt-4">
                 <h2 className="mb-2 flex items-center gap-1.5 text-sm font-medium">
-                  <Link2 className="size-4" />
+                  <LinkHorizontal className="size-4" />
                   {t("referencedBy")}
                 </h2>
                 <ul className="flex flex-col gap-1">

@@ -1,6 +1,6 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -256,7 +256,10 @@ export function BrandingTab() {
             <div>
               <Button type="submit" disabled={saving}>
                 {saving ? (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                  <LoaderCircle
+                    data-icon="inline-start"
+                    className="animate-spin"
+                  />
                 ) : null}
                 {tCommon("save")}
               </Button>
@@ -380,7 +383,7 @@ function LogoField({
           className="max-w-xs"
         />
         {busy === "upload" ? (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
         ) : null}
         {current ? (
           <Button
@@ -390,7 +393,7 @@ function LogoField({
             onClick={() => void write("remove", () => removeBrandLogo(theme))}
           >
             {busy === "remove" ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <LoaderCircle data-icon="inline-start" className="animate-spin" />
             ) : null}
             {t("remove")}
           </Button>

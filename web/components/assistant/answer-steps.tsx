@@ -1,10 +1,10 @@
 import {
   ChevronRight,
-  Loader2,
+  LoaderCircle,
   ShieldCheck,
-  ShieldQuestion,
+  ShieldQuestionMark,
   ShieldX,
-  TriangleAlert,
+  TriangleExclamationPoint,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -65,12 +65,15 @@ function ToolChip({ tool, pending }: { tool: ToolPart; pending: boolean }) {
       title={refusal ?? undefined}
       className="flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs text-muted-foreground"
     >
-      {running && <Loader2 className="size-3 animate-spin" aria-hidden />}
+      {running && <LoaderCircle className="size-3 animate-spin" aria-hidden />}
       {failed && (
-        <TriangleAlert className="size-3 text-destructive" aria-hidden />
+        <TriangleExclamationPoint
+          className="size-3 text-destructive"
+          aria-hidden
+        />
       )}
       {tool.state === "approval-requested" && (
-        <ShieldQuestion className="size-3" aria-hidden />
+        <ShieldQuestionMark className="size-3" aria-hidden />
       )}
       {denied && <ShieldX className="size-3 text-destructive" aria-hidden />}
       {tool.approval?.approved === true && !failed && (

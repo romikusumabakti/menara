@@ -1,5 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CircleAlert, Fingerprint, Loader2 } from "lucide-react";
+import {
+  CircleExclamationPoint,
+  FingerprintPattern,
+  LoaderCircle,
+} from "lucide-react";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -150,7 +154,7 @@ function TwoFactorStep({
       <div aria-live="polite" aria-atomic="true" className="empty:hidden">
         {error && (
           <Alert variant="destructive">
-            <CircleAlert />
+            <CircleExclamationPoint />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
@@ -182,7 +186,9 @@ function TwoFactorStep({
           />
         </Field>
         <Button type="submit" disabled={pending} aria-busy={pending}>
-          {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {pending && (
+            <LoaderCircle className="animate-spin" aria-hidden="true" />
+          )}
           {t("verify")}
         </Button>
       </FieldGroup>
@@ -410,7 +416,7 @@ export function SignInForm({
       <div aria-live="polite" aria-atomic="true" className="empty:hidden">
         {submitError && (
           <Alert variant="destructive">
-            <CircleAlert />
+            <CircleExclamationPoint />
             <AlertDescription>{submitError}</AlertDescription>
           </Alert>
         )}
@@ -431,7 +437,7 @@ export function SignInForm({
           aria-busy={microsoftPending}
         >
           {microsoftPending ? (
-            <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
           ) : (
             <MicrosoftLogo className="size-5" />
           )}
@@ -452,9 +458,9 @@ export function SignInForm({
           aria-busy={passkeyPending}
         >
           {passkeyPending ? (
-            <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
           ) : (
-            <Fingerprint className="size-5" aria-hidden="true" />
+            <FingerprintPattern className="size-5" aria-hidden="true" />
           )}
           {t("passkeySubmit")}
           {passkeyPending && (
@@ -548,7 +554,7 @@ export function SignInForm({
               aria-busy={form.formState.isSubmitting}
             >
               {form.formState.isSubmitting && (
-                <Loader2 className="animate-spin" aria-hidden="true" />
+                <LoaderCircle className="animate-spin" aria-hidden="true" />
               )}
               {t("submit")}
               {form.formState.isSubmitting && (

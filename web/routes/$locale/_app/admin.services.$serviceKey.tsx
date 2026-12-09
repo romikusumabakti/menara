@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   GitCommitHorizontal,
   KeyRound,
-  Loader2,
+  LoaderCircle,
   Play,
   Plus,
 } from "lucide-react";
@@ -237,7 +237,10 @@ function SettingsCard({ service }: { service: ServiceDetail }) {
               }
             >
               {busy?.kind === "rotate" ? (
-                <Loader2 className="animate-spin" data-icon="inline-start" />
+                <LoaderCircle
+                  className="animate-spin"
+                  data-icon="inline-start"
+                />
               ) : (
                 <KeyRound data-icon="inline-start" />
               )}
@@ -266,7 +269,10 @@ function SettingsCard({ service }: { service: ServiceDetail }) {
               onClick={() => run({ kind: "commit" })}
             >
               {busy?.kind === "commit" && busy.branch === undefined ? (
-                <Loader2 className="animate-spin" data-icon="inline-start" />
+                <LoaderCircle
+                  className="animate-spin"
+                  data-icon="inline-start"
+                />
               ) : (
                 <GitCommitHorizontal data-icon="inline-start" />
               )}
@@ -342,7 +348,10 @@ function BuildCard({ service }: { service: ServiceDetail }) {
                 disabled={busy || !valid || !service.ciRepoId}
               >
                 {busy ? (
-                  <Loader2 className="animate-spin" data-icon="inline-start" />
+                  <LoaderCircle
+                    className="animate-spin"
+                    data-icon="inline-start"
+                  />
                 ) : (
                   <Play data-icon="inline-start" />
                 )}

@@ -209,9 +209,7 @@ describe("compareEnvironments", () => {
 
 describe("qualifiedEnvName", () => {
   it("keeps the stored name", () => {
-    expect(qualifiedEnvName("Sucor Dev 1", "Sucor")).toBe(
-      "Sucor · Sucor Dev 1"
-    );
+    expect(qualifiedEnvName("ACME Dev 1", "ACME")).toBe("ACME · ACME Dev 1");
   });
 
   it("never cuts mid-word", () => {

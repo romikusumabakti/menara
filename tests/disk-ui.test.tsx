@@ -249,6 +249,17 @@ describe("DiskBanner Check now", () => {
 });
 
 describe("DiskBanner", () => {
+  it("puts Check now in the action slot for a single server", async () => {
+    await render(
+      <DiskBanner servers={[{ id: "1", name: "web-1", disk: CRITICAL }]} />
+    );
+    const slot = document.querySelector("[data-slot=alert-action]");
+    expect(slot?.textContent).toContain(messages.disk.checkNow);
+    expect(
+      document.querySelector("[data-slot=alert-description]")?.textContent
+    ).not.toContain(messages.disk.checkNow);
+  });
+
   it("shows nothing when every server is fine, unknown or unmeasured", async () => {
     await render(
       <DiskBanner

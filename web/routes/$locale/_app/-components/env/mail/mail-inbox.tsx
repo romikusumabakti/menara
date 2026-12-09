@@ -9,7 +9,12 @@ import {
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MAIL_PAGE_SIZE, type MessagesPage } from "@/lib/mailpit/schemas";
@@ -189,12 +194,12 @@ export function MailInbox({ environmentId }: { environmentId: string }) {
       {error && (
         <Alert variant="destructive">
           <AlertTitle>{t("loadFailed")}</AlertTitle>
-          <AlertDescription className="flex items-center justify-between gap-2">
-            <span className="break-all">{error}</span>
+          <AlertDescription className="break-all">{error}</AlertDescription>
+          <AlertAction>
             <Button size="sm" variant="outline" onClick={load}>
               {t("retry")}
             </Button>
-          </AlertDescription>
+          </AlertAction>
         </Alert>
       )}
 

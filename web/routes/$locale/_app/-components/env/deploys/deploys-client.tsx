@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 import { LiveRunDialog } from "@/components/live-run-dialog";
 import { PageHeader } from "@/components/page-header";
 import { useProjectCan } from "@/components/project-role";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -142,9 +142,9 @@ export function DeploysClient({
       {refreshFailed && (
         <Alert variant="destructive">
           <CircleAlert aria-hidden />
-          <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            {t("loadFailed")}
-            {onRetry && (
+          <AlertDescription>{t("loadFailed")}</AlertDescription>
+          {onRetry && (
+            <AlertAction>
               <Button
                 variant="outline"
                 size="sm"
@@ -156,8 +156,8 @@ export function DeploysClient({
                 )}
                 {tCommon("tryAgain")}
               </Button>
-            )}
-          </AlertDescription>
+            </AlertAction>
+          )}
         </Alert>
       )}
 

@@ -1,7 +1,12 @@
 import { TriangleAlert } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { CheckDiskButton } from "@/components/check-disk-button";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
 import {
   type DiskStatus,
   mountStatus,
@@ -60,6 +65,9 @@ export function DiskBanner({ servers }: { servers: BannerServer[] }) {
   if (lines.length === 0) return null;
 
   const critical = lines.some((l) => l.status === "critical");
+  // One affected server: its check sits top-right in the alert action. Several
+  // servers each need their own check, so those stay on their line.
+  const single = lines.length === 1 ? lines[0] : undefined;
   return (
     <Alert
       variant={critical ? "destructive" : "default"}
@@ -81,11 +89,16 @@ export function DiskBanner({ servers }: { servers: BannerServer[] }) {
                   total: formatBytes(l.total),
                 })}
               </span>
-              <CheckDiskButton serverId={l.id} size="sm" />
+              {single ? null : <CheckDiskButton serverId={l.id} size="sm" />}
             </li>
           ))}
         </ul>
       </AlertDescription>
+      {single ? (
+        <AlertAction>
+          <CheckDiskButton serverId={single.id} size="sm" />
+        </AlertAction>
+      ) : null}
     </Alert>
   );
 }

@@ -251,11 +251,8 @@ export function VariablesClient({
                   onDelete={() => void onDelete(row.original)}
                 />
               ),
-              // Pinned to the end: never behind a horizontal scroll.
-              meta: {
-                headClassName: "sticky end-0 w-14 bg-background",
-                cellClassName: "sticky end-0 w-14 bg-background",
-              },
+              // Pinned to the end (`columnPinning` below).
+              meta: { headClassName: "w-14", cellClassName: "w-14" },
             } satisfies DataTableColumnDef<VariableRow>,
           ]
         : []),
@@ -375,6 +372,8 @@ export function VariablesClient({
             filterPlaceholder={t("searchPlaceholder")}
             facets={facets}
             tableClassName="table-fixed min-w-[640px]"
+            // Row actions never sit behind a horizontal scroll.
+            columnPinning={{ end: ["actions"] }}
           />
         )}
       </div>

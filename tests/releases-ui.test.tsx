@@ -24,6 +24,14 @@ const runToasts = vi.hoisted(() => ({
   start: vi.fn(),
   router: { push: vi.fn() },
 }));
+// No pipeline in CI: the target card shows no "In CI" group.
+vi.mock("@/web/api/service-catalog", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  componentPipelinesQuery: (componentKey: string, branch: string) => ({
+    queryKey: ["service-catalog", "pipelines", componentKey, branch],
+    queryFn: async () => ({ pipelines: [], ciUnavailable: false }),
+  }),
+}));
 vi.mock("@/components/run-toasts", () => ({
   useRunToast: () => runToasts.start,
   useEnvPath: () => "/ACME/dev",

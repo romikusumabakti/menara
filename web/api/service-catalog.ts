@@ -80,12 +80,160 @@ export async function startComponentBuild(
   );
 }
 
-/** The branch's newest running pipeline, or null (who may: the server's rule). */
-export async function getActiveBuild(componentKey: string, branch: string) {
+/**
+ * The branch's pipelines that have not become a registered build, newest
+ * first, or `ciUnavailable` when the CI server could not be read (who may:
+ * the server's rule, server/services/ci-pipelines.ts).
+ */
+export async function listComponentPipelines(
+  componentKey: string,
+  branch: string
+) {
   return parseResponse(
-    routes[":componentKey"].builds.active.$get({
+    routes[":componentKey"].pipelines.$get({
       param: { componentKey },
       query: { branch },
+    })
+  );
+}
+
+export type ComponentPipelineRow = Awaited<
+  ReturnType<typeof listComponentPipelines>
+>["pipelines"][number];
+export type PipelineState = ComponentPipelineRow["state"];
+
+/** States Woodpecker may still move on from (queued, running, blocked). */
+export function isActivePipeline(state: PipelineState): boolean {
+  return state === "waiting" || state === "building" || state === "approval";
+}
+
+const PIPELINES_POLL_MS = 10_000;
+/** The open pipeline and its selected step's log, while it runs. */
+export const PIPELINE_DETAIL_POLL_MS = 3000;
+
+/**
+ * Read from Woodpecker on every fetch, so other modules' mutations skip it
+ * (REMOTE_PROBE's meta); a cancel or restart under /api/service-catalog
+ * refetches it. Polled every 10 s while a pipeline may still change, else
+ * refreshed on window focus only.
+ */
+export const componentPipelinesQuery = (componentKey: string, branch: string) =>
+  queryOptions({
+    queryKey: ["service-catalog", "pipelines", componentKey, branch],
+    queryFn: () => listComponentPipelines(componentKey, branch),
+    meta: { remoteProbe: true },
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) =>
+      query.state.data?.pipelines.some((p) => isActivePipeline(p.state))
+        ? PIPELINES_POLL_MS
+        : false,
+  });
+
+export async function getComponentPipeline(
+  componentKey: string,
+  branch: string,
+  number: number
+) {
+  return parseResponse(
+    routes[":componentKey"].pipelines[":number"].$get({
+      param: { componentKey, number: String(number) },
+      query: { branch },
+    })
+  );
+}
+
+export type ComponentPipelineDetail = Awaited<
+  ReturnType<typeof getComponentPipeline>
+>;
+
+/**
+ * One pipeline with its workflows and steps; polled every 3 s while active.
+ * A failed refetch keeps the old data, so polling stops on error (it resumes
+ * on window focus or a manual retry).
+ */
+export const componentPipelineQuery = (
+  componentKey: string,
+  branch: string,
+  number: number
+) =>
+  queryOptions({
+    queryKey: ["service-catalog", "pipeline", componentKey, branch, number],
+    queryFn: () => getComponentPipeline(componentKey, branch, number),
+    meta: { remoteProbe: true },
+    refetchInterval: (query) =>
+      query.state.status !== "error" &&
+      query.state.data &&
+      isActivePipeline(query.state.data.state)
+        ? PIPELINE_DETAIL_POLL_MS
+        : false,
+  });
+
+export async function getPipelineStepLog(
+  componentKey: string,
+  branch: string,
+  number: number,
+  stepId: number
+) {
+  return parseResponse(
+    routes[":componentKey"].pipelines[":number"].steps[":stepId"].log.$get({
+      param: {
+        componentKey,
+        number: String(number),
+        stepId: String(stepId),
+      },
+      query: { branch },
+    })
+  );
+}
+
+/**
+ * A step's log (the last lines, `truncated` when cut). Not polled by itself:
+ * the caller adds `refetchInterval: PIPELINE_DETAIL_POLL_MS` while the
+ * pipeline runs.
+ */
+export const pipelineStepLogQuery = (
+  componentKey: string,
+  branch: string,
+  number: number,
+  stepId: number
+) =>
+  queryOptions({
+    queryKey: [
+      "service-catalog",
+      "pipelineStepLog",
+      componentKey,
+      branch,
+      number,
+      stepId,
+    ],
+    queryFn: () => getPipelineStepLog(componentKey, branch, number, stepId),
+    meta: { remoteProbe: true },
+  });
+
+/** Cancels a queued or running pipeline (who may: the server's rule). */
+export async function cancelComponentPipeline(
+  componentKey: string,
+  branch: string,
+  number: number
+) {
+  return parseResponse(
+    routes[":componentKey"].pipelines[":number"].cancel.$post({
+      param: { componentKey, number: String(number) },
+      json: { branch },
+    })
+  );
+}
+
+/** Runs a finished pipeline again; resolves with the new pipeline's number. */
+export async function restartComponentPipeline(
+  componentKey: string,
+  branch: string,
+  number: number
+) {
+  return parseResponse(
+    routes[":componentKey"].pipelines[":number"].restart.$post({
+      param: { componentKey, number: String(number) },
+      json: { branch },
     })
   );
 }

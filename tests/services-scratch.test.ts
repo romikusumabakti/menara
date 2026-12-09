@@ -569,6 +569,72 @@ describe.skipIf(!enabled)("services model on a real Postgres", () => {
     ).toHaveLength(1);
   });
 
+  describe("CI pipelines queries", () => {
+    const PIPE_BRANCH = "scratch/pipelines";
+
+    it("finds the builds that registered pipelines, the newest build and a connection URL", async () => {
+      const {
+        buildsOfPipelines,
+        latestConnectionPipelineUrl,
+        newestBuildReceivedAt,
+      } = await import("@/lib/apps");
+      await sql`insert into builds (component_key, branch, tag, commit_sha, pipeline_url, received_at) values
+      ('cms-web', ${PIPE_BRANCH}, 'pipe-a', 'aaa1111', 'https://ci.example.invalid/repos/8/pipeline/41', now() + interval '1 day'),
+      ('cms-web', ${PIPE_BRANCH}, 'pipe-b', 'bbb2222', null, now() + interval '2 days'),
+      ('cms-web', 'other', 'pipe-c', 'ccc3333', 'https://ci.example.invalid/repos/8/pipeline/43', now() + interval '3 days'),
+      ('cms-web', 'other', 'pipe-d', 'ddd4444', null, now() + interval '4 days'),
+      ('cms-web', ${PIPE_BRANCH}, 'pipe-e', 'eee5555', 'https://ci.example.invalid/repos/9/pipeline/45', now() + interval '1 day')`;
+
+      const rows = await buildsOfPipelines(
+        "cms-web",
+        PIPE_BRANCH,
+        "8",
+        [41, 43, 45, 46],
+        ["bbb2222", "ddd4444"]
+      );
+      // By URL of repo 8 on any branch; by commit only on the branch; a URL
+      // of repo 9 does not count.
+      expect(rows.map((r) => r.commitSha).sort()).toEqual([
+        "aaa1111",
+        "bbb2222",
+        "ccc3333",
+      ]);
+      expect(
+        await buildsOfPipelines("cms-web", PIPE_BRANCH, "8", [], [])
+      ).toEqual([]);
+
+      const newest = await newestBuildReceivedAt("cms-web", PIPE_BRANCH);
+      const [expected] = await sql`select received_at from builds
+        where tag = 'pipe-b'`;
+      expect(newest?.getTime()).toBe(
+        (expected as { received_at: Date }).received_at.getTime()
+      );
+      expect(await newestBuildReceivedAt("cms-web", "none")).toBeNull();
+
+      // The branch's repo-8 URLs by number, highest first; repo 9 and other
+      // branches left out.
+      const { branchPipelineUrlsByNumber } = await import("@/lib/apps");
+      await sql`insert into builds (component_key, branch, tag, commit_sha, pipeline_url) values
+      ('cms-web', ${PIPE_BRANCH}, 'pipe-f', 'fff6666', 'https://ci.example.invalid/repos/8/pipeline/100')`;
+      expect(
+        await branchPipelineUrlsByNumber("cms-web", PIPE_BRANCH, "8", 20)
+      ).toEqual([
+        "https://ci.example.invalid/repos/8/pipeline/100",
+        "https://ci.example.invalid/repos/8/pipeline/41",
+      ]);
+      expect(
+        await branchPipelineUrlsByNumber("cms-web", PIPE_BRANCH, "8", 1)
+      ).toEqual(["https://ci.example.invalid/repos/8/pipeline/100"]);
+
+      // The newest URL-shaped build on the connection: pipe-c (pipe-d has none).
+      expect(await latestConnectionPipelineUrl(CI)).toBe(
+        "https://ci.example.invalid/repos/8/pipeline/43"
+      );
+      expect(await latestConnectionPipelineUrl(id(99))).toBeNull();
+      await sql`delete from builds where tag like 'pipe-%'`;
+    });
+  });
+
   describe("CLI (scripts/deploy-app.ts)", () => {
     const run = (args: string[]) =>
       spawnSync("bun", ["scripts/deploy-app.ts", ...args], {

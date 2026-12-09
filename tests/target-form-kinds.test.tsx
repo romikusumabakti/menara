@@ -13,7 +13,6 @@ const ENV = "0197f3a0-1b2c-7def-8000-0123456789e1";
 
 const api = vi.hoisted(() => ({
   createDeployTarget: vi.fn(),
-  getActiveBuild: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
   // The project's services (its Sources) and their build specs.
   sources: [] as { componentKey: string; repoFullName: string }[],
@@ -37,12 +36,17 @@ vi.mock("@/web/api/deploys", () => ({
     queryFn: async () => ({ canImport: false, connections: [] }),
   }),
 }));
-vi.mock("@/web/api/service-catalog", () => ({
+vi.mock("@/web/api/service-catalog", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   listServicesQuery: () => ({
     queryKey: ["service-catalog"],
     queryFn: async () => api.services,
   }),
-  getActiveBuild: api.getActiveBuild,
+  // No pipeline in CI: the target card shows no "In CI" group.
+  componentPipelinesQuery: (componentKey: string, branch: string) => ({
+    queryKey: ["service-catalog", "pipelines", componentKey, branch],
+    queryFn: async () => ({ pipelines: [], ciUnavailable: false }),
+  }),
   startComponentBuild: vi.fn(),
 }));
 vi.mock("@/web/api/project-sources", () => ({
@@ -463,7 +467,6 @@ describe("target summary", () => {
     pipelineUrl: null,
   };
   async function confirmText(target: Record<string, unknown>) {
-    api.getActiveBuild.mockResolvedValue(null);
     await show({ recentBuilds: [build], ...target });
     const deploy = [...container.querySelectorAll("button")].find((b) =>
       b.textContent?.startsWith("Deploy latest")
@@ -512,14 +515,12 @@ describe("target summary", () => {
   });
 
   it("static shows the last directory segment as the artifact", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
     await show({ kind: "static" });
     const line = container.querySelector("[data-slot='card-description']");
     expect(line?.textContent).toBe("main.10.129core-web");
   });
 
   it("jar shows the jar name as the artifact", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
     await show({
       kind: "jar",
       deployDir: "/opt/core-web",

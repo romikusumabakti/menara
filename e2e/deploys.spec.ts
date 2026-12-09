@@ -382,3 +382,17 @@ test("lock deploys without a reason, then see who locked and until when", async 
     await expect(page.getByText("Deploys unlocked.")).toBeVisible();
   }
 });
+
+test("lock dialog: deciding field first, reason last, first field focused", async ({
+  page,
+}) => {
+  await page.goto(tabsUrl());
+  await page.getByRole("button", { name: "Lock deploys" }).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Lock deploys" });
+  await expect(dialog).toBeVisible();
+  const lockEnds = await dialog.getByLabel("Lock ends").boundingBox();
+  const reason = await dialog.getByLabel("Reason (optional)").boundingBox();
+  expect(lockEnds?.y).toBeLessThan(reason?.y ?? Number.NaN);
+  await expect(dialog.getByLabel("Lock ends")).toBeFocused();
+});

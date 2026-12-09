@@ -454,8 +454,13 @@ const NEW_SETUP_CATALOG_TOOLS = [
   "get_catalog_service",
   "preview_service_pipeline",
   "get_active_service_build",
+  "list_build_pipelines",
+  "get_build_pipeline",
+  "get_build_step_log",
   "register_services",
   "start_service_build",
+  "cancel_build_pipeline",
+  "restart_build_pipeline",
   "commit_service_pipeline_file",
   "rotate_service_notify_secret",
 ];

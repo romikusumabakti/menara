@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   secretWriteError: null as Error | null,
   // The newest stored pipeline URL of the component's builds.
   storedPipelineUrl: null as string | null,
+  // The newest stored pipeline URL of any build on the CI connection.
+  connectionPipelineUrl: null as string | null,
 }));
 
 vi.mock("@/lib/auth-session", () => ({
@@ -127,6 +129,7 @@ vi.mock("@/lib/apps", async (importOriginal) => {
     }),
     componentTargetBranches: vi.fn(async () => [...state.targetBranches]),
     latestComponentPipelineUrl: vi.fn(async () => state.storedPipelineUrl),
+    latestConnectionPipelineUrl: vi.fn(async () => state.connectionPipelineUrl),
     // A service is found by key alone, with or without a legacy app.
     getComponent: vi.fn(async (componentKey: string) =>
       state.components.find((x) => x.componentKey === componentKey)
@@ -211,7 +214,7 @@ const provider = vi.hoisted(() => ({
   updateRepoSettings: vi.fn(),
   upsertRepoSecret: vi.fn(),
   triggerPipeline: vi.fn(),
-  listActivePipelines: vi.fn(),
+  listPipelines: vi.fn(),
 }));
 
 const connections = vi.hoisted(() => ({
@@ -310,6 +313,7 @@ beforeEach(() => {
   state.insertError = null;
   state.secretWriteError = null;
   state.storedPipelineUrl = null;
+  state.connectionPipelineUrl = null;
   connections.getProviderForConnection.mockResolvedValue(provider);
   connections.getForgeCredentials.mockResolvedValue({
     forge: "bitbucket",
@@ -1257,25 +1261,37 @@ describe("GET active build", () => {
     appKey: "a",
     createdAt: new Date(),
   };
-  const RUNNING = [{ number: 14 }, { number: 11 }];
+  const RUNNING = [
+    { number: 15, status: "success" },
+    { number: 14, status: "running" },
+    { number: 11, status: "pending" },
+  ];
 
   beforeEach(() => {
     state.apps = [APP_ROW];
     state.components = [existingComponent()];
-    provider.listActivePipelines.mockResolvedValue(RUNNING);
+    provider.listPipelines.mockResolvedValue(RUNNING);
   });
 
   it("answers the newest active pipeline of the branch to an admin", async () => {
     const res = await send("GET", PATH);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ number: 14, url: null });
-    expect(provider.listActivePipelines).toHaveBeenCalledWith("1", "main");
+    expect(provider.listPipelines).toHaveBeenCalledWith("1", "main", 20);
   });
 
   it("links the pipeline from the public URL a stored build of the component carries", async () => {
     state.storedPipelineUrl = "https://ci.example.net/repos/1/pipeline/9";
     const res = await send("GET", PATH);
     expect(await res.json()).toEqual({
+      number: 14,
+      url: "https://ci.example.net/repos/1/pipeline/14",
+    });
+  });
+
+  it("falls back to a stored URL of another repository on the same connection", async () => {
+    state.connectionPipelineUrl = "https://ci.example.net/repos/7/pipeline/9";
+    expect(await (await send("GET", PATH)).json()).toEqual({
       number: 14,
       url: "https://ci.example.net/repos/1/pipeline/14",
     });
@@ -1301,7 +1317,7 @@ describe("GET active build", () => {
   });
 
   it("answers null when nothing is running", async () => {
-    provider.listActivePipelines.mockResolvedValue([]);
+    provider.listPipelines.mockResolvedValue([]);
     const res = await send("GET", PATH);
     expect(res.status).toBe(200);
     expect(await res.json()).toBeNull();
@@ -1323,7 +1339,7 @@ describe("GET active build", () => {
       { projectId: "project-1", sourceBranch: "release" },
     ];
     expect((await send("GET", PATH)).status).toBe(403);
-    expect(provider.listActivePipelines).not.toHaveBeenCalled();
+    expect(provider.listPipelines).not.toHaveBeenCalled();
   });
 
   it("refuses a member of another project", async () => {
@@ -1331,7 +1347,7 @@ describe("GET active build", () => {
     state.projectRoles = { "project-2": "engineer" };
     state.targetBranches = [{ projectId: "project-1", sourceBranch: "main" }];
     expect((await send("GET", PATH)).status).toBe(403);
-    expect(provider.listActivePipelines).not.toHaveBeenCalled();
+    expect(provider.listPipelines).not.toHaveBeenCalled();
   });
 
   it("refuses a member when the component has no target", async () => {
@@ -1345,12 +1361,12 @@ describe("GET active build", () => {
     const res = await send("GET", PATH);
     expect(res.status).toBe(200);
     expect(await res.json()).toBeNull();
-    expect(provider.listActivePipelines).not.toHaveBeenCalled();
+    expect(provider.listPipelines).not.toHaveBeenCalled();
   });
 
   it("answers null and logs when Woodpecker fails", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    provider.listActivePipelines.mockRejectedValue(
+    provider.listPipelines.mockRejectedValue(
       new CiProviderError("Woodpecker GET failed with 500", 500)
     );
     const res = await send("GET", PATH);

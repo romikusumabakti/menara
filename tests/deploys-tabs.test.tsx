@@ -13,6 +13,14 @@ const runToasts = vi.hoisted(() => ({
   start: vi.fn(),
   router: { push: vi.fn() },
 }));
+// No pipeline in CI: the target card shows no "In CI" group.
+vi.mock("@/web/api/service-catalog", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  componentPipelinesQuery: (componentKey: string, branch: string) => ({
+    queryKey: ["service-catalog", "pipelines", componentKey, branch],
+    queryFn: async () => ({ pipelines: [], ciUnavailable: false }),
+  }),
+}));
 vi.mock("@/components/run-toasts", () => ({
   useRunToast: () => runToasts.start,
   useEnvPath: () => "/ACME/dev",
@@ -38,7 +46,11 @@ vi.mock(
 );
 
 import { DeploysClient } from "../web/routes/$locale/_app/-components/env/deploys/deploys-client";
-import { deploysSearch } from "../web/routes/$locale/_app/-components/env/deploys/deploys-search";
+import {
+  ciSearchValue,
+  deploysSearch,
+  parseCiSearch,
+} from "../web/routes/$locale/_app/-components/env/deploys/deploys-search";
 
 const d = messages.deploys;
 const environment = { id: "e1", ownerId: null, services: [] } as never;
@@ -207,5 +219,51 @@ describe("deploysSearch", () => {
     expect(deploysSearch({ service: 3 })).toEqual({});
     expect(deploysSearch({ service: "" })).toEqual({});
     expect(deploysSearch({})).toEqual({});
+  });
+
+  it("keeps a ci value of a target id and a pipeline number", () => {
+    const ci = "0197f3a0-1b2c-7def-8000-0000000000ff:12";
+    expect(deploysSearch({ service: "web", ci })).toEqual({
+      service: "web",
+      ci,
+    });
+    for (const bad of [
+      "0197f3a0-1b2c-7def-8000-0000000000ff:0",
+      "0197f3a0-1b2c-7def-8000-0000000000ff:x",
+      "not-a-target:12",
+      "0197f3a0-1b2c-7def-8000-0000000000ff",
+      // Beyond Number.MAX_SAFE_INTEGER.
+      "0197f3a0-1b2c-7def-8000-0000000000ff:9999999999999999",
+      12,
+    ]) {
+      expect(deploysSearch({ ci: bad })).toEqual({});
+    }
+  });
+});
+
+describe("parseCiSearch", () => {
+  it("names the target and the pipeline number", () => {
+    expect(parseCiSearch("0197f3a0-1b2c-7def-8000-0000000000ff:12")).toEqual({
+      targetId: "0197f3a0-1b2c-7def-8000-0000000000ff",
+      number: 12,
+    });
+    expect(
+      parseCiSearch(ciSearchValue("0197f3a0-1b2c-7def-8000-0000000000ff", 7))
+    ).toEqual({ targetId: "0197f3a0-1b2c-7def-8000-0000000000ff", number: 7 });
+  });
+
+  it("is null for anything that names no pipeline", () => {
+    for (const bad of [
+      undefined,
+      "",
+      "0197f3a0-1b2c-7def-8000-0000000000ff",
+      "0197f3a0-1b2c-7def-8000-0000000000ff:",
+      "0197f3a0-1b2c-7def-8000-0000000000ff:0",
+      "0197f3a0-1b2c-7def-8000-0000000000ff:9999999999999999",
+      ":12",
+      "not-a-target:12",
+    ]) {
+      expect(parseCiSearch(bad)).toBeNull();
+    }
   });
 });

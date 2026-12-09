@@ -2,6 +2,9 @@ import {
   type ColumnDef,
   columnFilteringFeature,
   type ColumnFiltersState,
+  columnPinningFeature,
+  type ColumnPinningState,
+  columnSizingFeature,
   columnVisibilityFeature,
   createFilteredRowModel,
   createSortedRowModel,
@@ -60,9 +63,12 @@ import {
 // own. The built-in `filterFns`/`sortFns` registries are passed whole to keep
 // the v8 "auto" filter/sort resolution behavior that the column defs rely on.
 // No pagination feature: every list shows all of its (loaded) rows and
-// virtualises them instead of paging.
+// virtualises them instead of paging. Column pinning needs column sizing for
+// the pinned offsets (`column.getStart`/`getAfter`).
 export const dataTableFeatures = tableFeatures({
   columnFilteringFeature,
+  columnPinningFeature,
+  columnSizingFeature,
   columnVisibilityFeature,
   rowSelectionFeature,
   rowSortingFeature,
@@ -90,6 +96,38 @@ export type DataTableColumn<TData extends RowData, TValue = unknown> = Column<
   TData,
   TValue
 >;
+
+/**
+ * A pinned cell is sticky and opaque, so content scrolled sideways under it
+ * never shows through. Its background is what the row shows in each state —
+ * `TableRow`'s `hover:bg-muted/30` and `data-[state=selected]:bg-muted`, and
+ * this table's `data-[active=true]:bg-accent/60` (`hover:bg-muted/50` on
+ * clickable rows) — composed over the table surface. `in srgb` because that
+ * is how the browser composites the row's translucent tint, so both match
+ * exactly. Keep the percentages in step with those row classes.
+ */
+const PINNED_CELL_BASE =
+  "sticky z-1 bg-(--table-surface) transition-colors group-data-[state=selected]/row:bg-muted group-data-[active=true]/row:bg-[color-mix(in_srgb,var(--color-accent)_60%,var(--table-surface))]";
+const PINNED_CELL = `${PINNED_CELL_BASE} group-hover/row:bg-[color-mix(in_srgb,var(--color-muted)_30%,var(--table-surface))]`;
+const PINNED_CLICKABLE_CELL = `${PINNED_CELL_BASE} group-hover/row:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--table-surface))]`;
+/** A pinned header cell: the surface the other header cells show. */
+const PINNED_HEAD = "sticky z-1 bg-(--table-surface)";
+
+/**
+ * Where TanStack's column pinning puts a pinned column: its logical inset
+ * within its pinned region, so pinned columns stack and RTL mirrors them.
+ */
+function pinnedProps<TData extends RowData>(column: DataTableColumn<TData>) {
+  const pinned = column.getIsPinned();
+  if (!pinned) return {};
+  return {
+    "data-pinned": pinned,
+    style:
+      pinned === "start"
+        ? { insetInlineStart: column.getStart("start") }
+        : { insetInlineEnd: column.getAfter("end") },
+  };
+}
 
 /** The columns menu appears only above this many hideable columns. */
 const COLUMNS_MENU_MIN = 4;
@@ -291,6 +329,12 @@ type DataTableProps<TData extends RowData> = {
    */
   sorting?: SortingState;
   onSortingChange?: (sorting: SortingState) => void;
+  /**
+   * Columns kept in view while the table scrolls sideways, by column id, at
+   * the logical start or end (right/left in RTL), e.g. `{ end: ["actions"] }`
+   * so row actions are never behind a horizontal scroll.
+   */
+  columnPinning?: Partial<ColumnPinningState>;
 };
 
 export function DataTable<TData extends RowData>({
@@ -323,6 +367,7 @@ export function DataTable<TData extends RowData>({
   facets,
   sorting: controlledSorting,
   onSortingChange,
+  columnPinning,
 }: DataTableProps<TData>) {
   const isServer = infinite != null;
   // A stable key, so a caller passing a fresh `facets` array each render does
@@ -441,6 +486,15 @@ export function DataTable<TData extends RowData>({
         : true
       : false,
     getRowId,
+    // Pinning is fixed per table, so it only seeds TanStack's own state. Both
+    // regions are spelled out: v9 spreads a partial `initialState` slice over
+    // its defaults' keys, which would leave the other region undefined.
+    initialState: {
+      columnPinning: {
+        start: columnPinning?.start ?? [],
+        end: columnPinning?.end ?? [],
+      },
+    },
     state: {
       sorting,
       columnFilters,
@@ -810,7 +864,7 @@ export function DataTable<TData extends RowData>({
       // enough to make the shortcut reachable without a pointer.
       tabIndex={onRowClick ? 0 : undefined}
       className={cn(
-        "data-[active=true]:bg-accent/60",
+        "group/row data-[active=true]:bg-accent/60",
         onRowClick &&
           "cursor-pointer hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       )}
@@ -818,7 +872,12 @@ export function DataTable<TData extends RowData>({
       {row.getVisibleCells().map((cell) => (
         <TableCell
           key={cell.id}
-          className={cell.column.columnDef.meta?.cellClassName}
+          {...pinnedProps(cell.column)}
+          className={cn(
+            cell.column.getIsPinned() &&
+              (onRowClick ? PINNED_CLICKABLE_CELL : PINNED_CELL),
+            cell.column.columnDef.meta?.cellClassName
+          )}
         >
           {flexRender(cell.column.columnDef.cell, cell.getContext())}
         </TableCell>
@@ -1034,8 +1093,11 @@ export function DataTable<TData extends RowData>({
           hasCardLayout && "hidden md:block",
           // A defined surface so the sticky header (bg-card) reads seamlessly
           // with the rows scrolling under it, whether the table sits on the
-          // page background or inside a Card.
-          fillHeight && "bg-card",
+          // page background or inside a Card. Without one the table shows the
+          // page background. Pinned cells paint this surface (see PINNED_CELL).
+          fillHeight
+            ? "bg-card [--table-surface:var(--color-card)]"
+            : "[--table-surface:var(--color-background)]",
           fillHeight &&
             (hasCardLayout
               ? "md:flex md:flex-col md:max-h-full md:min-h-0 overflow-hidden"
@@ -1070,7 +1132,11 @@ export function DataTable<TData extends RowData>({
                 {headerGroup.headers.map((header) => (
                   <TableHead
                     key={header.id}
-                    className={header.column.columnDef.meta?.headClassName}
+                    {...pinnedProps(header.column)}
+                    className={cn(
+                      header.column.getIsPinned() && PINNED_HEAD,
+                      header.column.columnDef.meta?.headClassName
+                    )}
                     aria-sort={
                       header.column.getCanSort()
                         ? header.column.getIsSorted() === "asc"

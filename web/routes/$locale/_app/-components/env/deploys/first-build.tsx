@@ -5,7 +5,10 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { getActiveBuild, startComponentBuild } from "@/web/api/service-catalog";
+import {
+  componentPipelinesQuery,
+  startComponentBuild,
+} from "@/web/api/service-catalog";
 
 /**
  * Shown while the target is flagged `deploy_next_build`: provisioning found no
@@ -24,13 +27,12 @@ export function WaitingForFirstBuild({ branch }: { branch: string }) {
   );
 }
 
-const ACTIVE_BUILD_POLL_MS = 10_000;
-
 /**
  * The branch's first build while none has arrived yet: the pipeline already
- * running in Woodpecker (polled until it ends), or else Start build for a
- * caller who runs deploys. The server decides who may start one: admins, and
- * callers who run deploys where a target deploys this branch.
+ * queued or running in Woodpecker (from the "In CI" list, which polls while
+ * one is active), or else Start build for a caller who runs deploys. The
+ * server decides who may start one: admins, and callers who run deploys
+ * where a target deploys this branch.
  */
 export function FirstBuild({
   componentKey,
@@ -48,12 +50,14 @@ export function FirstBuild({
   const tCommon = useTranslations("common");
   const queryClient = useQueryClient();
   const [starting, setStarting] = React.useState(false);
-  const queryKey = ["activeBuild", componentKey, branch];
+  const pipelinesQuery = componentPipelinesQuery(componentKey, branch);
+  // The newest queued or running pipeline; null once there is none.
   const { data: active } = useQuery({
-    queryKey,
-    queryFn: () => getActiveBuild(componentKey, branch),
-    refetchInterval: (query) =>
-      query.state.data ? ACTIVE_BUILD_POLL_MS : false,
+    ...pipelinesQuery,
+    select: (data) =>
+      data.pipelines.find(
+        (p) => p.state === "waiting" || p.state === "building"
+      ) ?? null,
   });
 
   // A pipeline that just ended may have delivered the build: re-read them.
@@ -73,7 +77,9 @@ export function FirstBuild({
       const { number } = await startComponentBuild(componentKey, branch);
       toast.success(t("buildStarted", { number }));
       queryClient.invalidateQueries({ queryKey: ["deploys"] });
-      await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({
+        queryKey: pipelinesQuery.queryKey,
+      });
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : tCommon("errorGeneric")

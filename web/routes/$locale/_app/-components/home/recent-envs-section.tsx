@@ -1,4 +1,4 @@
-import { ChevronRight, LayoutDashboard } from "lucide-react";
+import { ChevronRight, Layers } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Link } from "@/i18n/navigation";
 import { qualifiedEnvName } from "@/lib/nav-path";
@@ -15,14 +15,14 @@ export function RecentEnvsSection({
   if (environments && environments.length === 0) {
     return (
       <CompactSection
-        icon={LayoutDashboard}
+        icon={Layers}
         title={t("recent.title")}
         text={t("recent.empty")}
       />
     );
   }
   return (
-    <HomeSection icon={LayoutDashboard} title={t("recent.title")}>
+    <HomeSection icon={Layers} title={t("recent.title")}>
       {environments === null ? (
         <SectionError />
       ) : (

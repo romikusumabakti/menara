@@ -111,7 +111,11 @@ const apps = vi.hoisted(() => ({
   ),
   setNotifySecret: vi.fn(async () => undefined),
   latestComponentPipelineUrl: vi.fn(async () => null),
+  latestConnectionPipelineUrl: vi.fn(async () => null),
   setPipelineFileCommit: vi.fn(async () => undefined),
+  buildsOfPipelines: vi.fn(async (): Promise<unknown[]> => []),
+  branchPipelineUrlsByNumber: vi.fn(async (): Promise<string[]> => []),
+  newestBuildReceivedAt: vi.fn(async (): Promise<Date | null> => null),
 }));
 vi.mock("@/lib/apps", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/apps")>()),
@@ -136,7 +140,11 @@ const provider = vi.hoisted(() => ({
   ),
   listRepoSecrets: vi.fn(async () => []),
   triggerPipeline: vi.fn(async () => ({ number: 12 })),
-  listActivePipelines: vi.fn(async () => []),
+  listPipelines: vi.fn(async (): Promise<unknown[]> => []),
+  getPipelineDetail: vi.fn(),
+  getStepLog: vi.fn(),
+  cancelPipeline: vi.fn(async () => undefined),
+  restartPipeline: vi.fn(async () => ({ number: 14 })),
 }));
 vi.mock("@/server/services/ci-connections", async (importOriginal) => ({
   ...(await importOriginal<
@@ -330,8 +338,13 @@ const CATALOG_IDS = [
   "serviceCatalog.get",
   "serviceCatalog.pipelinePreview",
   "serviceCatalog.activeBuild",
+  "builds.pipelines",
+  "builds.pipeline",
+  "builds.stepLog",
   "serviceCatalog.register",
   "serviceCatalog.build",
+  "builds.cancel",
+  "builds.restart",
   "serviceCatalog.commitPipelineFile",
   "serviceCatalog.rotateSecret",
 ];
@@ -353,7 +366,9 @@ describe("the definitions", () => {
     );
     for (const id of CATALOG_IDS) {
       const deploys =
-        id === "serviceCatalog.build" || id === "serviceCatalog.activeBuild";
+        id === "serviceCatalog.build" ||
+        id === "serviceCatalog.activeBuild" ||
+        id.startsWith("builds.");
       expect(action(id).area, id).toBe(deploys ? "deploys" : "admin");
     }
     expect(actionScope(action("serviceCatalog.register"))).toBe("admin:write");
@@ -1197,6 +1212,221 @@ describe("the catalog's reads", () => {
       await run(qa, "serviceCatalog.pipelinePreview", input)
     ).toMatchObject({ status: "refused", code: "forbidden" });
     vi.unstubAllEnvs();
+  });
+});
+
+describe("CI pipelines of a branch", () => {
+  const input = { componentKey: "acme-web", branch: "main" };
+  const pipeline = (number: number, status: string) => ({
+    number,
+    status,
+    event: "push",
+    branch: "main",
+    commitSha: `sha${number}`,
+    message: `Change ${number}`,
+    author: "dev-one",
+    createdAt: new Date(),
+    startedAt: null,
+    finishedAt: null,
+    errors: [],
+  });
+  const detail = (number: number, status: string) => ({
+    ...pipeline(number, status),
+    workflows: [
+      {
+        id: 1,
+        name: "build",
+        state: status,
+        steps: [
+          {
+            id: 9,
+            pid: 2,
+            name: "test",
+            state: status,
+            exitCode: 1,
+            error: null,
+            startedAt: null,
+            finishedAt: null,
+          },
+        ],
+      },
+    ],
+  });
+
+  beforeEach(() => {
+    apps.componentTargetBranches.mockResolvedValue([
+      { projectId: P, sourceBranch: "main" },
+    ]);
+  });
+
+  it("lists the unregistered pipelines of a branch", async () => {
+    provider.listPipelines.mockResolvedValue([pipeline(8, "failure")]);
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    const result = await run(engineer, "builds.pipelines", input);
+    expect(result).toMatchObject({
+      status: "ok",
+      output: { ciUnavailable: false, pipelines: [{ number: 8 }] },
+    });
+    expect(provider.listPipelines).toHaveBeenCalledWith(
+      "7",
+      "main",
+      expect.anything()
+    );
+  });
+
+  it("reads one pipeline with its steps", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    const result = await run(engineer, "builds.pipeline", {
+      ...input,
+      number: 8,
+    });
+    expect(result).toMatchObject({
+      status: "ok",
+      output: {
+        number: 8,
+        workflows: [{ steps: [{ id: 9, name: "test" }] }],
+      },
+    });
+  });
+
+  it("caps a step log at 300 lines for an agent", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    provider.getStepLog.mockResolvedValue({ lines: ["boom"], truncated: true });
+    const result = await run(engineer, "builds.stepLog", {
+      ...input,
+      number: 8,
+      stepId: 9,
+    });
+    expect(result).toEqual({
+      status: "ok",
+      output: { lines: ["boom"], truncated: true },
+    });
+    expect(provider.getStepLog).toHaveBeenCalledWith("7", 8, 9, 300);
+  });
+
+  it("cancels a running pipeline without an approval and records it", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "running"));
+    expect(
+      await run(engineer, "builds.cancel", { ...input, number: 8 })
+    ).toEqual({ status: "ok", output: { number: 8 } });
+    expect(provider.cancelPipeline).toHaveBeenCalledWith("7", 8);
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "app.build.cancel",
+        data: expect.objectContaining({
+          component: "acme-web",
+          branch: "main",
+          number: 8,
+          viaChannel: "mcp",
+        }),
+      }),
+    ]);
+  });
+
+  it("restarts a finished pipeline and answers the new number", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    expect(
+      await run(engineer, "builds.restart", { ...input, number: 8 })
+    ).toEqual({ status: "ok", output: { number: 14 } });
+    expect(provider.restartPipeline).toHaveBeenCalledWith("7", 8);
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+    expect(state.activity).toEqual([
+      expect.objectContaining({
+        action: "app.build.restart",
+        data: expect.objectContaining({ number: 8, newNumber: 14 }),
+      }),
+    ]);
+  });
+
+  it("refuses a QA the run actions", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "running"));
+    for (const id of ["builds.cancel", "builds.restart"]) {
+      expect(await run(qa, id, { ...input, number: 8 }), id).toMatchObject({
+        status: "refused",
+        code: "forbidden",
+      });
+    }
+    expect(provider.cancelPipeline).not.toHaveBeenCalled();
+    expect(provider.restartPipeline).not.toHaveBeenCalled();
+  });
+
+  it("weighs the environments a restart deploys to like a build", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    environment("dev");
+    const reaches = (kind: string, deploysBuild = true) =>
+      apps.environmentsBuiltFrom.mockResolvedValue([
+        { environmentId: ENV, kind: "dev", deploysBuild: true },
+        { environmentId: OTHER_ENV, kind, deploysBuild },
+      ]);
+    reaches("prod");
+    const refusal = {
+      status: "refused",
+      code: "agentEnvironmentReadOnly",
+    };
+    expect(
+      await run(engineer, "builds.restart", { ...input, number: 8 })
+    ).toMatchObject(refusal);
+    expect(
+      await run(engineer, "serviceCatalog.build", {
+        ...input,
+        environmentId: ENV,
+      })
+    ).toMatchObject(refusal);
+    expect(provider.restartPipeline).not.toHaveBeenCalled();
+    reaches("demo");
+    expect(
+      await run(engineer, "builds.restart", { ...input, number: 8 })
+    ).toMatchObject({ status: "approvalRequired" });
+    expect(provider.restartPipeline).not.toHaveBeenCalled();
+    // A target that does not deploy the build does not count.
+    reaches("prod", false);
+    expect(
+      await run(engineer, "builds.restart", { ...input, number: 8 })
+    ).toMatchObject({ status: "ok" });
+    // Canceling deploys nothing: no environment rule.
+    reaches("prod");
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "running"));
+    expect(
+      await run(engineer, "builds.cancel", { ...input, number: 8 })
+    ).toMatchObject({ status: "ok" });
+  });
+
+  it("acts in the project that grants deploy:run among the branch's targets", async () => {
+    const OTHER_P = "0197f3a0-1b2c-7def-8000-0123456789f2";
+    const both = scopeOf("engineer", "engineer", {
+      projectRoles: { [OTHER_P]: "viewer", [P]: "engineer" },
+    });
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "running"));
+    apps.componentTargetBranches.mockResolvedValue([
+      { projectId: OTHER_P, sourceBranch: "main" },
+      { projectId: P, sourceBranch: "main" },
+    ]);
+    expect(
+      await run(both, "builds.cancel", { ...input, number: 8 })
+    ).toMatchObject({ status: "ok" });
+    // The only runnable project targets another branch: forbidden.
+    provider.cancelPipeline.mockClear();
+    apps.componentTargetBranches.mockResolvedValue([
+      { projectId: OTHER_P, sourceBranch: "main" },
+      { projectId: P, sourceBranch: "release" },
+    ]);
+    expect(
+      await run(both, "builds.cancel", { ...input, number: 8 })
+    ).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(provider.cancelPipeline).not.toHaveBeenCalled();
+  });
+
+  it("waits for a strong approval when acting as an integration manager", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "running"));
+    expect(
+      await run(admin, "builds.cancel", {
+        ...input,
+        number: 8,
+        asIntegrationManager: true,
+      })
+    ).toMatchObject({ status: "approvalRequired" });
+    expect(provider.cancelPipeline).not.toHaveBeenCalled();
   });
 });
 

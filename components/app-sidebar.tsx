@@ -13,6 +13,7 @@ import {
   FolderKanban,
   HardDrive,
   House,
+  Layers,
   LayoutDashboard,
   type LucideIcon,
   Mail,
@@ -84,14 +85,14 @@ type EnvironmentItem = {
   perm?: ProjectPermissions;
 };
 
-const PROJECT_ICONS: Record<ProjectNavKey, LucideIcon> = {
-  environments: LayoutDashboard,
+export const PROJECT_ICONS: Record<ProjectNavKey, LucideIcon> = {
+  environments: Layers,
   issues: CircleDot,
   releases: PackageCheck,
   settings: Settings,
 };
 
-const environmentItems: EnvironmentItem[] = [
+export const environmentItems: EnvironmentItem[] = [
   { key: "dashboard", url: "", icon: LayoutDashboard },
   { key: "deploys", url: "/deploys", icon: Rocket },
   { key: "databases", url: "/databases", icon: DatabaseZap },

@@ -12,6 +12,8 @@ describe("activity areas", () => {
     expect(activityArea("test.recorded")).toBe("issues");
     expect(activityArea("deployLock.locked")).toBe("deploys");
     expect(activityArea("app.build.trigger")).toBe("deploys");
+    expect(activityArea("app.build.cancel")).toBe("deploys");
+    expect(activityArea("app.build.restart")).toBe("deploys");
     expect(activityArea("variables.revealed")).toBe("environments");
     expect(activityArea("terminal.open")).toBe("servers");
     expect(activityArea("auth.signed_in")).toBe("people");

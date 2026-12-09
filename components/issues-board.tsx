@@ -9,9 +9,9 @@ import {
   Bookmark,
   Bug,
   Ellipsis,
-  Layers,
   type LucideIcon,
   SquareCheck,
+  SquareStack,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -67,7 +67,7 @@ const TYPE_ICON: Record<IssueType, LucideIcon> = {
   bug: Bug,
   task: SquareCheck,
   story: Bookmark,
-  epic: Layers,
+  epic: SquareStack,
 };
 const TYPE_COLOR: Record<IssueType, string> = {
   bug: "text-destructive",

@@ -11,16 +11,61 @@ export type WoodpeckerStub = {
   baseUrl: string;
   /** Every request as `METHOD /path`, for assertions. */
   calls: string[];
+  /** Replaces the repo's stored pipelines (answered by list, detail, cancel, restart). */
+  setPipelines: (repoId: number, pipelines: StubPipeline[]) => void;
   close: () => Promise<void>;
 };
 
 export type StubRepo = { id: number; fullName: string; forgeRemoteId: string };
+
+/** A pipeline in Woodpecker's wire shape (the keys the provider reads). */
+export type StubPipeline = {
+  number: number;
+  status: string;
+  event?: string;
+  branch?: string;
+  commit?: string;
+  message?: string;
+  author?: string;
+  created?: number;
+  started?: number;
+  finished?: number;
+  workflows?: {
+    id: number;
+    name: string;
+    state: string;
+    children: {
+      id: number;
+      pid: number;
+      name: string;
+      state: string;
+      exit_code: number;
+      error?: string;
+      started?: number;
+      finished?: number;
+    }[];
+  }[];
+  /** Log lines per step id, served base64 encoded. */
+  logs?: Record<number, string[]>;
+};
 
 export async function startWoodpeckerStub(
   repos: readonly StubRepo[]
 ): Promise<WoodpeckerStub> {
   const calls: string[] = [];
   const active = new Set<number>();
+  const pipelines = new Map<number, StubPipeline[]>();
+  const wire = (p: StubPipeline) => ({
+    event: "push",
+    branch: "main",
+    commit: "0123456789abcdef0123456789abcdef01234567",
+    created: 1_700_000_000,
+    started: 0,
+    finished: 0,
+    errors: null,
+    ...p,
+    logs: undefined,
+  });
   const asJson = (repo: StubRepo) => ({
     id: repo.id,
     full_name: repo.fullName,
@@ -65,11 +110,67 @@ export async function startWoodpeckerStub(
         return req.method === "GET" ? send(404) : send(200, {});
       }
       if (/^\/api\/repos\/\d+\/secrets$/.test(path)) return send(200, {});
-      if (/^\/api\/repos\/\d+\/pipelines$/.test(path)) {
-        return req.method === "POST" ? send(200, { number: 1 }) : send(200, []);
-      }
-      if (/^\/api\/repos\/\d+\/pipelines\/\d+$/.test(path)) {
-        return send(200, {});
+      const route =
+        /^\/api\/repos\/(\d+)\/(?:pipelines(?:\/(\d+)(\/cancel)?)?|logs\/(\d+)\/(\d+))$/.exec(
+          path
+        );
+      if (route) {
+        const stored = pipelines.get(Number(route[1]));
+        if (stored) {
+          const number = Number(route[2] ?? route[4]);
+          const found = stored.find((p) => p.number === number);
+          if (route[4]) {
+            const lines = found?.logs?.[Number(route[5])];
+            if (!lines) return send(404);
+            return send(
+              200,
+              lines.map((line, i) => ({
+                id: i + 1,
+                step_id: Number(route[5]),
+                time: i,
+                line: i,
+                data: Buffer.from(`${line}\n`).toString("base64"),
+                type: 0,
+              }))
+            );
+          }
+          if (!route[2]) {
+            if (req.method === "GET") {
+              const branch = url.searchParams.get("branch");
+              return send(
+                200,
+                stored
+                  .filter((p) => !branch || (p.branch ?? "main") === branch)
+                  .sort((a, b) => b.number - a.number)
+                  .map(wire)
+              );
+            }
+          } else if (route[3] && req.method === "POST") {
+            if (!found) return send(404);
+            found.status = "killed";
+            return send(200, wire(found));
+          } else if (req.method === "GET") {
+            return found ? send(200, wire(found)) : send(404);
+          } else if (req.method === "POST") {
+            if (!found) return send(404);
+            const next: StubPipeline = {
+              ...found,
+              number: Math.max(...stored.map((p) => p.number)) + 1,
+              status: "running",
+              workflows: undefined,
+              logs: undefined,
+            };
+            stored.push(next);
+            return send(200, wire(next));
+          }
+        }
+        // Repos without stored pipelines keep the plain answers.
+        if (!route[2] && !route[4]) {
+          return req.method === "POST"
+            ? send(200, { number: 1 })
+            : send(200, []);
+        }
+        if (route[2] && !route[3]) return send(200, {});
       }
       send(404);
     });
@@ -79,6 +180,12 @@ export async function startWoodpeckerStub(
   return {
     baseUrl: `http://127.0.0.1:${port}`,
     calls,
+    setPipelines: (repoId, list) => {
+      pipelines.set(
+        repoId,
+        list.map((p) => ({ ...p }))
+      );
+    },
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

@@ -10,7 +10,7 @@ import messages from "../messages/en.json";
 
 const api = vi.hoisted(() => ({
   startComponentBuild: vi.fn(),
-  getActiveBuild: vi.fn(),
+  listComponentPipelines: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 // Started runs show a toast (components/run-toasts.tsx); recorded here.
@@ -23,9 +23,13 @@ vi.mock("@/components/run-toasts", () => ({
   useEnvPath: () => "/ACME/dev",
 }));
 vi.mock("sonner", () => ({ toast: api.toast }));
-vi.mock("@/web/api/service-catalog", () => ({
+vi.mock("@/web/api/service-catalog", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   startComponentBuild: api.startComponentBuild,
-  getActiveBuild: api.getActiveBuild,
+  componentPipelinesQuery: (componentKey: string, branch: string) => ({
+    queryKey: ["service-catalog", "pipelines", componentKey, branch],
+    queryFn: () => api.listComponentPipelines(componentKey, branch),
+  }),
 }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -47,6 +51,33 @@ import { DeploysClient } from "../web/routes/$locale/_app/-components/env/deploy
 
 const environment = { id: "e1", ownerId: null, services: [] } as never;
 const PIPELINE = "https://ci.example.test/repos/1/pipeline/14";
+
+/** The "In CI" list with one running pipeline, or none. */
+function inCi(running: { number: number; url: string | null } | null) {
+  return {
+    ciUnavailable: false,
+    pipelines: running
+      ? [
+          {
+            number: running.number,
+            state: "building",
+            status: "running",
+            commitSha: "0123456789abcdef0123456789abcdef01234567",
+            message: "Add the export",
+            author: "builder",
+            createdAt: new Date().toISOString(),
+            startedAt: new Date().toISOString(),
+            finishedAt: null,
+            stalled: false,
+            currentStep: "compile",
+            failedStep: null,
+            errorMessage: null,
+            url: running.url,
+          },
+        ]
+      : [],
+  };
+}
 
 function target(extra: Record<string, unknown> = {}) {
   return {
@@ -100,7 +131,7 @@ async function mount(
       </QueryClientProvider>
     )
   );
-  // Let the active-build query resolve and render.
+  // Let the pipelines query resolve and render.
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0));
   });
@@ -121,16 +152,23 @@ afterEach(() => {
 
 describe("Deploys page build status for a branch with no builds", () => {
   it("shows the running pipeline with its link instead of Start build", async () => {
-    api.getActiveBuild.mockResolvedValue({ number: 14, url: PIPELINE });
+    api.listComponentPipelines.mockResolvedValue(
+      inCi({ number: 14, url: PIPELINE })
+    );
     await mount(target());
-    expect(api.getActiveBuild).toHaveBeenCalledWith("hris-be", "feature-x");
+    expect(api.listComponentPipelines).toHaveBeenCalledWith(
+      "hris-be",
+      "feature-x"
+    );
     expect(startButton()).toBeUndefined();
     const link = container.querySelector(`a[href="${PIPELINE}"]`);
     expect(link?.textContent).toContain("Build #14 running…");
   });
 
   it("shows the running pipeline without a link when its URL is unknown", async () => {
-    api.getActiveBuild.mockResolvedValue({ number: 14, url: null });
+    api.listComponentPipelines.mockResolvedValue(
+      inCi({ number: 14, url: null })
+    );
     await mount(target());
     expect(startButton()).toBeUndefined();
     expect(container.textContent).toContain("Build #14 running…");
@@ -138,22 +176,26 @@ describe("Deploys page build status for a branch with no builds", () => {
   });
 
   it("shows a viewer the running pipeline too", async () => {
-    api.getActiveBuild.mockResolvedValue({ number: 14, url: PIPELINE });
+    api.listComponentPipelines.mockResolvedValue(
+      inCi({ number: 14, url: PIPELINE })
+    );
     await mount(target(), "viewer");
     expect(container.textContent).toContain("Build #14 running…");
   });
 
   it("offers Start build when nothing is running", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     await mount(target());
     expect(startButton()).toBeDefined();
   });
 
   it("starts a build and re-reads the running pipeline", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     api.startComponentBuild.mockResolvedValue({ number: 15 });
     await mount(target());
-    api.getActiveBuild.mockResolvedValue({ number: 15, url: null });
+    api.listComponentPipelines.mockResolvedValue(
+      inCi({ number: 15, url: null })
+    );
     await act(async () => startButton()?.click());
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
@@ -168,7 +210,7 @@ describe("Deploys page build status for a branch with no builds", () => {
   });
 
   it("shows the refusal and keeps the button", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     api.startComponentBuild.mockRejectedValue(new Error("Forbidden"));
     await mount(target());
     await act(async () => startButton()?.click());
@@ -177,7 +219,7 @@ describe("Deploys page build status for a branch with no builds", () => {
   });
 
   it("says the build deploys when it lands when auto-deploy is on", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     await mount(target({ autoDeploy: true }));
     expect(startButton()?.title).toBe(
       "Build feature-x now; it deploys when it lands."
@@ -185,7 +227,7 @@ describe("Deploys page build status for a branch with no builds", () => {
   });
 
   it("says the build deploys when it lands when the next build is flagged", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     await mount(target({ autoDeploy: false, deployNextBuild: true }));
     expect(startButton()?.title).toBe(
       "Build feature-x now; it deploys when it lands."
@@ -193,7 +235,7 @@ describe("Deploys page build status for a branch with no builds", () => {
   });
 
   it("says to deploy the build by hand when auto-deploy is off", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     await mount(target({ autoDeploy: false }));
     expect(startButton()?.title).toBe(
       "Build feature-x now; it shows here when done, then deploy it."
@@ -201,7 +243,7 @@ describe("Deploys page build status for a branch with no builds", () => {
   });
 
   it("shows nothing and keeps Start build when the status cannot be read", async () => {
-    api.getActiveBuild.mockRejectedValue(new Error("boom"));
+    api.listComponentPipelines.mockRejectedValue(new Error("boom"));
     await mount(target());
     expect(startButton()).toBeDefined();
   });
@@ -236,7 +278,7 @@ describe("Deploy button of the deployed build", () => {
     items.find((el) => el.textContent === label);
 
   it("offers Redeploy in the menu of the tag running cleanly", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     await mount(
       target({
         currentTag: "abc1234",
@@ -250,7 +292,7 @@ describe("Deploy button of the deployed build", () => {
   });
 
   it("offers Redeploy on a failed current tag to retry it", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     await mount(
       target({
         currentTag: "abc1234",
@@ -264,7 +306,7 @@ describe("Deploy button of the deployed build", () => {
   });
 
   it("offers Deploy this version, enabled, for another build", async () => {
-    api.getActiveBuild.mockResolvedValue(null);
+    api.listComponentPipelines.mockResolvedValue(inCi(null));
     await mount(
       target({
         currentTag: "zzz9999",

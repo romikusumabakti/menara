@@ -3,7 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   GitMerge,
-  Layers,
+  Group as GroupIcon,
   Pencil,
   Plus,
   Trash,
@@ -55,7 +55,7 @@ export function ProjectGroupsButton() {
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
-        <Layers className="size-4" />
+        <GroupIcon className="size-4" />
         {t("manage")}
       </Button>
       <ProjectGroupsDialog open={open} onOpenChange={setOpen} />

@@ -10,6 +10,7 @@ import {
   deployTag,
   rollbackTarget,
 } from "@/web/api/deploys";
+import { CiPipelines } from "./ci-pipelines";
 import { useDeployLock } from "./deploy-lock";
 import { MarkReleaseDialog, type ReleaseSource } from "./mark-release-dialog";
 import {
@@ -38,6 +39,7 @@ export function TargetCard({
   environmentId,
   onRun,
   onViewLog,
+  onOpenPipeline,
 }: {
   target: DeployTargetState;
   serverName: string;
@@ -50,6 +52,8 @@ export function TargetCard({
   onRun: (run: ActiveRun) => void;
   // A past run's log was asked for.
   onViewLog: (runId: string) => void;
+  // A CI pipeline row was clicked, with its `ci` search value.
+  onOpenPipeline?: (ci: string) => void;
 }) {
   const t = useTranslations("deploys");
   const tCommon = useTranslations("common");
@@ -195,7 +199,12 @@ export function TargetCard({
         canRollback={canRollback}
       />
 
-      <CardContent>
+      <CardContent className="flex flex-col gap-4">
+        <CiPipelines
+          target={target}
+          canRun={canRun}
+          onOpenPipeline={onOpenPipeline}
+        />
         <Timeline
           target={target}
           rows={rows}

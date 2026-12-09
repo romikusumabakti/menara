@@ -19,7 +19,7 @@ import {
   ComboboxValue,
 } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
-import { backendService, dbService } from "@/lib/services";
+import { dbService, findService } from "@/lib/services";
 import type { Backup } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getBackupList, restoreDatabaseBackup } from "@/web/api/backups";
@@ -108,6 +108,9 @@ export function RestoreDatabase({
   }
 
   const backup = sourceBackups.find((b) => b.name === value);
+  // An environment may have no backend service: then there is nothing to
+  // restart and the option is not offered.
+  const backend = findService(environment, "backend");
   const isDefaultDatabase =
     databases.find((d) => d.name === database)?.isDefault ?? false;
 
@@ -349,7 +352,7 @@ export function RestoreDatabase({
           })}
         </p>
       )}
-      {isDefaultDatabase && (
+      {isDefaultDatabase && backend && (
         <div className="flex items-start gap-2 mt-1">
           <Checkbox
             id="restore-restart-backend"
@@ -366,7 +369,7 @@ export function RestoreDatabase({
               <span>{t("restartBackendLabel")}</span>
               <span className="text-xs text-muted-foreground">
                 {t("restartBackendHint", {
-                  backendName: backendService(environment).serviceName,
+                  backendName: backend.serviceName,
                 })}
               </span>
             </span>

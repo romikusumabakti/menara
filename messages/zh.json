@@ -922,7 +922,9 @@
   },
   "mockTime": {
     "title": "模拟时间",
-    "noBackend": "This environment has no backend",
+    "noBackend": "模拟时间需要后端服务",
+    "noBackendDescription": "此环境没有后端服务，因此没有可更改的时钟。请在环境设置中添加其后端。",
+    "openSettings": "打开设置",
     "subtitle": "覆盖 {name} 用于测试的时钟。",
     "formTitle": "模拟日期和时间",
     "formDescription": "选择希望该环境认为的日期和时间。",
@@ -2141,6 +2143,7 @@
     "databaseRenameSameName": "新名称必须与 {database} 不同。",
     "restoreTargetExists": "{database} 已存在。请恢复到该数据库，或为新数据库选择一个未被占用的名称。",
     "restoreSourceEngineMismatch": "{source} 使用另一种数据库引擎，因此其备份无法在此恢复。",
+    "noBackendService": "此环境没有后端服务。请先在环境设置中添加其后端。",
     "targetNotFound": "此部署目标已不存在。",
     "targetServerNotInEnvironment": "该环境的服务未在此服务器上运行。",
     "targetKindImmutable": "部署目标的类型不能更改。",
@@ -5481,6 +5484,7 @@
     "databaseIsPreviousCopy": "{database} 是还原时为 {of} 保留的先前版本。请改为在 {of} 处撤销或删除它。",
     "databaseRenameFailed": "{state, select, restored {将 {from} 重命名为 {to} 在中途失败。重命名已撤回，{from} 及其先前版本保留原名称。} unchanged {将 {from} 重命名为 {to} 失败，且尚未重命名任何数据库，{from} 及其先前版本保持不变。} other {将 {from} 重命名为 {to} 失败，Menara 无法确定各数据库当前的名称。请先检查服务器上的数据库，再进行其他操作。检查之前请勿重试。}}",
     "diskFullPreviousCopy": "删除上一份副本（{size}）以腾出空间。",
+    "noBackendService": "此环境没有后端服务，因此运行在更改任何内容之前已停止。请在环境设置中添加其后端。",
     "restoreTargetExists": "{database} 已存在，因此恢复到新数据库的操作没有开始，也没有替换任何内容。请选择一个未被占用的名称，或恢复到 {database}。"
   },
   "disk": {

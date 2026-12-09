@@ -922,7 +922,9 @@
   },
   "mockTime": {
     "title": "Tiempo simulado",
-    "noBackend": "This environment has no backend",
+    "noBackend": "La simulación de hora necesita un servicio backend",
+    "noBackendDescription": "Este entorno no tiene servicio backend, así que no hay reloj que cambiar. Añada su backend en la configuración del entorno.",
+    "openSettings": "Abrir configuración",
     "subtitle": "Sobrescribe el reloj que usa {name} para hacer pruebas.",
     "formTitle": "Fecha y hora simuladas",
     "formDescription": "Elige la fecha y la hora que el entorno debe creer que es.",
@@ -2141,6 +2143,7 @@
     "databaseRenameSameName": "El nombre nuevo debe ser distinto de {database}.",
     "restoreTargetExists": "{database} ya existe. Restaura sobre ella o elige un nombre libre para una base de datos nueva.",
     "restoreSourceEngineMismatch": "{source} usa otro motor de base de datos, así que sus copias no se pueden restaurar aquí.",
+    "noBackendService": "Este entorno no tiene servicio backend. Añada primero su backend en la configuración del entorno.",
     "targetNotFound": "Este destino de despliegue ya no existe.",
     "targetServerNotInEnvironment": "Los servicios del entorno no se ejecutan en este servidor.",
     "targetKindImmutable": "El tipo de un destino de despliegue no puede cambiar.",
@@ -5481,6 +5484,7 @@
     "databaseIsPreviousCopy": "{database} es la versión anterior de {of}, guardada por una restauración. Deshágala o elimínela desde {of}.",
     "databaseRenameFailed": "{state, select, restored {No se pudo renombrar {from} a {to} a mitad del proceso. Se deshicieron los cambios de nombre, así que {from} y su versión anterior conservan sus nombres.} unchanged {No se pudo renombrar {from} a {to} antes de cambiar ningún nombre, así que {from} y su versión anterior no cambiaron.} other {No se pudo renombrar {from} a {to} y Menara no puede determinar qué nombre tiene ahora cada base de datos. Revise las bases de datos del servidor antes de hacer nada más. No lo intente de nuevo antes de revisarlas.}}",
     "diskFullPreviousCopy": "Elimine la copia anterior ({size}) para liberar espacio.",
+    "noBackendService": "Este entorno no tiene servicio backend, así que la ejecución se detuvo antes de cambiar nada. Añada su backend en la configuración del entorno.",
     "restoreTargetExists": "{database} ya existe, así que la restauración en una base de datos nueva no se inició y no se reemplazó nada. Elija un nombre libre o restaure sobre {database}."
   },
   "disk": {

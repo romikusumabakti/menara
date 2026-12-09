@@ -140,7 +140,9 @@ import {
   type DatabaseType,
   dbAdminUser,
   dbConfig,
+  findService,
   getServiceConfig,
+  hasService,
 } from "@/lib/services";
 import { shq } from "@/lib/sh";
 import {
@@ -548,13 +550,38 @@ async function runMysqlBackup(
   return fname;
 }
 
+/**
+ * The refusal for a job that needs the environment's backend service when it
+ * has none (an environment may have no services at all): coded, so the run
+ * is worded from `runErrors.noBackendService`.
+ */
+function noBackendService(environment: { name: string }): CodedRunFailure {
+  return new CodedRunFailure(
+    "noBackendService",
+    {},
+    `Environment ${environment.name} has no backend service`
+  );
+}
+
+/** The backend service, or the run failed with noBackendService. */
+async function backendOrFailRun(
+  environment: EnvironmentWithServers,
+  runId: string
+) {
+  const backend = findService(environment, "backend");
+  if (backend) return backend;
+  const err = noBackendService(environment);
+  await failRunFrom(runId, err);
+  throw err;
+}
+
 async function handleMockEnvironmentTimeLegacy(
   data: JobMap["environment/mock-time.legacy"]
 ): Promise<{ success: true; mockedAt: string }> {
   const { environmentId, mockedAt, runId } = data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error(`Environment ${environmentId} not found`);
-  const backend = backendService(environment);
+  const backend = await backendOrFailRun(environment, runId);
 
   const credentials = { ...sshTarget(backend.server), run: runId };
 
@@ -658,7 +685,7 @@ async function handleMockEnvironmentTimeResetLegacy(
   const { environmentId, runId } = data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error(`Environment ${environmentId} not found`);
-  const backend = backendService(environment);
+  const backend = await backendOrFailRun(environment, runId);
 
   const credentials = { ...sshTarget(backend.server), run: runId };
 
@@ -843,6 +870,10 @@ async function handleRestoreDatabaseBackup(
   let cleanupTransfer: (() => Promise<void>) | null = null;
   try {
     if (!filename) throw new Error("Filename is required");
+    // Refused before the database is touched: the restart could not run.
+    if (restartBackend && !hasService(environment, "backend")) {
+      throw noBackendService(environment);
+    }
 
     // Set when the file must be copied over from another DB location.
     let transferFrom: EnvironmentWithServers | null = null;

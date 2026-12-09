@@ -218,6 +218,69 @@ describe("restore step failures", () => {
   });
 });
 
+describe("an environment without a backend service", () => {
+  // SOURCE has only a database service.
+  const restartCommand = () =>
+    ssh.executeRemoteCommand.mock.calls.some(([, cmd]) =>
+      /\brestart\b/.test(String(cmd))
+    );
+
+  it("restore job without a backend never restarts one", async () => {
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: SOURCE,
+          filename: "acme.sql.gz",
+          restartBackend: false,
+          runId,
+        })
+      )
+    ).resolves.toMatchObject({ success: true });
+    expect(restartCommand()).toBe(false);
+    expect(progress.completeRun).toHaveBeenCalledWith(runId);
+    expect(progress.failRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses a restore asked to restart a backend it does not have, before touching the database", async () => {
+    await expect(
+      processJob(
+        job("db/restore.requested", {
+          environmentId: SOURCE,
+          filename: "acme.sql.gz",
+          restartBackend: true,
+          runId,
+        })
+      )
+    ).rejects.toThrow(/no backend service/);
+    expect(ssh.executeRemoteCommand).not.toHaveBeenCalled();
+    expect(progress.failRun).toHaveBeenCalledWith(
+      runId,
+      expect.objectContaining({ code: "noBackendService" }),
+      {}
+    );
+  });
+
+  it.each([
+    ["environment/mock-time.legacy", { mockedAt: "2026-03-01T00:00:00.000Z" }],
+    ["environment/mock-time.reset-legacy", {}],
+  ])(
+    "%s fails the run with noBackendService, not a TypeError",
+    async (name, extra) => {
+      const error = await processJob(
+        job(name, { environmentId: SOURCE, runId, ...extra })
+      ).catch((e: unknown) => e);
+      expect(error).not.toBeInstanceOf(TypeError);
+      expect((error as Error).message).toMatch(/no backend service/);
+      expect(ssh.executeRemoteCommand).not.toHaveBeenCalled();
+      expect(progress.failRun).toHaveBeenCalledWith(
+        runId,
+        expect.objectContaining({ code: "noBackendService" }),
+        {}
+      );
+    }
+  );
+});
+
 describe("backup on a full disk", () => {
   it("fails the run with diskFull and the server name", async () => {
     ssh.executeRemoteCommand.mockRejectedValue(

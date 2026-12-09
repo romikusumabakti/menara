@@ -43,6 +43,7 @@ import {
 } from "@/lib/validation";
 import { CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
+import { requireBackendService } from "@/server/services/backend-guard";
 import {
   type DatabaseActor,
   scopeActor,
@@ -733,6 +734,8 @@ async function requestRestore(
   const filename = parsedFilename.data;
   const environment = await loadEnvironmentWithServers(environmentId);
   if (!environment) throw new Error("Environment not found");
+  // The restart needs a backend; an environment may have none.
+  if (options.restartBackend) await requireBackendService(environment);
   const dbSvc = dbConfig(environment);
   const database = resolveTargetDatabase(dbSvc, options.database);
   await requireAllowedDatabaseNames(environment, grantRole, [database]);

@@ -482,6 +482,22 @@ describe("the coded refusals an agent can meet", () => {
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });
 
+  it("restore with restartBackend on a db-only environment is refused", async () => {
+    await expect(
+      backups.restoreDatabaseBackupFor(scopeOf("engineer"), ENV_ID, {
+        filename: FILE,
+        restartBackend: true,
+      })
+    ).rejects.toMatchObject({ status: 409, code: "noBackendService" });
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+    // Without the restart, the same restore is queued.
+    await expect(
+      backups.restoreDatabaseBackupFor(scopeOf("engineer"), ENV_ID, {
+        filename: FILE,
+      })
+    ).resolves.toEqual({ runId: RUN_ID });
+  });
+
   it("never restores the configured database as a new one", async () => {
     await expect(
       backups.restoreDatabaseBackupFor(scopeOf("engineer"), ENV_ID, {
@@ -632,6 +648,7 @@ describe("the database actions", () => {
         "databaseRenameSameName",
         "restoreTargetExists",
         "restoreSourceEngineMismatch",
+        "noBackendService",
       ]) {
         expect(messages.actionErrors?.[code], `${locale} ${code}`).toBeTypeOf(
           "string"

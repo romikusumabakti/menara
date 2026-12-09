@@ -146,8 +146,11 @@ function SidebarProvider({
             ...style,
           } as React.CSSProperties
         }
+        // Fixed-height shell (registry: min-h-svh) so #main-content scrolls.
+        // overflow-clip, not -hidden: a hidden box is still scrollable, and
+        // scrollIntoView would move the whole app frame.
         className={cn(
-          "group/sidebar-wrapper flex h-svh w-full overflow-hidden has-data-[variant=inset]:bg-sidebar",
+          "group/sidebar-wrapper flex h-svh w-full overflow-clip has-data-[variant=inset]:bg-sidebar",
           className
         )}
         {...props}
@@ -312,11 +315,14 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
 }
 
 function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+  // min-h-0 + overflow-clip (not in the registry) keep the fixed-height shell;
+  // clip, not hidden, so scrollIntoView cannot scroll this box and push the
+  // header out of view (e2e/issue-detail-layout.spec.ts).
   return (
     <main
       data-slot="sidebar-inset"
       className={cn(
-        "relative flex w-full min-h-0 flex-1 flex-col overflow-hidden bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+        "relative flex w-full min-h-0 flex-1 flex-col overflow-clip bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
         className
       )}
       {...props}

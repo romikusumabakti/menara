@@ -18,8 +18,10 @@ function BranchField({
 }) {
   const t = useTranslations("newEnvironment");
   return (
-    <Field>
-      <FieldLabel htmlFor={id}>{t("branch")}</FieldLabel>
+    <Field orientation="horizontal">
+      <FieldLabel htmlFor={id} className="shrink-0 flex-none font-normal">
+        {t("branch")}
+      </FieldLabel>
       <Input
         id={id}
         className="font-mono"

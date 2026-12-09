@@ -455,6 +455,7 @@
       "forceTitle": "Paksa buka kunci",
       "forceDescription": "Melepas kunci yang dipasang orang lain. Build yang ditahan akan diantrekan dan alasannya dicatat di log aktivitas.",
       "forceReason": "Alasan membuka paksa",
+      "forceReasonHint": "Dicatat di log aktivitas. Maksimal 200 karakter.",
       "locked": "Deploy dikunci.",
       "unlocked": "Kunci deploy dibuka.",
       "failed": "Gagal memperbarui kunci deploy.",

@@ -455,6 +455,7 @@
       "forceTitle": "强制解锁",
       "forceDescription": "释放他人设置的锁定。被暂扣的构建会进入队列，原因会记录在活动日志中。",
       "forceReason": "强制解锁的原因",
+      "forceReasonHint": "记录在活动日志中。最多 200 个字符。",
       "locked": "部署已锁定。",
       "unlocked": "部署已解锁。",
       "failed": "无法更新部署锁定。",

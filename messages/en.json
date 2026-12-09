@@ -455,6 +455,7 @@
       "forceTitle": "Force unlock",
       "forceDescription": "Releases a lock set by someone else. Held builds are queued and the reason is recorded in the activity log.",
       "forceReason": "Reason for the override",
+      "forceReasonHint": "Recorded in the activity log. Up to 200 characters.",
       "locked": "Deploys locked.",
       "unlocked": "Deploys unlocked.",
       "failed": "Could not update the deploy lock.",

@@ -455,6 +455,7 @@
       "forceTitle": "Forzar desbloqueo",
       "forceDescription": "Libera un bloqueo puesto por otra persona. Las compilaciones retenidas se encolan y el motivo queda en el registro de actividad.",
       "forceReason": "Motivo de la anulación",
+      "forceReasonHint": "Se registra en el registro de actividad. Hasta 200 caracteres.",
       "locked": "Despliegues bloqueados.",
       "unlocked": "Despliegues desbloqueados.",
       "failed": "No se pudo actualizar el bloqueo de despliegues.",

@@ -7,11 +7,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectRoleProvider } from "@/components/project-role";
 import messages from "../messages/en.json";
 
+const mock = vi.hoisted(() => ({
+  state: { lock: null, heldCount: 0 } as {
+    lock: {
+      lockedBy: { id: string; name: string } | null;
+      reason: string;
+      expiresAt: string;
+    } | null;
+    heldCount: number;
+  },
+  orgRole: "member",
+}));
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/web/api/deploy-locks", () => ({
   getDeployLockQuery: (id: string) => ({
     queryKey: ["deploy-locks", "getDeployLock", id],
-    queryFn: async () => ({ lock: null, heldCount: 0 }),
+    queryFn: async () => mock.state,
   }),
   lockEnvironment: vi.fn(),
   unlockEnvironment: vi.fn(),
@@ -20,7 +32,7 @@ vi.mock("@/web/api/deploy-locks", () => ({
 vi.mock("@/web/api/session", () => ({
   meQuery: () => ({
     queryKey: ["me"],
-    queryFn: async () => ({ user: { id: "u-me" }, orgRole: "member" }),
+    queryFn: async () => ({ user: { id: "u-me" }, orgRole: mock.orgRole }),
   }),
 }));
 vi.mock("@/web/api/backups", () => ({
@@ -73,6 +85,8 @@ const click = (text: string) =>
   });
 
 beforeEach(() => {
+  mock.state = { lock: null, heldCount: 0 };
+  mock.orgRole = "member";
   document.body.innerHTML = "";
 });
 afterEach(() => {
@@ -104,6 +118,35 @@ describe("dialog forms on Field", () => {
       ?.closest("[data-slot=field]")
       ?.querySelector("[data-slot=field-error]");
     expect(error?.textContent).toBe(messages.common.required);
+  });
+
+  it("force unlock describes where the reason goes, not the lock hint", async () => {
+    mock.state = {
+      lock: {
+        lockedBy: { id: "someone", name: "Dana" },
+        reason: "Freeze",
+        expiresAt: "2026-11-30T10:00:00Z",
+      },
+      heldCount: 0,
+    };
+    mock.orgRole = "admin";
+    await mount(<DeployLockControl environmentId="e1" />);
+    const more = document.querySelector(
+      `button[aria-label="${messages.deploys.lock.moreActions}"]`
+    );
+    await act(async () => (more as HTMLElement).click());
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (i) => i.textContent?.trim() === messages.deploys.lock.forceUnlock
+    );
+    await act(async () => (item as HTMLElement).click());
+    const field = document
+      .querySelector("#deploy-force-reason")
+      ?.closest("[data-slot=field]");
+    const text = field?.querySelector(
+      "[data-slot=field-description]"
+    )?.textContent;
+    expect(text).toBe("Recorded in the activity log. Up to 200 characters.");
+    expect(text).not.toBe(messages.deploys.lock.reasonHint);
   });
 
   it("backup note label says optional and sits last", async () => {

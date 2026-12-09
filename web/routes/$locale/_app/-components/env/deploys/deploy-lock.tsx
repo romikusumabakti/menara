@@ -464,7 +464,7 @@ function ForceUnlockDialog({
                 aria-invalid={Boolean(errors.reason)}
                 onChange={(e) => setReason(e.target.value)}
               />
-              <FieldDescription>{t("reasonHint")}</FieldDescription>
+              <FieldDescription>{t("forceReasonHint")}</FieldDescription>
               <FieldError>{errors.reason}</FieldError>
             </Field>
             <FieldError>{errors.form}</FieldError>

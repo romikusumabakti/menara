@@ -30,7 +30,7 @@ import { parseableKeyPair } from "@/lib/ssh-keypair";
 // whose exec handler runs each command with /bin/sh in a temp home: the
 // install script really reads, merges and replaces a real authorized_keys,
 // and key login is accepted only for a key that file holds. The servers table
-// is in memory and honours the conditional updates (eq / isNull / and / or).
+// is in memory and honors the conditional updates (eq / isNull / and / or).
 
 type Row = Record<string, unknown>;
 type Cond =

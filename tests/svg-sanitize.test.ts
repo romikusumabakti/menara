@@ -68,7 +68,7 @@ describe("sanitizeSvg", () => {
   });
 
   // A value that would leave the document (or hide behind an escape) is not
-  // stripped: stripping a fill, a style or a stylesheet recolours the logo
+  // stripped: stripping a fill, a style or a stylesheet recolors the logo
   // without telling the admin, so the upload is refused instead.
   const wrap = (body: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">${body}<rect width="8" height="8"/></svg>`;
@@ -137,7 +137,7 @@ describe("sanitizeSvg", () => {
   }
 
   // Only values on attributes the logo keeps count: an attribute DOMPurify
-  // drops anyway (editor metadata, data-*) cannot recolour anything.
+  // drops anyway (editor metadata, data-*) cannot recolor anything.
   it("accepts an Inkscape-on-Windows export, dropping its editor metadata", async () => {
     const svg = await clean(fixture("inkscape-windows.svg"));
     expect(svg).not.toContain("export-filename");

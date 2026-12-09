@@ -17,7 +17,7 @@ export const COMPOSE_OVERLAY_HEADER =
  * Built as a YAML document, never by interpolating strings: a name YAML would
  * read as a bool, null or number (`true`, `null`, `123`, `1e3`) is emitted
  * quoted so Compose reads a string. The schema is YAML 1.1 so that `no`, `on`
- * and friends are quoted too (Compose's parser still honours them in places).
+ * and friends are quoted too (Compose's parser still honors them in places).
  * Throws on an invalid service or network name, or no service.
  */
 export function renderComposeOverlay(

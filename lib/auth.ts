@@ -517,7 +517,7 @@ export const auth = betterAuth({
       defaultRole: "staff",
       adminRoles: ["admin"],
     }),
-    // Passkeys are an additional factor a user enrols from their account page —
+    // Passkeys are an additional factor a user enrolls from their account page —
     // never a sign-up path. Registration keeps the plugin's default of
     // requiring a session, so a passkey can only ever attach to a user who
     // already exists, and the domain and ban rules above therefore still hold:

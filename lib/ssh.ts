@@ -475,7 +475,7 @@ export async function pipeToRemoteCommand(
           // Reading the body failed (the registry dropped): fail the call.
           // Destroying the source after a premature close is not an error.
           source.on("error", reject);
-          // pipe() honours the channel's backpressure and ends stdin at EOF.
+          // pipe() honors the channel's backpressure and ends stdin at EOF.
           source.pipe(channel);
         }),
       () => {

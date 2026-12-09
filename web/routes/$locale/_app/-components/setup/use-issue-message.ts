@@ -15,7 +15,7 @@ export function useIssueMessage(projectKey: string): (code: string) => string {
 
 /**
  * The text of a failed setup call: a refusal whose code the setup messages
- * know, localised by that code; else the server's message. Null for anything
+ * know, localized by that code; else the server's message. Null for anything
  * but an ApiError, and for a 401 (the page is going to sign-in).
  */
 export function useApiErrorMessage(

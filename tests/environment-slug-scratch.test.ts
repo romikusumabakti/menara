@@ -198,7 +198,7 @@ describe.skipIf(!enabled)("environment slug renames on Postgres", () => {
         (environment_id, role, server_id, service_type, service_name)
         values (${env}, 'backend', ${SERVER}, 'docker', ${`api-${env.slice(-2)}`})`;
     }
-    // What setup materialised for Kestrel QA when its slug was `qa`.
+    // What setup materialized for Kestrel QA when its slug was `qa`.
     await sql`insert into environment_services
       (environment_id, role, server_id, service_type, service_name, db_type, db_name, db_backup_path)
       values (${ENV_A}, 'db', ${SERVER}, 'docker', 'kes-qa-db-1', 'postgres', 'kes_qa', '/backups/kes-qa')`;
@@ -644,7 +644,7 @@ describe.skipIf(!enabled)("environment slug renames on Postgres", () => {
   });
 
   // Review Focus 3: what the next deploy acts on is stored, not derived.
-  describe("materialised names", () => {
+  describe("materialized names", () => {
     it("the next deploy uses the same dir, database, domain and variables", async () => {
       const { getTarget } = await import("@/lib/deploy/repository");
       const { loadEnvironmentWithServers } = await import("@/lib/environments");

@@ -32,7 +32,7 @@ export type Tree = {
 };
 
 // Depth-first walk of everything under `dirPath` ("" = root). Directories are
-// listed one at a time — parallelising would multiply SFTP round trips onto a
+// listed one at a time — parallelizing would multiply SFTP round trips onto a
 // single pooled channel for no real gain, since listings are already fast.
 export async function collectTree(
   backend: StorageBackend,

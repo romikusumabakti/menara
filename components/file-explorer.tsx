@@ -809,7 +809,7 @@ export function FileExplorer({ source, rootLabel }: Props) {
         if (!selected.has(entry.path)) selectOnly(entry.path);
         const paths = dragged.map((item) => item.path);
         e.dataTransfer.setData(MOVE_MIME, JSON.stringify(paths));
-        // A plain-text flavour so dragging out to another app degrades to the
+        // A plain-text flavor so dragging out to another app degrades to the
         // entry names instead of an empty payload.
         e.dataTransfer.setData(
           "text/plain",

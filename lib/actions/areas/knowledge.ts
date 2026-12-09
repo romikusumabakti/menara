@@ -202,7 +202,7 @@ function knowledgeArea<I extends z.ZodType>(
   });
 }
 
-/** The position between a collection's neighbours, as the tree's drag does. */
+/** The position between a collection's neighbors, as the tree's drag does. */
 async function rankAfter(
   scope: AccessScope,
   movedId: string,

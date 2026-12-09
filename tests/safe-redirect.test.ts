@@ -33,7 +33,7 @@ describe("safeRedirect", () => {
     expect(safeRedirect("/\x7ffoo")).toBe("/");
   });
 
-  it("honours a custom fallback", () => {
+  it("honors a custom fallback", () => {
     expect(safeRedirect("https://evil.example", "/sign-in")).toBe("/sign-in");
   });
 });

@@ -350,7 +350,7 @@ export function SignInForm({
     }
     setPasskeyPending(false);
 
-    // `error.message` from the server is not localised, so map the one code
+    // `error.message` from the server is not localized, so map the one code
     // worth explaining and fall back to a generic line for the rest.
     const code = "code" in error ? error.code : undefined;
     if (code && PASSKEY_CANCELED_CODES.has(code)) return;

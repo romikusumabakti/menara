@@ -174,7 +174,6 @@ const BRITISH_STEMS = [
   "labell",
   "catalogue",
   "centre",
-  "centred",
   "recognis",
   "artefact",
   "modell",
@@ -195,6 +194,32 @@ const BRITISH_STEMS = [
   "defence",
   "grey",
   "travell",
+  "neighbour",
+  "honour",
+  "jewell",
+  "stylis(?!t)",
+  "analys(?:e|ed|es|ing)(?![A-Za-z])",
+  "enrol(?!l)",
+  "fulfil(?!l)",
+  "programme(?!r)",
+  "sceptic",
+  "aluminium",
+  "fibre",
+  "litre",
+  "theatre",
+  "manoeuvr",
+  "offence",
+  "pretence",
+  "ageing",
+  "mould",
+  "cosy",
+  "flavour",
+  "labour",
+  "localis",
+  "materialis",
+  "parallelis",
+  "recolour",
+  "sanitis",
 ];
 
 // External contracts and stored legacy values that keep a British spelling.
@@ -223,6 +248,11 @@ const BRITISH_ALLOWED: { path: RegExp; construct: RegExp; reason: string }[] = [
       "legacy db_client_history.outcome value, still accepted (expand step)",
   },
   {
+    path: /^(lib\/db-client\/classify|tests\/db-client-classify\.test)\.ts$/,
+    construct: /\bANALYSE\b/g,
+    reason: "the SQL keyword, which accepts both spellings",
+  },
+  {
     path: /^(web\/routes\/\$locale\/_app\/-components\/admin\/activity-feed\.tsx|tests\/server-environment-feed\.test\.tsx)$/,
     construct: /"environment\.teardownCancelled"/g,
     reason: "legacy activity action stored by earlier releases",
@@ -234,11 +264,13 @@ const BRITISH_ALLOWED: { path: RegExp; construct: RegExp; reason: string }[] = [
   },
 ];
 
+// Three spellings of each stem: lower case at a word start, Capitalized at a
+// word start or camelCase hump, and UPPER_CASE (constants).
 const BRITISH = new RegExp(
-  BRITISH_STEMS.map(
-    (stem) =>
-      `(?:(?<![A-Za-z])${stem[0]}|${stem[0]?.toUpperCase()})${stem.slice(1)}`
-  ).join("|")
+  BRITISH_STEMS.flatMap((stem) => [
+    `(?:(?<![A-Za-z])${stem[0]}|${stem[0]?.toUpperCase()})${stem.slice(1)}`,
+    `(?<![A-Za-z])${stem.toUpperCase()}`,
+  ]).join("|")
 );
 
 function trackedTextFiles(): string[] {
@@ -252,7 +284,6 @@ function trackedTextFiles(): string[] {
       (path) =>
         path &&
         !path.startsWith("drizzle/") &&
-        !path.startsWith("www/") &&
         path !== "bun.lock" &&
         path !== "tests/naming-guard.test.ts"
     );
@@ -271,7 +302,8 @@ async function scanBritish() {
       for (const a of BRITISH_ALLOWED) {
         if (!a.path.test(path)) continue;
         const stripped = text.replace(a.construct, "");
-        if (stripped !== text) used.add(a.reason);
+        // Used only if it hides a real hit.
+        if (BRITISH.test(text) && !BRITISH.test(stripped)) used.add(a.reason);
         text = stripped;
       }
       if (BRITISH.test(text)) hits.push(`${path}:${index + 1}`);

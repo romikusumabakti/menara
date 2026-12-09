@@ -366,7 +366,7 @@ const reorderGroup = projectAction({
   mcpName: "reorder_project_group",
   mcpTitle: "Move a project group",
   description:
-    "Move a project group between new neighbours: after `after` and/or before `before` (give at least one; with one, the other side is the group next to it). Admins only.",
+    "Move a project group between new neighbors: after `after` and/or before `before` (give at least one; with one, the other side is the group next to it). Admins only.",
   input: z.object({
     groupId,
     before: groupId.optional().describe("The group it should come before"),

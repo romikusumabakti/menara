@@ -175,7 +175,7 @@ export const projectGroupInputSchema = z.object({
   name: projectGroupNameSchema,
 });
 // Where a reordered group lands: after `after` and/or before `before` (its
-// new neighbours). With one of them, the other neighbour is the adjacent group.
+// new neighbors). With one of them, the other neighbor is the adjacent group.
 // At least one is required (reorderGroup checks).
 export const projectGroupReorderSchema = z.object({
   before: z.uuid().optional(),
@@ -769,7 +769,7 @@ export const collectionUpdateSchema = collectionInputSchema.partial();
 
 export const collectionMoveSchema = z.object({
   collectionId: z.uuid(),
-  // Fractional-index rank computed client-side from the drop neighbours.
+  // Fractional-index rank computed client-side from the drop neighbors.
   rank: z.string().min(1).max(100),
 });
 
@@ -810,7 +810,7 @@ export const documentMoveSchema = z.object({
   documentId: z.uuid(),
   collectionId: z.uuid(),
   parentId: z.uuid().nullish(),
-  // Fractional-index rank string computed client-side from the drop neighbours.
+  // Fractional-index rank string computed client-side from the drop neighbors.
   rank: z.string().min(1).max(100),
 });
 

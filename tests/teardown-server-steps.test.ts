@@ -743,7 +743,7 @@ describe("without realpath -m (busybox)", () => {
     return realParent;
   }
 
-  it("refuses a neighbour registered by its real path (review case)", async () => {
+  it("refuses a neighbor registered by its real path (review case)", async () => {
     const realParent = symlinkedParent();
     const worker = join(realParent, "app", "worker");
     stack(worker);
@@ -753,7 +753,7 @@ describe("without realpath -m (busybox)", () => {
     expect(existsSync(join(worker, "compose.yaml"))).toBe(true);
   });
 
-  it("refuses a neighbour's real path that does not exist yet", async () => {
+  it("refuses a neighbor's real path that does not exist yet", async () => {
     const realParent = symlinkedParent();
     setGuard({ otherDeployDirs: [join(realParent, "app", "later", "x")] });
     expect(await code(checkStack(ctx(), params))).toBe("deployDirShared");
@@ -761,7 +761,7 @@ describe("without realpath -m (busybox)", () => {
     expect(existsSync(DIR)).toBe(true);
   });
 
-  it("refuses a neighbour that is our real parent (review case F)", async () => {
+  it("refuses a neighbor that is our real parent (review case F)", async () => {
     const realParent = symlinkedParent();
     setGuard({ otherDeployDirs: [realParent] });
     expect(await code(checkStack(ctx(), params))).toBe("deployDirShared");

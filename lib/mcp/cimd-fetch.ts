@@ -9,7 +9,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 // special-purpose ranges, loopback, private, link-local, shared address
 // space), connects to the checked addresses through a pinned `lookup` (so a
 // second DNS answer can't rebind the connection) and keeps the hostname for
-// TLS SNI and certificate checks. Bun's node:https honours both, which the
+// TLS SNI and certificate checks. Bun's node:https honors both, which the
 // task that added this verified on a real socket.
 //
 // On top of it, this wrapper refuses what the plugin would also refuse later,

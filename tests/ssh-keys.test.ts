@@ -17,7 +17,7 @@ vi.mock("drizzle-orm", async (importOriginal) => ({
 }));
 
 // Minimal in-memory stand-in for the ssh_keys table: filters by the eq()
-// condition and honours the "one current row" unique index.
+// condition and honors the "one current row" unique index.
 vi.mock("@/lib/db", () => ({
   db: {
     select: () => ({

@@ -70,7 +70,7 @@ async function groupId(id: string): Promise<string> {
   return id;
 }
 
-// Creating and reordering read neighbouring ranks and write one between them;
+// Creating and reordering read neighboring ranks and write one between them;
 // one at a time, so two of them never compute the same rank.
 async function lockRanks(tx: Tx): Promise<void> {
   await tx.execute(
@@ -228,7 +228,7 @@ export async function renameGroupFor(
 }
 
 /**
- * Move a group between new neighbours: after `after`, before `before`. Given
+ * Move a group between new neighbors: after `after`, before `before`. Given
  * one, the other side is the group adjacent to it. Only the moved row is
  * written (a fractional-index rank between the two).
  */
@@ -261,12 +261,12 @@ export async function reorderGroupFor(
   const moved = await db.transaction(async (tx) => {
     await lockRanks(tx);
     const group = await lockGroup(tx, id);
-    const rankOf = async (neighbour: string | undefined) => {
-      if (neighbour === undefined) return undefined;
+    const rankOf = async (neighbor: string | undefined) => {
+      if (neighbor === undefined) return undefined;
       const [row] = await tx
         .select({ rank: projectGroups.rank })
         .from(projectGroups)
-        .where(eq(projectGroups.id, neighbour))
+        .where(eq(projectGroups.id, neighbor))
         .limit(1);
       return row?.rank ?? refuse("groupNotFound");
     };

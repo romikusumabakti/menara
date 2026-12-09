@@ -1,5 +1,5 @@
 /**
- * Sanitise a user-supplied post-login redirect target.
+ * Sanitize a user-supplied post-login redirect target.
  *
  * The `?redirect=` query parameter ends up in `router.push()` and in the OAuth
  * `callbackURL`, so an attacker-controlled absolute URL would turn the sign-in

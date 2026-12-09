@@ -20,7 +20,7 @@ import { authClient, useSession } from "@/lib/auth-client";
 
 type PasswordAction = "enable" | "disable" | "regenerate";
 
-/** Pending enrolment: the secret is shown, but not active until a code is verified. */
+/** Pending enrollment: the secret is shown, but not active until a code is verified. */
 interface Setup {
   uri: string;
   secret: string;

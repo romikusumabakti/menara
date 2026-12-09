@@ -41,7 +41,7 @@ function excluded(reason: string, keys: readonly string[]): RouteExclusion[] {
 // --- Permanent ---------------------------------------------------------------
 
 const SIGN_IN = excluded(
-  "Sign-in, sessions, passkeys, TOTP and onboarding: an agent acts as a signed-in person and never signs in, enrols or resets a factor itself.",
+  "Sign-in, sessions, passkeys, TOTP and onboarding: an agent acts as a signed-in person and never signs in, enrolls or resets a factor itself.",
   [
     "GET /api/auth/*",
     "POST /api/auth/*",

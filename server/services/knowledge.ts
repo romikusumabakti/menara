@@ -382,8 +382,8 @@ export async function deleteCollectionFor(
 }
 
 // Reorder a collection among its siblings. The client computes the new
-// fractional-index rank between the drop neighbours, so this only writes the
-// one row — no neighbour is renumbered.
+// fractional-index rank between the drop neighbors, so this only writes the
+// one row — no neighbor is renumbered.
 export async function moveCollection(
   data: unknown
 ): Promise<ActionResponse<never>> {

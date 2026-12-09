@@ -127,7 +127,7 @@ describe("managing project groups", () => {
     expect(state.queries).toBe(0);
   });
 
-  it("refuses a reorder with no neighbour or itself as one", async () => {
+  it("refuses a reorder with no neighbor or itself as one", async () => {
     state.orgRole = "admin";
     expect((await refusal(svc.reorderGroup(A, {}))).status).toBe(400);
     expect((await refusal(svc.reorderGroup(A, { after: A }))).status).toBe(400);

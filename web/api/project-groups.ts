@@ -33,7 +33,7 @@ export async function renameGroup(
   return parseResponse(routes["rename-group"].$post({ json: { id, name } }));
 }
 
-/** Place the group after `after` and/or before `before` (its new neighbours). */
+/** Place the group after `after` and/or before `before` (its new neighbors). */
 export async function reorderGroup(
   id: Body<"reorder-group">["id"],
   position: Omit<Body<"reorder-group">, "id">

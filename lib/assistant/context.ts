@@ -155,7 +155,7 @@ export function messageContextOf(row: ContextRow): MessageContext {
  * its project ("Kestrel Membership · Dev 1"), as the question bubble does,
  * since every project may have a "Dev"; null for an automatic question. A
  * deleted project or environment keeps its name; `deleted` tells the client
- * to mark it (localised, as the question bubble does).
+ * to mark it (localized, as the question bubble does).
  */
 export function contextListLabel(row: ContextRow): {
   label: string | null;

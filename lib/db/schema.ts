@@ -431,7 +431,7 @@ export const environments = pgTable(
     // URL-friendly identifier, unique within a project. Lowercase. Kept stable
     // across renames so a shared link doesn't rot. Routed as /[key]/[slug]/….
     slug: text("slug").notNull(),
-    // The slug the environment was created with. Names materialised from the
+    // The slug the environment was created with. Names materialized from the
     // slug (the `{envSlug}` template placeholder) use it, so they never follow
     // a rename. Null only for rows inserted outside insertEnvironmentIn
     // (seed, tests): readers fall back to `slug`.
@@ -2825,7 +2825,7 @@ export const knowledgeCollections = pgTable("knowledge_collections", {
   icon: text("icon"),
   description: text("description"),
   // Sibling ordering among collections via a fractional-index rank string —
-  // inserting between two ranks never renumbers neighbours. The column is
+  // inserting between two ranks never renumbers neighbors. The column is
   // C-collated (see migration) so byte order matches the rank alphabet.
   rank: text("rank").notNull(),
   // Org roles (ORG_ROLES) that may read this collection and its documents.

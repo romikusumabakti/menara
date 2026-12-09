@@ -137,7 +137,7 @@ describe("environment slug aliases migration", () => {
   });
 });
 
-// Materialised names (deploy dir, database name, tunnel label, Mailpit,
+// Materialized names (deploy dir, database name, tunnel label, Mailpit,
 // archives) are stored when the environment is created; the code that acts
 // on servers must never re-derive one from the current slug, or a rename
 // would move it. Each of these trees reads stored values only.
@@ -174,7 +174,7 @@ describe("runtime code never derives a name from the current slug", () => {
 // Everywhere else in lib/ and server/: only these files may read an
 // environment's slug (or fill the `{envSlug}` placeholder), each for a link,
 // a lookup or a name fixed at creation. A new reader must be added here with
-// its reason — and must not materialise a name from the current slug.
+// its reason — and must not materialize a name from the current slug.
 describe("only known sites read the environment slug", () => {
   const SLUG_READ =
     /environments\.slug|\benvSlug\b|resolvePlaceholders|\b(?:env|environment|stored|current|e)\.slug\b|\.environment\.slug\b|\bslug:\s*true\b/;

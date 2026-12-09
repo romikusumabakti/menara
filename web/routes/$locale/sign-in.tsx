@@ -11,7 +11,7 @@ import { SignInForm } from "./-components/sign-in-form";
 
 export const Route = createFileRoute("/$locale/sign-in")({
   // `redirect` is the page to return to, without its locale (see
-  // web/auth-gate.ts). It comes from the URL, so it is sanitised here:
+  // web/auth-gate.ts). It comes from the URL, so it is sanitized here:
   // `//evil.example` would otherwise survive localizeHref as a
   // protocol-relative URL and turn sign-in into an open redirect — and an
   // absolute URL would reach the OAuth `callbackURL`. `error` is the code

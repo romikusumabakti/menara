@@ -93,7 +93,7 @@ export type SourceNoteContext = {
  * Who the assistant works for when the admin has not described the
  * organization. Shared with the draft prompt.
  */
-export const GENERIC_ORGANISATION =
+export const GENERIC_ORGANIZATION =
   "a company that builds and runs pension-fund (DPLK/DPPK) systems";
 
 /**
@@ -227,7 +227,7 @@ Examples:
 export function buildSystemPrompt(ctx: SystemPromptContext): string {
   const intro = ctx.orgContext
     ? `You are the assistant built into ${ctx.appName}, the internal operations portal of the organization described under "Organization" below.`
-    : `You are the assistant built into ${ctx.appName}, an internal operations portal of ${GENERIC_ORGANISATION}.`;
+    : `You are the assistant built into ${ctx.appName}, an internal operations portal of ${GENERIC_ORGANIZATION}.`;
   const organization = ctx.orgContext
     ? `\n\n# Organization\n${ctx.orgContext}`
     : "";

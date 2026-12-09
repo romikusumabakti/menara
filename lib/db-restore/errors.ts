@@ -104,7 +104,7 @@ export function restoreLocationBusy(database: string): CodedRunFailure {
 /**
  * The plain SQL dump switches or creates databases itself (a \connect,
  * CREATE DATABASE or DROP DATABASE line), which a restore into a scratch
- * database cannot honour. Menara's own dumps never contain them.
+ * database cannot honor. Menara's own dumps never contain them.
  */
 export function restoreDumpUnsupported(statement: string): CodedRunFailure {
   return new CodedRunFailure(

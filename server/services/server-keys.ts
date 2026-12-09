@@ -976,7 +976,7 @@ function bridgeSubnet(table: string): string | null {
 // Residual: the route table cannot tell every network mode apart. With
 // network_mode: host, rootless Podman's own netns (pasta or slirp4netns),
 // macvlan or ipvlan, the subnet read here can be the LAN's (say a /24), and
-// from= would then admit every neighbour. The shipped compose file uses a
+// from= would then admit every neighbor. The shipped compose file uses a
 // bridge network; any other setup sets MENARA_NETWORK_SUBNET.
 
 /**
@@ -985,7 +985,7 @@ function bridgeSubnet(table: string): string | null {
  * addresses change on recreate). MENARA_NETWORK_SUBNET wins (normalized; one
  * wider than /8 or /32 means none); otherwise the bridge subnet read from the
  * container's route table. Outside a container there is none: the host's LAN
- * subnet would widen from= to every neighbour. The install compose file does
+ * subnet would widen from= to every neighbor. The install compose file does
  * not set the env var (install.sh cannot know the subnet before the first
  * start), so installs rely on the route table.
  */

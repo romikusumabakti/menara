@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 //
 // The resolver and the HTTPS client are stubbed (no network): the stubbed
 // request answers through the `lookup` it was given, so the tests see the
-// address the connection would really use. That Bun's node:https honours a
+// address the connection would really use. That Bun's node:https honors a
 // custom `lookup` and still verifies the certificate against the hostname was
 // probed separately on a real TLS socket (see the task report).
 

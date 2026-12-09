@@ -127,7 +127,7 @@ export function ServerTerminal({
           }
         },
         // OSC 52 from the remote shell (tmux, vim). wterm leaves the policy to
-        // the host: writes are honoured, reads are never offered. Without a
+        // the host: writes are honored, reads are never offered. Without a
         // user gesture the browser may refuse, which is fine.
         onClipboardWrite: (text) => {
           void navigator.clipboard?.writeText(text).catch(() => {});

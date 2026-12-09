@@ -87,7 +87,7 @@ import { requireStrongOrgPermissionIn } from "@/server/services/database-actor";
 // publishing or withdrawing a hostname changes what the public internet can
 // reach, which is a wider blast radius than any other action in this Menara.
 //
-// The division of labour: lib/tunnels/ingress and lib/tunnels/compose edit YAML
+// The division of labor: lib/tunnels/ingress and lib/tunnels/compose edit YAML
 // (pure, unit-tested), lib/tunnels/remote moves bytes and runs commands, and
 // lib/tunnels/cloudflare talks DNS. This file is the ordering and the recovery.
 

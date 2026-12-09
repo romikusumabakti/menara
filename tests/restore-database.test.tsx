@@ -102,4 +102,21 @@ describe("RestoreDatabase", () => {
     expect(el.querySelector("#restore-restart-backend")).not.toBeNull();
     expect(el.textContent).toContain("acme-backend");
   });
+
+  it("puts Advanced options after the backup picker and restart option", () => {
+    const el = renderForm(environmentWith([dbService, backendService]));
+    const advanced = [...el.querySelectorAll("button")].find(
+      (b) => b.textContent === messages.restoreDb.advancedOptions
+    );
+    expect(advanced).toBeDefined();
+    const follows = (node: Element | null) =>
+      Boolean(
+        node &&
+          advanced &&
+          node.compareDocumentPosition(advanced) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    expect(follows(el.querySelector("#restore-backup-picker"))).toBe(true);
+    expect(follows(el.querySelector("#restore-restart-backend"))).toBe(true);
+  });
 });

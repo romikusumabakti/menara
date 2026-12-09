@@ -198,105 +198,9 @@ export function RestoreDatabase({
 
   return (
     <div className="flex flex-col gap-3">
-      <button
-        type="button"
-        onClick={() => setAdvancedOpen((v) => !v)}
-        aria-expanded={advancedOpen}
-        className="flex items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ChevronDown
-          className={cn(
-            "size-4 transition-transform",
-            advancedOpen && "rotate-180"
-          )}
-        />
-        {t("advancedOptions")}
-      </button>
+      {/* Required first, advanced last: the backup and Restore lead, the
+          source and target overrides sit behind the toggle below. */}
       <FieldGroup>
-        {advancedOpen && (
-          <>
-            {sourceEnvironments.length > 0 && (
-              <Field>
-                <FieldLabel htmlFor="restore-source-picker">
-                  {t("sourceEnvironmentLabel")}
-                </FieldLabel>
-                <Combobox
-                  autoHighlight
-                  items={sourceOptions}
-                  value={sourceOption}
-                  onValueChange={(option) => {
-                    if (option) onSourceChange(option.id);
-                  }}
-                  itemToStringLabel={(option) => option.name}
-                  itemToStringValue={(option) => option.id}
-                  disabled={submitting}
-                >
-                  <ComboboxTrigger
-                    render={
-                      <Button
-                        id="restore-source-picker"
-                        variant="outline"
-                        className="justify-between font-normal"
-                      />
-                    }
-                  >
-                    <span className="truncate">
-                      {sourceName}
-                      {!isCrossEnvironment && (
-                        <span className="text-muted-foreground">
-                          {" "}
-                          {t("sourceSelfSuffix")}
-                        </span>
-                      )}
-                    </span>
-                  </ComboboxTrigger>
-                  <ComboboxContent>
-                    <ComboboxInput
-                      showTrigger={false}
-                      placeholder={t("searchEnvironment")}
-                    />
-                    <ComboboxEmpty>{t("noEnvironment")}</ComboboxEmpty>
-                    <ComboboxList>
-                      {(option: SourceOption) => (
-                        <ComboboxItem key={option.id} value={option}>
-                          <span className="truncate">
-                            {option.name}
-                            {option.self && (
-                              <span className="text-muted-foreground">
-                                {" "}
-                                {t("sourceSelfSuffix")}
-                              </span>
-                            )}
-                          </span>
-                        </ComboboxItem>
-                      )}
-                    </ComboboxList>
-                  </ComboboxContent>
-                </Combobox>
-                <FieldDescription>
-                  {t("sourceEnvironmentHint")}
-                </FieldDescription>
-              </Field>
-            )}
-            <Field>
-              <FieldLabel htmlFor="restore-database-picker">
-                {t("targetDatabaseLabel")}
-              </FieldLabel>
-              <DatabasePicker
-                id="restore-database-picker"
-                databases={databases}
-                value={database}
-                onChange={onDatabaseChange}
-                disabled={submitting}
-                defaultSuffix={t("defaultSuffix")}
-                placeholder={t("selectDatabase")}
-                searchPlaceholder={t("searchDatabase")}
-                emptyText={t("noDatabase")}
-              />
-              <FieldDescription>{t("targetDatabaseHint")}</FieldDescription>
-            </Field>
-          </>
-        )}
         <Field>
           <FieldLabel htmlFor="restore-backup-picker">
             {t("selectBackupLabel")}
@@ -397,6 +301,102 @@ export function RestoreDatabase({
           </Field>
         )}
       </FieldGroup>
+      <button
+        type="button"
+        onClick={() => setAdvancedOpen((v) => !v)}
+        aria-expanded={advancedOpen}
+        className="flex items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ChevronDown
+          className={cn(
+            "size-4 transition-transform",
+            advancedOpen && "rotate-180"
+          )}
+        />
+        {t("advancedOptions")}
+      </button>
+      {advancedOpen && (
+        <FieldGroup>
+          {sourceEnvironments.length > 0 && (
+            <Field>
+              <FieldLabel htmlFor="restore-source-picker">
+                {t("sourceEnvironmentLabel")}
+              </FieldLabel>
+              <Combobox
+                autoHighlight
+                items={sourceOptions}
+                value={sourceOption}
+                onValueChange={(option) => {
+                  if (option) onSourceChange(option.id);
+                }}
+                itemToStringLabel={(option) => option.name}
+                itemToStringValue={(option) => option.id}
+                disabled={submitting}
+              >
+                <ComboboxTrigger
+                  render={
+                    <Button
+                      id="restore-source-picker"
+                      variant="outline"
+                      className="justify-between font-normal"
+                    />
+                  }
+                >
+                  <span className="truncate">
+                    {sourceName}
+                    {!isCrossEnvironment && (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        {t("sourceSelfSuffix")}
+                      </span>
+                    )}
+                  </span>
+                </ComboboxTrigger>
+                <ComboboxContent>
+                  <ComboboxInput
+                    showTrigger={false}
+                    placeholder={t("searchEnvironment")}
+                  />
+                  <ComboboxEmpty>{t("noEnvironment")}</ComboboxEmpty>
+                  <ComboboxList>
+                    {(option: SourceOption) => (
+                      <ComboboxItem key={option.id} value={option}>
+                        <span className="truncate">
+                          {option.name}
+                          {option.self && (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              {t("sourceSelfSuffix")}
+                            </span>
+                          )}
+                        </span>
+                      </ComboboxItem>
+                    )}
+                  </ComboboxList>
+                </ComboboxContent>
+              </Combobox>
+              <FieldDescription>{t("sourceEnvironmentHint")}</FieldDescription>
+            </Field>
+          )}
+          <Field>
+            <FieldLabel htmlFor="restore-database-picker">
+              {t("targetDatabaseLabel")}
+            </FieldLabel>
+            <DatabasePicker
+              id="restore-database-picker"
+              databases={databases}
+              value={database}
+              onChange={onDatabaseChange}
+              disabled={submitting}
+              defaultSuffix={t("defaultSuffix")}
+              placeholder={t("selectDatabase")}
+              searchPlaceholder={t("searchDatabase")}
+              emptyText={t("noDatabase")}
+            />
+            <FieldDescription>{t("targetDatabaseHint")}</FieldDescription>
+          </Field>
+        </FieldGroup>
+      )}
     </div>
   );
 }

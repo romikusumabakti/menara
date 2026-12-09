@@ -340,7 +340,7 @@ function StepList({ status }: { status: Status }) {
             {done ? (
               <CircleCheck className="size-4 text-success" />
             ) : active ? (
-              <Spinner />
+              <Spinner aria-hidden />
             ) : failed ? (
               <CircleX className="size-4 text-destructive" />
             ) : (

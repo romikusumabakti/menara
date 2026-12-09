@@ -155,7 +155,7 @@ test("hovering the activity text explains it in a tooltip", async ({
   await seedEnvironment(page.request, key);
   await page.setViewportSize({ width: 1440, height: 800 });
   await page.goto("/en/projects");
-  await overviewRow(page, key).getByText("No activity yet").hover();
+  await overviewRow(page, key).getByText("No runs yet").hover();
   await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText(
     "No runs yet"
   );
@@ -216,6 +216,11 @@ test("a long environment list on the project page scrolls with the page", async 
   const last = rows.last();
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
+  // The page's own scroll container moved (not a clipped inner box).
+  const scrollTop = await page
+    .locator("main.overflow-y-auto")
+    .evaluate((el) => el.scrollTop);
+  expect(scrollTop).toBeGreaterThan(0);
 
   // The card is not clipped: it is as tall as all its rows.
   const card = page.locator("main [data-slot=card]");

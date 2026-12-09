@@ -174,7 +174,7 @@ function JobCard({ job }: { job: NonNullable<InstanceSshKeyData["lastJob"]> }) {
               aria-live="polite"
               className="inline-flex items-center gap-1.5"
             >
-              <Spinner />
+              <Spinner aria-hidden />
               {job.kind === "moveAll"
                 ? t("runningMoveAll", { count })
                 : t("runningRotate", { count })}

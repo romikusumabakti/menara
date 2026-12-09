@@ -1,16 +1,17 @@
 import { ChevronRight } from "lucide-react";
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 import {
   EnvironmentHostLink,
   urlHost,
 } from "@/components/nav/environment-host";
 import { EnvironmentOwner } from "@/components/nav/environment-owner";
 import { EnvironmentStatusDot } from "@/components/nav/environment-status-dot";
-import { useRelativeTimeText } from "@/components/relative-time";
+import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Link } from "@/i18n/navigation";
 import type { EnvironmentSummaryWithOwner } from "@/lib/db/schema";
+import { DATE_TIME } from "@/lib/format-date";
 import { compareEnvironments } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
 import type { EnvironmentActivity } from "@/web/api/runs";
@@ -59,7 +60,7 @@ export function EnvironmentRow({
   const t = useTranslations("home");
   const tDash = useTranslations("dashboard");
   const tKinds = useTranslations("environmentKinds");
-  const relativeText = useRelativeTimeText();
+  const format = useFormatter();
 
   // The name link stretches over the whole row (after:inset-0), so the row is
   // one click target; the host link, the status dot and the activity text sit above it
@@ -132,7 +133,9 @@ export function EnvironmentRow({
         <TooltipHint
           label={
             activity
-              ? t("lastRun", { relative: relativeText(activity.runAt) })
+              ? t("lastRun", {
+                  time: format.dateTime(new Date(activity.runAt), DATE_TIME),
+                })
               : t("noRuns")
           }
         >
@@ -143,7 +146,7 @@ export function EnvironmentRow({
             tabIndex={-1}
             className="relative z-10 text-xs text-muted-foreground shrink-0 hidden sm:inline xl:min-w-0 xl:shrink xl:truncate"
           >
-            {activity ? relativeText(activity.runAt) : t("neverActive")}
+            {activity ? <RelativeTime date={activity.runAt} /> : t("noRuns")}
           </Link>
         </TooltipHint>
         <ChevronRight className="pointer-events-none size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />

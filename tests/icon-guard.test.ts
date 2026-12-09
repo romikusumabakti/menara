@@ -27,6 +27,8 @@ describe("lucide icon names", () => {
       "utf8"
     );
     const aliases = lucideAliases(dts);
+    // A d.ts format change must not turn the guard into a vacuous pass.
+    expect(aliases.size).toBeGreaterThan(100);
     const offenders: string[] = [];
     for (const file of sourceFiles()) {
       const source = readFileSync(join(ROOT, file), "utf8");

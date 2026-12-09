@@ -93,7 +93,7 @@ export function RepoPicker({
         <ComboboxEmpty>
           {rows.isPending ? (
             <span className="inline-flex items-center gap-2 text-muted-foreground">
-              <Spinner />
+              <Spinner aria-hidden />
               {t("reposLoading")}
             </span>
           ) : rows.isError ? (

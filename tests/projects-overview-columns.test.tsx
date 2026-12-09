@@ -171,7 +171,7 @@ describe("ProjectsOverview columns", () => {
   it("lets the activity cell truncate instead of overflowing", () => {
     const never = [
       ...container.querySelectorAll<HTMLElement>("a.xl\\:truncate"),
-    ].find((el) => el.textContent === messages.home.neverActive);
+    ].find((el) => el.textContent === messages.home.noRuns);
     expect(never).toBeDefined();
     expect(never?.className).toContain("xl:min-w-0");
     expect(never?.className).toContain("xl:shrink");

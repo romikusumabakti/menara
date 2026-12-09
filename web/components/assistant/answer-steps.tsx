@@ -1,9 +1,9 @@
 import {
   ChevronRight,
+  CircleX,
   ShieldCheck,
   ShieldQuestionMark,
   ShieldX,
-  TriangleExclamationPoint,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -66,12 +66,7 @@ function ToolChip({ tool, pending }: { tool: ToolPart; pending: boolean }) {
       className="flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs text-muted-foreground"
     >
       {running && <Spinner className="size-3" aria-hidden />}
-      {failed && (
-        <TriangleExclamationPoint
-          className="size-3 text-destructive"
-          aria-hidden
-        />
-      )}
+      {failed && <CircleX className="size-3 text-destructive" aria-hidden />}
       {tool.state === "approval-requested" && (
         <ShieldQuestionMark className="size-3" aria-hidden />
       )}

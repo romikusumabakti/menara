@@ -52,4 +52,10 @@ describe("Spinner", () => {
     expect(svg.hasAttribute("role")).toBe(false);
     expect(svg.hasAttribute("aria-label")).toBe(false);
   });
+
+  it("keeps role=status and is not hidden when standalone", () => {
+    const svg = render(<Spinner />);
+    expect(svg.getAttribute("role")).toBe("status");
+    expect(svg.hasAttribute("aria-hidden")).toBe(false);
+  });
 });

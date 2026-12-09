@@ -340,7 +340,7 @@ export function MessageView({
       )}
       {pending && (
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner />
+          <Spinner aria-hidden />
           {message.status === "queued" ? t("queued") : t("streaming")}
         </span>
       )}

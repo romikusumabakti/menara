@@ -449,6 +449,7 @@
       "dialogTitle": "Lock deploys",
       "dialogDescription": "Manual deploys and rollbacks are refused while locked; queued manual deploys and rollbacks are cancelled. Builds from auto-deploy, including queued ones, are held and the newest one per target deploys when the lock ends.",
       "reason": "Reason",
+      "reasonHint": "Shown to anyone who tries to deploy. Up to 200 characters.",
       "expiry": "Lock ends",
       "expiryHint": "Shown in your local time. At most 7 days ahead.",
       "forceTitle": "Force unlock",

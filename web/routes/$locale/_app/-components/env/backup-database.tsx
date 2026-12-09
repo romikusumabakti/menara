@@ -15,7 +15,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { dbService } from "@/lib/services";
 import { BACKUP_NOTE_MAX } from "@/lib/validation";
@@ -83,53 +89,51 @@ export function BackupDatabase({
             <DialogTitle>{t("confirmTitle")}</DialogTitle>
             <DialogDescription>{t("targetDescription")}</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="backup-database-picker">{t("databaseLabel")}</Label>
-            <DatabasePicker
-              id="backup-database-picker"
-              databases={databases}
-              value={database}
-              onChange={setDatabase}
-              disabled={submitting}
-              defaultSuffix={t("defaultSuffix")}
-              placeholder={t("selectDatabase")}
-              searchPlaceholder={t("searchDatabase")}
-              emptyText={t("noDatabase")}
-            />
-            <p className="text-xs text-muted-foreground">{t("databaseHint")}</p>
-          </div>
-          <div className="flex items-start gap-2">
-            <Checkbox
-              id="backup-compress"
-              checked={compress}
-              onCheckedChange={(checked) => setCompress(checked === true)}
-              disabled={submitting}
-              className="mt-0.5"
-            />
-            <Label
-              htmlFor="backup-compress"
-              className="text-sm font-normal cursor-pointer"
-            >
-              <span className="flex flex-col gap-0.5">
-                <span>{t("compressLabel")}</span>
-                <span className="text-xs text-muted-foreground">
-                  {t("compressHint")}
-                </span>
-              </span>
-            </Label>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="backup-note">{t("noteLabel")}</Label>
-            <Textarea
-              id="backup-note"
-              value={note}
-              maxLength={BACKUP_NOTE_MAX}
-              placeholder={t("notePlaceholder")}
-              disabled={submitting}
-              onChange={(e) => setNote(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">{t("noteHint")}</p>
-          </div>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="backup-database-picker">
+                {t("databaseLabel")}
+              </FieldLabel>
+              <DatabasePicker
+                id="backup-database-picker"
+                databases={databases}
+                value={database}
+                onChange={setDatabase}
+                disabled={submitting}
+                defaultSuffix={t("defaultSuffix")}
+                placeholder={t("selectDatabase")}
+                searchPlaceholder={t("searchDatabase")}
+                emptyText={t("noDatabase")}
+              />
+              <FieldDescription>{t("databaseHint")}</FieldDescription>
+            </Field>
+            <Field orientation="horizontal">
+              <Checkbox
+                id="backup-compress"
+                checked={compress}
+                onCheckedChange={(checked) => setCompress(checked === true)}
+                disabled={submitting}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="backup-compress">
+                  {t("compressLabel")}
+                </FieldLabel>
+                <FieldDescription>{t("compressHint")}</FieldDescription>
+              </FieldContent>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="backup-note">{t("noteLabel")}</FieldLabel>
+              <Textarea
+                id="backup-note"
+                value={note}
+                maxLength={BACKUP_NOTE_MAX}
+                placeholder={t("notePlaceholder")}
+                disabled={submitting}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <FieldDescription>{t("noteHint")}</FieldDescription>
+            </Field>
+          </FieldGroup>
           <DialogFooter>
             <Button
               variant="outline"

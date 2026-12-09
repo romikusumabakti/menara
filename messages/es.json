@@ -449,6 +449,7 @@
       "dialogTitle": "Bloquear despliegues",
       "dialogDescription": "Los despliegues manuales y los rollbacks se rechazan mientras esté bloqueado; los que ya estén en cola se cancelan. Las compilaciones de auto-deploy, también las que estén en cola, se retienen y la más reciente de cada destino se despliega al terminar el bloqueo.",
       "reason": "Motivo",
+      "reasonHint": "Se muestra a quien intente desplegar. Hasta 200 caracteres.",
       "expiry": "Fin del bloqueo",
       "expiryHint": "Se muestra en su hora local. Como máximo 7 días.",
       "forceTitle": "Forzar desbloqueo",

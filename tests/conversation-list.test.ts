@@ -8,9 +8,9 @@ const source = readFileSync(
 
 // The conversation row button's class string (the one that holds ps-2.5).
 function rowButtonClasses(): string[] {
-  const match = source.match(/"(flex h-8 w-full[^"]*)"/);
-  if (!match) throw new Error("conversation row button class not found");
-  return match[1].split(/\s+/);
+  const classes = source.match(/"(flex h-8 w-full[^"]*)"/)?.[1];
+  if (!classes) throw new Error("conversation row button class not found");
+  return classes.split(/\s+/);
 }
 
 describe("assistant conversation list row", () => {

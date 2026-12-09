@@ -32,8 +32,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Link } from "@/i18n/navigation";
 import { branchSchema } from "@/lib/deploy/validation";
 import { ApiError } from "@/web/api/client";
@@ -320,31 +320,36 @@ function BuildCard({ service }: { service: ServiceDetail }) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={onBuild} className="flex flex-col gap-2">
-          <Label htmlFor="service-build-branch">{t("buildBranch")}</Label>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              id="service-build-branch"
-              className="max-w-xs font-mono"
-              autoComplete="off"
-              spellCheck={false}
-              value={branch}
-              aria-invalid={valid ? undefined : true}
-              onChange={(e) => setBranch(e.target.value.trim())}
-            />
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={busy || !valid || !service.ciRepoId}
-            >
-              {busy ? (
-                <Loader2 className="animate-spin" data-icon="inline-start" />
-              ) : (
-                <Play data-icon="inline-start" />
-              )}
-              {t("startBuild")}
-            </Button>
-          </div>
+        <form onSubmit={onBuild}>
+          <Field data-invalid={!valid}>
+            <FieldLabel htmlFor="service-build-branch">
+              {t("buildBranch")}
+            </FieldLabel>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id="service-build-branch"
+                className="max-w-xs font-mono"
+                autoComplete="off"
+                spellCheck={false}
+                value={branch}
+                required
+                aria-invalid={valid ? undefined : true}
+                onChange={(e) => setBranch(e.target.value.trim())}
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={busy || !valid || !service.ciRepoId}
+              >
+                {busy ? (
+                  <Loader2 className="animate-spin" data-icon="inline-start" />
+                ) : (
+                  <Play data-icon="inline-start" />
+                )}
+                {t("startBuild")}
+              </Button>
+            </div>
+          </Field>
         </form>
       </CardContent>
     </Card>

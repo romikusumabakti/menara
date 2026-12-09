@@ -11,9 +11,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldContent, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   type ConnectionRow,
   createConnection,
@@ -109,10 +115,10 @@ export function ConnectionDialog({
             {editing ? t("editDescription") : t("addDescription")}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4">
+        <FieldGroup>
           {!editing && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="proxmox-api-url">{t("apiUrl")}</Label>
+            <Field>
+              <FieldLabel htmlFor="proxmox-api-url">{t("apiUrl")}</FieldLabel>
               <Input
                 id="proxmox-api-url"
                 name="apiUrl"
@@ -120,11 +126,12 @@ export function ConnectionDialog({
                 autoComplete="off"
                 placeholder="https://10.0.0.5:8006"
                 value={apiUrl}
+                required
                 disabled={fingerprint !== null}
                 onChange={(e) => setApiUrl(e.target.value)}
               />
-              <p className="text-sm text-muted-foreground">{t("apiUrlHelp")}</p>
-            </div>
+              <FieldDescription>{t("apiUrlHelp")}</FieldDescription>
+            </Field>
           )}
           {!editing && fingerprint !== null && (
             <>
@@ -148,18 +155,21 @@ export function ConnectionDialog({
           )}
           {showDetails && (
             <>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="proxmox-name">{t("name")}</Label>
+              <Field>
+                <FieldLabel htmlFor="proxmox-name">{t("name")}</FieldLabel>
                 <Input
                   id="proxmox-name"
                   name="name"
                   autoComplete="off"
                   value={name}
+                  required
                   onChange={(e) => setName(e.target.value)}
                 />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="proxmox-token-id">{t("tokenId")}</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="proxmox-token-id">
+                  {t("tokenId")}
+                </FieldLabel>
                 <Input
                   id="proxmox-token-id"
                   name="tokenId"
@@ -167,11 +177,14 @@ export function ConnectionDialog({
                   autoComplete="off"
                   placeholder="menara@pve!menara"
                   value={tokenId}
+                  required
                   onChange={(e) => setTokenId(e.target.value)}
                 />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="proxmox-token-secret">{t("tokenSecret")}</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="proxmox-token-secret">
+                  {t("tokenSecret")}
+                </FieldLabel>
                 <Input
                   id="proxmox-token-secret"
                   name="tokenSecret"
@@ -179,20 +192,17 @@ export function ConnectionDialog({
                   className="font-mono"
                   autoComplete="new-password"
                   value={tokenSecret}
+                  required={!editing}
                   onChange={(e) => setTokenSecret(e.target.value)}
                 />
-                <p className="text-sm text-muted-foreground">
+                <FieldDescription>
                   {editing ? t("secretKeepHelp") : t("tokenSecretHelp")}
-                </p>
-              </div>
+                </FieldDescription>
+              </Field>
             </>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
+          <FieldError>{error}</FieldError>
+        </FieldGroup>
         <DialogFooter>
           <Button
             type="button"

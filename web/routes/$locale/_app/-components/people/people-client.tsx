@@ -10,8 +10,8 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -108,13 +108,19 @@ export function PeopleClient({
           placeholder={t("allProjects")}
         />
         {hasDeactivated && (
-          <Label className="ms-auto flex cursor-pointer items-center gap-2 text-sm font-normal">
+          <Field orientation="horizontal" className="ms-auto w-auto">
             <Switch
+              id="people-show-deactivated"
               checked={showDeactivated}
               onCheckedChange={changeShowDeactivated}
             />
-            {t("showDeactivated")}
-          </Label>
+            <FieldLabel
+              htmlFor="people-show-deactivated"
+              className="font-normal"
+            >
+              {t("showDeactivated")}
+            </FieldLabel>
+          </Field>
         )}
       </div>
       {shown.length === 0 ? (

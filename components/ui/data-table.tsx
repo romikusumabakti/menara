@@ -255,6 +255,16 @@ type DataTableProps<TData extends RowData> = {
    */
   toolbar?: React.ReactNode;
   /**
+   * Caller-owned actions on the end side of the toolbar row, after the
+   * column-visibility menu (e.g. a page's primary "Run ..." button).
+   */
+  toolbarEnd?: React.ReactNode;
+  /**
+   * Keep the row count on the start side of the toolbar instead of pushing it
+   * to the end, so `toolbar`-less tables can read "count ... Columns, action".
+   */
+  countAtStart?: boolean;
+  /**
    * Tighter rows for list-heavy tables: shorter cells and a shorter header, so
    * more rows fit on screen. Row height only — the type scale, cell padding and
    * toolbar spacing stay on the shared rhythm so a dense table still reads as
@@ -305,6 +315,8 @@ export function DataTable<TData extends RowData>({
   initialSorting,
   label,
   toolbar,
+  toolbarEnd,
+  countAtStart,
   dense,
   tableClassName,
   initialColumnVisibility,
@@ -913,11 +925,20 @@ export function DataTable<TData extends RowData>({
         {matchingCount != null && (
         <span
           data-slot="table-count"
-          className="ms-auto whitespace-nowrap text-sm text-muted-foreground tabular-nums"
+          className={cn(
+            "whitespace-nowrap text-sm text-muted-foreground tabular-nums",
+            !countAtStart && "ms-auto"
+          )}
         >
           {countLabel(matchingCount)}
         </span>
         )}
+        <div
+          className={cn(
+            "flex items-center gap-3",
+            countAtStart && "ms-auto"
+          )}
+        >
         {hasHideableColumns && (
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -953,6 +974,8 @@ export function DataTable<TData extends RowData>({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
+          {toolbarEnd}
+        </div>
       </div>
       {hasCardLayout && (
         <div

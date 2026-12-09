@@ -16,6 +16,10 @@ import {
 } from "@/web/api/environments";
 import { useMe } from "@/web/api/session";
 import { loaderQuery } from "@/web/query-client";
+import {
+  databasesTabOrder,
+  type DatabasesTab as Tab,
+} from "./-components/env/databases/databases-tab-order";
 import { DatabasesTabs } from "./-components/env/databases/databases-tabs";
 import { DatabasesTabsSkeleton } from "./-components/env/databases/databases-tabs-skeleton";
 import { DatabasesPending } from "./-components/env/skeletons";
@@ -31,8 +35,7 @@ const NO_BACKUPS = queryOptions({
 
 // The DB client's tabs (Data and SQL) take the database from `db`; the
 // others ignore it.
-type Tab = "manage" | "backup" | "restore" | "data" | "sql";
-const TABS: readonly Tab[] = ["manage", "backup", "restore", "data", "sql"];
+const TABS: readonly Tab[] = ["backup", "restore", "data", "sql", "manage"];
 
 type DatabasesSearch = { tab?: Tab; db?: string };
 
@@ -96,12 +99,7 @@ function DatabasesPage() {
     return <p className="text-muted-foreground">{t("noDatabase")}</p>;
   }
 
-  const allowedTabs = [
-    ...(canListBackups ? (["backup"] as const) : []),
-    ...(canRestore ? (["restore"] as const) : []),
-    "manage" as const,
-    ...(canQuery ? (["data", "sql"] as const) : []),
-  ];
+  const allowedTabs = databasesTabOrder({ canBackup, canRestore, canQuery });
   const currentTab =
     allowedTabs.find((allowed) => allowed === tab) ??
     allowedTabs[0] ??

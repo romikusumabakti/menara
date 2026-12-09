@@ -27,10 +27,11 @@ import { DataTab } from "../db-client/data-tab";
 import { SqlTab } from "../db-client/sql-tab";
 import { RestoreDatabase } from "../restore-database";
 import { BackupList } from "./backup-list";
+import type { DatabasesTab } from "./databases-tab-order";
 import { ManageDatabases } from "./manage-databases";
 import { PreviousVersionNote } from "./previous-copy";
 
-export type DatabasesTab = "manage" | "backup" | "restore" | "data" | "sql";
+export type { DatabasesTab };
 
 export function DatabasesTabs({
   environment,
@@ -132,10 +133,6 @@ export function DatabasesTabs({
             {t("restoreTab")}
           </TabsTrigger>
         ) : null}
-        <TabsTrigger value="manage">
-          <DatabaseZap className="size-4" />
-          {t("manageTab")}
-        </TabsTrigger>
         {canQuery ? (
           <TabsTrigger value="data">
             <Table2 className="size-4" />
@@ -148,6 +145,10 @@ export function DatabasesTabs({
             {t("sqlTab")}
           </TabsTrigger>
         ) : null}
+        <TabsTrigger value="manage">
+          <DatabaseZap className="size-4" />
+          {t("manageTab")}
+        </TabsTrigger>
       </TabsList>
 
       {canListBackups ? (

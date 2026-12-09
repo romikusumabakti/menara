@@ -147,7 +147,7 @@ for (const viewport of VIEWPORTS) {
         );
       });
       const widths: number[] = [];
-      for (const name of ["Backup", "Restore", "Manage", "Data", "SQL"]) {
+      for (const name of ["Backup", "Restore", "Data", "SQL", "Manage"]) {
         await page.getByRole("tab", { name, exact: true }).click();
         await expect(
           page.getByRole("tab", { name, exact: true })
@@ -158,6 +158,50 @@ for (const viewport of VIEWPORTS) {
       for (const width of widths) {
         expect(Math.abs(width - container)).toBeLessThanOrEqual(1);
       }
+    });
+
+    test("the tabs run Backup, Restore, Data, SQL, Manage", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases`);
+      await expect(page.getByRole("tab", { name: "Backup" })).toBeVisible();
+      await expect(page.getByRole("tab")).toHaveText([
+        "Backup",
+        "Restore",
+        "Data",
+        "SQL",
+        "Manage",
+      ]);
+    });
+
+    test("the backup count, Columns and Run backup share one toolbar row", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      const count = page.locator('[data-slot="table-count"]');
+      const columns = page.getByRole("button", { name: "Columns" });
+      const run = page.getByRole("button", { name: "Run backup" });
+      await expect(count).toHaveText(/backups$/);
+      const [c, col, r] = await Promise.all(
+        [count, columns, run].map((l) => l.boundingBox())
+      );
+      if (!(c && col && r)) throw new Error("toolbar items not laid out");
+      const overlapsVertically = (a: typeof c, b: typeof c) =>
+        a.y < b.y + b.height && b.y < a.y + a.height;
+      expect(overlapsVertically(c, col)).toBe(true);
+      expect(overlapsVertically(col, r)).toBe(true);
+      // Count on the start side, then Columns, then Run backup.
+      expect(c.x).toBeLessThan(col.x);
+      expect(col.x).toBeLessThan(r.x);
+      // No separate "Backups" heading row above the table.
+      await expect(
+        page.getByRole("heading", { name: "Backups", exact: true })
+      ).toHaveCount(0);
+      await expect(page.getByRole("region", { name: "Backups" })).toBeVisible();
     });
 
     test("the backups footer is visible", async ({ page }) => {

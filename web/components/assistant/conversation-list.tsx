@@ -232,7 +232,7 @@ export function ConversationList({
           aria-current={c.id === selectedId ? "true" : undefined}
           title={c.title || t("untitled")}
           className={cn(
-            "flex h-8 w-full items-center rounded-lg ps-2.5 pe-9 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+            "flex h-8 w-full items-center rounded-lg ps-2.5 pe-2.5 group-hover:pe-9 group-focus-within:pe-9 group-has-data-popup-open:pe-9 pointer-coarse:pe-9 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
             c.id === selectedId && "bg-muted font-medium"
           )}
         >

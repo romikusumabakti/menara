@@ -8,6 +8,7 @@ import type {
   ActionContext,
   ActionPermission,
   ActionRisk,
+  EnvironmentKind,
   PerInputPermission,
   TargetEnvironment,
 } from "@/lib/actions/types";
@@ -365,6 +366,11 @@ const register = catalogAction({
     registerServicesFor(scope, input, writeViaOf(ctx)),
 });
 
+/** The kinds of the environments a build of the branch deploys to. */
+const deployingKinds = (
+  reached: { kind: EnvironmentKind | null; deploysBuild: boolean }[]
+) => reached.filter((e) => e.deploysBuild).map((e) => e.kind);
+
 /**
  * The environment a build's input names, as the agent environment rule sees
  * it: the named one (it must deploy the service from that branch), with the
@@ -381,10 +387,7 @@ async function buildEnvironment(
   const reached = await environmentsBuiltFrom(input.componentKey, input.branch);
   const named = reached.find((e) => e.environmentId === environmentId);
   if (!named) return null;
-  const kind = strictestKind([
-    named.kind,
-    ...reached.filter((e) => e.deploysBuild).map((e) => e.kind),
-  ]);
+  const kind = strictestKind([named.kind, ...deployingKinds(reached)]);
   return { id: environmentId, kind: kind ?? null };
 }
 
@@ -503,22 +506,40 @@ const cancelPipeline = catalogAction({
     ),
 });
 
-const restartPipeline = catalogAction({
+const restartPipeline = defineAction({
   id: "builds.restart",
   area: "deploys",
+  titleKey: "actions.builds.restart",
   mcpName: "restart_build_pipeline",
   mcpTitle: "Restart a finished CI pipeline",
   description:
-    "Restart a finished CI pipeline of a service's branch; answers the new pipeline's number (refused while it still runs). A restart builds again, which may deploy where a target auto-deploys the branch. Needs deploy:run in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; behind a strong approval).",
+    "Restart a finished CI pipeline of a service's branch; answers the new pipeline's number (refused while it still runs). A restart builds again, which deploys to every environment whose target auto-deploys the branch, so the agent environment rule weighs the strictest of them (a branch that reaches prod is refused like a deploy there). Needs deploy:run in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; behind a strong approval).",
   input: pipelineWriteInput,
   permission: pipelineRunPermission,
   strong: viaIntegrationManager,
+  environment: (input) => (input.asIntegrationManager ? "none" : "agentRule"),
+  // The strictest kind among the environments the new build deploys to; a
+  // branch that deploys nowhere reaches nothing, so it counts as the least
+  // strict kind (dev). The permission is checked through projectOf.
+  environmentOf: async (input) => ({
+    id: null,
+    kind:
+      strictestKind(
+        deployingKinds(
+          await environmentsBuiltFrom(input.componentKey, input.branch)
+        )
+      ) ?? "dev",
+  }),
   risk: "write",
   projectOf: pipelineProjectOf,
-  params: (input) => ({
-    componentKey: input.componentKey,
-    branch: input.branch,
-    number: input.number,
+  summary: (input) => ({
+    titleKey: "actions.builds.restart",
+    params: definedParams({
+      componentKey: input.componentKey,
+      branch: input.branch,
+      number: input.number,
+    }),
+    target: `${input.componentKey} · ${input.branch}`,
   }),
   run: async (scope, input, ctx) =>
     restartComponentPipelineFor(

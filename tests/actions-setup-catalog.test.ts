@@ -1339,10 +1339,80 @@ describe("CI pipelines of a branch", () => {
     ]);
   });
 
-  it("refuses a QA the run actions and a read-only role the writes", async () => {
+  it("refuses a QA the run actions", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "running"));
+    for (const id of ["builds.cancel", "builds.restart"]) {
+      expect(await run(qa, id, { ...input, number: 8 }), id).toMatchObject({
+        status: "refused",
+        code: "forbidden",
+      });
+    }
+    expect(provider.cancelPipeline).not.toHaveBeenCalled();
+    expect(provider.restartPipeline).not.toHaveBeenCalled();
+  });
+
+  it("weighs the environments a restart deploys to like a build", async () => {
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "failure"));
+    environment("dev");
+    const reaches = (kind: string, deploysBuild = true) =>
+      apps.environmentsBuiltFrom.mockResolvedValue([
+        { environmentId: ENV, kind: "dev", deploysBuild: true },
+        { environmentId: OTHER_ENV, kind, deploysBuild },
+      ]);
+    reaches("prod");
+    const refusal = {
+      status: "refused",
+      code: "agentEnvironmentReadOnly",
+    };
+    expect(
+      await run(engineer, "builds.restart", { ...input, number: 8 })
+    ).toMatchObject(refusal);
+    expect(
+      await run(engineer, "serviceCatalog.build", {
+        ...input,
+        environmentId: ENV,
+      })
+    ).toMatchObject(refusal);
+    expect(provider.restartPipeline).not.toHaveBeenCalled();
+    reaches("demo");
+    expect(
+      await run(engineer, "builds.restart", { ...input, number: 8 })
+    ).toMatchObject({ status: "approvalRequired" });
+    expect(provider.restartPipeline).not.toHaveBeenCalled();
+    // A target that does not deploy the build does not count.
+    reaches("prod", false);
+    expect(
+      await run(engineer, "builds.restart", { ...input, number: 8 })
+    ).toMatchObject({ status: "ok" });
+    // Canceling deploys nothing: no environment rule.
+    reaches("prod");
     provider.getPipelineDetail.mockResolvedValue(detail(8, "running"));
     expect(
-      await run(qa, "builds.cancel", { ...input, number: 8 })
+      await run(engineer, "builds.cancel", { ...input, number: 8 })
+    ).toMatchObject({ status: "ok" });
+  });
+
+  it("acts in the project that grants deploy:run among the branch's targets", async () => {
+    const OTHER_P = "0197f3a0-1b2c-7def-8000-0123456789f2";
+    const both = scopeOf("engineer", "engineer", {
+      projectRoles: { [OTHER_P]: "viewer", [P]: "engineer" },
+    });
+    provider.getPipelineDetail.mockResolvedValue(detail(8, "running"));
+    apps.componentTargetBranches.mockResolvedValue([
+      { projectId: OTHER_P, sourceBranch: "main" },
+      { projectId: P, sourceBranch: "main" },
+    ]);
+    expect(
+      await run(both, "builds.cancel", { ...input, number: 8 })
+    ).toMatchObject({ status: "ok" });
+    // The only runnable project targets another branch: forbidden.
+    provider.cancelPipeline.mockClear();
+    apps.componentTargetBranches.mockResolvedValue([
+      { projectId: OTHER_P, sourceBranch: "main" },
+      { projectId: P, sourceBranch: "release" },
+    ]);
+    expect(
+      await run(both, "builds.cancel", { ...input, number: 8 })
     ).toMatchObject({ status: "refused", code: "forbidden" });
     expect(provider.cancelPipeline).not.toHaveBeenCalled();
   });

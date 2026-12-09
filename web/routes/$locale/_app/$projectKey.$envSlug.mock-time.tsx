@@ -21,9 +21,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import apiDocs from "@/docs/time-mocking-api.md?raw";
-import { useProjectName } from "@/hooks/use-project-name";
 import { Link } from "@/i18n/navigation";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import { canProject } from "@/lib/permissions";
 import { findService } from "@/lib/services";
 import { getEnvironmentByIdQuery } from "@/web/api/environments";
@@ -50,7 +48,6 @@ function MockTimePage() {
   const environment = useSuspenseQuery(
     getEnvironmentByIdQuery(environmentId)
   ).data;
-  const projectName = useProjectName(environment?.projectId ?? "");
 
   if (!environment) {
     return <p>{tCommon("environmentNotFound")}</p>;
@@ -60,7 +57,7 @@ function MockTimePage() {
     <PageHeader
       title={t("title")}
       subtitle={t("subtitle", {
-        name: stripProjectPrefix(environment.name, projectName),
+        name: environment.name,
       })}
       action={<ApiDocsSheet content={apiDocs} />}
     />

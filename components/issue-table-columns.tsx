@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/data-table";
 import { Link } from "@/i18n/navigation";
 import { issueKey } from "@/lib/issue-key";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import type { GlobalIssue } from "@/web/api/issues";
 
 /** The key a person sees: the Jira key of a mirrored issue, else our own. */
@@ -73,10 +72,7 @@ export function issueTableColumns({
     cell: ({ row }) => (
       <span className="text-sm text-muted-foreground">
         {row.original.environment ? (
-          stripProjectPrefix(
-            row.original.environment.name,
-            row.original.project.name
-          )
+          row.original.environment.name
         ) : (
           <span className="italic">{t("allEnvironments")}</span>
         )}

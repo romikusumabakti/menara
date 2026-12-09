@@ -56,7 +56,6 @@ import {
   parseNavPath,
   projectNavItems,
   SECTION_PERMS,
-  stripProjectPrefix,
 } from "@/lib/nav-path";
 import {
   canOrg,
@@ -272,7 +271,6 @@ export function AppSidebar({
       : nav.scope === "project"
         ? projects.find((p) => p.key === nav.projectKey)
         : undefined) ?? null;
-  const activeProjectName = activeProject?.name ?? "";
   const projectItems = activeProject
     ? projectNavItems(
         activeProject.key,
@@ -526,7 +524,7 @@ export function AppSidebar({
           {activeEnv && (
             <SidebarGroup>
               <SidebarGroupLabel className="truncate" title={activeEnv.name}>
-                {stripProjectPrefix(activeEnv.name, activeProjectName)}
+                {activeEnv.name}
               </SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>

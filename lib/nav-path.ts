@@ -127,27 +127,10 @@ export function compareEnvironments(
   );
 }
 
-// Drop the redundant project-name prefix from an environment's name when it's
-// shown under that project (e.g. "Heron Membership P2SK (137)" -> "P2SK (137)").
-// Falls back to the full name when nothing would be left.
-export function stripProjectPrefix(
-  envName: string,
-  projectName: string
-): string {
-  if (
-    projectName &&
-    envName.toLowerCase().startsWith(projectName.toLowerCase())
-  ) {
-    const rest = envName.slice(projectName.length).replace(/^[\s:–—-]+/, "");
-    return rest.trim() || envName;
-  }
-  return envName;
-}
-
 // An environment name for display outside its project's own pages, where the
 // project must be named too (e.g. "Kestrel Membership · Dev 1").
 export function qualifiedEnvName(envName: string, projectName: string): string {
-  return `${projectName} · ${stripProjectPrefix(envName, projectName)}`;
+  return `${projectName} · ${envName}`;
 }
 
 type Sortable = { projectId: string; kind: string | null; name: string };

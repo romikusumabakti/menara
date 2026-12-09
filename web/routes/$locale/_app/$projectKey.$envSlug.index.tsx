@@ -5,8 +5,6 @@ import { useTranslations } from "use-intl";
 import { DiskBanner } from "@/components/disk-banner";
 import { EnvironmentUrlButton } from "@/components/nav/environment-url";
 import { PageHeader } from "@/components/page-header";
-import { useProjectName } from "@/hooks/use-project-name";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import {
   getEnvironmentByIdQuery,
   getEnvironmentRunningQuery,
@@ -51,7 +49,6 @@ function DashboardPage() {
     getEnvironmentByIdQuery(environmentId)
   ).data;
   const envPath = `/${projectKey}/${envSlug}`;
-  const projectName = useProjectName(environment?.projectId ?? "");
 
   if (!environment) {
     return <p>{tCommon("environmentNotFound")}</p>;
@@ -62,7 +59,7 @@ function DashboardPage() {
       <PageHeader
         title={t("title")}
         subtitle={t("subtitle", {
-          name: stripProjectPrefix(environment.name, projectName),
+          name: environment.name,
         })}
         action={
           <div className="flex items-center gap-2">

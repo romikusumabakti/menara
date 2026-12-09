@@ -1,7 +1,7 @@
 import { ChevronRight, ServerCog } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Link } from "@/i18n/navigation";
-import { qualifiedEnvName, stripProjectPrefix } from "@/lib/nav-path";
+import { qualifiedEnvName } from "@/lib/nav-path";
 import type { RecentEnvironment } from "@/web/api/home";
 import { CompactSection, HomeSection } from "./home-section";
 import { SectionError } from "./section-error";
@@ -37,9 +37,7 @@ export function RecentEnvsSection({
                 title={qualifiedEnvName(env.name, env.projectName)}
                 className="flex min-w-0 flex-1 flex-col px-3 py-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
               >
-                <span className="truncate text-sm">
-                  {stripProjectPrefix(env.name, env.projectName)}
-                </span>
+                <span className="truncate text-sm">{env.name}</span>
                 <span className="truncate text-xs text-muted-foreground">
                   {env.projectName}
                 </span>

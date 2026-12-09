@@ -60,7 +60,6 @@ import {
   type NavProject,
   parseNavPath,
   SECTION_PERMS,
-  stripProjectPrefix,
 } from "@/lib/nav-path";
 import {
   canOrg,
@@ -515,9 +514,7 @@ export function CommandPalette({
                     }
                   >
                     <Folder />
-                    <span className="flex-1 min-w-0 truncate">
-                      {stripProjectPrefix(env.name, project.name)}
-                    </span>
+                    <span className="flex-1 min-w-0 truncate">{env.name}</span>
                     <EnvironmentHost url={env.url} className="max-w-[40%]" />
                     <EnvironmentKindBadge kind={env.kind} />
                   </CommandItem>

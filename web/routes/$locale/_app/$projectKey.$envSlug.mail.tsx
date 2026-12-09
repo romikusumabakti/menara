@@ -12,9 +12,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { useProjectName } from "@/hooks/use-project-name";
 import { Link } from "@/i18n/navigation";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import { canProject } from "@/lib/permissions";
 import { getEnvironmentByIdQuery } from "@/web/api/environments";
 import { getMailConfiguredQuery } from "@/web/api/mail";
@@ -47,7 +45,6 @@ function MailPage() {
   const environment = useSuspenseQuery(
     getEnvironmentByIdQuery(environmentId)
   ).data;
-  const projectName = useProjectName(environment?.projectId ?? "");
   const { configured } = useSuspenseQuery(
     getMailConfiguredQuery(environmentId)
   ).data;
@@ -58,7 +55,7 @@ function MailPage() {
     <PageHeader
       title={t("title")}
       subtitle={t("subtitle", {
-        name: stripProjectPrefix(environment.name, projectName),
+        name: environment.name,
       })}
     />
   );

@@ -50,7 +50,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useProjectName } from "@/hooks/use-project-name";
 import { usePathname, useRouter, useSearchParams } from "@/i18n/navigation";
 import {
   resolveStatusFilter,
@@ -58,7 +57,6 @@ import {
   TABLE_URL_KEY,
 } from "@/lib/issue-query";
 import { matchesIssueSearch } from "@/lib/issue-search";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import type { UserRef } from "@/lib/types";
 import {
   bulkDeleteIssues,
@@ -539,7 +537,6 @@ function ProjectIssuesBoard({
   swimlane: Swimlane;
 }) {
   const t = useTranslations("issues");
-  const projectName = useProjectName(projectId);
   const queryClient = useQueryClient();
   const options = listIssuesQuery(projectId, boardStatuses(status));
   const issues = useSuspenseQuery(options).data;
@@ -586,9 +583,7 @@ function ProjectIssuesBoard({
           keyPrefix: projectKey,
           jiraKey: i.jiraKey,
           jiraStatusName: i.jiraStatusName,
-          envName: i.environment
-            ? stripProjectPrefix(i.environment.name, projectName)
-            : null,
+          envName: i.environment ? i.environment.name : null,
           assignee: i.assignee,
           labels: i.labels,
         }))}

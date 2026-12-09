@@ -33,7 +33,7 @@ import {
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import type { EnvironmentSummaryWithOwner } from "@/lib/db/schema";
-import { compareEnvironments, stripProjectPrefix } from "@/lib/nav-path";
+import { compareEnvironments } from "@/lib/nav-path";
 import {
   canProject,
   type ProjectRole,
@@ -452,7 +452,6 @@ function ProjectCard({
                 <EnvironmentRow
                   env={env}
                   projectKey={project.key}
-                  projectName={project.name}
                   activity={lastActivity[env.id] ?? null}
                 />
               </li>
@@ -474,12 +473,10 @@ export const ENV_ROW_GRID =
 function EnvironmentRow({
   env,
   projectKey,
-  projectName,
   activity,
 }: {
   env: EnvironmentSummaryWithOwner;
   projectKey: string;
-  projectName: string;
   activity: EnvironmentActivity | null;
 }) {
   const t = useTranslations("home");
@@ -514,7 +511,7 @@ function EnvironmentRow({
               "text-sm truncate after:absolute after:inset-0 focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
             )}
           >
-            {stripProjectPrefix(env.name, projectName)}
+            {env.name}
           </Link>
           <EnvironmentUrlButton url={env.url} className="relative z-10" />
           <EnvironmentHost url={env.url} />

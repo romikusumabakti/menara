@@ -12,7 +12,6 @@ import {
   projectSwitchHref,
   qualifiedEnvName,
   runHref,
-  stripProjectPrefix,
 } from "@/lib/nav-path";
 import { canProject } from "@/lib/permissions";
 
@@ -208,33 +207,17 @@ describe("compareEnvironments", () => {
   });
 });
 
-describe("stripProjectPrefix", () => {
-  it.each([
-    ["Heron Membership P2SK (137)", "Heron Membership", "P2SK (137)"],
-    ["heron membership - Release", "Heron Membership", "Release"],
-    ["Heron Membership", "Heron Membership", "Heron Membership"],
-    ["Fee Daily (129)", "Heron Membership", "Fee Daily (129)"],
-    ["Anything", "", "Anything"],
-  ])("%s under %s -> %s", (env, project, expected) => {
-    expect(stripProjectPrefix(env, project)).toBe(expected);
-  });
-});
-
 describe("qualifiedEnvName", () => {
-  it.each([
-    ["Dev 1", "Kestrel Membership", "Kestrel Membership · Dev 1"],
-    [
-      "Kestrel Membership Dev 1",
-      "Kestrel Membership",
-      "Kestrel Membership · Dev 1",
-    ],
-    [
-      "Kestrel Membership",
-      "Kestrel Membership",
-      "Kestrel Membership · Kestrel Membership",
-    ],
-  ])("%s in %s -> %s", (envName, project, expected) => {
-    expect(qualifiedEnvName(envName, project)).toBe(expected);
+  it("keeps the stored name", () => {
+    expect(qualifiedEnvName("Sucor Dev 1", "Sucor")).toBe(
+      "Sucor · Sucor Dev 1"
+    );
+  });
+
+  it("never cuts mid-word", () => {
+    expect(qualifiedEnvName("Demonstration", "Demo")).toBe(
+      "Demo · Demonstration"
+    );
   });
 });
 

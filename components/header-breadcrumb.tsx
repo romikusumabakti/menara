@@ -375,7 +375,6 @@ export function HeaderBreadcrumb({
           <EnvironmentSwitcher
             environments={projectEnvs}
             activeEnvironment={activeEnv}
-            projectName={activeProject.name}
             createHref={
               canProject(role, SETUP_PERMISSIONS)
                 ? `/${activeProject.key}/environments/new`

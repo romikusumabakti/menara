@@ -20,7 +20,6 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, redirect } from "@/i18n/navigation";
-import { stripProjectPrefix } from "@/lib/nav-path";
 import { canProject, SETUP_PERMISSIONS } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import {
@@ -175,7 +174,7 @@ function ProjectOverviewPage() {
                               "font-medium truncate after:absolute after:inset-0 after:rounded-xl focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
                             )}
                           >
-                            {stripProjectPrefix(env.name, project.name)}
+                            {env.name}
                           </Link>
                           <EnvironmentUrlButton
                             url={env.url}

@@ -1178,7 +1178,9 @@ export async function getActiveComponentBuildFor(
   try {
     const provider = await getProviderForConnection(component.ciConnectionId);
     const ciRepoId = component.ciRepoId;
-    const [newest] = await provider.listActivePipelines(ciRepoId, branch);
+    const newest = (
+      await provider.listPipelines(ciRepoId, branch, ACTIVE_PIPELINES_PAGE)
+    ).find((p) => p.status === "pending" || p.status === "running");
     if (!newest) return null;
     const stored = await latestComponentPipelineUrl(
       component.componentKey,
@@ -1193,6 +1195,9 @@ export async function getActiveComponentBuildFor(
     return null;
   }
 }
+
+// Woodpecker caps a page at 50; an active pipeline is among the latest few.
+const ACTIVE_PIPELINES_PAGE = 20;
 
 const STORED_PIPELINE_URL = /^(https?:\/\/.+\/repos\/(\d+)\/pipeline\/)\d+$/;
 

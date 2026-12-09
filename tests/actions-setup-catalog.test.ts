@@ -136,7 +136,7 @@ const provider = vi.hoisted(() => ({
   ),
   listRepoSecrets: vi.fn(async () => []),
   triggerPipeline: vi.fn(async () => ({ number: 12 })),
-  listActivePipelines: vi.fn(async () => []),
+  listPipelines: vi.fn(async () => []),
 }));
 vi.mock("@/server/services/ci-connections", async (importOriginal) => ({
   ...(await importOriginal<

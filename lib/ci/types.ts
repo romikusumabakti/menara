@@ -37,6 +37,55 @@ export type PipelineActors = {
   message: string | null;
 };
 
+export type CiPipelineStatus =
+  | "pending"
+  | "running"
+  | "success"
+  | "failure"
+  | "killed"
+  | "canceled"
+  | "error"
+  | "blocked"
+  | "declined"
+  | "skipped"
+  | "created";
+
+export type CiPipeline = {
+  number: number;
+  status: CiPipelineStatus;
+  event: "push" | "manual";
+  branch: string;
+  commitSha: string;
+  message: string | null;
+  author: string | null;
+  createdAt: Date;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+  errors: string[];
+};
+
+export type CiPipelineStep = {
+  id: number;
+  pid: number;
+  name: string;
+  state: CiPipelineStatus;
+  exitCode: number;
+  error: string | null;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+};
+
+export type CiPipelineWorkflow = {
+  id: number;
+  name: string;
+  state: CiPipelineStatus;
+  steps: CiPipelineStep[];
+};
+
+export type CiPipelineDetail = CiPipeline & { workflows: CiPipelineWorkflow[] };
+
+export type CiStepLog = { lines: string[]; truncated: boolean };
+
 export interface CiProvider {
   listRepos(): Promise<CiRepo[]>;
   /** Activates the repo; an already active repo is returned as is. */
@@ -65,13 +114,32 @@ export interface CiProvider {
     branch: string
   ): Promise<{ number: number }>;
   /**
-   * The branch's pipelines still pending or running, newest first, from a
-   * bounded page of its latest ones.
+   * The branch's latest push and manual pipelines (newest first, at most
+   * `limit`); other events, other branches and unknown statuses are dropped.
    */
-  listActivePipelines(
+  listPipelines(
     ciRepoId: string,
-    branch: string
-  ): Promise<{ number: number }[]>;
+    branch: string,
+    limit: number
+  ): Promise<CiPipeline[]>;
+  /** One pipeline with its workflows and steps; null on 404. */
+  getPipelineDetail(
+    ciRepoId: string,
+    number: number
+  ): Promise<CiPipelineDetail | null>;
+  /** The last `maxLines` lines of a step's log. */
+  getStepLog(
+    ciRepoId: string,
+    number: number,
+    stepId: number,
+    maxLines: number
+  ): Promise<CiStepLog>;
+  cancelPipeline(ciRepoId: string, number: number): Promise<void>;
+  /** Restarts a pipeline; resolves with the new pipeline's number. */
+  restartPipeline(
+    ciRepoId: string,
+    number: number
+  ): Promise<{ number: number }>;
 }
 
 /** A failed CI provider call. The message never contains credentials. */

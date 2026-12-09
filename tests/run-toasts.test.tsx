@@ -11,7 +11,7 @@ import messages from "../messages/en.json";
 // ActiveRunsProvider EventSource) and sonner are mocked; snapshots are emitted
 // by hand.
 
-type Snapshot = { id: string }[];
+type Snapshot = { running: { id: string }[]; recentlyFinished: string[] };
 
 const state = vi.hoisted(() => ({
   listeners: new Set<(runs: Snapshot) => void>(),
@@ -79,9 +79,13 @@ function start(id: string, title = `Backup ${id}`) {
   );
 }
 
-async function emit(runs: Snapshot) {
+async function emit(
+  running: { id: string }[],
+  recentlyFinished: string[] = []
+) {
   await act(async () => {
-    for (const listener of state.listeners) listener(runs);
+    for (const listener of state.listeners)
+      listener({ running, recentlyFinished });
   });
 }
 
@@ -213,5 +217,64 @@ describe("run toasts", () => {
     state.getRun.mockResolvedValueOnce(finished("r1", "success"));
     await emit([]);
     await vi.waitFor(() => expect(state.toast.success).toHaveBeenCalled());
+  });
+
+  it("resolves a run from recentlyFinished without it ever being in the running list", async () => {
+    // What the server sends for a run shorter than one poll: the running list
+    // (here another run) is unchanged, the frame exists because of the id in
+    // recentlyFinished.
+    state.getRun.mockResolvedValue(finished("r1", "success"));
+    start("r1");
+    await emit([{ id: "r1" }, { id: "other" }], ["r1"]);
+    await vi.waitFor(() => expect(state.toast.success).toHaveBeenCalled());
+    expect(state.toast.success.mock.calls[0]?.[1].id).toBe("r1");
+  });
+
+  it("resolves at once a run that finished before its start request returned", async () => {
+    state.getRun.mockResolvedValue(finished("r1", "success"));
+    await emit([], ["r1"]);
+    start("r1");
+    await vi.waitFor(() => expect(state.toast.success).toHaveBeenCalled());
+    expect(state.getRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps watching after a failed read and retries on the next frame", async () => {
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    state.getRun.mockRejectedValueOnce(
+      Object.assign(new Error("Bad gateway"), { status: 502 })
+    );
+    start("r1");
+    await emit([]);
+    await vi.waitFor(() => expect(state.getRun).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(state.toast).not.toHaveBeenCalled();
+    expect(state.toast.success).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+
+    state.getRun.mockResolvedValueOnce(finished("r1", "success"));
+    await emit([], ["r1"]);
+    await vi.waitFor(() => expect(state.toast.success).toHaveBeenCalled());
+    expect(state.getRun).toHaveBeenCalledTimes(2);
+  });
+
+  it("a run that is gone ends its toast as outcome unknown and stops watching", async () => {
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    state.getRun.mockRejectedValue(
+      Object.assign(new Error("Not found"), { status: 404 })
+    );
+    start("r1");
+    await emit([]);
+    await vi.waitFor(() => expect(state.toast).toHaveBeenCalled());
+    const [title, options] = state.toast.mock.calls[0] ?? [];
+    expect(title).toBe("Backup r1");
+    expect(options.id).toBe("r1");
+    expect(options.description).toBe(
+      "The run's result could not be read. Open its log to see how it ended."
+    );
+    await vi.waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["backups", ENV] })
+    );
+    await emit([]);
+    expect(state.getRun).toHaveBeenCalledTimes(1);
   });
 });

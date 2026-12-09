@@ -27,6 +27,7 @@ const SCOPED_READS: Record<string, string[]> = {
   "server/services/runs.ts": [
     "getEnvironmentsLastActivity",
     "getActiveRuns",
+    "getRunningSnapshot",
     "getEnvironmentRuns",
   ],
   // notifications are deliberately absent: they're per-user rows with no

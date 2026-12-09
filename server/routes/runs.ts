@@ -10,6 +10,7 @@ import {
   getEnvironmentKpis,
   getEnvironmentRuns,
   getEnvironmentsLastActivity,
+  getRunningSnapshot,
   getRunSnapshot,
   listEnvironmentRunsPage,
 } from "@/server/services/runs";
@@ -80,7 +81,9 @@ export const runsRouter = sessionRouter()
   )
   /**
    * The global running-runs list as SSE (ported from
-   * app/api/runs/running/stream). Registered before `/:id/stream` so "running"
+   * app/api/runs/running/stream), with the runs that finished in the last
+   * 30 s so a run shorter than one poll still changes the frame
+   * (getRunningSnapshot). Registered before `/:id/stream` so "running"
    * is never read as a run id. The service scopes the list to the caller's
    * projects; the session router has already authenticated.
    */
@@ -90,7 +93,10 @@ export const runsRouter = sessionRouter()
         intervalMs: RUNNING_POLL_INTERVAL_MS,
         maxDurationMs: MAX_DURATION_MS,
         logLabel: "running-runs stream",
-        read: async () => ({ snapshot: await getActiveRuns(), done: false }),
+        read: async () => ({
+          snapshot: await getRunningSnapshot(),
+          done: false,
+        }),
       })
     )
   )

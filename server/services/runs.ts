@@ -116,7 +116,14 @@ export async function getEnvironmentsLastActivity(): Promise<
 
 export async function getActiveRuns(): Promise<ActiveRun[]> {
   await requireSession();
-  const projectIds = await projectIdsWhere();
+  return activeRunsIn(await projectIdsWhere());
+}
+
+type ProjectIdsFilter = Awaited<ReturnType<typeof projectIdsWhere>>;
+
+async function activeRunsIn(
+  projectIds: ProjectIdsFilter
+): Promise<ActiveRun[]> {
   try {
     const rows = await db.query.runs.findMany({
       where: {
@@ -141,6 +148,54 @@ export async function getActiveRuns(): Promise<ActiveRun[]> {
     return rows as ActiveRun[];
   } catch (error) {
     console.error("Failed to fetch running runs:", error);
+    return [];
+  }
+}
+
+/** How long a finished run stays in the running stream's `recentlyFinished`. */
+export const RECENTLY_FINISHED_MS = 30_000;
+const RECENTLY_FINISHED_LIMIT = 50;
+
+/**
+ * What the running-runs stream sends: the running list, plus the ids of runs
+ * that finished in the last 30 s. The stream only sends a frame when this
+ * changes, and a run that starts and ends between two polls (or never makes
+ * the 10-row list) leaves the running list as it was; its id arriving here
+ * still changes the frame, so a client waiting for that run hears it ended.
+ * Both lists are scoped to the caller's projects.
+ */
+export type RunningSnapshot = {
+  running: ActiveRun[];
+  recentlyFinished: string[];
+};
+
+export async function getRunningSnapshot(): Promise<RunningSnapshot> {
+  await requireSession();
+  const projectIds = await projectIdsWhere();
+  const [running, recentlyFinished] = await Promise.all([
+    activeRunsIn(projectIds),
+    recentlyFinishedIn(projectIds),
+  ]);
+  return { running, recentlyFinished };
+}
+
+async function recentlyFinishedIn(
+  projectIds: ProjectIdsFilter
+): Promise<string[]> {
+  try {
+    const rows = await db.query.runs.findMany({
+      where: {
+        status: { ne: "started" },
+        completedAt: { gte: new Date(Date.now() - RECENTLY_FINISHED_MS) },
+        environment: { projectId: projectIds },
+      },
+      columns: { id: true },
+      orderBy: { completedAt: "desc" },
+      limit: RECENTLY_FINISHED_LIMIT,
+    });
+    return rows.map((row) => row.id);
+  } catch (error) {
+    console.error("Failed to fetch recently finished runs:", error);
     return [];
   }
 }

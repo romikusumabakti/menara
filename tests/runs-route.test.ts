@@ -25,6 +25,10 @@ const state = vi.hoisted(() => ({
   runId: "",
   // The environment the last projectIdOf lookup asked for.
   environmentId: "",
+  // What the running-runs stream reads: the running list and the runs that
+  // finished recently.
+  running: [] as { id: string }[],
+  finished: [] as { id: string }[],
 }));
 
 vi.mock("@/lib/db", async () => {
@@ -92,7 +96,8 @@ vi.mock("@/lib/db", async () => {
       select,
       query: {
         runs: {
-          findMany: async () => [],
+          findMany: async ({ where }: { where: { status: unknown } }) =>
+            where.status === "started" ? state.running : state.finished,
           findFirst: async ({ where }: { where: { id: string } }) => {
             state.runId = where.id;
             const run = RUNS[where.id];
@@ -125,6 +130,8 @@ beforeEach(() => {
   state.memberProjectIds = [P1];
   state.runId = "";
   state.environmentId = "";
+  state.running = [];
+  state.finished = [];
 });
 
 describe("GET /api/runs/:id", () => {
@@ -166,5 +173,58 @@ describe("GET /api/runs/:id", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/event-stream/);
     await res.body?.cancel();
+  });
+});
+
+describe("GET /api/runs/running/stream", () => {
+  // Reads `data:` frames of `snapshot` events off the stream as they arrive.
+  function frames(body: ReadableStream<Uint8Array>) {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const next = async (): Promise<unknown> => {
+      for (;;) {
+        const end = buffer.indexOf("\n\n");
+        if (end >= 0) {
+          const frame = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          if (!frame.includes("event: snapshot")) continue;
+          const data = frame
+            .split("\n")
+            .find((line) => line.startsWith("data: "));
+          return JSON.parse(data?.slice(6) ?? "null");
+        }
+        const { value, done } = await reader.read();
+        if (done) throw new Error("stream ended");
+        buffer += decoder.decode(value, { stream: true });
+      }
+    };
+    return { next, cancel: () => reader.cancel() };
+  }
+
+  it("sends a frame when a run finishes between polls and the running list stays the same", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      state.running = [{ id: RUN2 }];
+      const res = await app.request("/api/runs/running/stream");
+      if (!res.body) throw new Error("no body");
+      const { next, cancel } = frames(res.body);
+      expect(await next()).toEqual({
+        running: [{ id: RUN2 }],
+        recentlyFinished: [],
+      });
+
+      // RUN1 started and ended inside one 2 s poll window: it never entered
+      // the running list, which reads the same as before.
+      state.finished = [{ id: RUN1 }];
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await next()).toEqual({
+        running: [{ id: RUN2 }],
+        recentlyFinished: [RUN1],
+      });
+      await cancel();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

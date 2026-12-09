@@ -16,13 +16,24 @@ import type { ActiveRun } from "@/web/api/runs";
 // consumers appear.
 const ActiveRunsContext = createContext<ActiveRun[]>([]);
 
-/** Called with every running-list snapshot as it arrives. */
-export type RunSnapshotListener = (runs: ActiveRun[]) => void;
+/**
+ * One frame of the stream: the running list (newest 10) and the ids of runs
+ * that finished in the last 30 s. A run shorter than one poll never shows up
+ * in `running`, but its id in `recentlyFinished` still produces a frame.
+ */
+export type RunningSnapshot = {
+  running: ActiveRun[];
+  recentlyFinished: string[];
+};
+
+/** Called with every snapshot as it arrives. */
+export type RunSnapshotListener = (snapshot: RunningSnapshot) => void;
 type SubscribeToSnapshots = (listener: RunSnapshotListener) => () => void;
 
 // Snapshots as events rather than state, for consumers that care about each
-// arrival, not just the latest list: the run toasts read "a snapshot received
-// after the run started no longer lists it" as "the run ended".
+// arrival, not just the latest list: the run toasts read a run's id in
+// `recentlyFinished`, or "a snapshot received after the run started no longer
+// lists it", as "the run ended".
 const RunSnapshotsContext = createContext<SubscribeToSnapshots>(() => () => {});
 
 export function ActiveRunsProvider({
@@ -45,13 +56,14 @@ export function ActiveRunsProvider({
     const es = new EventSource("/api/runs/running/stream");
 
     es.addEventListener("snapshot", (ev) => {
-      let data: ActiveRun[];
+      let data: RunningSnapshot;
       try {
-        data = JSON.parse((ev as MessageEvent).data) as ActiveRun[];
+        data = JSON.parse((ev as MessageEvent).data) as RunningSnapshot;
       } catch {
         return; // ignore malformed frame
       }
-      setRuns(data);
+      if (!Array.isArray(data?.running)) return;
+      setRuns(data.running);
       for (const listener of listeners.current) listener(data);
     });
 

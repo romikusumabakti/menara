@@ -333,6 +333,7 @@ for (const viewport of VIEWPORTS) {
 test("starting a backup shows a toast and View log opens the run page", async ({
   page,
 }) => {
+  test.setTimeout(150_000);
   const data = await seedDatabaseEnvironment(page);
   await stub(page);
   await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
@@ -356,4 +357,15 @@ test("starting a backup shows a toast and View log opens the run page", async ({
   await expect(
     page.getByRole("heading", { name: "Backup database (app)" })
   ).toBeVisible();
+
+  // The run ends while the user is on another page: the same toast comes back
+  // with the result (the documentation-range host makes it fail on its SSH
+  // timeout; a reachable one would succeed), found through the one running
+  // stream.
+  const result = page
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "Backup database · app" });
+  await expect(result).toHaveAttribute("data-type", /^(success|error)$/, {
+    timeout: 90_000,
+  });
 });

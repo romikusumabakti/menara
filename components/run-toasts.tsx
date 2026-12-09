@@ -22,6 +22,12 @@ type RunToast = (run: StartedRun) => void;
 
 const RUN_READS: QueryKey = ["runs"];
 
+// The run read's 404 (an ApiError, web/api/client.ts).
+const isNotFound = (error: unknown) =>
+  error instanceof Error &&
+  "status" in error &&
+  (error as { status: unknown }).status === 404;
+
 const RunToastsContext = React.createContext<RunToast | null>(null);
 
 /**
@@ -79,9 +85,11 @@ export function RunToastsProvider({ children }: { children: React.ReactNode }) {
         } else {
           toast.success(run.title, { id: run.id, action: action(run) });
         }
-      } catch {
-        // The run can't be read (gone with its environment, or offline): its
-        // outcome is unknown, so the toast just stops spinning.
+      } catch (error) {
+        // Offline or a server error: keep watching, the next frame retries.
+        if (!isNotFound(error)) return;
+        // The run is gone (with its environment): its outcome is unknown, so
+        // the toast just stops spinning.
         toast(run.title, {
           id: run.id,
           description: t("outcomeUnknown"),
@@ -101,14 +109,21 @@ export function RunToastsProvider({ children }: { children: React.ReactNode }) {
     [action]
   );
 
+  // The ids the last snapshot reported as just finished: a run that ended
+  // before its start request returned is settled as soon as it registers.
+  const lastFinished = React.useRef(new Set<string>());
+
   React.useEffect(
     () =>
-      subscribe((runs) => {
+      subscribe(({ running, recentlyFinished }) => {
+        lastFinished.current = new Set(recentlyFinished);
         if (watched.current.size === 0) return;
-        const running = new Set(runs.map((r) => r.id));
+        const runningIds = new Set(running.map((r) => r.id));
         for (const run of watched.current.values()) {
-          if (running.has(run.id) || reading.current.has(run.id)) continue;
-          void settle(run);
+          if (reading.current.has(run.id)) continue;
+          if (lastFinished.current.has(run.id) || !runningIds.has(run.id)) {
+            void settle(run);
+          }
         }
       }),
     [subscribe, settle]
@@ -118,8 +133,9 @@ export function RunToastsProvider({ children }: { children: React.ReactNode }) {
     (run) => {
       watched.current.set(run.id, run);
       toast.loading(run.title, { id: run.id, action: action(run) });
+      if (lastFinished.current.has(run.id)) void settle(run);
     },
-    [action]
+    [action, settle]
   );
 
   return (

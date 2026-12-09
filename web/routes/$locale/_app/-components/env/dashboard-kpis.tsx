@@ -1,11 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import {
+  ArchiveArrowUp,
   ArrowDownRight,
   ArrowUpRight,
   CircleCheck,
-  CircleExclamationPoint,
+  CircleX,
   Clock,
-  Database,
   DatabaseBackup,
   Minus,
   TrendingUp,
@@ -34,13 +34,13 @@ export function DashboardKpis({ environmentId }: { environmentId: string }) {
   return (
     <KpiStrip>
       <RunKpi
-        icon={Database}
+        icon={DatabaseBackup}
         label={t("lastBackup")}
         entry={kpis.lastBackup}
         emptyText={t("never")}
       />
       <RunKpi
-        icon={DatabaseBackup}
+        icon={ArchiveArrowUp}
         label={t("lastRestore")}
         entry={kpis.lastRestore}
         emptyText={t("never")}
@@ -309,9 +309,7 @@ function StatusDot({ status }: { status: Run["status"] }) {
     return <Spinner className="size-3 text-primary shrink-0" aria-hidden />;
   }
   if (status === "failed") {
-    return (
-      <CircleExclamationPoint className="size-3 text-destructive shrink-0" />
-    );
+    return <CircleX className="size-3 text-destructive shrink-0" />;
   }
   return <CircleCheck className="size-3 text-success shrink-0" />;
 }

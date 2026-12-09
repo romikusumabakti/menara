@@ -1,4 +1,9 @@
-import { Check, CircleExclamationPoint, FilePlusCorner } from "lucide-react";
+import {
+  Check,
+  CircleExclamationPoint,
+  CircleX,
+  FilePlusCorner,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -150,7 +155,7 @@ export function AttentionList({
           key={groupId(g)}
           className="relative flex items-center gap-2 px-3 py-2 hover:bg-muted/40 transition-colors"
         >
-          <CircleExclamationPoint className="size-3.5 shrink-0 text-destructive" />
+          <CircleX className="size-3.5 shrink-0 text-destructive" />
           <Link
             href={`${g.envPath}/history`}
             title={runErrorText(g.latest) || g.latest.description}

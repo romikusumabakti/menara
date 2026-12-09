@@ -4,7 +4,7 @@ import {
 } from "@tanstack/react-query";
 import {
   CircleCheck,
-  CircleExclamationPoint,
+  CircleX,
   RotateCcwClock as HistoryIcon,
   Zap,
 } from "lucide-react";
@@ -363,7 +363,7 @@ export function StatusBadge({
   if (status === "failed") {
     const badge = (
       <Badge variant="destructive" className="gap-1">
-        <CircleExclamationPoint className="size-3" />
+        <CircleX className="size-3" />
         {t("statusFailed")}
       </Badge>
     );

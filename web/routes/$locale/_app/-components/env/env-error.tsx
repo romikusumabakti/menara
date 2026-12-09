@@ -1,5 +1,5 @@
 import { type ErrorComponentProps, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, RotateCcw, TriangleExclamationPoint } from "lucide-react";
+import { ArrowLeft, CircleExclamationPoint, RotateCw } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ export function EnvError({ error, reset }: ErrorComponentProps) {
     <Card>
       <CardContent className="flex items-start gap-4">
         <div className="size-10 rounded-full bg-destructive/10 text-destructive flex items-center justify-center shrink-0">
-          <TriangleExclamationPoint className="size-5" />
+          <CircleExclamationPoint className="size-5" />
         </div>
         <div className="flex-1 min-w-0 flex flex-col gap-3">
           <div>
@@ -49,7 +49,7 @@ export function EnvError({ error, reset }: ErrorComponentProps) {
                 void router.invalidate();
               }}
             >
-              <RotateCcw className="size-4" />
+              <RotateCw className="size-4" />
               {t("tryAgain")}
             </Button>
             <Button

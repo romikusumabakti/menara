@@ -1,9 +1,9 @@
 import {
   CircleUser,
   FolderKanban,
+  LayoutDashboard,
   ListTree,
   type LucideIcon,
-  Server,
   Tag,
 } from "lucide-react";
 import type * as React from "react";
@@ -427,7 +427,7 @@ export function EnvironmentProperty({
       label={t("columnEnvironment")}
       emptyLabel={t("none")}
       noneLabel={t("none")}
-      icon={Server}
+      icon={LayoutDashboard}
       options={environments.map((e) => ({ value: e.id, label: e.name }))}
     />
   );

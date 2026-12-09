@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CircleCheck,
   CircleDashed,
-  CircleExclamationPoint,
+  CircleX,
   Play,
   RotateCw,
   ScrollText,
@@ -106,7 +106,7 @@ export function provisioningRows(
 const STATUS_ICON = {
   pending: CircleDashed,
   done: CircleCheck,
-  failed: CircleExclamationPoint,
+  failed: CircleX,
 } as const;
 
 /**

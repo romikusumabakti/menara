@@ -1,10 +1,10 @@
 import {
+  BadgeCheck,
   ChevronDown,
   CircleCheck,
-  CircleExclamationPoint,
+  CircleX,
   Lock,
   RotateCcwClock,
-  ShieldCheck,
   SkipForward,
 } from "lucide-react";
 import * as React from "react";
@@ -354,7 +354,7 @@ function RowStatus({
         return (
           <>
             <Badge variant="secondary">
-              <ShieldCheck data-icon="inline-start" />
+              <BadgeCheck data-icon="inline-start" />
               {t("row.lastGood")}
             </Badge>
             <LaterFailure row={row} onViewLog={onViewLog} />
@@ -388,7 +388,7 @@ function RowStatus({
         return (
           <>
             <Badge variant="destructive">
-              <CircleExclamationPoint data-icon="inline-start" />
+              <CircleX data-icon="inline-start" />
               {t("row.failed")}
             </Badge>
             {viewLog}
@@ -447,7 +447,7 @@ function LaterFailure({
       data-slot="row-later-failure"
       className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"
     >
-      <StatusLine icon={CircleExclamationPoint} className="text-destructive">
+      <StatusLine icon={CircleX} className="text-destructive">
         {t("row.redeployFailed")}
       </StatusLine>
       {d.runId && (
@@ -590,7 +590,7 @@ function DeploymentStatusBadge({ status }: { status: Deployment["status"] }) {
     case "failed":
       return (
         <Badge variant="destructive">
-          <CircleExclamationPoint data-icon="inline-start" />
+          <CircleX data-icon="inline-start" />
           {label}
         </Badge>
       );

@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
+  ArchiveArrowUp,
   CircleCheck,
   CircleDashed,
   CircleExclamationPoint,
@@ -8,8 +9,8 @@ import {
   Download,
   ExternalLink,
   RefreshCw,
-  RotateCcw,
   TriangleExclamationPoint,
+  Undo2,
 } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -402,7 +403,7 @@ function StatusCard({ data }: { data: InstanceUpdatesData }) {
             // The restore itself succeeded; only the update after it, to the
             // version that ran before, was rolled back.
             <Alert>
-              <RotateCcw />
+              <ArchiveArrowUp />
               <AlertTitle>{t("restoredRolledBackTitle")}</AlertTitle>
               <AlertDescription>
                 {t("restoredRolledBack", { version: status.version ?? "" })}
@@ -410,7 +411,7 @@ function StatusCard({ data }: { data: InstanceUpdatesData }) {
             </Alert>
           ) : (
             <Alert>
-              <RotateCcw />
+              <Undo2 />
               <AlertTitle>{t("rolledBackTitle")}</AlertTitle>
               <AlertDescription>
                 {status.code ? updateStatusMessage(t, status.code) : null}
@@ -435,7 +436,7 @@ function StatusCard({ data }: { data: InstanceUpdatesData }) {
           status.code === "restoreFailed" &&
           status.safetyBackup && (
             <Alert>
-              <RotateCcw />
+              <Undo2 />
               <AlertTitle>{t("safetyTitle")}</AlertTitle>
               <AlertDescription>
                 {t("safetyDescription")}

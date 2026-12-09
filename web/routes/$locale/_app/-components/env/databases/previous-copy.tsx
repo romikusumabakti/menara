@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   ChevronDown,
-  RotateCcw,
   RotateCcwClock,
   Trash,
   TriangleExclamationPoint,
+  Undo2,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -266,7 +266,7 @@ export function PreviousCopySection({
               disabled={busy || !canRestore}
               onClick={onUndo}
             >
-              <RotateCcw className="size-4" />
+              <Undo2 className="size-4" />
               {restoreAs
                 ? t("restorePreviousAs", { database })
                 : t("undoRestore")}

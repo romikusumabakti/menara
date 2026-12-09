@@ -11,10 +11,12 @@ import {
   CircleDot,
   CloudCog,
   Cog,
-  Folder,
+  Cpu,
   FolderKanban,
+  House,
   KeyRound,
   Languages,
+  LayoutDashboard,
   LogOut,
   MessageSquare,
   Monitor,
@@ -306,7 +308,7 @@ export function CommandPalette({
               value="dashboard home"
               onSelect={() => run(() => router.push("/"))}
             >
-              <Folder />
+              <House />
               {tNav("home")}
             </CommandItem>
             {seesProjects && (
@@ -436,7 +438,7 @@ export function CommandPalette({
                 value="proxmox virtual machines guests discovery"
                 onSelect={() => run(() => router.push("/admin/proxmox"))}
               >
-                <Server />
+                <Cpu />
                 {tNav("proxmox")}
               </CommandItem>
             )}
@@ -513,7 +515,7 @@ export function CommandPalette({
                       run(() => router.push(`/${env.key}/${env.slug}`))
                     }
                   >
-                    <Folder />
+                    <LayoutDashboard />
                     <span className="flex-1 min-w-0 truncate">{env.name}</span>
                     <EnvironmentHost url={env.url} className="max-w-[40%]" />
                     <EnvironmentKindBadge kind={env.kind} />

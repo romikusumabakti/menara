@@ -1,8 +1,8 @@
 import {
+  Cpu,
   Pencil,
   Plus,
   RefreshCw,
-  Server,
   ShieldCheck,
   Stethoscope,
   Trash,
@@ -204,7 +204,7 @@ export function ConnectionsClient({
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <Server />
+              <Cpu />
             </EmptyMedia>
             <EmptyTitle>{t("emptyTitle")}</EmptyTitle>
             <EmptyDescription>{t("empty")}</EmptyDescription>

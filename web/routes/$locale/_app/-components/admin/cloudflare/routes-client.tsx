@@ -1,11 +1,10 @@
 import {
   CircleCheck,
+  CircleExclamationPoint,
+  CircleX,
   Globe,
-  LinkHorizontalOff,
-  Plug,
   Plus,
   Trash,
-  TriangleExclamationPoint,
 } from "lucide-react";
 import * as React from "react";
 import { useTransition } from "react";
@@ -119,7 +118,7 @@ export function RoutesClient({
   if (view.error) {
     return (
       <Alert variant="destructive">
-        <TriangleExclamationPoint className="size-4" />
+        <CircleExclamationPoint className="size-4" />
         <AlertTitle>{t("readFailedTitle")}</AlertTitle>
         <AlertDescription>{view.error}</AlertDescription>
       </Alert>
@@ -216,12 +215,12 @@ export function RoutesClient({
                       <span className="text-muted-foreground text-xs">—</span>
                     ) : route.reachable ? (
                       <Badge variant="secondary">
-                        <Plug className="size-3" />
+                        <CircleCheck className="size-3" />
                         {t("reachableYes")}
                       </Badge>
                     ) : !canManage ? (
                       <Badge variant="outline">
-                        <LinkHorizontalOff className="size-3 text-destructive" />
+                        <CircleX className="size-3 text-destructive" />
                         {t("reachableNo")}
                       </Badge>
                     ) : (
@@ -239,7 +238,7 @@ export function RoutesClient({
                           if (network) onAttachNetwork(network);
                         }}
                       >
-                        <LinkHorizontalOff className="size-3 text-destructive" />
+                        <CircleX className="size-3 text-destructive" />
                         {t("reachableNo")}
                       </Button>
                     )}

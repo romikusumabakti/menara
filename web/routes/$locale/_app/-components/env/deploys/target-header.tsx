@@ -1,5 +1,5 @@
 import {
-  CircleExclamationPoint,
+  CircleX,
   GitBranch,
   Lock,
   Package,
@@ -330,7 +330,7 @@ function NoteLine({
       data-slot="deploy-note"
       className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-destructive"
     >
-      <CircleExclamationPoint className="size-4 shrink-0" aria-hidden />
+      <CircleX className="size-4 shrink-0" aria-hidden />
       <span
         title={
           d ? format.dateTime(new Date(settledAt(d)), DATE_TIME) : undefined
@@ -368,7 +368,7 @@ function FailureLine({
       data-slot="deploy-failure"
       className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-destructive"
     >
-      <CircleExclamationPoint className="size-4 shrink-0" aria-hidden />
+      <CircleX className="size-4 shrink-0" aria-hidden />
       <span title={format.dateTime(new Date(settledAt(d)), DATE_TIME)}>
         {t("failureLine", { tag: failure.tag, time: relative(settledAt(d)) })}
       </span>

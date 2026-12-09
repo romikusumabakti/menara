@@ -1,7 +1,7 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
   CircleCheck,
-  CircleExclamationPoint,
+  CircleX,
   Copy,
   Download,
   PackageCheck,
@@ -317,7 +317,7 @@ function StatusBadge({ status }: { status: ReleaseListItem["status"] }) {
     case "failed":
       return (
         <Badge variant="destructive">
-          <CircleExclamationPoint data-icon="inline-start" />
+          <CircleX data-icon="inline-start" />
           {label}
         </Badge>
       );

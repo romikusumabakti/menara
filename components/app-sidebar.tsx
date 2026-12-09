@@ -8,6 +8,7 @@ import {
   Clock,
   CloudCog,
   Cog,
+  Cpu,
   DatabaseZap,
   FolderKanban,
   HardDrive,
@@ -170,7 +171,7 @@ const integrationItems: AdminItem[] = [
   {
     key: "proxmox",
     url: "/admin/proxmox",
-    icon: Server,
+    icon: Cpu,
     perm: { server: ["manage"] },
   },
   {

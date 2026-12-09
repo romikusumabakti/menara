@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  AppWindow,
   ArrowUpRight,
-  Atom,
   Boxes,
   CircleExclamationPoint,
   Database,
   GitCommitHorizontal,
   Package,
-  Plug,
   RefreshCw,
+  ServerCog,
   Tag,
 } from "lucide-react";
 import * as React from "react";
@@ -83,8 +83,8 @@ const isManagedRole = (
 ): s is EnvService => Object.hasOwn(ROLE_ORDER, s.role);
 const ROLE_META = {
   db: { icon: Database, titleKey: "database" },
-  backend: { icon: Plug, titleKey: "backend" },
-  frontend: { icon: Atom, titleKey: "frontend" },
+  backend: { icon: ServerCog, titleKey: "backend" },
+  frontend: { icon: AppWindow, titleKey: "frontend" },
 } as const;
 
 const deploysHref = (envPath: string, componentKey: string) =>

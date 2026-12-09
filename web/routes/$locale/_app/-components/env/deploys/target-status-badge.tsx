@@ -1,8 +1,4 @@
-import {
-  CircleCheck,
-  CircleDashed,
-  CircleExclamationPoint,
-} from "lucide-react";
+import { CircleCheck, CircleDashed, CircleX } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
@@ -36,7 +32,7 @@ export function TargetStatusBadge({ status }: { status: TargetStatus }) {
       if (!status.liveTag) {
         return (
           <Badge variant="destructive">
-            <CircleExclamationPoint data-icon="inline-start" />
+            <CircleX data-icon="inline-start" />
             {label}
           </Badge>
         );
@@ -49,7 +45,7 @@ export function TargetStatusBadge({ status }: { status: TargetStatus }) {
             tabIndex={0}
             aria-label={`${label}, ${note}`}
           >
-            <CircleExclamationPoint data-icon="inline-start" />
+            <CircleX data-icon="inline-start" />
             {label}
           </Badge>
         </TooltipHint>

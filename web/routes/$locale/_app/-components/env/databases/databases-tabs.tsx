@@ -1,5 +1,6 @@
 import {
-  Database,
+  ArchiveArrowUp,
+  CircleExclamationPoint,
   DatabaseBackup,
   DatabaseZap,
   SquareTerminal,
@@ -123,13 +124,13 @@ export function DatabasesTabs({
       <TabsList variant="line" className="w-full shrink-0">
         {canListBackups ? (
           <TabsTrigger value="backup">
-            <Database className="size-4" />
+            <DatabaseBackup className="size-4" />
             {t("backupTab")}
           </TabsTrigger>
         ) : null}
         {canRestore ? (
           <TabsTrigger value="restore">
-            <DatabaseBackup className="size-4" />
+            <ArchiveArrowUp className="size-4" />
             {t("restoreTab")}
           </TabsTrigger>
         ) : null}
@@ -158,7 +159,7 @@ export function DatabasesTabs({
         >
           {backupListError ? (
             <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-              <TriangleExclamationPoint className="size-4 shrink-0 mt-0.5" />
+              <CircleExclamationPoint className="size-4 shrink-0 mt-0.5" />
               <p>{backupListError}</p>
             </div>
           ) : null}
@@ -183,7 +184,7 @@ export function DatabasesTabs({
           </p>
           {backupListError ? (
             <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-              <TriangleExclamationPoint className="size-4 shrink-0 mt-0.5" />
+              <CircleExclamationPoint className="size-4 shrink-0 mt-0.5" />
               <p>{backupListError}</p>
             </div>
           ) : backups.length === 0 && sourceEnvironments.length === 0 ? (
@@ -224,7 +225,7 @@ export function DatabasesTabs({
       >
         {listError && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-            <TriangleExclamationPoint className="size-4 shrink-0 mt-0.5" />
+            <CircleExclamationPoint className="size-4 shrink-0 mt-0.5" />
             <p>{listError}</p>
           </div>
         )}

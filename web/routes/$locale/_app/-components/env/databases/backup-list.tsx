@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { DatabaseBackup, RotateCcw, Trash } from "lucide-react";
+import { ArchiveArrowUp, DatabaseBackup, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -238,7 +238,7 @@ export function BackupList({
                     canRestore
                       ? {
                           label: tRestore("restore"),
-                          icon: RotateCcw,
+                          icon: ArchiveArrowUp,
                           onSelect: () => onRestore(row.original.name),
                         }
                       : undefined

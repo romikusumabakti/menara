@@ -1,4 +1,4 @@
-import { CircleCheck, CircleExclamationPoint } from "lucide-react";
+import { CircleCheck, CircleX } from "lucide-react";
 import type * as React from "react";
 import { useTranslations } from "use-intl";
 import { useRelativeTimeText } from "@/components/relative-time";
@@ -35,9 +35,7 @@ export function EnvironmentStatusDot({
     icon = <Spinner className="size-3.5 text-primary shrink-0" aria-hidden />;
     label = t("statusRunning");
   } else if (activity && status === "failed") {
-    icon = (
-      <CircleExclamationPoint className="size-3.5 text-destructive shrink-0" />
-    );
+    icon = <CircleX className="size-3.5 text-destructive shrink-0" />;
     label = t("statusFailed", { relative: relativeText(activity.runAt) });
   } else if (activity && status === "success") {
     icon = <CircleCheck className="size-3.5 text-success shrink-0" />;

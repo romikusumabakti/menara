@@ -5,6 +5,7 @@ import {
   KeyRound,
   Plus,
   RefreshCw,
+  RotateCw,
   Scissors,
   Trash,
   Undo2,
@@ -477,7 +478,7 @@ export function DataGrid({
             size="sm"
             onClick={() => void pages.refetch()}
           >
-            <RefreshCw data-icon="inline-start" />
+            <RotateCw data-icon="inline-start" />
             {t("retry")}
           </Button>
         </div>

@@ -1,5 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import { RefreshCw, TriangleExclamationPoint } from "lucide-react";
+import {
+  CircleExclamationPoint,
+  RefreshCw,
+  TriangleExclamationPoint,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -454,7 +458,7 @@ function ImportEnvBody({
         )}
         {error && (
           <Alert variant="destructive" role="alert">
-            <TriangleExclamationPoint />
+            <CircleExclamationPoint />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}

@@ -3,7 +3,8 @@ import {
   ChevronRight,
   CircleCheck,
   CircleExclamationPoint,
-  RotateCcw,
+  CircleX,
+  RotateCw,
   Terminal,
   X,
 } from "lucide-react";
@@ -237,7 +238,7 @@ export function LiveRunPanel({
           <StatusBadge status={status} t={t} />
           {onRetry && status === "failed" && (
             <Button variant="outline" size="sm" onClick={onRetry}>
-              <RotateCcw className="size-3.5" />
+              <RotateCw className="size-3.5" />
               {t("retry")}
             </Button>
           )}
@@ -333,9 +334,7 @@ function StatusIcon({ status }: { status: TaskStatus }) {
   if (status === "success")
     return <CircleCheck className="size-5 text-success shrink-0" />;
   if (status === "failed")
-    return (
-      <CircleExclamationPoint className="size-5 text-destructive shrink-0" />
-    );
+    return <CircleX className="size-5 text-destructive shrink-0" />;
   return <Spinner className="size-5 text-primary shrink-0" aria-hidden />;
 }
 

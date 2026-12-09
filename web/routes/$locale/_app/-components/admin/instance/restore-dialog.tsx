@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { RotateCcw } from "lucide-react";
+import { ArchiveArrowUp } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -68,7 +68,7 @@ export function RestoreDialog({
       <AlertDialogTrigger
         render={
           <Button type="button" variant="outline" size="sm" disabled={disabled}>
-            <RotateCcw data-icon="inline-start" />
+            <ArchiveArrowUp data-icon="inline-start" />
             {triggerLabel}
           </Button>
         }

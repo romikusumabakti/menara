@@ -6,7 +6,7 @@ import {
   ExternalLink,
   Eye,
   Paperclip,
-  RotateCw,
+  RefreshCw,
   Trash,
   TriangleExclamationPoint,
 } from "lucide-react";
@@ -615,7 +615,7 @@ function IssueDetailView({
                   disabled={reloading}
                   onClick={reload}
                 >
-                  <RotateCw data-icon="inline-start" />
+                  <RefreshCw data-icon="inline-start" />
                   {t("conflictReload")}
                 </Button>
               </AlertDescription>

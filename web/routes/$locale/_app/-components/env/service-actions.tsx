@@ -1,4 +1,4 @@
-import { Ellipsis, FileText, Play, RotateCcw, Square } from "lucide-react";
+import { Ellipsis, Play, RotateCw, ScrollText, Square } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
@@ -125,7 +125,7 @@ export function ServiceActions({
           <Tooltip>
             <TooltipTrigger render={<span className="inline-flex" />}>
               <Button size="sm" variant="outline" disabled>
-                <RotateCcw />
+                <RotateCw />
                 {t("actions.restart")}
               </Button>
             </TooltipTrigger>
@@ -138,14 +138,14 @@ export function ServiceActions({
             onClick={() => onAction("restart")}
             disabled={busy}
           >
-            {icon("restart", RotateCcw)}
+            {icon("restart", RotateCw)}
             {t("actions.restart")}
           </Button>
         ))}
       {canLogs &&
         (state === "not-found" ? (
           <Button size="sm" variant="outline" disabled>
-            <FileText />
+            <ScrollText />
             {t("actions.logs")}
           </Button>
         ) : (
@@ -155,7 +155,7 @@ export function ServiceActions({
             size="sm"
             variant="outline"
           >
-            <FileText />
+            <ScrollText />
             {t("actions.logs")}
           </Button>
         ))}

@@ -1,10 +1,10 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useRouter } from "@tanstack/react-router";
 import {
+  CircleExclamationPoint,
   FileQuestionMark,
   House,
-  RotateCcw,
-  TriangleExclamationPoint,
+  RotateCw,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -30,7 +30,7 @@ export function LocaleErrorContent({ error, reset }: ErrorComponentProps) {
     <div className="flex flex-1 items-center justify-center py-12">
       <div className="flex flex-col items-center gap-4 text-center max-w-md">
         <div className="size-12 rounded-full bg-destructive/10 text-destructive flex items-center justify-center">
-          <TriangleExclamationPoint className="size-6" />
+          <CircleExclamationPoint className="size-6" />
         </div>
         <h1 className="text-xl font-semibold">{t("errorTitle")}</h1>
         <p className="text-sm text-muted-foreground">{t("errorDescription")}</p>
@@ -61,7 +61,7 @@ export function LocaleErrorContent({ error, reset }: ErrorComponentProps) {
               void router.invalidate();
             }}
           >
-            <RotateCcw className="size-4" />
+            <RotateCw className="size-4" />
             {t("tryAgain")}
           </Button>
         </div>

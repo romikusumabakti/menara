@@ -1,5 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import { RefreshCw, TriangleExclamationPoint } from "lucide-react";
+import {
+  CircleExclamationPoint,
+  RotateCw,
+  TriangleExclamationPoint,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -206,7 +210,7 @@ function PreviewBody({
 
         {preview.isError && (
           <Alert variant="destructive">
-            <TriangleExclamationPoint />
+            <CircleExclamationPoint />
             <AlertDescription>
               <p>{previewErrorText(preview.error)}</p>
               {mode === "enable" && <p>{t("stillOff")}</p>}
@@ -224,7 +228,7 @@ function PreviewBody({
 
         {enable.isError && (
           <Alert variant="destructive">
-            <TriangleExclamationPoint />
+            <CircleExclamationPoint />
             <AlertDescription>{switchErrorText(enable.error)}</AlertDescription>
           </Alert>
         )}
@@ -249,7 +253,7 @@ function PreviewBody({
       <DialogFooter>
         {preview.isError && (
           <Button variant="outline" onClick={load}>
-            <RefreshCw data-icon="inline-start" />
+            <RotateCw data-icon="inline-start" />
             {tCommon("tryAgain")}
           </Button>
         )}

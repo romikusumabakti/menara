@@ -4,10 +4,10 @@ import {
   FileText,
   FolderKanban,
   ImageIcon,
+  LayoutDashboard,
   Paperclip,
   Pencil,
-  RotateCcw,
-  Server,
+  RotateCw,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -50,7 +50,7 @@ function QuestionContextLabel({ context }: { context: MessageContext }) {
   const t = useTranslations("assistant");
   const projects = useQuery(listProjectsQuery()).data;
   const project = projects?.find((p) => p.id === context.projectId);
-  const Icon = context.kind === "project" ? FolderKanban : Server;
+  const Icon = context.kind === "project" ? FolderKanban : LayoutDashboard;
   let label = context.label ?? t("contextAuto");
   if (context.kind === "environment" && context.label && project) {
     label = qualifiedEnvName(context.label, project.name);
@@ -407,7 +407,7 @@ export function MessageView({
                 aria-label={t("retry")}
                 className="text-muted-foreground hover:text-foreground"
               >
-                <RotateCcw className="size-3.5" />
+                <RotateCw className="size-3.5" />
               </Button>
             </TooltipHint>
           )}

@@ -100,26 +100,65 @@ test("an environment row opens the environment, by name or empty row space", asy
   await expect(page).toHaveURL(new RegExp(`/en/${key}/${slug}$`));
 });
 
-test("the URL icon opens a new tab and leaves the page where it is", async ({
+for (const surface of ["projects", "project"] as const) {
+  test(`the host link opens a new tab and leaves the ${surface} page where it is`, async ({
+    page,
+  }) => {
+    const key = surface === "projects" ? "EURL" : "EUR2";
+    const { slug } = await seedEnvironment(page.request, key);
+
+    await page.goto(surface === "projects" ? "/en/projects" : `/en/${key}`);
+    const row = overviewRow(page, key);
+    const link = row.getByRole("link", {
+      name: `Open ${APP_URL} in a new tab`,
+    });
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveText("app.example.com");
+    await expect(link).toHaveAttribute("href", APP_URL);
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", /\bnoopener\b/);
+    await expect(link.locator("svg[aria-hidden=true]")).toHaveCount(1);
+    // No separate leading icon button.
+    await expect(
+      row.getByRole("link", { name: /Open .* in a new tab/ })
+    ).toHaveCount(1);
+
+    const before = page.url();
+    const popupPromise = page.context().waitForEvent("page");
+    await link.click();
+    const popup = await popupPromise;
+    await popup.close();
+    expect(page.url()).toBe(before);
+
+    // Clicking the row away from the host link still opens the environment.
+    const box = await row.boundingBox();
+    if (!box) throw new Error("environment row not rendered");
+    await page.mouse.click(box.x + box.width - 40, box.y + box.height / 2);
+    await expect(page).toHaveURL(new RegExp(`/en/${key}/${slug}$`));
+  });
+}
+
+test("an environment without a URL shows no host link", async ({ page }) => {
+  const key = "ENOU";
+  await seedEnvironment(page.request, key, [{ url: "" }]);
+  await page.goto("/en/projects");
+  await expect(overviewRow(page, key)).toBeVisible();
+  await expect(
+    overviewRow(page, key).getByRole("link", { name: /in a new tab/ })
+  ).toHaveCount(0);
+});
+
+test("hovering the activity text explains it in a tooltip", async ({
   page,
 }) => {
-  const key = "EURL";
+  const key = "EACT";
   await seedEnvironment(page.request, key);
-
+  await page.setViewportSize({ width: 1440, height: 800 });
   await page.goto("/en/projects");
-  const icon = overviewRow(page, key).getByRole("link", {
-    name: `Open ${APP_URL} in a new tab`,
-  });
-  await expect(icon).toHaveAttribute("href", APP_URL);
-  await expect(icon).toHaveAttribute("target", "_blank");
-  await expect(icon).toHaveAttribute("rel", /\bnoopener\b/);
-
-  const before = page.url();
-  const popupPromise = page.context().waitForEvent("page");
-  await icon.click();
-  const popup = await popupPromise;
-  await popup.close();
-  expect(page.url()).toBe(before);
+  await overviewRow(page, key).getByText("No activity yet").hover();
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText(
+    "No runs yet"
+  );
 });
 
 // Alphabetical order would be Alpha, Beta, Zulu; kind order is dev, qa, prod.

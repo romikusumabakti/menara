@@ -168,10 +168,10 @@ describe("ProjectsOverview columns", () => {
     expect(links[1]?.className).toContain("min-w-0");
   });
 
-  it("lets the activity cell truncate with a title instead of overflowing", () => {
+  it("lets the activity cell truncate instead of overflowing", () => {
     const never = [
-      ...container.querySelectorAll<HTMLElement>("span.xl\\:truncate"),
-    ].find((el) => el.getAttribute("title") === messages.home.neverActive);
+      ...container.querySelectorAll<HTMLElement>("a.xl\\:truncate"),
+    ].find((el) => el.textContent === messages.home.neverActive);
     expect(never).toBeDefined();
     expect(never?.className).toContain("xl:min-w-0");
     expect(never?.className).toContain("xl:shrink");

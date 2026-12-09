@@ -210,6 +210,8 @@
     "subtitle": "Pilih proyek, lalu environment untuk dikelola.",
     "create": "Proyek baru",
     "neverActive": "Belum ada aktivitas",
+    "lastRun": "Eksekusi terakhir {relative}",
+    "noRuns": "Belum ada eksekusi",
     "searchPlaceholder": "Cari proyek atau environment…",
     "sortLabel": "Urutkan",
     "sortRecent": "Aktivitas terbaru",

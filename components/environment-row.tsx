@@ -1,11 +1,14 @@
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { EnvironmentHost, urlHost } from "@/components/nav/environment-host";
+import {
+  EnvironmentHostLink,
+  urlHost,
+} from "@/components/nav/environment-host";
 import { EnvironmentOwner } from "@/components/nav/environment-owner";
 import { EnvironmentStatusDot } from "@/components/nav/environment-status-dot";
-import { EnvironmentUrlButton } from "@/components/nav/environment-url";
-import { RelativeTime } from "@/components/relative-time";
+import { useRelativeTimeText } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { Link } from "@/i18n/navigation";
 import type { EnvironmentSummaryWithOwner } from "@/lib/db/schema";
 import { compareEnvironments } from "@/lib/nav-path";
@@ -56,10 +59,11 @@ export function EnvironmentRow({
   const t = useTranslations("home");
   const tDash = useTranslations("dashboard");
   const tKinds = useTranslations("environmentKinds");
+  const relativeText = useRelativeTimeText();
 
   // The name link stretches over the whole row (after:inset-0), so the row is
-  // one click target; the URL button and the status dot sit above it (z-10)
-  // and keep their own hover (the dot links to the same place); decorative
+  // one click target; the host link, the status dot and the activity text sit above it
+  // (z-10) and keep their own hover/click (the dot links to the same place); decorative
   // icons are pointer-events-none so a hover transform can't lift them over it.
   //
   // Below xl the row is a flex line with a stacked detail line. From xl it is
@@ -87,8 +91,7 @@ export function EnvironmentRow({
           >
             {env.name}
           </Link>
-          <EnvironmentUrlButton url={env.url} className="relative z-10" />
-          <EnvironmentHost url={env.url} />
+          <EnvironmentHostLink url={env.url} />
           {env.kind ? (
             <Badge variant="outline" className="text-[10px] uppercase shrink-0">
               {tKinds(env.kind)}
@@ -126,12 +129,23 @@ export function EnvironmentRow({
         </span>
       </span>
       <span className="contents xl:flex xl:items-center xl:justify-end xl:gap-3">
-        <span
-          title={activity ? undefined : t("neverActive")}
-          className="text-xs text-muted-foreground shrink-0 hidden sm:inline xl:min-w-0 xl:shrink xl:truncate"
+        <TooltipHint
+          label={
+            activity
+              ? t("lastRun", { relative: relativeText(activity.runAt) })
+              : t("noRuns")
+          }
         >
-          {activity ? <RelativeTime date={activity.runAt} /> : t("neverActive")}
-        </span>
+          {/* Above the stretched row link so it is hoverable; it links to the
+              same place, so a click still opens the row (as the status dot). */}
+          <Link
+            href={`/${projectKey}/${env.slug}`}
+            tabIndex={-1}
+            className="relative z-10 text-xs text-muted-foreground shrink-0 hidden sm:inline xl:min-w-0 xl:shrink xl:truncate"
+          >
+            {activity ? relativeText(activity.runAt) : t("neverActive")}
+          </Link>
+        </TooltipHint>
         <ChevronRight className="pointer-events-none size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
       </span>
     </div>

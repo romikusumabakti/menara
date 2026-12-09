@@ -210,6 +210,8 @@
     "subtitle": "اختر مشروعًا، ثم بيئة لإدارتها.",
     "create": "مشروع جديد",
     "neverActive": "لا يوجد نشاط بعد",
+    "lastRun": "آخر تشغيل {relative}",
+    "noRuns": "لا توجد عمليات تشغيل بعد",
     "searchPlaceholder": "ابحث في المشاريع أو البيئات…",
     "sortLabel": "ترتيب",
     "sortRecent": "أحدث نشاط",

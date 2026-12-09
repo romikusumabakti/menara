@@ -210,6 +210,8 @@
     "subtitle": "Elige un proyecto y luego un entorno para gestionarlo.",
     "create": "Nuevo proyecto",
     "neverActive": "Aún sin actividad",
+    "lastRun": "Última ejecución {relative}",
+    "noRuns": "Aún sin ejecuciones",
     "searchPlaceholder": "Buscar proyectos o entornos…",
     "sortLabel": "Ordenar",
     "sortRecent": "Actividad más reciente",

@@ -210,6 +210,8 @@
     "subtitle": "先选择项目，再选择要管理的环境。",
     "create": "新建项目",
     "neverActive": "暂无活动",
+    "lastRun": "上次运行 {relative}",
+    "noRuns": "尚无运行",
     "searchPlaceholder": "搜索项目或环境…",
     "sortLabel": "排序",
     "sortRecent": "最近活动",

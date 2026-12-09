@@ -210,6 +210,8 @@
     "subtitle": "Pick a project, then an environment to manage.",
     "create": "New project",
     "neverActive": "No activity yet",
+    "lastRun": "Last run {relative}",
+    "noRuns": "No runs yet",
     "searchPlaceholder": "Search projects or environments…",
     "sortLabel": "Sort",
     "sortRecent": "Most recent activity",

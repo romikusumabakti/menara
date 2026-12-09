@@ -18,7 +18,13 @@ import {
   ComboboxTrigger,
   ComboboxValue,
 } from "@/components/ui/combobox";
-import { Label } from "@/components/ui/label";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { dbService, findService } from "@/lib/services";
 import type { Backup } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -206,185 +212,191 @@ export function RestoreDatabase({
         />
         {t("advancedOptions")}
       </button>
-      {advancedOpen && (
-        <>
-          {sourceEnvironments.length > 0 && (
-            <>
-              <Label htmlFor="restore-source-picker">
-                {t("sourceEnvironmentLabel")}
-              </Label>
-              <Combobox
-                autoHighlight
-                items={sourceOptions}
-                value={sourceOption}
-                onValueChange={(option) => {
-                  if (option) onSourceChange(option.id);
-                }}
-                itemToStringLabel={(option) => option.name}
-                itemToStringValue={(option) => option.id}
-                disabled={submitting}
-              >
-                <ComboboxTrigger
-                  render={
-                    <Button
-                      id="restore-source-picker"
-                      variant="outline"
-                      className="justify-between font-normal"
-                    />
-                  }
+      <FieldGroup>
+        {advancedOpen && (
+          <>
+            {sourceEnvironments.length > 0 && (
+              <Field>
+                <FieldLabel htmlFor="restore-source-picker">
+                  {t("sourceEnvironmentLabel")}
+                </FieldLabel>
+                <Combobox
+                  autoHighlight
+                  items={sourceOptions}
+                  value={sourceOption}
+                  onValueChange={(option) => {
+                    if (option) onSourceChange(option.id);
+                  }}
+                  itemToStringLabel={(option) => option.name}
+                  itemToStringValue={(option) => option.id}
+                  disabled={submitting}
                 >
-                  <span className="truncate">
-                    {sourceName}
-                    {!isCrossEnvironment && (
-                      <span className="text-muted-foreground">
-                        {" "}
-                        {t("sourceSelfSuffix")}
-                      </span>
-                    )}
-                  </span>
-                </ComboboxTrigger>
-                <ComboboxContent>
-                  <ComboboxInput
-                    showTrigger={false}
-                    placeholder={t("searchEnvironment")}
-                  />
-                  <ComboboxEmpty>{t("noEnvironment")}</ComboboxEmpty>
-                  <ComboboxList>
-                    {(option: SourceOption) => (
-                      <ComboboxItem key={option.id} value={option}>
-                        <span className="truncate">
-                          {option.name}
-                          {option.self && (
-                            <span className="text-muted-foreground">
-                              {" "}
-                              {t("sourceSelfSuffix")}
-                            </span>
-                          )}
+                  <ComboboxTrigger
+                    render={
+                      <Button
+                        id="restore-source-picker"
+                        variant="outline"
+                        className="justify-between font-normal"
+                      />
+                    }
+                  >
+                    <span className="truncate">
+                      {sourceName}
+                      {!isCrossEnvironment && (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          {t("sourceSelfSuffix")}
                         </span>
-                      </ComboboxItem>
-                    )}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
-              <p className="text-xs text-muted-foreground">
-                {t("sourceEnvironmentHint")}
-              </p>
-            </>
-          )}
-          <Label htmlFor="restore-database-picker">
-            {t("targetDatabaseLabel")}
-          </Label>
-          <DatabasePicker
-            id="restore-database-picker"
-            databases={databases}
-            value={database}
-            onChange={onDatabaseChange}
-            disabled={submitting}
-            defaultSuffix={t("defaultSuffix")}
-            placeholder={t("selectDatabase")}
-            searchPlaceholder={t("searchDatabase")}
-            emptyText={t("noDatabase")}
-          />
-          <p className="text-xs text-muted-foreground">
-            {t("targetDatabaseHint")}
-          </p>
-        </>
-      )}
-      <Label htmlFor="restore-backup-picker">{t("selectBackupLabel")}</Label>
-      <div className="flex flex-col sm:flex-row gap-2">
-        <Combobox
-          autoHighlight
-          items={sourceBackups}
-          value={backup ?? null}
-          onValueChange={(b) => {
-            if (b) setValue(b.name);
-          }}
-          itemToStringLabel={(b) => b.name}
-          itemToStringValue={(b) => b.name}
-          disabled={submitting || loadingBackups}
-        >
-          <ComboboxTrigger
-            render={
-              <Button
-                id="restore-backup-picker"
-                variant="outline"
-                className="flex-1 justify-between font-normal"
+                      )}
+                    </span>
+                  </ComboboxTrigger>
+                  <ComboboxContent>
+                    <ComboboxInput
+                      showTrigger={false}
+                      placeholder={t("searchEnvironment")}
+                    />
+                    <ComboboxEmpty>{t("noEnvironment")}</ComboboxEmpty>
+                    <ComboboxList>
+                      {(option: SourceOption) => (
+                        <ComboboxItem key={option.id} value={option}>
+                          <span className="truncate">
+                            {option.name}
+                            {option.self && (
+                              <span className="text-muted-foreground">
+                                {" "}
+                                {t("sourceSelfSuffix")}
+                              </span>
+                            )}
+                          </span>
+                        </ComboboxItem>
+                      )}
+                    </ComboboxList>
+                  </ComboboxContent>
+                </Combobox>
+                <FieldDescription>
+                  {t("sourceEnvironmentHint")}
+                </FieldDescription>
+              </Field>
+            )}
+            <Field>
+              <FieldLabel htmlFor="restore-database-picker">
+                {t("targetDatabaseLabel")}
+              </FieldLabel>
+              <DatabasePicker
+                id="restore-database-picker"
+                databases={databases}
+                value={database}
+                onChange={onDatabaseChange}
+                disabled={submitting}
+                defaultSuffix={t("defaultSuffix")}
+                placeholder={t("selectDatabase")}
+                searchPlaceholder={t("searchDatabase")}
+                emptyText={t("noDatabase")}
               />
-            }
-          >
-            <ComboboxValue>
-              {(b: Backup | null) =>
-                loadingBackups ? (
-                  <span className="text-muted-foreground">
-                    {t("loadingBackups")}
-                  </span>
-                ) : b ? (
-                  <span className="truncate font-mono text-sm">{b.name}</span>
-                ) : (
-                  <span className="text-muted-foreground">
-                    {t("selectBackup")}
-                  </span>
-                )
-              }
-            </ComboboxValue>
-          </ComboboxTrigger>
-          <ComboboxContent>
-            <ComboboxInput
-              showTrigger={false}
-              placeholder={t("searchBackup")}
+              <FieldDescription>{t("targetDatabaseHint")}</FieldDescription>
+            </Field>
+          </>
+        )}
+        <Field>
+          <FieldLabel htmlFor="restore-backup-picker">
+            {t("selectBackupLabel")}
+          </FieldLabel>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Combobox
+              autoHighlight
+              items={sourceBackups}
+              value={backup ?? null}
+              onValueChange={(b) => {
+                if (b) setValue(b.name);
+              }}
+              itemToStringLabel={(b) => b.name}
+              itemToStringValue={(b) => b.name}
+              disabled={submitting || loadingBackups}
+            >
+              <ComboboxTrigger
+                render={
+                  <Button
+                    id="restore-backup-picker"
+                    variant="outline"
+                    className="flex-1 justify-between font-normal"
+                  />
+                }
+              >
+                <ComboboxValue>
+                  {(b: Backup | null) =>
+                    loadingBackups ? (
+                      <span className="text-muted-foreground">
+                        {t("loadingBackups")}
+                      </span>
+                    ) : b ? (
+                      <span className="truncate font-mono text-sm">
+                        {b.name}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        {t("selectBackup")}
+                      </span>
+                    )
+                  }
+                </ComboboxValue>
+              </ComboboxTrigger>
+              <ComboboxContent>
+                <ComboboxInput
+                  showTrigger={false}
+                  placeholder={t("searchBackup")}
+                />
+                <ComboboxEmpty>{t("noBackup")}</ComboboxEmpty>
+                <ComboboxList>
+                  {(b: Backup) => (
+                    <ComboboxItem key={b.name} value={b}>
+                      <span className="truncate font-mono text-sm">
+                        {b.name}
+                      </span>
+                    </ComboboxItem>
+                  )}
+                </ComboboxList>
+              </ComboboxContent>
+            </Combobox>
+            <Button
+              variant="destructive"
+              disabled={!backup || submitting || !canRunOps}
+              onClick={onRestore}
+              className="shrink-0"
+            >
+              <RotateCcw className="size-4" />
+              {submitting ? t("queuing") : t("restore")}
+            </Button>
+          </div>
+          {backup && (
+            <FieldDescription>
+              {t("backupSize", {
+                sizeMb: (backup.size / 1_024 / 1_024).toFixed(2),
+                sizeBytes: backup.size.toLocaleString(),
+              })}
+            </FieldDescription>
+          )}
+        </Field>
+        {isDefaultDatabase && backend && (
+          <Field orientation="horizontal">
+            <Checkbox
+              id="restore-restart-backend"
+              checked={restartBackend}
+              onCheckedChange={(checked) => setRestartBackend(checked === true)}
+              disabled={submitting}
             />
-            <ComboboxEmpty>{t("noBackup")}</ComboboxEmpty>
-            <ComboboxList>
-              {(b: Backup) => (
-                <ComboboxItem key={b.name} value={b}>
-                  <span className="truncate font-mono text-sm">{b.name}</span>
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-          </ComboboxContent>
-        </Combobox>
-        <Button
-          variant="destructive"
-          disabled={!backup || submitting || !canRunOps}
-          onClick={onRestore}
-          className="shrink-0"
-        >
-          <RotateCcw className="size-4" />
-          {submitting ? t("queuing") : t("restore")}
-        </Button>
-      </div>
-      {backup && (
-        <p className="text-xs text-muted-foreground">
-          {t("backupSize", {
-            sizeMb: (backup.size / 1_024 / 1_024).toFixed(2),
-            sizeBytes: backup.size.toLocaleString(),
-          })}
-        </p>
-      )}
-      {isDefaultDatabase && backend && (
-        <div className="flex items-start gap-2 mt-1">
-          <Checkbox
-            id="restore-restart-backend"
-            checked={restartBackend}
-            onCheckedChange={(checked) => setRestartBackend(checked === true)}
-            disabled={submitting}
-            className="mt-0.5"
-          />
-          <Label
-            htmlFor="restore-restart-backend"
-            className="text-sm font-normal cursor-pointer"
-          >
-            <span className="flex flex-col gap-0.5">
-              <span>{t("restartBackendLabel")}</span>
-              <span className="text-xs text-muted-foreground">
+            <FieldContent>
+              <FieldLabel htmlFor="restore-restart-backend">
+                {t("restartBackendLabel")}
+              </FieldLabel>
+              <FieldDescription>
                 {t("restartBackendHint", {
                   backendName: backend.serviceName,
                 })}
-              </span>
-            </span>
-          </Label>
-        </div>
-      )}
+              </FieldDescription>
+            </FieldContent>
+          </Field>
+        )}
+      </FieldGroup>
     </div>
   );
 }

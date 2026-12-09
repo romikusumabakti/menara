@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/card";
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -27,7 +28,6 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -123,8 +123,8 @@ export function GeneralTab({
   // With a domain the server keeps the URL at the domain's address, so the
   // derived address is shown (also for a URL never stored).
   const derivedUrl = (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor="env-url">{t("url")}</Label>
+    <Field>
+      <FieldLabel htmlFor="env-url">{t("url")}</FieldLabel>
       <Input
         id="env-url"
         className="font-mono"
@@ -132,8 +132,8 @@ export function GeneralTab({
         disabled
         readOnly
       />
-      <Hint>{tSettings("urlFromDomain")}</Hint>
-    </div>
+      <FieldDescription>{tSettings("urlFromDomain")}</FieldDescription>
+    </Field>
   );
   const urlField = (
     <Controller

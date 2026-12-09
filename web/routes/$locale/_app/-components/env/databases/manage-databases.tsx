@@ -15,7 +15,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { formatBytes } from "@/lib/utils";
 import {
@@ -165,7 +164,7 @@ export function ManageDatabases({
           always-open form, owns the card's height. */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Label>{t("existingLabel")}</Label>
+          <span className="text-sm font-medium">{t("existingLabel")}</span>
           <span className="text-xs text-muted-foreground tabular-nums">
             {t("count", { count: databases.length })}
           </span>

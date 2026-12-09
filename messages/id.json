@@ -441,6 +441,7 @@
     "lock": {
       "badge": "Deploy dikunci",
       "lockedBy": "{name} mengunci deploy: {reason}",
+      "lockedUntil": "Dikunci oleh {name} sampai {expiresAt, date, medium} {expiresAt, time, short}",
       "until": "Sampai {expiresAt}.",
       "lock": "Kunci deploy",
       "unlock": "Buka kunci",
@@ -2008,8 +2009,9 @@
     "projectHasReleases": "Project ini punya release. Hapus dulu release-nya di halaman Releases project ini (file-nya tersimpan di storage), lalu hapus project-nya.",
     "projectHasAssistantDbLogins": "Salah satu environment project ini masih punya login baca-saja Asisten di basis datanya. Nonaktifkan dulu \"Izinkan Asisten mengkueri basis data ini\" di Pengaturan › Basis data environment tersebut: itu menghapus login dari server basis data. Lalu hapus project-nya.",
     "deployLocked": "Deploy ke environment ini dikunci oleh {name} sampai {expiresAt, date, medium} {expiresAt, time, short}: {reason}",
+    "deployLockedNoReason": "Deploy ke environment ini dikunci oleh {name} sampai {expiresAt, date, medium} {expiresAt, time, short}.",
     "deployLockHolderUnknown": "mantan pengguna",
-    "deployLockReasonInvalid": "Isi alasan 1 sampai 200 karakter.",
+    "deployLockReasonInvalid": "Alasan paling banyak 200 karakter.",
     "deployLockExpiryInvalid": "Pilih waktu kedaluwarsa di masa depan, paling lama 7 hari lagi.",
     "deployLockChanged": "Kunci deploy berubah sementara itu. Muat ulang lalu coba lagi.",
     "issueChanged": "Orang lain mengubah isu ini sementara itu. Muat ulang untuk melihat versinya.",

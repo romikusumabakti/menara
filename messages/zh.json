@@ -441,6 +441,7 @@
     "lock": {
       "badge": "部署已锁定",
       "lockedBy": "{name} 锁定了部署：{reason}",
+      "lockedUntil": "已被 {name} 锁定，直到 {expiresAt, date, medium} {expiresAt, time, short}",
       "until": "截至 {expiresAt}。",
       "lock": "锁定部署",
       "unlock": "解锁",
@@ -2008,8 +2009,9 @@
     "projectHasReleases": "This project has releases. Delete them on the project's Releases page first (their files are kept in storage), then delete the project.",
     "projectHasAssistantDbLogins": "此项目的某个环境的数据库上仍有助手的只读登录名。请先在该环境的“设置 › 数据库”中关闭“允许助手查询此数据库”：这会从数据库服务器删除该登录名。然后再删除项目。",
     "deployLocked": "此环境的部署已被 {name} 锁定，直到 {expiresAt, date, medium} {expiresAt, time, short}：{reason}",
+    "deployLockedNoReason": "此环境的部署已被 {name} 锁定，直到 {expiresAt, date, medium} {expiresAt, time, short}。",
     "deployLockHolderUnknown": "一位前用户",
-    "deployLockReasonInvalid": "请填写 1 到 200 个字符的原因。",
+    "deployLockReasonInvalid": "原因最多 200 个字符。",
     "deployLockExpiryInvalid": "请选择未来的到期时间，最多 7 天后。",
     "deployLockChanged": "部署锁在此期间已更改。请重新加载后再试。",
     "issueChanged": "其他人在此期间修改了此问题。请重新加载以查看其版本。",

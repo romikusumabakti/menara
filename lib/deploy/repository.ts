@@ -605,7 +605,7 @@ export async function countHeldDeployments(
 export async function insertDeployLock(lock: {
   environmentId: string;
   lockedBy: string;
-  reason: string;
+  reason: string | null;
   expiresAt: Date;
   createdAt: Date;
 }): Promise<StoppedDeployments | null> {
@@ -624,6 +624,7 @@ export async function insertDeployLock(lock: {
     return stopQueuedDeployments(tx, lock.environmentId, {
       lockerName: locker?.name ?? null,
       reason: lock.reason,
+      expiresAt: lock.expiresAt,
     });
   });
 }
@@ -635,7 +636,7 @@ export async function insertDeployLock(lock: {
 export async function updateDeployLock(
   environmentId: string,
   createdAt: Date,
-  changes: { reason: string; expiresAt: Date }
+  changes: { reason: string | null; expiresAt: Date }
 ): Promise<boolean> {
   const rows = await db
     .update(environmentDeployLocks)
@@ -700,12 +701,19 @@ async function readLockForShare(
 
 export type StoppedDeployments = { held: string[]; canceled: string[] };
 
-/** The run log line of a deployment canceled by a lock: name and reason only. */
+/**
+ * The run log line of a deployment canceled by a lock: name and reason only,
+ * or name and until-time when the lock has no reason.
+ */
 export function lockCancelNote(lock: {
   lockerName: string | null;
-  reason: string;
+  reason: string | null;
+  expiresAt: Date;
 }): string {
-  return `Canceled: deploys locked by ${lock.lockerName ?? "a former user"} — ${lock.reason}`;
+  const by = `Canceled: deploys locked by ${lock.lockerName ?? "a former user"}`;
+  return lock.reason === null
+    ? `${by} until ${lock.expiresAt.toISOString()}`
+    : `${by} — ${lock.reason}`;
 }
 
 /**
@@ -719,7 +727,7 @@ export function lockCancelNote(lock: {
 async function stopQueuedDeployments(
   tx: Tx,
   environmentId: string,
-  lock: { lockerName: string | null; reason: string },
+  lock: { lockerName: string | null; reason: string | null; expiresAt: Date },
   id?: string
 ): Promise<StoppedDeployments> {
   const conditions: SQL[] = [
@@ -1141,7 +1149,7 @@ async function releaseLockIn(
  * - "held": the environment is locked and it is an auto deployment; it is now
  *   held (its run deleted) and deploys when the lock is released.
  * - "canceled": the environment is locked and it is a manual deployment or
- *   rollback; it and its run are failed with the lock's name and reason.
+ *   rollback; it and its run are failed with lockCancelNote.
  * - "interrupted": it is already running — a redelivery after the worker died
  *   mid-deploy, so the server's state is unknown.
  * - "finished": it already succeeded or failed (a duplicate delivery), the

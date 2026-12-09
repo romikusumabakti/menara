@@ -1106,7 +1106,7 @@
             "description": "Environment slug within the project, e.g. qa"
           },
           "reason": {
-            "description": "Why deploys are locked; shown to everyone who tries to deploy",
+            "description": "Optional. Shown to anyone who tries to deploy.",
             "type": "string",
             "maxLength": 500
           },

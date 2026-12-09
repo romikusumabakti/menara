@@ -424,6 +424,37 @@ describe("MCP operations tools", () => {
     });
   });
 
+  it("lock_deploys locks without a reason", async () => {
+    cores.lockEnvironmentFor.mockResolvedValueOnce({
+      lock: {
+        lockedBy: { id: USER_ID, name: "Dev" },
+        reason: null,
+        expiresAt: new Date("2026-12-05T10:00:00Z"),
+      },
+      heldCount: 0,
+    });
+    const result = await call("lock_deploys", BASE);
+    expect(result.isError).toBeFalsy();
+    expect(cores.lockEnvironmentFor).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID }),
+      ENV_ID,
+      {},
+      VIA
+    );
+    expect(result.structuredContent).toMatchObject({
+      locked: true,
+      reason: null,
+      expiresAt: "2026-12-05T10:00:00.000Z",
+    });
+  });
+
+  it("lock_deploys describes the reason as optional", async () => {
+    const { lockInput } = await import("@/lib/mcp/tools/operations");
+    expect(lockInput.shape.reason.description).toBe(
+      "Optional. Shown to anyone who tries to deploy."
+    );
+  });
+
   it("unlock_deploys releases and reports the queued builds", async () => {
     const result = await call("unlock_deploys", BASE);
     expect(cores.unlockEnvironmentFor).toHaveBeenCalledWith(

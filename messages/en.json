@@ -441,6 +441,7 @@
     "lock": {
       "badge": "Deploys locked",
       "lockedBy": "{name} locked deploys: {reason}",
+      "lockedUntil": "Locked by {name} until {expiresAt, date, medium} {expiresAt, time, short}",
       "until": "Until {expiresAt}.",
       "lock": "Lock deploys",
       "unlock": "Unlock",
@@ -2008,8 +2009,9 @@
     "projectHasReleases": "This project has releases. Delete them on the project's Releases page first (their files are kept in storage), then delete the project.",
     "projectHasAssistantDbLogins": "An environment of this project still has the Assistant's read-only database login. Turn off \"Let the Assistant query this database\" under its Settings › Database first: that removes the login from the database server. Then delete the project.",
     "deployLocked": "Deploys to this environment are locked by {name} until {expiresAt, date, medium} {expiresAt, time, short}: {reason}",
+    "deployLockedNoReason": "Deploys to this environment are locked by {name} until {expiresAt, date, medium} {expiresAt, time, short}.",
     "deployLockHolderUnknown": "a former user",
-    "deployLockReasonInvalid": "Give a reason of 1 to 200 characters.",
+    "deployLockReasonInvalid": "Keep the reason to 200 characters or fewer.",
     "deployLockExpiryInvalid": "Pick an expiry in the future, at most 7 days ahead.",
     "deployLockChanged": "The deploy lock changed in the meantime. Reload and try again.",
     "issueChanged": "Someone else changed this issue in the meantime. Reload to see their version.",

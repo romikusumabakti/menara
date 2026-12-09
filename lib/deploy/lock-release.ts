@@ -105,9 +105,12 @@ export async function announceRelease(
     entityId: environmentId,
     data: {
       environment: environment?.name ?? environmentId,
-      ...(cause === "force"
-        ? { reason: reason ?? "", lockReason: released.lock.reason }
-        : { reason: released.lock.reason }),
+      // The lock's own reason is left out when it had none.
+      ...(cause === "force" && { reason: reason ?? "" }),
+      ...(released.lock.reason !== null &&
+        (cause === "force"
+          ? { lockReason: released.lock.reason }
+          : { reason: released.lock.reason })),
       count: released.queued.length,
       ...viaActivityData(via),
     },

@@ -441,6 +441,7 @@
     "lock": {
       "badge": "عمليات النشر مقفلة",
       "lockedBy": "قام {name} بقفل عمليات النشر: {reason}",
+      "lockedUntil": "مقفل من قبل {name} حتى {expiresAt, date, medium} {expiresAt, time, short}",
       "until": "حتى {expiresAt}.",
       "lock": "قفل عمليات النشر",
       "unlock": "فتح القفل",
@@ -2008,8 +2009,9 @@
     "projectHasReleases": "This project has releases. Delete them on the project's Releases page first (their files are kept in storage), then delete the project.",
     "projectHasAssistantDbLogins": "لا تزال إحدى بيئات هذا المشروع تحتوي على تسجيل دخول المساعد للقراءة فقط على قاعدة بياناتها. أوقف أولًا \"السماح للمساعد بالاستعلام في قاعدة البيانات هذه\" في الإعدادات › قاعدة البيانات الخاصة بها: فهذا يزيل تسجيل الدخول من خادم قاعدة البيانات. ثم احذف المشروع.",
     "deployLocked": "عمليات النشر إلى هذه البيئة مقفلة من قبل {name} حتى {expiresAt, date, medium} {expiresAt, time, short}: {reason}",
+    "deployLockedNoReason": "عمليات النشر إلى هذه البيئة مقفلة من قبل {name} حتى {expiresAt, date, medium} {expiresAt, time, short}.",
     "deployLockHolderUnknown": "مستخدم سابق",
-    "deployLockReasonInvalid": "اكتب سببًا من 1 إلى 200 حرف.",
+    "deployLockReasonInvalid": "اجعل السبب 200 حرف أو أقل.",
     "deployLockExpiryInvalid": "اختر وقت انتهاء في المستقبل، خلال 7 أيام على الأكثر.",
     "deployLockChanged": "تغيّر قفل النشر في الأثناء. أعد التحميل وحاول مرة أخرى.",
     "issueChanged": "غيّر شخص آخر هذه المشكلة في الأثناء. أعد التحميل لرؤية نسخته.",

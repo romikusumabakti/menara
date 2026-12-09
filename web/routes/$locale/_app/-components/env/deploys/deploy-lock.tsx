@@ -199,7 +199,7 @@ export function DeployLockControl({
           <p>
             {t("lockedBy", {
               name: lock.lockedBy?.name || t("holderUnknown"),
-              reason: lock.reason,
+              reason: lock.reason ?? "",
             })}
           </p>
           <p className="text-muted-foreground">

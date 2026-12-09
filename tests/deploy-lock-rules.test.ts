@@ -1,11 +1,17 @@
+import { readFileSync } from "node:fs";
+import { createTranslator } from "use-intl/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { locales } from "@/i18n/locales";
 import {
   canLock,
   canUnlock,
   defaultLockExpiry,
+  forceUnlockReasonSchema,
   isLockActive,
   lockBannerActions,
   lockExpirySchema,
+  lockHoldText,
+  lockReasonSchema,
   placementFor,
   planHeldRelease,
 } from "@/lib/deploy/lock";
@@ -156,4 +162,74 @@ describe("lockBannerActions", () => {
       lockBannerActions({ mayLock: true, mayUnlock: false, mayForce: false })
     ).toEqual({ unlock: false, force: false, edit: false });
   });
+});
+
+describe("lockReasonSchema", () => {
+  it("stores blank as null", () => {
+    for (const blank of [undefined, "", "   "]) {
+      expect(lockReasonSchema.parse(blank)).toBeNull();
+    }
+  });
+
+  it("keeps a reason, trimmed", () => {
+    expect(lockReasonSchema.parse("  UAT with ACME  ")).toBe("UAT with ACME");
+  });
+
+  it("refuses a reason over 200 characters", () => {
+    expect(lockReasonSchema.safeParse("x".repeat(200)).success).toBe(true);
+    expect(lockReasonSchema.safeParse("x".repeat(201)).success).toBe(false);
+  });
+});
+
+describe("forceUnlockReasonSchema", () => {
+  it("still requires a reason", () => {
+    for (const blank of [undefined, "", "   "]) {
+      expect(forceUnlockReasonSchema.safeParse(blank).success).toBe(false);
+    }
+    expect(forceUnlockReasonSchema.parse(" Hotfix ")).toBe("Hotfix");
+    expect(forceUnlockReasonSchema.safeParse("x".repeat(201)).success).toBe(
+      false
+    );
+  });
+});
+
+describe("lockHoldText", () => {
+  const expiresAt = new Date("2026-11-05T10:00:00Z"); // 17:00 WIB
+  const translator = (locale: string) =>
+    createTranslator({
+      locale,
+      messages: JSON.parse(readFileSync(`messages/${locale}.json`, "utf8")),
+      namespace: "deploys.lock",
+      timeZone: "Asia/Jakarta",
+    });
+
+  it("is the reason when there is one", () => {
+    expect(
+      lockHoldText(
+        { reason: "UAT with ACME", lockedByName: "Alex Doe", expiresAt },
+        translator("en")
+      )
+    ).toBe("UAT with ACME");
+  });
+
+  it("says who locked it and until when without a reason", () => {
+    expect(
+      lockHoldText(
+        { reason: null, lockedByName: "Alex Doe", expiresAt },
+        translator("en")
+      )
+    ).toBe("Locked by Alex Doe until Nov 5, 2026 5:00 PM");
+  });
+
+  for (const locale of locales) {
+    it(`${locale} names the locker and the time without a reason`, () => {
+      const text = lockHoldText(
+        { reason: null, lockedByName: "Alex Doe", expiresAt },
+        translator(locale)
+      );
+      expect(text).toContain("Alex Doe");
+      expect(text).toMatch(/2026/);
+      expect(text).not.toMatch(/null|undefined|\{/);
+    });
+  }
 });

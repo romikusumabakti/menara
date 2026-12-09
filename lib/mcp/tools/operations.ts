@@ -57,7 +57,7 @@ export const lockInput = z.object({
     .trim()
     .max(500)
     .optional()
-    .describe("Why deploys are locked; shown to everyone who tries to deploy"),
+    .describe("Optional. Shown to anyone who tries to deploy."),
   expiresAt: z
     .string()
     .trim()

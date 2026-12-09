@@ -81,7 +81,7 @@ export function DeploysClient({
   const canConfigure = useProjectCan({ deploy: ["configure"] });
   const lock = useDeployLock(environment.id).data?.lock ?? null;
   const lockedReason = lock
-    ? t("lock.disabledHint", { reason: lock.reason })
+    ? t("lock.disabledHint", { reason: lock.reason ?? "" })
     : null;
   // Deploys in one environment run one at a time: a new one waits for this.
   const environmentBusy = targets.some((target) =>

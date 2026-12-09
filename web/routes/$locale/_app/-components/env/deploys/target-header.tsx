@@ -44,7 +44,7 @@ export type CardActions = {
 
 export type HeaderLock = {
   lockedBy: { name: string } | null;
-  reason: string;
+  reason: string | null;
   expiresAt: string;
 } | null;
 

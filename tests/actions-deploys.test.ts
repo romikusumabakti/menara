@@ -122,7 +122,8 @@ const repo = vi.hoisted(() => ({
   deleteTarget: vi.fn(async () => {}),
   listTargetDirsOnMachine: vi.fn(async () => []),
   supersedeHeldDeployments: vi.fn(async () => {}),
-  getDeployLock: vi.fn(async () => null),
+  getDeployLock: vi.fn(async (): Promise<unknown> => null),
+  insertDeployLock: vi.fn(async () => ({ held: [], canceled: [] })),
   countHeldDeployments: vi.fn(async () => 0),
   getEnvironmentForLock: vi.fn(async () => ({
     id: ENV_ID,
@@ -1247,6 +1248,33 @@ describe("running the deploy actions", () => {
       })
     ).resolves.toMatchObject({ status: "ok" });
     expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("locks without a reason through the runner", async () => {
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    repo.getDeployLock.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      environmentId: ENV_ID,
+      lockedBy: USER_ID,
+      lockerName: "Alex Doe",
+      reason: null,
+      expiresAt,
+      createdAt: new Date(),
+    });
+    const caller = { scope: engineer, via: VIA, bindingKey: "client-1" };
+    await expect(
+      runAgentAction(caller, "deploys.lock", where)
+    ).resolves.toEqual({
+      status: "ok",
+      output: {
+        locked: true,
+        reason: null,
+        expiresAt: expiresAt.toISOString(),
+        heldDeploys: 0,
+      },
+    });
+    expect(repo.insertDeployLock).toHaveBeenCalledWith(
+      expect.objectContaining({ lockedBy: USER_ID, reason: null })
+    );
   });
 
   it("asks an admin for a strong approval before a force-unlock", async () => {

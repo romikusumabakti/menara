@@ -36,7 +36,7 @@ const store = vi.hoisted(() => ({
   lock: null as null | {
     environmentId: string;
     lockedBy: string | null;
-    reason: string;
+    reason: string | null;
     expiresAt: Date;
     createdAt: Date;
   },
@@ -152,7 +152,7 @@ vi.mock("@/lib/deploy/repository", async () => {
       async (
         _id: string,
         createdAt: Date,
-        changes: { reason: string; expiresAt: Date }
+        changes: { reason: string | null; expiresAt: Date }
       ) => {
         if (store.lock?.createdAt.getTime() !== createdAt.getTime()) {
           return false;
@@ -231,11 +231,15 @@ function send(method: string, path: string, body?: unknown, locale = "en") {
 const lockPath = `/api/environments/${ENV_ID}/deploy-lock`;
 const forcePath = `${lockPath}/force-unlock`;
 
-function setLock(lockedBy: string | null, expiresAt = LATER) {
+function setLock(
+  lockedBy: string | null,
+  expiresAt = LATER,
+  reason: string | null = "UAT with the client"
+) {
   store.lock = {
     environmentId: ENV_ID,
     lockedBy,
-    reason: "UAT with the client",
+    reason,
     expiresAt,
     createdAt: new Date(NOW.getTime() - 60_000),
   };
@@ -380,19 +384,22 @@ describe("PUT deploy-lock (who may lock)", () => {
 });
 
 describe("PUT deploy-lock (validation, translated)", () => {
-  it("rejects an empty or too long reason", async () => {
-    const empty = await send("PUT", lockPath, { reason: "  " });
-    expect(empty.status).toBe(400);
-    expect((await empty.json()).error).toBe(
-      "Give a reason of 1 to 200 characters."
-    );
+  it("rejects a reason over 200 characters", async () => {
     const long = await send("PUT", lockPath, { reason: "x".repeat(201) });
     expect(long.status).toBe(400);
-    const missing = await send("PUT", lockPath, {}, "id");
-    expect(missing.status).toBe(400);
-    expect((await missing.json()).error).toBe(
-      "Isi alasan 1 sampai 200 karakter."
+    expect((await long.json()).error).toBe(
+      "Keep the reason to 200 characters or fewer."
     );
+    const longId = await send(
+      "PUT",
+      lockPath,
+      { reason: "x".repeat(201) },
+      "id"
+    );
+    expect((await longId.json()).error).toBe(
+      "Alasan paling banyak 200 karakter."
+    );
+    expect(store.lock).toBeNull();
   });
 
   it("rejects an expiry in the past or more than 7 days ahead", async () => {
@@ -408,6 +415,81 @@ describe("PUT deploy-lock (validation, translated)", () => {
       );
     }
     expect(store.lock).toBeNull();
+  });
+});
+
+describe("PUT deploy-lock (optional reason)", () => {
+  it("locks without a reason", async () => {
+    const res = await send("PUT", lockPath, {});
+    expect(res.status).toBe(200);
+    expect(store.lock).toMatchObject({ lockedBy: MAINTAINER, reason: null });
+    expect((await res.json()).lock).toMatchObject({
+      lockedBy: { id: MAINTAINER, name: "Maintainer Mira" },
+      reason: null,
+    });
+    // The activity entry leaves the reason out rather than storing null.
+    const data = activity.recordActivity.mock.calls[0]?.[0].data;
+    expect(data).toMatchObject({
+      environment: "Kestrel Dev",
+      expiresAt: "2026-11-05T10:00:00.000Z",
+    });
+    expect(data).not.toHaveProperty("reason");
+  });
+
+  it("stores blank as null", async () => {
+    for (const reason of ["", "   "]) {
+      store.lock = null;
+      const res = await send("PUT", lockPath, { reason });
+      expect(res.status).toBe(200);
+      expect(store.lock).toMatchObject({ reason: null });
+      expect((await res.json()).lock.reason).toBeNull();
+    }
+  });
+
+  it("keeps an existing reason", async () => {
+    setLock(OWNER);
+    const res = await send("GET", lockPath);
+    expect((await res.json()).lock.reason).toBe("UAT with the client");
+  });
+
+  it("lets the locker drop the reason of their own lock", async () => {
+    setLock(MAINTAINER);
+    const res = await send("PUT", lockPath, { reason: " " });
+    expect(res.status).toBe(200);
+    expect(store.lock).toMatchObject({ reason: null });
+    expect(actions()).toEqual(["deployLock.updated"]);
+    expect(activity.recordActivity.mock.calls[0]?.[0].data).not.toHaveProperty(
+      "reason"
+    );
+  });
+
+  it("refuses someone else's reasonless lock with a 409 naming who and until when", async () => {
+    setLock(OWNER, LATER, null);
+    const res = await send("PUT", lockPath, { reason: "mine now" });
+    expect(res.status).toBe(409);
+    const { error } = await res.json();
+    expect(error).toContain("Owner Olga");
+    expect(error).toContain("2026");
+    expect(error).not.toMatch(/null|: $|:\s*\.?$/);
+  });
+
+  it("force-unlocks a reasonless lock, leaving the lock's reason out of the entry", async () => {
+    setLock(OWNER, LATER, null);
+    as(ADMIN, "engineer", "admin");
+    const res = await send("POST", forcePath, { reason: "Production hotfix" });
+    expect(res.status).toBe(200);
+    const data = activity.recordActivity.mock.calls[0]?.[0].data;
+    expect(data).toMatchObject({ reason: "Production hotfix" });
+    expect(data).not.toHaveProperty("lockReason");
+  });
+
+  it("lets an expiry release a reasonless lock, leaving the reason out of the entry", async () => {
+    setLock(OWNER, new Date(NOW.getTime() - 1), null);
+    await sweepExpiredLocks(NOW);
+    expect(actions()).toEqual(["deployLock.expired"]);
+    expect(activity.recordActivity.mock.calls[0]?.[0].data).not.toHaveProperty(
+      "reason"
+    );
   });
 });
 
@@ -569,9 +651,10 @@ describe("POST deploy-lock/force-unlock", () => {
     for (const body of [{}, { reason: "   " }]) {
       const res = await send("POST", forcePath, body);
       expect(res.status).toBe(400);
-      expect((await res.json()).error).toBe(
-        "Give a reason for the force unlock."
-      );
+      expect(await res.json()).toMatchObject({
+        error: "Give a reason for the force unlock.",
+        code: "deployForceUnlockReasonRequired",
+      });
     }
     expect(store.lock).not.toBeNull();
   });

@@ -15,7 +15,7 @@ import {
   deployTargetKindEnum,
   type Release,
 } from "@/lib/db/schema";
-import { LOCK_REASON_MAX } from "@/lib/deploy/lock";
+import { forceUnlockReasonSchema } from "@/lib/deploy/lock";
 import {
   branchSchema,
   componentKeySchema,
@@ -563,12 +563,9 @@ const TARGET_ACTIONS: AnyActionDefinition[] = [
     description: `Remove someone else's deploy lock of an environment (org admins); the newest held build of each target is queued. The reason goes to the activity log. It waits for the person's approval, given with a strong sign-in. ${AGENT_ENVIRONMENT_RULE}`,
     input: z.object({
       ...environmentTarget,
-      reason: z
-        .string()
-        .trim()
-        .min(1)
-        .max(LOCK_REASON_MAX)
-        .describe("Why the lock is removed (activity log)"),
+      reason: forceUnlockReasonSchema.describe(
+        "Why the lock is removed (activity log)"
+      ),
     }),
     permission: { org: { integration: ["manage"] } },
     risk: "write",

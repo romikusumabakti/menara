@@ -57,6 +57,7 @@ export function DeploysClient({
   retrying = false,
   service,
   onServiceChange,
+  onOpenPipeline,
 }: {
   environment: EnvironmentWithServers;
   targets: DeployTargetState[];
@@ -74,6 +75,8 @@ export function DeploysClient({
   // Called with the clicked tab's component key. Without it the client keeps
   // the selection itself.
   onServiceChange?: (service: string) => void;
+  // A CI pipeline row was clicked, with its `ci` search value.
+  onOpenPipeline?: (ci: string) => void;
 }) {
   const t = useTranslations("deploys");
   const tCommon = useTranslations("common");
@@ -249,6 +252,7 @@ export function DeploysClient({
                 environmentId={environment.id}
                 onRun={onRun}
                 onViewLog={onViewLog}
+                onOpenPipeline={onOpenPipeline}
               />
             </TabsContent>
           ))}

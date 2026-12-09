@@ -559,6 +559,30 @@
       },
       "noConnections": "Aún ninguna conexión de CI puede importar repositorios. Pide a un administrador que configure una en Admin → CI.",
       "alreadyDeployed": "Ya desplegado aquí"
+    },
+    "ci": {
+      "title": "En CI",
+      "state": {
+        "waiting": "Esperando un agente",
+        "building": "Compilando",
+        "approval": "Esperando aprobación",
+        "failed": "Falló",
+        "error": "Error del pipeline",
+        "canceled": "Cancelado",
+        "notRegistered": "Compilado, sin registrar",
+        "registered": "Registrado"
+      },
+      "stalled": "Ningún agente lo ha tomado",
+      "notRegisteredHint": "El paso notify no llegó a {{APP_NAME}}; puede que la imagen ya esté en el registro.",
+      "failedStep": "{step} (salida {exitCode})",
+      "unavailable": "No se puede acceder al CI",
+      "openPipeline": "Mostrar el pipeline #{number}",
+      "actionsLabel": "Acciones del pipeline #{number}",
+      "openInWoodpecker": "Abrir en Woodpecker",
+      "cancel": "Cancelar",
+      "restart": "Reiniciar",
+      "canceledToast": "Compilación #{number} cancelada",
+      "restartedToast": "Compilación #{number} reiniciada como #{newNumber}"
     }
   },
   "provisioning": {

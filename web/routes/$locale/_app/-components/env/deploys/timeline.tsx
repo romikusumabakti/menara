@@ -288,9 +288,9 @@ const STATUS_DOT: Record<TimelineRow["status"], string> = {
   never: "bg-muted-foreground/20",
 };
 
-const INFO_BADGE =
+export const INFO_BADGE =
   "border-transparent bg-sky-500/10 text-sky-700 dark:text-sky-400";
-const WARNING_BADGE =
+export const WARNING_BADGE =
   "border-transparent bg-amber-500/10 text-amber-700 dark:text-amber-400";
 
 function StatusLine({

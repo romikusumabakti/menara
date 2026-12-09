@@ -30,9 +30,14 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
     <a href={href}>{children}</a>
   ),
 }));
-vi.mock("@/web/api/service-catalog", () => ({
+vi.mock("@/web/api/service-catalog", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   startComponentBuild: vi.fn(),
-  getActiveBuild: vi.fn().mockResolvedValue(null),
+  // No pipeline in CI: the target card shows no "In CI" group.
+  componentPipelinesQuery: (componentKey: string, branch: string) => ({
+    queryKey: ["service-catalog", "pipelines", componentKey, branch],
+    queryFn: async () => ({ pipelines: [], ciUnavailable: false }),
+  }),
 }));
 vi.mock("@/web/api/deploys", async (importOriginal) => ({
   ...(await importOriginal<object>()),

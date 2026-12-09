@@ -559,6 +559,30 @@
       },
       "noConnections": "目前没有可导入仓库的 CI 连接。请联系管理员在 Admin → CI 中设置。",
       "alreadyDeployed": "已在此处部署"
+    },
+    "ci": {
+      "title": "CI 中",
+      "state": {
+        "waiting": "等待代理",
+        "building": "正在构建",
+        "approval": "等待审批",
+        "failed": "失败",
+        "error": "流水线错误",
+        "canceled": "已取消",
+        "notRegistered": "已构建，未登记",
+        "registered": "已登记"
+      },
+      "stalled": "尚无代理接手",
+      "notRegisteredHint": "notify 步骤未能到达 {{APP_NAME}}；镜像可能已在镜像仓库中。",
+      "failedStep": "{step}（退出码 {exitCode}）",
+      "unavailable": "无法连接 CI",
+      "openPipeline": "显示流水线 #{number}",
+      "actionsLabel": "流水线 #{number} 的操作",
+      "openInWoodpecker": "在 Woodpecker 中打开",
+      "cancel": "取消",
+      "restart": "重新运行",
+      "canceledToast": "构建 #{number} 已取消",
+      "restartedToast": "构建 #{number} 已重新运行为 #{newNumber}"
     }
   },
   "provisioning": {

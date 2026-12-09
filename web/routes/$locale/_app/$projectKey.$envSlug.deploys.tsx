@@ -60,6 +60,7 @@ function DeploysPage() {
       onServiceChange={(next) =>
         navigate({ search: { service: next }, replace: true })
       }
+      onOpenPipeline={(ci) => navigate({ search: (prev) => ({ ...prev, ci }) })}
       refreshFailed={targetsQuery.isRefetchError}
       onRetry={() => targetsQuery.refetch()}
       retrying={targetsQuery.isFetching}

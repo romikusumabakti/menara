@@ -559,6 +559,30 @@
       },
       "noConnections": "No CI connection can import repositories yet. Ask an admin to set one up under Admin → CI.",
       "alreadyDeployed": "Already deployed here"
+    },
+    "ci": {
+      "title": "In CI",
+      "state": {
+        "waiting": "Waiting for an agent",
+        "building": "Building",
+        "approval": "Waiting for approval",
+        "failed": "Failed",
+        "error": "Pipeline error",
+        "canceled": "Canceled",
+        "notRegistered": "Built, not registered",
+        "registered": "Registered"
+      },
+      "stalled": "No agent has picked it up",
+      "notRegisteredHint": "The notify step did not reach {{APP_NAME}}; the image may already be in the registry.",
+      "failedStep": "{step} (exit {exitCode})",
+      "unavailable": "CI is unreachable",
+      "openPipeline": "Show pipeline #{number}",
+      "actionsLabel": "Actions for pipeline #{number}",
+      "openInWoodpecker": "Open in Woodpecker",
+      "cancel": "Cancel",
+      "restart": "Restart",
+      "canceledToast": "Build #{number} canceled",
+      "restartedToast": "Build #{number} restarted as #{newNumber}"
     }
   },
   "provisioning": {

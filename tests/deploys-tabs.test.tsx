@@ -13,6 +13,14 @@ const runToasts = vi.hoisted(() => ({
   start: vi.fn(),
   router: { push: vi.fn() },
 }));
+// No pipeline in CI: the target card shows no "In CI" group.
+vi.mock("@/web/api/service-catalog", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  componentPipelinesQuery: (componentKey: string, branch: string) => ({
+    queryKey: ["service-catalog", "pipelines", componentKey, branch],
+    queryFn: async () => ({ pipelines: [], ciUnavailable: false }),
+  }),
+}));
 vi.mock("@/components/run-toasts", () => ({
   useRunToast: () => runToasts.start,
   useEnvPath: () => "/ACME/dev",
@@ -207,5 +215,21 @@ describe("deploysSearch", () => {
     expect(deploysSearch({ service: 3 })).toEqual({});
     expect(deploysSearch({ service: "" })).toEqual({});
     expect(deploysSearch({})).toEqual({});
+  });
+
+  it("keeps a ci value of a target id and a pipeline number", () => {
+    const ci = "0197f3a0-1b2c-7def-8000-0000000000ff:12";
+    expect(deploysSearch({ service: "web", ci })).toEqual({
+      service: "web",
+      ci,
+    });
+    for (const bad of [
+      "0197f3a0-1b2c-7def-8000-0000000000ff:0",
+      "0197f3a0-1b2c-7def-8000-0000000000ff:x",
+      "not-a-target:12",
+      12,
+    ]) {
+      expect(deploysSearch({ ci: bad })).toEqual({});
+    }
   });
 });

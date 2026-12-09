@@ -559,6 +559,30 @@
       },
       "noConnections": "Belum ada koneksi CI yang dapat mengimpor repositori. Minta admin menyiapkannya di Admin → CI.",
       "alreadyDeployed": "Sudah di-deploy di sini"
+    },
+    "ci": {
+      "title": "Di CI",
+      "state": {
+        "waiting": "Menunggu agent",
+        "building": "Sedang build",
+        "approval": "Menunggu persetujuan",
+        "failed": "Gagal",
+        "error": "Galat pipeline",
+        "canceled": "Dibatalkan",
+        "notRegistered": "Selesai, belum terdaftar",
+        "registered": "Terdaftar"
+      },
+      "stalled": "Belum ada agent yang mengambilnya",
+      "notRegisteredHint": "Langkah notify tidak sampai ke {{APP_NAME}}; image-nya mungkin sudah ada di registry.",
+      "failedStep": "{step} (exit {exitCode})",
+      "unavailable": "CI tidak dapat dijangkau",
+      "openPipeline": "Tampilkan pipeline #{number}",
+      "actionsLabel": "Aksi untuk pipeline #{number}",
+      "openInWoodpecker": "Buka di Woodpecker",
+      "cancel": "Batalkan",
+      "restart": "Jalankan ulang",
+      "canceledToast": "Build #{number} dibatalkan",
+      "restartedToast": "Build #{number} dijalankan ulang sebagai #{newNumber}"
     }
   },
   "provisioning": {

@@ -38,6 +38,9 @@ type Props = {
   // Fires once when the run transitions into success — handy for parents
   // that want to surface a result (e.g. copy generated filename to clipboard).
   onSuccess?: (snapshot: RunSnapshot) => void;
+  // Fires once when the stream reports the run finished (success or
+  // failure), including a run that had already finished when it opened.
+  onSettled?: (snapshot: RunSnapshot) => void;
   // When set, a Retry button is shown on failure. The parent re-triggers the
   // original operation (it owns the action + its params, not this panel).
   onRetry?: () => void;
@@ -64,7 +67,13 @@ function formatDuration(ms: number): string {
   return `${m}m ${rs}s`;
 }
 
-export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
+export function LiveRunPanel({
+  runId,
+  onDismiss,
+  onSuccess,
+  onSettled,
+  onRetry,
+}: Props) {
   const t = useTranslations("liveTask");
   const runErrorText = useRunErrorText();
   const [snapshot, setSnapshot] = React.useState<RunSnapshot | null>(null);
@@ -96,6 +105,10 @@ export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
   React.useEffect(() => {
     onSuccessRef.current = onSuccess;
   }, [onSuccess]);
+  const onSettledRef = React.useRef(onSettled);
+  React.useEffect(() => {
+    onSettledRef.current = onSettled;
+  }, [onSettled]);
   // Same treatment for the translator: `useTranslations` can hand back a fresh
   // `t` reference on re-render (e.g. after a parent's router.refresh()). If the
   // EventSource effect depended on `t`, it would re-subscribe and reset
@@ -132,6 +145,7 @@ export function LiveRunPanel({ runId, onDismiss, onSuccess, onRetry }: Props) {
         }
         if (data.status !== "started") {
           es.close();
+          onSettledRef.current?.(data);
         }
       } catch {
         /* ignore malformed frame */

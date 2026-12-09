@@ -28,8 +28,10 @@ import {
 import { TooltipHint } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
+import { useRouter } from "@/i18n/navigation";
 import { runActorLabel } from "@/lib/deploy/run-actor";
 import { DATE_TIME } from "@/lib/format-date";
+import { runHref } from "@/lib/nav-path";
 import { USER_UNKNOWN } from "@/lib/runs-facets";
 import {
   listEnvironmentRunsInfiniteQuery,
@@ -57,7 +59,7 @@ const KIND_LABEL_KEY: Record<string, string> = {
   other: "kindOther",
 };
 
-function formatDuration(ms: number): string {
+export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
   const s = Math.floor(ms / 1000);
   if (s < 60) return `${s}s`;
@@ -129,13 +131,17 @@ function useRunEventsRefresh(environmentId: string) {
 
 export function HistoryClient({
   environmentId,
+  envPath,
   search,
 }: {
   environmentId: string;
+  /** `/KEY/slug`: each row opens its run's page under it. */
+  envPath: string;
   /** The page's URL params; the `hist_*` ones become the server filters. */
   search: Record<string, string | undefined>;
 }) {
   const t = useTranslations("history");
+  const router = useRouter();
   const runErrorText = useRunErrorText();
   const format = useFormatter();
   const filters = React.useMemo(() => runsFiltersFromSearch(search), [search]);
@@ -271,6 +277,7 @@ export function HistoryClient({
       columns={columns}
       data={runs}
       getRowId={(run) => run.id}
+      onRowClick={(run) => router.push(runHref(envPath, run.id))}
       filterColumn="description"
       filterPlaceholder={t("searchPlaceholder")}
       urlKey="hist"
@@ -289,7 +296,12 @@ export function HistoryClient({
   );
 }
 
-function RunActorCell({ run }: { run: RunPageRow }) {
+/** Who ran it; History's "By" cell and the run page's actor. */
+export function RunActorCell({
+  run,
+}: {
+  run: Pick<RunPageRow, "user" | "autoUser" | "triggeredBy">;
+}) {
   const t = useTranslations("history");
   const actor = runActorLabel({
     userName: run.user?.name,
@@ -331,7 +343,7 @@ function RunActorCell({ run }: { run: RunPageRow }) {
   }
 }
 
-function StatusBadge({
+export function StatusBadge({
   status,
   errorText,
   t,

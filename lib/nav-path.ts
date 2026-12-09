@@ -35,6 +35,8 @@ export type NavPath =
       section: string | null;
       // /KEY/env/services/<role>/logs — a log viewer, reached from the Dashboard.
       logs: boolean;
+      // /KEY/env/history/<runId> — one run's page, reached from History.
+      runId: string | null;
     }
   | {
       scope: "project";
@@ -57,7 +59,9 @@ const PROJECT_PAGES: Record<string, ProjectPage> = {
 };
 
 export function parseNavPath(pathname: string): NavPath {
-  const [key, second, third, , fifth] = pathname.split("/").filter(Boolean);
+  const [key, second, third, fourth, fifth] = pathname
+    .split("/")
+    .filter(Boolean);
   if (!key || !PROJECT_KEY.test(key) || RESERVED_PROJECT_KEYS.has(key)) {
     return { scope: null };
   }
@@ -94,7 +98,13 @@ export function parseNavPath(pathname: string): NavPath {
     envSlug: second,
     section: third ?? null,
     logs: third === "services" && fifth === "logs",
+    runId: third === "history" && fourth ? fourth : null,
   };
+}
+
+/** A run's page, under its environment's History (`envPath` = `/KEY/slug`). */
+export function runHref(envPath: string, runId: string): string {
+  return `${envPath}/history/${runId}`;
 }
 
 // Kind decides an environment's position within its project so lists read in

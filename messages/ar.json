@@ -1065,7 +1065,11 @@
     "kindTeardown": "إزالة",
     "kindRelease": "إصدار",
     "kindOther": "أخرى",
-    "count": "{count, plural, zero {لا عمليات تشغيل} one {عملية تشغيل واحدة} two {عمليتا تشغيل} few {# عمليات تشغيل} many {# عملية تشغيل} other {# عملية تشغيل}}"
+    "count": "{count, plural, zero {لا عمليات تشغيل} one {عملية تشغيل واحدة} two {عمليتا تشغيل} few {# عمليات تشغيل} many {# عملية تشغيل} other {# عملية تشغيل}}",
+    "runFallbackTitle": "تشغيل",
+    "runStarted": "البدء",
+    "runElapsed": "المدة المنقضية",
+    "runBackToHistory": "العودة إلى السجل"
   },
   "liveTask": {
     "starting": "جارٍ البدء…",

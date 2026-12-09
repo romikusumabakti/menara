@@ -11,6 +11,7 @@ import {
   projectNavItems,
   projectSwitchHref,
   qualifiedEnvName,
+  runHref,
   stripProjectPrefix,
 } from "@/lib/nav-path";
 import { canProject } from "@/lib/permissions";
@@ -27,6 +28,7 @@ describe("parseNavPath", () => {
         envSlug: "prod",
         section: null,
         logs: false,
+        runId: null,
       },
     ],
     [
@@ -37,6 +39,7 @@ describe("parseNavPath", () => {
         envSlug: "prod",
         section: "services",
         logs: false,
+        runId: null,
       },
     ],
     [
@@ -47,6 +50,7 @@ describe("parseNavPath", () => {
         envSlug: "prod",
         section: "services",
         logs: true,
+        runId: null,
       },
     ],
     [
@@ -57,6 +61,18 @@ describe("parseNavPath", () => {
         envSlug: "fee-daily-129",
         section: "mock-time",
         logs: false,
+        runId: null,
+      },
+    ],
+    [
+      "/CMEM/prod/history/0197f3a0-1b2c-7def-8000-0000000000b1",
+      {
+        scope: "env",
+        projectKey: "CMEM",
+        envSlug: "prod",
+        section: "history",
+        logs: false,
+        runId: "0197f3a0-1b2c-7def-8000-0000000000b1",
       },
     ],
   ])("reads environment path %s", (path, expected) => {
@@ -580,5 +596,22 @@ describe("projectSwitchHref for the active project", () => {
         from: parseNavPath(path),
       })
     ).toBe("/KESTREL");
+  });
+});
+
+describe("runHref", () => {
+  it("is the run's page under the environment's History", () => {
+    expect(runHref("/ACME/qa", "0197f3a0-1b2c-7def-8000-0000000000b1")).toBe(
+      "/ACME/qa/history/0197f3a0-1b2c-7def-8000-0000000000b1"
+    );
+  });
+
+  it("reads back as the run of that environment", () => {
+    const nav = parseNavPath(runHref("/ACME/qa", "r1"));
+    expect(nav).toMatchObject({
+      scope: "env",
+      section: "history",
+      runId: "r1",
+    });
   });
 });

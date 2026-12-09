@@ -324,6 +324,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "POST /api/mock-time/reset-clock-legacy": "mockTime.set",
   "GET /api/runs/get-run-snapshot": "run.get",
   "GET /api/runs/:id/stream": "run.get",
+  "GET /api/runs/:id": "run.get",
   "GET /api/runs/get-environment-runs": "runs.listForEnvironment",
   "GET /api/runs/list-environment-runs-page": "runs.listForEnvironment",
   // Partial: Home groups unacknowledged failures across environments;

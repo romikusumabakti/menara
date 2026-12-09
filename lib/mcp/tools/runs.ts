@@ -5,6 +5,7 @@ import { safeText } from "@/lib/assistant/tools/data-shared";
 import { runUrl } from "@/lib/assistant/tools/links";
 import { db } from "@/lib/db";
 import { environments, projects, runs } from "@/lib/db/schema";
+import { runActorLabel } from "@/lib/deploy/run-actor";
 import { getRunSnapshotFor } from "@/server/services/runs";
 import { ToolRefusal, type ToolSpec, type ViewerRef } from "../tool-kit";
 
@@ -59,6 +60,12 @@ export async function getRunCore(
     kind: where?.kind ?? null,
     description: snapshot.description,
     status: snapshot.status,
+    // Who started it, as the run page and History show it.
+    actor: runActorLabel({
+      userName: snapshot.user?.name,
+      autoUserName: snapshot.autoUser?.name,
+      triggeredBy: snapshot.triggeredBy,
+    }),
     startedAt: snapshot.runAt.toISOString(),
     finishedAt: snapshot.completedAt?.toISOString() ?? null,
     error:

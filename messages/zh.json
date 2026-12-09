@@ -1065,7 +1065,11 @@
     "kindTeardown": "拆除",
     "kindRelease": "发布",
     "kindOther": "其他",
-    "count": "{count, plural, other {# 次运行}}"
+    "count": "{count, plural, other {# 次运行}}",
+    "runFallbackTitle": "运行",
+    "runStarted": "开始时间",
+    "runElapsed": "已用时间",
+    "runBackToHistory": "返回历史记录"
   },
   "liveTask": {
     "starting": "启动中…",

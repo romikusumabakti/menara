@@ -91,6 +91,47 @@ describe("getTrailingSegments on a logs page", () => {
   });
 });
 
+describe("getTrailingSegments on a run page", () => {
+  const env = { key: "HMEM", slug: "dev" } as never;
+
+  it("links History and names the run by its description", () => {
+    expect(
+      getTrailingSegments(
+        parseNavPath("/HMEM/dev/history/r1"),
+        env,
+        null,
+        "Backup database app"
+      )
+    ).toEqual([
+      {
+        kind: "static",
+        href: "/HMEM/dev/history",
+        labelKey: "breadcrumbs.history",
+      },
+      { kind: "static", label: "Backup database app" },
+    ]);
+  });
+
+  it("falls back to a generic run label until the run is known", () => {
+    expect(
+      getTrailingSegments(parseNavPath("/HMEM/dev/history/r1"), env)
+    ).toEqual([
+      {
+        kind: "static",
+        href: "/HMEM/dev/history",
+        labelKey: "breadcrumbs.history",
+      },
+      { kind: "static", labelKey: "history.runFallbackTitle" },
+    ]);
+  });
+
+  it("History itself stays a single crumb", () => {
+    expect(getTrailingSegments(parseNavPath("/HMEM/dev/history"), env)).toEqual(
+      [{ kind: "static", labelKey: "breadcrumbs.history" }]
+    );
+  });
+});
+
 describe("HeaderBreadcrumb", () => {
   let container: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;

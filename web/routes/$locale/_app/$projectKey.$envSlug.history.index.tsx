@@ -14,7 +14,7 @@ import { HistoryClient } from "./-components/env/history-client";
 import { HistoryPending } from "./-components/env/skeletons";
 
 export const Route = createFileRoute(
-  "/$locale/_app/$projectKey/$envSlug/history"
+  "/$locale/_app/$projectKey/$envSlug/history/"
 )({
   // The table's search and facets live in the URL (`hist_*`); they become the
   // server query, so the loader reads the same params. Old pager params are
@@ -48,6 +48,7 @@ export const Route = createFileRoute(
 
 function HistoryPage() {
   const { environmentId } = Route.useRouteContext();
+  const { projectKey, envSlug } = Route.useParams();
   const search = Route.useSearch();
   const t = useTranslations("history");
   const tCommon = useTranslations("common");
@@ -62,7 +63,11 @@ function HistoryPage() {
   return (
     <>
       <PageHeader title={t("title")} subtitle={t("subtitle")} />
-      <HistoryClient environmentId={environmentId} search={search} />
+      <HistoryClient
+        environmentId={environmentId}
+        envPath={`/${projectKey}/${envSlug}`}
+        search={search}
+      />
     </>
   );
 }

@@ -26,6 +26,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { EnvironmentListItem } from "@/web/api/environments";
 import { getIssueDetailQuery } from "@/web/api/issues";
+import { getRunQuery } from "@/web/api/runs";
 
 export type StaticSegment = {
   kind: "static";
@@ -135,13 +136,27 @@ export function getTrailingSegments(
   activeEnv: EnvironmentListItem | null,
   // The issue's shown key once known (its Jira key when mirrored); until then
   // the Menara key from the URL.
-  shownIssueKey?: string | null
+  shownIssueKey?: string | null,
+  // A run page's run description once known; until then a generic label.
+  runTitle?: string | null
 ): StaticSegment[] {
   if (nav.scope === "env" && activeEnv) {
     if (nav.logs) {
       // The log viewer hangs off the Dashboard, which the environment crumb
       // already links to, so Logs stands alone as the current page.
       return [{ kind: "static", labelKey: "breadcrumbs.logs" }];
+    }
+    if (nav.runId) {
+      return [
+        {
+          kind: "static",
+          href: `/${nav.projectKey}/${nav.envSlug}/history`,
+          labelKey: "breadcrumbs.history",
+        },
+        runTitle
+          ? { kind: "static", label: runTitle }
+          : { kind: "static", labelKey: "history.runFallbackTitle" },
+      ];
     }
     const subKey = getEnvironmentSubKey(nav.section ?? undefined);
     return subKey ? [{ kind: "static", labelKey: subKey }] : [];
@@ -192,34 +207,41 @@ function StaticCrumb({
   href,
   label,
   isLast,
+  title,
 }: {
   href?: string;
   label: string;
   isLast: boolean;
+  // Set for a data-driven label (a run's description), which may be cut.
+  title?: string;
 }) {
   // shrink-0: static crumbs are short (the current page); the switchers give
-  // way first when the header runs out of room.
+  // way first when the header runs out of room. A long data label (a run's
+  // description) is capped and cut instead of pushing them out.
   const base =
-    "shrink-0 text-sm font-medium px-2 h-8 inline-flex items-center rounded-md";
+    "shrink-0 max-w-64 text-sm font-medium px-2 h-8 inline-flex items-center rounded-md";
+  const text = <span className="truncate">{label}</span>;
   if (href && !isLast) {
     return (
       <Link
         href={href}
+        title={title}
         className={cn(
           base,
           "text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
         )}
       >
-        {label}
+        {text}
       </Link>
     );
   }
   return (
     <span
+      title={title}
       className={cn(base, isLast ? "text-foreground" : "text-muted-foreground")}
       aria-current={isLast ? "page" : undefined}
     >
-      {label}
+      {text}
     </span>
   );
 }
@@ -255,6 +277,12 @@ export function HeaderBreadcrumb({
       issueNumber
     ),
     enabled: issueNumber > 0,
+  });
+  // Likewise the run page's loader has cached its run: the crumb names it.
+  const runId = nav.scope === "env" ? nav.runId : null;
+  const { data: crumbRun } = useQuery({
+    ...getRunQuery(runId ?? ""),
+    enabled: runId !== null,
   });
   const shownIssueKey = crumbIssue
     ? issueKey({
@@ -313,7 +341,12 @@ export function HeaderBreadcrumb({
   }
 
   const role = projectRoles[activeProject.id] ?? null;
-  const trailing = getTrailingSegments(nav, activeEnv, shownIssueKey);
+  const trailing = getTrailingSegments(
+    nav,
+    activeEnv,
+    shownIssueKey,
+    crumbRun?.description
+  );
 
   return (
     <Crumbs>
@@ -360,6 +393,7 @@ export function HeaderBreadcrumb({
           <StaticCrumb
             href={seg.href}
             label={seg.label ?? t(seg.labelKey as never)}
+            title={seg.label}
             isLast={i === trailing.length - 1}
           />
         </React.Fragment>

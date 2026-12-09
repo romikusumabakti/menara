@@ -1065,7 +1065,11 @@
     "kindTeardown": "Teardown",
     "kindRelease": "Release",
     "kindOther": "Other",
-    "count": "{count, plural, one {# run} other {# runs}}"
+    "count": "{count, plural, one {# run} other {# runs}}",
+    "runFallbackTitle": "Run",
+    "runStarted": "Started",
+    "runElapsed": "Elapsed",
+    "runBackToHistory": "Back to History"
   },
   "liveTask": {
     "starting": "Starting…",

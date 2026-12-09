@@ -225,3 +225,20 @@ export function LogsPending() {
     </div>
   );
 }
+
+export function RunPending() {
+  // The run page: header, then the log card (LiveRunPanel's header + log box).
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeaderSkeleton />
+      <Card className="gap-0 py-0">
+        <div className="flex items-center gap-3 px-4 py-3 border-b">
+          <Skeleton className="size-5 rounded-full" />
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-5 w-16 ml-auto" />
+        </div>
+        <Skeleton className="h-64 w-full rounded-none" />
+      </Card>
+    </div>
+  );
+}

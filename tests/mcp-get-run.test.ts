@@ -294,6 +294,9 @@ function snapshot(over: Record<string, unknown> = {}) {
     errorParams: null,
     runAt: new Date("2026-12-04T01:00:00Z"),
     completedAt: new Date("2026-12-04T01:00:09Z"),
+    triggeredBy: null,
+    user: { id: USER_ID, name: "Ada Lovelace", image: null },
+    autoUser: null,
     ...over,
   };
 }
@@ -316,6 +319,7 @@ describe("MCP get_run", () => {
       error: null,
       log: "start\ndone",
       logTruncated: false,
+      actor: { kind: "user", name: "Ada Lovelace" },
     });
     expect(String(result.structuredContent?.runUrl)).toMatch(
       /\/ACME\/qa\/history$/

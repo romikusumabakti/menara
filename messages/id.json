@@ -1065,7 +1065,11 @@
     "kindTeardown": "Pembongkaran",
     "kindRelease": "Rilis",
     "kindOther": "Lainnya",
-    "count": "{count, plural, other {# eksekusi}}"
+    "count": "{count, plural, other {# eksekusi}}",
+    "runFallbackTitle": "Eksekusi",
+    "runStarted": "Dimulai",
+    "runElapsed": "Lama berjalan",
+    "runBackToHistory": "Kembali ke Riwayat"
   },
   "liveTask": {
     "starting": "Memulai…",

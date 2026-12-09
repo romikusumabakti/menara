@@ -400,9 +400,12 @@ export type RunSnapshot = Pick<
   | "errorMessage"
   | "errorCode"
   | "errorParams"
+  | "triggeredBy"
   | "runAt"
   | "completedAt"
->;
+> &
+  // Who ran it, as History's "By" column reads it (lib/deploy/run-actor).
+  Pick<RunWithUser, "user" | "autoUser">;
 
 export async function getRunSnapshot(
   runId: string
@@ -410,9 +413,23 @@ export async function getRunSnapshot(
   return getRunSnapshotFor(await accessScopeFromSession(), runId);
 }
 
+const snapshotColumns = {
+  id: runs.id,
+  environmentId: runs.environmentId,
+  description: runs.description,
+  status: runs.status,
+  output: runs.output,
+  errorMessage: runs.errorMessage,
+  errorCode: runs.errorCode,
+  errorParams: runs.errorParams,
+  triggeredBy: runs.triggeredBy,
+  runAt: runs.runAt,
+  completedAt: runs.completedAt,
+};
+
 /**
- * getRunSnapshot for an explicit scope: the run (its log in `output`) when
- * the scope holds any role on the run's project, else null.
+ * getRunSnapshot for an explicit scope: the run (its log in `output`) and its
+ * actor when the scope holds any role on the run's project, else null.
  */
 export async function getRunSnapshotFor(
   scope: AccessScope,
@@ -420,28 +437,33 @@ export async function getRunSnapshotFor(
 ): Promise<RunSnapshot | null> {
   // Ids come from the client; a non-uuid is "not found", not a Postgres error.
   if (!uuidSchema.safeParse(runId).success) return null;
-  const row = await db.query.runs.findFirst({
-    where: { id: runId },
-    columns: {
-      id: true,
-      environmentId: true,
-      description: true,
-      status: true,
-      output: true,
-      errorMessage: true,
-      errorCode: true,
-      errorParams: true,
-      runAt: true,
-      completedAt: true,
-    },
-  });
+  const [row] = await db
+    .select({
+      run: snapshotColumns,
+      userId: users.id,
+      userName: users.name,
+      userImage: users.image,
+      ...autoUserColumns,
+    })
+    .from(runs)
+    .leftJoin(users, eq(users.id, runs.userId))
+    .leftJoinLateral(autoUsers, autoUserOn)
+    .where(eq(runs.id, runId))
+    .limit(1);
   if (
     !row ||
-    !(await projectRoleIn(scope, { environmentId: row.environmentId }))
+    !(await projectRoleIn(scope, { environmentId: row.run.environmentId }))
   ) {
     return null;
   }
-  return row;
+  return {
+    ...row.run,
+    user:
+      row.userId && row.userName
+        ? { id: row.userId, name: row.userName, image: row.userImage }
+        : null,
+    autoUser: autoUserRef(row),
+  };
 }
 
 export type KpiKind = "backup" | "restore" | "mock";

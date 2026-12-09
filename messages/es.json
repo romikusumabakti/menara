@@ -1065,7 +1065,11 @@
     "kindTeardown": "Desmantelamiento",
     "kindRelease": "Versión",
     "kindOther": "Otro",
-    "count": "{count, plural, one {# ejecución} other {# ejecuciones}}"
+    "count": "{count, plural, one {# ejecución} other {# ejecuciones}}",
+    "runFallbackTitle": "Ejecución",
+    "runStarted": "Inicio",
+    "runElapsed": "Transcurrido",
+    "runBackToHistory": "Volver al historial"
   },
   "liveTask": {
     "starting": "Iniciando…",

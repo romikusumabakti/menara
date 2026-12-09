@@ -61,7 +61,6 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
     <a href={href}>{children}</a>
   ),
 }));
-vi.mock("@/components/live-run-dialog", () => ({ LiveRunDialog: () => null }));
 vi.mock(
   "../web/routes/$locale/_app/-components/env/deploys/deploy-lock",
   () => ({ DeployLockControl: () => null, useDeployLock: () => ({}) })

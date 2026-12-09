@@ -4,7 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
-import { LiveRunDialog } from "@/components/live-run-dialog";
+import { LiveRunPanel } from "@/components/live-run-panel";
 import { useProjectCan } from "@/components/project-role";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -48,10 +48,11 @@ function currentStep(steps: Step[]): Step | undefined {
 
 /**
  * The banner of the environment pages while the environment is being deleted
- * (or its deletion stopped): the current step, the run log, and once stopped
- * the failure's message with Retry, and Cancel deletion while the backend
- * still allows it. Once the environment is gone, goes to the project page.
- * A stop for escrowed variables lets an admin with integration:manage
+ * (or its deletion stopped): the current step, the run log inline (no link
+ * to the run's page: the run is deleted with the environment), and once
+ * stopped the failure's message with Retry, and Cancel deletion while the
+ * backend still allows it. Once the environment is gone, goes to the project
+ * page. A stop for escrowed variables lets an admin with integration:manage
  * confirm their deletion with the retry.
  */
 export function TeardownBanner({
@@ -71,7 +72,8 @@ export function TeardownBanner({
     integration: ["manage"],
   });
   const errorText = useTeardownErrorText();
-  const [logRunId, setLogRunId] = React.useState<string | null>(null);
+  // The log after a stop, opened from View log; a running teardown shows it.
+  const [logOpen, setLogOpen] = React.useState(false);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
@@ -116,6 +118,8 @@ export function TeardownBanner({
     }
   }
 
+  const logRunId =
+    teardown.runId && (running || logOpen) ? teardown.runId : null;
   const escrowStop = step.lastError === "environmentHasEscrowedVariables";
 
   async function retry() {
@@ -137,8 +141,8 @@ export function TeardownBanner({
   }
 
   return (
-    <>
-      <Alert variant={running ? "default" : "destructive"} className="mb-6">
+    <div className="mb-6 flex flex-col gap-3">
+      <Alert variant={running ? "default" : "destructive"}>
         {running ? <Loader2 className="animate-spin" /> : <CircleAlert />}
         <AlertTitle>
           {running ? t("banner.runningTitle") : t("banner.failedTitle")}
@@ -151,11 +155,11 @@ export function TeardownBanner({
           </p>
           {!running && step.lastError && <p>{errorText(step.lastError)}</p>}
           <div className="flex flex-wrap gap-2">
-            {teardown.runId && (
+            {teardown.runId && !logRunId && (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setLogRunId(teardown.runId)}
+                onClick={() => setLogOpen(true)}
               >
                 <ScrollText data-icon="inline-start" />
                 {t("banner.viewLog")}
@@ -180,6 +184,13 @@ export function TeardownBanner({
           </div>
         </AlertDescription>
       </Alert>
+      {logRunId && (
+        <LiveRunPanel
+          key={logRunId}
+          runId={logRunId}
+          onDismiss={running ? undefined : () => setLogOpen(false)}
+        />
+      )}
       <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -204,13 +215,6 @@ export function TeardownBanner({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <LiveRunDialog
-        runId={logRunId}
-        onOpenChange={(open) => {
-          if (!open) setLogRunId(null);
-        }}
-        title={t("banner.logTitle")}
-      />
-    </>
+    </div>
   );
 }

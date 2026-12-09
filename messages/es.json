@@ -563,7 +563,6 @@
     "retry": "Reintentar",
     "running": "Aprovisionando…",
     "viewLog": "Ver registro",
-    "logTitle": "Registro de aprovisionamiento",
     "emptyPlan": "Aún no hay nada que aprovisionar. Completa la base de datos en los ajustes del entorno.",
     "alreadyRunning": "Ya hay un aprovisionamiento en curso para este entorno",
     "startFailed": "No se pudo iniciar el aprovisionamiento",
@@ -4282,7 +4281,6 @@
       "cancelDescription": "Aún no se ha quitado nada y el entorno vuelve a aceptar despliegues. Un stack detenido para la copia de seguridad sigue detenido hasta que lo vuelvas a iniciar.",
       "cancelConfirm": "Cancelar la eliminación",
       "cancelled": "Eliminación cancelada",
-      "logTitle": "Registro de la eliminación",
       "deleted": "Entorno eliminado"
     },
     "steps": {

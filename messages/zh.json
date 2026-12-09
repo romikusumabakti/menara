@@ -563,7 +563,6 @@
     "retry": "重试",
     "running": "配置中…",
     "viewLog": "查看日志",
-    "logTitle": "配置日志",
     "emptyPlan": "暂无可配置内容。请先在环境设置中完成数据库绑定。",
     "alreadyRunning": "此环境的配置已在运行",
     "startFailed": "无法开始配置",
@@ -4282,7 +4281,6 @@
       "cancelDescription": "尚未移除任何内容，环境将重新接受部署。为备份而停止的 stack 会保持停止，直到你再次启动它。",
       "cancelConfirm": "取消删除",
       "cancelled": "已取消删除",
-      "logTitle": "删除日志",
       "deleted": "环境已删除"
     },
     "steps": {

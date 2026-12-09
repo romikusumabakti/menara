@@ -59,17 +59,19 @@ export type ActiveRun = Pick<
   Run,
   "id" | "environmentId" | "description" | "runAt"
 > & {
+  // slug and project key build the run's page (`/KEY/slug/history/<id>`).
   environment: {
     id: string;
     name: string;
-    project: { name: string };
+    slug: string;
+    project: { key: string; name: string };
   } | null;
 };
 
 // Returns currently-running runs across all projects, newest first. Used by
 // the global header indicator so users can see and jump back into long
-// background jobs (backup/restore/mock-time) even after dismissing the
-// per-page dialog. Capped at 10 — more than that is a system-health issue,
+// background jobs (backup/restore/mock-time) after leaving the page that
+// started them. Capped at 10 — more than that is a system-health issue,
 // not a UX problem.
 export type EnvironmentActivity = {
   status: Run["status"];
@@ -138,8 +140,8 @@ async function activeRunsIn(
       },
       with: {
         environment: {
-          columns: { id: true, name: true },
-          with: { project: { columns: { name: true } } },
+          columns: { id: true, name: true, slug: true },
+          with: { project: { columns: { key: true, name: true } } },
         },
       },
       orderBy: { runAt: "desc" },

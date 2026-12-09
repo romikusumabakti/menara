@@ -38,10 +38,6 @@ vi.mock("@/web/api/service-catalog", () => ({
   startComponentBuild: vi.fn(),
   getActiveBuild: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("@/components/live-run-dialog", () => ({
-  LiveRunDialog: ({ runId }: { runId: string | null }) =>
-    runId && <p>run:{runId}</p>,
-}));
 vi.mock("@/web/api/deploys", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   rollbackTarget: state.rollbackTarget,

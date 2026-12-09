@@ -11,8 +11,9 @@ import {
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
-import { LiveRunDialog } from "@/components/live-run-dialog";
+import { LiveRunPanel } from "@/components/live-run-panel";
 import { useProjectCan } from "@/components/project-role";
+import { useEnvPath } from "@/components/run-toasts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +34,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Link } from "@/i18n/navigation";
+import { runHref } from "@/lib/nav-path";
 import {
   type ProvisioningPlanErrorCode,
   type ProvisioningStepSpec,
@@ -128,7 +131,7 @@ export function ProvisioningPanel({
   const canRun = useProjectCan({ deploy: ["run"] });
   const [starting, setStarting] = React.useState(false);
   const [errorCode, setErrorCode] = React.useState<string | null>(null);
-  const [logRunId, setLogRunId] = React.useState<string | null>(null);
+  const envPath = useEnvPath();
 
   const provisioning = useQuery({
     ...getProvisioningQuery(environment.id),
@@ -215,29 +218,21 @@ export function ProvisioningPanel({
   if (!canRun || !show) return null;
 
   return (
-    <>
-      <ProvisioningPanelView
-        plan={provisioning?.plan ?? []}
-        steps={provisioning?.steps ?? []}
-        activeRunId={provisioning?.activeRunId ?? null}
-        noTargets={noTargets}
-        canRun={canRun}
-        starting={starting}
-        errorCode={errorCode}
-        lookups={lookups}
-        onProvision={onProvision}
-        onViewLog={setLogRunId}
-      />
-      <LiveRunDialog
-        runId={logRunId}
-        onOpenChange={(open) => {
-          if (open) return;
-          setLogRunId(null);
-          queryClient.invalidateQueries({ queryKey: ["provisioning"] });
-        }}
-        title={t("logTitle")}
-      />
-    </>
+    <ProvisioningPanelView
+      plan={provisioning?.plan ?? []}
+      steps={provisioning?.steps ?? []}
+      activeRunId={provisioning?.activeRunId ?? null}
+      noTargets={noTargets}
+      canRun={canRun}
+      starting={starting}
+      errorCode={errorCode}
+      lookups={lookups}
+      envPath={envPath}
+      onProvision={onProvision}
+      onRunSettled={() =>
+        queryClient.invalidateQueries({ queryKey: ["provisioning"] })
+      }
+    />
   );
 }
 
@@ -250,8 +245,9 @@ export function ProvisioningPanelView({
   starting = false,
   errorCode = null,
   lookups,
+  envPath,
   onProvision,
-  onViewLog,
+  onRunSettled,
 }: {
   plan: ProvisioningStepSpec[];
   steps: ProvisioningStep[];
@@ -263,8 +259,11 @@ export function ProvisioningPanelView({
   // A 422 code from the start request (a ProvisioningPlanErrorCode).
   errorCode?: string | null;
   lookups: ProvisioningLookups;
+  /** `/KEY/slug`: View log opens the run's page under its History. */
+  envPath: string;
   onProvision: () => void;
-  onViewLog: (runId: string) => void;
+  /** The active run ended, as its inline log saw it. */
+  onRunSettled?: () => void;
 }) {
   const t = useTranslations("provisioning");
   const tCommon = useTranslations("common");
@@ -302,7 +301,8 @@ export function ProvisioningPanelView({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => onViewLog(logRunId)}
+              render={<Link href={runHref(envPath, logRunId)} />}
+              nativeButton={false}
             >
               <ScrollText data-icon="inline-start" />
               {t("viewLog")}
@@ -348,6 +348,14 @@ export function ProvisioningPanelView({
               </li>
             ))}
           </ol>
+        )}
+        {activeRunId && (
+          // Progress inline while it runs; View log opens the run's page.
+          <LiveRunPanel
+            key={activeRunId}
+            runId={activeRunId}
+            onSettled={onRunSettled}
+          />
         )}
       </CardContent>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>

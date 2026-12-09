@@ -647,7 +647,7 @@
       }
     },
     "get_run": {
-      "description": "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, and the tail of its log (secrets redacted). Only runs of projects you can see.",
+      "description": "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, the tail of its log (secrets redacted), and runUrl, the run's page in Menara with its live log. Only runs of projects you can see.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

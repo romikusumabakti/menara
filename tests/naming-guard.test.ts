@@ -83,7 +83,7 @@ const ALLOWED: Allowed[] = [
     reason: "generic category word for this kind of tool",
   },
   {
-    path: /^(components\/(file-explorer|live-run-panel|live-run-dialog|code-editor|server-form|ui\/context-menu)\.tsx|web\/components\/assistant\/(assistant-workspace|draft-panel|mention-popover)\.tsx|web\/routes\/\$locale\/_app\/(\$projectKey\.index\.tsx|-components\/(env\/(provisioning-panel|skeletons|settings\/variables-tab|mock-time\/mock-time-(api|legacy))|issues-client|setup\/new-environment-form)\.tsx)|server\/services\/provisioning\.ts|tests\/(assistant-ui\.test\.tsx|provisioning-api\.test\.ts|provisioning-panel\.test\.tsx))$/,
+    path: /^(components\/(file-explorer|live-run-panel|code-editor|server-form|ui\/context-menu)\.tsx|web\/components\/assistant\/(assistant-workspace|draft-panel|mention-popover)\.tsx|web\/routes\/\$locale\/_app\/(\$projectKey\.index\.tsx|-components\/(env\/(provisioning-panel|skeletons|settings\/variables-tab|mock-time\/mock-time-(api|legacy))|issues-client|setup\/new-environment-form)\.tsx)|server\/services\/provisioning\.ts|tests\/(assistant-ui\.test\.tsx|provisioning-api\.test\.ts|provisioning-panel\.test\.tsx))$/,
     construct: /\bpanels?\b/g,
     reason:
       "a UI panel (drafts, provisioning, file explorer, ...), not the product",

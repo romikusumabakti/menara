@@ -26,7 +26,6 @@ vi.mock("@/web/api/service-catalog", () => ({
   startComponentBuild: vi.fn(),
   getActiveBuild: vi.fn(),
 }));
-vi.mock("@/components/live-run-dialog", () => ({ LiveRunDialog: () => null }));
 vi.mock(
   "../web/routes/$locale/_app/-components/env/deploys/deploy-lock",
   () => ({ DeployLockControl: () => null, useDeployLock: () => ({}) })

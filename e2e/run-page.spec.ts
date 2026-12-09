@@ -223,3 +223,41 @@ test("a run outside the caller's projects shows not-found", async ({
     await context.close();
   }
 });
+
+test("a running run opens its page from the header indicator and Home", async ({
+  page,
+}) => {
+  const running = `Backup database live ${RUN}`;
+  const [row] = await (sql as NonNullable<typeof sql>)<{ id: string }[]>`
+    insert into runs (environment_id, description, status, kind, output, run_at)
+    values (${envId}, ${running}, 'started', 'backup', '', now())
+    returning id`;
+  const id = row?.id ?? "";
+  const href = `/en${runHref(`/${KEY}/${envSlug}`, id)}`;
+  try {
+    await page.goto("/en");
+    // Home's running rail.
+    const railLink = page.getByRole("link", { name: new RegExp(running) });
+    await expect(railLink).toHaveAttribute("href", href);
+    await railLink.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(
+      page.getByRole("heading", { level: 1, name: running })
+    ).toBeVisible();
+
+    // The header's active-runs indicator, from another page.
+    await page.goto(`/en/${KEY}/${envSlug}/history`);
+    await page.getByRole("button", { name: /running task/ }).click();
+    const item = page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("link", { name: new RegExp(running) });
+    await expect(item).toHaveAttribute("href", href);
+    await item.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    // The popover closed behind it; no run dialog opened.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    // A started run left behind would show in other specs' indicators.
+    await (sql as NonNullable<typeof sql>)`delete from runs where id = ${id}`;
+  }
+});

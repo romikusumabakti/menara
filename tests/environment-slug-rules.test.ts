@@ -216,6 +216,8 @@ describe("only known sites read the environment slug", () => {
     "server/services/environments.ts": "the rename and its checks",
     "server/services/releases.ts":
       "a release's config environments by slug, for an agent's create_release",
+    "server/services/runs.ts":
+      "running runs' page links (the header indicator, Home's running rail)",
     "server/services/s3-connections.ts": "storage page links",
     "server/services/servers.ts": "server page links to environments",
     "server/services/variables.ts":

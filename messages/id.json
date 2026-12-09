@@ -563,7 +563,6 @@
     "retry": "Coba lagi",
     "running": "Sedang provisioning…",
     "viewLog": "Lihat log",
-    "logTitle": "Log provisioning",
     "emptyPlan": "Belum ada yang bisa di-provision. Lengkapi pengikatan database di pengaturan environment.",
     "alreadyRunning": "Provisioning sedang berjalan untuk environment ini",
     "startFailed": "Provisioning tidak bisa dimulai",
@@ -4282,7 +4281,6 @@
       "cancelDescription": "Belum ada yang dihapus, dan environment kembali menerima deploy. Stack yang dihentikan untuk pencadangan tetap berhenti sampai Anda menjalankannya lagi.",
       "cancelConfirm": "Batalkan penghapusan",
       "cancelled": "Penghapusan dibatalkan",
-      "logTitle": "Log penghapusan",
       "deleted": "Environment dihapus"
     },
     "steps": {

@@ -563,7 +563,6 @@
     "retry": "Retry",
     "running": "Provisioning…",
     "viewLog": "View log",
-    "logTitle": "Provisioning log",
     "emptyPlan": "Nothing to provision yet. Complete the database binding in the environment settings.",
     "alreadyRunning": "Provisioning is already running for this environment",
     "startFailed": "Could not start provisioning",
@@ -4282,7 +4281,6 @@
       "cancelDescription": "Nothing has been removed yet, and the environment takes deploys again. A stack that was stopped for the backup stays stopped until you start it again.",
       "cancelConfirm": "Cancel deletion",
       "cancelled": "Deletion cancelled",
-      "logTitle": "Deletion log",
       "deleted": "Environment deleted"
     },
     "steps": {

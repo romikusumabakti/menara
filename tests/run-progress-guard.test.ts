@@ -11,6 +11,8 @@ const fake = vi.hoisted(() => ({
   returned: [] as { id: string }[],
   usedReturning: false,
   selects: 0,
+  // Rows each successive select(...).limit() resolves to; empty when drained.
+  selectRows: [] as unknown[][],
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -30,14 +32,18 @@ vi.mock("@/lib/db", () => ({
     }),
     select: () => {
       fake.selects++;
+      const where = () => ({
+        limit: async () => fake.selectRows.shift() ?? [],
+      });
       return {
-        from: () => ({ where: () => ({ limit: async () => [] }) }),
+        from: () => ({ where, innerJoin: () => ({ where }) }),
       };
     },
   },
 }));
+const notifyRunFailed = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/notifications", () => ({
-  notifyRunFailed: vi.fn(),
+  notifyRunFailed,
   notifyRunSucceeded: vi.fn(),
   recipientsExcept: vi.fn(() => []),
 }));
@@ -52,6 +58,8 @@ beforeEach(() => {
   fake.returned = [];
   fake.usedReturning = false;
   fake.selects = 0;
+  fake.selectRows = [];
+  notifyRunFailed.mockClear();
 });
 
 describe("guarded run completion", () => {
@@ -89,5 +97,37 @@ describe("guarded run completion", () => {
   it("a guarded completeRun on a closed run does not notify", async () => {
     await completeRun("r1", { onlyIfStarted: true });
     expect(fake.selects).toBe(0);
+  });
+
+  it("the outcome notification carries the run id for its run page", async () => {
+    fake.selectRows = [
+      [
+        {
+          userId: "u1",
+          environmentId: "e1",
+          description: "Deploy web v1",
+          kind: "deploy",
+          triggeredBy: null,
+        },
+      ],
+      [
+        {
+          name: "Staging",
+          ownerId: null,
+          projectId: "p1",
+          projectName: "ACME",
+          slug: "staging",
+          projectKey: "ACME",
+        },
+      ],
+    ];
+    await failRun("r1", "boom");
+    expect(notifyRunFailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "r1",
+        projectKey: "ACME",
+        envSlug: "staging",
+      })
+    );
   });
 });

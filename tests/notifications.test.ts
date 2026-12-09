@@ -342,6 +342,7 @@ describe("notifyRunFailed", () => {
     projectId: PROJECT,
     projectKey: "ACME",
     envSlug: "staging",
+    runId: "0197f3a0-1b2c-7def-8000-0000000000c1",
     environmentName: "ACME · Staging",
     description: "Deploy web v1 (manual)",
   };
@@ -357,7 +358,7 @@ describe("notifyRunFailed", () => {
           description: "Deploy web v1 (manual)",
           kind: "deploy",
         },
-        href: "/ACME/staging/history",
+        href: "/ACME/staging/history/0197f3a0-1b2c-7def-8000-0000000000c1",
       },
     ]);
   });

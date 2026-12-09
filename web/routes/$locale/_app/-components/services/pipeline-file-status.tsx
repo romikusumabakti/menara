@@ -1,7 +1,8 @@
-import { Loader2, RotateCw } from "lucide-react";
+import { RotateCw } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import type { ServiceRow } from "@/web/api/service-catalog";
 
 /**
@@ -72,11 +73,7 @@ export function PipelineFileStatus({
                   disabled={disabled}
                   onClick={() => onRetry(branch)}
                 >
-                  {retrying === branch ? (
-                    <Loader2 className="animate-spin" />
-                  ) : (
-                    <RotateCw />
-                  )}
+                  {retrying === branch ? <Spinner aria-hidden /> : <RotateCw />}
                 </Button>
               )}
             </div>

@@ -10,7 +10,7 @@ import messages from "../messages/en.json";
 
 type Lock = {
   lockedBy: { name: string } | null;
-  reason: string;
+  reason: string | null;
   expiresAt: string;
 };
 
@@ -527,6 +527,24 @@ describe("Deploy target header", () => {
     expect(slot("deploy-actions-reason")?.textContent).toBe(
       d.lock.disabledHint.replace("{reason}", "Release freeze")
     );
+    expect(deployLatest()?.getAttribute("aria-disabled")).toBe("true");
+    expect(rollbackButton("v1")?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("a lock without a reason says who locked and until when in the chip description and the disabled hint", async () => {
+    state.lock = {
+      lockedBy: { name: "Dana" },
+      reason: null,
+      expiresAt: "2026-11-13T08:00:00Z",
+    };
+    await mount([failedTarget()]);
+    const chip = [...header().querySelectorAll('[tabindex="0"]')].find((el) =>
+      el.textContent?.includes(prefix(d.lockChip, "name"))
+    );
+    const describedBy = chip?.getAttribute("aria-describedby");
+    const held = document.getElementById(describedBy ?? "")?.textContent;
+    expect(held).toMatch(/^Locked by Dana until Nov 13, 2026/);
+    expect(slot("deploy-actions-reason")?.textContent).toBe(held);
     expect(deployLatest()?.getAttribute("aria-disabled")).toBe("true");
     expect(rollbackButton("v1")?.getAttribute("aria-disabled")).toBe("true");
   });

@@ -240,7 +240,7 @@
       }
     },
     "list_environments": {
-      "description": "List the Menara environments the user can see (at most 100): reference (\"PROJECTKEY/slug\"), name, kind, URL, owner. With a project, each environment also has its last deploy (status, time, tag) and whether deploys are locked; without one these are left out, so pass a project or use get_environment_status. Database data only; use get_environment_status for live service state and running versions.",
+      "description": "List the Menara environments the user can see (at most 100): reference (\"PROJECTKEY/slug\"), name, kind, URL, owner. With a project, each environment also has its last deploy (status, time, tag) and whether deploys are locked (by whom, until when, and why if a reason was given); without one these are left out, so pass a project or use get_environment_status. Database data only; use get_environment_status for live service state and running versions.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1088,7 +1088,7 @@
       }
     },
     "lock_deploys": {
-      "description": "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its reason and expiry. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its expiry, and its reason when one is given: an omitted reason keeps the current one, an empty one clears it. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1106,7 +1106,7 @@
             "description": "Environment slug within the project, e.g. qa"
           },
           "reason": {
-            "description": "Why deploys are locked; shown to everyone who tries to deploy",
+            "description": "Optional. Shown to anyone who tries to deploy.",
             "type": "string",
             "maxLength": 500
           },

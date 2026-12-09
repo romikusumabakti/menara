@@ -1,7 +1,7 @@
-import { Loader2 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { useActiveRuns } from "@/components/active-runs-provider";
+import { Spinner } from "@/components/ui/spinner";
 import { Link, useRouter } from "@/i18n/navigation";
 import { formatElapsed } from "@/lib/elapsed";
 import { qualifiedEnvName, runHref } from "@/lib/nav-path";
@@ -34,8 +34,8 @@ export function RunningRail() {
 
   return (
     <HomeSection
-      icon={Loader2}
-      iconClassName="animate-spin text-primary"
+      icon={Spinner}
+      iconClassName="text-primary"
       title={t("running.title")}
       count={runs.length}
     >

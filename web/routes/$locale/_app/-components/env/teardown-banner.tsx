@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert, Loader2, RotateCw, ScrollText } from "lucide-react";
+import { CircleExclamationPoint, RotateCw, ScrollText } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/i18n/navigation";
 import type { TeardownStep } from "@/lib/db/schema";
 import { canOrg } from "@/lib/permissions";
@@ -148,7 +149,7 @@ export function TeardownBanner({
   return (
     <div className="mb-6 flex flex-col gap-3">
       <Alert variant={running ? "default" : "destructive"}>
-        {running ? <Loader2 className="animate-spin" /> : <CircleAlert />}
+        {running ? <Spinner aria-hidden /> : <CircleExclamationPoint />}
         <AlertTitle>
           {running ? t("banner.runningTitle") : t("banner.failedTitle")}
         </AlertTitle>

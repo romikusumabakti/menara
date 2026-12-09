@@ -275,4 +275,19 @@ describe("activity page database, service and mock-time events", () => {
     expect(text).toContain("acme_19.sql.gz and 3 more");
     expect(text).not.toMatch(/unknown/i);
   });
+
+  it("renders deploy lock sentences with and without a reason", async () => {
+    const text = await renderEvents([
+      row("1", "deployLock.locked", {
+        environment: "ACME Staging",
+        reason: "Release freeze",
+      }),
+      row("2", "deployLock.locked", { environment: "ACME Staging" }),
+      row("3", "deployLock.updated", { environment: "ACME Staging" }),
+    ]);
+    expect(text).toContain("locked deploys to ACME Staging (Release freeze)");
+    expect(text).toContain("locked deploys to ACME Staging");
+    expect(text).toContain("changed the deploy lock on ACME Staging");
+    expect(text).not.toMatch(/undefined|unknown/i);
+  });
 });

@@ -5,9 +5,9 @@ import {
   Pencil,
   Plus,
   Server as ServerIcon,
-  ShieldAlert,
+  ShieldExclamationPoint,
   SquareTerminal,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import * as React from "react";
 import { useOptimistic, useTransition } from "react";
@@ -315,7 +315,7 @@ export function ServersClient({
                 onClick={() => onBulkDelete(ids, clearSelection)}
                 disabled={isPending}
               >
-                <Trash2 className="size-4" />
+                <Trash className="size-4" />
                 {t("bulkDelete")}
               </Button>
             )
@@ -343,7 +343,7 @@ function AccessBadge({ server }: { server: Server }) {
     case "hostKeyChanged":
       return (
         <Badge variant="destructive">
-          <ShieldAlert data-icon="inline-start" />
+          <ShieldExclamationPoint data-icon="inline-start" />
           {t("accessHostKeyChanged")}
         </Badge>
       );
@@ -418,7 +418,7 @@ function ServerActions({
   if (can.manage) {
     items.push({
       label: deleteLabel,
-      icon: Trash2,
+      icon: Trash,
       destructive: true,
       onSelect: onDelete,
     });

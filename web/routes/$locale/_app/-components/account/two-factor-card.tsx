@@ -1,4 +1,4 @@
-import { Loader2, ShieldCheck, ShieldOff } from "lucide-react";
+import { ShieldCheck, ShieldOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Spinner } from "@/components/ui/spinner";
 import { authClient, useSession } from "@/lib/auth-client";
 
 type PasswordAction = "enable" | "disable" | "regenerate";
@@ -211,9 +212,7 @@ export function TwoFactorCard({ hasPassword }: { hasPassword: boolean }) {
               </Field>
               <div className="flex gap-2">
                 <Button type="submit" disabled={pending} aria-busy={pending}>
-                  {pending && (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                  )}
+                  {pending && <Spinner aria-hidden />}
                   {t("verify")}
                 </Button>
                 <Button
@@ -258,9 +257,7 @@ export function TwoFactorCard({ hasPassword }: { hasPassword: boolean }) {
                   disabled={pending || !password}
                   aria-busy={pending}
                 >
-                  {pending && (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                  )}
+                  {pending && <Spinner aria-hidden />}
                   {t(`${action}Confirm`)}
                 </Button>
                 <Button

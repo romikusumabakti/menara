@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -292,7 +292,7 @@ export function DatabaseHostList({ hosts }: { hosts: DatabaseHostRow[] }) {
                 />
               }
             >
-              <Trash2 />
+              <Trash />
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>

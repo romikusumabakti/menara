@@ -6,9 +6,9 @@ import {
   ExternalLink,
   Eye,
   Paperclip,
-  RotateCw,
-  Trash2,
-  TriangleAlert,
+  RefreshCw,
+  Trash,
+  TriangleExclamationPoint,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -604,7 +604,7 @@ function IssueDetailView({
         >
           {conflict ? (
             <Alert>
-              <TriangleAlert />
+              <TriangleExclamationPoint />
               <AlertTitle>{t("conflictTitle")}</AlertTitle>
               <AlertDescription>
                 <p>{t("conflictBody")}</p>
@@ -615,7 +615,7 @@ function IssueDetailView({
                   disabled={reloading}
                   onClick={reload}
                 >
-                  <RotateCw data-icon="inline-start" />
+                  <RefreshCw data-icon="inline-start" />
                   {t("conflictReload")}
                 </Button>
               </AlertDescription>
@@ -873,7 +873,7 @@ function IssueDetailView({
                           aria-label={t("attachmentDelete")}
                           onClick={() => onDeleteAttachment(a.id)}
                         >
-                          <Trash2 className="size-4 text-destructive" />
+                          <Trash className="size-4 text-destructive" />
                         </Button>
                       </TooltipHint>
                     ) : null}

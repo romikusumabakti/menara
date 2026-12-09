@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, Lock, LockOpen, ShieldAlert } from "lucide-react";
+import { Ellipsis, Lock, LockOpen, ShieldExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -197,10 +197,14 @@ export function DeployLockControl({
         </PopoverTrigger>
         <PopoverContent align="end" className="w-80">
           <p>
-            {t("lockedBy", {
-              name: lock.lockedBy?.name || t("holderUnknown"),
-              reason: lock.reason,
-            })}
+            {lock.reason === null
+              ? t("lockedByNoReason", {
+                  name: lock.lockedBy?.name || t("holderUnknown"),
+                })
+              : t("lockedBy", {
+                  name: lock.lockedBy?.name || t("holderUnknown"),
+                  reason: lock.reason,
+                })}
           </p>
           <p className="text-muted-foreground">
             {t("until", {
@@ -244,7 +248,7 @@ export function DeployLockControl({
                 variant="destructive"
                 onClick={() => setDialog("force")}
               >
-                <ShieldAlert />
+                <ShieldExclamationPoint />
                 {t("forceUnlock")}
               </DropdownMenuItem>
             )}
@@ -276,7 +280,6 @@ function LockDialog({
   const [reason, setReason] = React.useState("");
   const [expiry, setExpiry] = React.useState("");
   const [errors, setErrors] = React.useState<{
-    reason?: string;
     expiry?: string;
     form?: string;
   }>({});
@@ -308,12 +311,8 @@ function LockDialog({
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     const date = new Date(expiry);
-    const missing = {
-      ...(reason.trim() === "" && { reason: tCommon("required") }),
-      ...(Number.isNaN(date.getTime()) && { expiry: tCommon("required") }),
-    };
-    if (Object.keys(missing).length > 0) {
-      setErrors(missing);
+    if (Number.isNaN(date.getTime())) {
+      setErrors({ expiry: tCommon("required") });
       return;
     }
     setErrors({});
@@ -342,7 +341,7 @@ function LockDialog({
         </DialogHeader>
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           <FieldGroup>
-            <Field data-invalid={Boolean(errors.reason)}>
+            <Field>
               <FieldLabel htmlFor="deploy-lock-reason">
                 {t("reason")}
               </FieldLabel>
@@ -351,12 +350,9 @@ function LockDialog({
                 value={reason}
                 maxLength={LOCK_REASON_MAX}
                 autoComplete="off"
-                required
-                aria-invalid={Boolean(errors.reason)}
                 onChange={(e) => setReason(e.target.value)}
               />
               <FieldDescription>{t("reasonHint")}</FieldDescription>
-              <FieldError>{errors.reason}</FieldError>
             </Field>
             <Field data-invalid={Boolean(errors.expiry)}>
               <FieldLabel htmlFor="deploy-lock-expiry">

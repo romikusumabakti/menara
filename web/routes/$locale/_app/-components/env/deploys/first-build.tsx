@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Hourglass, Loader2, Play } from "lucide-react";
+import { ExternalLink, Hourglass, Play } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { getActiveBuild, startComponentBuild } from "@/web/api/service-catalog";
 
 /**
@@ -89,7 +90,7 @@ export function FirstBuild({
         role="status"
         className="flex items-center gap-1.5 text-sm text-muted-foreground"
       >
-        <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+        <Spinner className="shrink-0" aria-hidden />
         {active.url ? (
           <a
             href={active.url}
@@ -119,7 +120,7 @@ export function FirstBuild({
       onClick={onStart}
     >
       {starting ? (
-        <Loader2 data-icon="inline-start" className="animate-spin" />
+        <Spinner data-icon="inline-start" aria-hidden />
       ) : (
         <Play data-icon="inline-start" />
       )}

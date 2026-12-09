@@ -1,4 +1,4 @@
-import { Fingerprint, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { FingerprintPattern, Pencil, Plus, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -12,6 +12,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import {
   authClient,
   isPasskeySupported,
@@ -135,7 +136,7 @@ export function PasskeysList() {
       <Empty className="border border-dashed">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <Fingerprint />
+            <FingerprintPattern />
           </EmptyMedia>
           <EmptyTitle>{t("unsupportedTitle")}</EmptyTitle>
           <EmptyDescription>{t("unsupportedDescription")}</EmptyDescription>
@@ -147,7 +148,7 @@ export function PasskeysList() {
   if (isPending) {
     return (
       <div className="py-10 flex items-center justify-center text-muted-foreground">
-        <Loader2 className="size-5 animate-spin" />
+        <Spinner className="size-5" />
       </div>
     );
   }
@@ -160,7 +161,7 @@ export function PasskeysList() {
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <Fingerprint />
+              <FingerprintPattern />
             </EmptyMedia>
             <EmptyTitle>{t("emptyTitle")}</EmptyTitle>
             <EmptyDescription>{t("emptyDescription")}</EmptyDescription>
@@ -175,7 +176,7 @@ export function PasskeysList() {
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span className="size-9 rounded-full bg-muted flex items-center justify-center shrink-0">
-                  <Fingerprint className="size-4 text-muted-foreground" />
+                  <FingerprintPattern className="size-4 text-muted-foreground" />
                 </span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -215,7 +216,7 @@ export function PasskeysList() {
                   disabled={pendingId === passkey.id}
                   aria-label={tCommon("delete")}
                 >
-                  <Trash2 className="size-4" />
+                  <Trash className="size-4" />
                 </Button>
               </div>
             </li>
@@ -232,7 +233,7 @@ export function PasskeysList() {
           aria-busy={adding}
         >
           {adding ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            <Spinner aria-hidden />
           ) : (
             <Plus className="size-4" aria-hidden="true" />
           )}

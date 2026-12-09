@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "0a684ef3-a46a-46c5-9103-dc0a440fe274",
+  "prevIds": [
+    "2e897440-93d8-4601-90ae-092982d7bd60"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "environment_deploy_locks",
+        "reason"
+      ],
+      "writes": [
+        "s|colprop|public.environment_deploy_locks.reason.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.environment_deploy_locks",
+        "n|sch|public",
+        "n|col|public.environment_deploy_locks.reason"
+      ],
+      "sqlHash": "3da23c1a8f097e16"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"environment_deploy_locks\",\"reason\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

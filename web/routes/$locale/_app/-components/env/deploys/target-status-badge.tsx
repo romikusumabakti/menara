@@ -1,6 +1,7 @@
-import { CheckCircle2, CircleAlert, CircleDashed, Loader2 } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleX } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import type { TargetStatus } from "@/lib/deploy/target-status";
 
@@ -15,14 +16,14 @@ export function TargetStatusBadge({ status }: { status: TargetStatus }) {
     case "live":
       return (
         <Badge className="border-transparent bg-success/15 text-success">
-          <CheckCircle2 data-icon="inline-start" />
+          <CircleCheck data-icon="inline-start" />
           {t("row.live")}
         </Badge>
       );
     case "deploying":
       return (
         <Badge variant="secondary">
-          <Loader2 data-icon="inline-start" className="animate-spin" />
+          <Spinner data-icon="inline-start" aria-hidden />
           {t("row.deployingNoTime")}
         </Badge>
       );
@@ -31,7 +32,7 @@ export function TargetStatusBadge({ status }: { status: TargetStatus }) {
       if (!status.liveTag) {
         return (
           <Badge variant="destructive">
-            <CircleAlert data-icon="inline-start" />
+            <CircleX data-icon="inline-start" />
             {label}
           </Badge>
         );
@@ -44,7 +45,7 @@ export function TargetStatusBadge({ status }: { status: TargetStatus }) {
             tabIndex={0}
             aria-label={`${label}, ${note}`}
           >
-            <CircleAlert data-icon="inline-start" />
+            <CircleX data-icon="inline-start" />
             {label}
           </Badge>
         </TooltipHint>

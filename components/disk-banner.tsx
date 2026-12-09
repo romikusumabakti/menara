@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { TriangleExclamationPoint } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { CheckDiskButton } from "@/components/check-disk-button";
 import {
@@ -73,7 +73,7 @@ export function DiskBanner({ servers }: { servers: BannerServer[] }) {
       variant={critical ? "destructive" : "default"}
       data-disk-banner={critical ? "critical" : "warning"}
     >
-      <TriangleAlert />
+      <TriangleExclamationPoint />
       <AlertTitle>
         {t(critical ? "bannerTitleCritical" : "bannerTitleWarning")}
       </AlertTitle>

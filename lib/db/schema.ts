@@ -1052,7 +1052,8 @@ export const environmentDeployLocks = pgTable(
       name: "environment_deploy_locks_locked_by_fkey",
       onDelete: "set null",
     }),
-    reason: text("reason").notNull(),
+    // Null: locked without a reason.
+    reason: text("reason"),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },

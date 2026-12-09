@@ -1,5 +1,5 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { KeyRound, Loader2 } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -15,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -173,7 +174,7 @@ function JobCard({ job }: { job: NonNullable<InstanceSshKeyData["lastJob"]> }) {
               aria-live="polite"
               className="inline-flex items-center gap-1.5"
             >
-              <Loader2 className="size-4 animate-spin" />
+              <Spinner aria-hidden />
               {job.kind === "moveAll"
                 ? t("runningMoveAll", { count })
                 : t("runningRotate", { count })}

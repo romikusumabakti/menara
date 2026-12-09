@@ -1,7 +1,6 @@
 import {
-  CircleAlert,
+  CircleX,
   GitBranch,
-  Loader2,
   Lock,
   Package,
   Rocket,
@@ -19,12 +18,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
   TooltipContent,
   TooltipHint,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { lockHoldText } from "@/lib/deploy/lock";
 import { DATE_TIME } from "@/lib/format-date";
 import type { DeployTargetState } from "@/web/api/deploys";
 import { ViewLogButton } from "./deployment-parts";
@@ -44,7 +45,7 @@ export type CardActions = {
 
 export type HeaderLock = {
   lockedBy: { name: string } | null;
-  reason: string;
+  reason: string | null;
   expiresAt: string;
 } | null;
 
@@ -154,10 +155,7 @@ export function TargetHeader({
                   onClick={() => actions.rollback()}
                 >
                   {pending?.kind === "rollback" ? (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
+                    <Spinner data-icon="inline-start" aria-hidden />
                   ) : (
                     <Undo2 data-icon="inline-start" />
                   )}
@@ -178,10 +176,7 @@ export function TargetHeader({
                   onClick={() => actions.deploy(latest.tag)}
                 >
                   {pending?.kind === "deploy" && pending.tag === latest.tag ? (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
+                    <Spinner data-icon="inline-start" aria-hidden />
                   ) : (
                     <Rocket data-icon="inline-start" />
                   )}
@@ -335,7 +330,7 @@ function NoteLine({
       data-slot="deploy-note"
       className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-destructive"
     >
-      <CircleAlert className="size-4 shrink-0" aria-hidden />
+      <CircleX className="size-4 shrink-0" aria-hidden />
       <span
         title={
           d ? format.dateTime(new Date(settledAt(d)), DATE_TIME) : undefined
@@ -373,7 +368,7 @@ function FailureLine({
       data-slot="deploy-failure"
       className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-destructive"
     >
-      <CircleAlert className="size-4 shrink-0" aria-hidden />
+      <CircleX className="size-4 shrink-0" aria-hidden />
       <span title={format.dateTime(new Date(settledAt(d)), DATE_TIME)}>
         {t("failureLine", { tag: failure.tag, time: relative(settledAt(d)) })}
       </span>
@@ -390,8 +385,17 @@ function FailureLine({
 // screen readers, in the chip's description.
 function LockChip({ lock }: { lock: NonNullable<HeaderLock> }) {
   const t = useTranslations("deploys");
+  const tLock = useTranslations("deploys.lock");
   const format = useFormatter();
   const reasonId = React.useId();
+  const holdText = lockHoldText(
+    {
+      reason: lock.reason,
+      lockedByName: lock.lockedBy?.name || tLock("holderUnknown"),
+      expiresAt: new Date(lock.expiresAt),
+    },
+    tLock
+  );
   return (
     <>
       <Tooltip>
@@ -411,10 +415,10 @@ function LockChip({ lock }: { lock: NonNullable<HeaderLock> }) {
             time: format.dateTime(new Date(lock.expiresAt), DATE_TIME),
           })}
         </TooltipTrigger>
-        <TooltipContent>{lock.reason}</TooltipContent>
+        <TooltipContent>{holdText}</TooltipContent>
       </Tooltip>
       <span id={reasonId} className="sr-only">
-        {lock.reason}
+        {holdText}
       </span>
     </>
   );

@@ -156,7 +156,10 @@ function dbServiceValues(d: EnvironmentUpdate): ServiceValues | undefined {
   };
 }
 
-function backendServiceValues(d: EnvironmentInput): ServiceValues {
+function backendServiceValues(d: EnvironmentUpdate): ServiceValues | undefined {
+  if (!(d.backendServerId && d.backendServiceType && d.backendServiceName)) {
+    return undefined;
+  }
   return {
     role: "backend",
     serverId: d.backendServerId,
@@ -630,10 +633,32 @@ const BINDING_FIELDS = {
   frontend: ["frontendServerId", "frontendServiceName"],
 } as const satisfies Record<ServiceRole, readonly [string, string]>;
 
-function bindingFlag(input: EnvironmentUpdate, role: ServiceRole) {
+const BACKEND_BINDING_KEYS = [
+  "backendServerId",
+  "backendServiceType",
+  "backendServiceName",
+] as const;
+
+// The backend binding fields the payload carries with a value. Mock-time
+// fields and empty or null binding values do not count (the Settings form
+// always sends a null mock-time URL).
+function backendBindingPresent(d: EnvironmentUpdate) {
+  return BACKEND_BINDING_KEYS.filter((key) => Boolean(d[key])).length;
+}
+
+// Backend has no flag (environments made through the form always have one):
+// a payload that carries all three binding fields while none is stored adds it.
+function bindingFlag(
+  input: EnvironmentUpdate,
+  role: ServiceRole,
+  stored: EnvironmentWithServers
+) {
   if (role === "db") return input.hasDatabase;
   if (role === "frontend") return input.hasFrontend;
-  return undefined;
+  return !hasService(stored, "backend") &&
+    backendBindingPresent(input) === BACKEND_BINDING_KEYS.length
+    ? true
+    : undefined;
 }
 
 // The bindings an update leaves the environment with: stored services patched
@@ -644,7 +669,7 @@ function updatedBindings(
 ): Binding[] {
   const bindings: Binding[] = [];
   for (const role of ["db", "backend", "frontend"] as const) {
-    const flag = bindingFlag(input, role);
+    const flag = bindingFlag(input, role, stored);
     const service = findService(stored, role);
     if (flag === false || (!service && flag !== true)) continue;
     const [serverKey, nameKey] = BINDING_FIELDS[role];
@@ -825,7 +850,7 @@ function changesBindings(
 ): boolean {
   return (["db", "backend", "frontend"] as const).some((role) => {
     const service = findService(stored, role);
-    if (bindingFlag(input, role) === true && !service) return true;
+    if (bindingFlag(input, role, stored) === true && !service) return true;
     const [serverKey, nameKey] = BINDING_FIELDS[role];
     return (
       (input[serverKey] !== undefined &&
@@ -1212,7 +1237,8 @@ function addsService(
   stored: EnvironmentWithServers
 ): boolean {
   return (["db", "backend", "frontend"] as const).some(
-    (role) => bindingFlag(input, role) === true && !findService(stored, role)
+    (role) =>
+      bindingFlag(input, role, stored) === true && !findService(stored, role)
   );
 }
 
@@ -1292,6 +1318,17 @@ async function updateEnvironmentAs(
       "environmentKindProductionAdminOnly",
       t("environmentKindProductionAdminOnly")
     );
+  }
+  // A backend binding without a stored backend must be complete: a partial
+  // set would be half a binding.
+  const backendBindingFields = backendBindingPresent(input);
+  if (
+    !hasService(stored, "backend") &&
+    backendBindingFields > 0 &&
+    backendBindingFields < BACKEND_BINDING_KEYS.length
+  ) {
+    const t = await getServerTranslator("actionErrors");
+    return { success: false, message: t("backendFieldsRequired") };
   }
   const removesService =
     (input.hasDatabase === false && hasService(stored, "db")) ||
@@ -1413,11 +1450,20 @@ async function updateEnvironmentAs(
         missingMessage: "Frontend fields are required",
       },
     ];
-    const servicePatches: { role: ServiceRole; patch: object }[] = [
-      { role: "backend", patch: backendServicePatch(input) },
-    ];
+    const servicePatches: { role: ServiceRole; patch: object }[] = [];
     const removeRoles: ServiceRole[] = [];
     const insertValues: ServiceValues[] = [];
+    // Backend: patched when stored, inserted when missing and complete (the
+    // incomplete case was refused above).
+    const backendValues = backendServiceValues(input);
+    if (hasService(stored, "backend")) {
+      servicePatches.push({
+        role: "backend",
+        patch: backendServicePatch(input),
+      });
+    } else if (backendValues) {
+      insertValues.push(backendValues);
+    }
     for (const { role, flag, values, patch, missingMessage } of optional) {
       if (flag === false) {
         removeRoles.push(role);

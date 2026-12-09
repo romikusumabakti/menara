@@ -43,11 +43,17 @@ const LANDING = readFileSync(
   "utf8"
 );
 
+const ROW = readFileSync("components/environment-row.tsx", "utf8");
+
 describe("project landing", () => {
-  it("shows each environment's status on its card", () => {
+  it("shows each environment's status on its row", () => {
     expect(LANDING).toMatch(
-      /<EnvironmentStatusDot\s+activity=\{lastActivity\[env\.id\] \?\? null\}/
+      /<EnvironmentRowList[\s\S]*?lastActivity=\{lastActivity\}/
     );
+    expect(ROW).toMatch(
+      /<EnvironmentStatusDot\s+activity=\{activity \?\? null\}/
+    );
+    expect(ROW).toMatch(/activity=\{lastActivity\[env\.id\] \?\? null\}/);
   });
 
   it("shows the project key beside the title", () => {

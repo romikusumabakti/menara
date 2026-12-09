@@ -1,12 +1,11 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
-  CheckCircle2,
-  CircleAlert,
+  CircleCheck,
+  CircleX,
   Copy,
   Download,
-  Loader2,
   PackageCheck,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -25,6 +24,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { type RowAction, RowActions } from "@/components/ui/row-actions";
+import { Spinner } from "@/components/ui/spinner";
 import { UserName } from "@/components/user/user-name";
 import { canOrg } from "@/lib/permissions";
 import { cn, formatBytes } from "@/lib/utils";
@@ -230,7 +230,7 @@ function ReleaseRow({
       ? [
           {
             label: t("delete"),
-            icon: Trash2,
+            icon: Trash,
             destructive: true,
             onSelect: onDelete,
           },
@@ -310,21 +310,21 @@ function StatusBadge({ status }: { status: ReleaseListItem["status"] }) {
     case "ready":
       return (
         <Badge className="bg-success/15 text-success border-transparent">
-          <CheckCircle2 data-icon="inline-start" />
+          <CircleCheck data-icon="inline-start" />
           {label}
         </Badge>
       );
     case "failed":
       return (
         <Badge variant="destructive">
-          <CircleAlert data-icon="inline-start" />
+          <CircleX data-icon="inline-start" />
           {label}
         </Badge>
       );
     default:
       return (
         <Badge variant="secondary">
-          <Loader2 data-icon="inline-start" className="animate-spin" />
+          <Spinner data-icon="inline-start" aria-hidden />
           {label}
         </Badge>
       );

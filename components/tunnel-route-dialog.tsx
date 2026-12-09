@@ -1,4 +1,4 @@
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import {
   attachTunnelNetwork,
   type OriginCandidate as Candidate,
@@ -231,7 +232,7 @@ export function TunnelRouteDialog({
 
           {selected && !selected.reachable && (
             <Alert variant="destructive">
-              <AlertTriangle className="size-4" />
+              <TriangleExclamationPoint className="size-4" />
               <AlertDescription className="flex flex-col items-start gap-2">
                 {t("originUnreachableWarning", {
                   container: tunnel.containerName,
@@ -248,7 +249,7 @@ export function TunnelRouteDialog({
                     disabled={attaching}
                     onClick={() => onAttach(selected.networks[0] as string)}
                   >
-                    {attaching && <Loader2 className="size-4 animate-spin" />}
+                    {attaching && <Spinner aria-hidden />}
                     {t("attachNetwork")}
                   </Button>
                 )}
@@ -258,7 +259,7 @@ export function TunnelRouteDialog({
 
           {selected?.state !== "running" && selected && (
             <Alert>
-              <AlertTriangle className="size-4" />
+              <TriangleExclamationPoint className="size-4" />
               <AlertDescription>
                 {t("originStoppedWarning", { origin: selected.name })}
               </AlertDescription>
@@ -282,7 +283,7 @@ export function TunnelRouteDialog({
             {tCommon("cancel")}
           </Button>
           <Button onClick={onSubmit} disabled={!canSubmit}>
-            {submitting && <Loader2 className="size-4 animate-spin" />}
+            {submitting && <Spinner aria-hidden />}
             {submitting ? t("publishing") : t("publish")}
           </Button>
         </DialogFooter>

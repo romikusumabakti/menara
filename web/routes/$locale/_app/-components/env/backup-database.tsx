@@ -1,4 +1,4 @@
-import { Database } from "lucide-react";
+import { DatabaseBackup } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -80,7 +80,7 @@ export function BackupDatabase({
   return (
     <>
       <Button onClick={() => setOptionsOpen(true)} disabled={!canRunOps}>
-        <Database className="size-4" />
+        <DatabaseBackup className="size-4" />
         {t("runBackup")}
       </Button>
       <Dialog open={optionsOpen} onOpenChange={setOptionsOpen}>
@@ -143,7 +143,7 @@ export function BackupDatabase({
               {tCommon("cancel")}
             </Button>
             <Button onClick={runBackup} disabled={submitting || !database}>
-              <Database className="size-4" />
+              <DatabaseBackup className="size-4" />
               {submitting ? t("queuing") : t("confirmButton")}
             </Button>
           </DialogFooter>

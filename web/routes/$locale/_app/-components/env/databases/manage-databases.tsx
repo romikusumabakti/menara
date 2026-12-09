@@ -1,4 +1,11 @@
-import { Database, History, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import {
+  Database,
+  Pencil,
+  Plus,
+  RotateCcwClock,
+  Search,
+  Trash,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -241,7 +248,7 @@ export function ManageDatabases({
                         setExpanded(expanded === d.name ? null : d.name)
                       }
                     >
-                      <History className="size-4" />
+                      <RotateCcwClock className="size-4" />
                     </Button>
                   </TooltipHint>
                 )}
@@ -272,7 +279,7 @@ export function ManageDatabases({
                     }
                     aria-label={t("dropTitle")}
                   >
-                    <Trash2 className="size-4" />
+                    <Trash className="size-4" />
                   </Button>
                 </TooltipHint>
               </div>

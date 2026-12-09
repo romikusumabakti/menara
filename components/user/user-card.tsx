@@ -1,4 +1,4 @@
-import { Mail, MessageSquare, SquareArrowOutUpRight } from "lucide-react";
+import { ExternalLink, Mail, MessageSquare } from "lucide-react";
 import { use } from "react";
 import { useFormatter, useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
@@ -103,7 +103,7 @@ export function UserCardBody({
             nativeButton={false}
             render={<a href={card.jiraUrl} target="_blank" rel="noreferrer" />}
           >
-            <SquareArrowOutUpRight />
+            <ExternalLink />
             {/* Product name, the same in every locale; keeps the row to one line. */}
             Jira
           </Button>

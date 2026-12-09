@@ -1,10 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-  AlertCircle,
-  CheckCircle2,
-  Loader2,
+  CircleCheck,
+  CircleExclamationPoint,
+  LinkBroken,
   RefreshCw,
-  Unlink,
 } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -31,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import type {
   IssueStatus,
@@ -337,14 +337,14 @@ export function JiraLinkCard({
                     disabled={loading}
                     className="text-destructive"
                   >
-                    <Unlink className="size-4" />
+                    <LinkBroken className="size-4" />
                     {t("unlink")}
                   </Button>
                 </>
               )}
             </div>
             <Button type="submit" disabled={loading}>
-              {loading ? <Loader2 className="size-4 animate-spin" /> : null}
+              {loading ? <Spinner aria-hidden /> : null}
               {link ? t("save") : t("link")}
             </Button>
           </div>
@@ -501,7 +501,7 @@ function SyncStatus({
     <div className="rounded-lg border bg-muted/40 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         {failed || partial ? (
-          <AlertCircle
+          <CircleExclamationPoint
             className={
               failed
                 ? "size-4 text-destructive"
@@ -509,7 +509,7 @@ function SyncStatus({
             }
           />
         ) : (
-          <CheckCircle2 className="size-4 text-success" />
+          <CircleCheck className="size-4 text-success" />
         )}
         <span className="font-medium">
           {t(`status_${link.lastSyncStatus ?? "pending"}`)}

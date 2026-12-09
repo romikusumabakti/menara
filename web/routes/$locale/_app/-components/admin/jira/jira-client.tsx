@@ -1,4 +1,4 @@
-import { Cable, Pencil, Plus, Trash2 } from "lucide-react";
+import { Cable, Pencil, Plus, Trash } from "lucide-react";
 import * as React from "react";
 import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
@@ -124,7 +124,7 @@ export function JiraClient({
                 items={[
                   {
                     label: tCommon("delete"),
-                    icon: Trash2,
+                    icon: Trash,
                     destructive: true,
                     onSelect: () => onDelete(conn),
                   },

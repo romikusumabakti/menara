@@ -1,4 +1,4 @@
-import { FolderPlus, Loader2 } from "lucide-react";
+import { FolderPlus } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { createCollection } from "@/web/api/knowledge";
 
@@ -116,7 +117,7 @@ export function CollectionCreateDialog() {
               !name.trim() || !isVisibilityValid(visibility) || isPending
             }
           >
-            {isPending && <Loader2 className="size-4 animate-spin" />}
+            {isPending && <Spinner aria-hidden />}
             {tCommon("save")}
           </Button>
         </DialogFooter>

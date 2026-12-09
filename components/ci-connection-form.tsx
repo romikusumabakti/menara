@@ -1,12 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  CircleCheck,
-  CircleX,
-  Loader2,
-  ShieldCheck,
-  Workflow,
-} from "lucide-react";
+import { CircleCheck, CircleX, ShieldCheck, Workflow } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -30,6 +24,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Spinner } from "@/components/ui/spinner";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useRouter } from "@/i18n/navigation";
 import {
@@ -98,7 +93,7 @@ function CiConnectionVerify({ connectionId }: { connectionId: string }) {
           disabled={checking}
         >
           {checking ? (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <Spinner data-icon="inline-start" aria-hidden />
           ) : (
             <ShieldCheck data-icon="inline-start" />
           )}

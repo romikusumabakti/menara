@@ -2,7 +2,7 @@ import {
   ExternalLink,
   PackageCheck,
   Rocket,
-  RotateCcw,
+  RotateCw,
   ScrollText,
   Undo2,
 } from "lucide-react";
@@ -73,7 +73,7 @@ export function TimelineRowMenu({
           gated(
             {
               label: t("redeploy"),
-              icon: RotateCcw,
+              icon: RotateCw,
               description: queuedHint ?? undefined,
               onSelect: () => actions.deploy(row.tag),
             },

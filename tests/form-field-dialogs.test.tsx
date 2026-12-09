@@ -95,29 +95,20 @@ afterEach(() => {
 });
 
 describe("dialog forms on Field", () => {
-  it("lock reason is required with an inline error", async () => {
+  it("lock reason is optional and sits in a Field with its hint", async () => {
     await mount(<DeployLockControl environmentId="e1" />);
     await click(messages.deploys.lock.lock);
     const reason = document.querySelector<HTMLInputElement>(
       "#deploy-lock-reason"
     );
-    expect(reason?.required).toBe(true);
-    expect(reason?.getAttribute("aria-invalid")).not.toBe("true");
-    expect(document.body.textContent).toContain(
+    expect(reason?.required).toBe(false);
+    const field = reason?.closest("[data-slot=field]");
+    expect(field?.querySelector("label")?.textContent).toBe(
+      "Reason (optional)"
+    );
+    expect(field?.textContent).toContain(
       "Shown to anyone who tries to deploy. Up to 200 characters."
     );
-
-    const form = reason?.closest("form") as HTMLFormElement;
-    await act(async () => {
-      form.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true })
-      );
-    });
-    expect(reason?.getAttribute("aria-invalid")).toBe("true");
-    const error = reason
-      ?.closest("[data-slot=field]")
-      ?.querySelector("[data-slot=field-error]");
-    expect(error?.textContent).toBe(messages.common.required);
   });
 
   it("force unlock describes where the reason goes, not the lock hint", async () => {

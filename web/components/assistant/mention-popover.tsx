@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { FolderKanban, Server } from "lucide-react";
+import { FolderKanban, LayoutDashboard } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import type { QuestionContextInput } from "@/lib/assistant/context";
@@ -249,7 +249,10 @@ export function useMentions({
                         aria-hidden
                       />
                     ) : (
-                      <Server className="text-muted-foreground" aria-hidden />
+                      <LayoutDashboard
+                        className="text-muted-foreground"
+                        aria-hidden
+                      />
                     )}
                     <span className="truncate">{match.label}</span>
                   </div>

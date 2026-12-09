@@ -1,13 +1,13 @@
 import { generateKeyBetween } from "fractional-indexing";
 import {
   ChevronRight,
+  Ellipsis,
   FileText,
   Folder,
   Lock,
-  MoreHorizontal,
   Pencil,
   Plus,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -594,7 +594,7 @@ export function KnowledgeTree({
                           />
                         }
                       >
-                        <MoreHorizontal />
+                        <Ellipsis />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem
@@ -623,7 +623,7 @@ export function KnowledgeTree({
                             })
                           }
                         >
-                          <Trash2 />
+                          <Trash />
                           {t("deleteCollection")}
                         </DropdownMenuItem>
                       </DropdownMenuContent>

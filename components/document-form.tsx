@@ -1,4 +1,4 @@
-import { Folder, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
+import { Ellipsis, Folder, Trash } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
@@ -36,6 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
@@ -287,7 +288,7 @@ export function DocumentForm({
             {tCommon("cancel")}
           </Button>
           <Button size="sm" onClick={onSubmit} disabled={!canSubmit}>
-            {isPending && <Loader2 className="size-4 animate-spin" />}
+            {isPending && <Spinner aria-hidden />}
             {tCommon("save")}
           </Button>
 
@@ -304,7 +305,7 @@ export function DocumentForm({
                     />
                   }
                 >
-                  <MoreHorizontal className="size-4" />
+                  <Ellipsis className="size-4" />
                 </DropdownMenuTrigger>
               </TooltipHint>
               <DropdownMenuContent align="end">
@@ -312,7 +313,7 @@ export function DocumentForm({
                   variant="destructive"
                   onClick={() => setConfirmOpen(true)}
                 >
-                  <Trash2 className="size-4" />
+                  <Trash className="size-4" />
                   {tCommon("delete")}
                 </DropdownMenuItem>
               </DropdownMenuContent>

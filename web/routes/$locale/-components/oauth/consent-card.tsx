@@ -1,4 +1,4 @@
-import { CircleAlert, Loader2, TriangleAlert } from "lucide-react";
+import { CircleExclamationPoint, TriangleExclamationPoint } from "lucide-react";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -15,6 +15,7 @@ import {
   FieldTitle,
 } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import type { Locale } from "@/i18n/locales";
 import { localizeHref } from "@/i18n/navigation";
 import { authClient } from "@/lib/auth-client";
@@ -165,7 +166,7 @@ export function ConsentCard({
                   </FieldLabel>
                   {scope === "database:read" && (
                     <FieldDescription className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400">
-                      <TriangleAlert
+                      <TriangleExclamationPoint
                         className="mt-0.5 size-4 shrink-0"
                         aria-hidden="true"
                       />
@@ -182,7 +183,7 @@ export function ConsentCard({
       <div aria-live="polite" aria-atomic="true" className="empty:hidden">
         {failed && (
           <Alert variant="destructive">
-            <CircleAlert />
+            <CircleExclamationPoint />
             <AlertDescription>{t("failed")}</AlertDescription>
           </Alert>
         )}
@@ -198,9 +199,7 @@ export function ConsentCard({
             disabled={busy}
             aria-busy={pending === "deny"}
           >
-            {pending === "deny" && (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            )}
+            {pending === "deny" && <Spinner aria-hidden />}
             {t("deny")}
           </Button>
           <Button
@@ -210,9 +209,7 @@ export function ConsentCard({
             disabled={busy}
             aria-busy={pending === "allow"}
           >
-            {pending === "allow" && (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            )}
+            {pending === "allow" && <Spinner aria-hidden />}
             {t("allow")}
           </Button>
         </div>

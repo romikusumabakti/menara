@@ -1,4 +1,9 @@
-import { Check, CircleAlert, FilePlus2 } from "lucide-react";
+import {
+  Check,
+  CircleExclamationPoint,
+  CircleX,
+  FilePlusCorner,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -116,7 +121,7 @@ export function AttentionList({
     <ul className="flex flex-col divide-y">
       {instanceBackup ? (
         <li className="relative flex items-center gap-2 px-3 py-2 hover:bg-muted/40 transition-colors">
-          <CircleAlert className="size-3.5 shrink-0 text-destructive" />
+          <CircleExclamationPoint className="size-3.5 shrink-0 text-destructive" />
           <Link
             href="/admin/instance"
             className="flex min-w-0 flex-1 items-center gap-2 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
@@ -150,7 +155,7 @@ export function AttentionList({
           key={groupId(g)}
           className="relative flex items-center gap-2 px-3 py-2 hover:bg-muted/40 transition-colors"
         >
-          <CircleAlert className="size-3.5 shrink-0 text-destructive" />
+          <CircleX className="size-3.5 shrink-0 text-destructive" />
           <Link
             href={`${g.envPath}/history`}
             title={runErrorText(g.latest) || g.latest.description}
@@ -175,7 +180,7 @@ export function AttentionList({
               className="relative z-10 hover:bg-muted dark:hover:bg-muted"
               onClick={() => createIssue(g)}
             >
-              <FilePlus2 />
+              <FilePlusCorner />
               {t("attention.createIssue")}
             </Button>
           ) : null}

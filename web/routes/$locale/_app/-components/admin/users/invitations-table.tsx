@@ -1,4 +1,4 @@
-import { Mail, Send, Trash2 } from "lucide-react";
+import { Mail, Send, Trash } from "lucide-react";
 import * as React from "react";
 import { useTransition } from "react";
 import { toast } from "sonner";
@@ -178,7 +178,7 @@ export function InvitationsTable({
               items={[
                 {
                   label: t("revoke"),
-                  icon: Trash2,
+                  icon: Trash,
                   destructive: true,
                   onSelect: () => onRevoke(inv),
                 },
@@ -208,7 +208,7 @@ export function InvitationsTable({
           onClick={() => onBulkRevoke(ids, clearSelection)}
           disabled={isPending}
         >
-          <Trash2 className="size-4" />
+          <Trash className="size-4" />
           {t("bulkRevoke")}
         </Button>
       )}

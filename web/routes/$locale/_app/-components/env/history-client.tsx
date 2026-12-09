@@ -3,10 +3,9 @@ import {
   useSuspenseInfiniteQuery,
 } from "@tanstack/react-query";
 import {
-  CheckCircle2,
-  CircleAlert,
-  History as HistoryIcon,
-  Loader2,
+  CircleCheck,
+  CircleX,
+  RotateCcwClock as HistoryIcon,
   Zap,
 } from "lucide-react";
 import * as React from "react";
@@ -25,6 +24,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
@@ -355,7 +355,7 @@ export function StatusBadge({
   if (status === "success") {
     return (
       <Badge className="bg-success/15 text-success hover:bg-success/15 border-transparent gap-1">
-        <CheckCircle2 className="size-3" />
+        <CircleCheck className="size-3" />
         {t("statusSuccess")}
       </Badge>
     );
@@ -363,7 +363,7 @@ export function StatusBadge({
   if (status === "failed") {
     const badge = (
       <Badge variant="destructive" className="gap-1">
-        <CircleAlert className="size-3" />
+        <CircleX className="size-3" />
         {t("statusFailed")}
       </Badge>
     );
@@ -380,7 +380,7 @@ export function StatusBadge({
   }
   return (
     <Badge variant="secondary" className="gap-1">
-      <Loader2 className="size-3 animate-spin" />
+      <Spinner className="size-3" aria-hidden />
       {t("statusRunning")}
     </Badge>
   );

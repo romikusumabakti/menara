@@ -57,7 +57,7 @@ export const lockInput = z.object({
     .trim()
     .max(500)
     .optional()
-    .describe("Why deploys are locked; shown to everyone who tries to deploy"),
+    .describe("Optional. Shown to anyone who tries to deploy."),
   expiresAt: z
     .string()
     .trim()
@@ -144,7 +144,7 @@ export const lockDeploysSpec = {
   name: "lock_deploys",
   title: "Lock deploys",
   description:
-    "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its reason and expiry. " +
+    "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its expiry, and its reason when one is given: an omitted reason keeps the current one, an empty one clears it. " +
     AGENT_ENVIRONMENT_RULE,
   input: lockInput,
   idempotent: true,

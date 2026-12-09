@@ -1,4 +1,10 @@
-import { History, Link2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import {
+  Ellipsis,
+  LinkHorizontal,
+  Pencil,
+  RotateCcwClock,
+  Trash,
+} from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -72,7 +78,7 @@ export function DocumentActions({
             variant="outline"
             size="sm"
           >
-            <History className="size-4" />
+            <RotateCcwClock className="size-4" />
             {t("history")}
           </Button>
           <Button
@@ -97,12 +103,12 @@ export function DocumentActions({
               />
             }
           >
-            <MoreHorizontal className="size-4" />
+            <Ellipsis className="size-4" />
           </DropdownMenuTrigger>
         </TooltipHint>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={copyLink}>
-            <Link2 className="size-4" />
+            <LinkHorizontal className="size-4" />
             {t("copyLink")}
           </DropdownMenuItem>
           {canDelete && (
@@ -112,7 +118,7 @@ export function DocumentActions({
                 variant="destructive"
                 onClick={() => setConfirmOpen(true)}
               >
-                <Trash2 className="size-4" />
+                <Trash className="size-4" />
                 {tCommon("delete")}
               </DropdownMenuItem>
             </>

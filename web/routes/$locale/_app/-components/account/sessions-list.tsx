@@ -1,4 +1,4 @@
-import { Loader2, LogOut, Monitor } from "lucide-react";
+import { LogOut, Monitor } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -12,6 +12,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import { authClient } from "@/lib/auth-client";
 import { DATE_TIME } from "@/lib/format-date";
 
@@ -82,7 +83,7 @@ export function SessionsList({ currentToken }: { currentToken: string }) {
   if (sessions === null) {
     return (
       <div className="py-10 flex items-center justify-center text-muted-foreground">
-        <Loader2 className="size-5 animate-spin" />
+        <Spinner className="size-5" />
       </div>
     );
   }

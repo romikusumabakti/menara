@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -418,7 +418,7 @@ function RowFields({
           disabled={!onRemove}
           aria-label={t("removeRow")}
         >
-          <Trash2 className="size-4" />
+          <Trash className="size-4" />
         </Button>
       </div>
       {error && <FieldError>{error}</FieldError>}

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ServerCog } from "lucide-react";
+import { Server } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
 import { ServerForm } from "@/components/server-form";
@@ -27,7 +27,7 @@ function NewServerPage() {
       <Card className="max-w-2xl w-full">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <ServerCog className="size-5 text-muted-foreground" />
+            <Server className="size-5 text-muted-foreground" />
             <CardTitle className="text-base">{t("formTitle")}</CardTitle>
           </div>
           <CardDescription>{t("formDescription")}</CardDescription>

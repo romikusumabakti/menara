@@ -1,13 +1,12 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import {
+  ArchiveArrowUp,
   ArrowDownRight,
   ArrowUpRight,
-  CheckCircle2,
-  CircleAlert,
+  CircleCheck,
+  CircleX,
   Clock,
-  Database,
   DatabaseBackup,
-  Loader2,
   Minus,
   TrendingUp,
 } from "lucide-react";
@@ -15,6 +14,7 @@ import { useFormatter, useNow, useTranslations } from "use-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sparkline } from "@/components/ui/sparkline";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
 import type { Run } from "@/lib/db/schema";
@@ -34,13 +34,13 @@ export function DashboardKpis({ environmentId }: { environmentId: string }) {
   return (
     <KpiStrip>
       <RunKpi
-        icon={Database}
+        icon={DatabaseBackup}
         label={t("lastBackup")}
         entry={kpis.lastBackup}
         emptyText={t("never")}
       />
       <RunKpi
-        icon={DatabaseBackup}
+        icon={ArchiveArrowUp}
         label={t("lastRestore")}
         entry={kpis.lastRestore}
         emptyText={t("never")}
@@ -306,12 +306,12 @@ function DeltaBadge({
 
 function StatusDot({ status }: { status: Run["status"] }) {
   if (status === "started") {
-    return <Loader2 className="size-3 text-primary animate-spin shrink-0" />;
+    return <Spinner className="size-3 text-primary shrink-0" aria-hidden />;
   }
   if (status === "failed") {
-    return <CircleAlert className="size-3 text-destructive shrink-0" />;
+    return <CircleX className="size-3 text-destructive shrink-0" />;
   }
-  return <CheckCircle2 className="size-3 text-success shrink-0" />;
+  return <CircleCheck className="size-3 text-success shrink-0" />;
 }
 
 export function DashboardKpisSkeleton() {

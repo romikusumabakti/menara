@@ -1,9 +1,9 @@
 import {
   ArrowDown,
   Braces,
-  CircleAlert,
+  CircleExclamationPoint,
   Download,
-  Filter,
+  Funnel,
   Pause,
   Play,
   RefreshCw,
@@ -400,7 +400,7 @@ export function LogViewer({
         )}
 
         <div className="relative">
-          <Filter className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <Funnel className="size-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <Input
             type="search"
             value={filter}
@@ -486,7 +486,7 @@ export function LogViewer({
 
         {streamError && (
           <div className="px-4 py-3 text-sm text-destructive flex items-start gap-2 border-b">
-            <CircleAlert className="size-4 shrink-0 mt-0.5" />
+            <CircleExclamationPoint className="size-4 shrink-0 mt-0.5" />
             <code className="font-mono text-sm break-all">{streamError}</code>
           </div>
         )}

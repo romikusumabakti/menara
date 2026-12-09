@@ -1,11 +1,4 @@
-import {
-  FileText,
-  Loader2,
-  MoreHorizontal,
-  Play,
-  RotateCcw,
-  Square,
-} from "lucide-react";
+import { Ellipsis, Play, RotateCw, ScrollText, Square } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
@@ -18,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
   TooltipContent,
@@ -118,7 +112,7 @@ export function ServiceActions({
 
   function icon(action: ServiceAction, Icon: typeof Play) {
     return pending?.role === role && pending.action === action ? (
-      <Loader2 className="animate-spin" />
+      <Spinner aria-hidden />
     ) : (
       <Icon />
     );
@@ -131,7 +125,7 @@ export function ServiceActions({
           <Tooltip>
             <TooltipTrigger render={<span className="inline-flex" />}>
               <Button size="sm" variant="outline" disabled>
-                <RotateCcw />
+                <RotateCw />
                 {t("actions.restart")}
               </Button>
             </TooltipTrigger>
@@ -144,14 +138,14 @@ export function ServiceActions({
             onClick={() => onAction("restart")}
             disabled={busy}
           >
-            {icon("restart", RotateCcw)}
+            {icon("restart", RotateCw)}
             {t("actions.restart")}
           </Button>
         ))}
       {canLogs &&
         (state === "not-found" ? (
           <Button size="sm" variant="outline" disabled>
-            <FileText />
+            <ScrollText />
             {t("actions.logs")}
           </Button>
         ) : (
@@ -161,7 +155,7 @@ export function ServiceActions({
             size="sm"
             variant="outline"
           >
-            <FileText />
+            <ScrollText />
             {t("actions.logs")}
           </Button>
         ))}
@@ -178,7 +172,7 @@ export function ServiceActions({
               />
             }
           >
-            {icon(toggle, MoreHorizontal)}
+            {icon(toggle, Ellipsis)}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={() => onAction(toggle)}>

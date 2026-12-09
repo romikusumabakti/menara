@@ -132,6 +132,9 @@ vi.mock("@/lib/db", () => {
 
 const { createEnvironment, updateEnvironment, insertEnvironmentIn } =
   await import("@/server/services/environments");
+const { buildEnvironmentPayload } = await import(
+  "@/lib/environment-submit-payload"
+);
 const { db } = await import("@/lib/db");
 const schema = await import("@/lib/db/schema");
 
@@ -304,6 +307,95 @@ describe("updateEnvironment with optional services", () => {
     await updateEnvironment(ENV_ID, { ...database, backendServiceName: "x" });
     expect(state.calls.some((c) => c.op === "delete")).toBe(false);
     expect(rolesInserted()).toEqual([]);
+  });
+});
+
+describe("updateEnvironment backend", () => {
+  const withoutBackend = () => {
+    state.stored.services = state.stored.services.filter(
+      (s) => s.role !== "backend"
+    );
+  };
+
+  it("adds a backend to an environment without one", async () => {
+    withoutBackend();
+    const result = await updateEnvironment(ENV_ID, { ...backend });
+    expect(result.success).toBe(true);
+    expect(rolesInserted()).toEqual(["backend"]);
+  });
+
+  it("refuses partial backend fields when none is stored", async () => {
+    withoutBackend();
+    const result = await updateEnvironment(ENV_ID, {
+      backendServiceName: "api",
+      name: "Renamed",
+    });
+    expect(result).toEqual({
+      success: false,
+      message: "backendFieldsRequired",
+    });
+    expect(state.calls).toEqual([]);
+  });
+
+  it("ignores mock-time fields and blank binding values without a backend", async () => {
+    withoutBackend();
+    const result = await updateEnvironment(ENV_ID, {
+      name: "Renamed",
+      backendMockTimeApiUrl: null,
+    });
+    expect(result.success).toBe(true);
+    expect(rolesInserted()).toEqual([]);
+  });
+
+  it("saves a General-tab edit of an environment without a backend", async () => {
+    withoutBackend();
+    // The built edit payload of an environment without a backend: the form
+    // (settings-form#environmentPayload) leaves the backend binding fields out
+    // and buildEnvironmentPayload always adds a null mock-time URL.
+    const payload = buildEnvironmentPayload(
+      {
+        hasDatabase: false,
+        hasFrontend: false,
+        dbPassword: "",
+        dbServerId: "",
+        dbServiceType: "docker",
+        dbServiceName: "",
+        dbType: "postgres",
+        dbName: "",
+        dbUser: "",
+        dbBackupPath: "",
+        dbKind: "",
+        databaseHostId: "",
+        dbRole: "",
+        dbPasswordVariable: "",
+        frontendServerId: "",
+        frontendServiceType: "docker",
+        frontendServiceName: "",
+        kind: "dev",
+        ownerId: "",
+        url: "",
+        backendMockTimeApiUrl: "",
+        backendMockTimeApiKey: "",
+        name: "Renamed",
+      },
+      "edit"
+    );
+    expect(payload.backendMockTimeApiUrl).toBeNull();
+    const result = await updateEnvironment(ENV_ID, payload);
+    expect(result.success).toBe(true);
+    expect(rolesInserted()).toEqual([]);
+  });
+
+  it("patches an existing backend as before", async () => {
+    const result = await updateEnvironment(ENV_ID, {
+      backendServiceName: "api2",
+    });
+    expect(result.success).toBe(true);
+    expect(rolesInserted()).toEqual([]);
+    const updatedRoles = state.calls
+      .filter((c) => c.op === "update" && Array.isArray(c.where))
+      .map((c) => (c.where as unknown[])[1]);
+    expect(updatedRoles).toEqual(["backend"]);
   });
 });
 

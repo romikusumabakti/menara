@@ -471,6 +471,22 @@ describe("updateEnvironment records its change", () => {
     });
   });
 
+  it("records a backend added on update as servicesAdded", async () => {
+    loaded.env = { ...stored, services: [] };
+    state.returned.push([{ id: ENV_ID, name: "ACME QA", slug: "acme" }]);
+    const result = await updateEnvironment(ENV_ID, {
+      name: "ACME QA",
+      backendServerId: SERVER_ID,
+      backendServiceType: "docker",
+      backendServiceName: "api",
+    });
+    expect(result.success).toBe(true);
+    expect(state.recorded[0]).toMatchObject({
+      action: "environment.updated",
+      data: { servicesAdded: "backend" },
+    });
+  });
+
   it("writes nothing when the environment is not found", async () => {
     loaded.env = undefined;
     const result = await updateEnvironment(ENV_ID, { name: "ACME QA" });

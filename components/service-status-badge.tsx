@@ -1,6 +1,7 @@
-import { CircleAlert, CircleHelp, Loader2 } from "lucide-react";
+import { CircleExclamationPoint, CircleQuestionMark } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
+import { Spinner } from "@/components/ui/spinner";
 import type { ServiceState } from "@/lib/services";
 
 export function ServiceStatusBadge({
@@ -14,7 +15,7 @@ export function ServiceStatusBadge({
   if (loading) {
     return (
       <Badge variant="secondary" className="gap-1">
-        <Loader2 className="size-3 animate-spin" />
+        <Spinner className="size-3" aria-hidden />
         {t("checking")}
       </Badge>
     );
@@ -41,14 +42,14 @@ export function ServiceStatusBadge({
   if (state === "not-found") {
     return (
       <Badge variant="destructive" className="gap-1">
-        <CircleAlert className="size-3" />
+        <CircleExclamationPoint className="size-3" />
         {t("notFound")}
       </Badge>
     );
   }
   return (
     <Badge variant="outline" className="gap-1">
-      <CircleHelp className="size-3" />
+      <CircleQuestionMark className="size-3" />
       {t("unknown")}
     </Badge>
   );

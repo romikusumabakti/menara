@@ -1,4 +1,4 @@
-import { RefreshCw, Trash2 } from "lucide-react";
+import { RefreshCw, Trash } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -169,7 +169,7 @@ export function MailInbox({ environmentId }: { environmentId: string }) {
               )
             }
           >
-            <Trash2 className="size-4" />
+            <Trash className="size-4" />
             {t("deleteSelected", { count: checked.size })}
           </Button>
         )}
@@ -186,7 +186,7 @@ export function MailInbox({ environmentId }: { environmentId: string }) {
               : confirmDelete({ scope: "all" }, t("deleteAllConfirm"))
           }
         >
-          <Trash2 className="size-4" />
+          <Trash className="size-4" />
           {query ? t("deleteMatching") : t("deleteAll")}
         </Button>
       </div>

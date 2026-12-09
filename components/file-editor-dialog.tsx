@@ -1,4 +1,4 @@
-import { FileWarning, Loader2 } from "lucide-react";
+import { FileExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -21,6 +21,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import type { ExplorerSource } from "@/lib/explorer";
 import type { ExplorerEntry } from "@/web/api/explorer";
@@ -142,7 +143,7 @@ export default function FileEditorDialog({
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
-                  <FileWarning />
+                  <FileExclamationPoint />
                 </EmptyMedia>
                 <EmptyTitle>{t("editUnavailable")}</EmptyTitle>
                 <EmptyDescription>{error}</EmptyDescription>
@@ -190,7 +191,7 @@ export default function FileEditorDialog({
               onClick={save}
               disabled={saving || loading || !!error || !dirty}
             >
-              {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+              {saving ? <Spinner aria-hidden /> : null}
               {tCommon("save")}
             </Button>
           </div>

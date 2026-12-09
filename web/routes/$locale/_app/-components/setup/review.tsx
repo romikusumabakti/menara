@@ -1,4 +1,4 @@
-import { CircleAlert, Loader2, Rocket } from "lucide-react";
+import { CircleExclamationPoint, Rocket } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import type { ProvisioningStepSpec } from "@/lib/provisioning/plan";
 import type { SetupIssue } from "@/lib/setup/schema";
 import { sectionOfField } from "@/lib/setup/sections";
@@ -74,7 +75,7 @@ export function SetupReview({
                   key={`${issue.field}:${issue.code}`}
                   className="flex items-start gap-2 text-sm text-destructive"
                 >
-                  <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                  <CircleExclamationPoint className="mt-0.5 size-4 shrink-0" />
                   <span>
                     <strong className="font-medium">
                       {tSections(sectionOfField(issue.field) ?? "general")}
@@ -93,7 +94,7 @@ export function SetupReview({
             role="alert"
             className="flex flex-wrap items-center gap-3 text-sm text-destructive"
           >
-            <CircleAlert className="size-4 shrink-0" />
+            <CircleExclamationPoint className="size-4 shrink-0" />
             <span>{t("previewFailed")}</span>
             {onRetry && (
               <Button
@@ -144,7 +145,7 @@ export function SetupReview({
         )}
         <Button type="button" disabled={blocked} onClick={onSubmit}>
           {submitting ? (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <Spinner data-icon="inline-start" aria-hidden />
           ) : (
             <Rocket data-icon="inline-start" />
           )}

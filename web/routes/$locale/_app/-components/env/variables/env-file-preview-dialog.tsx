@@ -1,5 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import { Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import {
+  CircleExclamationPoint,
+  RotateCw,
+  TriangleExclamationPoint,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -16,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -198,14 +203,14 @@ function PreviewBody({
       <div className="-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6">
         {preview.isPending && (
           <p className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" aria-hidden />
+            <Spinner aria-hidden />
             {t("loading")}
           </p>
         )}
 
         {preview.isError && (
           <Alert variant="destructive">
-            <TriangleAlert />
+            <CircleExclamationPoint />
             <AlertDescription>
               <p>{previewErrorText(preview.error)}</p>
               {mode === "enable" && <p>{t("stillOff")}</p>}
@@ -223,7 +228,7 @@ function PreviewBody({
 
         {enable.isError && (
           <Alert variant="destructive">
-            <TriangleAlert />
+            <CircleExclamationPoint />
             <AlertDescription>{switchErrorText(enable.error)}</AlertDescription>
           </Alert>
         )}
@@ -248,7 +253,7 @@ function PreviewBody({
       <DialogFooter>
         {preview.isError && (
           <Button variant="outline" onClick={load}>
-            <RefreshCw data-icon="inline-start" />
+            <RotateCw data-icon="inline-start" />
             {tCommon("tryAgain")}
           </Button>
         )}
@@ -261,7 +266,7 @@ function PreviewBody({
             onClick={() => enable.mutate(summary.changes)}
           >
             {enable.isPending && (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" aria-hidden />
             )}
             {t("enable")}
           </Button>
@@ -285,7 +290,7 @@ function PreviewSummary({
   if (summary.shared.length > 0) {
     return (
       <Alert variant="destructive">
-        <TriangleAlert />
+        <TriangleExclamationPoint />
         <AlertDescription>
           <p>{tVariables("sharedDeployDir")}</p>
           <p className="font-mono text-xs" dir="ltr">
@@ -298,14 +303,14 @@ function PreviewSummary({
   if (summary.clean) {
     return (
       <p className="flex items-center gap-2 text-muted-foreground">
-        {enabling && <Loader2 className="size-4 animate-spin" aria-hidden />}
+        {enabling && <Spinner aria-hidden />}
         {dirs.length === 0 ? t("noDirs") : t("noChanges")}
       </p>
     );
   }
   return (
     <Alert>
-      <TriangleAlert />
+      <TriangleExclamationPoint />
       <AlertDescription>
         {summary.changes > 0 && (
           <p>{t("changesWarning", { count: summary.changes })}</p>

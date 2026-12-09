@@ -631,7 +631,8 @@ describe("what needs a strong sign-in stands on a strong approval only", () => {
       kind: "qa",
       ownerId: null,
       url: null,
-      services: [],
+      // An environment made through the form always has a backend.
+      services: [{ role: "backend", serverId: "server-old" }],
     } as never);
     const mark = (scope: AccessScope, via: typeof VIA) =>
       environments.updateEnvironmentFor(scope, ENV_ID, { kind: "prod" }, via);

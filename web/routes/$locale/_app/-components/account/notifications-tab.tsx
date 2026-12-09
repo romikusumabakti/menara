@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BellOff, Loader2, Smartphone } from "lucide-react";
+import { BellOff, Smartphone } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -21,6 +21,7 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { useOptimisticPreference } from "@/hooks/use-optimistic-preference";
 import type { NotificationType } from "@/lib/db/schema";
@@ -278,7 +279,7 @@ function ThisDeviceCard({
                     onClick={sendTest}
                     disabled={busy !== null}
                   >
-                    {busy === "test" && <Loader2 className="animate-spin" />}
+                    {busy === "test" && <Spinner aria-hidden />}
                     {t("sendTest")}
                   </Button>
                   <Button
@@ -286,13 +287,13 @@ function ThisDeviceCard({
                     onClick={disable}
                     disabled={busy !== null}
                   >
-                    {busy === "toggle" && <Loader2 className="animate-spin" />}
+                    {busy === "toggle" && <Spinner aria-hidden />}
                     {t("disable")}
                   </Button>
                 </>
               ) : (
                 <Button onClick={enable} disabled={busy !== null}>
-                  {busy === "toggle" && <Loader2 className="animate-spin" />}
+                  {busy === "toggle" && <Spinner aria-hidden />}
                   {t("enable")}
                 </Button>
               )}

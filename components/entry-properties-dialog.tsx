@@ -1,4 +1,3 @@
-import { Loader2 } from "lucide-react";
 import * as React from "react";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
@@ -10,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import type { ExplorerSource } from "@/lib/explorer";
 import { DATE_TIME_SECONDS } from "@/lib/format-date";
 import { formatBytes } from "@/lib/utils";
@@ -100,7 +100,7 @@ export default function EntryPropertiesDialog({
                 onClick={calculate}
                 disabled={counting}
               >
-                {counting ? <Loader2 className="animate-spin" /> : null}
+                {counting ? <Spinner aria-hidden /> : null}
                 {t("calculateSize")}
               </Button>
             )}

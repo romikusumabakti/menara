@@ -19,7 +19,7 @@ import {
   type ColumnVisibilityState as VisibilityState,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, ArrowUp, ChevronsUpDown, Settings2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, Columns3 } from "lucide-react";
 import type { Column } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 import {
@@ -953,7 +953,7 @@ export function DataTable<TData extends RowData>({
               {/* Column visibility only applies to the table layout; on the
                   card layout (narrow screens) there are no columns to toggle,
                   so the control is hidden there via CSS. */}
-              <Settings2 className="size-4" />
+              <Columns3 className="size-4" />
               {t("columns")}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

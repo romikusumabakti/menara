@@ -359,3 +359,26 @@ test("one target: no tab list", async ({ page }) => {
   await expect(rowFor(page, "v2")).toBeVisible();
   await expect(page.getByRole("tablist")).toHaveCount(0);
 });
+
+test("lock deploys without a reason, then see who locked and until when", async ({
+  page,
+}) => {
+  await page.goto(tabsUrl());
+  await page.getByRole("button", { name: "Lock deploys" }).click();
+  const dialog = page.getByRole("dialog", { name: "Lock deploys" });
+  await expect(dialog.getByLabel("Reason (optional)")).toHaveValue("");
+  await dialog.getByRole("button", { name: "Lock deploys" }).click();
+  await expect(page.getByText("Deploys locked.")).toBeVisible();
+  try {
+    await expect(
+      page.getByRole("button", { name: "Locked", exact: true })
+    ).toBeVisible();
+    // The disabled Deploy hint reads "Locked by <name> until <time>".
+    await expect(
+      page.locator('[data-slot="deploy-actions-reason"]').first()
+    ).toContainText(/^Locked by .+ until /);
+  } finally {
+    await page.getByRole("button", { name: "Unlock", exact: true }).click();
+    await expect(page.getByText("Deploys unlocked.")).toBeVisible();
+  }
+});

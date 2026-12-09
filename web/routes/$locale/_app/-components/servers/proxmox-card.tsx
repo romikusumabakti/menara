@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, TriangleAlert } from "lucide-react";
+import { ExternalLink, TriangleExclamationPoint } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -203,7 +203,7 @@ function LinkedGuest({
       )}
       {drift ? (
         <Alert>
-          <TriangleAlert />
+          <TriangleExclamationPoint />
           <AlertTitle>{t("driftTitle")}</AlertTitle>
           <AlertDescription>
             <p>

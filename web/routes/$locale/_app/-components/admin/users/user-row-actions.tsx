@@ -2,7 +2,7 @@ import {
   ImageOff,
   Pencil,
   ShieldOff,
-  Trash2,
+  Trash,
   UserCog,
   UserX,
 } from "lucide-react";
@@ -90,7 +90,7 @@ export function UserRowActions({
   if (perms.canDelete) {
     items.push({
       label: tCommon("delete"),
-      icon: Trash2,
+      icon: Trash,
       destructive: true,
       disabled: isSelf,
       disabledReason: t("cannotDeleteSelf"),

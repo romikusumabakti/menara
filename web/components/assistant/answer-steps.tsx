@@ -1,10 +1,9 @@
 import {
   ChevronRight,
-  Loader2,
+  CircleX,
   ShieldCheck,
-  ShieldQuestion,
+  ShieldQuestionMark,
   ShieldX,
-  TriangleAlert,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
@@ -13,6 +12,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Spinner } from "@/components/ui/spinner";
 import type { ToolPartOutput } from "@/lib/assistant/turn-parts";
 import { type AnswerStep, type ToolPart, toolSubject } from "./answer-layout";
 import { toolLabel } from "./tool-label";
@@ -65,12 +65,10 @@ function ToolChip({ tool, pending }: { tool: ToolPart; pending: boolean }) {
       title={refusal ?? undefined}
       className="flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs text-muted-foreground"
     >
-      {running && <Loader2 className="size-3 animate-spin" aria-hidden />}
-      {failed && (
-        <TriangleAlert className="size-3 text-destructive" aria-hidden />
-      )}
+      {running && <Spinner className="size-3" aria-hidden />}
+      {failed && <CircleX className="size-3 text-destructive" aria-hidden />}
       {tool.state === "approval-requested" && (
-        <ShieldQuestion className="size-3" aria-hidden />
+        <ShieldQuestionMark className="size-3" aria-hidden />
       )}
       {denied && <ShieldX className="size-3 text-destructive" aria-hidden />}
       {tool.approval?.approved === true && !failed && (

@@ -39,7 +39,41 @@ export const lockExpirySchema = z.coerce.date().refine(
   { message: "Expiry must be in the future and within 7 days" }
 );
 
-export const lockReasonSchema = z.string().trim().min(1).max(LOCK_REASON_MAX);
+// Optional: omitted or blank is no reason (null).
+export const lockReasonSchema = z
+  .string()
+  .trim()
+  .max(LOCK_REASON_MAX)
+  .optional()
+  .transform((reason) => reason || null);
+
+// A force unlock always says why (it goes to the activity log).
+export const forceUnlockReasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(LOCK_REASON_MAX);
+
+/** The `deploys.lock` messages lockHoldText needs. */
+export type LockHoldTranslator = (
+  key: "lockedUntil",
+  values: { name: string; expiresAt: Date }
+) => string;
+
+/**
+ * What a lock holds deploys for: its reason, or without one who locked it and
+ * until when. `t` is a translator for the `deploys.lock` namespace (web
+ * useTranslations or the server's); it formats the time in its own zone.
+ */
+export function lockHoldText(
+  lock: { reason: string | null; lockedByName: string; expiresAt: Date },
+  t: LockHoldTranslator
+): string {
+  return (
+    lock.reason ??
+    t("lockedUntil", { name: lock.lockedByName, expiresAt: lock.expiresAt })
+  );
+}
 
 // An expired lock no longer blocks, even before the sweep deletes it.
 export function isLockActive(

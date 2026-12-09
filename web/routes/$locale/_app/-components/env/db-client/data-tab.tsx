@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, RefreshCw, Table2 } from "lucide-react";
+import { Eye, RotateCw, Table2 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -375,7 +375,7 @@ function ObjectTree({
                 disabled={objects.isFetching}
                 onClick={() => void objects.refetch()}
               >
-                <RefreshCw data-icon="inline-start" />
+                <RotateCw data-icon="inline-start" />
                 {t("retry")}
               </Button>
             </div>

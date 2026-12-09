@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { CircleCheck, CircleX } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
@@ -566,9 +567,7 @@ export function ServerForm({
             onClick={onTest}
             disabled={!canTest}
           >
-            {testState.kind === "testing" ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : null}
+            {testState.kind === "testing" ? <Spinner aria-hidden /> : null}
             {t("testConnection")}
           </Button>
           <TestStatus state={testState} t={t} />
@@ -609,14 +608,14 @@ function TestStatus({
   if (state.kind === "ok") {
     return (
       <span className="text-sm text-success inline-flex items-center gap-1">
-        <CheckCircle2 className="size-4" />
+        <CircleCheck className="size-4" />
         {t("testSuccess")}
       </span>
     );
   }
   return (
     <span className="text-sm text-destructive inline-flex items-center gap-1 break-all">
-      <XCircle className="size-4 shrink-0" />
+      <CircleX className="size-4 shrink-0" />
       <span>
         {t("testFailed")}: {state.message}
       </span>
@@ -658,7 +657,7 @@ function KeyInstall({
             <CopyButton value={key.data.publicKey} />
           </div>
         ) : (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <Spinner className="text-muted-foreground" />
         )}
       </div>
       {sshFrom}
@@ -682,7 +681,7 @@ function KeyInstall({
             <CopyButton value={line.data.command} />
           </div>
         ) : (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <Spinner className="text-muted-foreground" />
         )}
       </div>
     </div>

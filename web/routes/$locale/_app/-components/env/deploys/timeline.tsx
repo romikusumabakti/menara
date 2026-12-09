@@ -1,11 +1,10 @@
 import {
-  CheckCircle2,
+  BadgeCheck,
   ChevronDown,
-  CircleAlert,
-  History,
-  Loader2,
+  CircleCheck,
+  CircleX,
   Lock,
-  ShieldCheck,
+  RotateCcwClock,
   SkipForward,
 } from "lucide-react";
 import * as React from "react";
@@ -19,6 +18,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { DeployTargetState } from "@/web/api/deploys";
 import {
@@ -334,7 +334,7 @@ function RowStatus({
         return (
           <>
             <Badge className="border-transparent bg-success/15 text-success">
-              <CheckCircle2 data-icon="inline-start" />
+              <CircleCheck data-icon="inline-start" />
               {t("row.live")}
             </Badge>
             <LaterFailure row={row} onViewLog={onViewLog} />
@@ -344,7 +344,7 @@ function RowStatus({
         return (
           <>
             <Badge variant="secondary">
-              <History data-icon="inline-start" />
+              <RotateCcwClock data-icon="inline-start" />
               {t("row.previous")}
             </Badge>
             <LaterFailure row={row} onViewLog={onViewLog} />
@@ -354,7 +354,7 @@ function RowStatus({
         return (
           <>
             <Badge variant="secondary">
-              <ShieldCheck data-icon="inline-start" />
+              <BadgeCheck data-icon="inline-start" />
               {t("row.lastGood")}
             </Badge>
             <LaterFailure row={row} onViewLog={onViewLog} />
@@ -363,7 +363,7 @@ function RowStatus({
       case "queued":
         return (
           <Badge className={INFO_BADGE}>
-            <Loader2 data-icon="inline-start" className="animate-spin" />
+            <Spinner data-icon="inline-start" aria-hidden />
             {t("row.queued")}
           </Badge>
         );
@@ -371,7 +371,7 @@ function RowStatus({
         return (
           <>
             <Badge className={INFO_BADGE}>
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" aria-hidden />
               <DeployingLabel deployment={row.subject} />
             </Badge>
             {viewLog}
@@ -388,7 +388,7 @@ function RowStatus({
         return (
           <>
             <Badge variant="destructive">
-              <CircleAlert data-icon="inline-start" />
+              <CircleX data-icon="inline-start" />
               {t("row.failed")}
             </Badge>
             {viewLog}
@@ -405,7 +405,7 @@ function RowStatus({
         return (
           <>
             <Badge variant="secondary">
-              <CheckCircle2 data-icon="inline-start" />
+              <CircleCheck data-icon="inline-start" />
               {t("row.deployedEarlier")}
             </Badge>
             <LaterFailure row={row} onViewLog={onViewLog} />
@@ -447,7 +447,7 @@ function LaterFailure({
       data-slot="row-later-failure"
       className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"
     >
-      <StatusLine icon={CircleAlert} className="text-destructive">
+      <StatusLine icon={CircleX} className="text-destructive">
         {t("row.redeployFailed")}
       </StatusLine>
       {d.runId && (
@@ -583,21 +583,21 @@ function DeploymentStatusBadge({ status }: { status: Deployment["status"] }) {
     case "success":
       return (
         <Badge className="bg-success/15 text-success border-transparent">
-          <CheckCircle2 data-icon="inline-start" />
+          <CircleCheck data-icon="inline-start" />
           {label}
         </Badge>
       );
     case "failed":
       return (
         <Badge variant="destructive">
-          <CircleAlert data-icon="inline-start" />
+          <CircleX data-icon="inline-start" />
           {label}
         </Badge>
       );
     case "running":
       return (
         <Badge variant="secondary">
-          <Loader2 data-icon="inline-start" className="animate-spin" />
+          <Spinner data-icon="inline-start" aria-hidden />
           {label}
         </Badge>
       );

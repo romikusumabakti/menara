@@ -23,6 +23,7 @@ const {
   heartbeatDeployment,
   insertDeployLock,
   listServicesInDeployDir,
+  lockCancelNote,
   placeDeployment,
   placeDeploymentIfFlagged,
   releaseDeployLock,
@@ -970,5 +971,26 @@ describe("placement and release while a teardown is under way", () => {
     } finally {
       guard.blocks = false;
     }
+  });
+});
+
+describe("lockCancelNote", () => {
+  const expiresAt = new Date("2026-11-05T10:00:00Z");
+
+  it("names the locker and the reason", () => {
+    expect(
+      lockCancelNote({ lockerName: "Alex Doe", reason: "UAT", expiresAt })
+    ).toBe("Canceled: deploys locked by Alex Doe — UAT");
+  });
+
+  it("names the locker and the until-time when there is no reason", () => {
+    expect(
+      lockCancelNote({ lockerName: "Alex Doe", reason: null, expiresAt })
+    ).toBe(
+      "Canceled: deploys locked by Alex Doe until 2026-11-05T10:00:00.000Z"
+    );
+    expect(lockCancelNote({ lockerName: null, reason: null, expiresAt })).toBe(
+      "Canceled: deploys locked by a former user until 2026-11-05T10:00:00.000Z"
+    );
   });
 });

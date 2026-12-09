@@ -5,8 +5,9 @@ import {
   KeyRound,
   Plus,
   RefreshCw,
+  RotateCw,
   Scissors,
-  Trash2,
+  Trash,
   Undo2,
 } from "lucide-react";
 import * as React from "react";
@@ -477,7 +478,7 @@ export function DataGrid({
             size="sm"
             onClick={() => void pages.refetch()}
           >
-            <RefreshCw data-icon="inline-start" />
+            <RotateCw data-icon="inline-start" />
             {t("retry")}
           </Button>
         </div>
@@ -665,13 +666,13 @@ const RowMenu = React.memo(function RowMenu({ row }: { row: GridRow }) {
         row.isNew
           ? {
               label: t("removeNewRow"),
-              icon: Trash2,
+              icon: Trash,
               onSelect: () => grid.removeInsert(row.id),
             }
           : grid.editable && row.key
             ? {
                 label: deleted ? t("keepRow") : t("deleteRow"),
-                icon: deleted ? Undo2 : Trash2,
+                icon: deleted ? Undo2 : Trash,
                 onSelect: () => grid.toggleDelete(row),
               }
             : undefined

@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   ChevronDown,
-  History,
-  RotateCcw,
-  Trash2,
+  RotateCcwClock,
+  Trash,
+  TriangleExclamationPoint,
+  Undo2,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -208,7 +208,7 @@ export function PreviousCopySection({
       disabled={busy || !canDelete}
       onClick={onDelete}
     >
-      <Trash2 className="size-4" />
+      <Trash className="size-4" />
       {t("deletePrevious")}
     </Button>
   );
@@ -220,7 +220,7 @@ export function PreviousCopySection({
       )}
       {needsReview ? (
         <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+          <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0 text-amber-600" />
           <p>
             {t("needsReviewWarning", {
               database,
@@ -238,7 +238,7 @@ export function PreviousCopySection({
               disabled={busy || !canDrop}
               onClick={onAdopt}
             >
-              <History className="size-4" />
+              <RotateCcwClock className="size-4" />
               {t("adoptButton")}
             </Button>
           </div>
@@ -266,7 +266,7 @@ export function PreviousCopySection({
               disabled={busy || !canRestore}
               onClick={onUndo}
             >
-              <RotateCcw className="size-4" />
+              <Undo2 className="size-4" />
               {restoreAs
                 ? t("restorePreviousAs", { database })
                 : t("undoRestore")}
@@ -299,7 +299,7 @@ export function OrphanedCopyRow({
   return (
     <li className="flex flex-col gap-2 px-3 py-2 text-sm">
       <div className="flex items-center gap-2">
-        <History className="size-4 shrink-0 text-muted-foreground" />
+        <RotateCcwClock className="size-4 shrink-0 text-muted-foreground" />
         <code className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">
           {t("droppedName", { database })}
         </code>

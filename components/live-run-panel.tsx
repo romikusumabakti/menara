@@ -1,10 +1,10 @@
 import {
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  CircleAlert,
-  Loader2,
-  RotateCcw,
+  CircleCheck,
+  CircleExclamationPoint,
+  CircleX,
+  RotateCw,
   Terminal,
   X,
 } from "lucide-react";
@@ -13,6 +13,7 @@ import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { cn } from "@/lib/utils";
@@ -237,7 +238,7 @@ export function LiveRunPanel({
           <StatusBadge status={status} t={t} />
           {onRetry && status === "failed" && (
             <Button variant="outline" size="sm" onClick={onRetry}>
-              <RotateCcw className="size-3.5" />
+              <RotateCw className="size-3.5" />
               {t("retry")}
             </Button>
           )}
@@ -268,14 +269,14 @@ export function LiveRunPanel({
 
       {reconnecting && status === "started" && (
         <div className="px-4 py-2 text-xs text-muted-foreground border-b flex items-center gap-2">
-          <Loader2 className="size-3 animate-spin shrink-0" />
+          <Spinner className="size-3 shrink-0" aria-hidden />
           {t("reconnecting")}
         </div>
       )}
 
       {streamError && (
         <div className="px-4 py-3 text-sm text-destructive border-b flex items-center gap-2">
-          <CircleAlert className="size-4 shrink-0" />
+          <CircleExclamationPoint className="size-4 shrink-0" />
           {streamError}
         </div>
       )}
@@ -283,7 +284,7 @@ export function LiveRunPanel({
       {snapshot?.errorMessage && (
         <div className="px-4 py-3 text-sm border-b bg-destructive/5 text-destructive">
           <div className="flex items-start gap-2">
-            <CircleAlert className="size-4 shrink-0 mt-0.5" />
+            <CircleExclamationPoint className="size-4 shrink-0 mt-0.5" />
             <div className="flex flex-col gap-1 min-w-0 flex-1">
               <span className="font-medium">{t("errorLabel")}</span>
               <code className="font-mono text-sm break-all">
@@ -331,10 +332,10 @@ export function LiveRunPanel({
 
 function StatusIcon({ status }: { status: TaskStatus }) {
   if (status === "success")
-    return <CheckCircle2 className="size-5 text-success shrink-0" />;
+    return <CircleCheck className="size-5 text-success shrink-0" />;
   if (status === "failed")
-    return <CircleAlert className="size-5 text-destructive shrink-0" />;
-  return <Loader2 className="size-5 text-primary animate-spin shrink-0" />;
+    return <CircleX className="size-5 text-destructive shrink-0" />;
+  return <Spinner className="size-5 text-primary shrink-0" aria-hidden />;
 }
 
 function StatusBadge({

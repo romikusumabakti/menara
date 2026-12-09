@@ -1,7 +1,8 @@
-import { FileText, ImageIcon, Loader2, X } from "lucide-react";
+import { FileText, ImageIcon, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Progress } from "@/components/ui/progress";
+import { Spinner } from "@/components/ui/spinner";
 import { MAX_UPLOADS_PER_QUESTION } from "@/lib/assistant/upload-types";
 import { cn, formatBytes } from "@/lib/utils";
 import {
@@ -108,10 +109,7 @@ export function FileChips({
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 {f.status === "uploading" ? (
-                  <Loader2
-                    className="size-3.5 shrink-0 animate-spin"
-                    aria-hidden
-                  />
+                  <Spinner className="size-3.5 shrink-0" aria-hidden />
                 ) : f.image ? (
                   <ImageIcon className="size-3.5 shrink-0" aria-hidden />
                 ) : (

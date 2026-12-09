@@ -1,5 +1,6 @@
 import {
   ChevronsUpDown,
+  FaceSlightlySmiling,
   IdCard,
   Info,
   Languages,
@@ -7,7 +8,6 @@ import {
   Monitor,
   Moon,
   Shapes,
-  Smile,
   Sun,
   UserRound,
 } from "lucide-react";
@@ -160,13 +160,13 @@ export function UserMenu({
                     {user.status.emoji}
                   </span>
                 ) : (
-                  <Smile />
+                  <FaceSlightlySmiling />
                 )}
                 <span className="truncate">{user.status.text}</span>
               </>
             ) : (
               <>
-                <Smile />
+                <FaceSlightlySmiling />
                 <span className="text-muted-foreground">{t("setStatus")}</span>
               </>
             )}

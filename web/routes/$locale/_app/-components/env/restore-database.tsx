@@ -1,4 +1,4 @@
-import { ChevronDown, RotateCcw } from "lucide-react";
+import { ArchiveArrowUp, ChevronDown } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -267,7 +267,7 @@ export function RestoreDatabase({
               onClick={onRestore}
               className="shrink-0"
             >
-              <RotateCcw className="size-4" />
+              <ArchiveArrowUp className="size-4" />
               {submitting ? t("queuing") : t("restore")}
             </Button>
           </div>

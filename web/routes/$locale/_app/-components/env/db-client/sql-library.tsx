@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { History } from "lucide-react";
+import { RotateCcwClock } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -134,7 +134,7 @@ function HistoryList({
   if (entries.length === 0) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <History className="size-4" />
+        <RotateCcwClock className="size-4" />
         {t("noHistory")}
       </p>
     );

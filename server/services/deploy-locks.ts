@@ -11,6 +11,7 @@ import {
   canLock,
   canUnlock,
   defaultLockExpiry,
+  forceUnlockReasonSchema,
   isLockActive,
   lockExpirySchema,
   lockReasonSchema,
@@ -34,13 +35,14 @@ import { requireApprovedOrgPermissionIn } from "@/server/services/database-actor
 // - unlock: whoever set the lock and the environment's owner — not other
 //   engineers;
 // - force-unlock, with a reason: org admins (integration:manage).
+// A lock's own reason is optional (null without one).
 // Ownership is read on every request, so a former owner loses lock rights at
 // once; a lock they set stays until it is unlocked or expires.
 
 export type DeployLockState = {
   lock: {
     lockedBy: { id: string; name: string } | null;
-    reason: string;
+    reason: string | null;
     expiresAt: Date;
   } | null;
   heldCount: number;
@@ -51,8 +53,12 @@ export async function deployLockedMessage(
   lock: Pick<DeployLockWithLocker, "lockerName" | "reason" | "expiresAt">
 ): Promise<string> {
   const t = await getServerTranslator("actionErrors");
+  const name = lock.lockerName ?? t("deployLockHolderUnknown");
+  if (lock.reason === null) {
+    return t("deployLockedNoReason", { name, expiresAt: lock.expiresAt });
+  }
   return t("deployLocked", {
-    name: lock.lockerName ?? t("deployLockHolderUnknown"),
+    name,
     reason: lock.reason,
     expiresAt: lock.expiresAt,
   });
@@ -134,9 +140,11 @@ export async function getDeployLockStateFor(
 
 /**
  * Locks the environment's deploys, or changes the reason and expiry of a lock
- * the caller may unlock. The expiry defaults to 17:00 Asia/Jakarta (now + 2 h
- * after 16:00), at most 7 days ahead. An expired lock still in place is
- * released first, so its held builds deploy as they would have on the sweep.
+ * the caller may unlock. The reason is optional: blank is none, and when
+ * changing a lock an omitted reason keeps the current one. The expiry
+ * defaults to 17:00 Asia/Jakarta (now + 2 h after 16:00), at most 7 days
+ * ahead. An expired lock still in place is released first, so its held
+ * builds deploy as they would have on the sweep.
  */
 export async function lockEnvironment(
   environmentId: string,
@@ -172,7 +180,7 @@ export async function lockEnvironmentFor(
     if (!parsed.success) badRequest(t("deployLockExpiryInvalid"));
     expiresAt = parsed.data;
   }
-  const lock = { reason: reason.data, expiresAt };
+  let lock = { reason: reason.data, expiresAt };
 
   let action = "deployLock.locked";
   const existing = await getDeployLock(environmentId);
@@ -182,6 +190,8 @@ export async function lockEnvironmentFor(
         message: await deployLockedMessage(existing),
       });
     }
+    // An omitted reason keeps the current one; a blank one clears it.
+    if (input.reason === undefined) lock = { ...lock, reason: existing.reason };
     if (!(await updateDeployLock(environmentId, existing.createdAt, lock))) {
       throw new HTTPException(409, { message: t("deployLockChanged") });
     }
@@ -216,7 +226,8 @@ export async function lockEnvironmentFor(
     entityId: environmentId,
     data: {
       environment: environment.name,
-      reason: lock.reason,
+      // Left out without a reason rather than stored as null.
+      ...(lock.reason !== null && { reason: lock.reason }),
       expiresAt: lock.expiresAt.toISOString(),
       ...viaActivityData(via),
     },
@@ -316,7 +327,7 @@ async function forceUnlock(
   via: WriteVia | undefined
 ): Promise<{ queued: string[] }> {
   const t = await getServerTranslator("actionErrors");
-  const reason = lockReasonSchema.safeParse(input.reason);
+  const reason = forceUnlockReasonSchema.safeParse(input.reason);
   if (!reason.success) {
     badRequest(
       t("deployForceUnlockReasonRequired"),

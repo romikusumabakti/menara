@@ -1,7 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
-import { PageHeader } from "@/components/page-header";
 import { canProject } from "@/lib/permissions";
 import {
   listAllIssuesInfiniteQuery,
@@ -88,17 +87,16 @@ function ProjectIssuesPage() {
   });
 
   return (
-    <>
-      <PageHeader title={t("title")} subtitle={t("subtitle")} />
-      {/* Issues are project-level, so no environment is preselected. */}
-      <IssuesClient
-        projectId={project.id}
-        projectKey={project.key}
-        currentEnvironmentId=""
-        canCreate={canCreate}
-        users={users}
-        search={search}
-      />
-    </>
+    // Issues are project-level, so no environment is preselected.
+    <IssuesClient
+      title={t("title")}
+      subtitle={t("subtitle")}
+      projectId={project.id}
+      projectKey={project.key}
+      currentEnvironmentId=""
+      canCreate={canCreate}
+      users={users}
+      search={search}
+    />
   );
 }

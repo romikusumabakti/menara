@@ -4,7 +4,7 @@ import {
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { CircleDot, Trash2 } from "lucide-react";
+import { CircleDot, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -569,7 +569,7 @@ function GlobalIssuesClient({
                 className="text-destructive"
                 onClick={() => onBulkDelete(ids, clearSelection)}
               >
-                <Trash2 className="size-4" />
+                <Trash className="size-4" />
                 {tCommon("delete")}
               </Button>
             </>

@@ -1,4 +1,4 @@
-import { Bookmark, ChevronDown, Trash2 } from "lucide-react";
+import { Bookmark, ChevronDown, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -156,7 +156,7 @@ export function IssuesSavedViews({
                       className="text-muted-foreground hover:text-destructive"
                       onClick={() => onDelete(v)}
                     >
-                      <Trash2 className="size-4" />
+                      <Trash className="size-4" />
                     </Button>
                   </TooltipHint>
                 </li>

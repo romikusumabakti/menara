@@ -5,12 +5,11 @@ import {
   FileText,
   KeyRound,
   ListPlus,
-  Loader2,
   Lock,
   Pencil,
   Plus,
   RefreshCw,
-  Trash2,
+  Trash,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -35,6 +34,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import { Spinner } from "@/components/ui/spinner";
 import { facetFilterFn } from "@/lib/facet-filter";
 import { canOrg } from "@/lib/permissions";
 import { useMe } from "@/web/api/session";
@@ -287,7 +287,7 @@ export function VariablesClient({
               onClick={onReveal}
             >
               {busy === "reveal" ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <Spinner data-icon="inline-start" aria-hidden />
               ) : revealed ? (
                 <EyeOff data-icon="inline-start" />
               ) : (
@@ -304,7 +304,7 @@ export function VariablesClient({
               onClick={() => onApplyTemplate()}
             >
               {busy === "template" ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <Spinner data-icon="inline-start" aria-hidden />
               ) : (
                 <ListPlus data-icon="inline-start" />
               )}
@@ -508,7 +508,7 @@ function VariableActions({
           : []),
         {
           label: t("delete"),
-          icon: Trash2,
+          icon: Trash,
           onSelect: onDelete,
           destructive: true,
           disabled: variable.escrow,

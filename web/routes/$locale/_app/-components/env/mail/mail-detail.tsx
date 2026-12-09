@@ -1,4 +1,4 @@
-import { Download, Paperclip, Trash2 } from "lucide-react";
+import { Download, Paperclip, Trash } from "lucide-react";
 import { useEffect, useEffectEvent, useState, useTransition } from "react";
 import { useFormatter, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -151,7 +151,7 @@ export function MailDetailPane({
             onClick={() => onDelete(message.ID)}
             aria-label={t("delete")}
           >
-            <Trash2 className="size-4" />
+            <Trash className="size-4" />
           </Button>
         </TooltipHint>
       </div>

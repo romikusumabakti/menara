@@ -1,11 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import {
+  ExternalLink,
   Mail,
   MessageSquare,
   Pencil,
   Settings,
-  SquareArrowOutUpRight,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
 import { CopyButton } from "@/components/copy-button";
@@ -211,7 +211,7 @@ function PersonPage() {
                     <a href={card.jiraUrl} target="_blank" rel="noreferrer" />
                   }
                 >
-                  <SquareArrowOutUpRight />
+                  <ExternalLink />
                   {t("jira")}
                 </Button>
               )}

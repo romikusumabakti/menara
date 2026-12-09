@@ -6,8 +6,7 @@ import {
   CircleX,
   DatabaseBackup,
   KeyRound,
-  Loader2,
-  TriangleAlert,
+  TriangleExclamationPoint,
 } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -41,6 +40,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -96,7 +96,7 @@ export function BackupsTab() {
     <div className="flex flex-col gap-4">
       {data.destination === null && (
         <Alert>
-          <TriangleAlert className="text-amber-600 dark:text-amber-500" />
+          <TriangleExclamationPoint className="text-amber-600 dark:text-amber-500" />
           <AlertTitle>{t("notOffsiteTitle")}</AlertTitle>
           <AlertDescription>{t("notOffsiteDescription")}</AlertDescription>
         </Alert>
@@ -167,9 +167,7 @@ function VerifyKey() {
           variant="outline"
           disabled={checking || !key.trim()}
         >
-          {checking && (
-            <Loader2 data-icon="inline-start" className="animate-spin" />
-          )}
+          {checking && <Spinner data-icon="inline-start" aria-hidden />}
           {t("verifyKey")}
         </Button>
       </div>
@@ -267,7 +265,7 @@ function SettingsCard({ data }: { data: InstanceBackupsData }) {
             disabled={running}
           >
             {running ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" aria-hidden />
             ) : (
               <DatabaseBackup data-icon="inline-start" />
             )}
@@ -362,9 +360,7 @@ function SettingsCard({ data }: { data: InstanceBackupsData }) {
               {tCommon("cancel")}
             </Button>
             <Button type="submit" disabled={loading}>
-              {loading && (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-              )}
+              {loading && <Spinner data-icon="inline-start" aria-hidden />}
               {tCommon("save")}
             </Button>
           </div>

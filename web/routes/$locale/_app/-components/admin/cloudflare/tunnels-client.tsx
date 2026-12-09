@@ -1,4 +1,4 @@
-import { Cloud, Pencil, Plus, Trash2 } from "lucide-react";
+import { Cloud, Pencil, Plus, Trash } from "lucide-react";
 import * as React from "react";
 import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
@@ -135,7 +135,7 @@ export function TunnelsClient({
             items={[
               {
                 label: tCommon("delete"),
-                icon: Trash2,
+                icon: Trash,
                 destructive: true,
                 onSelect: () => onDelete(row.original),
               },

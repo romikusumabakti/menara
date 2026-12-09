@@ -1,13 +1,9 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { ChevronRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useTranslations } from "use-intl";
-import { EnvironmentHost, urlHost } from "@/components/nav/environment-host";
-import { EnvironmentOwner } from "@/components/nav/environment-owner";
-import { EnvironmentStatusDot } from "@/components/nav/environment-status-dot";
-import { EnvironmentUrlButton } from "@/components/nav/environment-url";
+import { ENV_ROW_GRID, EnvironmentRowList } from "@/components/environment-row";
 import { PageHeader } from "@/components/page-header";
-import { RelativeTime } from "@/components/relative-time";
 import { PageHeaderSkeleton } from "@/components/skeletons/page-header-skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +17,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link, redirect } from "@/i18n/navigation";
 import { canProject, SETUP_PERMISSIONS } from "@/lib/permissions";
-import { cn } from "@/lib/utils";
 import {
   getMyProjectAccessQuery,
   getProjectByKeyWithEnvironmentsQuery,
@@ -83,10 +78,7 @@ export const Route = createFileRoute("/$locale/_app/$projectKey/")({
 
 function ProjectOverviewPage() {
   const { projectKey } = Route.useParams();
-  const t = useTranslations("home");
   const tOv = useTranslations("projectOverview");
-  const tDash = useTranslations("dashboard");
-  const tKinds = useTranslations("environmentKinds");
   const project = useSuspenseQuery(
     getProjectByKeyWithEnvironmentsQuery(projectKey)
   ).data;
@@ -101,10 +93,6 @@ function ProjectOverviewPage() {
   // Engineers set environments up on the project's servers (the page
   // offers only the ones they may place on).
   const canCreateEnvironment = canProject(role, SETUP_PERMISSIONS);
-
-  const environments = [...project.environments].sort((a, b) =>
-    a.name.localeCompare(b.name)
-  );
 
   return (
     <>
@@ -129,8 +117,8 @@ function ProjectOverviewPage() {
         }
       />
 
-      <div className="flex flex-1 min-h-0 flex-col gap-4">
-        {environments.length === 0 ? (
+      <div className="flex flex-col gap-4">
+        {project.environments.length === 0 ? (
           <Empty className="shrink-0 flex-none border border-dashed">
             <EmptyHeader>
               <EmptyTitle>{tOv("noEnvironments")}</EmptyTitle>
@@ -140,85 +128,15 @@ function ProjectOverviewPage() {
             </EmptyHeader>
           </Empty>
         ) : (
-          // The card grid is the scroll box — there is nothing above it in
-          // this panel to keep pinned. `content-start` because a grid that is
-          // taller than its rows stretches them by default, which would blow
-          // up the cards to fill the panel when there are only a few. The
-          // scroll box clips at its padding box, so `p-1` (canceled by
-          // `-m-1`) keeps the cards' outside ring and hover shadow visible.
-          <div className="grid content-start flex-1 min-h-0 -m-1 grid-cols-1 gap-4 overflow-y-auto p-1 sm:grid-cols-2 lg:grid-cols-3">
-            {environments.map((env) => {
-              const activity = lastActivity[env.id] ?? null;
-              // The name link stretches over the whole card (after:inset-0),
-              // so the card is one click target; the URL button sits above
-              // it (z-10) and opens the app instead.
-              return (
-                <div key={env.id} className="group relative">
-                  <Card className="h-full py-0 group-hover:ring-primary/50 group-hover:shadow-sm transition-all">
-                    <CardContent className="p-4 flex flex-col gap-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex flex-1 items-center gap-2 min-w-0">
-                          <EnvironmentStatusDot
-                            activity={lastActivity[env.id] ?? null}
-                            href={`/${project.key}/${env.slug}`}
-                          />
-                          <Link
-                            href={`/${project.key}/${env.slug}`}
-                            // With a host beside it the name keeps up to 60%
-                            // and the host takes the rest; alone it may use
-                            // the whole row.
-                            className={cn(
-                              urlHost(env.url)
-                                ? "max-w-[60%] shrink-0"
-                                : "min-w-0",
-                              "font-medium truncate after:absolute after:inset-0 after:rounded-xl focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
-                            )}
-                          >
-                            {env.name}
-                          </Link>
-                          <EnvironmentUrlButton
-                            url={env.url}
-                            className="relative z-10"
-                          />
-                          <EnvironmentHost url={env.url} className="flex-1" />
-                          {env.kind ? (
-                            <Badge
-                              variant="outline"
-                              className="text-[10px] uppercase shrink-0"
-                            >
-                              {tKinds(env.kind)}
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <ChevronRight className="pointer-events-none size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
-                      </div>
-                      {env.dbType ? (
-                        <div className="flex items-center gap-2 text-sm min-w-0">
-                          <Badge
-                            variant="secondary"
-                            className="text-xs shrink-0"
-                          >
-                            {tDash(`dbTypes.${env.dbType}`)}
-                          </Badge>
-                          <code className="font-mono text-sm text-muted-foreground truncate">
-                            {env.dbName}
-                          </code>
-                        </div>
-                      ) : null}
-                      <EnvironmentOwner owner={env.owner} />
-                      <span className="text-xs text-muted-foreground">
-                        {activity ? (
-                          <RelativeTime date={activity.runAt} />
-                        ) : (
-                          t("neverActive")
-                        )}
-                      </span>
-                    </CardContent>
-                  </Card>
-                </div>
-              );
-            })}
-          </div>
+          <Card className="py-0 overflow-hidden">
+            <CardContent className="p-0">
+              <EnvironmentRowList
+                environments={project.environments}
+                projectKey={project.key}
+                lastActivity={lastActivity}
+              />
+            </CardContent>
+          </Card>
         )}
       </div>
     </>
@@ -226,31 +144,37 @@ function ProjectOverviewPage() {
 }
 
 // No ancestor boundary covers this route. Shapes the page: header (the key
-// badge sits beside the title), card grid.
+// badge sits beside the title), environment rows.
 function ProjectPending() {
   return (
     <>
       <PageHeaderSkeleton />
-      <div className="flex flex-1 min-h-0 flex-col gap-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div
-              key={`env-${i}`}
-              className="flex flex-col gap-2.5 rounded-lg border p-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <Skeleton className="h-5 w-40" />
-                <Skeleton className="size-4 shrink-0" />
-              </div>
-              <div className="flex items-center gap-2">
-                <Skeleton className="h-5 w-20" />
-                <Skeleton className="h-4 w-28" />
-              </div>
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-4 w-20" />
-            </div>
-          ))}
-        </div>
+      <div className="flex flex-col gap-4">
+        <Card className="py-0 overflow-hidden">
+          <CardContent className="p-0">
+            <ul className="flex flex-col divide-y">
+              {Array.from({ length: 6 }, (_, i) => (
+                <li
+                  key={`env-${i}`}
+                  className={`flex items-center gap-3 px-4 py-2.5 ${ENV_ROW_GRID}`}
+                >
+                  <Skeleton className="size-3.5 shrink-0 rounded-full" />
+                  <div className="flex flex-col gap-0.5 min-w-0 flex-1 xl:contents">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="h-4 w-28 xl:hidden" />
+                    <Skeleton className="hidden h-4 w-14 xl:block" />
+                    <Skeleton className="hidden h-4 w-28 xl:block" />
+                    <Skeleton className="hidden h-4 w-24 xl:block" />
+                  </div>
+                  <div className="contents xl:flex xl:items-center xl:justify-end xl:gap-3">
+                    <Skeleton className="h-3 w-16 shrink-0 hidden sm:block" />
+                    <Skeleton className="size-4 shrink-0" />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
       </div>
     </>
   );

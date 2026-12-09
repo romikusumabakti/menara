@@ -2,6 +2,12 @@ import type { LucideIcon } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
+// A lucide icon or the Spinner: both take a class and aria-hidden.
+type HomeSectionIcon = React.ComponentType<{
+  className?: string;
+  "aria-hidden"?: boolean;
+}>;
+
 // Card chrome shared by every Home section: icon + title + optional count and
 // action in a header row, the list below.
 export function HomeSection({
@@ -12,7 +18,7 @@ export function HomeSection({
   action,
   children,
 }: {
-  icon: LucideIcon;
+  icon: HomeSectionIcon;
   iconClassName?: string;
   title: string;
   count?: number;
@@ -24,6 +30,7 @@ export function HomeSection({
       <CardContent className="p-0">
         <div className="flex items-center gap-2 px-3 py-2.5 border-b text-sm font-medium">
           <Icon
+            aria-hidden
             className={cn(
               "size-4 shrink-0 text-muted-foreground",
               iconClassName

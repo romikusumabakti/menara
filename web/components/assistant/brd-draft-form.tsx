@@ -3,8 +3,8 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { BrdDraft } from "@/lib/assistant/drafts";
 import { type ConversationDraft, saveDraft } from "@/web/api/assistant";
@@ -64,42 +64,49 @@ export function BrdDraftForm({ draft }: { draft: ConversationDraft }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id("title")}>{t("fieldTitle")}</Label>
-        <Input
-          id={id("title")}
-          value={brd.title}
-          onChange={(e) =>
-            setBrd((prev) => ({ ...prev, title: e.target.value }))
-          }
-          maxLength={255}
-        />
-      </div>
-      {brd.sections.map((section, index) => (
-        // Sections have no ids; their order is fixed while editing.
-        <fieldset key={index} className="flex flex-col gap-1.5">
-          <Label htmlFor={id(`heading-${index}`)} className="sr-only">
-            {t("fieldHeading")}
-          </Label>
+      <FieldGroup className="gap-3">
+        <Field>
+          <FieldLabel htmlFor={id("title")}>{t("fieldTitle")}</FieldLabel>
           <Input
-            id={id(`heading-${index}`)}
-            value={section.heading}
-            onChange={(e) => setSection(index, { heading: e.target.value })}
-            maxLength={200}
-            className="font-medium"
+            id={id("title")}
+            value={brd.title}
+            onChange={(e) =>
+              setBrd((prev) => ({ ...prev, title: e.target.value }))
+            }
+            maxLength={255}
+            required
           />
-          <Label htmlFor={id(`body-${index}`)} className="sr-only">
-            {t("fieldBody")}
-          </Label>
-          <Textarea
-            id={id(`body-${index}`)}
-            value={section.body}
-            onChange={(e) => setSection(index, { body: e.target.value })}
-            rows={4}
-            maxLength={8000}
-          />
-        </fieldset>
-      ))}
+        </Field>
+        {brd.sections.map((section, index) => (
+          // Sections have no ids; their order is fixed while editing.
+          <FieldSet key={index} className="gap-1.5">
+            <Field className="gap-1.5">
+              <FieldLabel htmlFor={id(`heading-${index}`)} className="sr-only">
+                {t("fieldHeading")}
+              </FieldLabel>
+              <Input
+                id={id(`heading-${index}`)}
+                value={section.heading}
+                onChange={(e) => setSection(index, { heading: e.target.value })}
+                maxLength={200}
+                className="font-medium"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={id(`body-${index}`)} className="sr-only">
+                {t("fieldBody")}
+              </FieldLabel>
+              <Textarea
+                id={id(`body-${index}`)}
+                value={section.body}
+                onChange={(e) => setSection(index, { body: e.target.value })}
+                rows={4}
+                maxLength={8000}
+              />
+            </Field>
+          </FieldSet>
+        ))}
+      </FieldGroup>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button

@@ -12,8 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -169,77 +174,82 @@ export function JiraDraftForm({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id("project")}>{t("draftProject")}</Label>
-        <SearchSelect
-          id={id("project")}
-          value={projectId}
-          onChange={(value) => {
-            setProjectId(value);
-            // Another project, another issue right: ask the server again.
-            setForbidden(false);
-          }}
-          options={(projects ?? []).map((p) => ({
-            value: p.id,
-            label: p.name,
-            hint: p.key,
-          }))}
-          placeholder={t("draftProjectPlaceholder")}
-          invalid={!created && projects !== undefined && !project}
-          disabled={created || projects === undefined}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id("summary")}>{t("fieldSummary")}</Label>
-        <Input
-          id={id("summary")}
-          value={form.summary}
-          onChange={(e) => set("summary", e.target.value)}
-          maxLength={255}
-          disabled={created}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id("type")}>{t("fieldIssueType")}</Label>
-        <Select
-          value={form.issueType}
-          onValueChange={(v) => v && set("issueType", v)}
-          disabled={created}
-        >
-          <SelectTrigger id={id("type")} className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {ISSUE_TYPES.map((type) => (
-              <SelectItem key={type} value={type}>
-                {type}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id("description")}>{t("fieldDescription")}</Label>
-        <Textarea
-          id={id("description")}
-          value={form.description}
-          onChange={(e) => set("description", e.target.value)}
-          rows={8}
-          maxLength={32_000}
-          disabled={created}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id("criteria")}>{t("fieldCriteria")}</Label>
-        <Textarea
-          id={id("criteria")}
-          value={form.criteria}
-          onChange={(e) => set("criteria", e.target.value)}
-          rows={5}
-          disabled={created}
-        />
-        <p className="text-xs text-muted-foreground">{t("criteriaHint")}</p>
-      </div>
+      <FieldGroup className="gap-3">
+        <Field>
+          <FieldLabel htmlFor={id("project")}>{t("draftProject")}</FieldLabel>
+          <SearchSelect
+            id={id("project")}
+            value={projectId}
+            onChange={(value) => {
+              setProjectId(value);
+              // Another project, another issue right: ask the server again.
+              setForbidden(false);
+            }}
+            options={(projects ?? []).map((p) => ({
+              value: p.id,
+              label: p.name,
+              hint: p.key,
+            }))}
+            placeholder={t("draftProjectPlaceholder")}
+            invalid={!created && projects !== undefined && !project}
+            disabled={created || projects === undefined}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={id("summary")}>{t("fieldSummary")}</FieldLabel>
+          <Input
+            id={id("summary")}
+            value={form.summary}
+            onChange={(e) => set("summary", e.target.value)}
+            maxLength={255}
+            required
+            disabled={created}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={id("type")}>{t("fieldIssueType")}</FieldLabel>
+          <Select
+            value={form.issueType}
+            onValueChange={(v) => v && set("issueType", v)}
+            disabled={created}
+          >
+            <SelectTrigger id={id("type")} className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ISSUE_TYPES.map((type) => (
+                <SelectItem key={type} value={type}>
+                  {type}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={id("description")}>
+            {t("fieldDescription")}
+          </FieldLabel>
+          <Textarea
+            id={id("description")}
+            value={form.description}
+            onChange={(e) => set("description", e.target.value)}
+            rows={8}
+            maxLength={32_000}
+            disabled={created}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor={id("criteria")}>{t("fieldCriteria")}</FieldLabel>
+          <Textarea
+            id={id("criteria")}
+            value={form.criteria}
+            onChange={(e) => set("criteria", e.target.value)}
+            rows={5}
+            disabled={created}
+          />
+          <FieldDescription>{t("criteriaHint")}</FieldDescription>
+        </Field>
+      </FieldGroup>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 

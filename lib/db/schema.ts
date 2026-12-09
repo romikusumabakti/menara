@@ -805,6 +805,11 @@ export const runs = pgTable(
     index("runs_attention_idx")
       .on(t.runAt.desc())
       .where(sql`${t.status} = 'failed' and ${t.acknowledgedAt} is null`),
+    // The live-runs poll (getActiveRuns' recentlyFinishedIn) reads the runs
+    // closed in the last few seconds, newest first, every 2 s per open tab.
+    index("runs_recently_finished_idx")
+      .on(t.completedAt.desc())
+      .where(sql`${t.status} <> 'started'`),
   ]
 );
 

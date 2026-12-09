@@ -143,6 +143,14 @@ test("run page loads by URL and after reload", async ({ page }) => {
   await expect(main.getByText("Success").first()).toBeVisible();
   // The log streams in, finished.
   await expect(main.getByText("dump started")).toBeVisible();
+  // Title and status show once, in the page header; the log card has no
+  // header of its own.
+  const logCard = main
+    .locator('[data-slot="card"]')
+    .filter({ hasText: "dump started" });
+  await expect(logCard).toHaveCount(1);
+  await expect(logCard).not.toContainText(DESCRIPTION);
+  await expect(logCard).not.toContainText("Success");
 
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`${runPath()}$`));

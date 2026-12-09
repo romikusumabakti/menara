@@ -89,6 +89,7 @@ export function RunPage({
       />
       <LiveRunPanel
         runId={runId}
+        hideHeader
         onSettled={() => {
           // Only a run this page saw running has a stale header.
           if (running) {

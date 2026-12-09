@@ -1,4 +1,10 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
+import {
+  type APIRequestContext,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from "@playwright/test";
 import { AUTH_FILE } from "./support";
 
 test.use({ storageState: AUTH_FILE, viewport: { width: 1280, height: 800 } });
@@ -86,4 +92,155 @@ test("every variable's actions are on screen without scrolling sideways", async 
     return el ? el.scrollWidth - el.clientWidth : -1;
   });
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+type Rgb = [number, number, number];
+
+/**
+ * Reads the on-screen color at each page point (CSS px) from a real
+ * screenshot, decoded in the page, so the check sees what is painted —
+ * compositing, transitions and overlap included — the same way in every
+ * browser.
+ */
+async function pixels(
+  page: Page,
+  points: { x: number; y: number }[]
+): Promise<Rgb[]> {
+  const png = await page.screenshot({ scale: "css" });
+  return page.evaluate(
+    async ({ data, points }) => {
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(
+        new Blob([bytes], { type: "image/png" })
+      );
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no 2d context");
+      ctx.drawImage(bitmap, 0, 0);
+      return points.map(({ x, y }) => {
+        const [r, g, b] = ctx.getImageData(
+          Math.round(x),
+          Math.round(y),
+          1,
+          1
+        ).data;
+        return [r, g, b] as [number, number, number];
+      });
+    },
+    { data: png.toString("base64"), points }
+  );
+}
+
+const sameColor = (a: Rgb, b: Rgb) =>
+  a.every((channel, i) => Math.abs(channel - (b[i] ?? 0)) <= 1);
+
+async function box(locator: Locator) {
+  const b = await locator.boundingBox();
+  if (!b) throw new Error("element has no box");
+  return b;
+}
+
+test("hovering a row colors the pinned actions cell", async ({ page }) => {
+  const key = `VH${Date.now().toString(36).slice(-4).toUpperCase()}`;
+  const slug = await seed(page.request, key);
+  await page.goto(`/en/${key}/${slug}/settings?tab=variables`);
+  const table = page.getByRole("table");
+  await expect(table.getByRole("row")).toHaveCount(31);
+  // Keep the mouse off the table until the hover under test.
+  await page.mouse.move(0, 0);
+
+  const row = table.getByRole("row").nth(3);
+  const nameCell = row.getByRole("cell").first();
+  const actionsCell = row.getByRole("cell").last();
+  const name = await box(nameCell);
+  const actions = await box(actionsCell);
+  // Empty padding in a plain cell (the row's visible color) and in the
+  // pinned cell (before its button), both clear of the bottom border.
+  const rowPoint = { x: name.x + name.width - 4, y: name.y + 4 };
+  const pinnedPoint = { x: actions.x + 4, y: actions.y + 4 };
+
+  const [restRow] = await pixels(page, [rowPoint]);
+  await nameCell.hover();
+  await expect
+    .poll(async () => {
+      const [rowColor, pinnedColor] = await pixels(page, [
+        rowPoint,
+        pinnedPoint,
+      ]);
+      return (
+        !!rowColor &&
+        !!pinnedColor &&
+        !!restRow &&
+        // The hover tint is on, and the pinned cell shows the same color.
+        !sameColor(rowColor, restRow) &&
+        sameColor(rowColor, pinnedColor)
+      );
+    })
+    .toBe(true);
+});
+
+test("scrolled content never shows through the pinned actions cell", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const key = `VS${Date.now().toString(36).slice(-4).toUpperCase()}`;
+  const slug = await seed(page.request, key);
+  await page.goto(`/en/${key}/${slug}/settings?tab=variables`);
+  const table = page.getByRole("table");
+  await expect(table.getByRole("row")).toHaveCount(31);
+  await page.mouse.move(0, 0);
+
+  const container = page.locator('[data-slot="table-container"]');
+  await container.evaluate((el) => {
+    el.scrollLeft = 120;
+  });
+  // The first variable: on screen without scrolling the page.
+  const actionsCell = table.getByRole("row").nth(1).getByRole("cell").last();
+  const actions = await box(actionsCell);
+  const scroller = await box(container);
+  // A strip of the pinned cell's padding, top to bottom (border excluded).
+  const strip: { x: number; y: number }[] = [];
+  for (let x = actions.x + 1; x <= actions.x + 8; x += 1) {
+    for (let y = actions.y + 3; y <= actions.y + actions.height - 3; y += 1) {
+      strip.push({ x, y });
+    }
+  }
+  // Another row cell really lies under the pinned cell here.
+  const under = await actionsCell.evaluate(
+    (cell, { x, y }) =>
+      document
+        .elementsFromPoint(x, y)
+        .some((el) => el.tagName === "TD" && el !== cell),
+    { x: actions.x + 4, y: actions.y + actions.height / 2 }
+  );
+  expect(under).toBe(true);
+
+  const rowPoint = { x: scroller.x + 8, y: actions.y + 3 };
+  const stripMatchesRow = async () => {
+    const [rowColor, ...stripColors] = await pixels(page, [rowPoint, ...strip]);
+    return {
+      rowColor,
+      matches:
+        !!rowColor && stripColors.every((color) => sameColor(color, rowColor)),
+    };
+  };
+  // At rest the strip is the plain row color, not the text scrolled under it.
+  const rest = await stripMatchesRow();
+  expect(rest.matches).toBe(true);
+  // Hovered (inside the visible part of the row: `hover()` would scroll it),
+  // the strip takes the row's hover tint.
+  await page.mouse.move(scroller.x + 100, actions.y + 24);
+  await expect
+    .poll(async () => {
+      const { rowColor, matches } = await stripMatchesRow();
+      return (
+        matches &&
+        !!rowColor &&
+        !!rest.rowColor &&
+        !sameColor(rowColor, rest.rowColor)
+      );
+    })
+    .toBe(true);
 });

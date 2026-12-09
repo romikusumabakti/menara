@@ -7,7 +7,6 @@ import {
   CircleX,
   Download,
   ExternalLink,
-  LoaderCircle,
   RefreshCw,
   RotateCcw,
   TriangleExclamationPoint,
@@ -55,6 +54,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import {
@@ -192,10 +192,7 @@ function VersionCard({ data }: { data: InstanceUpdatesData }) {
                     }
                   >
                     {applying ? (
-                      <LoaderCircle
-                        data-icon="inline-start"
-                        className="animate-spin"
-                      />
+                      <Spinner data-icon="inline-start" aria-hidden />
                     ) : (
                       <Download data-icon="inline-start" />
                     )}
@@ -282,7 +279,7 @@ function VersionCard({ data }: { data: InstanceUpdatesData }) {
             onClick={() => void checkNow()}
           >
             {checking ? (
-              <LoaderCircle data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" aria-hidden />
             ) : (
               <RefreshCw data-icon="inline-start" />
             )}
@@ -342,7 +339,7 @@ function StepList({ status }: { status: Status }) {
             {done ? (
               <CircleCheck className="size-4 text-success" />
             ) : active ? (
-              <LoaderCircle className="size-4 animate-spin" />
+              <Spinner />
             ) : failed ? (
               <CircleX className="size-4 text-destructive" />
             ) : (
@@ -395,7 +392,7 @@ function StatusCard({ data }: { data: InstanceUpdatesData }) {
       <CardContent className="flex flex-col gap-4">
         {data.pending && (
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <LoaderCircle className="size-4 animate-spin" />
+            <Spinner aria-hidden />
             {t("pending")}
           </p>
         )}
@@ -614,12 +611,7 @@ function SettingsCard({ data }: { data: InstanceUpdatesData }) {
               {tCommon("cancel")}
             </Button>
             <Button type="submit" disabled={loading}>
-              {loading && (
-                <LoaderCircle
-                  data-icon="inline-start"
-                  className="animate-spin"
-                />
-              )}
+              {loading && <Spinner data-icon="inline-start" aria-hidden />}
               {tCommon("save")}
             </Button>
           </div>

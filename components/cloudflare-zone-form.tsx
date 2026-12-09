@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CircleCheck, CircleX, LoaderCircle } from "lucide-react";
+import { CircleCheck, CircleX } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Spinner } from "@/components/ui/spinner";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useRouter } from "@/i18n/navigation";
 import type { SafeCloudflareZone } from "@/lib/db/schema";
@@ -242,9 +243,7 @@ export function CloudflareZoneForm({
             disabled={!canTest}
             onClick={onTest}
           >
-            {testState.kind === "testing" && (
-              <LoaderCircle className="size-4 animate-spin" />
-            )}
+            {testState.kind === "testing" && <Spinner aria-hidden />}
             {t("test")}
           </Button>
           <Button

@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { ServerForm } from "@/components/server-form";
 import { Button } from "@/components/ui/button";
@@ -10,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/i18n/navigation";
 import { adoptDefaultsQuery, type DiscoveredGuestRow } from "@/web/api/proxmox";
 import { apiErrorText } from "../admin/proxmox/error-text";
@@ -72,7 +72,7 @@ export function AdoptDialog({
             </Button>
           </div>
         ) : (
-          <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
+          <Spinner className="size-5 text-muted-foreground" />
         )}
       </DialogContent>
     </Dialog>

@@ -4,7 +4,6 @@ import {
   Bell,
   ChartNoAxesColumn,
   KeyRound,
-  LoaderCircle,
   Monitor,
   Plug,
   UserRound,
@@ -18,6 +17,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRouter } from "@/i18n/navigation";
 import { useSession } from "@/lib/auth-client";
@@ -189,7 +189,7 @@ function AccountPage() {
                 <SessionsList currentToken={authSession.session.token} />
               ) : (
                 <div className="flex items-center justify-center py-10 text-muted-foreground">
-                  <LoaderCircle className="size-5 animate-spin" />
+                  <Spinner className="size-5" />
                 </div>
               )}
             </CardContent>

@@ -1,4 +1,4 @@
-import { Ellipsis, Folder, LoaderCircle, Trash } from "lucide-react";
+import { Ellipsis, Folder, Trash } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
@@ -36,6 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
@@ -287,7 +288,7 @@ export function DocumentForm({
             {tCommon("cancel")}
           </Button>
           <Button size="sm" onClick={onSubmit} disabled={!canSubmit}>
-            {isPending && <LoaderCircle className="size-4 animate-spin" />}
+            {isPending && <Spinner aria-hidden />}
             {tCommon("save")}
           </Button>
 

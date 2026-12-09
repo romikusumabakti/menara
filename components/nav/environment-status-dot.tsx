@@ -1,11 +1,8 @@
-import {
-  CircleCheck,
-  CircleExclamationPoint,
-  LoaderCircle,
-} from "lucide-react";
+import { CircleCheck, CircleExclamationPoint } from "lucide-react";
 import type * as React from "react";
 import { useTranslations } from "use-intl";
 import { useRelativeTimeText } from "@/components/relative-time";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
   TooltipContent,
@@ -35,9 +32,7 @@ export function EnvironmentStatusDot({
   let icon: React.ReactNode;
   let label: string | null = null;
   if (activity && status === "started") {
-    icon = (
-      <LoaderCircle className="size-3.5 text-primary animate-spin shrink-0" />
-    );
+    icon = <Spinner className="size-3.5 text-primary shrink-0" aria-hidden />;
     label = t("statusRunning");
   } else if (activity && status === "failed") {
     icon = (

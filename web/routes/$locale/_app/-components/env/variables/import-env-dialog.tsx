@@ -1,9 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import {
-  LoaderCircle,
-  RefreshCw,
-  TriangleExclamationPoint,
-} from "lucide-react";
+import { RefreshCw, TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -24,6 +20,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { parseDotenv } from "@/lib/variables/dotenv";
@@ -419,7 +416,7 @@ function ImportEnvBody({
             )}
             {uploadPreview.isPending && (
               <p className="flex items-center gap-2 text-muted-foreground">
-                <LoaderCircle className="size-4 animate-spin" aria-hidden />
+                <Spinner aria-hidden />
                 {t("reviewing")}
               </p>
             )}
@@ -464,7 +461,7 @@ function ImportEnvBody({
 
         {loading && (
           <p className="flex items-center gap-2 text-muted-foreground">
-            <LoaderCircle className="size-4 animate-spin" aria-hidden />
+            <Spinner aria-hidden />
             {t("serverLoading")}
           </p>
         )}
@@ -499,9 +496,7 @@ function ImportEnvBody({
           disabled={!review || count === 0 || save.isPending || loading}
           onClick={() => review && save.mutate({ review, tab: source })}
         >
-          {save.isPending && (
-            <LoaderCircle data-icon="inline-start" className="animate-spin" />
-          )}
+          {save.isPending && <Spinner data-icon="inline-start" aria-hidden />}
           {t("submit", { count })}
         </Button>
       </DialogFooter>
@@ -558,9 +553,7 @@ function PasteSource({
           disabled={busy || parsed === null || parseError !== null}
           onClick={onReview}
         >
-          {busy && (
-            <LoaderCircle data-icon="inline-start" className="animate-spin" />
-          )}
+          {busy && <Spinner data-icon="inline-start" aria-hidden />}
           {t("review")}
         </Button>
       </div>

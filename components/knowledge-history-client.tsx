@@ -1,4 +1,4 @@
-import { LoaderCircle, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { UserName } from "@/components/user/user-name";
 import { useRouter } from "@/i18n/navigation";
 import { DATE_TIME } from "@/lib/format-date";
@@ -86,7 +87,7 @@ export function KnowledgeHistoryClient({
                   }
                 >
                   {isPending && restoringId === rev.id ? (
-                    <LoaderCircle className="size-4 animate-spin" />
+                    <Spinner aria-hidden />
                   ) : (
                     <RotateCcw className="size-4" />
                   )}

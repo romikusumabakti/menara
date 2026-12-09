@@ -1,6 +1,5 @@
 import {
   ChevronRight,
-  LoaderCircle,
   ShieldCheck,
   ShieldQuestionMark,
   ShieldX,
@@ -13,6 +12,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Spinner } from "@/components/ui/spinner";
 import type { ToolPartOutput } from "@/lib/assistant/turn-parts";
 import { type AnswerStep, type ToolPart, toolSubject } from "./answer-layout";
 import { toolLabel } from "./tool-label";
@@ -65,7 +65,7 @@ function ToolChip({ tool, pending }: { tool: ToolPart; pending: boolean }) {
       title={refusal ?? undefined}
       className="flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs text-muted-foreground"
     >
-      {running && <LoaderCircle className="size-3 animate-spin" aria-hidden />}
+      {running && <Spinner className="size-3" aria-hidden />}
       {failed && (
         <TriangleExclamationPoint
           className="size-3 text-destructive"

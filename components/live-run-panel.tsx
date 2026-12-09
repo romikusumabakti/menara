@@ -3,7 +3,6 @@ import {
   ChevronRight,
   CircleCheck,
   CircleExclamationPoint,
-  LoaderCircle,
   RotateCcw,
   Terminal,
   X,
@@ -13,6 +12,7 @@ import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { cn } from "@/lib/utils";
@@ -268,7 +268,7 @@ export function LiveRunPanel({
 
       {reconnecting && status === "started" && (
         <div className="px-4 py-2 text-xs text-muted-foreground border-b flex items-center gap-2">
-          <LoaderCircle className="size-3 animate-spin shrink-0" />
+          <Spinner className="size-3 shrink-0" aria-hidden />
           {t("reconnecting")}
         </div>
       )}
@@ -336,7 +336,7 @@ function StatusIcon({ status }: { status: TaskStatus }) {
     return (
       <CircleExclamationPoint className="size-5 text-destructive shrink-0" />
     );
-  return <LoaderCircle className="size-5 text-primary animate-spin shrink-0" />;
+  return <Spinner className="size-5 text-primary shrink-0" aria-hidden />;
 }
 
 function StatusBadge({

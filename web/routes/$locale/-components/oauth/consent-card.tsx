@@ -1,8 +1,4 @@
-import {
-  CircleExclamationPoint,
-  LoaderCircle,
-  TriangleExclamationPoint,
-} from "lucide-react";
+import { CircleExclamationPoint, TriangleExclamationPoint } from "lucide-react";
 import { useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,6 +15,7 @@ import {
   FieldTitle,
 } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import type { Locale } from "@/i18n/locales";
 import { localizeHref } from "@/i18n/navigation";
 import { authClient } from "@/lib/auth-client";
@@ -202,9 +199,7 @@ export function ConsentCard({
             disabled={busy}
             aria-busy={pending === "deny"}
           >
-            {pending === "deny" && (
-              <LoaderCircle className="animate-spin" aria-hidden="true" />
-            )}
+            {pending === "deny" && <Spinner aria-hidden />}
             {t("deny")}
           </Button>
           <Button
@@ -214,9 +209,7 @@ export function ConsentCard({
             disabled={busy}
             aria-busy={pending === "allow"}
           >
-            {pending === "allow" && (
-              <LoaderCircle className="animate-spin" aria-hidden="true" />
-            )}
+            {pending === "allow" && <Spinner aria-hidden />}
             {t("allow")}
           </Button>
         </div>

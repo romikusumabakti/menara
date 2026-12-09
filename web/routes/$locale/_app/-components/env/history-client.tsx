@@ -6,7 +6,6 @@ import {
   CircleCheck,
   CircleExclamationPoint,
   RotateCcwClock as HistoryIcon,
-  LoaderCircle,
   Zap,
 } from "lucide-react";
 import * as React from "react";
@@ -25,6 +24,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
@@ -380,7 +380,7 @@ export function StatusBadge({
   }
   return (
     <Badge variant="secondary" className="gap-1">
-      <LoaderCircle className="size-3 animate-spin" />
+      <Spinner className="size-3" aria-hidden />
       {t("statusRunning")}
     </Badge>
   );

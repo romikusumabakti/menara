@@ -6,7 +6,6 @@ import {
   CircleX,
   DatabaseBackup,
   KeyRound,
-  LoaderCircle,
   TriangleExclamationPoint,
 } from "lucide-react";
 import { useState } from "react";
@@ -41,6 +40,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -167,9 +167,7 @@ function VerifyKey() {
           variant="outline"
           disabled={checking || !key.trim()}
         >
-          {checking && (
-            <LoaderCircle data-icon="inline-start" className="animate-spin" />
-          )}
+          {checking && <Spinner data-icon="inline-start" aria-hidden />}
           {t("verifyKey")}
         </Button>
       </div>
@@ -267,7 +265,7 @@ function SettingsCard({ data }: { data: InstanceBackupsData }) {
             disabled={running}
           >
             {running ? (
-              <LoaderCircle data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" aria-hidden />
             ) : (
               <DatabaseBackup data-icon="inline-start" />
             )}
@@ -362,12 +360,7 @@ function SettingsCard({ data }: { data: InstanceBackupsData }) {
               {tCommon("cancel")}
             </Button>
             <Button type="submit" disabled={loading}>
-              {loading && (
-                <LoaderCircle
-                  data-icon="inline-start"
-                  className="animate-spin"
-                />
-              )}
+              {loading && <Spinner data-icon="inline-start" aria-hidden />}
               {tCommon("save")}
             </Button>
           </div>

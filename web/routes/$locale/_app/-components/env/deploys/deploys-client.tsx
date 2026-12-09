@@ -1,10 +1,4 @@
-import {
-  CircleExclamationPoint,
-  LoaderCircle,
-  Plus,
-  Rocket,
-  Settings,
-} from "lucide-react";
+import { CircleExclamationPoint, Plus, Rocket, Settings } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
@@ -20,6 +14,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Link, useRouter } from "@/i18n/navigation";
 import { lockHoldText } from "@/lib/deploy/lock";
@@ -176,12 +171,7 @@ export function DeploysClient({
                 disabled={retrying}
                 onClick={onRetry}
               >
-                {retrying && (
-                  <LoaderCircle
-                    data-icon="inline-start"
-                    className="animate-spin"
-                  />
-                )}
+                {retrying && <Spinner data-icon="inline-start" aria-hidden />}
                 {tCommon("tryAgain")}
               </Button>
             </AlertAction>

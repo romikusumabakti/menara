@@ -17,7 +17,6 @@ import {
   LayoutGrid,
   List,
   ListChecks,
-  LoaderCircle,
   Pencil,
   RefreshCw,
   Scissors,
@@ -61,6 +60,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -1537,7 +1537,7 @@ export function FileExplorer({ source, rootLabel }: Props) {
               render={
                 <Button type="button" size="sm" disabled={busy}>
                   {busy ? (
-                    <LoaderCircle className="size-4 animate-spin" />
+                    <Spinner aria-hidden />
                   ) : (
                     <Upload className="size-4" />
                   )}

@@ -1,6 +1,6 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox";
+import { Spinner } from "@/components/ui/spinner";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { type SetupRepoRow, setupReposQuery } from "@/web/api/setup";
 
@@ -92,7 +93,7 @@ export function RepoPicker({
         <ComboboxEmpty>
           {rows.isPending ? (
             <span className="inline-flex items-center gap-2 text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" />
+              <Spinner />
               {t("reposLoading")}
             </span>
           ) : rows.isError ? (

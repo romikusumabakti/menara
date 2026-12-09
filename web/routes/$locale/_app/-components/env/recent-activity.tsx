@@ -1,15 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import {
-  Activity,
-  CircleCheck,
-  CircleExclamationPoint,
-  LoaderCircle,
-} from "lucide-react";
+import { Activity, CircleCheck, CircleExclamationPoint } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { UserName } from "@/components/user/user-name";
 import { Link } from "@/i18n/navigation";
 import { getEnvironmentRunsQuery, type RunWithUser } from "@/web/api/runs";
@@ -111,7 +107,7 @@ function StatusGlyph({ status }: { status: RunWithUser["status"] }) {
   }
   return (
     <span className="size-7 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
-      <LoaderCircle className="size-3.5 animate-spin" />
+      <Spinner className="size-3.5" aria-hidden />
     </span>
   );
 }

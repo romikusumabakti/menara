@@ -2,7 +2,6 @@ import {
   CircleCheck,
   Globe,
   LinkHorizontalOff,
-  LoaderCircle,
   Plug,
   Plus,
   Trash,
@@ -26,6 +25,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -146,11 +146,7 @@ export function RoutesClient({
         </div>
         {canManage ? (
           <Button onClick={() => setAddOpen(true)} disabled={isPending}>
-            {isPending ? (
-              <LoaderCircle className="size-4 animate-spin" />
-            ) : (
-              <Plus className="size-4" />
-            )}
+            {isPending ? <Spinner aria-hidden /> : <Plus className="size-4" />}
             {t("addHostname")}
           </Button>
         ) : null}

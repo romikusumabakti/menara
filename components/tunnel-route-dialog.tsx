@@ -1,4 +1,4 @@
-import { LoaderCircle, TriangleExclamationPoint } from "lucide-react";
+import { TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import {
   attachTunnelNetwork,
   type OriginCandidate as Candidate,
@@ -248,9 +249,7 @@ export function TunnelRouteDialog({
                     disabled={attaching}
                     onClick={() => onAttach(selected.networks[0] as string)}
                   >
-                    {attaching && (
-                      <LoaderCircle className="size-4 animate-spin" />
-                    )}
+                    {attaching && <Spinner aria-hidden />}
                     {t("attachNetwork")}
                   </Button>
                 )}
@@ -284,7 +283,7 @@ export function TunnelRouteDialog({
             {tCommon("cancel")}
           </Button>
           <Button onClick={onSubmit} disabled={!canSubmit}>
-            {submitting && <LoaderCircle className="size-4 animate-spin" />}
+            {submitting && <Spinner aria-hidden />}
             {submitting ? t("publishing") : t("publish")}
           </Button>
         </DialogFooter>

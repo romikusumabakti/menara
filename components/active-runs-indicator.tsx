@@ -1,4 +1,3 @@
-import { LoaderCircle } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { useActiveRuns } from "@/components/active-runs-provider";
@@ -8,6 +7,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import { Link } from "@/i18n/navigation";
 import { formatElapsed } from "@/lib/elapsed";
 import { qualifiedEnvName, runHref } from "@/lib/nav-path";
@@ -42,7 +42,7 @@ export function ActiveRunsIndicator() {
           />
         }
       >
-        <LoaderCircle className="size-4 animate-spin text-primary" />
+        <Spinner className="text-primary" aria-hidden />
         <span className="text-xs font-medium tabular-nums">{count}</span>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 gap-0 p-0">
@@ -57,7 +57,10 @@ export function ActiveRunsIndicator() {
             const env = run.environment;
             const body = (
               <>
-                <LoaderCircle className="size-3.5 animate-spin text-primary mt-0.5 shrink-0" />
+                <Spinner
+                  className="size-3.5 text-primary mt-0.5 shrink-0"
+                  aria-hidden
+                />
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm font-medium truncate">
                     {run.description}

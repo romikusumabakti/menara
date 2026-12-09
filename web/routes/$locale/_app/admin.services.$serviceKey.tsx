@@ -1,12 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  GitCommitHorizontal,
-  KeyRound,
-  LoaderCircle,
-  Play,
-  Plus,
-} from "lucide-react";
+import { GitCommitHorizontal, KeyRound, Play, Plus } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -34,6 +28,7 @@ import {
 } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { Link } from "@/i18n/navigation";
 import { branchSchema } from "@/lib/deploy/validation";
 import { ApiError } from "@/web/api/client";
@@ -237,10 +232,7 @@ function SettingsCard({ service }: { service: ServiceDetail }) {
               }
             >
               {busy?.kind === "rotate" ? (
-                <LoaderCircle
-                  className="animate-spin"
-                  data-icon="inline-start"
-                />
+                <Spinner data-icon="inline-start" aria-hidden />
               ) : (
                 <KeyRound data-icon="inline-start" />
               )}
@@ -269,10 +261,7 @@ function SettingsCard({ service }: { service: ServiceDetail }) {
               onClick={() => run({ kind: "commit" })}
             >
               {busy?.kind === "commit" && busy.branch === undefined ? (
-                <LoaderCircle
-                  className="animate-spin"
-                  data-icon="inline-start"
-                />
+                <Spinner data-icon="inline-start" aria-hidden />
               ) : (
                 <GitCommitHorizontal data-icon="inline-start" />
               )}
@@ -348,10 +337,7 @@ function BuildCard({ service }: { service: ServiceDetail }) {
                 disabled={busy || !valid || !service.ciRepoId}
               >
                 {busy ? (
-                  <LoaderCircle
-                    className="animate-spin"
-                    data-icon="inline-start"
-                  />
+                  <Spinner data-icon="inline-start" aria-hidden />
                 ) : (
                   <Play data-icon="inline-start" />
                 )}

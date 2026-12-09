@@ -2,7 +2,6 @@ import {
   ChevronDown,
   CircleCheck,
   CircleExclamationPoint,
-  LoaderCircle,
   Lock,
   RotateCcwClock,
   ShieldCheck,
@@ -19,6 +18,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { DeployTargetState } from "@/web/api/deploys";
 import {
@@ -363,7 +363,7 @@ function RowStatus({
       case "queued":
         return (
           <Badge className={INFO_BADGE}>
-            <LoaderCircle data-icon="inline-start" className="animate-spin" />
+            <Spinner data-icon="inline-start" aria-hidden />
             {t("row.queued")}
           </Badge>
         );
@@ -371,7 +371,7 @@ function RowStatus({
         return (
           <>
             <Badge className={INFO_BADGE}>
-              <LoaderCircle data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" aria-hidden />
               <DeployingLabel deployment={row.subject} />
             </Badge>
             {viewLog}
@@ -597,7 +597,7 @@ function DeploymentStatusBadge({ status }: { status: Deployment["status"] }) {
     case "running":
       return (
         <Badge variant="secondary">
-          <LoaderCircle data-icon="inline-start" className="animate-spin" />
+          <Spinner data-icon="inline-start" aria-hidden />
           {label}
         </Badge>
       );

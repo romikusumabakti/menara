@@ -3,7 +3,6 @@ import {
   CircleCheck,
   CircleExclamationPoint,
   LinkBroken,
-  LoaderCircle,
   RefreshCw,
 } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
@@ -31,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import type {
   IssueStatus,
@@ -344,9 +344,7 @@ export function JiraLinkCard({
               )}
             </div>
             <Button type="submit" disabled={loading}>
-              {loading ? (
-                <LoaderCircle className="size-4 animate-spin" />
-              ) : null}
+              {loading ? <Spinner aria-hidden /> : null}
               {link ? t("save") : t("link")}
             </Button>
           </div>

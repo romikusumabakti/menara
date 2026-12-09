@@ -2,10 +2,10 @@ import {
   CircleCheck,
   CircleDashed,
   CircleExclamationPoint,
-  LoaderCircle,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import type { TargetStatus } from "@/lib/deploy/target-status";
 
@@ -27,7 +27,7 @@ export function TargetStatusBadge({ status }: { status: TargetStatus }) {
     case "deploying":
       return (
         <Badge variant="secondary">
-          <LoaderCircle data-icon="inline-start" className="animate-spin" />
+          <Spinner data-icon="inline-start" aria-hidden />
           {t("row.deployingNoTime")}
         </Badge>
       );

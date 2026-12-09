@@ -1,10 +1,4 @@
-import {
-  FingerprintPattern,
-  LoaderCircle,
-  Pencil,
-  Plus,
-  Trash,
-} from "lucide-react";
+import { FingerprintPattern, Pencil, Plus, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -18,6 +12,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import {
   authClient,
   isPasskeySupported,
@@ -153,7 +148,7 @@ export function PasskeysList() {
   if (isPending) {
     return (
       <div className="py-10 flex items-center justify-center text-muted-foreground">
-        <LoaderCircle className="size-5 animate-spin" />
+        <Spinner className="size-5" />
       </div>
     );
   }
@@ -238,7 +233,7 @@ export function PasskeysList() {
           aria-busy={adding}
         >
           {adding ? (
-            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+            <Spinner aria-hidden />
           ) : (
             <Plus className="size-4" aria-hidden="true" />
           )}

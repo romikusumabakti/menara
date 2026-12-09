@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { refreshInstance, reportError } from "./report-error";
 
 /**
@@ -102,12 +103,7 @@ export function RestoreDialog({
               variant="destructive"
               disabled={sending || typed !== instance}
             >
-              {sending && (
-                <LoaderCircle
-                  data-icon="inline-start"
-                  className="animate-spin"
-                />
-              )}
+              {sending && <Spinner data-icon="inline-start" aria-hidden />}
               {t("confirm")}
             </Button>
           </AlertDialogFooter>

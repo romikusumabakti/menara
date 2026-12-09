@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, LoaderCircle, Unplug } from "lucide-react";
+import { Bot, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { CopyButton } from "@/components/copy-button";
@@ -21,6 +21,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
 import { Link } from "@/i18n/navigation";
 import {
   type McpClientSetup,
@@ -43,7 +44,7 @@ type T = ReturnType<typeof useTranslations<"connectedApps">>;
 function Pending() {
   return (
     <div className="flex items-center justify-center py-10 text-muted-foreground">
-      <LoaderCircle className="size-5 animate-spin" />
+      <Spinner className="size-5" />
     </div>
   );
 }

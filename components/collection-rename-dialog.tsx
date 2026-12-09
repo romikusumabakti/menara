@@ -1,4 +1,3 @@
-import { LoaderCircle } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -18,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { updateCollection } from "@/web/api/knowledge";
 
 // Edits a collection's name and visibility. Mount it per edit (`key` by
@@ -102,7 +102,7 @@ export function CollectionRenameDialog({
               {tCommon("cancel")}
             </Button>
             <Button type="submit" disabled={!canSave || isPending}>
-              {isPending && <LoaderCircle className="size-4 animate-spin" />}
+              {isPending && <Spinner aria-hidden />}
               {tCommon("save")}
             </Button>
           </DialogFooter>

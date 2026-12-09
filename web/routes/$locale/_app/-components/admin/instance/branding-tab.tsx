@@ -1,6 +1,5 @@
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -25,6 +24,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Spinner } from "@/components/ui/spinner";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { ACCENTS, type AccentColor, isAccent } from "@/lib/accents";
 import { DEFAULT_APP_NAME } from "@/lib/brand-logos";
@@ -256,10 +256,7 @@ export function BrandingTab() {
             <div>
               <Button type="submit" disabled={saving}>
                 {saving ? (
-                  <LoaderCircle
-                    data-icon="inline-start"
-                    className="animate-spin"
-                  />
+                  <Spinner data-icon="inline-start" aria-hidden />
                 ) : null}
                 {tCommon("save")}
               </Button>
@@ -383,7 +380,7 @@ function LogoField({
           className="max-w-xs"
         />
         {busy === "upload" ? (
-          <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+          <Spinner className="text-muted-foreground" />
         ) : null}
         {current ? (
           <Button
@@ -393,7 +390,7 @@ function LogoField({
             onClick={() => void write("remove", () => removeBrandLogo(theme))}
           >
             {busy === "remove" ? (
-              <LoaderCircle data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" aria-hidden />
             ) : null}
             {t("remove")}
           </Button>

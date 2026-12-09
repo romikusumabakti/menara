@@ -7,7 +7,6 @@ import {
   Clock,
   Database,
   DatabaseBackup,
-  LoaderCircle,
   Minus,
   TrendingUp,
 } from "lucide-react";
@@ -15,6 +14,7 @@ import { useFormatter, useNow, useTranslations } from "use-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sparkline } from "@/components/ui/sparkline";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
 import type { Run } from "@/lib/db/schema";
@@ -306,9 +306,7 @@ function DeltaBadge({
 
 function StatusDot({ status }: { status: Run["status"] }) {
   if (status === "started") {
-    return (
-      <LoaderCircle className="size-3 text-primary animate-spin shrink-0" />
-    );
+    return <Spinner className="size-3 text-primary shrink-0" aria-hidden />;
   }
   if (status === "failed") {
     return (

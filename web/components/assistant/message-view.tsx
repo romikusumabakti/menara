@@ -4,7 +4,6 @@ import {
   FileText,
   FolderKanban,
   ImageIcon,
-  LoaderCircle,
   Paperclip,
   Pencil,
   RotateCcw,
@@ -16,6 +15,7 @@ import { CopyButton } from "@/components/copy-button";
 import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
 import type { AssistantPart } from "@/lib/assistant/turn-parts";
@@ -340,7 +340,7 @@ export function MessageView({
       )}
       {pending && (
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
-          <LoaderCircle className="size-4 animate-spin" />
+          <Spinner />
           {message.status === "queued" ? t("queued") : t("streaming")}
         </span>
       )}

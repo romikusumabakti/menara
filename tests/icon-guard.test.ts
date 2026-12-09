@@ -47,6 +47,23 @@ describe("lucide icon names", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("spins loaders only through Spinner", () => {
+    // A loading indicator is the shadcn Spinner (accessible name, one look).
+    // RefreshCw on a refresh button may still spin: it is not a loader icon.
+    const offenders: string[] = [];
+    for (const file of sourceFiles()) {
+      const source = readFileSync(join(ROOT, file), "utf8");
+      const importsLoader = [
+        ...source.matchAll(
+          /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["']lucide-react["']/g
+        ),
+      ].some((match) => /\bLoader\w*\b/.test(match[1] ?? ""));
+      if (importsLoader && source.includes("animate-spin"))
+        offenders.push(file);
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it("flags an alias added by the installed version", () => {
     const dts = readFileSync(
       join(ROOT, "tests/fixtures/lucide-aliases.d.ts"),

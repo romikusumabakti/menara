@@ -4,7 +4,6 @@ import {
   CircleExclamationPoint,
   Copy,
   Download,
-  LoaderCircle,
   PackageCheck,
   Trash,
 } from "lucide-react";
@@ -25,6 +24,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { type RowAction, RowActions } from "@/components/ui/row-actions";
+import { Spinner } from "@/components/ui/spinner";
 import { UserName } from "@/components/user/user-name";
 import { canOrg } from "@/lib/permissions";
 import { cn, formatBytes } from "@/lib/utils";
@@ -324,7 +324,7 @@ function StatusBadge({ status }: { status: ReleaseListItem["status"] }) {
     default:
       return (
         <Badge variant="secondary">
-          <LoaderCircle data-icon="inline-start" className="animate-spin" />
+          <Spinner data-icon="inline-start" aria-hidden />
           {label}
         </Badge>
       );

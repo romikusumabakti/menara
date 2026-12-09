@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, LoaderCircle, ShieldExclamationPoint } from "lucide-react";
+import { KeyRound, ShieldExclamationPoint } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -27,6 +27,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Spinner } from "@/components/ui/spinner";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useKeyErrorMessage } from "@/hooks/use-key-error-message";
 import { ApiError } from "@/web/api/client";
@@ -227,12 +228,7 @@ export function ServerAccessCard({
           <div>
             {server.auth === "password" ? (
               <Button variant="outline" disabled={busy} onClick={onMove}>
-                {busy ? (
-                  <LoaderCircle
-                    data-icon="inline-start"
-                    className="animate-spin"
-                  />
-                ) : null}
+                {busy ? <Spinner data-icon="inline-start" aria-hidden /> : null}
                 {t("moveToKey")}
               </Button>
             ) : (
@@ -338,10 +334,7 @@ function PasswordOnceDialog({
             </Button>
             <Button type="submit" disabled={submitting || !password}>
               {submitting ? (
-                <LoaderCircle
-                  data-icon="inline-start"
-                  className="animate-spin"
-                />
+                <Spinner data-icon="inline-start" aria-hidden />
               ) : null}
               {t("install")}
             </Button>
@@ -420,7 +413,7 @@ function KeyInstallCheck({ server }: { server: ServerRow }) {
             <CopyButton value={line.data.command} />
           </div>
         ) : (
-          <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+          <Spinner className="text-muted-foreground" />
         )}
       </div>
       <Button
@@ -429,9 +422,7 @@ function KeyInstallCheck({ server }: { server: ServerRow }) {
         disabled={checking}
         onClick={() => void check()}
       >
-        {checking ? (
-          <LoaderCircle data-icon="inline-start" className="animate-spin" />
-        ) : null}
+        {checking ? <Spinner data-icon="inline-start" aria-hidden /> : null}
         {t("checkKeyLogin")}
       </Button>
     </div>

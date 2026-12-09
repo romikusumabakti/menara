@@ -3,7 +3,6 @@ import {
   CircleCheck,
   CircleDashed,
   CircleExclamationPoint,
-  LoaderCircle,
   Play,
   RotateCw,
   ScrollText,
@@ -34,6 +33,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { Link } from "@/i18n/navigation";
 import { runHref } from "@/lib/nav-path";
 import {
@@ -105,7 +105,6 @@ export function provisioningRows(
 
 const STATUS_ICON = {
   pending: CircleDashed,
-  running: LoaderCircle,
   done: CircleCheck,
   failed: CircleExclamationPoint,
 } as const;
@@ -312,7 +311,7 @@ export function ProvisioningPanelView({
           )}
           <Button size="sm" disabled={busy} onClick={() => setConfirming(true)}>
             {busy ? (
-              <LoaderCircle data-icon="inline-start" className="animate-spin" />
+              <Spinner data-icon="inline-start" aria-hidden />
             ) : failed ? (
               <RotateCw data-icon="inline-start" />
             ) : (
@@ -408,13 +407,12 @@ const isPlanErrorCode = (code: string): code is ProvisioningPlanErrorCode =>
 
 function StatusBadge({ status }: { status: StepStatus }) {
   const t = useTranslations("provisioning");
-  const Icon = STATUS_ICON[status];
   const label = t(`status.${status}`);
-  const icon = (
-    <Icon
-      data-icon="inline-start"
-      className={status === "running" ? "animate-spin" : undefined}
-    />
+  const Icon = status === "running" ? null : STATUS_ICON[status];
+  const icon = Icon ? (
+    <Icon data-icon="inline-start" />
+  ) : (
+    <Spinner data-icon="inline-start" aria-hidden />
   );
   switch (status) {
     case "done":

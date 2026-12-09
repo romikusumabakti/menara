@@ -1,7 +1,6 @@
 import {
   CircleExclamationPoint,
   GitBranch,
-  LoaderCircle,
   Lock,
   Package,
   Rocket,
@@ -19,6 +18,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
   TooltipContent,
@@ -155,10 +155,7 @@ export function TargetHeader({
                   onClick={() => actions.rollback()}
                 >
                   {pending?.kind === "rollback" ? (
-                    <LoaderCircle
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
+                    <Spinner data-icon="inline-start" aria-hidden />
                   ) : (
                     <Undo2 data-icon="inline-start" />
                   )}
@@ -179,10 +176,7 @@ export function TargetHeader({
                   onClick={() => actions.deploy(latest.tag)}
                 >
                   {pending?.kind === "deploy" && pending.tag === latest.tag ? (
-                    <LoaderCircle
-                      data-icon="inline-start"
-                      className="animate-spin"
-                    />
+                    <Spinner data-icon="inline-start" aria-hidden />
                   ) : (
                     <Rocket data-icon="inline-start" />
                   )}

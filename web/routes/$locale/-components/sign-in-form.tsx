@@ -1,9 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  CircleExclamationPoint,
-  FingerprintPattern,
-  LoaderCircle,
-} from "lucide-react";
+import { CircleExclamationPoint, FingerprintPattern } from "lucide-react";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -20,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import type { Locale } from "@/i18n/locales";
 import { Link, localizeHref, useRouter } from "@/i18n/navigation";
 import {
@@ -186,9 +183,7 @@ function TwoFactorStep({
           />
         </Field>
         <Button type="submit" disabled={pending} aria-busy={pending}>
-          {pending && (
-            <LoaderCircle className="animate-spin" aria-hidden="true" />
-          )}
+          {pending && <Spinner aria-hidden />}
           {t("verify")}
         </Button>
       </FieldGroup>
@@ -437,7 +432,7 @@ export function SignInForm({
           aria-busy={microsoftPending}
         >
           {microsoftPending ? (
-            <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
+            <Spinner className="size-5" aria-hidden />
           ) : (
             <MicrosoftLogo className="size-5" />
           )}
@@ -458,7 +453,7 @@ export function SignInForm({
           aria-busy={passkeyPending}
         >
           {passkeyPending ? (
-            <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
+            <Spinner className="size-5" aria-hidden />
           ) : (
             <FingerprintPattern className="size-5" aria-hidden="true" />
           )}
@@ -553,9 +548,7 @@ export function SignInForm({
               disabled={busy}
               aria-busy={form.formState.isSubmitting}
             >
-              {form.formState.isSubmitting && (
-                <LoaderCircle className="animate-spin" aria-hidden="true" />
-              )}
+              {form.formState.isSubmitting && <Spinner aria-hidden />}
               {t("submit")}
               {form.formState.isSubmitting && (
                 <span className="sr-only">{t("submitting")}</span>

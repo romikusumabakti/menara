@@ -1,11 +1,4 @@
-import {
-  Ellipsis,
-  FileText,
-  LoaderCircle,
-  Play,
-  RotateCcw,
-  Square,
-} from "lucide-react";
+import { Ellipsis, FileText, Play, RotateCcw, Square } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useDialog } from "@/components/dialog-provider";
@@ -18,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
   TooltipContent,
@@ -118,7 +112,7 @@ export function ServiceActions({
 
   function icon(action: ServiceAction, Icon: typeof Play) {
     return pending?.role === role && pending.action === action ? (
-      <LoaderCircle className="animate-spin" />
+      <Spinner aria-hidden />
     ) : (
       <Icon />
     );

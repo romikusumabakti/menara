@@ -5,7 +5,6 @@ import {
   FileText,
   KeyRound,
   ListPlus,
-  LoaderCircle,
   Lock,
   Pencil,
   Plus,
@@ -35,6 +34,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import { Spinner } from "@/components/ui/spinner";
 import { facetFilterFn } from "@/lib/facet-filter";
 import { canOrg } from "@/lib/permissions";
 import { useMe } from "@/web/api/session";
@@ -287,10 +287,7 @@ export function VariablesClient({
               onClick={onReveal}
             >
               {busy === "reveal" ? (
-                <LoaderCircle
-                  data-icon="inline-start"
-                  className="animate-spin"
-                />
+                <Spinner data-icon="inline-start" aria-hidden />
               ) : revealed ? (
                 <EyeOff data-icon="inline-start" />
               ) : (
@@ -307,10 +304,7 @@ export function VariablesClient({
               onClick={() => onApplyTemplate()}
             >
               {busy === "template" ? (
-                <LoaderCircle
-                  data-icon="inline-start"
-                  className="animate-spin"
-                />
+                <Spinner data-icon="inline-start" aria-hidden />
               ) : (
                 <ListPlus data-icon="inline-start" />
               )}

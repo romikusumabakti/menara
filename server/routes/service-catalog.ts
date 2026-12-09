@@ -57,9 +57,10 @@ const branchBody = json(z.object({ branch: branchSchema }));
  * getActiveComponentBuild), as are its pipelines not yet registered as a
  * build, their steps and logs; canceling or restarting one is for whoever
  * runs that branch's deploys (see server/services/ci-pipelines); rotating a
- * notify secret and committing the pipeline file are for admins, as are the overview and a service's page.
- * Each service function checks its own permission. Replaces `/api/apps/*`
- * (only `/legacy-apps/:appKey` still knows an app key: old UI links).
+ * notify secret and committing the pipeline file are for admins, as are the
+ * overview and a service's page. Each service function checks its own
+ * permission. Replaces `/api/apps/*` (only `/legacy-apps/:appKey` still knows
+ * an app key: old UI links).
  */
 export const serviceCatalogRouter = sessionRouter()
   .get("/", async (c) => c.json(await listAllServices()))

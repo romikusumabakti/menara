@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   targetBranches: [] as { projectId: string; sourceBranch: string }[],
   builds: [] as BuildRef[],
   newestBuild: null as Date | null,
+  // Pipeline URLs of the branch's builds, highest number first.
+  branchUrls: [] as string[],
   repoUrl: null as string | null,
   connectionUrl: null as string | null,
 }));
@@ -43,6 +45,7 @@ vi.mock("@/lib/apps", async (importOriginal) => ({
   componentTargetBranches: vi.fn(async () => [...state.targetBranches]),
   buildsOfPipelines: vi.fn(async () => [...state.builds]),
   newestBuildReceivedAt: vi.fn(async () => state.newestBuild),
+  branchPipelineUrlsByNumber: vi.fn(async () => [...state.branchUrls]),
   latestComponentPipelineUrl: vi.fn(async () => state.repoUrl),
   latestConnectionPipelineUrl: vi.fn(async () => state.connectionUrl),
 }));
@@ -174,6 +177,7 @@ beforeEach(() => {
   state.targetBranches = [{ projectId: "project-1", sourceBranch: "main" }];
   state.builds = [];
   state.newestBuild = null;
+  state.branchUrls = [];
   state.repoUrl = null;
   state.connectionUrl = null;
   connections.getProviderForConnection.mockResolvedValue(provider);
@@ -222,7 +226,7 @@ describe("listComponentPipelinesFor", () => {
     expect(numbers(r)).toEqual([12]);
   });
 
-  it("keeps active pipelines older than the newest build", async () => {
+  it("keeps active pipelines older than the newest build (fallback by received_at when URLs are null)", async () => {
     state.builds = [{ branch: "main", commitSha: "sha20", pipelineUrl: null }];
     state.newestBuild = minutesAgo(5);
     provider.listPipelines.mockResolvedValue([
@@ -234,6 +238,39 @@ describe("listComponentPipelinesFor", () => {
     ]);
     const r = await svc.listComponentPipelinesFor(admin, "ledger", "main");
     expect(numbers(r)).toEqual([21, 19, 17]);
+  });
+
+  it("shows a pipeline newer than the newest registered number though created before it registered", async () => {
+    // Push A starts 20 (registers at +10 min); push B starts 21 at +2 min,
+    // which fails at +5 min: 21 is older than 20's build, but newer by number.
+    const url20 = `https://ci.example.test/repos/${REPO}/pipeline/20`;
+    state.builds = [{ branch: "main", commitSha: "sha20", pipelineUrl: url20 }];
+    state.branchUrls = [url20];
+    state.newestBuild = minutesAgo(0);
+    provider.listPipelines.mockResolvedValue([
+      pipeline(21, "failure", { createdAt: minutesAgo(8) }),
+      pipeline(20, "success", { createdAt: minutesAgo(10) }),
+      pipeline(19, "failure", { createdAt: minutesAgo(20) }),
+      pipeline(18, "running", { createdAt: minutesAgo(30) }),
+    ]);
+    const r = await svc.listComponentPipelinesFor(admin, "ledger", "main");
+    // 19 failed before the registered 20: hidden; 18 is active: kept.
+    expect(numbers(r)).toEqual([21, 18]);
+  });
+
+  it("uses the highest parseable registered number of the repo", async () => {
+    state.branchUrls = [
+      "https://ci.example.test/repos/99/pipeline/30",
+      `https://ci.example.test/repos/${REPO}/pipeline/15?x=1`,
+      `https://ci.example.test/repos/${REPO}/pipeline/12`,
+    ];
+    state.newestBuild = minutesAgo(0);
+    provider.listPipelines.mockResolvedValue([
+      pipeline(14, "failure", { createdAt: minutesAgo(30) }),
+      pipeline(11, "failure", { createdAt: minutesAgo(40) }),
+    ]);
+    const r = await svc.listComponentPipelinesFor(admin, "ledger", "main");
+    expect(numbers(r)).toEqual([14]);
   });
 
   it("shows all unregistered when none registered", async () => {
@@ -472,6 +509,58 @@ describe("one pipeline", () => {
     });
     expect(p.workflows[0]?.steps.map((s) => s.id)).toEqual([91, 92]);
     expect(provider.getPipelineDetail).toHaveBeenCalledWith(REPO, 9);
+  });
+
+  it("detail of a registered success pipeline is registered", async () => {
+    provider.getPipelineDetail.mockResolvedValue(
+      detail(pipeline(9, "success"))
+    );
+    state.builds = [
+      {
+        branch: "main",
+        commitSha: "other",
+        pipelineUrl: `https://ci.example.test/repos/${REPO}/pipeline/9`,
+      },
+    ];
+    expect(
+      (await svc.getComponentPipelineFor(viewer, "ledger", "main", 9)).state
+    ).toBe("registered");
+    // By commit on the same branch, too.
+    state.builds = [{ branch: "main", commitSha: "sha9", pipelineUrl: null }];
+    expect(
+      (await svc.getComponentPipelineFor(viewer, "ledger", "main", 9)).state
+    ).toBe("registered");
+  });
+
+  it("detail of an unregistered success pipeline is notRegistered", async () => {
+    provider.getPipelineDetail.mockResolvedValue(
+      detail(pipeline(9, "success"))
+    );
+    // A build of the commit on another branch does not register it.
+    state.builds = [
+      { branch: "release/2", commitSha: "sha9", pipelineUrl: null },
+    ];
+    expect(
+      (await svc.getComponentPipelineFor(viewer, "ledger", "main", 9)).state
+    ).toBe("notRegistered");
+  });
+
+  it("maps a body that is not JSON to ciUnavailable", async () => {
+    const notJson = new SyntaxError("Unexpected token '<'");
+    provider.getPipelineDetail.mockRejectedValueOnce(notJson);
+    expect(
+      await refusal(svc.getComponentPipelineFor(admin, "ledger", "main", 9))
+    ).toMatchObject({ status: 502, code: "ciUnavailable" });
+    provider.getStepLog.mockRejectedValueOnce(notJson);
+    expect(
+      await refusal(
+        svc.getComponentPipelineLogFor(admin, "ledger", "main", 9, 92, 100)
+      )
+    ).toMatchObject({ status: 502, code: "ciUnavailable" });
+    provider.restartPipeline.mockRejectedValueOnce(notJson);
+    expect(
+      await refusal(svc.restartComponentPipelineFor(admin, "ledger", "main", 9))
+    ).toMatchObject({ status: 502, code: "ciUnavailable" });
   });
 
   it("refuses a pipeline of another branch", async () => {

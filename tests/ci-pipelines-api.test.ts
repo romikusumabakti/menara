@@ -54,6 +54,7 @@ vi.mock("@/lib/apps", async (importOriginal) => ({
   componentTargetBranches: vi.fn(async () => [...state.targetBranches]),
   buildsOfPipelines: vi.fn(async () => []),
   newestBuildReceivedAt: vi.fn(async () => null),
+  branchPipelineUrlsByNumber: vi.fn(async () => []),
   latestComponentPipelineUrl: vi.fn(async () => null),
   latestConnectionPipelineUrl: vi.fn(
     async () => "https://ci.example.test/repos/2/pipeline/1"

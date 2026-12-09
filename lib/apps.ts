@@ -158,6 +158,35 @@ export async function buildsOfPipelines(
     .where(and(eq(builds.componentKey, componentKey), or(byUrl, byCommit)));
 }
 
+/**
+ * The pipeline URLs of the repo `ciRepoId` that builds of the component's
+ * branch carry, highest pipeline number first (at most `limit`). The caller
+ * parses them (parsePipelineNumber); the SQL shape check only orders them.
+ */
+export async function branchPipelineUrlsByNumber(
+  componentKey: string,
+  branch: string,
+  ciRepoId: string,
+  limit: number
+): Promise<string[]> {
+  if (!/^[0-9]+$/.test(ciRepoId)) return [];
+  const rows = await db
+    .select({ pipelineUrl: builds.pipelineUrl })
+    .from(builds)
+    .where(
+      and(
+        eq(builds.componentKey, componentKey),
+        eq(builds.branch, branch),
+        sql`${builds.pipelineUrl} ~ ${`^https?://.+/repos/${ciRepoId}/pipeline/[0-9]+$`}`
+      )
+    )
+    .orderBy(
+      sql`substring(${builds.pipelineUrl} from '/pipeline/([0-9]+)$')::numeric desc`
+    )
+    .limit(limit);
+  return rows.flatMap((row) => row.pipelineUrl ?? []);
+}
+
 /** When the newest build of the component's branch arrived, or null. */
 export async function newestBuildReceivedAt(
   componentKey: string,

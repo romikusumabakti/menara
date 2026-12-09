@@ -6,6 +6,7 @@ import {
 import { recordActivity, type WriteVia } from "@/lib/activity";
 import { viaActivityData } from "@/lib/activity-via";
 import {
+  branchPipelineUrlsByNumber,
   buildsOfPipelines,
   componentTargetBranches,
   getComponent,
@@ -42,6 +43,8 @@ import { orgGrantAllowsIn } from "@/server/services/database-actor";
  */
 
 export type PipelineState =
+  /** Only a single pipeline's detail: a success a build registered. */
+  | "registered"
   | "waiting"
   | "building"
   | "approval"
@@ -121,6 +124,15 @@ const pipelineNotFound = (): never => {
  * carry the connection's address or token into a response).
  */
 function ciRefusal(error: unknown): never {
+  const unavailable = () =>
+    new CodedHTTPException(
+      502,
+      "ciUnavailable",
+      "The CI server could not be reached"
+    );
+  // A body that is not JSON: the CI server (or a proxy before it) answered
+  // something else.
+  if (error instanceof SyntaxError) throw unavailable();
   if (!(error instanceof CiProviderError)) throw error;
   if (error.status === 401 || error.status === 403) {
     throw new CodedHTTPException(
@@ -130,11 +142,7 @@ function ciRefusal(error: unknown): never {
     );
   }
   if (error.status === 404) pipelineNotFound();
-  throw new CodedHTTPException(
-    502,
-    "ciUnavailable",
-    "The CI server could not be reached"
-  );
+  throw unavailable();
 }
 
 async function ci<T>(run: () => Promise<T>): Promise<T> {
@@ -225,11 +233,36 @@ function toComponentPipeline(
   };
 }
 
+/** How many of the branch's registered pipeline URLs are read for the cutoff. */
+const REGISTERED_URLS_READ = 20;
+
 /**
- * The pipelines to show among the branch's newest: not registered (no build
- * of the component carries the pipeline's URL, or its commit on the branch),
- * not skipped, and either active or created after the branch's newest build
- * (every one when the branch has no build). Newest first.
+ * Whether a build registered the pipeline: one of `builds` (see
+ * buildsOfPipelines) carries its URL of the repo, or is a build of `branch`
+ * at its commit.
+ */
+function registeredBy(
+  builds: { branch: string; commitSha: string; pipelineUrl: string | null }[],
+  branch: string,
+  ciRepoId: string
+): (pipeline: CiPipeline) => boolean {
+  const numbers = new Set(
+    builds.flatMap((b) => parsePipelineNumber(b.pipelineUrl, ciRepoId) ?? [])
+  );
+  const commits = new Set(
+    builds.filter((b) => b.branch === branch).map((b) => b.commitSha)
+  );
+  return (p) =>
+    numbers.has(p.number) || (p.commitSha !== "" && commits.has(p.commitSha));
+}
+
+/**
+ * The pipelines to show among the branch's newest: not registered (see
+ * registeredBy), not skipped, and either active or newer than the branch's
+ * newest registered pipeline: a higher number than the highest one a build
+ * URL of the branch names, or, when no build of the branch has such a URL,
+ * created after the branch's newest build arrived (every one when the
+ * branch has no build). Newest first.
  */
 async function unregisteredPipelines(
   component: Component,
@@ -239,7 +272,7 @@ async function unregisteredPipelines(
 ): Promise<CiPipeline[]> {
   const candidates = pipelines.filter((p) => p.status !== "skipped");
   if (candidates.length === 0) return [];
-  const [registered, newestBuild] = await Promise.all([
+  const [registered, branchUrls] = await Promise.all([
     buildsOfPipelines(
       component.componentKey,
       branch,
@@ -247,25 +280,30 @@ async function unregisteredPipelines(
       candidates.map((p) => p.number),
       candidates.map((p) => p.commitSha)
     ),
-    newestBuildReceivedAt(component.componentKey, branch),
+    branchPipelineUrlsByNumber(
+      component.componentKey,
+      branch,
+      ciRepoId,
+      REGISTERED_URLS_READ
+    ),
   ]);
-  const numbers = new Set(
-    registered.flatMap(
-      (b) => parsePipelineNumber(b.pipelineUrl, ciRepoId) ?? []
-    )
-  );
-  const commits = new Set(
-    registered.filter((b) => b.branch === branch).map((b) => b.commitSha)
-  );
+  const isRegistered = registeredBy(registered, branch, ciRepoId);
+  const newestNumber = branchUrls
+    .map((url) => parsePipelineNumber(url, ciRepoId))
+    .find((n) => n !== null);
+  let isNewer: (p: CiPipeline) => boolean;
+  if (newestNumber != null) {
+    isNewer = (p) => p.number > newestNumber;
+  } else {
+    const newestBuild = await newestBuildReceivedAt(
+      component.componentKey,
+      branch
+    );
+    isNewer = (p) =>
+      !newestBuild || p.createdAt.getTime() > newestBuild.getTime();
+  }
   return candidates
-    .filter(
-      (p) =>
-        !numbers.has(p.number) &&
-        !(p.commitSha !== "" && commits.has(p.commitSha)) &&
-        (ACTIVE.has(p.status) ||
-          !newestBuild ||
-          p.createdAt.getTime() > newestBuild.getTime())
-    )
+    .filter((p) => !isRegistered(p) && (ACTIVE.has(p.status) || isNewer(p)))
     .sort((a, b) => b.number - a.number);
 }
 
@@ -383,7 +421,10 @@ export async function getComponentPipeline(
   );
 }
 
-/** One pipeline of the branch with its workflows and steps. */
+/**
+ * One pipeline of the branch with its workflows and steps. Unlike the list,
+ * a success a build registered (same rule) is answered, as `registered`.
+ */
 export async function getComponentPipelineFor(
   scope: AccessScope,
   componentKey: string,
@@ -403,7 +444,17 @@ export async function getComponentPipelineFor(
     branch,
     number
   );
-  const state = pipelineState(pipeline.status) ?? pipelineNotFound();
+  let state = pipelineState(pipeline.status) ?? pipelineNotFound();
+  if (state === "notRegistered") {
+    const builds = await buildsOfPipelines(
+      component.componentKey,
+      branch,
+      ciRepoId,
+      [pipeline.number],
+      [pipeline.commitSha]
+    );
+    if (registeredBy(builds, branch, ciRepoId)(pipeline)) state = "registered";
+  }
   const stored = await storedPipelineUrls(component, ciRepoId);
   return {
     ...toComponentPipeline(

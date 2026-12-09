@@ -1209,17 +1209,17 @@ function storedUrlParts(
     : null;
 }
 
-/**
- * Stored public pipeline URLs to build Woodpecker links from (see
- * pipelineUrlFor): the newest of the component's own builds in its repo,
- * else the newest of any component's builds on the same CI connection (read
- * only then).
- */
+/** Stored public pipeline URLs to build Woodpecker links from. */
 export type StoredPipelineUrls = {
   repo: string | null;
   connection: string | null;
 };
 
+/**
+ * The stored pipeline URLs pipelineUrlFor builds links from: the newest of
+ * the component's own builds in its repo, else the newest of any component's
+ * builds on the same CI connection (read only then).
+ */
 export async function storedPipelineUrls(
   component: { componentKey: string; ciConnectionId: string },
   ciRepoId: string

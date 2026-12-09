@@ -606,8 +606,25 @@ describe.skipIf(!enabled)("services model on a real Postgres", () => {
       const newest = await newestBuildReceivedAt("cms-web", PIPE_BRANCH);
       const [expected] = await sql`select received_at from builds
         where tag = 'pipe-b'`;
-      expect(newest?.getTime()).toBe((expected?.received_at as Date).getTime());
+      expect(newest?.getTime()).toBe(
+        (expected as { received_at: Date }).received_at.getTime()
+      );
       expect(await newestBuildReceivedAt("cms-web", "none")).toBeNull();
+
+      // The branch's repo-8 URLs by number, highest first; repo 9 and other
+      // branches left out.
+      const { branchPipelineUrlsByNumber } = await import("@/lib/apps");
+      await sql`insert into builds (component_key, branch, tag, commit_sha, pipeline_url) values
+      ('cms-web', ${PIPE_BRANCH}, 'pipe-f', 'fff6666', 'https://ci.example.invalid/repos/8/pipeline/100')`;
+      expect(
+        await branchPipelineUrlsByNumber("cms-web", PIPE_BRANCH, "8", 20)
+      ).toEqual([
+        "https://ci.example.invalid/repos/8/pipeline/100",
+        "https://ci.example.invalid/repos/8/pipeline/41",
+      ]);
+      expect(
+        await branchPipelineUrlsByNumber("cms-web", PIPE_BRANCH, "8", 1)
+      ).toEqual(["https://ci.example.invalid/repos/8/pipeline/100"]);
 
       // The newest URL-shaped build on the connection: pipe-c (pipe-d has none).
       expect(await latestConnectionPipelineUrl(CI)).toBe(

@@ -44,6 +44,8 @@ function render(status: string | undefined, canCreate = true) {
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <IssuesClient
+          title="Issues"
+          subtitle="All issues"
           projectId="p"
           projectKey="CMEM"
           currentEnvironmentId=""

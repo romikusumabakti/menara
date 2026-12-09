@@ -26,6 +26,7 @@ import {
   type Status,
   type Swimlane,
 } from "@/components/issues-board";
+import { PageHeader } from "@/components/page-header";
 import { PersonPicker } from "@/components/person-picker";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
@@ -138,7 +139,11 @@ export function IssuesClient({
   canCreate,
   users,
   search,
+  title,
+  subtitle,
 }: {
+  title: string;
+  subtitle: string;
   projectId: string;
   projectKey: string;
   currentEnvironmentId: string;
@@ -254,51 +259,59 @@ export function IssuesClient({
             <LayoutGrid className="size-4" />
           </Button>
         </div>
-        {canCreate ? (
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" />
-            {t("new")}
-          </Button>
-        ) : null}
       </div>
     </div>
   );
 
   return (
-    // `flex-1 min-h-0` so the list scrolls inside this region instead of
-    // growing the page — the toolbar stays put while the rows move.
-    <div className="flex flex-1 min-h-0 flex-col gap-4">
-      {isBoard ? (
-        <>
-          <div className="shrink-0">{toolbar}</div>
-          <ProjectIssuesBoard
+    <>
+      <PageHeader
+        title={title}
+        subtitle={subtitle}
+        action={
+          canCreate ? (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="size-4" />
+              {t("new")}
+            </Button>
+          ) : undefined
+        }
+      />
+      {/* `flex-1 min-h-0` so the list scrolls inside this region instead of
+          growing the page — the toolbar stays put while the rows move. */}
+      <div className="flex flex-1 min-h-0 flex-col gap-4">
+        {isBoard ? (
+          <>
+            <div className="shrink-0">{toolbar}</div>
+            <ProjectIssuesBoard
+              projectId={projectId}
+              projectKey={projectKey}
+              status={search.status}
+              q={urlQuery}
+              swimlane={swimlane}
+            />
+          </>
+        ) : (
+          <ProjectIssuesTable
             projectId={projectId}
             projectKey={projectKey}
-            status={search.status}
-            q={urlQuery}
-            swimlane={swimlane}
+            users={users}
+            search={search}
+            toolbar={toolbar}
           />
-        </>
-      ) : (
-        <ProjectIssuesTable
-          projectId={projectId}
-          projectKey={projectKey}
-          users={users}
-          search={search}
-          toolbar={toolbar}
-        />
-      )}
+        )}
 
-      {canCreate ? (
-        <IssueCreateDialog
-          open={createOpen}
-          onOpenChange={setCreateOpen}
-          projectId={projectId}
-          projectKey={projectKey}
-          defaultEnvironmentId={currentEnvironmentId}
-        />
-      ) : null}
-    </div>
+        {canCreate ? (
+          <IssueCreateDialog
+            open={createOpen}
+            onOpenChange={setCreateOpen}
+            projectId={projectId}
+            projectKey={projectKey}
+            defaultEnvironmentId={currentEnvironmentId}
+          />
+        ) : null}
+      </div>
+    </>
   );
 }
 

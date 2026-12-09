@@ -134,6 +134,8 @@ async function render(params: Record<string, string> = {}) {
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={enMessages} timeZone="UTC">
           <IssuesClient
+            title="Issues"
+            subtitle="All issues"
             projectId="p1"
             projectKey="ACME"
             currentEnvironmentId=""

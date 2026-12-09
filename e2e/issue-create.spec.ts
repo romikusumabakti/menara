@@ -182,3 +182,24 @@ test("global Issues shows 50+ title characters at 1280px and offers New issue", 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
+
+test("new issue button sits in the page header", async ({ page }) => {
+  const key = `H${Date.now().toString(36).slice(-6).toUpperCase()}`;
+  await createProject(page, key);
+  await page.goto(`/en/${key}/issues`);
+
+  const button = page.getByRole("button", { name: "New issue" });
+  await expect(button).toHaveCount(1);
+  // Same header row as the h1, not inside the table toolbar.
+  const header = page
+    .getByRole("heading", { level: 1, name: "Issues" })
+    .locator("xpath=ancestor::div[contains(@class, 'justify-between')][1]");
+  await expect(header.getByRole("button", { name: "New issue" })).toBeVisible();
+  // Above the toolbar (its search box), not in it.
+  const buttonBox = await button.boundingBox();
+  const searchBox = await page.getByRole("textbox").first().boundingBox();
+  expect(buttonBox && searchBox && buttonBox.y < searchBox.y).toBe(true);
+
+  await button.click();
+  await expect(page.getByRole("dialog", { name: "New issue" })).toBeVisible();
+});

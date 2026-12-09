@@ -10,7 +10,7 @@ import messages from "../messages/en.json";
 type State = {
   lock: {
     lockedBy: { id: string; name: string } | null;
-    reason: string;
+    reason: string | null;
     expiresAt: string;
   } | null;
   heldCount: number;
@@ -38,6 +38,7 @@ vi.mock("@/web/api/session", () => ({
   }),
 }));
 
+import { lockEnvironment } from "@/web/api/deploy-locks";
 import { DeployLockControl } from "../web/routes/$locale/_app/-components/env/deploys/deploy-lock";
 
 const l = messages.deploys.lock;
@@ -182,5 +183,54 @@ describe("DeployLockControl", () => {
     expect(
       container.querySelector(`button[aria-label="${l.moreActions}"]`)
     ).toBeNull();
+  });
+
+  it("locked without a reason: the popover names the holder and no reason", async () => {
+    await mount({
+      role: "viewer",
+      state: locked({ lockedBy: { id: "x", name: "Dana" }, reason: null }),
+    });
+    await act(async () => named(l.lockedState)?.click());
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Dana locked deploys.");
+    expect(text).not.toContain("locked deploys:");
+  });
+
+  it("the lock dialog labels Reason optional and submits without one", async () => {
+    vi.mocked(lockEnvironment).mockResolvedValue(undefined as never);
+    await mount({ state: open });
+    await act(async () => named(l.lock)?.click());
+    const label = document.body.querySelector(
+      'label[for="deploy-lock-reason"]'
+    );
+    expect(label?.textContent).toBe("Reason (optional)");
+    const input = document.body.querySelector("#deploy-lock-reason");
+    expect(input?.hasAttribute("required")).toBe(false);
+    const submit = [...document.body.querySelectorAll("form button")].find(
+      (b) => (b as HTMLButtonElement).type === "submit"
+    );
+    await act(async () => (submit as HTMLButtonElement).click());
+    expect(lockEnvironment).toHaveBeenCalledWith(
+      "e1",
+      expect.objectContaining({ reason: "" })
+    );
+    expect(document.body.textContent).not.toContain(messages.common.required);
+  });
+
+  it("editing a lock prefills the reason so an emptied field clears it", async () => {
+    vi.mocked(lockEnvironment).mockClear();
+    await mount({ state: locked() });
+    const more = container.querySelector(
+      `button[aria-label="${l.moreActions}"]`
+    );
+    await act(async () => (more as HTMLElement).click());
+    const edit = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (i) => i.textContent?.trim() === l.edit
+    );
+    await act(async () => (edit as HTMLElement).click());
+    const input = document.body.querySelector(
+      "#deploy-lock-reason"
+    ) as HTMLInputElement;
+    expect(input.value).toBe("Release freeze");
   });
 });

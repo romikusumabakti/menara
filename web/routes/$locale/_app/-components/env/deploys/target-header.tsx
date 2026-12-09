@@ -25,6 +25,7 @@ import {
   TooltipHint,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { lockHoldText } from "@/lib/deploy/lock";
 import { DATE_TIME } from "@/lib/format-date";
 import type { DeployTargetState } from "@/web/api/deploys";
 import { ViewLogButton } from "./deployment-parts";
@@ -390,8 +391,17 @@ function FailureLine({
 // screen readers, in the chip's description.
 function LockChip({ lock }: { lock: NonNullable<HeaderLock> }) {
   const t = useTranslations("deploys");
+  const tLock = useTranslations("deploys.lock");
   const format = useFormatter();
   const reasonId = React.useId();
+  const holdText = lockHoldText(
+    {
+      reason: lock.reason,
+      lockedByName: lock.lockedBy?.name || tLock("holderUnknown"),
+      expiresAt: new Date(lock.expiresAt),
+    },
+    tLock
+  );
   return (
     <>
       <Tooltip>
@@ -411,10 +421,10 @@ function LockChip({ lock }: { lock: NonNullable<HeaderLock> }) {
             time: format.dateTime(new Date(lock.expiresAt), DATE_TIME),
           })}
         </TooltipTrigger>
-        <TooltipContent>{lock.reason}</TooltipContent>
+        <TooltipContent>{holdText}</TooltipContent>
       </Tooltip>
       <span id={reasonId} className="sr-only">
-        {lock.reason}
+        {holdText}
       </span>
     </>
   );

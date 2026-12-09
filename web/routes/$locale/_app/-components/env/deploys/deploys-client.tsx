@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Link, useRouter } from "@/i18n/navigation";
+import { lockHoldText } from "@/lib/deploy/lock";
 import { targetStatus } from "@/lib/deploy/target-status";
 import { runHref } from "@/lib/nav-path";
 import type { DeployTargetState } from "@/web/api/deploys";
@@ -80,8 +81,20 @@ export function DeploysClient({
   const envPath = useEnvPath();
   const canConfigure = useProjectCan({ deploy: ["configure"] });
   const lock = useDeployLock(environment.id).data?.lock ?? null;
+  const tLock = useTranslations("deploys.lock");
+  // With a reason: "Deploys are locked: <reason>"; without one the helper
+  // already says who locked and until when.
   const lockedReason = lock
-    ? t("lock.disabledHint", { reason: lock.reason ?? "" })
+    ? lock.reason === null
+      ? lockHoldText(
+          {
+            reason: null,
+            lockedByName: lock.lockedBy?.name || tLock("holderUnknown"),
+            expiresAt: new Date(lock.expiresAt),
+          },
+          tLock
+        )
+      : t("lock.disabledHint", { reason: lock.reason })
     : null;
   // Deploys in one environment run one at a time: a new one waits for this.
   const environmentBusy = targets.some((target) =>

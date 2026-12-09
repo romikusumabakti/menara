@@ -877,17 +877,27 @@ function message(
         branch: String(d.branch),
       });
     case "deployLock.locked":
-      return t("deployLockLocked", {
-        actor,
-        environment: String(d.environment),
-        reason: String(d.reason),
-      });
+      return typeof d.reason === "string"
+        ? t("deployLockLocked", {
+            actor,
+            environment: String(d.environment),
+            reason: d.reason,
+          })
+        : t("deployLockLockedNoReason", {
+            actor,
+            environment: String(d.environment),
+          });
     case "deployLock.updated":
-      return t("deployLockUpdated", {
-        actor,
-        environment: String(d.environment),
-        reason: String(d.reason),
-      });
+      return typeof d.reason === "string"
+        ? t("deployLockUpdated", {
+            actor,
+            environment: String(d.environment),
+            reason: d.reason,
+          })
+        : t("deployLockUpdatedNoReason", {
+            actor,
+            environment: String(d.environment),
+          });
     case "deployLock.unlocked":
       return t("deployLockUnlocked", {
         actor,

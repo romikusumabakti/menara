@@ -566,21 +566,39 @@ describe("updateEnvironment placement", () => {
     expect(result.success).toBe(true);
   });
 
-  it("refuses an added backend whose service name another environment uses, like create", async () => {
-    state.projectRole = "engineer";
-    state.stored.services = [];
-    state.used = [
-      {
-        environmentId: OTHER_ENV_ID,
-        role: "backend",
-        serverId: SERVER_OPEN,
-        serviceName: "hris-api",
-      },
-    ];
-    await expect(
-      updateEnvironment(ENV_ID, { ...backend })
-    ).rejects.toMatchObject({ status: 403 });
-    expect(updates()).toEqual([]);
+  describe("adding a backend", () => {
+    beforeEach(() => {
+      state.projectRole = "engineer";
+      state.stored.services = [];
+      state.used = [
+        {
+          environmentId: OTHER_ENV_ID,
+          role: "backend",
+          serverId: SERVER_OPEN,
+          serviceName: "hris-api",
+        },
+      ];
+    });
+
+    // Adding a service is infrastructure: it needs server:manage before the
+    // open-server clash rule is even reached (the clash rule binds callers
+    // without it, so for an add it is unreachable, as for a frontend).
+    it("is refused without server:manage, by the permission", async () => {
+      await expect(
+        updateEnvironment(ENV_ID, { ...backend })
+      ).rejects.toMatchObject({ status: 403, message: "Forbidden" });
+      expect(updates()).toEqual([]);
+      expect(
+        state.calls.some((c) => c.op === "select" && c.table === schema.servers)
+      ).toBe(false);
+    });
+
+    it("lets a caller with server:manage share a service name, like create", async () => {
+      state.orgRole = "infra";
+      expect((await updateEnvironment(ENV_ID, { ...backend })).success).toBe(
+        true
+      );
+    });
   });
 
   it("refuses a service-name change without server:manage", async () => {

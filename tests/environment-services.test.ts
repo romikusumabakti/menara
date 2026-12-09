@@ -349,8 +349,9 @@ describe("updateEnvironment backend", () => {
 
   it("saves a General-tab edit of an environment without a backend", async () => {
     withoutBackend();
-    // What the Settings form sends: the built edit payload, minus the blank
-    // backend binding fields (settings-form#environmentPayload).
+    // The built edit payload of an environment without a backend: the form
+    // (settings-form#environmentPayload) leaves the backend binding fields out
+    // and buildEnvironmentPayload always adds a null mock-time URL.
     const payload = buildEnvironmentPayload(
       {
         hasDatabase: false,

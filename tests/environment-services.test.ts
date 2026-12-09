@@ -132,6 +132,9 @@ vi.mock("@/lib/db", () => {
 
 const { createEnvironment, updateEnvironment, insertEnvironmentIn } =
   await import("@/server/services/environments");
+const { buildEnvironmentPayload } = await import(
+  "@/lib/environment-submit-payload"
+);
 const { db } = await import("@/lib/db");
 const schema = await import("@/lib/db/schema");
 
@@ -332,6 +335,54 @@ describe("updateEnvironment backend", () => {
       message: "backendFieldsRequired",
     });
     expect(state.calls).toEqual([]);
+  });
+
+  it("ignores mock-time fields and blank binding values without a backend", async () => {
+    withoutBackend();
+    const result = await updateEnvironment(ENV_ID, {
+      name: "Renamed",
+      backendMockTimeApiUrl: null,
+    });
+    expect(result.success).toBe(true);
+    expect(rolesInserted()).toEqual([]);
+  });
+
+  it("saves a General-tab edit of an environment without a backend", async () => {
+    withoutBackend();
+    // What the Settings form sends: the built edit payload, minus the blank
+    // backend binding fields (settings-form#environmentPayload).
+    const payload = buildEnvironmentPayload(
+      {
+        hasDatabase: false,
+        hasFrontend: false,
+        dbPassword: "",
+        dbServerId: "",
+        dbServiceType: "docker",
+        dbServiceName: "",
+        dbType: "postgres",
+        dbName: "",
+        dbUser: "",
+        dbBackupPath: "",
+        dbKind: "",
+        databaseHostId: "",
+        dbRole: "",
+        dbPasswordVariable: "",
+        frontendServerId: "",
+        frontendServiceType: "docker",
+        frontendServiceName: "",
+        kind: "dev",
+        ownerId: "",
+        url: "",
+        backendMockTimeApiUrl: "",
+        backendMockTimeApiKey: "",
+        name: "Renamed",
+      },
+      "edit"
+    );
+    expect(payload.backendMockTimeApiUrl).toBeNull();
+    const result = await updateEnvironment(ENV_ID, payload);
+    expect(result.success).toBe(true);
+    expect(rolesInserted()).toEqual([]);
   });
 
   it("patches an existing backend as before", async () => {

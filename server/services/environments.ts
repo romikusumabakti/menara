@@ -633,8 +633,21 @@ const BINDING_FIELDS = {
   frontend: ["frontendServerId", "frontendServiceName"],
 } as const satisfies Record<ServiceRole, readonly [string, string]>;
 
+const BACKEND_BINDING_KEYS = [
+  "backendServerId",
+  "backendServiceType",
+  "backendServiceName",
+] as const;
+
+// The backend binding fields the payload carries with a value. Mock-time
+// fields and empty or null binding values do not count (the Settings form
+// always sends a null mock-time URL).
+function backendBindingPresent(d: EnvironmentUpdate) {
+  return BACKEND_BINDING_KEYS.filter((key) => Boolean(d[key])).length;
+}
+
 // Backend has no flag (environments made through the form always have one):
-// a payload that carries all its required fields while none is stored adds it.
+// a payload that carries all three binding fields while none is stored adds it.
 function bindingFlag(
   input: EnvironmentUpdate,
   role: ServiceRole,
@@ -642,7 +655,8 @@ function bindingFlag(
 ) {
   if (role === "db") return input.hasDatabase;
   if (role === "frontend") return input.hasFrontend;
-  return !hasService(stored, "backend") && backendServiceValues(input)
+  return !hasService(stored, "backend") &&
+    backendBindingPresent(input) === BACKEND_BINDING_KEYS.length
     ? true
     : undefined;
 }
@@ -1305,12 +1319,13 @@ async function updateEnvironmentAs(
       t("environmentKindProductionAdminOnly")
     );
   }
-  // Backend fields without a stored backend must be complete: a partial set
-  // would be a silent no-op (nothing to patch) or half a binding.
+  // A backend binding without a stored backend must be complete: a partial
+  // set would be half a binding.
+  const backendBindingFields = backendBindingPresent(input);
   if (
     !hasService(stored, "backend") &&
-    Object.keys(backendServicePatch(input)).length > 0 &&
-    !backendServiceValues(input)
+    backendBindingFields > 0 &&
+    backendBindingFields < BACKEND_BINDING_KEYS.length
   ) {
     const t = await getServerTranslator("actionErrors");
     return { success: false, message: t("backendFieldsRequired") };

@@ -566,6 +566,23 @@ describe("updateEnvironment placement", () => {
     expect(result.success).toBe(true);
   });
 
+  it("refuses an added backend whose service name another environment uses, like create", async () => {
+    state.projectRole = "engineer";
+    state.stored.services = [];
+    state.used = [
+      {
+        environmentId: OTHER_ENV_ID,
+        role: "backend",
+        serverId: SERVER_OPEN,
+        serviceName: "hris-api",
+      },
+    ];
+    await expect(
+      updateEnvironment(ENV_ID, { ...backend })
+    ).rejects.toMatchObject({ status: 403 });
+    expect(updates()).toEqual([]);
+  });
+
   it("refuses a service-name change without server:manage", async () => {
     state.projectRole = "engineer";
     await expect(

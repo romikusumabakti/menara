@@ -87,6 +87,11 @@ export function CollectionCreateDialog() {
               required
             />
           </Field>
+          <CollectionVisibilityField
+            idPrefix="collection-visibility"
+            value={visibility}
+            onChange={setVisibility}
+          />
           <Field>
             <FieldLabel htmlFor="collection-desc">
               {t("collectionDescription")}
@@ -97,11 +102,6 @@ export function CollectionCreateDialog() {
               onChange={(e) => setDescription(e.target.value)}
             />
           </Field>
-          <CollectionVisibilityField
-            idPrefix="collection-visibility"
-            value={visibility}
-            onChange={setVisibility}
-          />
         </FieldGroup>
         <DialogFooter>
           <Button

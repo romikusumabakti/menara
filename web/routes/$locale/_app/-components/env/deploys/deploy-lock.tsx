@@ -341,19 +341,6 @@ function LockDialog({
         </DialogHeader>
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="deploy-lock-reason">
-                {t("reason")}
-              </FieldLabel>
-              <Input
-                id="deploy-lock-reason"
-                value={reason}
-                maxLength={LOCK_REASON_MAX}
-                autoComplete="off"
-                onChange={(e) => setReason(e.target.value)}
-              />
-              <FieldDescription>{t("reasonHint")}</FieldDescription>
-            </Field>
             <Field data-invalid={Boolean(errors.expiry)}>
               <FieldLabel htmlFor="deploy-lock-expiry">
                 {t("expiry")}
@@ -370,6 +357,19 @@ function LockDialog({
               />
               <FieldDescription>{t("expiryHint")}</FieldDescription>
               <FieldError>{errors.expiry}</FieldError>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="deploy-lock-reason">
+                {t("reason")}
+              </FieldLabel>
+              <Input
+                id="deploy-lock-reason"
+                value={reason}
+                maxLength={LOCK_REASON_MAX}
+                autoComplete="off"
+                onChange={(e) => setReason(e.target.value)}
+              />
+              <FieldDescription>{t("reasonHint")}</FieldDescription>
             </Field>
             <FieldError>{errors.form}</FieldError>
           </FieldGroup>

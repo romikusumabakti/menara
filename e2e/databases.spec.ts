@@ -369,3 +369,25 @@ test("starting a backup shows a toast and View log opens the run page", async ({
     timeout: 90_000,
   });
 });
+
+test("backup dialog: deciding fields first, note last, first field focused", async ({
+  page,
+}) => {
+  const data = await seedDatabaseEnvironment(page);
+  await stub(page);
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+  await page.getByRole("button", { name: "Run backup" }).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Backup database" });
+  await expect(dialog).toBeVisible();
+  const database = await dialog
+    .locator("#backup-database-picker")
+    .boundingBox();
+  const compress = await dialog
+    .getByRole("checkbox", { name: "Compress backup" })
+    .boundingBox();
+  const note = await dialog.locator("#backup-note").boundingBox();
+  expect(database?.y).toBeLessThan(compress?.y ?? Number.NaN);
+  expect(compress?.y).toBeLessThan(note?.y ?? Number.NaN);
+  await expect(dialog.locator("#backup-database-picker")).toBeFocused();
+});

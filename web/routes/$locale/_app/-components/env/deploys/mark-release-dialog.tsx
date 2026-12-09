@@ -193,22 +193,6 @@ export function MarkReleaseDialog({
                 </Field>
               )}
             />
-            <Controller
-              name="notes"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="release-notes">{t("notes")}</FieldLabel>
-                  <Textarea
-                    {...field}
-                    id="release-notes"
-                    aria-invalid={fieldState.invalid}
-                  />
-                  <FieldDescription>{t("notesHint")}</FieldDescription>
-                  <FieldError errors={[fieldState.error]} />
-                </Field>
-              )}
-            />
             {configFile && (
               <Controller
                 name="configEnvironmentId"
@@ -269,6 +253,22 @@ export function MarkReleaseDialog({
                 }}
               />
             )}
+            <Controller
+              name="notes"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="release-notes">{t("notes")}</FieldLabel>
+                  <Textarea
+                    {...field}
+                    id="release-notes"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  <FieldDescription>{t("notesHint")}</FieldDescription>
+                  <FieldError errors={[fieldState.error]} />
+                </Field>
+              )}
+            />
           </FieldGroup>
           <DialogFooter>
             <Button

@@ -54,7 +54,7 @@ describe("assistant providers migration, as text", () => {
     );
   });
 
-  it("sorts right after the organisation context migration", () => {
+  it("sorts right after the organization context migration", () => {
     const folders = readdirSync("drizzle").sort();
     expect(folders.indexOf(MIGRATION)).toBe(
       folders.indexOf("20261121000000_assistant_org_context") + 1

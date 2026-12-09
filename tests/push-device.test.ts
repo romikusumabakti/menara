@@ -478,7 +478,7 @@ describe("one browser profile, two accounts", () => {
     expect(await readDevicePushState(ME, env())).toBe("off");
   });
 
-  it("keeps today's behaviour when storage is unavailable", async () => {
+  it("keeps today's behavior when storage is unavailable", async () => {
     const noStorage = env({ storage: undefined });
     expect(await readDevicePushState(ME, noStorage)).toBe("on");
     expect(await syncDevicePush(ME, getKey, noStorage)).toBe("resent");

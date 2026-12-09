@@ -154,7 +154,7 @@ const teardown = vi.hoisted(() => ({
     > => []
   ),
   latestTeardownRunId: vi.fn(async () => RUN_ID),
-  cancelTeardownSteps: vi.fn(async () => ({ cancelled: true })),
+  cancelTeardownSteps: vi.fn(async () => ({ canceled: true })),
   confirmTeardownEscrowedDeletion: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/teardown/repository", async (importOriginal) => ({
@@ -812,7 +812,7 @@ describe("a teardown's approval is its typed confirm", () => {
     ).rejects.toMatchObject({ code: "environmentIsProduction" });
     await expect(
       teardownService.cancelTeardownFor(admin, ENV_ID, APPROVED)
-    ).resolves.toEqual({ cancelled: true });
+    ).resolves.toEqual({ canceled: true });
   });
 
   it("deletes escrowed variables only on an integration admin's strong approval", async () => {

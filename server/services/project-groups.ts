@@ -24,7 +24,7 @@ import {
 import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 
-// Project groups: an organisational label for projects (a client, a team),
+// Project groups: an organizational label for projects (a client, a team),
 // one per project or none. They grant nothing. Any caller who works with
 // projects lists them; managing them takes the org project:create statement
 // (admin, lib/permissions#canManageProjectGroups). Names are unique ignoring
@@ -117,7 +117,7 @@ async function lockGroup(tx: Tx, id: string): Promise<ProjectGroup> {
 
 /**
  * Every group in rank order, with the number of its projects the caller can
- * see. Names are organisational and listed to everyone who works with
+ * see. Names are organizational and listed to everyone who works with
  * projects; a group none of whose projects is visible counts 0.
  */
 export async function listGroups(): Promise<ProjectGroupSummary[]> {

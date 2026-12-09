@@ -61,7 +61,7 @@ import { requireOrgRole } from "@/web/project-guard";
 import { loaderQuery } from "@/web/query-client";
 
 // Admin → Assistant: the code assistant's switch, provider, API key, model,
-// effort, base URL and prices, per-user daily cap and organisation context.
+// effort, base URL and prices, per-user daily cap and organization context.
 // The key is write-only (only `hasApiKey` is read back).
 export const Route = createFileRoute("/$locale/_app/admin/assistant")({
   beforeLoad: async ({ context: { queryClient } }) => {

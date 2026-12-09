@@ -122,7 +122,7 @@ export function ConversationList({
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [titleTooLong, setTitleTooLong] = React.useState(false);
   // Escape cancels; the blur that may follow must not save.
-  const cancelled = React.useRef(false);
+  const canceled = React.useRef(false);
   // Rename opens the title field once its menu has closed (handing focus
   // back to nothing), so the menu's focus handling (its highlighted item,
   // then its trigger) cannot take focus from the field: a blur saves it.
@@ -165,12 +165,12 @@ export function ConversationList({
   });
 
   const startEditing = (id: string) => {
-    cancelled.current = false;
+    canceled.current = false;
     setTitleTooLong(false);
     setEditingId(id);
   };
   const stopEditing = () => {
-    cancelled.current = true;
+    canceled.current = true;
     setEditingId(null);
   };
 
@@ -180,7 +180,7 @@ export function ConversationList({
    * with the error.
    */
   const saveTitle = (conversation: ConversationSummary, value: string) => {
-    if (cancelled.current) return;
+    if (canceled.current) return;
     const title = value.trim().replace(/\s+/g, " ");
     if (Array.from(title).length > TITLE_MAX_CHARS) {
       setTitleTooLong(true);

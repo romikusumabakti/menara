@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Accent colours a user can pick: `neutral` (the stock black/white tokens)
+ * Accent colors a user can pick: `neutral` (the stock black/white tokens)
  * and every chromatic Tailwind palette, in hue order. The gray palettes are
  * left out: as an accent they read as neutral. The choice is stored per user in
  * `users.accent_color`, set on <html data-accent> by the root layout, and
@@ -29,7 +29,7 @@ export const ACCENTS = [
 ] as const;
 export type AccentColor = (typeof ACCENTS)[number];
 
-/** The pickers' sections: neutral, then the colours. */
+/** The pickers' sections: neutral, then the colors. */
 export const ACCENT_GROUPS: readonly (readonly AccentColor[])[] = [
   ["neutral"],
   [
@@ -63,7 +63,7 @@ export function isAccent(value: unknown): value is AccentColor {
 
 /**
  * The accent to render for `user`. An unset or unknown stored value (a hand
- * edit, or a colour removed later) falls back to the instance accent (Admin ›
+ * edit, or a color removed later) falls back to the instance accent (Admin ›
  * Instance › Branding; the SPA has it from /api/bootstrap) rather than
  * failing, like effectiveTimeZone does for zones.
  */

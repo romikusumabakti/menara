@@ -154,7 +154,7 @@ POST /v1/clock/freeze
 POST /v1/clock/advance
 { "duration": "P30D" }
 
-# Check the behaviour 30 days later
+# Check the behavior 30 days later
 DELETE /v1/clock
 ```
 

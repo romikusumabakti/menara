@@ -109,7 +109,9 @@ describe("activity page server and environment events", () => {
         production: "true",
       }),
       row("8", "environment.teardownRetried", { environment: "ACME Dev" }),
-      row("9", "environment.teardownCancelled", { environment: "ACME Dev" }),
+      row("9", "environment.teardownCanceled", { environment: "ACME Dev" }),
+      // Written by earlier releases.
+      row("10", "environment.teardownCancelled", { environment: "ACME Old" }),
     ]);
     expect(text).toContain("added the server ACME Host (10.0.0.5)");
     expect(text).toContain(
@@ -124,7 +126,8 @@ describe("activity page server and environment events", () => {
     expect(text).toContain("started deleting ACME Staging (production)");
     expect(text).toContain("resumed deleting ACME Dev");
     expect(text).not.toContain("resumed deleting ACME Dev (");
-    expect(text).toContain("cancelled deleting ACME Dev");
+    expect(text).toContain("canceled deleting ACME Dev");
+    expect(text).toContain("canceled deleting ACME Old");
     expect(text).not.toContain("sftpRoot");
     expect(text).not.toMatch(/unknown/i);
   });

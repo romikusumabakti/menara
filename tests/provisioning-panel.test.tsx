@@ -512,7 +512,7 @@ describe("ProvisioningPanel", () => {
       expect(api.startProvisioning).toHaveBeenCalledExactlyOnceWith("e1");
     });
 
-    it("sends nothing when the dialog is cancelled", async () => {
+    it("sends nothing when the dialog is canceled", async () => {
       await mount();
       await act(async () => button("Provision")?.click());
       await act(async () => button("Cancel")?.click());

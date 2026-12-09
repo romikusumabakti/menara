@@ -37,13 +37,13 @@ export function TrustCertificateDialog({
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     previewConnection(connection.apiUrl).then(
-      (result) => !cancelled && setPresented(result.fingerprint),
-      (e) => !cancelled && setError(apiErrorText(tErrors, e))
+      (result) => !canceled && setPresented(result.fingerprint),
+      (e) => !canceled && setError(apiErrorText(tErrors, e))
     );
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [connection.apiUrl, tErrors]);
 

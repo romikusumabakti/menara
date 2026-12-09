@@ -35,7 +35,7 @@ describe("avatar crop geometry", () => {
     expect(clampOffset({ x: 0, y: 0 }, l, VIEW)).toEqual({ x: 0, y: 0 });
   });
 
-  it("keeps the viewport centre fixed when zooming", () => {
+  it("keeps the viewport center fixed when zooming", () => {
     const nat = { width: 800, height: 800 };
     const a = cropLayout(nat, 1, VIEW);
     const b = cropLayout(nat, 2, VIEW);

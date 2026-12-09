@@ -5,7 +5,7 @@ import type { DatabaseType } from "@/lib/services";
 // client, "Statement classification is UX safety, not security"). The
 // barrier is the login a session uses; this only decides which statements
 // the user must confirm by typing the database name. When in doubt it
-// classifies upward: anything not recognised is destructive.
+// classifies upward: anything not recognized is destructive.
 //
 // Choices for statements the spec does not list:
 // - Transaction control (BEGIN/START TRANSACTION/COMMIT/ROLLBACK/ABORT/END,

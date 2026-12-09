@@ -4228,7 +4228,7 @@ describe("context picker", () => {
       expect(text()).not.toContain("Start asking");
     });
 
-    it("the composer dock keeps max-w-3xl in both the centred and docked states", async () => {
+    it("the composer dock keeps max-w-3xl in both the centerd and docked states", async () => {
       await renderWorkspace();
       expect(dock()?.className).toContain("max-w-3xl");
       expect(dock()?.className).toContain(LANDING_TOP);
@@ -4911,7 +4911,7 @@ describe("message actions", () => {
     expect(byLabel(t.copyAnswer)).toHaveLength(0);
   });
 
-  it("message actions are focusable and labelled", async () => {
+  it("message actions are focusable and labeled", async () => {
     seed([msg("m1", "user", "Q1"), msg("m2", "assistant", "A1")]);
     await render(<ChatThread conversationId="c1" onRetry={() => {}} />);
     for (const label of [t.copyAnswer, t.copyQuestion, t.retry]) {

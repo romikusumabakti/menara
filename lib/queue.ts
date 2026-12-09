@@ -307,7 +307,7 @@ export async function enqueue<N extends JobName>(
 
 /**
  * The payloads of the jobs named `name` that have not finished yet (running,
- * waiting, delayed or prioritised), e.g. the restores a delete must not race.
+ * waiting, delayed or prioritized), e.g. the restores a delete must not race.
  */
 export async function pendingJobData<N extends JobName>(
   name: N

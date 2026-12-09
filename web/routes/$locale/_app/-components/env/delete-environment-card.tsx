@@ -146,7 +146,7 @@ export function DeleteEnvironmentCard({
       steps: [],
       runId: started?.runId ?? null,
       running: true,
-      cancellable: false,
+      cancelable: false,
     });
     void queryClient.invalidateQueries({ queryKey });
   }

@@ -55,7 +55,7 @@ const cores = vi.hoisted(() => ({
     results: [] as unknown[],
     inTransaction: false,
   })),
-  cancelQueryFor: vi.fn(async () => ({ cancelled: true })),
+  cancelQueryFor: vi.fn(async () => ({ canceled: true })),
   fetchMoreFor: vi.fn(async (..._args: unknown[]) => ({
     rows: [] as unknown[][],
     offset: 1000,

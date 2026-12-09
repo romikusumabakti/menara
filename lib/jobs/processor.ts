@@ -865,7 +865,7 @@ async function handleRestoreDatabaseBackup(
   //   directly — the target's DB server already reaches that path.
   // - Same dbType but different server/service: physically stage the file into
   //   the target's backup dir first (see transferBackupToTarget). Re-validate
-  //   the dbType match here (defence in depth — the action already checked).
+  //   the dbType match here (defense in depth — the action already checked).
   let backupPath = db.dbBackupPath;
   let cleanupTransfer: (() => Promise<void>) | null = null;
   try {
@@ -1614,7 +1614,7 @@ function bothLocks(a: LocationLock, b: LocationLock): LocationLock {
 
 // The safety dump recorded for `from` follows a rename to `to`: the file is
 // renamed in its recorded folder to `to`'s safety name (same stamp), so the
-// next restore of `to` recognises and replaces it, and the record follows.
+// next restore of `to` recognizes and replaces it, and the record follows.
 // A file that is gone only loses its record. Never fails the rename itself,
 // which has already happened.
 async function carryDumpCopy(
@@ -1853,7 +1853,7 @@ async function handleDropDatabase(
 
   try {
     if (!database) throw new Error("Database name is required");
-    // Defence in depth: the action layer already blocks dropping the environment's
+    // Defense in depth: the action layer already blocks dropping the environment's
     // configured database, but re-check here so a hand-crafted event can't
     // wipe the default DB out from under Menara.
     if (database === db.dbName) {
@@ -1970,7 +1970,7 @@ async function handleRenameDatabase(
   try {
     if (!from || !to) throw new Error("Source and target names are required");
     if (from === to) throw new Error("New name must differ from the old name");
-    // Defence in depth: the action layer already blocks renaming the environment's
+    // Defense in depth: the action layer already blocks renaming the environment's
     // configured database, but re-check here so a hand-crafted event can't
     // orphan the default DB out from under Menara.
     if (from === db.dbName) {

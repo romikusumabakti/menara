@@ -155,7 +155,7 @@ function canonicalMarker(marker: string): string {
 
 /**
  * The narrowest prefix from= may widen to: /8 for IPv4, /32 for IPv6 (as
- * normaliseSubnet). Anything wider, up to 0.0.0.0/0, is no restriction.
+ * normalizeSubnet). Anything wider, up to 0.0.0.0/0, is no restriction.
  */
 export const MIN_FROM_PREFIX = { 4: 8, 6: 32 } as const;
 
@@ -164,7 +164,7 @@ export const KEY_NOT_VERIFIED = "keyNotVerified";
 
 /**
  * Whether `from` is an IP or IP/prefix (not wider than /8, /32) for from="…".
- * No zone ids, no IPv4-mapped or embedded IPv6 (as normaliseSubnet).
+ * No zone ids, no IPv4-mapped or embedded IPv6 (as normalizeSubnet).
  */
 export function isValidFrom(from: string): boolean {
   // isIP accepts IPv6 zone ids ("fe80::1%eth0"), which sshd does not match.
@@ -375,7 +375,7 @@ export function fromAddress(
  * big-endian int32, in the two-int4 key space (apart from the instance backup
  * lock's "opsd" class and the single-bigint provisioning locks). The object id
  * is Postgres' hashtext of the server id; two servers sharing a hash only
- * serialise, never corrupt.
+ * serialize, never corrupt.
  */
 export const SERVER_KEY_LOCK_CLASS = 1936943211;
 
@@ -404,7 +404,7 @@ async function sessionLock(
 }
 
 /**
- * Takes the lock that serialises key operations on one server (move,
+ * Takes the lock that serializes key operations on one server (move,
  * reinstall, move-all, rotate) across every process. Resolves to its release,
  * or to null when another operation holds it.
  */

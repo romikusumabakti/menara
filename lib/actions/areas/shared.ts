@@ -60,7 +60,7 @@ export async function toolContextFor(
  * code and params. The runner keeps only code and params, so the message the
  * agent acts on travels as `params.message` (as toolRefused's does) unless
  * the params carry one. The params may hold lists (the valid names), which
- * the agent adapters serialise as they are.
+ * the agent adapters serialize as they are.
  */
 export function codedRefusal(refusal: ToolRefusal): CodedHTTPException {
   const params = { message: refusal.message, ...refusal.params };

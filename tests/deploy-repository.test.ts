@@ -590,7 +590,7 @@ describe("insertDeployLock", () => {
     });
     await expect(insertDeployLock(newLock)).resolves.toEqual({
       held: ["q-auto"],
-      cancelled: ["q-man", "q-rb"],
+      canceled: ["q-man", "q-rb"],
     });
     // Lock order: the lock row before any deployment row.
     expect(trail(ops)[0]).toBe("insert environment_deploy_locks");
@@ -607,7 +607,7 @@ describe("insertDeployLock", () => {
       (o) => o.op === "delete" && o.table === "runs"
     );
     expect(runDelete).toBeGreaterThan(held);
-    // Cancelled: the deployment and its run fail with the lock's name and
+    // Canceled: the deployment and its run fail with the lock's name and
     // reason only.
     expect(
       ops.find(
@@ -620,7 +620,7 @@ describe("insertDeployLock", () => {
     const runFail = ops.find((o) => o.op === "update" && o.table === "runs");
     expect(runFail?.values).toMatchObject({
       status: "failed",
-      errorMessage: "Cancelled: deploys locked by Budi — UAT",
+      errorMessage: "Canceled: deploys locked by Budi — UAT",
     });
   });
 
@@ -706,15 +706,15 @@ describe("claimDeployment", () => {
     expect(ops.some((o) => o.op === "delete" && o.table === "runs")).toBe(true);
   });
 
-  it('cancels a queued manual deploy while locked: "cancelled"', async () => {
+  it('cancels a queued manual deploy while locked: "canceled"', async () => {
     const ops = claimTx({ row: manual, lock: liveLock });
-    await expect(claimDeployment("q-man", "r-man")).resolves.toBe("cancelled");
+    await expect(claimDeployment("q-man", "r-man")).resolves.toBe("canceled");
     expect(ops.some((o) => o.values?.status === "running")).toBe(false);
     expect(
       ops.find((o) => o.op === "update" && o.table === "runs")?.values
     ).toMatchObject({
       status: "failed",
-      errorMessage: "Cancelled: deploys locked by Budi — UAT",
+      errorMessage: "Canceled: deploys locked by Budi — UAT",
     });
   });
 

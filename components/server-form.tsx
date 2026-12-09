@@ -75,7 +75,7 @@ type Props = {
   mode: Mode;
   adopt?: Adopt;
   /**
-   * Optional callbacks to override default navigation behaviour. When provided,
+   * Optional callbacks to override default navigation behavior. When provided,
    * the form skips `router.push("/servers")` so it can be embedded in a modal.
    */
   onSuccess?: (server: Server) => void;

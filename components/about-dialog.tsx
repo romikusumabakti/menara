@@ -24,7 +24,7 @@ import { useBootstrap } from "@/web/api/session";
 /**
  * What this instance runs on. Admin › Branding may rename the instance and
  * replace its logo, so this dialog is where Menara keeps its own name and
- * mark, the running version, the licence and the upstream repository.
+ * mark, the running version, the license and the upstream repository.
  */
 export function AboutDialog({
   open,

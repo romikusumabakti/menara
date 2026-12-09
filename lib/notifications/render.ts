@@ -15,7 +15,7 @@ export function pushLocale(stored: string | null | undefined): Locale {
  * A row's push text in `locale`, from the same `notifications.*` messages
  * the bell renders: a finished run that carries its kind gets the short
  * title and its description as the body; every other row is one sentence. A kind
- * the catalogue has no sentence for yet gets the generic "Notifications".
+ * the catalog has no sentence for yet gets the generic "Notifications".
  */
 export async function renderPush(
   n: Pick<Notification, "type" | "data">,

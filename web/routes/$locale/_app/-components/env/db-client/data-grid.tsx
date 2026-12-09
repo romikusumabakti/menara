@@ -835,7 +835,7 @@ function CellEditor({
   label: string;
   initial: string;
   nullable: boolean;
-  // undefined: cancelled.
+  // undefined: canceled.
   onDone: (value: StagedValue | undefined) => void;
 }) {
   const t = useTranslations("databases.data");

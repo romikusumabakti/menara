@@ -534,7 +534,7 @@ describe("running", () => {
         finish = resolve;
       })
     );
-    api.cancel.mockResolvedValue({ cancelled: true });
+    api.cancel.mockResolvedValue({ canceled: true });
     await render();
     await type(editor(), "SELECT pg_sleep(60)");
     await click(button("Run all"));
@@ -552,13 +552,13 @@ describe("running", () => {
             start: 0,
             end: 19,
             batch: 0,
-            error: { code: "dbClientCancelled", params: {} },
+            error: { code: "dbClientCanceled", params: {} },
           },
         ],
       });
     });
     await settle();
-    expect(text()).toContain("The statement was cancelled.");
+    expect(text()).toContain("The statement was canceled.");
     expect(button("Run all").disabled).toBe(false);
   });
 

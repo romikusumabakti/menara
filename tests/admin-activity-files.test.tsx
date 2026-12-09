@@ -254,12 +254,12 @@ describe("activity page assistant events", () => {
       }),
     ]);
     expect(text).toContain(
-      "updated the assistant settings: enabled, acme-large, effort medium, limit 1.5 USD per user per day, API key changed, organisation context changed"
+      "updated the assistant settings: enabled, acme-large, effort medium, limit 1.5 USD per user per day, API key changed, organization context changed"
     );
     expect(text).toContain(
       "disabled, acme-max, effort low, limit 2 USD per user per day"
     );
-    expect(text.match(/organisation context changed/g)).toHaveLength(1);
+    expect(text.match(/organization context changed/g)).toHaveLength(1);
     expect(text).toContain(
       "enabled, gpt-6-luna, effort low, limit 1 USD per user per day, API key changed, provider changed, prices changed"
     );

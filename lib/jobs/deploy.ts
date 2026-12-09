@@ -105,7 +105,7 @@ export type DeployJobResult = {
     | "failed"
     | "superseded"
     | "held"
-    | "cancelled"
+    | "canceled"
     | "requeued"
     | "already-finished";
 };
@@ -132,10 +132,10 @@ export async function handleDeploy(
   switch (claim) {
     // The environment was locked after this deployment was queued; the claim
     // already wrote the outcome: held (its run deleted — it deploys with a
-    // new run on release) or cancelled (it and its run failed). Done, without
+    // new run on release) or canceled (it and its run failed). Done, without
     // touching the run.
     case "held":
-    case "cancelled":
+    case "canceled":
       return { status: claim };
     case "superseded":
       await appendRunOutput(runId, "Superseded by a newer build");

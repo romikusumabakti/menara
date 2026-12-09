@@ -107,7 +107,7 @@ export type BackupDestination = {
 };
 
 /**
- * `inner` confined to `prefix` (normalised: no leading "/", one trailing
+ * `inner` confined to `prefix` (normalized: no leading "/", one trailing
  * "/"): every key given is put under it, every key listed comes back without
  * it. Keys come from the backup code, never from a request.
  */

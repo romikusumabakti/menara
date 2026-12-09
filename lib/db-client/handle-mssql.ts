@@ -43,7 +43,7 @@ export async function openMssql(
   creds: DbCredentials,
   ssh: Client,
   timeoutMs: number,
-  // 0: a statement runs until it ends or is cancelled.
+  // 0: a statement runs until it ends or is canceled.
   opts: { requestTimeoutMs?: number } = {}
 ): Promise<EngineConnection> {
   const via = target.via;

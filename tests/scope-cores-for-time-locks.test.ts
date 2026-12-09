@@ -115,7 +115,7 @@ vi.mock("@/lib/deploy/repository", () => ({
   countHeldDeployments: async () => 0,
   insertDeployLock: async (lock: NonNullable<typeof lockStore.lock>) => {
     lockStore.lock = { ...lock, lockerName: "Someone" };
-    return { held: [], cancelled: [] };
+    return { held: [], canceled: [] };
   },
   updateDeployLock: async () => true,
   releaseDeployLock: async () => {
@@ -181,7 +181,7 @@ describe("setMockTimeFor on a native environment", () => {
     );
     expect(out).toMatchObject({ mode: "native", clock: { mocked: true } });
     expect(recorded.calls[0]).toMatchObject({
-      action: "mockTime.travelled",
+      action: "mockTime.traveled",
       data: ACTIVITY_VIA,
     });
   });
@@ -310,7 +310,7 @@ describe("setMockTimeFor on a legacy environment", () => {
   it.each([
     [
       { action: "travel", to: "2026-03-01T00:00:00Z" } as const,
-      "mockTime.travelled",
+      "mockTime.traveled",
     ],
     [{ action: "advance", by: "PT90M" } as const, "mockTime.advanced"],
     [{ action: "reset" } as const, "mockTime.reset"],

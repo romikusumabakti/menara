@@ -101,7 +101,7 @@ function localDir(archive: EnvironmentArchive): string | null {
 /**
  * Whether an S3 prefix is `menara-env-archives/<instance>/<id>/` (or the legacy
  * equivalent, on a migrated install), after the
- * backup destination's own key prefix (a normalised one) for an archive
+ * backup destination's own key prefix (a normalized one) for an archive
  * written there; an older archive has none.
  */
 function s3PrefixOk(archive: EnvironmentArchive): boolean {
@@ -110,12 +110,12 @@ function s3PrefixOk(archive: EnvironmentArchive): boolean {
   const [root, instance, id, end] = parts.slice(-4);
   const lead = parts.slice(0, -4);
   const leadPrefix = `${lead.join("/")}/`;
-  const normalised = normalizeKeyPrefix(leadPrefix);
+  const normalized = normalizeKeyPrefix(leadPrefix);
   const leadOk =
     lead.length === 0 ||
     (archive.inBackupDestination &&
-      normalised.ok &&
-      normalised.prefix === leadPrefix);
+      normalized.ok &&
+      normalized.prefix === leadPrefix);
   const l = legacy();
   const rootOk =
     `${root}/` === ENV_ARCHIVE_PREFIX ||

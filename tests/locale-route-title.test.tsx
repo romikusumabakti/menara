@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // The browser tab title is the instance name as the admin typed it, not the
-// ICU-escaped catalogue string applyBranding produces for use-intl.
+// ICU-escaped catalog string applyBranding produces for use-intl.
 
 const { Route } = await import("../web/routes/$locale/route");
 

@@ -31,7 +31,7 @@ const WS_PATH = "/ws/terminal";
 const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
 const SCROLLBACK_LINES = 10_000;
 
-// Colours and font come from the app's own tokens, so the terminal follows a
+// Colors and font come from the app's own tokens, so the terminal follows a
 // light/dark switch through CSS alone. Set inline because wterm's stylesheet
 // declares these on the `.wterm` element itself, unlayered, which would beat
 // any Tailwind utility. The size is the UI's body size (text-sm).

@@ -125,7 +125,7 @@ async function iconDataUri(logo: {
   return `data:${type};base64,${bytes.toString("base64")}`;
 }
 
-// With a dark logo, the favicon holds both and lets the browser's colour
+// With a dark logo, the favicon holds both and lets the browser's color
 // scheme pick, as the built-in mark does: a favicon can't see the app theme.
 // Data URIs keep the two documents apart (both may use the same class names),
 // and an image may load them under the sandbox CSP.

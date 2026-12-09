@@ -41,7 +41,7 @@ describe("avatarColorIndex", () => {
     expect(avatarColorIndex(id)).toBeLessThan(AVATAR_COLOR_COUNT);
   });
 
-  it("spreads ids over more than one colour", () => {
+  it("spreads ids over more than one color", () => {
     const seen = new Set(
       Array.from({ length: 50 }, (_, i) => avatarColorIndex(`user-${i}`))
     );

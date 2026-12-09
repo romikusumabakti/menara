@@ -337,7 +337,7 @@ export async function createJiraIssueFromDraft(
       await recordUnlinkedRemote(draftId, actorId, {
         jiraIssueId: left.id,
         jiraKey: left.key,
-        // Only ever created in the authorised project (checked above).
+        // Only ever created in the authorized project (checked above).
         projectId: authorizedProjectId,
       }).catch((recordError) => {
         console.error(

@@ -41,7 +41,7 @@ export function getInitials(name: string, fallback = ""): string {
 
 export const AVATAR_COLOR_COUNT = 8;
 
-/** Stable 0..7 bucket per user id (FNV-1a), so a user keeps one colour. */
+/** Stable 0..7 bucket per user id (FNV-1a), so a user keeps one color. */
 export function avatarColorIndex(id: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < id.length; i++) {
@@ -137,7 +137,7 @@ export function nextWorkingStart(
 }
 
 /**
- * Re-checks a status already serialised onto a card (ISO expiry) against the
+ * Re-checks a status already serialized onto a card (ISO expiry) against the
  * clock at render time, so a card kept open past the expiry drops the status.
  */
 export function liveCardStatus<

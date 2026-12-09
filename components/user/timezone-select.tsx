@@ -12,7 +12,7 @@ import {
   ComboboxValue,
 } from "@/components/ui/combobox";
 
-/** IANA zone picker. `null` means "use the organisation default". */
+/** IANA zone picker. `null` means "use the organization default". */
 export function TimezoneSelect({
   value,
   defaultZone,
@@ -26,7 +26,7 @@ export function TimezoneSelect({
 }) {
   const t = useTranslations("profile");
   const defaultLabel = t("tzDefault", { zone: defaultZone });
-  // The first item is the organisation default (`null`), then every IANA zone.
+  // The first item is the organization default (`null`), then every IANA zone.
   const zones = useMemo<(string | null)[]>(
     () => [null, ...Intl.supportedValuesOf("timeZone")],
     []

@@ -214,7 +214,7 @@ Each statement is classified before it runs:
 - **destructive**: DROP, TRUNCATE, ALTER, RENAME, GRANT, REVOKE, UPDATE or
   DELETE without a WHERE, `SELECT … INTO`, EXEC/EXECUTE/CALL/DO/COPY,
   `USE`, `CREATE OR REPLACE`, remote calls (OPENQUERY, dblink), and
-  anything not recognised.
+  anything not recognized.
 
 Which statements need the user to type the database's exact name
 (case-sensitive, checked by the server):
@@ -408,7 +408,7 @@ Errors carry a stable `code` and `params`; the wording is in
 | `dbClientConfirmRequired` | Type the database name to run the listed statements. |
 | `dbClientPermissionDenied` | The engine refused it for this login (engine code and redacted message). |
 | `dbClientStatementFailed` | The statement failed (engine code and redacted message). |
-| `dbClientCancelled`, `dbClientStatementTimeout` | Cancelled, or stopped by the read-session timeout. |
+| `dbClientCanceled`, `dbClientStatementTimeout` | Canceled, or stopped by the read-session timeout. |
 | `dbClientNoTransaction`, `dbClientTransactionAborted` | No transaction is open, or a failed statement made the engine roll it back. |
 | `dbClientCursorExpired` | The kept rows are gone (a newer run, or the session closed). |
 | `dbClientDatabaseChanged` | The run switched the session to another database (`USE`); the session was closed and its transaction rolled back. |

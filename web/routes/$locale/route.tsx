@@ -34,7 +34,7 @@ import {
   applyDocumentAccent,
   applyDocumentLocale,
 } from "@/web/document-locale";
-import { loadCatalogue } from "@/web/messages";
+import { loadCatalog } from "@/web/messages";
 
 // Every page lives under `/<locale>`. This route owns what the old
 // app/[locale]/layout.tsx did around both of its branches: reject an unknown
@@ -60,12 +60,12 @@ export const Route = createFileRoute("/$locale")({
     if (redirect) throw redirect;
   },
   loader: async ({ params: { locale }, context: { queryClient } }) => {
-    const [bootstrap, catalogue] = await Promise.all([
+    const [bootstrap, catalog] = await Promise.all([
       queryClient.query(bootstrapQuery()),
-      loadCatalogue(locale),
+      loadCatalog(locale),
     ]);
     return {
-      messages: applyBranding(catalogue, bootstrap),
+      messages: applyBranding(catalog, bootstrap),
       // The tab title is plain text: the name as set, not the messages'
       // ICU-escaped copy of it ("It''s" for "It's").
       appName: bootstrap.appName,
@@ -73,7 +73,7 @@ export const Route = createFileRoute("/$locale")({
   },
   // The messages depend only on the locale (part of the match) and on the
   // branding, kept for the life of the page like bootstrapQuery: load them
-  // once per locale rather than re-walking the catalogue on every navigation.
+  // once per locale rather than re-walking the catalog on every navigation.
   staleTime: Number.POSITIVE_INFINITY,
   head: ({ loaderData }) => ({
     meta: [{ title: loaderData?.appName }],
@@ -123,7 +123,7 @@ function StrongSignInMessage() {
   return null;
 }
 
-// The accent colour selects CSS in web/styles.css through `data-accent` on
+// The accent color selects CSS in web/styles.css through `data-accent` on
 // <html>, and tints the built-in favicon. Signed in, the shell's
 // AccentProvider owns the accent (it repaints at once on a change); signed
 // out, the pages wear the instance accent.

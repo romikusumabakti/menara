@@ -159,3 +159,136 @@ describe("naming guard", () => {
     expect(stale).toEqual([]);
   });
 });
+
+// American English (en-US) everywhere: code, comments, docs, UI text and stored
+// values. Each stem below is a British spelling. It matches at a word start or
+// at a camelCase hump (normaliseHost, isNormalised), so identifiers are caught
+// too. Applied migrations and snapshots (drizzle/) are history and stay as
+// written; bun.lock is generated. This file lists the stems, so it is skipped.
+const BRITISH_STEMS = [
+  "cancell(?:ed|ing|able)",
+  "colour",
+  "organis(?!asi)", // "organisasi" is the Indonesian word
+  "normalis",
+  "behaviour",
+  "labell",
+  "catalogue",
+  "centre",
+  "centred",
+  "recognis",
+  "artefact",
+  "modell",
+  "initialis",
+  "summaris",
+  "authoris",
+  "customis",
+  "prioritis",
+  "optimis(?!tic)", // "optimistic" is a real word and a React hook
+  "serialis",
+  "synchronis",
+  "minimis",
+  "licence",
+  "favour",
+  "judgement",
+  "whilst",
+  "amongst",
+  "defence",
+  "grey",
+  "travell",
+];
+
+// External contracts and stored legacy values that keep a British spelling.
+// Each entry names the construct it exempts; the match is removed from the
+// line before the check, so prose beside it is still caught.
+const BRITISH_ALLOWED: { path: RegExp; construct: RegExp; reason: string }[] = [
+  {
+    path: ANY,
+    construct: /aria-labelledby/g,
+    reason: "the HTML/ARIA attribute name",
+  },
+  {
+    path: /^web\/routes\/\$locale\/(_app\/-components\/account\/passkeys-list|-components\/sign-in-form)\.tsx$/,
+    construct: /"AUTH_CANCELLED"/g,
+    reason: "error code reported by the passkey library",
+  },
+  {
+    path: /^(lib\/jira\/(mapping|push)\.ts|tests\/jira-(mapping|sync|resolve-status-target)\.test\.ts)$/,
+    construct: /\bCancelled\b/g,
+    reason: "a Jira workflow status name, as the customer's Jira spells it",
+  },
+  {
+    path: /^(lib\/db\/schema\.ts|lib\/db-client\/outcome\.ts|tests\/(db-client-outcome|db-client-saved-queries|database-service-mock-time-feed)\.test\.tsx?)$/,
+    construct: /"cancelled"|'cancelled'|\bcancelled\b(?=[`'",)\s]*$)/g,
+    reason:
+      "legacy db_client_history.outcome value, still accepted (expand step)",
+  },
+  {
+    path: /^(web\/routes\/\$locale\/_app\/-components\/admin\/activity-feed\.tsx|tests\/server-environment-feed\.test\.tsx)$/,
+    construct: /"environment\.teardownCancelled"/g,
+    reason: "legacy activity action stored by earlier releases",
+  },
+  {
+    path: /^(web\/routes\/\$locale\/_app\/-components\/admin\/activity-feed\.tsx|tests\/database-service-mock-time-feed\.test\.tsx)$/,
+    construct: /"mockTime\.travelled"/g,
+    reason: "legacy mock-time activity action stored by earlier releases",
+  },
+];
+
+const BRITISH = new RegExp(
+  BRITISH_STEMS.map(
+    (stem) =>
+      `(?:(?<![A-Za-z])${stem[0]}|${stem[0]?.toUpperCase()})${stem.slice(1)}`
+  ).join("|")
+);
+
+function trackedTextFiles(): string[] {
+  const result = Bun.spawnSync(["git", "ls-files", "-z"], {
+    cwd: new URL("..", import.meta.url).pathname,
+  });
+  return result.stdout
+    .toString()
+    .split("\0")
+    .filter(
+      (path) =>
+        path &&
+        !path.startsWith("drizzle/") &&
+        !path.startsWith("www/") &&
+        path !== "bun.lock" &&
+        path !== "tests/naming-guard.test.ts"
+    );
+}
+
+async function scanBritish() {
+  const root = new URL("..", import.meta.url).pathname;
+  const hits: string[] = [];
+  const used = new Set<string>();
+  for (const path of trackedTextFiles()) {
+    const bytes = await Bun.file(root + path).bytes();
+    if (bytes.includes(0)) continue; // binary
+    const lines = new TextDecoder().decode(bytes).split("\n");
+    lines.forEach((line, index) => {
+      let text = line;
+      for (const a of BRITISH_ALLOWED) {
+        if (!a.path.test(path)) continue;
+        const stripped = text.replace(a.construct, "");
+        if (stripped !== text) used.add(a.reason);
+        text = stripped;
+      }
+      if (BRITISH.test(text)) hits.push(`${path}:${index + 1}`);
+    });
+  }
+  return { hits, used };
+}
+
+describe("American spelling", () => {
+  it("uses American spelling", async () => {
+    expect((await scanBritish()).hits).toEqual([]);
+  });
+
+  it("the British allowlist has no stale entries", async () => {
+    const { used } = await scanBritish();
+    expect(
+      BRITISH_ALLOWED.filter((a) => !used.has(a.reason)).map((a) => a.reason)
+    ).toEqual([]);
+  });
+});

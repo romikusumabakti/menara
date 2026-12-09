@@ -314,7 +314,7 @@ describe("canCreateEnvironment", () => {
   });
 });
 
-describe("QA and engineer behaviour", () => {
+describe("QA and engineer behavior", () => {
   it("qa can restart services", () => {
     expect(canProject("qa", { service: ["restart"] })).toBe(true);
   });

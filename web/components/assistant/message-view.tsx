@@ -213,7 +213,7 @@ export function MessageView({
 
   if (message.role === "user") {
     // Automatic is the default: only a project or environment is named.
-    const labelled = !!message.context && message.context.kind !== "auto";
+    const labeled = !!message.context && message.context.kind !== "auto";
     return (
       <div
         data-message-role="user"
@@ -278,9 +278,9 @@ export function MessageView({
             ))}
           </ul>
         )}
-        {(labelled || message.attachmentIds.length > 0) && (
+        {(labeled || message.attachmentIds.length > 0) && (
           <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {labelled && message.context && (
+            {labeled && message.context && (
               <QuestionContextLabel context={message.context} />
             )}
             {message.attachmentIds.length > 0 && (

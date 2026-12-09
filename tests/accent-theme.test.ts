@@ -64,7 +64,7 @@ function resolve(value: string, scopes: Record<string, string>[]): string {
 const TINTED = ACCENTS.filter((a) => a !== "neutral") as TintedAccent[];
 
 describe("accent themes", () => {
-  it("bind every coloured accent and leave neutral stock", () => {
+  it("bind every colored accent and leave neutral stock", () => {
     for (const accent of TINTED) {
       expect(block(`[data-accent="${accent}"]`)).toBeDefined();
     }
@@ -72,7 +72,7 @@ describe("accent themes", () => {
   });
 
   it("reset a nested neutral subtree to the stock tokens", () => {
-    // The Branding preview nests data-accent="neutral" under a coloured <html>.
+    // The Branding preview nests data-accent="neutral" under a colored <html>.
     const light = must(
       block('[data-accent="neutral"]:not(.dark)'),
       "light neutral reset"
@@ -85,7 +85,7 @@ describe("accent themes", () => {
       [light, ROOT],
       [dark, { ...ROOT, ...DARK }],
     ] as const) {
-      // Every token a coloured accent overrides comes back.
+      // Every token a colored accent overrides comes back.
       expect(Object.keys(reset).sort()).toEqual(Object.keys(ROLE_LIGHT).sort());
       for (const [name, value] of Object.entries(reset)) {
         expect(value, name).toBe(stock[name]);

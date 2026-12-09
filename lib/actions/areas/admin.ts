@@ -575,7 +575,7 @@ const branding = adminAction({
   mcpName: "get_branding",
   mcpTitle: "Get the instance branding",
   description:
-    "The instance's name, company, default accent colour and logos (their URLs and types; null means the default). Reads under your strong-read grant; needs instance:manage.",
+    "The instance's name, company, default accent color and logos (their URLs and types; null means the default). Reads under your strong-read grant; needs instance:manage.",
   input: z.object({}),
   permission: INSTANCE_MANAGE,
   strong: true,
@@ -589,7 +589,7 @@ const saveBranding = adminAction({
   mcpName: "save_branding",
   mcpTitle: "Change the instance branding",
   description:
-    "Set the instance's name, company and default accent colour; null or an empty string restores the default. Uploading a logo stays in the web UI. Waits for a strong approval; needs instance:manage.",
+    "Set the instance's name, company and default accent color; null or an empty string restores the default. Uploading a logo stays in the web UI. Waits for a strong approval; needs instance:manage.",
   input: brandingInputSchema.extend({
     name: brandingInputSchema.shape.name.describe(
       "The instance name (up to 60 characters), or null for the default"
@@ -598,7 +598,7 @@ const saveBranding = adminAction({
       "The company name (up to 120 characters), or null for none"
     ),
     accent: brandingInputSchema.shape.accent.describe(
-      "The default accent colour, or null for the default"
+      "The default accent color, or null for the default"
     ),
   }),
   permission: INSTANCE_MANAGE,
@@ -686,7 +686,7 @@ const assistantSettings = adminAction({
   mcpName: "get_assistant_settings",
   mcpTitle: "Get the Assistant settings",
   description:
-    "The Assistant's settings: enabled, provider, whether an API key is stored (hasApiKey; never the key), base URL, model, reasoning effort, prices per million tokens, the daily cap in USD and the organisation context. Reads under your strong-read grant; needs assistant:manage.",
+    "The Assistant's settings: enabled, provider, whether an API key is stored (hasApiKey; never the key), base URL, model, reasoning effort, prices per million tokens, the daily cap in USD and the organization context. Reads under your strong-read grant; needs assistant:manage.",
   input: z.object({}),
   permission: ASSISTANT_MANAGE,
   strong: true,
@@ -707,7 +707,7 @@ const saveAssistantSettings = adminAction({
       "The provider's API key (write-only: never shown or stored in logs); null clears it"
     ),
     orgContext: assistantSettingsInputSchema.shape.orgContext.describe(
-      "What the Assistant is told about the organisation; null or empty clears it"
+      "What the Assistant is told about the organization; null or empty clears it"
     ),
     dailyCapUsd: assistantSettingsInputSchema.shape.dailyCapUsd.describe(
       "The daily spending cap in USD for the whole instance"

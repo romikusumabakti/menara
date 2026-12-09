@@ -23,7 +23,7 @@ export type Branding = {
 };
 
 const TOKENS = ["{{APP_NAME}}", "{{COMPANY_NAME}}", "{{EMAIL_DOMAIN}}"];
-// Private-use characters: plain text to ICU, never in a catalogue.
+// Private-use characters: plain text to ICU, never in a catalog.
 const MARKS = ["\uE000", "\uE001", "\uE002"];
 const MARK = /[\uE000-\uE002]/g;
 const ICU_SYNTAX = /[{}<#']/;

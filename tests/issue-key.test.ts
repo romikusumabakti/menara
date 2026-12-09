@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { issueKey, parseIssueKey } from "@/lib/issue-key";
 
 describe("parseIssueKey", () => {
-  it("normalises a key", () => {
+  it("normalizes a key", () => {
     expect(parseIssueKey(" acme-12 ")).toEqual({
       prefix: "ACME",
       number: 12,

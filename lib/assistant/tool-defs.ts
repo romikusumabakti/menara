@@ -215,10 +215,10 @@ const DEFINITIONS = {
       issueType: z
         .enum(JIRA_ISSUE_TYPES)
         .describe(
-          '"Bug" for behaviour that differs from what is expected, "Story" for new or changed user-facing behaviour, "Task" otherwise.'
+          '"Bug" for behavior that differs from what is expected, "Story" for new or changed user-facing behavior, "Task" otherwise.'
         ),
       description: str(
-        "Markdown: background, current behaviour (with code references), the requested change, open questions."
+        "Markdown: background, current behavior (with code references), the requested change, open questions."
       ),
       acceptanceCriteria: z
         .array(z.string())

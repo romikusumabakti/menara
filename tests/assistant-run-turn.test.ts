@@ -1333,7 +1333,7 @@ describe("runTurn", () => {
     expect(state.message.status).toBe("done");
   });
 
-  it("puts the configured organisation context in the cached system message", async () => {
+  it("puts the configured organization context in the cached system message", async () => {
     const { model, calls } = mockModel([{ text: ["Halo"], finish: "stop" }]);
     await runTurn(
       MESSAGE_ID,
@@ -2760,10 +2760,10 @@ describe("buildSystemPrompt", () => {
   const GENERIC =
     "an internal operations portal of a company that builds and runs pension-fund (DPLK/DPPK) systems";
 
-  it("describes the organisation generically when none is configured", () => {
+  it("describes the organization generically when none is configured", () => {
     const text = prompt();
     expect(text).toContain(GENERIC);
-    expect(text).not.toContain("# Organisation");
+    expect(text).not.toContain("# Organization");
   });
 
   it("explains the pension-fund domain with or without a context", () => {
@@ -2781,9 +2781,9 @@ describe("buildSystemPrompt", () => {
     }
   });
 
-  it("includes the configured organisation context instead", () => {
+  it("includes the configured organization context instead", () => {
     const text = prompt("Example Org runs pension funds.");
-    expect(text).toContain("# Organisation\nExample Org runs pension funds.");
+    expect(text).toContain("# Organization\nExample Org runs pension funds.");
     expect(text).not.toContain(GENERIC);
     expect(prompt("Example Org runs pension funds.")).toBe(text);
   });

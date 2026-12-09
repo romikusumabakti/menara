@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Discovery, adopt and link services without a database: org server:manage
 // guards every one of them before anything is read, and the pure parts (the
 // Proxmox web link, the adopt host, the suggestion filter). The database
-// behaviour is in proxmox-discovery-scratch.test.ts.
+// behavior is in proxmox-discovery-scratch.test.ts.
 
 const state = vi.hoisted(() => ({ role: "observer" as string, dbUsed: 0 }));
 

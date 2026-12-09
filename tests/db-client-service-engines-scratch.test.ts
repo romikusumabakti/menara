@@ -656,7 +656,7 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
       currentDatabase: "SELECT DATABASE()",
     });
 
-    it("reports a cancelled SLEEP() as cancelled (KILL QUERY makes it return 1)", async () => {
+    it("reports a canceled SLEEP() as canceled (KILL QUERY makes it return 1)", async () => {
       const svc = await import("@/server/services/db-client");
       state.activity = [];
       const running = svc.runQueryFor(
@@ -678,13 +678,13 @@ describe.skipIf(!(enabled && hasImage(MARIADB_IMAGE)))(
       );
       await expect(
         svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
-      ).resolves.toEqual({ cancelled: true });
+      ).resolves.toEqual({ canceled: true });
       const run = await running;
       expect(run.results[0]).toMatchObject({
-        error: { code: "dbClientCancelled" },
+        error: { code: "dbClientCanceled" },
       });
       expect(state.activity.at(-1)?.data).toMatchObject({
-        outcome: "cancelled",
+        outcome: "canceled",
       });
     }, 60_000);
 

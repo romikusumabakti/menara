@@ -2,7 +2,7 @@
 // Contextual editor menus (TipTap BubbleMenu): the fixed toolbar is gone, a
 // selection toolbar appears for a text selection, a table menu while the caret
 // is in a table, an image menu when an image is selected. Each menu is a
-// labelled toolbar reachable by keyboard (Alt+F10 in, arrows across, Esc back).
+// labeled toolbar reachable by keyboard (Alt+F10 in, arrows across, Esc back).
 //
 // happy-dom limits: no layout, so Floating UI positions every menu at 0,0 —
 // these tests assert which menu is mounted and what its buttons do, not where
@@ -190,7 +190,7 @@ describe("editor surface", () => {
 });
 
 describe("selection toolbar", () => {
-  it("appears for a text selection with every labelled control", async () => {
+  it("appears for a text selection with every labeled control", async () => {
     const { editor } = await mount({ value: "Hello world" });
     await act(async () => {
       editor.chain().focus().setTextSelection({ from: 1, to: 6 }).run();

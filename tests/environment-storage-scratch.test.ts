@@ -381,7 +381,7 @@ describe.skipIf(!enabled)("environment storage on Postgres", () => {
   });
 
   describe("managing an environment's storage", () => {
-    it("saves a first storage with a normalised prefix and an encrypted secret, draining the old rows", async () => {
+    it("saves a first storage with a normalized prefix and an encrypted secret, draining the old rows", async () => {
       const saved = await svc.saveEnvironmentStorage(
         ENV_A2,
         input({ keyPrefix: "  /uploads/2026 " })

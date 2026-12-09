@@ -48,11 +48,11 @@ export type AssistantSettings = {
   /** USD per million tokens; null until all four are set. */
   prices: Prices | null;
   dailyCapUsd: number;
-  /** What the assistant is told about the organisation; null = generic. */
+  /** What the assistant is told about the organization; null = generic. */
   orgContext: string | null;
 };
 
-/** Longest organisation context the prompt takes, in characters. */
+/** Longest organization context the prompt takes, in characters. */
 export const ORG_CONTEXT_MAX = 4000;
 
 const price = z.number().min(0).max(1000);

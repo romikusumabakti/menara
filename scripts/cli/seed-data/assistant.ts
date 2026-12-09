@@ -65,11 +65,11 @@ export const DEMO_CONVERSATIONS: readonly DemoConversation[] = [
   },
   {
     owner: "demo-admin",
-    title: "Summarise this week's open issues",
+    title: "Summarize this week's open issues",
     daysAgo: 3,
     turns: [
       {
-        question: "Summarise the open issues across my projects this week.",
+        question: "Summarize the open issues across my projects this week.",
         answer:
           "Five issues are open: two bugs on Demo Membership (member import, NIK validation), one on Demo Portal (member card download), and two tasks (the QA release checklist and retiring the old export endpoint).",
       },

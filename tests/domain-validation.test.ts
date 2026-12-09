@@ -54,7 +54,7 @@ describe("zone and policy helpers", () => {
 });
 
 describe("external hostnames", () => {
-  it("normalises to lowercase and trims", () => {
+  it("normalizes to lowercase and trims", () => {
     expect(externalHostnameSchema.parse("  App.Example.COM ")).toBe(
       "app.example.com"
     );

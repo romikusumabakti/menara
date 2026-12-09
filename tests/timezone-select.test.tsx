@@ -84,7 +84,7 @@ describe("TimezoneSelect", () => {
     await render(onChange);
     await open();
 
-    expect(itemEls()[0]?.textContent).toContain("Organisation default");
+    expect(itemEls()[0]?.textContent).toContain("Organization default");
     await act(async () => itemEls()[0]?.click());
     await settle();
     expect(onChange).toHaveBeenLastCalledWith(null);

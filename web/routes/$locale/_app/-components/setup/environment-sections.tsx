@@ -120,7 +120,7 @@ function SectionShell({
   );
 }
 
-/** A labelled control with the issue for its field under it. */
+/** A labeled control with the issue for its field under it. */
 function FieldRow({
   label,
   hint,

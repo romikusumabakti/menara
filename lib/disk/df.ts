@@ -15,7 +15,7 @@ const ROW = /^(.+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+%|-)\s+(\S.*)$/;
 export const MOUNTS_MARKER = "#menara-mounts";
 
 // Without a mounts section (older output, or `/proc/self/mounts` unreadable),
-// read-only image filesystems are recognised by name: they always report
+// read-only image filesystems are recognized by name: they always report
 // 100% used and cannot be written.
 const READ_ONLY_FILESYSTEMS = new Set([
   "composefs",
@@ -45,7 +45,7 @@ function readOnlyMounts(section: string): Map<string, boolean> {
  * "-" for sizes, error lines and repeated mounts are skipped; read-only
  * filesystems (a composefs root reports 100% used and can never fill) are
  * returned apart in `readOnly`. Without a mounts section, or with an empty
- * one, read-only image filesystems are recognised by name. "Free" is the
+ * one, read-only image filesystems are recognized by name. "Free" is the
  * Available column, not Used.
  */
 export function parseDfRows(output: string): {

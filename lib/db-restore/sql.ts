@@ -222,7 +222,7 @@ export function pgExchangeSql(
   ])}`;
 }
 
-/** Defence in depth: the drop builders only ever drop restore artifacts. */
+/** Defense in depth: the drop builders only ever drop restore artifacts. */
 function requireDroppableArtifact(name: string): void {
   const artifact = parseRestoreArtifact(name);
   if (!artifact || artifact.kind === "safetyDump") {
@@ -256,7 +256,7 @@ export function pgDropDatabaseIfExistsSql(name: string): string {
 // (never from which step failed) whether nothing happened, everything
 // happened or it stopped half way, and return the script that puts the
 // original names back (plus MULTI_USER for any database a failed step left
-// in SINGLE_USER), or null for a state they do not recognise — report that,
+// in SINGLE_USER), or null for a state they do not recognize — report that,
 // never guess.
 
 /**

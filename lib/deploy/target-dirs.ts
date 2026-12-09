@@ -1,5 +1,5 @@
 import type { DeployTargetKind } from "@/lib/db/schema";
-import { dirWithin, normaliseDeployDir } from "@/lib/teardown/paths";
+import { dirWithin, normalizeDeployDir } from "@/lib/teardown/paths";
 
 // A static deploy swaps its whole web root (the root moves to
 // `<root>.menara-prev`), so nothing else may live in it.
@@ -21,9 +21,9 @@ export function staticRootConflict(
   target: TargetDir,
   others: readonly TargetDir[]
 ): StaticRootConflict | null {
-  const dir = normaliseDeployDir(target.deployDir);
+  const dir = normalizeDeployDir(target.deployDir);
   for (const other of others) {
-    const otherDir = normaliseDeployDir(other.deployDir);
+    const otherDir = normalizeDeployDir(other.deployDir);
     if (target.kind === "static" && dirWithin(otherDir, dir)) {
       return "staticRootContainsTarget";
     }

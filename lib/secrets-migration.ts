@@ -79,7 +79,7 @@ export function countSecrets(rows: { value: string | null }[]): {
 
 /**
  * Plan the encryption of one secret column. Only true plaintext changes: NULL,
- * "" and values `isEncrypted` recognises are left alone, so a plan applied and
+ * "" and values `isEncrypted` recognizes are left alone, so a plan applied and
  * re-planned is empty.
  */
 export function planEncryption(

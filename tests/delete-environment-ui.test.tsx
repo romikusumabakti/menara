@@ -290,7 +290,7 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: true,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("check_stack", "done"),
         step("archive_database", "running"),
@@ -314,7 +314,7 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("check_stack", "done"),
         step("remove_deploy_dir", "failed", "serverCommandFailed"),
@@ -337,7 +337,7 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("check_stack", "done"),
         step("stack_down", "done"),
@@ -362,13 +362,13 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: true,
+      cancelable: true,
       steps: [
         step("check_stack", "done"),
         step("archive_database", "failed", "archiveFailed"),
       ],
     });
-    api.cancelTeardown.mockResolvedValue({ cancelled: true });
+    api.cancelTeardown.mockResolvedValue({ canceled: true });
     await render(<TeardownBanner environmentId={ENV} projectKey="HRIS" />);
     await vi.waitFor(() =>
       expect(button(tt.banner.cancel)).not.toBeUndefined()
@@ -385,7 +385,7 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("remove_deploy_dir", "done"),
         step("delete_environment", "failed", "environmentHasEscrowedVariables"),
@@ -408,7 +408,7 @@ describe("Teardown banner", () => {
     api.getTeardown.mockResolvedValue({
       runId: RUN,
       running: false,
-      cancellable: false,
+      cancelable: false,
       steps: [
         step("delete_environment", "failed", "environmentHasEscrowedVariables"),
       ],
@@ -425,7 +425,7 @@ describe("Teardown banner polling and the end of a teardown", () => {
   const running = {
     runId: RUN,
     running: true,
-    cancellable: false,
+    cancelable: false,
     steps: [step("delete_environment", "running")],
   };
   const stopped = {

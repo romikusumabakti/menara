@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { applyBranding } from "@/i18n/branding";
 import { locales } from "@/i18n/locales";
 
-// An oracle over the real catalogues: every message that carries a branding
+// An oracle over the real catalogs: every message that carries a branding
 // token, in every locale, renders the same whether applyBranding wrote the
 // name into the ICU string or ICU inserted it as an argument value (the
 // reference: a value is never read as syntax). The names are built to break
@@ -107,12 +107,12 @@ const render = (
   return Array.isArray(out) ? out.join("") : String(out);
 };
 
-describe("branded catalogues against ICU arguments", () => {
+describe("branded catalogs against ICU arguments", () => {
   for (const locale of locales) {
     it(`${locale}: every token-bearing message renders the name literally`, async () => {
-      const catalogue = (await import(`../messages/${locale}.json`))
+      const catalog = (await import(`../messages/${locale}.json`))
         .default as Messages;
-      const entries = flatten(catalogue).filter(({ message }) =>
+      const entries = flatten(catalog).filter(({ message }) =>
         TOKENS.some(([token]) => message.includes(token))
       );
       expect(entries.length).toBeGreaterThan(0);
@@ -120,7 +120,7 @@ describe("branded catalogues against ICU arguments", () => {
       const mismatches: string[] = [];
       for (const appName of NAMES) {
         for (const companyName of [null, appName]) {
-          const brandedMessages = applyBranding(catalogue, {
+          const brandedMessages = applyBranding(catalog, {
             appName,
             companyName,
             allowedEmailDomain: DOMAIN,

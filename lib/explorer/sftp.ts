@@ -8,7 +8,7 @@ import type { DownloadTarget, ExplorerEntry, StorageBackend } from "./types";
 export type { SshCreds };
 
 // SFTP-over-SSH backend. Reuses the existing `servers` credentials — SFTP is an
-// SSH subsystem, no separate auth. `root` confines every path (defence in depth
+// SSH subsystem, no separate auth. `root` confines every path (defense in depth
 // on top of the action-layer zod gate): the client can browse anywhere under
 // root but never escape it.
 //

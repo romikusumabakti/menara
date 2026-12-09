@@ -61,7 +61,7 @@ Menara has no exec rights on the guest, so it takes addresses from, in order:
    to `ipconfig9` for VMs, `net0` to `net9` for containers). DHCP is ignored.
 2. **A guess from the name**: the last number in the guest name (1 to 254)
    placed in the /24 of the node's API address, when that address is an IPv4
-   literal. Always labelled "guessed".
+   literal. Always labeled "guessed".
 3. **Manual**: whatever you type in the adopt form.
 
 ## Linking servers to guests

@@ -128,7 +128,7 @@ function SqlWorkspace({
   // anything else.
   const [baseline, setBaseline] = React.useState("");
   const [running, setRunning] = React.useState(false);
-  const [cancelling, setCancelling] = React.useState(false);
+  const [canceling, setCanceling] = React.useState(false);
   const [outcome, setOutcome] = React.useState<Outcome | null>(null);
   const [refusal, setRefusal] = React.useState<string | null>(null);
   const [confirm, setConfirm] = React.useState<{
@@ -191,7 +191,7 @@ function SqlWorkspace({
         }
       } finally {
         setRunning(false);
-        setCancelling(false);
+        setCanceling(false);
       }
       if (changedSchema || objectsFailed) void refetchObjects();
     },
@@ -217,12 +217,12 @@ function SqlWorkspace({
   };
 
   async function cancel() {
-    setCancelling(true);
+    setCanceling(true);
     try {
       await cancelDbQuery(target);
     } catch (error) {
       setRefusal(errorText(failureOf(error)));
-      setCancelling(false);
+      setCanceling(false);
     }
   }
 
@@ -324,7 +324,7 @@ function SqlWorkspace({
             type="button"
             variant="destructive"
             size="sm"
-            disabled={cancelling}
+            disabled={canceling}
             onClick={() => void cancel()}
           >
             <Square data-icon="inline-start" />

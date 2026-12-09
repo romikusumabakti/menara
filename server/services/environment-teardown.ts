@@ -9,7 +9,7 @@ import { failRun } from "@/lib/run-progress";
 import { TEARDOWN_ERRORS, type TeardownErrorCode } from "@/lib/teardown/errors";
 import { buildTeardownPlan } from "@/lib/teardown/plan";
 import {
-  CANCELLABLE_DONE_KINDS,
+  CANCELABLE_DONE_KINDS,
   cancelTeardownSteps,
   confirmTeardownEscrowedDeletion,
   environmentBusy,
@@ -110,7 +110,7 @@ async function queueRun(
 async function recordTeardown(
   actor: DatabaseActor,
   actorId: string,
-  action: "teardownStarted" | "teardownRetried" | "teardownCancelled",
+  action: "teardownStarted" | "teardownRetried" | "teardownCanceled",
   environmentId: string,
   subject: { name: string },
   production: boolean,
@@ -295,7 +295,7 @@ async function retryTeardownAs(
  */
 export async function cancelTeardown(
   environmentId: string
-): Promise<{ cancelled: true }> {
+): Promise<{ canceled: true }> {
   return cancelTeardownAs(sessionActor, environmentId);
 }
 
@@ -304,14 +304,14 @@ export async function cancelTeardownFor(
   scope: AccessScope,
   environmentId: string,
   via?: WriteVia
-): Promise<{ cancelled: true }> {
+): Promise<{ canceled: true }> {
   return cancelTeardownAs(await approvedScopeActor(scope, via), environmentId);
 }
 
 async function cancelTeardownAs(
   actor: DatabaseActor,
   environmentId: string
-): Promise<{ cancelled: true }> {
+): Promise<{ canceled: true }> {
   const user = await actor.require(
     { environmentId },
     { environment: ["delete"] }
@@ -326,12 +326,12 @@ async function cancelTeardownAs(
   await recordTeardown(
     actor,
     user.userId,
-    "teardownCancelled",
+    "teardownCanceled",
     environmentId,
     subject,
     production
   );
-  return { cancelled: true };
+  return { canceled: true };
 }
 
 export type TeardownStatus = {
@@ -339,7 +339,7 @@ export type TeardownStatus = {
   /** A teardown run is active or a step is running: poll on. */
   running: boolean;
   /** cancelTeardown would succeed: stopped, and only checks/archives done. */
-  cancellable: boolean;
+  cancelable: boolean;
   steps: { kind: string; status: string; lastError: string | null }[];
 } | null;
 
@@ -369,11 +369,10 @@ async function teardownStatusAs(
   return {
     runId: await latestTeardownRunId(environmentId),
     running,
-    cancellable:
+    cancelable:
       !running &&
       steps.every(
-        (step) =>
-          step.status !== "done" || CANCELLABLE_DONE_KINDS.has(step.kind)
+        (step) => step.status !== "done" || CANCELABLE_DONE_KINDS.has(step.kind)
       ),
     steps: steps.map((step) => ({
       kind: step.kind,

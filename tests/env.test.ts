@@ -53,7 +53,7 @@ function validCore(): Record<string, string> {
 }
 
 // Every case leaves optional feature groups unset, so validateEnv warns about
-// each of them. That is the intended behaviour, not test noise — silence it
+// each of them. That is the intended behavior, not test noise — silence it
 // here rather than let it bury the actual test output.
 const realWarn = console.warn;
 

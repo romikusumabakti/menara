@@ -237,7 +237,7 @@ describe("backfillBuildActors", () => {
     });
   });
 
-  it("gives the runs of an email-only build the normalised email", async () => {
+  it("gives the runs of an email-only build the normalized email", async () => {
     const f = fakeStore();
     f.runs.push({ id: "r6", buildId: "b2", triggeredBy: null });
     await backfillBuildActors({ dryRun: false }, { store: f.store, lookup });

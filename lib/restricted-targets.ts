@@ -43,7 +43,7 @@ type S3Location = {
  * compared: one store answers under aliases no comparison can enumerate (DNS
  * names, IP literals, proxies), so the same bucket name with an overlapping
  * prefix counts as the destination on any endpoint. Prefixes are compared in
- * their stored form (normalizeKeyPrefix); one that does not normalise counts
+ * their stored form (normalizeKeyPrefix); one that does not normalize counts
  * as the whole bucket.
  */
 export function locationsOverlap(a: S3Location, b: S3Location): boolean {
@@ -54,8 +54,8 @@ export function locationsOverlap(a: S3Location, b: S3Location): boolean {
 }
 
 function prefixKey(prefix: string | null): string {
-  const normalised = normalizeKeyPrefix(prefix);
-  return normalised.ok ? (normalised.prefix ?? "") : "";
+  const normalized = normalizeKeyPrefix(prefix);
+  return normalized.ok ? (normalized.prefix ?? "") : "";
 }
 
 async function loadBackupDestinationLocation(): Promise<S3Location | null> {

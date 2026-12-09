@@ -12,7 +12,7 @@ import { decryptNullable } from "@/lib/secrets";
 import { shq } from "@/lib/sh";
 import { executeRemoteCommand } from "@/lib/ssh";
 import { sshTarget } from "@/lib/ssh-connect";
-import { normaliseDeployDir } from "@/lib/teardown/paths";
+import { normalizeDeployDir } from "@/lib/teardown/paths";
 import { COMPOSE_OVERLAY_FILE } from "@/lib/variables/compose-overlay";
 
 // Step targets: what an install on the previous name left in the deploy dirs
@@ -121,7 +121,7 @@ async function loadTargets(ctx: RemarkContext): Promise<Target[]> {
   for (const row of rows) {
     const server = serverById.get(row.serverId);
     if (!server) continue;
-    const dir = normaliseDeployDir(row.deployDir);
+    const dir = normalizeDeployDir(row.deployDir);
     // Targets sharing a dir on one server are one place.
     const key = `${server.id}|${dir}`;
     if (seen.has(key)) continue;

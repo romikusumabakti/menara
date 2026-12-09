@@ -101,7 +101,7 @@ describe("describeMailpitStatus", () => {
 });
 
 describe("schemas", () => {
-  it("normalises null address lists to []", () => {
+  it("normalizes null address lists to []", () => {
     const page = messagesPageSchema.parse(messagesFixture);
     expect(page.messages).toHaveLength(2);
     expect(page.messages[1]?.To).toEqual([]);

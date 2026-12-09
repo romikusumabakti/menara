@@ -261,7 +261,7 @@ export const auth = betterAuth({
       "/request-password-reset": { window: 60, max: 3 },
       "/reset-password": { window: 60, max: 5 },
       // A passkey ceremony is two requests (challenge, then verification) and
-      // users retry after a cancelled prompt, so these sit above the password
+      // users retry after a canceled prompt, so these sit above the password
       // limits — they still cap how fast a stolen credential id can be probed.
       "/passkey/generate-authenticate-options": { window: 60, max: 20 },
       "/passkey/verify-authentication": { window: 60, max: 20 },
@@ -473,7 +473,7 @@ export const auth = betterAuth({
     },
     user: {
       create: {
-        // Last line of defence on who may exist at all. Runs for every user
+        // Last line of defense on who may exist at all. Runs for every user
         // creation path — /setup, invitation acceptance, and Microsoft
         // sign-in — so an Entra identity outside our email domain (a B2B
         // guest, or a second verified domain in the tenant) can never be

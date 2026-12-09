@@ -91,7 +91,7 @@ describe("preferences", () => {
     expect(resolveMotif("kawung", "gorga")).toBe("kawung");
   });
 
-  it("recognises slugs", () => {
+  it("recognizes slugs", () => {
     expect(isMotifSlug("ukiran-asmat")).toBe(true);
     expect(isMotifSlug("daily")).toBe(false);
   });

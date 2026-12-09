@@ -9,7 +9,7 @@ import {
   diffSchemaDumps,
   type MigrationRow,
   type MigrationsTable,
-  normaliseSchemaDump,
+  normalizeSchemaDump,
 } from "@/scripts/cli/migrate";
 
 function fakeTable(recorded: (string | null)[] = []) {
@@ -108,7 +108,7 @@ describe("menara migrate --adopt", () => {
   });
 });
 
-describe("schema dump normalisation", () => {
+describe("schema dump normalization", () => {
   const dump = (body: string) =>
     [
       "--",
@@ -126,7 +126,7 @@ describe("schema dump normalisation", () => {
     const a = dump(
       "CREATE TABLE public.b (\n    id uuid NOT NULL\n);\n\n-- Name: a\nCREATE TABLE public.a (\n    id uuid\n);"
     );
-    expect(normaliseSchemaDump(a)).toEqual([
+    expect(normalizeSchemaDump(a)).toEqual([
       "CREATE TABLE public.a ( id uuid );",
       "CREATE TABLE public.b ( id uuid NOT NULL );",
     ]);
@@ -155,7 +155,7 @@ describe("schema dump normalisation", () => {
         "$_$;",
       ].join("\n")
     );
-    expect(normaliseSchemaDump(a)).toEqual([
+    expect(normalizeSchemaDump(a)).toEqual([
       "CREATE FUNCTION public.f() RETURNS trigger LANGUAGE plpgsql AS $_$ BEGIN -- a comment inside the body SET x = 1; RETURN NEW; END; $_$;",
     ]);
   });

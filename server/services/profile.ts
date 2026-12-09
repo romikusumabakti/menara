@@ -346,7 +346,7 @@ export async function setMyTimeZone(timezone: string): Promise<ActionResponse> {
   );
 }
 
-/** Save the caller's accent colour. The UI applies it optimistically. */
+/** Save the caller's accent color. The UI applies it optimistically. */
 export async function setAccentColorFor(
   scope: Own,
   input: unknown,

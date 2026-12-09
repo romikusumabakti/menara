@@ -190,7 +190,7 @@ describe("S3 backend confined to a key prefix", () => {
     }
   );
 
-  it("refuses a stored prefix that is not normalised", () => {
+  it("refuses a stored prefix that is not normalized", () => {
     expect(() => createS3Backend(connection("team-a/../"))).toThrow(PathError);
     expect(() => createS3Backend(connection("/team-a/"))).toThrow(PathError);
     expect(() => createS3Backend(connection("team-a"))).toThrow(PathError);

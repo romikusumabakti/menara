@@ -69,7 +69,7 @@ const finishFrame = (metadata: AnswerMetadata) =>
 
 /**
  * The answer's stream, or null when it is gone, failed to resume, or did not
- * answer within `timeoutMs`; a stream resumed after that is cancelled, which
+ * answer within `timeoutMs`; a stream resumed after that is canceled, which
  * frees its listener.
  */
 async function resumeWithin(
@@ -157,12 +157,12 @@ function followAnswer(
     grace = false,
   }: { initial?: ReadableStream<string>; grace?: boolean } = {}
 ): ReadableStream<string> {
-  let cancelled = false;
+  let canceled = false;
   let reader: ReadableStreamDefaultReader<string> | undefined;
   return new ReadableStream<string>({
     start(controller) {
       const send = (text: string) => {
-        if (!cancelled) controller.enqueue(text);
+        if (!canceled) controller.enqueue(text);
       };
       const end = () => {
         try {
@@ -196,7 +196,7 @@ function followAnswer(
         let finished = false;
         for (;;) {
           const { done, value } = await readAlive(current);
-          if (cancelled) {
+          if (canceled) {
             await current.cancel().catch(() => {});
             return true;
           }
@@ -219,7 +219,7 @@ function followAnswer(
           if (await follow(initial)) return;
           checkNow = true;
         }
-        while (!cancelled) {
+        while (!canceled) {
           if (!followed) {
             const published = await deps.has(messageId);
             if (published === true) {
@@ -229,7 +229,7 @@ function followAnswer(
                 messageId,
                 deps.resumeTimeoutMs
               );
-              if (cancelled) {
+              if (canceled) {
                 await stream?.cancel().catch(() => {});
                 return;
               }
@@ -243,7 +243,7 @@ function followAnswer(
               checkNow = true;
             }
           }
-          if (cancelled) return;
+          if (canceled) return;
           const at = deps.now();
           if (checkNow || at - checked >= STATUS_CHECK_MS) {
             checkNow = false;
@@ -291,7 +291,7 @@ function followAnswer(
         .finally(end);
     },
     async cancel() {
-      cancelled = true;
+      canceled = true;
       await reader?.cancel().catch(() => {});
     },
   });

@@ -154,7 +154,7 @@ describe("knowledge editor markdown round-trip", () => {
 // serializer never emits a trailing newline), so that one byte is stripped.
 //
 // `knowledge-round-trip.authored.md` is the same document written by hand (or
-// imported/created through the API). Opening it normalises exactly as pinned
+// imported/created through the API). Opening it normalizes exactly as pinned
 // here, unchanged from the editor before the contextual menus:
 //   - GFM table cells are padded so the pipes line up;
 //   - a table is surrounded by two blank lines instead of one;
@@ -192,7 +192,7 @@ describe("knowledge document fixture round-trip", () => {
     expect(serialize(stored)).toBe(stored);
   });
 
-  it("normalises a hand-written document exactly as before", () => {
+  it("normalizes a hand-written document exactly as before", () => {
     const authored = fixture("knowledge-round-trip.authored.md");
     expect(serialize(authored)).toBe(stored);
     // The only differences are the documented ones: undo them and the

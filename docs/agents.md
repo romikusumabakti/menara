@@ -449,7 +449,7 @@ reduced to text with its links kept; at most 128 KiB), the headers and the
 attachments' names, never the attachments or inline images; `get_mail_source`
 is cut at 256 KiB. Subjects, snippets, bodies, headers and sources pass the
 secret-line filter, so a line holding a token (a reset link) is replaced; a
-login code in plain words is not recognised as a secret. Reading marks the
+login code in plain words is not recognized as a secret. Reading marks the
 message read in Mailpit, as the inbox does. `delete_mail` waits for an
 approval. The Mailpit connection (`get_mailpit_settings`,
 `save_mailpit_settings`, `test_mailpit_connection`; `environment:update`)

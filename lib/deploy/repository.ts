@@ -38,7 +38,7 @@ import { isLockActive, placementFor, planHeldRelease } from "@/lib/deploy/lock";
 import { autoRunActor, PRE_DEPLOY_BACKUP_PREFIX } from "@/lib/deploy/run-actor";
 import { isUniqueViolation } from "@/lib/people/names";
 import { holdEnvironmentShared, teardownBlocks } from "@/lib/teardown/guard";
-import { normaliseHost } from "@/lib/teardown/paths";
+import { normalizeHost } from "@/lib/teardown/paths";
 import type { UserRef } from "@/lib/types";
 
 const RECENT_LIMIT = 20;
@@ -593,7 +593,7 @@ export async function countHeldDeployments(
  * Sets a lock on an unlocked environment and, in the same transaction, stops
  * what it would otherwise let through: the environment's queued `auto`
  * deployments become `held` (their never-started runs are deleted) and its
- * queued `manual` deployments and rollbacks are cancelled (see
+ * queued `manual` deployments and rollbacks are canceled (see
  * stopQueuedDeployments). Null when the environment already has a lock row
  * (someone locked first); nothing is changed then. `createdAt` is set by the
  * caller, in milliseconds, so it can identify this lock in a later
@@ -698,21 +698,21 @@ async function readLockForShare(
   return found ? { ...found.lock, lockerName: found.lockerName } : null;
 }
 
-export type StoppedDeployments = { held: string[]; cancelled: string[] };
+export type StoppedDeployments = { held: string[]; canceled: string[] };
 
-/** The run log line of a deployment cancelled by a lock: name and reason only. */
+/** The run log line of a deployment canceled by a lock: name and reason only. */
 export function lockCancelNote(lock: {
   lockerName: string | null;
   reason: string;
 }): string {
-  return `Cancelled: deploys locked by ${lock.lockerName ?? "a former user"} — ${lock.reason}`;
+  return `Canceled: deploys locked by ${lock.lockerName ?? "a former user"} — ${lock.reason}`;
 }
 
 /**
  * Applies a lock to the environment's queued deployments (only `id` when
  * given), which have not started: `auto` ones become `held` with no run —
  * their run is deleted, it never ran, and releaseDeployLock creates a new one
- * — and `manual` ones and rollbacks are cancelled: the deployment and its run
+ * — and `manual` ones and rollbacks are canceled: the deployment and its run
  * fail with lockCancelNote. Runs inside the caller's transaction, after it
  * took the lock row (see the lock order note).
  */
@@ -765,7 +765,7 @@ async function stopQueuedDeployments(
     await tx.delete(runs).where(inArray(runs.id, heldRunIds));
   }
 
-  const cancelled =
+  const canceled =
     others.length === 0
       ? []
       : (
@@ -783,10 +783,10 @@ async function stopQueuedDeployments(
             )
             .returning({ id: deployments.id })
         ).map((row) => row.id);
-  const cancelledRunIds = others.flatMap((row) =>
-    cancelled.includes(row.id) && row.runId ? [row.runId] : []
+  const canceledRunIds = others.flatMap((row) =>
+    canceled.includes(row.id) && row.runId ? [row.runId] : []
   );
-  if (cancelledRunIds.length > 0) {
+  if (canceledRunIds.length > 0) {
     const note = lockCancelNote(lock);
     const now = new Date();
     await tx
@@ -797,9 +797,9 @@ async function stopQueuedDeployments(
         completedAt: now,
         output: sql`${runs.output} || ${runLine(now, note)}`,
       })
-      .where(inArray(runs.id, cancelledRunIds));
+      .where(inArray(runs.id, canceledRunIds));
   }
-  return { held, cancelled };
+  return { held, canceled };
 }
 
 /**
@@ -1140,7 +1140,7 @@ async function releaseLockIn(
  * - "superseded": a newer auto deployment replaced it while it was queued.
  * - "held": the environment is locked and it is an auto deployment; it is now
  *   held (its run deleted) and deploys when the lock is released.
- * - "cancelled": the environment is locked and it is a manual deployment or
+ * - "canceled": the environment is locked and it is a manual deployment or
  *   rollback; it and its run are failed with the lock's name and reason.
  * - "interrupted": it is already running — a redelivery after the worker died
  *   mid-deploy, so the server's state is unknown.
@@ -1154,7 +1154,7 @@ export type ClaimResult =
   | "busy"
   | "superseded"
   | "held"
-  | "cancelled"
+  | "canceled"
   | "interrupted"
   | "finished";
 
@@ -1189,7 +1189,7 @@ export async function claimDeployment(
           id
         );
         if (stopped.held.includes(id)) return "held";
-        if (stopped.cancelled.includes(id)) return "cancelled";
+        if (stopped.canceled.includes(id)) return "canceled";
       } else {
         const rows = await tx
           .update(deployments)
@@ -1216,7 +1216,7 @@ export async function claimDeployment(
 
 function unclaimedOutcome(
   status: Deployment["status"] | undefined
-): Exclude<ClaimResult, "claimed" | "held" | "cancelled"> {
+): Exclude<ClaimResult, "claimed" | "held" | "canceled"> {
   switch (status) {
     case "superseded":
       return "superseded";
@@ -1335,7 +1335,7 @@ export async function environmentUsesServer(
 
 /**
  * Every target (any environment) on the machine behind `serverId`: the
- * servers whose host normalises to the same one, as the teardown matches
+ * servers whose host normalizes to the same one, as the teardown matches
  * them. Empty when the server row is gone.
  */
 export async function listTargetDirsOnMachine(
@@ -1349,9 +1349,9 @@ export async function listTargetDirsOnMachine(
     .from(servers);
   const ours = all.find((server) => server.id === serverId);
   if (!ours) return [];
-  const host = normaliseHost(ours.host);
+  const host = normalizeHost(ours.host);
   const machine = all
-    .filter((server) => normaliseHost(server.host) === host)
+    .filter((server) => normalizeHost(server.host) === host)
     .map((server) => server.id);
   return executor
     .select({

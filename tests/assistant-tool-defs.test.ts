@@ -776,7 +776,7 @@ describe("executeTool in automatic context", () => {
     });
   });
 
-  it("normalises the project key before looking it up", async () => {
+  it("normalizes the project key before looking it up", async () => {
     const result = await executeTool(
       "list_files",
       { project: " kst ", glob: "backend/**" },

@@ -13,7 +13,7 @@ import type { TurnContext } from "@/lib/assistant/turn-store";
 // (consuming its approval), or sends the model a denied result (denied or
 // expired) without running it. find_actions activates what it finds from
 // the next step. The approval store is an in-memory stand-in (its Postgres
-// behaviour: tests/approvals-scratch.test.ts); the turn store is mocked as in
+// behavior: tests/approvals-scratch.test.ts); the turn store is mocked as in
 // tests/assistant-run-turn.test.ts.
 
 // The pending turn's write-only inputs are encrypted under this key.

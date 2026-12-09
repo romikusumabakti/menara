@@ -1,11 +1,11 @@
 // A minimal PNG writer for the demo fixture images: an RGB canvas with filled
-// rectangles and arrowheads, encoded as one truecolour IDAT. Generated in code
+// rectangles and arrowheads, encoded as one truecolor IDAT. Generated in code
 // so the CLI bundle carries the images without shipping any asset files.
 import { deflateSync } from "node:zlib";
 
 export type Rgb = readonly [number, number, number];
 
-/** A hex colour (`#rrggbb`) as RGB. */
+/** A hex color (`#rrggbb`) as RGB. */
 export const hex = (value: string): Rgb => [
   Number.parseInt(value.slice(1, 3), 16),
   Number.parseInt(value.slice(3, 5), 16),

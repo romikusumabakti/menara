@@ -1,5 +1,5 @@
 /**
- * Transition configuration: lets a migrated install recognise data written
+ * Transition configuration: lets a migrated install recognize data written
  * under the product's previous name. Every legacy form is derived from
  * `MENARA_LEGACY_NAME`; when it is unset every transition path is off and the
  * instance behaves like a fresh install.

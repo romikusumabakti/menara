@@ -2,7 +2,7 @@ import type { AccentColor } from "@/lib/accents";
 import { cn } from "@/lib/utils";
 
 // Literal classes so Tailwind's scanner emits them. A swatch names the hue,
-// not the exact button colour: the buttons' step 900 (light) is too dark at
+// not the exact button color: the buttons' step 900 (light) is too dark at
 // 12px to tell orange, red and yellow apart, so swatches use each family's
 // most saturated step, 600, and 500 on dark menus. Neutral stays black/white.
 const DOT: Record<AccentColor, string> = {

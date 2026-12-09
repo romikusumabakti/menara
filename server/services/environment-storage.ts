@@ -87,8 +87,8 @@ async function secretRequiredForLocationChange(): Promise<never> {
 async function keyPrefixOf(
   input: string | null | undefined
 ): Promise<string | null> {
-  const normalised = normalizeKeyPrefix(input);
-  if (normalised.ok) return normalised.prefix;
+  const normalized = normalizeKeyPrefix(input);
+  if (normalized.ok) return normalized.prefix;
   const t = await getServerTranslator("actionErrors");
   badRequest(t("s3KeyPrefixInvalid"), "s3KeyPrefixInvalid");
 }

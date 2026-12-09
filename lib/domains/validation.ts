@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // One flat DNS label under a registered zone. Cloudflare's free Universal SSL
 // covers only one level (`hris-staging.example.net`), so a dotted label is
-// refused. Lowercase only: callers normalise before parsing.
+// refused. Lowercase only: callers normalize before parsing.
 export const DOMAIN_LABEL_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export const domainLabelSchema = z

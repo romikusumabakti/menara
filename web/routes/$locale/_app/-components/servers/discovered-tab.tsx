@@ -318,7 +318,7 @@ function LinkSuggestions({
   );
 }
 
-/** Each address with where it came from; a guess is labelled as one. */
+/** Each address with where it came from; a guess is labeled as one. */
 function Addresses({ guest }: { guest: DiscoveredGuestRow }) {
   const t = useTranslations("serversProxmox");
   if (guest.addresses.length === 0) {

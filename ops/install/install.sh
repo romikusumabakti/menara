@@ -796,9 +796,9 @@ main() {
     command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
   done
   # compose.yaml bind-mounts <dir>/updates and <dir>/backups without SELinux
-  # relabelling (:z), so an enforcing host would deny the app those dirs.
+  # relabeling (:z), so an enforcing host would deny the app those dirs.
   if selinux_enforcing; then
-    host_problem "SELinux is enforcing on this host: menara's bind mounts are not relabelled for it, so this host is not supported yet (permissive or disabled SELinux is)"
+    host_problem "SELinux is enforcing on this host: menara's bind mounts are not relabeled for it, so this host is not supported yet (permissive or disabled SELinux is)"
   fi
 
   work=$(mktemp -d)
@@ -1114,7 +1114,7 @@ EOF
     app_image=$(env_value MENARA_IMAGE "$pins")
     for pair in $copies; do
       suffix=${pair%%:*}
-      # Labelled as compose labels its own, so it adopts them silently.
+      # Labeled as compose labels its own, so it adopts them silently.
       run docker volume create --label "com.docker.compose.project=$name" \
         --label "com.docker.compose.volume=$suffix" "${name}_$suffix"
       run docker run --rm --network none --user 0 --entrypoint sh \

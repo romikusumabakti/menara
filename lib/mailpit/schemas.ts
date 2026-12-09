@@ -8,7 +8,7 @@ export const MAIL_PAGE_SIZE = 50;
 
 const addressSchema = z.object({ Name: z.string(), Address: z.string() });
 
-// Go encodes a nil slice as `null`; normalise to [] so callers never branch.
+// Go encodes a nil slice as `null`; normalize to [] so callers never branch.
 function list<T extends z.ZodType>(item: T) {
   return z
     .array(item)

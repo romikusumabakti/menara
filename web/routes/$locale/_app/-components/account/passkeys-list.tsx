@@ -21,9 +21,9 @@ import { DATE_ONLY } from "@/lib/format-date";
 
 /**
  * Codes a passkey ceremony reports when the user dismissed the browser sheet.
- * Cancelling is not a failure, so it raises no toast.
+ * Canceling is not a failure, so it raises no toast.
  */
-const CANCELLED_CODES = new Set(["AUTH_CANCELLED", "ERROR_CEREMONY_ABORTED"]);
+const CANCELED_CODES = new Set(["AUTH_CANCELLED", "ERROR_CEREMONY_ABORTED"]);
 
 export function PasskeysList() {
   const t = useTranslations("account.passkeys");
@@ -44,9 +44,9 @@ export function PasskeysList() {
   }, []);
 
   async function onAdd() {
-    // Named up front rather than afterwards: if the ceremony is cancelled there
+    // Named up front rather than afterwards: if the ceremony is canceled there
     // is no half-registered row to clean up, and the list never shows an
-    // unlabelled entry the user has to go back and identify.
+    // unlabeled entry the user has to go back and identify.
     const name = await dialog.prompt({
       title: t("addTitle"),
       description: t("addDescription"),
@@ -65,7 +65,7 @@ export function PasskeysList() {
 
     if (error) {
       const code = "code" in error ? error.code : undefined;
-      if (code && CANCELLED_CODES.has(code)) return;
+      if (code && CANCELED_CODES.has(code)) return;
       // Registration needs a recent sign-in (better-auth's fresh-session rule),
       // so a session older than a day lands here rather than on a raw message.
       toast.error(

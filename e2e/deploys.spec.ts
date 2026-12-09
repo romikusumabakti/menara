@@ -237,7 +237,7 @@ const rowFor = (page: Page, tag: string) =>
     .locator('[data-slot="timeline-row"]')
     .filter({ has: page.locator('[data-slot="row-tag"]', { hasText: tag }) });
 
-/** Whether `inner`'s box centre sits left of `outer`'s. */
+/** Whether `inner`'s box center sits left of `outer`'s. */
 async function isLeftOf(inner: Locator, outer: Locator) {
   const [a, b] = await Promise.all([inner.boundingBox(), outer.boundingBox()]);
   if (!a || !b) throw new Error("element not rendered");

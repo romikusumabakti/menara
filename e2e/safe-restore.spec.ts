@@ -263,7 +263,7 @@ test("a database with a previous version shows it, and Undo and Delete ask first
   await expect(row.getByRole("button", { name: "Undo restore" })).toBeVisible();
   expect(mutations).toEqual([]);
 
-  // Delete: its confirm text appears; cancelled too.
+  // Delete: its confirm text appears; canceled too.
   await row.getByRole("button", { name: "Delete previous version" }).click();
   await expect(
     confirm.getByText("Delete the previous version of app?")

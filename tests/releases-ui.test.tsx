@@ -655,7 +655,7 @@ describe("Releases page", () => {
     ];
     const failed = rows.find((r) => r.textContent?.includes("build exploded"));
     expect(failed).toBeDefined();
-    // Muted by text colour (keeps AA contrast), not by opacity, and announced
+    // Muted by text color (keeps AA contrast), not by opacity, and announced
     // to screen readers.
     expect(failed?.className).not.toContain("opacity-");
     expect(failed?.querySelector(".font-mono.text-sm")?.className).toContain(

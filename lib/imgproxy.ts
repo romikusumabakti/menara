@@ -19,7 +19,7 @@ const hex = (s: string) => Buffer.from(s, "hex");
  * to a max width without upscaling; format is negotiated by imgproxy from the
  * forwarded Accept header (AVIF → WebP → original), so callers pass the browser
  * Accept through and get the most modern format it supports. `fill` instead
- * crops to an exact width×height box (centred, enlarging small originals), used
+ * crops to an exact width×height box (centerd, enlarging small originals), used
  * for avatars.
  */
 export function imgproxyUrl(

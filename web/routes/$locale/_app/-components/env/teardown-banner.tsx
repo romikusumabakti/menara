@@ -171,7 +171,7 @@ export function TeardownBanner({
                 {t("banner.retry")}
               </Button>
             )}
-            {!running && canDelete && teardown.cancellable && (
+            {!running && canDelete && teardown.cancelable && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -206,7 +206,7 @@ export function TeardownBanner({
                 setConfirmCancel(false);
                 void run(
                   () => cancelTeardown(environmentId),
-                  t("banner.cancelled")
+                  t("banner.canceled")
                 );
               }}
             >

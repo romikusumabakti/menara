@@ -58,7 +58,7 @@ import {
 // models included) — nothing is bundled implicitly any more. This is the one
 // registration for every table in the app, so consumers never assemble their
 // own. The built-in `filterFns`/`sortFns` registries are passed whole to keep
-// the v8 "auto" filter/sort resolution behaviour that the column defs rely on.
+// the v8 "auto" filter/sort resolution behavior that the column defs rely on.
 // No pagination feature: every list shows all of its (loaded) rows and
 // virtualises them instead of paging.
 export const dataTableFeatures = tableFeatures({

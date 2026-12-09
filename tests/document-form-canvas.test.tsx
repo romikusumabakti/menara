@@ -121,7 +121,7 @@ afterEach(() => {
 });
 
 describe("canvas title", () => {
-  it("is a labelled textarea styled like the read view heading", async () => {
+  it("is a labeled textarea styled like the read view heading", async () => {
     await render(edit);
     const el = title();
     expect(el.tagName).toBe("TEXTAREA");
@@ -572,7 +572,7 @@ describe("Cancel", () => {
 });
 
 describe("edit column", () => {
-  it("is centred together with a TOC-width spacer, like the read view", async () => {
+  it("is centerd together with a TOC-width spacer, like the read view", async () => {
     await render(edit);
     const column = title().closest("div.max-w-\\[46rem\\]") as HTMLElement;
     expect(column.className).toContain("min-w-0");

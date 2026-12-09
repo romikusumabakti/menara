@@ -274,8 +274,8 @@ export async function updateIssueCore(
     summary = issueSummary(issue.key, response.data);
   }
   if (labelIds) {
-    const labelled = await setIssueLabelsFor(scope, issue.id, labelIds, via);
-    if (!labelled.success) {
+    const labeled = await setIssueLabelsFor(scope, issue.id, labelIds, via);
+    if (!labeled.success) {
       throw new ToolRefusal("labelsNotSaved", "Failed to set the labels.");
     }
     summary.labelNames = input.labelNames;

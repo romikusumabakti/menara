@@ -85,7 +85,7 @@ const byText = (selector: string, text: string) =>
   Array.from(document.querySelectorAll(selector)).find(
     (el) => el.textContent?.trim() === text
   );
-// The radio is the control labelled by that label.
+// The radio is the control labeled by that label.
 const radio = (label: string) => {
   const id = byText("label", label)?.id;
   return id
@@ -222,7 +222,7 @@ describe("collection visibility in the tree", () => {
     },
   ] as never[];
 
-  it("marks restricted collections with a labelled lock", async () => {
+  it("marks restricted collections with a labeled lock", async () => {
     await render(<KnowledgeTree collections={collections} nodes={[]} />);
     expect(
       document.querySelectorAll(`[aria-label="${LOCK_LABEL}"]`)

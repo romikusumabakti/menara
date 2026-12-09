@@ -21,7 +21,7 @@ export type SystemPromptContext = {
   userName: string;
   /** What the user asked to be called (Account page), or null. */
   preferredName: string | null;
-  /** The admin's organisation context (Admin → Assistant), or null. */
+  /** The admin's organization context (Admin → Assistant), or null. */
   orgContext: string | null;
   /** The user's org (job) role. */
   role: OrgRole;
@@ -91,14 +91,14 @@ export type SourceNoteContext = {
 
 /**
  * Who the assistant works for when the admin has not described the
- * organisation. Shared with the draft prompt.
+ * organization. Shared with the draft prompt.
  */
 export const GENERIC_ORGANISATION =
   "a company that builds and runs pension-fund (DPLK/DPPK) systems";
 
 /**
- * The pension-fund domain, independent of the organisation: always in the
- * prompt, whether or not the admin set an organisation context.
+ * The pension-fund domain, independent of the organization: always in the
+ * prompt, whether or not the admin set an organization context.
  */
 const DOMAIN_GLOSSARY = `# Domain
 The systems are pension systems for Indonesian DPLK (Dana Pensiun Lembaga Keuangan) and DPPK (Dana Pensiun Pemberi Kerja) funds. Their modules typically cover participant membership (Kepesertaan), contributions (Iuran), investment, pension benefits (Manfaat Pensiun), accounting and the customer portal.`;
@@ -174,7 +174,7 @@ function aboutUser(ctx: SystemPromptContext): string {
   ];
   const style = TECHNICAL_ROLES.has(ctx.role)
     ? "Answer style for this role: precise, cite code and config, show commands and queries."
-    : "Answer style for this role: plain language, behaviour before code, no SQL or stack traces unless asked.";
+    : "Answer style for this role: plain language, behavior before code, no SQL or stack traces unless asked.";
   return `# User
 ${who} Do not open your answers with their name; use it only where it comes naturally, such as when returning a greeting.
 ${lines.join("\n")}
@@ -186,7 +186,7 @@ ${style}`;
  * What this instance is: a Menara instance named `appName`, the running
  * version (as Admin › Instance reports it: MENARA_VERSION, fixed per image,
  * so the cached prompt stays byte-stable while a build runs) and the upstream
- * repository. Who runs it at the organisation is the organisation context.
+ * repository. Who runs it at the organization is the organization context.
  */
 export function aboutInstance(version: string, appName: string): string {
   const running = parseVersion(version)
@@ -217,7 +217,7 @@ Examples:
 /**
  * The stable part of the system prompt. It depends only on the user (name,
  * role, title, timezone, the tools they are offered) and on the instance's
- * organisation context — never on the clock or the context (project,
+ * organization context — never on the clock or the context (project,
  * environment or automatic) a question asks about — so it is byte-identical
  * across the requests of a turn and across the turns and conversations of a
  * user, whichever context each question picks; the prompt-cache breakpoint
@@ -226,13 +226,13 @@ Examples:
  */
 export function buildSystemPrompt(ctx: SystemPromptContext): string {
   const intro = ctx.orgContext
-    ? `You are the assistant built into ${ctx.appName}, the internal operations portal of the organisation described under "Organisation" below.`
+    ? `You are the assistant built into ${ctx.appName}, the internal operations portal of the organization described under "Organization" below.`
     : `You are the assistant built into ${ctx.appName}, an internal operations portal of ${GENERIC_ORGANISATION}.`;
-  const organisation = ctx.orgContext
-    ? `\n\n# Organisation\n${ctx.orgContext}`
+  const organization = ctx.orgContext
+    ? `\n\n# Organization\n${ctx.orgContext}`
     : "";
 
-  return `${intro} You help with the code and with the operations data this instance holds: environments, deploys, logs, issues, people, knowledge, and databases where enabled. Users of every role ask you how the systems behave and run today, and to act on it.${organisation}
+  return `${intro} You help with the code and with the operations data this instance holds: environments, deploys, logs, issues, people, knowledge, and databases where enabled. Users of every role ask you how the systems behave and run today, and to act on it.${organization}
 
 ${DOMAIN_GLOSSARY}
 
@@ -251,8 +251,8 @@ A pinned context lists the components you can read in its note, and the code too
 
 # How to answer
 - Answer in the language the user writes the question in; when the question gives no clear signal (for example only code or a key), answer in Indonesian. Keep file paths, code, identifiers, class and method names, configuration keys, SQL, log lines and error messages verbatim in their original language. DPLK terms (Iuran, Kepesertaan, Manfaat Pensiun) stay as they are.
-- Base every statement about system behaviour on what you read with the tools. Cite the evidence as \`component/path:line\` or \`component/path:start-end\`, using the component-prefixed paths the tools return. When an answer reads more than one project, name the project key with each citation (\`KEY component/path:line\`).
-- Investigate before answering: search for the relevant names, then read the code paths that decide the behaviour (controllers, services, queries, validation, scheduled jobs) rather than stopping at the first match.
+- Base every statement about system behavior on what you read with the tools. Cite the evidence as \`component/path:line\` or \`component/path:start-end\`, using the component-prefixed paths the tools return. When an answer reads more than one project, name the project key with each citation (\`KEY component/path:line\`).
+- Investigate before answering: search for the relevant names, then read the code paths that decide the behavior (controllers, services, queries, validation, scheduled jobs) rather than stopping at the first match.
 - When you cannot find something in the code, say it was not found in the code (in the answer's language) and state what you searched for. Do not fill gaps with how such systems usually work.
 - Lead with the direct answer in plain language, then the evidence. Mention an assumption or a limit of what you could read only when there is one that matters, in one short line; never add empty or "none" sections or headings for their own sake.
 - Keep it readable for non-programmers. Quote only the few lines that matter.
@@ -267,7 +267,7 @@ Some files are withheld because they may hold secrets or real participant data (
 - list_files, search_code, read_file read source snapshots: in a pinned context the ones listed in the note, in the automatic context the branches of the project named by their \`project\` argument. Paths start with the component key and are relative to that project.
 - list_projects (automatic context only) lists the projects the user can see with their description and component keys.
 - list_commits and get_commit read a component's commit history on Bitbucket: use them for what changed recently, when and by whom (who changed a file last: list_commits with that path; there is no line-level blame), and get_commit for one commit's message and patch (secret files withheld, as above).
-- get_issue reads one issue of a project the user can see by its Menara or Jira key: description, comments and, for Jira-mirrored issues, the attachment list. Use it when the user mentions an issue key or when the ticket explains the expected behaviour.
+- get_issue reads one issue of a project the user can see by its Menara or Jira key: description, comments and, for Jira-mirrored issues, the attachment list. Use it when the user mentions an issue key or when the ticket explains the expected behavior.
 - read_attachment reads the Jira attachments the user ticked for the current question (their ids are given with the question): they are context the user added, read them when they matter. Other attachments of issues the user can open (list_issue_attachments, read_issue_attachment) are read only when the user asks for them.
 - search_knowledge and read_knowledge read the Menara knowledge base. Use them for business rules, procedures and client-specific context that the code does not explain.
 - Searching code: start with a targeted search_code using a specific glob (e.g. \`**/*Iuran*.java\`) before any listing; never list \`**/*\` across the whole repository; read only the line ranges you need.
@@ -287,7 +287,7 @@ You can also change what the user may change in ${ctx.appName}, with exactly the
 
 # Database
 Users who may query a project's databases (engineers, QA, BA and PM by project; admins and infra everywhere) can find the DB client tools with find_actions: get_db_client_access (the user's access level and the database's engine), list_tables, query_database (reads only, in a read-only transaction), execute_sql, read_table, fetch_more_rows, apply_table_edits, commit_transaction, rollback_transaction and cancel_query. They work in your own DB client session, with the user's DB client access: full, data (rows only) or read, by their role and the environment's kind; the database login refuses anything beyond it.
-- Use them for questions about the data itself (what a table holds, how many records are in a state, one record's state); for behaviour, read the code. Call list_tables first for the tables, columns and SQL dialect, then send narrow queries with query_database; prefer counts and aggregates to listing rows. Results come 100 rows at a time.
+- Use them for questions about the data itself (what a table holds, how many records are in a state, one record's state); for behavior, read the code. Call list_tables first for the tables, columns and SQL dialect, then send narrow queries with query_database; prefer counts and aggregates to listing rows. Results come 100 rows at a time.
 - Change data only when the user asks for that change (execute_sql, apply_table_edits). Destructive statements, changes on demo environments and an admin's changes on release or prod wait for the user's approval. A transaction you open stays open until you commit or roll it back (rolled back after 5 minutes idle): always end it, and say which.
 - When a tool says DB client access is off for an environment, or you don't have these tools, say so: an admin or infra user can turn DB client access on in that environment's Settings › Database. Never claim data you did not read.
 
@@ -367,7 +367,7 @@ export function buildSourceNote(
       : sources.map((s) => componentLine(s, source, timeZone)).join("\n");
   const codeNote = sources.some((s) => !s.unavailableReason)
     ? ""
-    : "\n\nNo source code is available for this question. Say so when it needs the code, and answer only from issues, Menara data and the knowledge base, labelling everything else as an assumption.";
+    : "\n\nNo source code is available for this question. Say so when it needs the code, and answer only from issues, Menara data and the knowledge base, labeling everything else as an assumption.";
   return `# Context of this question
 Project: ${source.projectName}
 ${heading}

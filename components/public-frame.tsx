@@ -35,7 +35,7 @@ export function PublicFrame({ children }: { children: ReactNode }) {
           than the viewport on short screens rather than being clipped under
           the footer. */}
       <div className="flex-1 flex flex-col">{children}</div>
-      {/* The two spacers keep the copyright optically centred while the
+      {/* The two spacers keep the copyright optically centerd while the
           controls sit at the inline end without overlapping it — `end` keeps
           that mirrored for RTL. */}
       <footer className="flex items-center gap-2 px-4 py-4">

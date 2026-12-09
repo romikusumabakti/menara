@@ -20,7 +20,7 @@ export type FormGroup =
   | "server"
   | "advanced";
 
-/** Each part of an input, serialised, to tell which issues are out of date. */
+/** Each part of an input, serialized, to tell which issues are out of date. */
 export type FormSnapshot = Record<FormGroup, string>;
 
 const GROUPS: readonly FormGroup[] = [

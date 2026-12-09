@@ -20,8 +20,8 @@ import { loadArchiveStore } from "@/lib/teardown/archive-store";
 import { StepFailed } from "@/lib/teardown/errors";
 import {
   isSafeDeployDir,
-  normaliseDeployDir,
-  normaliseHost,
+  normalizeDeployDir,
+  normalizeHost,
 } from "@/lib/teardown/paths";
 import type { TeardownStepSpec } from "@/lib/teardown/plan";
 import {
@@ -428,13 +428,13 @@ export async function archiveDatabase(
 /** The canonical deploy dir, or unsafeDeployDir before any SSH. */
 function safeDir(deployDir: string): string {
   if (!isSafeDeployDir(deployDir)) throw new StepFailed("unsafeDeployDir");
-  const dir = normaliseDeployDir(deployDir);
+  const dir = normalizeDeployDir(deployDir);
   if (!isSafeDeployDir(dir)) throw new StepFailed("unsafeDeployDir");
   return dir;
 }
 
 /** The machine part of a file name and of its source identity. */
-const machine = (target: SshTarget) => normaliseHost(target.host);
+const machine = (target: SshTarget) => normalizeHost(target.host);
 
 /**
  * archive_deploy_dir: `tar -C <parent> -czf - <base>` of the deploy dir

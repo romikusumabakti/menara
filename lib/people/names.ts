@@ -8,7 +8,7 @@ import { normalizeDisplayName } from "@/lib/validation";
 // clash, so creation paths pick the first free variant.
 const MAX = 100;
 
-/** The name a new account starts from: normalised, else the email local part. */
+/** The name a new account starts from: normalized, else the email local part. */
 export function baseDisplayName(
   name: string | null | undefined,
   email: string

@@ -27,11 +27,11 @@ import type { DatabaseType } from "@/lib/services";
 // - A session whose login no longer matches the caller's access (a role or
 //   environment kind changed) is replaced on the next open.
 // - Closing a session that runs a statement (a forced close: the statement
-//   was cancelled) waits for it to settle (`closeWaitMs`, then the
+//   was canceled) waits for it to settle (`closeWaitMs`, then the
 //   connection is closed under it), so the engine's outcome decides the
 //   one transaction row: a COMMIT that went through is the commit, else the
 //   close rolls back and records it. Loops over statements stop at a closed
-//   or cancelled session.
+//   or canceled session.
 // - An open whose caller's view went stale while connecting (`stale`: the
 //   environment's sessions were closed meanwhile) closes the new session
 //   and fails with SessionClosedWhileOpening.

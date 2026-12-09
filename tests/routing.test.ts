@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { canonicalProjectPath } from "@/lib/canonical-path";
 
 // Projects own the root namespace, so the proxy has to tell a project key
-// apart from a top-level route and normalise its casing without ever touching
+// apart from a top-level route and normalize its casing without ever touching
 // the app's own routes.
 describe("canonicalProjectPath", () => {
   it.each([

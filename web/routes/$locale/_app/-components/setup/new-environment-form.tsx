@@ -848,7 +848,7 @@ export function NewEnvironmentForm({
   const serverIssue = byField.serverId ?? byField["server.serverId"];
 
   // `?from=` may name an environment of another project: list it too
-  // (labelled "Loading…" until its name arrives).
+  // (labeled "Loading…" until its name arrives).
   const outsideSourceName =
     startFrom && !copySources.some((e) => e.id === startFrom)
       ? (sourceQuery.data?.environment.name ?? null)

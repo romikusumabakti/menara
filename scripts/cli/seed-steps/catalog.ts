@@ -59,7 +59,7 @@ export async function seedServers(ctx: SeedContext): Promise<void> {
 
 /**
  * The demo projects. A project with a demo key that this run did not create
- * is seeded further only when it is recognisably demo data: a demo service
+ * is seeded further only when it is recognizably demo data: a demo service
  * is already among its services, or it carries the seed's name and either the
  * seed's group (its legacy client) or (as the first seed wrote it, without a client) one of
  * the first seed's sample issues. Any other project with that key belongs

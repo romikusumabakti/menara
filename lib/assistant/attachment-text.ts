@@ -73,9 +73,9 @@ function csvField(value: string): string {
 }
 
 /**
- * BA/PM mark changed cells with a yellow fill. Explicit ARGB colours count
+ * BA/PM mark changed cells with a yellow fill. Explicit ARGB colors count
  * when they are yellow-ish (high red and green, low blue: FFFF00, FFFF66,
- * FFD966 …); legacy palette index 13 is yellow. Theme colours are not
+ * FFD966 …); legacy palette index 13 is yellow. Theme colors are not
  * resolved (they depend on the workbook theme), so they are not flagged.
  */
 export function isYellowFill(fill: ExcelJS.Fill | undefined): boolean {

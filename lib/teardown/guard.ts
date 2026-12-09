@@ -9,7 +9,7 @@ import { type CreateRunInput, insertRun } from "@/lib/run-progress";
 // backup or a restore would act on a stack the teardown is taking apart:
 // bring it back up after stack_down, create objects no step removes. Steps
 // that are only pending, or failed with none done, are still re-plannable
-// and do not block. Cancelling a teardown (cancelTeardownSteps, only while
+// and do not block. Canceling a teardown (cancelTeardownSteps, only while
 // just checks, archives and the stop are done) deletes its steps, which
 // lifts the block.
 //

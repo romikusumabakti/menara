@@ -1886,7 +1886,7 @@ describe("openAnswerStream", () => {
         .at(-1)
         ?.slice("data: ".length) ?? "null"
     );
-  /** A stream that sends `chunks`, then stays open until cancelled. */
+  /** A stream that sends `chunks`, then stays open until canceled. */
   const openStream = (chunks: string[], cancel = vi.fn()) =>
     new ReadableStream<string>({
       start(controller) {
@@ -1942,7 +1942,7 @@ describe("openAnswerStream", () => {
     warn.mockRestore();
   });
 
-  it("cancelling while the resume is pending cancels the stream it then gets", async () => {
+  it("canceling while the resume is pending cancels the stream it then gets", async () => {
     const id = await newConversation();
     await send(id);
     let resolveResume!: (stream: ReadableStream<string>) => void;
@@ -1963,7 +1963,7 @@ describe("openAnswerStream", () => {
     await until(() => cancel.mock.calls.length > 0);
   });
 
-  it("cancelling a follow cancels the stream it follows", async () => {
+  it("canceling a follow cancels the stream it follows", async () => {
     const id = await newConversation();
     await send(id);
     Object.assign(store.messages[1]!, { status: "streaming" });
@@ -2383,7 +2383,7 @@ describe("drafts", () => {
       { projectId: PROJECT_HMEM },
       { issue: ["write"] }
     );
-    // The project just authorised: the create refuses a draft moved since.
+    // The project just authorized: the create refuses a draft moved since.
     expect(drafting.create).toHaveBeenCalledWith(draftId, QA, PROJECT_HMEM);
   });
 

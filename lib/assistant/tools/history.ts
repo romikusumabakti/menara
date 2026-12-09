@@ -36,7 +36,7 @@ const SHORT_HASH = 10;
 /**
  * Free text is cut to this before the filters run (bounded work), and to its
  * final size only after them, so a cut never splits a secret into a part the
- * filters no longer recognise.
+ * filters no longer recognize.
  */
 const MAX_FILTER_CHARS = 16 * 1024;
 const SHA_INPUT = /^[0-9a-f]{7,40}$/;
@@ -339,7 +339,7 @@ function buildPatch(
     }
     let truncated = section === cutSection;
     // The diff's own cut can end inside a secret, too short for the filters
-    // to recognise: that last, incomplete line is dropped.
+    // to recognize: that last, incomplete line is dropped.
     const whole = truncated
       ? section.text.slice(0, section.text.lastIndexOf("\n") + 1)
       : section.text;

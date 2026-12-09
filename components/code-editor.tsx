@@ -229,7 +229,7 @@ export function CodeEditor({
   // grammar with a dynamic import, so only the modes actually opened ship to
   // the browser.
   React.useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     const description =
       filename === undefined
         ? null
@@ -239,11 +239,11 @@ export function CodeEditor({
       return;
     }
     description.load().then((support) => {
-      if (cancelled) return;
+      if (canceled) return;
       view.current?.dispatch({ effects: language.reconfigure(support) });
     });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [filename, language]);
 

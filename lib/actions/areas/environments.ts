@@ -199,7 +199,7 @@ const where = z.object(environmentTarget);
 // The environment form's fields, by id as the lists name them (servers by
 // list_servers, the owner by list_people, a shared database's host); the
 // core validates them as the form's are. The URL is plain text here (the
-// core's schema normalises it).
+// core's schema normalizes it).
 const {
   projectId: _createProjectId,
   url: _createUrl,
@@ -674,7 +674,7 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     mcpName: "get_teardown",
     mcpTitle: "Get teardown",
     description:
-      "An environment's teardown (deleting it for good): its steps with their status and last error, whether it is running, whether it can still be cancelled, and its newest run (follow with get_run). null when none was started.",
+      "An environment's teardown (deleting it for good): its steps with their status and last error, whether it is running, whether it can still be canceled, and its newest run (follow with get_run). null when none was started.",
     input: where,
     permission: project({ project: ["read"] }),
     risk: "read",
@@ -723,7 +723,7 @@ export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
     id: "teardown.cancel",
     mcpName: "cancel_teardown",
     mcpTitle: "Cancel teardown",
-    description: `Cancel a teardown that has only checked and archived (get_teardown: cancellable); the environment takes deploys again. A stack it stopped stays stopped. ${AGENT_ENVIRONMENT_RULE}`,
+    description: `Cancel a teardown that has only checked and archived (get_teardown: cancelable); the environment takes deploys again. A stack it stopped stays stopped. ${AGENT_ENVIRONMENT_RULE}`,
     input: where,
     permission: {
       variants: [ENVIRONMENT_DELETE, SERVER_MANAGE],

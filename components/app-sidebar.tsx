@@ -183,7 +183,7 @@ const integrationItems: AdminItem[] = [
 
 /**
  * Tooltip for a row that may carry a count badge. Rows without a count keep
- * the default behaviour (the name, shown only when collapsed to icons); with a
+ * the default behavior (the name, shown only when collapsed to icons); with a
  * count the tooltip also explains the number, and shows in expanded mode too,
  * since the badge itself must stay click-through to the link.
  */

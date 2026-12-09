@@ -190,7 +190,7 @@ async function recordAudit(
 async function recordClockActivity(
   environment: EnvironmentWithServers,
   userId: string,
-  action: "travelled" | "frozen" | "advanced" | "reset",
+  action: "traveled" | "frozen" | "advanced" | "reset",
   data: Record<string, string>,
   runId?: string,
   via?: WriteVia
@@ -336,7 +336,7 @@ async function travelClockIn(
   await recordClockActivity(
     ctx.environment,
     ctx.userId,
-    "travelled",
+    "traveled",
     { target },
     undefined,
     via
@@ -473,7 +473,7 @@ async function mockProjectTimeLegacyIn(
     await recordClockActivity(
       ctx.environment,
       ctx.userId,
-      "travelled",
+      "traveled",
       { target: mockedAt, legacy: "true" },
       runId,
       via

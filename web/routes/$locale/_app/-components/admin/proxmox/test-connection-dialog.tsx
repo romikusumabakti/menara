@@ -29,13 +29,13 @@ export function TestConnectionDialog({
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     testConnection(connection.id).then(
-      (r) => !cancelled && setResult(r),
-      (e) => !cancelled && setError(apiErrorText(tErrors, e))
+      (r) => !canceled && setResult(r),
+      (e) => !canceled && setError(apiErrorText(tErrors, e))
     );
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [connection.id, tErrors]);
 

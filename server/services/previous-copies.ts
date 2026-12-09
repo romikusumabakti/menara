@@ -252,7 +252,7 @@ type Listed = {
 /**
  * Every database on the server as the worker sees it (templates included,
  * Ruling 23: a previous copy keeps D's IS_TEMPLATE flag), by
- * engine-normalised name, with its size and — on SQL Server — when it was
+ * engine-normalized name, with its size and — on SQL Server — when it was
  * created. PostgreSQL keeps no creation time.
  */
 async function probeCopyListing(t: Target): Promise<Map<string, Listed>> {

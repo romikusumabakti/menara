@@ -34,7 +34,7 @@ import {
 // the session's kept rows (up to 50,000). Cells are shown as the engine
 // sent them: dates and times are the engine's text (never reformatted),
 // binary is hex, and a cell cut at 64 KiB says so — the full value never
-// left the server, so "show" shows the kept 64 KiB, labelled as such.
+// left the server, so "show" shows the kept 64 KiB, labeled as such.
 
 const CELL_LIMIT_KIB = CELL_LIMIT / 1024;
 

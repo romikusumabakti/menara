@@ -5,7 +5,7 @@ import { normalizeKeyPrefix, unsafeKeySegment } from "@/lib/validation";
 // originates from an untrusted client (the explorer sends whatever key/path the
 // user clicked or typed), so both backends funnel through these before touching
 // a bucket or a filesystem. The zod schema at the action boundary is the first
-// gate; these are the second, defence-in-depth layer.
+// gate; these are the second, defense-in-depth layer.
 
 export class PathError extends Error {}
 

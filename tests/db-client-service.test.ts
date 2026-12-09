@@ -842,16 +842,16 @@ describe("runs", () => {
     ).resolves.toBeDefined();
     await expect(
       svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
-    ).resolves.toEqual({ cancelled: true });
+    ).resolves.toEqual({ canceled: true });
     const run = await running;
     expect(run.results[0]).toMatchObject({
-      error: { code: "dbClientCancelled" },
+      error: { code: "dbClientCanceled" },
     });
-    const audit = state.activity.find((a) => a.data.outcome === "cancelled");
-    expect(audit?.data).toMatchObject({ errorCode: "dbClientCancelled" });
+    const audit = state.activity.find((a) => a.data.outcome === "canceled");
+    expect(audit?.data).toMatchObject({ errorCode: "dbClientCanceled" });
     await expect(
       svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
-    ).resolves.toEqual({ cancelled: false });
+    ).resolves.toEqual({ canceled: false });
   });
 
   it("tracks a transaction the user began in SQL", async () => {
@@ -1282,7 +1282,7 @@ describe("messages", () => {
     ["dbClientScriptTooLarge", ["{max}"]],
     ["dbClientPermissionDenied", ["{engineCode}", "{message}"]],
     ["dbClientStatementFailed", ["{engineCode}", "{message}"]],
-    ["dbClientCancelled", []],
+    ["dbClientCanceled", []],
     ["dbClientStatementTimeout", ["{seconds}"]],
   ];
   const ACTIVITY: [string, string[]][] = [
@@ -1626,7 +1626,7 @@ describe("fix round 1: bounded cells and buffers", () => {
     ).toContain("The duplicate key value is (?)");
   });
 
-  it("reports a cancelled MySQL SLEEP() as cancelled, not as its result", async () => {
+  it("reports a canceled MySQL SLEEP() as canceled, not as its result", async () => {
     state.engine = "mysql";
     const running = svc.runQueryFor(
       scope("engineer"),
@@ -1640,13 +1640,13 @@ describe("fix round 1: bounded cells and buffers", () => {
     await expect(
       svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
     ).resolves.toEqual({
-      cancelled: true,
+      canceled: true,
     });
     const run = await running;
     expect(run.results[0]).toMatchObject({
-      error: { code: "dbClientCancelled" },
+      error: { code: "dbClientCanceled" },
     });
-    expect(state.activity.at(-1)?.data).toMatchObject({ outcome: "cancelled" });
+    expect(state.activity.at(-1)?.data).toMatchObject({ outcome: "canceled" });
   });
 });
 
@@ -1697,10 +1697,10 @@ describe("fix round 2: session races and teardown", () => {
     expect(ranSql()).not.toContain("select 2");
     expect(ranSql()).not.toContain("select 3");
     expect(run.results.at(-1)).toMatchObject({
-      error: { code: "dbClientCancelled" },
+      error: { code: "dbClientCanceled" },
     });
     expect(state.activity.at(-1)?.data).toMatchObject({
-      outcome: "cancelled",
+      outcome: "canceled",
       count: 1,
     });
     expect(lastHandle().fake.closed).toBe(1);
@@ -1814,7 +1814,7 @@ describe("fix round 2: session races and teardown", () => {
       })
     );
     await expect(committing).rejects.toMatchObject({
-      code: "dbClientCancelled",
+      code: "dbClientCanceled",
     });
     await closing;
     expect(transactionRows()).toEqual([
@@ -1833,7 +1833,7 @@ describe("fix round 2: session races and teardown", () => {
     );
     await expect(
       svc.cancelQueryFor(scope("engineer"), ENV_ID, DB)
-    ).resolves.toEqual({ cancelled: true });
+    ).resolves.toEqual({ canceled: true });
     const run = await running;
     expect(run.results[0]).toMatchObject({ rowsAffected: 3 });
     expect(run.results[0]).not.toHaveProperty("error");

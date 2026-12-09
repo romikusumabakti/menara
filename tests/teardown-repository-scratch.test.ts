@@ -1207,7 +1207,7 @@ describe.skipIf(!scratchDb)("teardown repository on scratch", async () => {
         refusal: "teardownRunning",
       });
 
-      // Every archive step and the stop done, nothing else: cancelled, unfrozen.
+      // Every archive step and the stop done, nothing else: canceled, unfrozen.
       await seed(5);
       const base = {
         environmentId: env,
@@ -1225,7 +1225,7 @@ describe.skipIf(!scratchDb)("teardown repository on scratch", async () => {
       await addArchiveFile(old.id, { name: "db-x.dump", size: 1 });
       await expect(teardownBlocks(env)).resolves.toBe(true);
       await expect(cancelTeardownSteps(env)).resolves.toEqual({
-        cancelled: true,
+        canceled: true,
       });
       await expect(listTeardownSteps(env)).resolves.toEqual([]);
       await expect(teardownBlocks(env)).resolves.toBe(false);

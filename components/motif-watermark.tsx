@@ -2,11 +2,11 @@ import { type MotifSlug, motifSrc } from "@/lib/motifs";
 import { cn } from "@/lib/utils";
 
 /**
- * A faint background ornament. The motif image is only a mask; the colour is
+ * A faint background ornament. The motif image is only a mask; the color is
  * the accent's saturated --ring step (not --primary, whose light-mode 900 step
- * reads as grey at watermark opacity), so the ornament carries the accent's
- * hue. Neutral stays grey. It follows the theme and the user's accent without
- * one image per colour. It owns its size, so the sign-in corners and
+ * reads as gray at watermark opacity), so the ornament carries the accent's
+ * hue. Neutral stays gray. It follows the theme and the user's accent without
+ * one image per color. It owns its size, so the sign-in corners and
  * the sidebar show the ornament at the same scale. The size is capped by the
  * viewport height too, so short screens don't fill up with ornament. The mask hugs the box's
  * bottom-right corner — position the box and rotate/mirror it to reach other

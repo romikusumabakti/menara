@@ -215,7 +215,7 @@ test("header jumps keep the shell in place", async ({ page }) => {
   await expectShellInPlace();
   await expectAtTop('[data-slot="issue-comments"]');
 
-  // Comment centres the composer rather than putting it at the top.
+  // Comment centers the composer rather than putting it at the top.
   await bar
     .getByRole("button", { name: "Write a comment", exact: true })
     .click();

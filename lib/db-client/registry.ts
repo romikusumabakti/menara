@@ -87,7 +87,7 @@ export async function recordTransactionCommit(
 }
 
 /**
- * Closes a session now: a running statement is cancelled first, an open
+ * Closes a session now: a running statement is canceled first, an open
  * transaction rolled back and recorded (`reason`).
  */
 export async function forceCloseSession(

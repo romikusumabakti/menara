@@ -72,7 +72,7 @@ afterAll(() => {
 function handlers(
   options: {
     // Collected in place rather than returned, so callers who only need the
-    // default (discard) behaviour can keep calling handlers() with no args.
+    // default (discard) behavior can keep calling handlers() with no args.
     audited?: Record<string, unknown>[];
     registry?: SessionRegistry;
   } = {}

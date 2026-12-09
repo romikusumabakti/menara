@@ -210,7 +210,7 @@ describe("authorizedKeysLine validation", () => {
     "10.0.0.0/8/8",
     "fe80::1%eth0",
     "fe80::/64%eth0",
-    // Wider than normaliseSubnet allows: no restriction worth the name.
+    // Wider than normalizeSubnet allows: no restriction worth the name.
     "0.0.0.0/0",
     "10.0.0.0/7",
     "::/0",
@@ -314,7 +314,7 @@ describe("legacy key markers", () => {
     ).toBeNull();
   });
 
-  it("recognises a legacy key line", () => {
+  it("recognizes a legacy key line", () => {
     const marker = keyMarker(ID);
     const old = line(LEGACY, "OLD");
     const fresh = line(marker, "NEW");
@@ -431,7 +431,7 @@ describe("from= width", () => {
       "::/0",
       "10.0.0.0/7",
       "fd00::/31",
-      // IPv4-mapped or embedded IPv6, and zone ids (normaliseSubnet refuses
+      // IPv4-mapped or embedded IPv6, and zone ids (normalizeSubnet refuses
       // them too).
       "::ffff:0.0.0.0/96",
       "::ffff:10.0.0.1",

@@ -434,7 +434,7 @@ export type EnvironmentInput = z.infer<typeof environmentInputSchema>;
 
 // An environment's one storage (environment_storage): where its bucket is,
 // plus the key prefix it is confined to. The prefix is only bounded here; the
-// service normalises it (normalizeKeyPrefix) and answers a bad one with a
+// service normalizes it (normalizeKeyPrefix) and answers a bad one with a
 // coded 400. A blank or omitted secret keeps the stored one, which the
 // service allows only while the location is unchanged.
 export const environmentStorageSchema = z.object({
@@ -461,8 +461,8 @@ const ENCODED_SEPARATOR_OR_DOT = /%(2e|2f|5c)/i;
  * it: a "." or ".." segment, a backslash, a control character, or a
  * percent-encoded (also double-encoded) dot, slash or backslash. Each decoded
  * form is also checked after NFKC, so fullwidth lookalikes ("．．", "／") that
- * a normalising proxy would fold into "." and "/" count too. S3 itself treats
- * keys as opaque strings; this is defence in depth for the confinement to a
+ * a normalizing proxy would fold into "." and "/" count too. S3 itself treats
+ * keys as opaque strings; this is defense in depth for the confinement to a
  * key prefix.
  */
 export function unsafeKeySegment(segment: string): boolean {
@@ -493,7 +493,7 @@ export function unsafeKeySegment(segment: string): boolean {
 }
 
 /**
- * Normalise a typed key prefix: trimmed, leading slashes stripped, one
+ * Normalize a typed key prefix: trimmed, leading slashes stripped, one
  * trailing "/" added; blank (or only "/") is null, the whole bucket. Refused:
  * empty segments ("a//b"), "." and ".." segments, and every unsafeKeySegment.
  * Pure and client-safe, so a form can apply the rule the server judges by.
@@ -570,7 +570,7 @@ export function s3BucketKey(bucket: string): string {
 }
 
 // The instance backup destination (Admin › Instance › Backups): an S3 bucket
-// with its own credentials and an optional key prefix (normalised by the
+// with its own credentials and an optional key prefix (normalized by the
 // service, like an environment's, and answered with a coded 400 when bad).
 // A blank or omitted secret keeps the stored one, only for the stored
 // location.
@@ -671,7 +671,7 @@ export const explorerSourceSchema = z.discriminatedUnion("kind", [
 ]);
 
 // An untrusted path/key from the client. Bounded length; the backends' own
-// normalizeS3Key / confineSftpPath enforce the real traversal defence. Reject
+// normalizeS3Key / confineSftpPath enforce the real traversal defense. Reject
 // NUL bytes here since neither a key nor a filesystem path may contain one.
 export const explorerPathSchema = z
   .string()

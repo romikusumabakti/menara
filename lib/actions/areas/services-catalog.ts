@@ -1,6 +1,6 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { type AccessScope, projectRoleIn } from "@/lib/access-scope";
+import { type AccessScope, can, projectRoleIn } from "@/lib/access-scope";
 import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
 import type {
@@ -28,6 +28,14 @@ import {
   rotateNotifySecretFor,
   triggerComponentBuildFor,
 } from "@/server/services/apps";
+import {
+  AGENT_LOG_LINES,
+  cancelComponentPipelineFor,
+  getComponentPipelineFor,
+  getComponentPipelineLogFor,
+  listComponentPipelinesFor,
+  restartComponentPipelineFor,
+} from "@/server/services/ci-pipelines";
 import { definedParams, strictestKind, writeViaOf } from "./shared";
 
 // The service catalog as actions (batch 12b), on the scope-taking cores the
@@ -110,6 +118,10 @@ type CatalogSpec<I extends z.ZodType, O> = {
   strong: boolean | ((input: z.infer<I>) => boolean);
   risk: ActionRisk;
   idempotent?: boolean;
+  projectOf?: (
+    input: z.infer<I>,
+    scope: AccessScope
+  ) => Promise<{ projectId: string } | null>;
   params?: (input: z.infer<I>) => Record<string, string | number | undefined>;
   run(scope: AccessScope, input: z.infer<I>, ctx: ActionContext): Promise<O>;
 };
@@ -133,7 +145,7 @@ function catalogAction<I extends z.ZodType, O>(
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
     // A project read names no project: any visible one will do.
-    projectOf: async () => null,
+    projectOf: spec.projectOf ?? (async () => null),
     summary: (input: In) => ({
       titleKey: `actions.${spec.id}`,
       params: definedParams(spec.params?.(input) ?? {}),
@@ -223,6 +235,105 @@ const activeBuild = catalogAction({
       writeViaOf(ctx)
     ),
   }),
+});
+
+// CI pipelines of a branch that have not become a registered build (batch 16):
+// the same rights as the running build, read with deploy:view and canceled
+// or restarted with deploy:run on a deploy target of the branch, or through
+// integration:manage (asIntegrationManager; strong).
+const ciNumber = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const pipelineNumber = ciNumber.describe(
+  "The pipeline's number, from list_build_pipelines"
+);
+const stepId = ciNumber.describe(
+  "The step's id, from get_build_pipeline (workflows > steps)"
+);
+
+const pipelineReadPermission = {
+  variants: [DEPLOY_VIEW, INTEGRATION_MANAGE],
+  of: (input: { asIntegrationManager?: boolean }) =>
+    input.asIntegrationManager ? INTEGRATION_MANAGE : DEPLOY_VIEW,
+};
+const pipelineRunPermission = {
+  variants: [DEPLOY_RUN, INTEGRATION_MANAGE],
+  of: (input: { asIntegrationManager?: boolean }) =>
+    input.asIntegrationManager ? INTEGRATION_MANAGE : DEPLOY_RUN,
+};
+const viaIntegrationManager = (input: { asIntegrationManager?: boolean }) =>
+  input.asIntegrationManager === true;
+
+const pipelines = catalogAction({
+  id: "builds.pipelines",
+  area: "deploys",
+  mcpName: "list_build_pipelines",
+  mcpTitle: "List a branch's CI pipelines",
+  description:
+    "The CI pipelines of a service's branch that have not become a registered build (running, pending, failed or stalled), newest first, with their state and link; ciUnavailable is true when the CI server could not be reached. Needs deploy:view in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; reads under a strong-read grant).",
+  input: z.object({ componentKey, branch, asIntegrationManager }),
+  permission: pipelineReadPermission,
+  strong: viaIntegrationManager,
+  risk: "read",
+  run: async (scope, input, ctx) =>
+    listComponentPipelinesFor(
+      scope,
+      input.componentKey,
+      input.branch,
+      writeViaOf(ctx)
+    ),
+});
+
+const pipeline = catalogAction({
+  id: "builds.pipeline",
+  area: "deploys",
+  mcpName: "get_build_pipeline",
+  mcpTitle: "Get a CI pipeline",
+  description:
+    "One CI pipeline of a service's branch with its workflows and steps (use a step's id with get_build_step_log). Needs deploy:view in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; reads under a strong-read grant).",
+  input: z.object({
+    componentKey,
+    branch,
+    number: pipelineNumber,
+    asIntegrationManager,
+  }),
+  permission: pipelineReadPermission,
+  strong: viaIntegrationManager,
+  risk: "read",
+  run: async (scope, input, ctx) =>
+    getComponentPipelineFor(
+      scope,
+      input.componentKey,
+      input.branch,
+      input.number,
+      writeViaOf(ctx)
+    ),
+});
+
+const stepLog = catalogAction({
+  id: "builds.stepLog",
+  area: "deploys",
+  mcpName: "get_build_step_log",
+  mcpTitle: "Get a CI step's log",
+  description: `The last ${AGENT_LOG_LINES} lines of a step's log of a CI pipeline (a tail: truncated says whether lines were cut off at the start). Needs deploy:view in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; reads under a strong-read grant).`,
+  input: z.object({
+    componentKey,
+    branch,
+    number: pipelineNumber,
+    stepId,
+    asIntegrationManager,
+  }),
+  permission: pipelineReadPermission,
+  strong: viaIntegrationManager,
+  risk: "read",
+  run: async (scope, input, ctx) =>
+    getComponentPipelineLogFor(
+      scope,
+      input.componentKey,
+      input.branch,
+      input.number,
+      input.stepId,
+      AGENT_LOG_LINES,
+      writeViaOf(ctx)
+    ),
 });
 
 // --- writes ------------------------------------------------------------------------
@@ -338,6 +449,87 @@ const build = defineAction({
   },
 });
 
+/**
+ * The project a pipeline write acts in: a project with a deploy target of the
+ * service on the branch where the scope may run deploys, else the first
+ * project with one (so the permission check refuses it); null when no target
+ * builds the branch.
+ */
+async function pipelineProjectOf(
+  input: { componentKey: string; branch: string },
+  scope: AccessScope
+): Promise<{ projectId: string } | null> {
+  const targets = (await componentTargetBranches(input.componentKey)).filter(
+    (t) => t.sourceBranch === input.branch
+  );
+  const runnable = targets.find((t) =>
+    can(scope, t.projectId, { deploy: ["run"] })
+  );
+  const target = runnable ?? targets[0];
+  return target ? { projectId: target.projectId } : null;
+}
+
+const pipelineWriteInput = z.object({
+  componentKey,
+  branch,
+  number: pipelineNumber,
+  asIntegrationManager,
+});
+
+const cancelPipeline = catalogAction({
+  id: "builds.cancel",
+  area: "deploys",
+  mcpName: "cancel_build_pipeline",
+  mcpTitle: "Cancel a running CI pipeline",
+  description:
+    "Cancel a pending or running CI pipeline of a service's branch (refused once it finished). Needs deploy:run in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; behind a strong approval).",
+  input: pipelineWriteInput,
+  permission: pipelineRunPermission,
+  strong: viaIntegrationManager,
+  risk: "write",
+  projectOf: pipelineProjectOf,
+  params: (input) => ({
+    componentKey: input.componentKey,
+    branch: input.branch,
+    number: input.number,
+  }),
+  run: async (scope, input, ctx) =>
+    cancelComponentPipelineFor(
+      scope,
+      input.componentKey,
+      input.branch,
+      input.number,
+      writeViaOf(ctx)
+    ),
+});
+
+const restartPipeline = catalogAction({
+  id: "builds.restart",
+  area: "deploys",
+  mcpName: "restart_build_pipeline",
+  mcpTitle: "Restart a finished CI pipeline",
+  description:
+    "Restart a finished CI pipeline of a service's branch; answers the new pipeline's number (refused while it still runs). A restart builds again, which may deploy where a target auto-deploys the branch. Needs deploy:run in a project with a deploy target of the service on that branch, or integration:manage with asIntegrationManager (any branch; behind a strong approval).",
+  input: pipelineWriteInput,
+  permission: pipelineRunPermission,
+  strong: viaIntegrationManager,
+  risk: "write",
+  projectOf: pipelineProjectOf,
+  params: (input) => ({
+    componentKey: input.componentKey,
+    branch: input.branch,
+    number: input.number,
+  }),
+  run: async (scope, input, ctx) =>
+    restartComponentPipelineFor(
+      scope,
+      input.componentKey,
+      input.branch,
+      input.number,
+      writeViaOf(ctx)
+    ),
+});
+
 const commitPipelineFile = catalogAction({
   id: "serviceCatalog.commitPipelineFile",
   mcpName: "commit_service_pipeline_file",
@@ -389,8 +581,13 @@ export const SERVICE_CATALOG_ACTIONS: readonly AnyActionDefinition[] = [
   get,
   pipelinePreview,
   activeBuild,
+  pipelines,
+  pipeline,
+  stepLog,
   register,
   build,
+  cancelPipeline,
+  restartPipeline,
   commitPipelineFile,
   rotateSecret,
 ];

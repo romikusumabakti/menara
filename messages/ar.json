@@ -2976,8 +2976,8 @@
     "environmentProvisioned": "{actor} هيّأ {environment}",
     "environmentSetup": "{actor} أعدّ {environment}",
     "appBuildTriggered": "{actor} بدأ بناء {component} على {branch}",
-    "appBuildCanceled": "{actor} ألغى خط الأنابيب #{number} لـ {component} على {branch}",
-    "appBuildRestarted": "{actor} أعاد تشغيل خط الأنابيب #{number} لـ {component} على {branch} باسم #{newNumber}",
+    "appBuildCanceled": "{actor} ألغى البناء #{number} لـ {component} ({branch})",
+    "appBuildRestarted": "{actor} أعاد تشغيل البناء #{number} لـ {component} ({branch}) باسم #{newNumber}",
     "variableCreated": "{actor} أضاف المتغير {name} إلى {environment}",
     "variableUpdated": "{actor} غيّر المتغير {name} في {environment}",
     "variableDeleted": "{actor} حذف المتغير {name} من {environment}",
@@ -5258,6 +5258,11 @@
       "get_catalog_service": "عرض خدمة مسجلة",
       "preview_service_pipeline": "معاينة خط إنتاج مُولَّد",
       "get_active_service_build": "عرض البناء الجاري لفرع",
+      "list_build_pipelines": "عرض خطوط CI لفرع",
+      "get_build_pipeline": "عرض خط CI",
+      "get_build_step_log": "عرض سجل خطوة CI",
+      "cancel_build_pipeline": "إلغاء خط CI",
+      "restart_build_pipeline": "إعادة تشغيل خط CI",
       "register_services": "تسجيل خدمات",
       "start_service_build": "بدء بناء خدمة",
       "commit_service_pipeline_file": "إعادة إيداع ملف خط الإنتاج لخدمة",
@@ -5898,7 +5903,12 @@
       "rollback": "التراجع عن عملية نشر"
     },
     "builds": {
-      "list": "عرض عمليات البناء"
+      "list": "عرض عمليات البناء",
+      "pipelines": "عرض خطوط CI لفرع",
+      "pipeline": "عرض خط CI",
+      "stepLog": "عرض سجل خطوة CI",
+      "cancel": "إلغاء خط CI",
+      "restart": "إعادة تشغيل خط CI"
     },
     "people": {
       "list": "عرض الأشخاص",

@@ -2976,8 +2976,8 @@
     "environmentProvisioned": "{actor} 配置了 {environment}",
     "environmentSetup": "{actor} 设置了 {environment}",
     "appBuildTriggered": "{actor} 在 {branch} 上启动了 {component} 的构建",
-    "appBuildCanceled": "{actor} 取消了 {component} 在 {branch} 上的流水线 #{number}",
-    "appBuildRestarted": "{actor} 将 {component} 在 {branch} 上的流水线 #{number} 重新运行为 #{newNumber}",
+    "appBuildCanceled": "{actor} 取消了 {component}（{branch}）的构建 #{number}",
+    "appBuildRestarted": "{actor} 将 {component}（{branch}）的构建 #{number} 重新运行为 #{newNumber}",
     "variableCreated": "{actor} 向 {environment} 添加了变量 {name}",
     "variableUpdated": "{actor} 修改了 {environment} 中的变量 {name}",
     "variableDeleted": "{actor} 从 {environment} 删除了变量 {name}",
@@ -5258,6 +5258,11 @@
       "get_catalog_service": "查看已注册的服务",
       "preview_service_pipeline": "预览生成的流水线",
       "get_active_service_build": "查看分支正在运行的构建",
+      "list_build_pipelines": "列出分支的 CI 流水线",
+      "get_build_pipeline": "查看 CI 流水线",
+      "get_build_step_log": "查看 CI 步骤日志",
+      "cancel_build_pipeline": "取消 CI 流水线",
+      "restart_build_pipeline": "重新运行 CI 流水线",
       "register_services": "注册服务",
       "start_service_build": "启动服务构建",
       "commit_service_pipeline_file": "重新提交服务的流水线文件",
@@ -5898,7 +5903,12 @@
       "rollback": "回滚部署"
     },
     "builds": {
-      "list": "列出构建"
+      "list": "列出构建",
+      "pipelines": "列出分支的 CI 流水线",
+      "pipeline": "查看 CI 流水线",
+      "stepLog": "查看 CI 步骤日志",
+      "cancel": "取消 CI 流水线",
+      "restart": "重新运行 CI 流水线"
     },
     "people": {
       "list": "列出人员",

@@ -2976,8 +2976,8 @@
     "environmentProvisioned": "{actor} melakukan provisioning {environment}",
     "environmentSetup": "{actor} menyiapkan {environment}",
     "appBuildTriggered": "{actor} memulai build {component} pada {branch}",
-    "appBuildCanceled": "{actor} membatalkan pipeline #{number} {component} pada {branch}",
-    "appBuildRestarted": "{actor} menjalankan ulang pipeline #{number} {component} pada {branch} sebagai #{newNumber}",
+    "appBuildCanceled": "{actor} membatalkan build #{number} {component} ({branch})",
+    "appBuildRestarted": "{actor} menjalankan ulang build #{number} {component} ({branch}) sebagai #{newNumber}",
     "variableCreated": "{actor} menambahkan variabel {name} ke {environment}",
     "variableUpdated": "{actor} mengubah variabel {name} di {environment}",
     "variableDeleted": "{actor} menghapus variabel {name} dari {environment}",
@@ -5258,6 +5258,11 @@
       "get_catalog_service": "Lihat service terdaftar",
       "preview_service_pipeline": "Pratinjau pipeline yang dibuat",
       "get_active_service_build": "Lihat build yang berjalan pada branch",
+      "list_build_pipelines": "Daftar pipeline CI sebuah branch",
+      "get_build_pipeline": "Lihat pipeline CI",
+      "get_build_step_log": "Lihat log langkah CI",
+      "cancel_build_pipeline": "Batalkan pipeline CI",
+      "restart_build_pipeline": "Jalankan ulang pipeline CI",
       "register_services": "Daftarkan service",
       "start_service_build": "Mulai build service",
       "commit_service_pipeline_file": "Commit ulang file pipeline service",
@@ -5898,7 +5903,12 @@
       "rollback": "Rollback deploy"
     },
     "builds": {
-      "list": "Daftar build"
+      "list": "Daftar build",
+      "pipelines": "Daftar pipeline CI sebuah branch",
+      "pipeline": "Lihat pipeline CI",
+      "stepLog": "Lihat log langkah CI",
+      "cancel": "Batalkan pipeline CI",
+      "restart": "Jalankan ulang pipeline CI"
     },
     "people": {
       "list": "Daftar orang",

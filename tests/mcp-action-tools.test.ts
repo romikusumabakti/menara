@@ -966,12 +966,17 @@ const SETUP_CATALOG_PROJECT_READS: Record<string, ProjectPermissions> = {
   preview_new_environment: SETUP_PERMISSIONS,
   list_service_catalog: { project: ["read"] },
   get_active_service_build: { deploy: ["view"] },
+  list_build_pipelines: { deploy: ["view"] },
+  get_build_pipeline: { deploy: ["view"] },
+  get_build_step_log: { deploy: ["view"] },
 };
 const SETUP_CATALOG_PROJECT_WRITES: Record<string, ProjectPermissions> = {
   start_provisioning: { deploy: ["run"] },
   create_environment_setup: SETUP_PERMISSIONS,
   create_new_environment: SETUP_PERMISSIONS,
   start_service_build: { deploy: ["run"] },
+  cancel_build_pipeline: { deploy: ["run"] },
+  restart_build_pipeline: { deploy: ["run"] },
 };
 const SETUP_CATALOG_REGISTRANT_TOOLS = [
   "detect_setup_repository",
@@ -986,8 +991,13 @@ const SETUP_CATALOG_INTEGRATION_TOOLS = [
   "get_service_catalog_overview",
   "get_catalog_service",
   "get_active_service_build",
+  "list_build_pipelines",
+  "get_build_pipeline",
+  "get_build_step_log",
   "register_services",
   "start_service_build",
+  "cancel_build_pipeline",
+  "restart_build_pipeline",
   "commit_service_pipeline_file",
   "rotate_service_notify_secret",
 ];

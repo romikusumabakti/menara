@@ -398,6 +398,16 @@ environment the branch's build deploys to (auto-deploy or deploy-next-build),
 so a branch that reaches `prod` is refused like a deploy there; without one,
 only a service with no deploy target yet can be built (its first build, by a
 registrant role within an hour of its registration).
+
+CI pipelines of a branch that have not become a registered build (batch 16)
+take the `deploys` scope too: `list_build_pipelines`, `get_build_pipeline` and
+`get_build_step_log` need `deploy:view`, `cancel_build_pipeline` and
+`restart_build_pipeline` need `deploy:run`, in a project with a deploy target
+of the service on that branch; `asIntegrationManager` (integration:manage)
+reaches any branch, behind a strong-read grant for the reads and a strong
+approval for the writes. Canceling and restarting are ordinary writes (no
+approval card). `get_build_step_log` answers the last 300 lines only (the
+page shows up to 5000).
 `asIntegrationManager: true` takes the integration manager's path (any branch) behind a strong approval, or a strong-read grant
 for the read. Registering, rotating and committing a pipeline file show on the
 activity feed.

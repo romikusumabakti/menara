@@ -266,6 +266,14 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "GET /api/service-catalog/:componentKey": "serviceCatalog.get",
   "GET /api/service-catalog/:componentKey/builds/active":
     "serviceCatalog.activeBuild",
+  "GET /api/service-catalog/:componentKey/pipelines": "builds.pipelines",
+  "GET /api/service-catalog/:componentKey/pipelines/:number": "builds.pipeline",
+  "GET /api/service-catalog/:componentKey/pipelines/:number/steps/:stepId/log":
+    "builds.stepLog",
+  "POST /api/service-catalog/:componentKey/pipelines/:number/cancel":
+    "builds.cancel",
+  "POST /api/service-catalog/:componentKey/pipelines/:number/restart":
+    "builds.restart",
   "POST /api/service-catalog": "serviceCatalog.register",
   "POST /api/service-catalog/:componentKey/build": "serviceCatalog.build",
   "POST /api/service-catalog/:componentKey/commit-pipeline-file":

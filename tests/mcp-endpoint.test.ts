@@ -514,6 +514,8 @@ const WRITE_TOOLS = [
   "create_new_environment",
   "register_services",
   "start_service_build",
+  "cancel_build_pipeline",
+  "restart_build_pipeline",
 ];
 // What the UI asks only a session for (the person's own saved views).
 const SIGNED_IN_WRITE_TOOLS = [

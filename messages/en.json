@@ -2976,8 +2976,8 @@
     "environmentProvisioned": "{actor} provisioned {environment}",
     "environmentSetup": "{actor} set up {environment}",
     "appBuildTriggered": "{actor} started a build of {component} on {branch}",
-    "appBuildCanceled": "{actor} canceled pipeline #{number} of {component} on {branch}",
-    "appBuildRestarted": "{actor} restarted pipeline #{number} of {component} on {branch} as #{newNumber}",
+    "appBuildCanceled": "{actor} canceled build #{number} of {component} ({branch})",
+    "appBuildRestarted": "{actor} restarted build #{number} of {component} ({branch}) as #{newNumber}",
     "variableCreated": "{actor} added variable {name} to {environment}",
     "variableUpdated": "{actor} changed variable {name} in {environment}",
     "variableDeleted": "{actor} deleted variable {name} from {environment}",
@@ -5258,6 +5258,11 @@
       "get_catalog_service": "Get a registered service",
       "preview_service_pipeline": "Preview a generated pipeline",
       "get_active_service_build": "Get a branch's running build",
+      "list_build_pipelines": "List a branch's CI pipelines",
+      "get_build_pipeline": "Get a CI pipeline",
+      "get_build_step_log": "Get a CI step's log",
+      "cancel_build_pipeline": "Cancel a CI pipeline",
+      "restart_build_pipeline": "Restart a CI pipeline",
       "register_services": "Register services",
       "start_service_build": "Start a service build",
       "commit_service_pipeline_file": "Commit a service's pipeline file again",
@@ -5898,7 +5903,12 @@
       "rollback": "Roll back a deploy"
     },
     "builds": {
-      "list": "List builds"
+      "list": "List builds",
+      "pipelines": "List a branch's CI pipelines",
+      "pipeline": "Get a CI pipeline",
+      "stepLog": "Get a CI step's log",
+      "cancel": "Cancel a CI pipeline",
+      "restart": "Restart a CI pipeline"
     },
     "people": {
       "list": "List people",

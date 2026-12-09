@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { AtSign, FolderKanban, LayoutDashboard, Sparkles } from "lucide-react";
+import { AtSign, FolderKanban, Layers, Sparkles } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -258,10 +258,6 @@ function labelOf(entry: Entry | undefined, autoLabel: string): string {
 
 function EntryIcon({ kind }: { kind: Entry["kind"] }) {
   const Icon =
-    kind === "auto"
-      ? Sparkles
-      : kind === "project"
-        ? FolderKanban
-        : LayoutDashboard;
+    kind === "auto" ? Sparkles : kind === "project" ? FolderKanban : Layers;
   return <Icon className="text-muted-foreground" aria-hidden />;
 }

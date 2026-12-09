@@ -4,7 +4,7 @@ import {
   FileText,
   FolderKanban,
   ImageIcon,
-  LayoutDashboard,
+  Layers,
   Paperclip,
   Pencil,
   RotateCw,
@@ -50,7 +50,7 @@ function QuestionContextLabel({ context }: { context: MessageContext }) {
   const t = useTranslations("assistant");
   const projects = useQuery(listProjectsQuery()).data;
   const project = projects?.find((p) => p.id === context.projectId);
-  const Icon = context.kind === "project" ? FolderKanban : LayoutDashboard;
+  const Icon = context.kind === "project" ? FolderKanban : Layers;
   let label = context.label ?? t("contextAuto");
   if (context.kind === "environment" && context.label && project) {
     label = qualifiedEnvName(context.label, project.name);

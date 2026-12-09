@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { ArrowLeft, LayoutDashboard, Server } from "lucide-react";
+import { ArrowLeft, Layers, Server } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
 import { ServerForm } from "@/components/server-form";
@@ -133,7 +133,7 @@ function EditServerPage() {
               <Empty className="py-10">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
-                    <LayoutDashboard />
+                    <Layers />
                   </EmptyMedia>
                   <EmptyTitle>{tForm("usageEmptyTitle")}</EmptyTitle>
                   <EmptyDescription>

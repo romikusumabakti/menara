@@ -1,7 +1,7 @@
 import {
   CircleUser,
   FolderKanban,
-  LayoutDashboard,
+  Layers,
   ListTree,
   type LucideIcon,
   Tag,
@@ -427,7 +427,7 @@ export function EnvironmentProperty({
       label={t("columnEnvironment")}
       emptyLabel={t("none")}
       noneLabel={t("none")}
-      icon={LayoutDashboard}
+      icon={Layers}
       options={environments.map((e) => ({ value: e.id, label: e.name }))}
     />
   );

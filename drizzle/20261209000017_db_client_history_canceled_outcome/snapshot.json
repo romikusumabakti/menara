@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "2c2beeac-77db-4de2-9c62-95e6278bc4ff",
+  "prevIds": [
+    "de6b349d-ebc0-4493-a02a-37b397aa9192"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "db_client_history"
+      ],
+      "writes": [
+        "s|ck|public.db_client_history.db_client_history_outcome_check"
+      ],
+      "reads": [
+        "n|tbl|public.db_client_history",
+        "n|sch|public",
+        "n|col|public.db_client_history.outcome",
+        "e|col|public.db_client_history.outcome"
+      ],
+      "sqlHash": "f103786d8bda23b9"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"db_client_history\",\"db_client_history_outcome_check\"]",
+      "set": {
+        "value": "\"outcome\" in ('ok', 'error', 'canceled', 'cancelled')"
+      }
+    }
+  ]
+}

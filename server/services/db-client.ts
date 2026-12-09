@@ -64,6 +64,7 @@ import {
   RESULT_ROWS,
   STREAM_BATCH_ROWS,
 } from "@/lib/db-client/limits";
+import type { RunOutcome } from "@/lib/db-client/outcome";
 import {
   closeDbClientSessions,
   dbClientEpoch,
@@ -476,7 +477,7 @@ async function ownSession(ctx: Context): Promise<DbClientSession | undefined> {
 
 /**
  * An agent's read-only SQL Server session (query_database's), next to the
- * one `ctx` names: its results are fetched and its statement cancelled with
+ * one `ctx` names: its results are fetched and its statement canceled with
  * the same tools.
  */
 function agentReadOnlySession(ctx: Context): DbClientSession | undefined {
@@ -623,7 +624,7 @@ const READ_ONLY_BEGIN: Record<"postgres" | "mysql", string> = {
 const stopped = (session: DbClientSession) =>
   session.closed || session.cancelRequested;
 
-const CANCELLED: StatementFailure = { code: "dbClientCancelled", params: {} };
+const CANCELED: StatementFailure = { code: "dbClientCanceled", params: {} };
 
 function failureOf(session: DbClientSession, error: unknown): StatementFailure {
   return statementFailure(session.info.engine, error, {
@@ -712,7 +713,7 @@ export type RunStatementError = {
   error: StatementFailure;
 };
 
-export type RunOutcome = "ok" | "error" | "cancelled";
+export type { RunOutcome };
 
 /** What runQueryFor hands to `onRecorded` (history, Task 5). */
 export type RecordedRun = {
@@ -901,8 +902,8 @@ async function auditRun(
 const outcomeOf = (failure: StatementFailure | null): RunOutcome =>
   failure === null
     ? "ok"
-    : failure.code === "dbClientCancelled"
-      ? "cancelled"
+    : failure.code === "dbClientCanceled"
+      ? "canceled"
       : "error";
 
 const sumAffected = (values: (number | null)[]): number | null =>
@@ -1182,10 +1183,10 @@ export async function runQueryFor(
       }
     }
     for (const [index, unit] of plan.units.entries()) {
-      // Cancelled or closed (a forced close rolls back on this connection):
+      // Canceled or closed (a forced close rolls back on this connection):
       // no further statement runs, it would autocommit.
       if (stopped(session)) {
-        failure = CANCELLED;
+        failure = CANCELED;
         results.push({
           index,
           kind: unit.kind,
@@ -1200,14 +1201,14 @@ export async function runQueryFor(
       try {
         const result = await runUnit(session, unit, index, usage, ctx.bounds);
         // MySQL's KILL QUERY makes SLEEP() return 1 instead of failing: a
-        // read the user cancelled counts as cancelled either way. A write
+        // read the user canceled counts as canceled either way. A write
         // that completed did change data: reported as it is.
         if (
           session.info.engine === "mysql" &&
           session.cancelRequested &&
           unit.kind === "read"
         ) {
-          throw Object.assign(new Error("cancelled"), {
+          throw Object.assign(new Error("canceled"), {
             errno: 1317,
             code: "ER_QUERY_INTERRUPTED",
           });
@@ -1307,19 +1308,19 @@ export async function cancelQueryFor(
   environmentId: string,
   database: string,
   opts: { via?: WriteVia } = {}
-): Promise<{ cancelled: boolean }> {
+): Promise<{ canceled: boolean }> {
   const ctx = await contextFor(scope, environmentId, database, opts);
   const session = [await ownSession(ctx), agentReadOnlySession(ctx)].find(
     (s) => s?.busy
   );
-  if (!session) return { cancelled: false };
+  if (!session) return { canceled: false };
   session.cancelRequested = true;
   try {
     await session.handle.cancel();
   } catch {
-    return { cancelled: false };
+    return { canceled: false };
   }
-  return { cancelled: true };
+  return { canceled: true };
 }
 
 /** The next page of a result's kept rows (dbClientCursorExpired once gone). */
@@ -1456,13 +1457,13 @@ export async function applyEditsFor(
       }
     });
     if (stopped(session)) {
-      failure = CANCELLED;
+      failure = CANCELED;
       return;
     }
     if (!session.inTransaction) await session.handle.begin();
     for (const [index, statement] of built.entries()) {
       if (stopped(session)) {
-        failure = CANCELLED;
+        failure = CANCELED;
         results.push({ index, sql: statement.sql, error: failure });
         break;
       }

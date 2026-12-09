@@ -29,6 +29,7 @@ import {
   dbClientSavedQueryLimit,
   dbClientSavedQueryReadOnly,
 } from "@/lib/db-client/errors";
+import { type RunOutcome, toRunOutcome } from "@/lib/db-client/outcome";
 import type { ProjectPermissions } from "@/lib/permissions";
 import { uuidSchema } from "@/lib/validation";
 import { notFound } from "@/server/errors";
@@ -39,7 +40,7 @@ import type { RecordedRun } from "@/server/services/db-client";
 // MCP and Assistant adapters share the rules.
 //
 // History: every executed run of a user (runQueryFor's onRecorded hook),
-// statement failures and cancelled runs included, with the user's own text
+// statement failures and canceled runs included, with the user's own text
 // (never results). Runs that were refused before anything ran (the typed
 // confirm, a busy session, no access, a teardown) are not history: nothing
 // ran, and the editor still holds the text. Private to its author; kept 90
@@ -137,7 +138,7 @@ export type DbClientHistoryView = {
   textTruncated: boolean;
   kinds: StatementKind[];
   durationMs: number;
-  outcome: "ok" | "error" | "cancelled";
+  outcome: RunOutcome;
   errorCode: string | null;
   rowsAffected: number | null;
   createdAt: Date;
@@ -182,6 +183,7 @@ export async function listHistoryFor(
     .limit(HISTORY_PAGE + 1);
   const entries = rows.slice(0, HISTORY_PAGE).map((row) => ({
     ...row,
+    outcome: toRunOutcome(row.outcome),
     kinds: row.kinds as StatementKind[],
   }));
   return {
@@ -230,7 +232,7 @@ export function savedQueryRights(
 }
 
 /**
- * The given fields, checked and normalised (the name trimmed); refused with
+ * The given fields, checked and normalized (the name trimmed); refused with
  * dbClientSavedQueryInvalid (the field and its limit).
  */
 export function savedQueryFields(

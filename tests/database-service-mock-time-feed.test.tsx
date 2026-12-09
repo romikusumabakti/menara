@@ -131,7 +131,7 @@ describe("activity page database, service and mock-time events", () => {
         environment: "ACME Staging",
         serviceName: "acme-api",
       }),
-      row("10", "mockTime.travelled", {
+      row("10", "mockTime.traveled", {
         environment: "ACME Staging",
         target: "2026-03-01T00:00:00Z",
       }),
@@ -141,6 +141,11 @@ describe("activity page database, service and mock-time events", () => {
         duration: "P1D",
       }),
       row("13", "mockTime.reset", { environment: "ACME Staging" }),
+      // Written by earlier releases.
+      row("14", "mockTime.travelled", {
+        environment: "ACME Legacy",
+        target: "2026-03-01T00:00:00Z",
+      }),
     ]);
     expect(text).toContain("requested a backup of acme on ACME Staging");
     expect(text).toContain("from acme.sql.gz (taken on ACME Source)");
@@ -159,6 +164,7 @@ describe("activity page database, service and mock-time events", () => {
     expect(text).toContain("stopped acme-api on ACME Staging");
     expect(text).toContain("restarted acme-api on ACME Staging");
     expect(text).toContain("set the mock time of ACME Staging to");
+    expect(text).toContain("set the mock time of ACME Legacy to");
     expect(text).toContain("froze the mock time of ACME Staging at now");
     expect(text).toContain("advanced the mock time of ACME Staging by P1D");
     expect(text).toContain("reset the mock time of ACME Staging to real time");
@@ -193,6 +199,15 @@ describe("activity page database, service and mock-time events", () => {
         source: "sql",
         count: 1,
         statements: long,
+        outcome: "canceled",
+      }),
+      row("7", "database.queryRun", {
+        environment: "ACME / QA",
+        database: "acme_old",
+        source: "sql",
+        count: 1,
+        statements: "select 2",
+        // Written by earlier releases.
         outcome: "cancelled",
       }),
       row("4", "database.transactionCommitted", {
@@ -217,7 +232,10 @@ describe("activity page database, service and mock-time events", () => {
       "Rina applied 1 row change on database acme_qa of ACME / QA (failed)"
     );
     expect(text).toContain(
-      "ran 1 statement on database acme_qa of ACME / QA (cancelled)"
+      "ran 1 statement on database acme_qa of ACME / QA (canceled)"
+    );
+    expect(text).toContain(
+      "ran 1 statement on database acme_old of ACME / QA (canceled)"
     );
     // A long run shows its start only.
     expect(text).not.toContain(long);

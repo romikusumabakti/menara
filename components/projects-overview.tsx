@@ -7,11 +7,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import { EnvironmentHost, urlHost } from "@/components/nav/environment-host";
-import { EnvironmentOwner } from "@/components/nav/environment-owner";
-import { EnvironmentStatusDot } from "@/components/nav/environment-status-dot";
-import { EnvironmentUrlButton } from "@/components/nav/environment-url";
-import { RelativeTime } from "@/components/relative-time";
+import { EnvironmentRowList } from "@/components/environment-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -32,14 +28,11 @@ import {
 } from "@/components/ui/select";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
-import type { EnvironmentSummaryWithOwner } from "@/lib/db/schema";
-import { compareEnvironments } from "@/lib/nav-path";
 import {
   canProject,
   type ProjectRole,
   SETUP_PERMISSIONS,
 } from "@/lib/permissions";
-import { cn } from "@/lib/utils";
 import type { ProjectWithEnvironments } from "@/web/api/project-catalog";
 import type { ProjectGroupSummary } from "@/web/api/project-groups";
 import type { EnvironmentActivity } from "@/web/api/runs";
@@ -377,7 +370,6 @@ function ProjectCard({
   const canUpdateEnvironment = canProject(role, { environment: ["update"] });
   const t = useTranslations("home");
   const tOv = useTranslations("projectOverview");
-  const environments = [...project.environments].sort(compareEnvironments);
 
   return (
     <Card className="py-0 overflow-hidden">
@@ -441,125 +433,18 @@ function ProjectCard({
           ) : null}
         </div>
 
-        {environments.length === 0 ? (
+        {project.environments.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground text-center">
             {t("noEnvironments")}
           </p>
         ) : (
-          <ul className="flex flex-col divide-y">
-            {environments.map((env) => (
-              <li key={env.id}>
-                <EnvironmentRow
-                  env={env}
-                  projectKey={project.key}
-                  activity={lastActivity[env.id] ?? null}
-                />
-              </li>
-            ))}
-          </ul>
+          <EnvironmentRowList
+            environments={project.environments}
+            projectKey={project.key}
+            lastActivity={lastActivity}
+          />
         )}
       </CardContent>
     </Card>
-  );
-}
-
-/**
- * The environment row's grid from xl (dot, name, DB type, DB name, owner,
- * activity). Shared with the Projects page skeleton so the rows do not jump.
- */
-export const ENV_ROW_GRID =
-  "xl:grid xl:grid-cols-[0.875rem_minmax(0,1fr)_5.5rem_10rem_10rem_9rem]";
-
-function EnvironmentRow({
-  env,
-  projectKey,
-  activity,
-}: {
-  env: EnvironmentSummaryWithOwner;
-  projectKey: string;
-  activity: EnvironmentActivity | null;
-}) {
-  const t = useTranslations("home");
-  const tDash = useTranslations("dashboard");
-  const tKinds = useTranslations("environmentKinds");
-
-  // The name link stretches over the whole row (after:inset-0), so the row is
-  // one click target; the URL button and the status dot sit above it (z-10)
-  // and keep their own hover (the dot links to the same place); decorative
-  // icons are pointer-events-none so a hover transform can't lift them over it.
-  //
-  // Below xl the row is a flex line with a stacked detail line. From xl it is
-  // a grid: the two wrappers become `contents` so the name line, DB type, DB
-  // name, owner and activity are direct cells of fixed tracks, aligned across
-  // every row (a missing value renders an empty cell to keep the columns).
-  return (
-    <div
-      className={`group relative flex items-center gap-3 px-4 py-2.5 hover:bg-accent/50 transition-colors ${ENV_ROW_GRID}`}
-    >
-      <EnvironmentStatusDot
-        activity={activity ?? null}
-        href={`/${projectKey}/${env.slug}`}
-      />
-      <span className="flex flex-col min-w-0 flex-1 gap-0.5 xl:contents">
-        <span className="flex items-center gap-2 min-w-0">
-          <Link
-            href={`/${projectKey}/${env.slug}`}
-            // With a host beside it the name keeps up to 60% and the host
-            // takes the rest; alone it may use the whole cell.
-            className={cn(
-              urlHost(env.url) ? "max-w-[60%] shrink-0" : "min-w-0",
-              "text-sm truncate after:absolute after:inset-0 focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
-            )}
-          >
-            {env.name}
-          </Link>
-          <EnvironmentUrlButton url={env.url} className="relative z-10" />
-          <EnvironmentHost url={env.url} />
-          {env.kind ? (
-            <Badge variant="outline" className="text-[10px] uppercase shrink-0">
-              {tKinds(env.kind)}
-            </Badge>
-          ) : null}
-        </span>
-        <span className="flex items-center gap-2 text-xs text-muted-foreground min-w-0 xl:contents">
-          {env.dbType ? (
-            <span className="shrink-0 xl:truncate">
-              {tDash(`dbTypes.${env.dbType}`)}
-            </span>
-          ) : (
-            <span className="hidden xl:block" />
-          )}
-          {env.dbName ? (
-            <code title={env.dbName} className="font-mono truncate">
-              {env.dbName}
-            </code>
-          ) : (
-            <span className="hidden xl:block" />
-          )}
-          {env.owner ? (
-            <span
-              title={env.owner.name}
-              className="hidden min-w-0 items-center gap-1 sm:flex"
-            >
-              <span aria-hidden className="xl:hidden">
-                ·
-              </span>
-              <EnvironmentOwner owner={env.owner} />
-            </span>
-          ) : (
-            <span className="hidden xl:block" />
-          )}
-        </span>
-      </span>
-      <span className="contents xl:flex xl:items-center xl:justify-end xl:gap-3">
-        <span
-          title={activity ? undefined : t("neverActive")}
-          className="text-xs text-muted-foreground shrink-0 hidden sm:inline xl:min-w-0 xl:shrink xl:truncate"
-        >
-          {activity ? <RelativeTime date={activity.runAt} /> : t("neverActive")}
-        </span>
-        <ChevronRight className="pointer-events-none size-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
-      </span>
-    </div>
   );
 }

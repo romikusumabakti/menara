@@ -39,7 +39,7 @@ vi.mock("@/web/api/session", () => ({
   useMe: () => null,
 }));
 
-import { ENV_ROW_GRID } from "@/components/projects-overview";
+import { ENV_ROW_GRID } from "@/components/environment-row";
 import { Route } from "../web/routes/$locale/_app/projects.index";
 
 (

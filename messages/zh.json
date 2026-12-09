@@ -582,7 +582,31 @@
       "cancel": "取消",
       "restart": "重新运行",
       "canceledToast": "构建 #{number} 已取消",
-      "restartedToast": "构建 #{number} 已重新运行为 #{newNumber}"
+      "restartedToast": "构建 #{number} 已重新运行为 #{newNumber}",
+      "pipelineTitle": "流水线 #{number}",
+      "queued": "排队于",
+      "started": "开始于",
+      "duration": "耗时",
+      "steps": "步骤",
+      "noSteps": "暂无步骤",
+      "stepNotStarted": "此步骤尚未开始。",
+      "stepSkipped": "此步骤未运行。",
+      "logEmpty": "无输出",
+      "logTruncated": "显示最后 {count, number} 行",
+      "logLabel": "{step} 的日志",
+      "stepState": {
+        "pending": "等待中",
+        "created": "等待中",
+        "running": "运行中",
+        "success": "成功",
+        "failure": "失败",
+        "error": "错误",
+        "killed": "已取消",
+        "canceled": "已取消",
+        "declined": "已拒绝",
+        "blocked": "等待审批",
+        "skipped": "已跳过"
+      }
     }
   },
   "provisioning": {

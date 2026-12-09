@@ -56,8 +56,7 @@ export function CiPipelines({
 }) {
   const t = useTranslations("deploys.ci");
   const tDeploys = useTranslations("deploys");
-  const tErrors = useTranslations("actionErrors");
-  const tCommon = useTranslations("common");
+  const errorText = usePipelineErrorText();
   const headingId = React.useId();
   const { componentKey, sourceBranch: branch } = target;
   const { data } = useQuery({
@@ -65,19 +64,6 @@ export function CiPipelines({
     // A service without a repository has no pipelines to read.
     enabled: target.repoFullName !== null,
   });
-
-  function errorText(error: unknown): string {
-    if (
-      error instanceof ApiError &&
-      error.code &&
-      tErrors.has(error.code as never)
-    ) {
-      return tErrors(error.code as never);
-    }
-    return error instanceof Error && error.message
-      ? error.message
-      : tCommon("errorGeneric");
-  }
 
   // The service-catalog mutation refetches the list (web/api/client.ts).
   const cancel = useMutation({
@@ -166,6 +152,24 @@ export function CiPipelines({
       )}
     </section>
   );
+}
+
+/** A pipeline call's failure in words: its `actionErrors` code, else its message. */
+export function usePipelineErrorText(): (error: unknown) => string {
+  const tErrors = useTranslations("actionErrors");
+  const tCommon = useTranslations("common");
+  return (error) => {
+    if (
+      error instanceof ApiError &&
+      error.code &&
+      tErrors.has(error.code as never)
+    ) {
+      return tErrors(error.code as never);
+    }
+    return error instanceof Error && error.message
+      ? error.message
+      : tCommon("errorGeneric");
+  };
 }
 
 // Laid out like a timeline row (timeline.tsx), so the columns line up.
@@ -341,9 +345,11 @@ export function PipelineStateBadge({ state }: { state: PipelineState }) {
   }
 }
 
-// What the state needs said beside it: the running or failed step, the
-// pipeline's error, a stalled queue, or why a success is not a build.
-function PipelineHint({ pipeline }: { pipeline: ComponentPipelineRow }) {
+/**
+ * What the state needs said beside it: the running or failed step, the
+ * pipeline's error, a stalled queue, or why a success is not a build.
+ */
+export function PipelineHint({ pipeline }: { pipeline: ComponentPipelineRow }) {
   const t = useTranslations("deploys.ci");
   const text = (() => {
     switch (pipeline.state) {
@@ -377,9 +383,15 @@ function PipelineHint({ pipeline }: { pipeline: ComponentPipelineRow }) {
   );
 }
 
-// Active: how long it has waited (queued) or run so far, ticking.
-// Finished: how long it ran.
-function PipelineDuration({ pipeline }: { pipeline: ComponentPipelineRow }) {
+/**
+ * Active: how long it has waited (queued) or run so far, ticking.
+ * Finished: how long it ran.
+ */
+export function PipelineDuration({
+  pipeline,
+}: {
+  pipeline: ComponentPipelineRow;
+}) {
   if (isActivePipeline(pipeline.state)) {
     return (
       <ElapsedText
@@ -396,8 +408,8 @@ function PipelineDuration({ pipeline }: { pipeline: ComponentPipelineRow }) {
   return ran >= 0 ? <DurationText ms={ran} /> : null;
 }
 
-// Ticks every second while mounted, so only active rows re-render.
-function ElapsedText({ from }: { from: string }) {
+/** Time since `from`, ticking every second while mounted. */
+export function ElapsedText({ from }: { from: string }) {
   const now = useNow({ updateInterval: ELAPSED_TICK_MS });
   const duration = useDurationText();
   return duration(Math.max(0, now.getTime() - Date.parse(from)));

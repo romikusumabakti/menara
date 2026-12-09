@@ -582,7 +582,31 @@
       "cancel": "Cancel",
       "restart": "Restart",
       "canceledToast": "Build #{number} canceled",
-      "restartedToast": "Build #{number} restarted as #{newNumber}"
+      "restartedToast": "Build #{number} restarted as #{newNumber}",
+      "pipelineTitle": "Pipeline #{number}",
+      "queued": "Queued",
+      "started": "Started",
+      "duration": "Duration",
+      "steps": "Steps",
+      "noSteps": "No steps yet",
+      "stepNotStarted": "This step has not started.",
+      "stepSkipped": "This step did not run.",
+      "logEmpty": "No output",
+      "logTruncated": "Showing the last {count, number} lines",
+      "logLabel": "Log of {step}",
+      "stepState": {
+        "pending": "Pending",
+        "created": "Pending",
+        "running": "Running",
+        "success": "Succeeded",
+        "failure": "Failed",
+        "error": "Error",
+        "killed": "Canceled",
+        "canceled": "Canceled",
+        "declined": "Declined",
+        "blocked": "Waiting for approval",
+        "skipped": "Skipped"
+      }
     }
   },
   "provisioning": {

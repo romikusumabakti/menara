@@ -1,15 +1,15 @@
 import { z } from "zod";
 
+// `<targetId>:<number>`: a uuid, then a pipeline number of up to 15 digits
+// (Number.MAX_SAFE_INTEGER has 16; no CI gets near it).
+const CI_PATTERN = /^([0-9a-f-]{36}):([1-9]\d{0,14})$/i;
+
 // Invalid values are dropped, not errors: a hand-edited URL still opens.
 const searchSchema = z.object({
   /** The service tab to open. */
   service: z.string().min(1).optional().catch(undefined),
   /** The open CI pipeline: `<targetId>:<number>` (the pipeline sheet). */
-  ci: z
-    .string()
-    .regex(/^[0-9a-f-]{36}:[1-9]\d{0,15}$/i)
-    .optional()
-    .catch(undefined),
+  ci: z.string().regex(CI_PATTERN).optional().catch(undefined),
 });
 
 export type DeploysSearch = z.infer<typeof searchSchema>;
@@ -24,11 +24,11 @@ export function ciSearchValue(targetId: string, number: number): string {
   return `${targetId}:${number}`;
 }
 
-/** The target and pipeline number a `ci` search value names. */
+/** The target and pipeline number a `ci` search value names; null if none. */
 export function parseCiSearch(
   ci: string | undefined
 ): { targetId: string; number: number } | null {
-  if (!ci) return null;
-  const at = ci.lastIndexOf(":");
-  return { targetId: ci.slice(0, at), number: Number(ci.slice(at + 1)) };
+  const match = ci ? CI_PATTERN.exec(ci) : null;
+  if (!match?.[1] || !match[2]) return null;
+  return { targetId: match[1], number: Number(match[2]) };
 }

@@ -582,7 +582,31 @@
       "cancel": "Batalkan",
       "restart": "Jalankan ulang",
       "canceledToast": "Build #{number} dibatalkan",
-      "restartedToast": "Build #{number} dijalankan ulang sebagai #{newNumber}"
+      "restartedToast": "Build #{number} dijalankan ulang sebagai #{newNumber}",
+      "pipelineTitle": "Pipeline #{number}",
+      "queued": "Diantrekan",
+      "started": "Dimulai",
+      "duration": "Durasi",
+      "steps": "Langkah",
+      "noSteps": "Belum ada langkah",
+      "stepNotStarted": "Langkah ini belum dimulai.",
+      "stepSkipped": "Langkah ini tidak dijalankan.",
+      "logEmpty": "Tidak ada output",
+      "logTruncated": "Menampilkan {count, number} baris terakhir",
+      "logLabel": "Log {step}",
+      "stepState": {
+        "pending": "Menunggu",
+        "created": "Menunggu",
+        "running": "Berjalan",
+        "success": "Berhasil",
+        "failure": "Gagal",
+        "error": "Error",
+        "killed": "Dibatalkan",
+        "canceled": "Dibatalkan",
+        "declined": "Ditolak",
+        "blocked": "Menunggu persetujuan",
+        "skipped": "Dilewati"
+      }
     }
   },
   "provisioning": {

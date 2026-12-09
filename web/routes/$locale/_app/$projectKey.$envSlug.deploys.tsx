@@ -10,6 +10,7 @@ import { loaderQuery } from "@/web/query-client";
 import { DeploysClient } from "./-components/env/deploys/deploys-client";
 import { DeploysPending } from "./-components/env/deploys/deploys-pending";
 import { deploysSearch } from "./-components/env/deploys/deploys-search";
+import { PipelineSheet } from "./-components/env/deploys/pipeline-sheet";
 import { deploysPollInterval } from "./-components/env/deploys/timeline-model";
 
 export const Route = createFileRoute(
@@ -29,7 +30,7 @@ export const Route = createFileRoute(
 
 function DeploysPage() {
   const { projectKey, envSlug } = Route.useParams();
-  const { service } = Route.useSearch();
+  const { service, ci } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { environmentId } = Route.useRouteContext();
   const tCommon = useTranslations("common");
@@ -52,20 +53,38 @@ function DeploysPage() {
   }
 
   return (
-    <DeploysClient
-      environment={environment}
-      targets={targets}
-      configComponentKeys={configComponentKeys}
-      service={service}
-      onServiceChange={(next) =>
-        navigate({ search: { service: next }, replace: true })
-      }
-      onOpenPipeline={(ci) => navigate({ search: (prev) => ({ ...prev, ci }) })}
-      refreshFailed={targetsQuery.isRefetchError}
-      onRetry={() => targetsQuery.refetch()}
-      retrying={targetsQuery.isFetching}
-      settingsHref={`/${projectKey}/${envSlug}/settings?tab=source`}
-      addTargetHref={`/${projectKey}/${envSlug}/settings?tab=source&add=target`}
-    />
+    <>
+      <DeploysClient
+        environment={environment}
+        targets={targets}
+        configComponentKeys={configComponentKeys}
+        service={service}
+        onServiceChange={(next) =>
+          navigate({ search: { service: next }, replace: true })
+        }
+        onOpenPipeline={(ci) =>
+          navigate({ search: (prev) => ({ ...prev, ci }) })
+        }
+        refreshFailed={targetsQuery.isRefetchError}
+        onRetry={() => targetsQuery.refetch()}
+        retrying={targetsQuery.isFetching}
+        settingsHref={`/${projectKey}/${envSlug}/settings?tab=source`}
+        addTargetHref={`/${projectKey}/${envSlug}/settings?tab=source&add=target`}
+      />
+      <PipelineSheet
+        ci={ci}
+        targets={targets}
+        // A restart's new run replaces the one shown.
+        onOpenPipeline={(next) =>
+          navigate({ search: (prev) => ({ ...prev, ci: next }), replace: true })
+        }
+        onClose={() =>
+          navigate({
+            search: (prev) => ({ ...prev, ci: undefined }),
+            replace: true,
+          })
+        }
+      />
+    </>
   );
 }

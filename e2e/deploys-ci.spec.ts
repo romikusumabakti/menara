@@ -32,10 +32,17 @@ let sql: ReturnType<typeof postgres> | undefined;
 let envSlug = "";
 let envId = "";
 let observerId = "";
+let targetId = "";
 
 const nowS = () => Math.floor(Date.now() / 1000);
 
-function pipelines(): StubPipeline[] {
+// #12's compile step while it runs, and what a finished run adds.
+const COMPILE_LOG = ["Resolving dependencies", "Compiling module 1 of 3"];
+
+function pipelines(
+  running: Partial<StubPipeline> = {},
+  compileState = "running"
+): StubPipeline[] {
   const now = nowS();
   return [
     {
@@ -50,7 +57,7 @@ function pipelines(): StubPipeline[] {
         {
           id: 120,
           name: "build",
-          state: "running",
+          state: compileState,
           children: [
             {
               id: 121,
@@ -58,17 +65,23 @@ function pipelines(): StubPipeline[] {
               name: "clone",
               state: "success",
               exit_code: 0,
+              started: now - 90,
+              finished: now - 80,
             },
             {
               id: 122,
               pid: 2,
               name: "compile",
-              state: "running",
+              state: compileState,
               exit_code: 0,
+              started: now - 80,
+              ...(compileState === "running" ? {} : { finished: now }),
             },
           ],
         },
       ],
+      logs: { 121: ["Cloning into 'heron'..."], 122: COMPILE_LOG },
+      ...running,
     },
     {
       number: 11,
@@ -86,15 +99,51 @@ function pipelines(): StubPipeline[] {
           state: "failure",
           children: [
             {
-              id: 111,
+              id: 113,
               pid: 1,
+              name: "clone",
+              state: "success",
+              exit_code: 0,
+              started: now - 890,
+              finished: now - 880,
+            },
+            {
+              id: 111,
+              pid: 2,
               name: "build",
               state: "failure",
               exit_code: 2,
+              started: now - 880,
+              finished: now - 805,
+            },
+          ],
+        },
+        {
+          id: 114,
+          name: "lint",
+          state: "success",
+          children: [
+            {
+              id: 115,
+              pid: 3,
+              name: "check",
+              state: "success",
+              exit_code: 0,
+              started: now - 890,
+              finished: now - 860,
             },
           ],
         },
       ],
+      logs: {
+        113: ["Cloning into 'heron'..."],
+        111: [
+          "> compile",
+          "\u001b[31merror\u001b[0m: cannot find symbol",
+          "Build failed",
+        ],
+        115: ["All checks passed"],
+      },
     },
     {
       number: 10,
@@ -180,11 +229,13 @@ test.beforeAll(async ({ request }) => {
     values
       (${COMPONENT}, ${conn?.id ?? ""}, ${String(REPO_ID)}, ${`acme/${COMPONENT}`},
        ${`${COMPONENT}-deploy`}, 'e2e-not-a-secret')`;
-  await db`
+  const [target] = await db<{ id: string }[]>`
     insert into deploy_targets
       (environment_id, component_key, server_id, source_branch, kind, deploy_dir, services)
     values
-      (${envId}, ${COMPONENT}, ${serverId}, 'main', 'compose', '/srv/heron', ${["web"]})`;
+      (${envId}, ${COMPONENT}, ${serverId}, 'main', 'compose', '/srv/heron', ${["web"]})
+    returning id`;
+  targetId = target?.id ?? "";
   // Pipeline #10 became this build; its stored URL gives the CI links.
   await db`
     insert into builds
@@ -217,6 +268,17 @@ const deploysUrl = () => `/en/${KEY}/${envSlug}/deploys`;
 const inCi = (page: Page) => page.getByRole("region", { name: "In CI" });
 const pipelineRow = (page: Page, number: number) =>
   inCi(page).locator(`[data-slot="ci-pipeline-row"][data-number="${number}"]`);
+const sheetUrl = (number: number) =>
+  `${deploysUrl()}?ci=${encodeURIComponent(`${targetId}:${number}`)}`;
+const sheet = (page: Page) => page.getByRole("dialog");
+const sheetHeader = (page: Page) =>
+  sheet(page).locator('[data-slot="pipeline-sheet-header"]');
+const step = (page: Page, name: string) =>
+  sheet(page)
+    .locator('[data-slot="pipeline-step"]')
+    .filter({ has: page.getByText(name, { exact: true }) });
+const stepLog = (page: Page) =>
+  sheet(page).locator('[data-slot="pipeline-log"]');
 
 test("lists the unregistered pipelines with their state, not the registered one", async ({
   page,
@@ -323,6 +385,220 @@ test("restart a failed pipeline, then cancel the new run", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Cancel" }).click();
   await expect(page.getByText("Build #13 canceled")).toBeVisible();
   await expect(restarted).toContainText("Canceled");
+});
+
+test("opens the failed step's log", async ({ page }) => {
+  stub.setPipelines(REPO_ID, pipelines());
+  await page.goto(deploysUrl());
+  await pipelineRow(page, 11)
+    .getByRole("button", { name: "Show pipeline #11" })
+    .click();
+  await expect(sheet(page)).toBeVisible();
+
+  // Header: state, number, branch, commit, author, times, link, action.
+  const header = sheetHeader(page);
+  await expect(header).toContainText("Failed");
+  await expect(header).toContainText("#11");
+  await expect(header).toContainText("Fix the date filter");
+  await expect(header).toContainText("main");
+  await expect(header).toContainText("bbbbbbb");
+  await expect(header).toContainText("builder");
+  await expect(header).toContainText("Started");
+  await expect(header).toContainText("1m 30s");
+  await expect(
+    header.getByRole("link", { name: /Open in Woodpecker/ })
+  ).toHaveAttribute("href", PIPELINE_URL(11));
+  await expect(header.getByRole("button", { name: "Restart" })).toBeVisible();
+  await expect(header.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+
+  // Steps grouped by workflow, each with its state and duration.
+  const workflows = sheet(page).locator('[data-slot="pipeline-workflow"]');
+  await expect(workflows).toHaveCount(2);
+  await expect(workflows.nth(0)).toContainText("build");
+  await expect(
+    workflows.nth(0).locator('[data-slot="pipeline-step"]')
+  ).toHaveCount(2);
+  await expect(workflows.nth(1)).toContainText("lint");
+  await expect(step(page, "clone")).toHaveAttribute("data-state", "success");
+  await expect(step(page, "clone")).toContainText("10s");
+  await expect(step(page, "build")).toHaveAttribute("data-state", "failure");
+  await expect(step(page, "build")).toContainText("1m 15s");
+  await expect(step(page, "check")).toContainText("30s");
+  await expect(step(page, "build").locator("svg")).toHaveCount(1);
+
+  // The failed step is selected and its log shows.
+  await expect(step(page, "build")).toHaveAttribute("aria-current", "true");
+  await expect(stepLog(page)).toContainText("error: cannot find symbol");
+  await expect(stepLog(page)).toContainText("Build failed");
+
+  // Another step's log.
+  await step(page, "check").click();
+  await expect(step(page, "check")).toHaveAttribute("aria-current", "true");
+  await expect(stepLog(page)).toContainText("All checks passed");
+
+  // Closing clears the param.
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]ci=/);
+});
+
+test("a deep link opens the sheet on load", async ({ page }) => {
+  stub.setPipelines(REPO_ID, pipelines());
+  await page.goto(sheetUrl(11));
+  await expect(sheetHeader(page)).toContainText("#11");
+  await expect(stepLog(page)).toContainText("Build failed");
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]ci=/);
+  await expect(inCi(page)).toBeVisible();
+});
+
+test("a link to an unknown pipeline says it was not found", async ({
+  page,
+}) => {
+  stub.setPipelines(REPO_ID, pipelines());
+  await page.goto(sheetUrl(99));
+  await expect(sheet(page)).toContainText(
+    "This pipeline was not found on this branch."
+  );
+  await expect(sheet(page).locator('[data-slot="spinner"]')).toHaveCount(0);
+});
+
+test("running pipeline updates", async ({ page }) => {
+  stub.setPipelines(REPO_ID, pipelines());
+  await page.goto(sheetUrl(12));
+  await expect(sheetHeader(page)).toContainText("Building");
+  await expect(
+    sheetHeader(page).getByRole("button", { name: "Cancel" })
+  ).toBeVisible();
+  // The running step is selected.
+  await expect(step(page, "compile")).toHaveAttribute("aria-current", "true");
+  await expect(stepLog(page)).toContainText("Compiling module 1 of 3");
+
+  // New lines arrive while it runs.
+  stub.setPipelines(
+    REPO_ID,
+    pipelines({
+      logs: {
+        122: [
+          ...COMPILE_LOG,
+          "Compiling module 2 of 3",
+          "Compiling module 3 of 3",
+        ],
+      },
+    })
+  );
+  await expect(stepLog(page)).toContainText("Compiling module 3 of 3", {
+    timeout: 7000,
+  });
+
+  // It finishes: the state flips and the last lines show.
+  stub.setPipelines(
+    REPO_ID,
+    pipelines(
+      {
+        status: "success",
+        finished: nowS(),
+        logs: {
+          122: [
+            ...COMPILE_LOG,
+            "Compiling module 2 of 3",
+            "Compiling module 3 of 3",
+            "Pushed the image",
+          ],
+        },
+      },
+      "success"
+    )
+  );
+  await expect(sheetHeader(page)).toContainText("Built, not registered", {
+    timeout: 7000,
+  });
+  await expect(stepLog(page)).toContainText("Pushed the image");
+  await expect(step(page, "compile")).toHaveAttribute("data-state", "success");
+  await expect(
+    sheetHeader(page).getByRole("button", { name: "Cancel" })
+  ).toHaveCount(0);
+  await expect(
+    sheetHeader(page).getByRole("button", { name: "Restart" })
+  ).toBeVisible();
+});
+
+test("stale cancel", async ({ page }) => {
+  stub.setPipelines(REPO_ID, pipelines());
+  await page.goto(sheetUrl(12));
+  const cancel = sheetHeader(page).getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeVisible();
+
+  // Hold the sheet's polls, so it still shows a running pipeline after the
+  // stub has finished it.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const detail = new RegExp(
+    `/api/service-catalog/${COMPONENT}/pipelines/12\\?`
+  );
+  await page.route(detail, async (route) => {
+    await released;
+    await route.continue();
+  });
+  stub.setPipelines(
+    REPO_ID,
+    pipelines({ status: "success", finished: nowS() }, "success")
+  );
+
+  // Counts every toast that says so, including ones already dismissed.
+  const REFUSAL = "The pipeline is no longer running.";
+  await page.evaluate((text) => {
+    const w = window as unknown as { refusalToasts: number };
+    w.refusalToasts = 0;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node instanceof HTMLElement && node.textContent?.includes(text)) {
+            w.refusalToasts += 1;
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }, REFUSAL);
+  const answer = page.waitForResponse(
+    (r) =>
+      r.url().includes("/pipelines/12/cancel") &&
+      r.request().method() === "POST"
+  );
+  await cancel.click();
+  expect((await answer).status()).toBe(409);
+  release();
+
+  await expect(sheetHeader(page)).toContainText("Built, not registered");
+  await expect(cancel).toHaveCount(0);
+  await expect(
+    sheetHeader(page).getByRole("button", { name: "Restart" })
+  ).toBeVisible();
+  await expect(page.getByText(REFUSAL)).toHaveCount(1);
+  // No loop: past another poll, still the one toast.
+  await page.waitForTimeout(4000);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { refusalToasts: number }).refusalToasts
+    )
+  ).toBe(1);
+  expect(stub.calls).not.toContain(
+    `POST /api/repos/${REPO_ID}/pipelines/12/cancel`
+  );
+  await page.unroute(detail);
+});
+
+test("restart from the sheet opens the new run", async ({ page }) => {
+  stub.setPipelines(REPO_ID, pipelines());
+  await page.goto(sheetUrl(11));
+  await sheetHeader(page).getByRole("button", { name: "Restart" }).click();
+  await expect(page.getByText("Build #11 restarted as #13")).toBeVisible();
+  await expect(page).toHaveURL(/[?&]ci=[0-9a-f-]{36}%3A13(&|$)/);
+  await expect(sheetHeader(page)).toContainText("#13");
+  await expect(sheetHeader(page)).toContainText("Building");
 });
 
 test("CI down: the card says so and the build timeline still shows", async ({

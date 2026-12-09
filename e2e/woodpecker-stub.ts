@@ -41,6 +41,8 @@ export type StubPipeline = {
       state: string;
       exit_code: number;
       error?: string;
+      started?: number;
+      finished?: number;
     }[];
   }[];
   /** Log lines per step id, served base64 encoded. */

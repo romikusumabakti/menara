@@ -582,7 +582,31 @@
       "cancel": "Cancelar",
       "restart": "Reiniciar",
       "canceledToast": "Compilación #{number} cancelada",
-      "restartedToast": "Compilación #{number} reiniciada como #{newNumber}"
+      "restartedToast": "Compilación #{number} reiniciada como #{newNumber}",
+      "pipelineTitle": "Pipeline #{number}",
+      "queued": "En cola",
+      "started": "Iniciado",
+      "duration": "Duración",
+      "steps": "Pasos",
+      "noSteps": "Aún no hay pasos",
+      "stepNotStarted": "Este paso aún no ha empezado.",
+      "stepSkipped": "Este paso no se ejecutó.",
+      "logEmpty": "Sin salida",
+      "logTruncated": "Mostrando las últimas {count, number} líneas",
+      "logLabel": "Registro de {step}",
+      "stepState": {
+        "pending": "Pendiente",
+        "created": "Pendiente",
+        "running": "En ejecución",
+        "success": "Correcto",
+        "failure": "Fallido",
+        "error": "Error",
+        "killed": "Cancelado",
+        "canceled": "Cancelado",
+        "declined": "Rechazado",
+        "blocked": "Esperando aprobación",
+        "skipped": "Omitido"
+      }
     }
   },
   "provisioning": {

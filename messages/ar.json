@@ -582,7 +582,31 @@
       "cancel": "إلغاء",
       "restart": "إعادة التشغيل",
       "canceledToast": "أُلغي البناء #{number}",
-      "restartedToast": "أُعيد تشغيل البناء #{number} باسم #{newNumber}"
+      "restartedToast": "أُعيد تشغيل البناء #{number} باسم #{newNumber}",
+      "pipelineTitle": "خط المعالجة #{number}",
+      "queued": "في الانتظار منذ",
+      "started": "بدأ",
+      "duration": "المدة",
+      "steps": "الخطوات",
+      "noSteps": "لا توجد خطوات بعد",
+      "stepNotStarted": "لم تبدأ هذه الخطوة بعد.",
+      "stepSkipped": "لم تُنفَّذ هذه الخطوة.",
+      "logEmpty": "لا توجد مخرجات",
+      "logTruncated": "عرض آخر {count, number} سطر",
+      "logLabel": "سجل {step}",
+      "stepState": {
+        "pending": "قيد الانتظار",
+        "created": "قيد الانتظار",
+        "running": "قيد التشغيل",
+        "success": "نجحت",
+        "failure": "فشلت",
+        "error": "خطأ",
+        "killed": "أُلغيت",
+        "canceled": "أُلغيت",
+        "declined": "رُفضت",
+        "blocked": "بانتظار الموافقة",
+        "skipped": "تم تخطيها"
+      }
     }
   },
   "provisioning": {

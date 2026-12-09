@@ -46,7 +46,11 @@ vi.mock(
 );
 
 import { DeploysClient } from "../web/routes/$locale/_app/-components/env/deploys/deploys-client";
-import { deploysSearch } from "../web/routes/$locale/_app/-components/env/deploys/deploys-search";
+import {
+  ciSearchValue,
+  deploysSearch,
+  parseCiSearch,
+} from "../web/routes/$locale/_app/-components/env/deploys/deploys-search";
 
 const d = messages.deploys;
 const environment = { id: "e1", ownerId: null, services: [] } as never;
@@ -227,9 +231,39 @@ describe("deploysSearch", () => {
       "0197f3a0-1b2c-7def-8000-0000000000ff:0",
       "0197f3a0-1b2c-7def-8000-0000000000ff:x",
       "not-a-target:12",
+      "0197f3a0-1b2c-7def-8000-0000000000ff",
+      // Beyond Number.MAX_SAFE_INTEGER.
+      "0197f3a0-1b2c-7def-8000-0000000000ff:9999999999999999",
       12,
     ]) {
       expect(deploysSearch({ ci: bad })).toEqual({});
+    }
+  });
+});
+
+describe("parseCiSearch", () => {
+  it("names the target and the pipeline number", () => {
+    expect(parseCiSearch("0197f3a0-1b2c-7def-8000-0000000000ff:12")).toEqual({
+      targetId: "0197f3a0-1b2c-7def-8000-0000000000ff",
+      number: 12,
+    });
+    expect(
+      parseCiSearch(ciSearchValue("0197f3a0-1b2c-7def-8000-0000000000ff", 7))
+    ).toEqual({ targetId: "0197f3a0-1b2c-7def-8000-0000000000ff", number: 7 });
+  });
+
+  it("is null for anything that names no pipeline", () => {
+    for (const bad of [
+      undefined,
+      "",
+      "0197f3a0-1b2c-7def-8000-0000000000ff",
+      "0197f3a0-1b2c-7def-8000-0000000000ff:",
+      "0197f3a0-1b2c-7def-8000-0000000000ff:0",
+      "0197f3a0-1b2c-7def-8000-0000000000ff:9999999999999999",
+      ":12",
+      "not-a-target:12",
+    ]) {
+      expect(parseCiSearch(bad)).toBeNull();
     }
   });
 });

@@ -12,8 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { domainErrorCode } from "@/lib/domains/errors";
 import { originHostSchema } from "@/lib/domains/validation";
 import { ApiError } from "@/web/api/client";
@@ -90,11 +95,11 @@ export function RemoteTunnelRegisterDialog({
             {t("registerDescription", { tunnel: tunnel.name })}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Label>{t("server")}</Label>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="origin-server">{t("server")}</FieldLabel>
             <SearchSelect
-              aria-label={t("server")}
+              id="origin-server"
               value={serverId || null}
               onChange={(value) => setServerId(value ?? "")}
               options={available.map((server) => ({
@@ -103,21 +108,20 @@ export function RemoteTunnelRegisterDialog({
               }))}
               placeholder={t("serverPlaceholder")}
             />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="origin-host">{t("originHost")}</Label>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="origin-host">{t("originHost")}</FieldLabel>
             <Input
               id="origin-host"
               className="font-mono"
               autoComplete="off"
               value={originHost}
+              required
               onChange={(e) => setOriginHost(e.target.value)}
             />
-            <p className="text-sm text-muted-foreground">
-              {t("originHostDescription")}
-            </p>
-          </div>
-        </div>
+            <FieldDescription>{t("originHostDescription")}</FieldDescription>
+          </Field>
+        </FieldGroup>
         <DialogFooter>
           <Button
             type="button"

@@ -10,8 +10,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { buttonVariants } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 type DialogType = "alert" | "confirm" | "prompt" | "confirmTyping";
@@ -199,14 +199,11 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
           )}
 
           {dialogState.type === "confirmTyping" && (
-            <div className="flex flex-col gap-2">
+            <Field data-invalid={typingValue.length > 0 && !typingMatches}>
               {dialogState.options.phraseLabel && (
-                <Label
-                  htmlFor="dialog-confirm-typing-input"
-                  className="text-sm"
-                >
+                <FieldLabel htmlFor="dialog-confirm-typing-input">
                   {dialogState.options.phraseLabel}
-                </Label>
+                </FieldLabel>
               )}
               <div className="rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm select-all">
                 {dialogState.options.phrase}
@@ -221,9 +218,10 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
                 onChange={(e) => setTypingValue(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={dialogState.options.placeholder}
+                required
                 aria-invalid={typingValue.length > 0 && !typingMatches}
               />
-            </div>
+            </Field>
           )}
 
           <AlertDialogFooter>

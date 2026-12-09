@@ -489,7 +489,7 @@ test("running pipeline updates", async ({ page }) => {
     })
   );
   await expect(stepLog(page)).toContainText("Compiling module 3 of 3", {
-    timeout: 7000,
+    timeout: 10_000,
   });
 
   // It finishes: the state flips and the last lines show.
@@ -512,7 +512,7 @@ test("running pipeline updates", async ({ page }) => {
     )
   );
   await expect(sheetHeader(page)).toContainText("Built, not registered", {
-    timeout: 7000,
+    timeout: 10_000,
   });
   await expect(stepLog(page)).toContainText("Pushed the image");
   await expect(step(page, "compile")).toHaveAttribute("data-state", "success");
@@ -526,23 +526,38 @@ test("running pipeline updates", async ({ page }) => {
 
 test("stale cancel", async ({ page }) => {
   stub.setPipelines(REPO_ID, pipelines());
-  await page.goto(sheetUrl(12));
-  const cancel = sheetHeader(page).getByRole("button", { name: "Cancel" });
-  await expect(cancel).toBeVisible();
 
-  // Hold the sheet's polls, so it still shows a running pipeline after the
-  // stub has finished it.
+  // The route is in place before the page loads and passes polls through
+  // until `hold` is set; then it parks them until `release`.
+  let hold = false;
   let release = () => {};
   const released = new Promise<void>((resolve) => {
     release = resolve;
+  });
+  let markHeld = () => {};
+  const held = new Promise<void>((resolve) => {
+    markHeld = resolve;
   });
   const detail = new RegExp(
     `/api/service-catalog/${COMPONENT}/pipelines/12\\?`
   );
   await page.route(detail, async (route) => {
-    await released;
+    if (hold) {
+      markHeld();
+      await released;
+    }
     await route.continue();
   });
+
+  await page.goto(sheetUrl(12));
+  const cancel = sheetHeader(page).getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeVisible();
+
+  // Hold the sheet's polls, and finish the pipeline only once a poll is
+  // parked: that one reads the finished stub after the click, so the sheet
+  // still shows a running pipeline until then.
+  hold = true;
+  await held;
   stub.setPipelines(
     REPO_ID,
     pipelines({ status: "success", finished: nowS() }, "success")

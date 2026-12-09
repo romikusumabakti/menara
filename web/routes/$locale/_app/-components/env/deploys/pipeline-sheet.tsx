@@ -34,6 +34,7 @@ import {
   type ComponentPipelineDetail,
   cancelComponentPipeline,
   componentPipelineQuery,
+  componentPipelinesQuery,
   isActivePipeline,
   PIPELINE_DETAIL_POLL_MS,
   pipelineStepLogQuery,
@@ -176,6 +177,7 @@ function PipelineDetail({
       <PipelineHeader
         target={target}
         pipeline={pipeline}
+        refetchError={query.isRefetchError ? query.error : null}
         onOpenPipeline={onOpenPipeline}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
@@ -224,10 +226,13 @@ function defaultStep(steps: Step[]): Step | undefined {
 function PipelineHeader({
   target,
   pipeline,
+  refetchError,
   onOpenPipeline,
 }: {
   target: DeployTargetState;
   pipeline: ComponentPipelineDetail;
+  // Set when the last refetch failed: the pipeline shown may be stale.
+  refetchError: Error | null;
   onOpenPipeline: (ci: string) => void;
 }) {
   const t = useTranslations("deploys.ci");
@@ -251,7 +256,7 @@ function PipelineHeader({
         queryKey: componentPipelineQuery(componentKey, branch, number).queryKey,
       });
       void queryClient.invalidateQueries({
-        queryKey: ["service-catalog", "pipelines", componentKey, branch],
+        queryKey: componentPipelinesQuery(componentKey, branch).queryKey,
       });
     }
   }
@@ -269,7 +274,7 @@ function PipelineHeader({
     },
     onError: onActionError,
   });
-  const busy = cancel.isPending || restart.isPending;
+  const busy = cancel.isPending || restart.isPending || refetchError !== null;
 
   return (
     <SheetHeader
@@ -305,6 +310,11 @@ function PipelineHeader({
           </>
         )}
       </SheetDescription>
+      {refetchError && (
+        <p className="text-xs text-muted-foreground">
+          {errorText(refetchError)}
+        </p>
+      )}
       <PipelineHint pipeline={pipeline} />
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
         <div className="flex gap-1.5">
@@ -502,9 +512,10 @@ function StepLog({
       step.id
     ),
     enabled: !notStarted && !didNotRun,
-    refetchInterval: isActivePipeline(pipeline.state)
-      ? PIPELINE_DETAIL_POLL_MS
-      : false,
+    refetchInterval: (query) =>
+      query.state.status !== "error" && isActivePipeline(pipeline.state)
+        ? PIPELINE_DETAIL_POLL_MS
+        : false,
   });
 
   // A step that just finished may have written lines since the last poll.

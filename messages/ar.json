@@ -583,7 +583,7 @@
       "restart": "إعادة التشغيل",
       "canceledToast": "أُلغي البناء #{number}",
       "restartedToast": "أُعيد تشغيل البناء #{number} باسم #{newNumber}",
-      "pipelineTitle": "خط المعالجة #{number}",
+      "pipelineTitle": "خط الأنابيب #{number}",
       "queued": "في الانتظار منذ",
       "started": "بدأ",
       "duration": "المدة",

@@ -146,7 +146,11 @@ export type ComponentPipelineDetail = Awaited<
   ReturnType<typeof getComponentPipeline>
 >;
 
-/** One pipeline with its workflows and steps; polled every 3 s while active. */
+/**
+ * One pipeline with its workflows and steps; polled every 3 s while active.
+ * A failed refetch keeps the old data, so polling stops on error (it resumes
+ * on window focus or a manual retry).
+ */
 export const componentPipelineQuery = (
   componentKey: string,
   branch: string,
@@ -157,7 +161,9 @@ export const componentPipelineQuery = (
     queryFn: () => getComponentPipeline(componentKey, branch, number),
     meta: { remoteProbe: true },
     refetchInterval: (query) =>
-      query.state.data && isActivePipeline(query.state.data.state)
+      query.state.status !== "error" &&
+      query.state.data &&
+      isActivePipeline(query.state.data.state)
         ? PIPELINE_DETAIL_POLL_MS
         : false,
   });

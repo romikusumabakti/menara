@@ -54,6 +54,9 @@ type Props = {
     servers: readonly { id: string; name: string }[];
     canChange: boolean;
   };
+  // Inside a DialogContent with grid-rows-[auto_minmax(0,1fr)_auto]: the
+  // fields scroll and the actions stay in view.
+  inDialog?: boolean;
 };
 
 // Create/edit form for a logical project (the parent of environments). Shared by
@@ -64,6 +67,7 @@ export function ProjectForm({
   onSuccess,
   onCancel,
   defaultServer,
+  inDialog = false,
 }: Props) {
   const t = useTranslations("projectForm");
   const tCommon = useTranslations("common");
@@ -183,8 +187,15 @@ export function ProjectForm({
   }
 
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)}>
-      <FieldGroup>
+    <form
+      onSubmit={form.handleSubmit(onSubmit)}
+      className={inDialog ? "contents" : "flex flex-col gap-7"}
+    >
+      <FieldGroup
+        className={
+          inDialog ? "-mx-6 min-h-0 w-auto overflow-y-auto px-6" : undefined
+        }
+      >
         <Controller
           name="name"
           control={form.control}
@@ -346,27 +357,27 @@ export function ProjectForm({
             )}
           />
         )}
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={handleCancel}
-            disabled={loading}
-          >
-            {tCommon("cancel")}
-          </Button>
-          <Button type="submit" disabled={loading}>
-            {mode.type === "edit"
-              ? loading
-                ? t("saving")
-                : t("saveChanges")
-              : loading
-                ? t("submitting")
-                : t("submit")}
-          </Button>
-        </div>
       </FieldGroup>
+
+      <div className="flex justify-end gap-2 pt-2">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={handleCancel}
+          disabled={loading}
+        >
+          {tCommon("cancel")}
+        </Button>
+        <Button type="submit" disabled={loading}>
+          {mode.type === "edit"
+            ? loading
+              ? t("saving")
+              : t("saveChanges")
+            : loading
+              ? t("submitting")
+              : t("submit")}
+        </Button>
+      </div>
     </form>
   );
 }

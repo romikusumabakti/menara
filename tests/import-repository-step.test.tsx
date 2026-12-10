@@ -359,9 +359,11 @@ describe("import repository step", () => {
     await click(button(i.sourceImport));
     await click(button(/acme\/billing-api/));
     expect(q('[role="alert"]')?.textContent).toBe(i.alreadyDeployed);
-    expect(field("sourceBranch")?.closest("form")?.hasAttribute("hidden")).toBe(
-      true
-    );
+    expect(
+      field("sourceBranch")
+        ?.closest('[data-slot="field-group"]')
+        ?.classList.contains("hidden")
+    ).toBe(true);
   });
 
   it("does not print undefined when a refusal carries no params", async () => {

@@ -502,195 +502,195 @@ export function TargetFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("createTitle")}</DialogTitle>
           <DialogDescription>{t("createDescription")}</DialogDescription>
         </DialogHeader>
-        {canImport && (
-          <div
-            role="group"
-            aria-label={tImport("sourceLabel")}
-            className="flex gap-2"
-          >
-            {(["project", "import"] as const).map((option) => (
-              <Button
-                key={option}
-                type="button"
-                size="sm"
-                variant={source === option ? "default" : "outline"}
-                aria-pressed={source === option}
-                onClick={() => setSource(option)}
+        <form onSubmit={form.handleSubmit(onSubmit)} className="contents">
+          <div className="-mx-6 min-h-0 overflow-y-auto px-6 flex flex-col gap-4">
+            {canImport && (
+              <div
+                role="group"
+                aria-label={tImport("sourceLabel")}
+                className="flex gap-2"
               >
-                {tImport(
-                  option === "project" ? "sourceProjects" : "sourceImport"
-                )}
-              </Button>
-            ))}
-          </div>
-        )}
-        {importBlocked && (
-          <p className="text-sm text-muted-foreground">
-            {tImport("noConnections")}
-          </p>
-        )}
-        {importing && (
-          <ImportRepositoryStep
-            environmentId={environment.id}
-            connections={importConnections}
-            targetedKeys={targetedKeys}
-            onImported={continueWith}
-          />
-        )}
-        <form
-          hidden={importing}
-          onSubmit={form.handleSubmit(onSubmit)}
-          className="flex flex-col gap-4"
-        >
-          <FieldGroup>
-            {failed ? (
-              <div className="flex flex-col items-start gap-2">
-                <p role="alert" className="text-sm text-destructive">
-                  {t("componentsLoadFailed")}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    void sources.refetch();
-                    void catalog.refetch();
-                  }}
-                >
-                  {t("componentsRetry")}
-                </Button>
+                {(["project", "import"] as const).map((option) => (
+                  <Button
+                    key={option}
+                    type="button"
+                    size="sm"
+                    variant={source === option ? "default" : "outline"}
+                    aria-pressed={source === option}
+                    onClick={() => setSource(option)}
+                  >
+                    {tImport(
+                      option === "project" ? "sourceProjects" : "sourceImport"
+                    )}
+                  </Button>
+                ))}
               </div>
-            ) : nothingToPick ? (
-              <p className="text-sm text-muted-foreground">{nothingToPick}</p>
-            ) : (
+            )}
+            {importBlocked && (
+              <p className="text-sm text-muted-foreground">
+                {tImport("noConnections")}
+              </p>
+            )}
+            {importing && (
+              <ImportRepositoryStep
+                environmentId={environment.id}
+                connections={importConnections}
+                targetedKeys={targetedKeys}
+                onImported={continueWith}
+              />
+            )}
+            <FieldGroup className={importing ? "hidden" : undefined}>
+              {failed ? (
+                <div className="flex flex-col items-start gap-2">
+                  <p role="alert" className="text-sm text-destructive">
+                    {t("componentsLoadFailed")}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      void sources.refetch();
+                      void catalog.refetch();
+                    }}
+                  >
+                    {t("componentsRetry")}
+                  </Button>
+                </div>
+              ) : nothingToPick ? (
+                <p className="text-sm text-muted-foreground">{nothingToPick}</p>
+              ) : (
+                <Controller
+                  name="componentKey"
+                  control={form.control}
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor="target-component">
+                        {t("component")}
+                      </FieldLabel>
+                      <SearchSelect
+                        id="target-component"
+                        invalid={fieldState.invalid}
+                        value={field.value || null}
+                        disabled={loading}
+                        options={(components ?? []).map((c) => ({
+                          value: c.componentKey,
+                          label: c.componentKey,
+                          hint: c.repoFullName,
+                          disabled: taken.has(c.componentKey),
+                        }))}
+                        onChange={(value) => {
+                          field.onChange(value ?? "");
+                          const picked = components?.find(
+                            (c) => c.componentKey === value
+                          );
+                          if (picked) {
+                            form.setValue("kind", componentTargetKind(picked));
+                          }
+                        }}
+                        placeholder={t("componentPlaceholder")}
+                      />
+                      <FieldDescription>{t("componentHint")}</FieldDescription>
+                      <FieldError errors={[fieldState.error]} />
+                    </Field>
+                  )}
+                />
+              )}
               <Controller
-                name="componentKey"
+                name="kind"
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="target-component">
-                      {t("component")}
-                    </FieldLabel>
-                    <SearchSelect
-                      id="target-component"
-                      invalid={fieldState.invalid}
-                      value={field.value || null}
-                      disabled={loading}
-                      options={(components ?? []).map((c) => ({
-                        value: c.componentKey,
-                        label: c.componentKey,
-                        hint: c.repoFullName,
-                        disabled: taken.has(c.componentKey),
-                      }))}
-                      onChange={(value) => {
-                        field.onChange(value ?? "");
-                        const picked = components?.find(
-                          (c) => c.componentKey === value
-                        );
-                        if (picked) {
-                          form.setValue("kind", componentTargetKind(picked));
-                        }
+                    <FieldLabel>{t("kind")}</FieldLabel>
+                    <RadioGroup
+                      aria-label={t("kind")}
+                      className="flex flex-wrap gap-4"
+                      value={field.value}
+                      onValueChange={(value) => {
+                        field.onChange(value);
+                        form.clearErrors();
                       }}
-                      placeholder={t("componentPlaceholder")}
-                    />
-                    <FieldDescription>{t("componentHint")}</FieldDescription>
+                    >
+                      {TARGET_KINDS.map((option) => (
+                        <label
+                          key={option}
+                          htmlFor={`target-kind-${option}`}
+                          className="flex items-center gap-2 text-sm"
+                        >
+                          <RadioGroupItem
+                            value={option}
+                            id={`target-kind-${option}`}
+                          />
+                          {t(kindLabelKey(option))}
+                        </label>
+                      ))}
+                    </RadioGroup>
                     <FieldError errors={[fieldState.error]} />
                   </Field>
                 )}
               />
-            )}
-            <Controller
-              name="kind"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel>{t("kind")}</FieldLabel>
-                  <RadioGroup
-                    aria-label={t("kind")}
-                    className="flex flex-wrap gap-4"
-                    value={field.value}
-                    onValueChange={(value) => {
-                      field.onChange(value);
-                      form.clearErrors();
-                    }}
-                  >
-                    {TARGET_KINDS.map((option) => (
-                      <label
-                        key={option}
-                        htmlFor={`target-kind-${option}`}
-                        className="flex items-center gap-2 text-sm"
-                      >
-                        <RadioGroupItem
-                          value={option}
-                          id={`target-kind-${option}`}
-                        />
-                        {t(kindLabelKey(option))}
-                      </label>
-                    ))}
-                  </RadioGroup>
-                  <FieldError errors={[fieldState.error]} />
-                </Field>
+              <Controller
+                name="serverId"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="target-server">
+                      {t("server")}
+                    </FieldLabel>
+                    <SearchSelect
+                      id="target-server"
+                      invalid={fieldState.invalid}
+                      value={field.value || null}
+                      onChange={(value) => field.onChange(value ?? "")}
+                      options={servers.map((server) => ({
+                        value: server.id,
+                        label: server.name,
+                      }))}
+                      placeholder={t("serverPlaceholder")}
+                    />
+                    <FieldDescription>{t("serverHint")}</FieldDescription>
+                    <FieldError errors={[fieldState.error]} />
+                  </Field>
+                )}
+              />
+              {text("sourceBranch", { placeholder: "kestrel/development" })}
+              {text(
+                "deployDir",
+                {
+                  placeholder:
+                    kind === "static" ? "/var/www/app" : "/opt/acme-accounting",
+                },
+                deployDirCopy(kind)
               )}
-            />
-            <Controller
-              name="serverId"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="target-server">{t("server")}</FieldLabel>
-                  <SearchSelect
-                    id="target-server"
-                    invalid={fieldState.invalid}
-                    value={field.value || null}
-                    onChange={(value) => field.onChange(value ?? "")}
-                    options={servers.map((server) => ({
-                      value: server.id,
-                      label: server.name,
-                    }))}
-                    placeholder={t("serverPlaceholder")}
-                  />
-                  <FieldDescription>{t("serverHint")}</FieldDescription>
-                  <FieldError errors={[fieldState.error]} />
-                </Field>
+              {kind === "compose" && (
+                <>
+                  {text("services", { placeholder: "backend, frontend" })}
+                  {text("tagVariable")}
+                  {text("preStartCommand")}
+                </>
               )}
-            />
-            {text("sourceBranch", { placeholder: "kestrel/development" })}
-            {text(
-              "deployDir",
-              {
-                placeholder:
-                  kind === "static" ? "/var/www/app" : "/opt/acme-accounting",
-              },
-              deployDirCopy(kind)
-            )}
-            {kind === "compose" && (
-              <>
-                {text("services", { placeholder: "backend, frontend" })}
-                {text("tagVariable")}
-                {text("preStartCommand")}
-              </>
-            )}
-            {kind === "jar" && (
-              <>
-                {text("jarName", { placeholder: "core-web-service.jar" })}
-                {text("systemdUnit", { placeholder: "core-web" })}
-              </>
-            )}
-            {kind !== "static" &&
-              text("healthUrl", {
-                inputMode: "url",
-                placeholder: "http://localhost:8080/health",
-              })}
-            {text("healthTimeoutSeconds", { inputMode: "numeric" })}
-            {toggle("autoDeploy")}
-            {kind === "compose" && toggle("backupBeforeDeploy")}
-          </FieldGroup>
-          <DialogFooter>
+              {kind === "jar" && (
+                <>
+                  {text("jarName", { placeholder: "core-web-service.jar" })}
+                  {text("systemdUnit", { placeholder: "core-web" })}
+                </>
+              )}
+              {kind !== "static" &&
+                text("healthUrl", {
+                  inputMode: "url",
+                  placeholder: "http://localhost:8080/health",
+                })}
+              {text("healthTimeoutSeconds", { inputMode: "numeric" })}
+              {toggle("autoDeploy")}
+              {kind === "compose" && toggle("backupBeforeDeploy")}
+            </FieldGroup>
+          </div>
+          <DialogFooter className={importing ? "hidden" : undefined}>
             <Button
               type="button"
               variant="outline"

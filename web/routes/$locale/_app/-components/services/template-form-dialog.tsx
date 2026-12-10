@@ -190,7 +190,7 @@ export function TemplateFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {template
@@ -199,11 +199,8 @@ export function TemplateFormDialog({
           </DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
-        <form
-          onSubmit={form.handleSubmit(onSubmit)}
-          className="flex flex-col gap-4"
-        >
-          <FieldGroup>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="contents">
+          <FieldGroup className="-mx-6 min-h-0 w-auto overflow-y-auto px-6">
             <Controller
               name="name"
               control={form.control}

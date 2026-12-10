@@ -206,114 +206,118 @@ export function RegisterServicesDialog({
         if (!next) reset();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("registerTitle")}</DialogTitle>
           <DialogDescription>{t("registerDescription")}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="flex flex-col gap-4">
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="register-connection">
-                {t("connection")}
-              </FieldLabel>
-              <SearchSelect
-                id="register-connection"
-                aria-label={t("connection")}
-                value={connection}
-                onChange={(value) => {
-                  setConnectionId(value);
-                  pickRepo(null);
-                }}
-                options={(connections.data ?? []).map((c) => ({
-                  value: c.id,
-                  label: c.name,
-                }))}
-                placeholder={t("connectionPlaceholder")}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="register-repository">
-                {t("repository")}
-              </FieldLabel>
-              <SearchSelect
-                id="register-repository"
-                aria-label={t("repository")}
-                value={repo?.forgeRemoteId ?? null}
-                disabled={connection === null || repos.isPending}
-                onChange={(value) =>
-                  pickRepo(
-                    repos.data?.find((r) => r.forgeRemoteId === value) ?? null
-                  )
-                }
-                options={(repos.data ?? []).map((r) => ({
-                  value: r.forgeRemoteId,
-                  label: r.fullName,
-                  hint: r.linkedComponentKey
-                    ? t("repoBuilds", { service: r.linkedComponentKey })
-                    : undefined,
-                }))}
-                placeholder={
-                  repos.isError
-                    ? t("reposFailed")
-                    : connection !== null && repos.isPending
-                      ? tCommon("loading")
-                      : t("repositoryPlaceholder")
-                }
-              />
-              {repo?.linkedComponentKey && (
-                <FieldDescription>
-                  {t("repoHasService", { service: repo.linkedComponentKey })}
-                </FieldDescription>
-              )}
-            </Field>
-            {repo &&
-              drafts.map((draft, index) => (
-                <ServiceDraftFields
-                  key={index}
-                  index={index}
-                  draft={draft}
-                  keyIssue={
-                    submitted
-                      ? keyTaken(draft.key)
-                        ? t("keyTaken")
-                        : issueOf(index, "componentKey")
-                      : undefined
-                  }
-                  issue={submitted ? issueOf(index) : undefined}
-                  onChange={(next) =>
-                    setDrafts((all) =>
-                      all.map((d, i) => (i === index ? next : d))
+        <form onSubmit={onSubmit} className="contents">
+          <div className="-mx-6 min-h-0 overflow-y-auto px-6 flex flex-col gap-4">
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="register-connection">
+                  {t("connection")}
+                </FieldLabel>
+                <SearchSelect
+                  id="register-connection"
+                  aria-label={t("connection")}
+                  value={connection}
+                  onChange={(value) => {
+                    setConnectionId(value);
+                    pickRepo(null);
+                  }}
+                  options={(connections.data ?? []).map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                  }))}
+                  placeholder={t("connectionPlaceholder")}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="register-repository">
+                  {t("repository")}
+                </FieldLabel>
+                <SearchSelect
+                  id="register-repository"
+                  aria-label={t("repository")}
+                  value={repo?.forgeRemoteId ?? null}
+                  disabled={connection === null || repos.isPending}
+                  onChange={(value) =>
+                    pickRepo(
+                      repos.data?.find((r) => r.forgeRemoteId === value) ?? null
                     )
                   }
-                  onRemove={
-                    drafts.length > 1
-                      ? () =>
-                          setDrafts((all) => all.filter((_, i) => i !== index))
-                      : undefined
+                  options={(repos.data ?? []).map((r) => ({
+                    value: r.forgeRemoteId,
+                    label: r.fullName,
+                    hint: r.linkedComponentKey
+                      ? t("repoBuilds", { service: r.linkedComponentKey })
+                      : undefined,
+                  }))}
+                  placeholder={
+                    repos.isError
+                      ? t("reposFailed")
+                      : connection !== null && repos.isPending
+                        ? tCommon("loading")
+                        : t("repositoryPlaceholder")
                   }
                 />
-              ))}
-            {repo && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="self-start"
-                onClick={() =>
-                  setDrafts((all) => [...all, newDraft(all, repo.fullName)])
-                }
-              >
-                <Plus data-icon="inline-start" />
-                {t("addService")}
-              </Button>
+                {repo?.linkedComponentKey && (
+                  <FieldDescription>
+                    {t("repoHasService", { service: repo.linkedComponentKey })}
+                  </FieldDescription>
+                )}
+              </Field>
+              {repo &&
+                drafts.map((draft, index) => (
+                  <ServiceDraftFields
+                    key={index}
+                    index={index}
+                    draft={draft}
+                    keyIssue={
+                      submitted
+                        ? keyTaken(draft.key)
+                          ? t("keyTaken")
+                          : issueOf(index, "componentKey")
+                        : undefined
+                    }
+                    issue={submitted ? issueOf(index) : undefined}
+                    onChange={(next) =>
+                      setDrafts((all) =>
+                        all.map((d, i) => (i === index ? next : d))
+                      )
+                    }
+                    onRemove={
+                      drafts.length > 1
+                        ? () =>
+                            setDrafts((all) =>
+                              all.filter((_, i) => i !== index)
+                            )
+                        : undefined
+                    }
+                  />
+                ))}
+              {repo && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="self-start"
+                  onClick={() =>
+                    setDrafts((all) => [...all, newDraft(all, repo.fullName)])
+                  }
+                >
+                  <Plus data-icon="inline-start" />
+                  {t("addService")}
+                </Button>
+              )}
+            </FieldGroup>
+            {serverError && (
+              <p role="alert" className="text-sm text-destructive">
+                {serverError}
+              </p>
             )}
-          </FieldGroup>
-          {serverError && (
-            <p role="alert" className="text-sm text-destructive">
-              {serverError}
-            </p>
-          )}
+          </div>
           <DialogFooter>
             <Button type="submit" disabled={!repo || busy}>
               {t("registerSubmit")}

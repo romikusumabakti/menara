@@ -106,7 +106,7 @@ export function ConnectionDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {editing ? t("editTitle") : t("addConnection")}
@@ -115,7 +115,7 @@ export function ConnectionDialog({
             {editing ? t("editDescription") : t("addDescription")}
           </DialogDescription>
         </DialogHeader>
-        <FieldGroup>
+        <FieldGroup className="-mx-6 min-h-0 w-auto overflow-y-auto px-6">
           {!editing && (
             <Field>
               <FieldLabel htmlFor="proxmox-api-url">{t("apiUrl")}</FieldLabel>

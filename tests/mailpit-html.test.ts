@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import {
   HTML_PRELUDE,
@@ -109,8 +110,19 @@ describe("withPrelude", () => {
     expect(HTML_PRELUDE).toContain("script-src 'none'");
     expect(HTML_PRELUDE).toContain('<base target="_blank">');
     expect(HTML_PRELUDE).toContain('content="no-referrer"');
+  });
+
+  it("prelude sets a 14px default", () => {
     expect(HTML_PRELUDE).toContain(
-      ":where(body){font-family:ui-sans-serif,system-ui,sans-serif}"
+      ":where(body){font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;line-height:1.5}"
     );
+  });
+
+  it("the email's own body size still wins", () => {
+    const doc = new DOMParser().parseFromString(
+      `${HTML_PRELUDE}<style>body{font-size:18px}</style><body>x</body>`,
+      "text/html"
+    );
+    expect(doc.defaultView?.getComputedStyle(doc.body).fontSize).toBe("18px");
   });
 });

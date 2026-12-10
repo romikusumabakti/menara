@@ -321,9 +321,7 @@ export function MockTimeApi({
 
       <AdvancedCard>
         <FieldSet className="gap-3">
-          <FieldLegend variant="label" className="mb-0">
-            {t("freeze.title")}
-          </FieldLegend>
+          <FieldLegend variant="label">{t("freeze.title")}</FieldLegend>
           <FieldDescription>{t("freeze.description")}</FieldDescription>
           <Button
             variant="outline"

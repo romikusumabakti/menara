@@ -52,9 +52,7 @@ export function AdvanceFields({
       className="gap-3"
       aria-describedby={disabledReason ? reasonId : undefined}
     >
-      <FieldLegend variant="label" className="mb-0">
-        {t("advance.title")}
-      </FieldLegend>
+      <FieldLegend variant="label">{t("advance.title")}</FieldLegend>
       <FieldDescription>{description}</FieldDescription>
       <FieldGroup className="flex-row items-end gap-2 flex-wrap">
         <Field className="w-28">

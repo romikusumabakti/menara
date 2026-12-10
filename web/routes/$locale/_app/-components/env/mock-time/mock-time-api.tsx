@@ -347,6 +347,7 @@ export function MockTimeApi({
                 setMinute(m);
               }}
               idPrefix="mock-time-api"
+              fit
             />
             <div className="flex gap-2">
               <Button onClick={onTravel} disabled={anyPending}>

@@ -986,12 +986,12 @@
       "inSync": "In sync with real time"
     },
     "target": {
-      "title": "Target date & time",
-      "description": "Travel jumps there and keeps the clock running. Freeze stops it there."
+      "title": "Set date & time",
+      "description": "Travel jumps there and keeps the clock running. Freeze stops it there.",
+      "descriptionLegacy": "Jump to the selected date and time. The clock keeps running from there."
     },
     "travel": {
       "title": "Travel",
-      "description": "Jump to the selected date and time. The clock keeps running from there.",
       "submit": "Travel",
       "submitting": "Traveling…",
       "confirm": "Travel to {dateTime}? The clock will resume running from there.",

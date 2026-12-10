@@ -986,12 +986,12 @@
       "inSync": "Sincronizado con la hora real"
     },
     "target": {
-      "title": "Fecha y hora objetivo",
-      "description": "Viajar salta allí y el reloj sigue corriendo. Congelar lo detiene allí."
+      "title": "Establecer fecha y hora",
+      "description": "Viajar salta allí y el reloj sigue corriendo. Congelar lo detiene allí.",
+      "descriptionLegacy": "Salta a la fecha y hora seleccionadas. El reloj sigue corriendo desde ahí."
     },
     "travel": {
       "title": "Viajar",
-      "description": "Salta a la fecha y hora seleccionadas. El reloj sigue corriendo desde ahí.",
       "submit": "Viajar",
       "submitting": "Viajando…",
       "confirm": "¿Viajar a {dateTime}? El reloj seguirá corriendo desde ahí.",

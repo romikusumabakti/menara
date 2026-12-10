@@ -986,12 +986,12 @@
       "inSync": "Sama dengan waktu nyata"
     },
     "target": {
-      "title": "Tanggal & waktu target",
-      "description": "Travel melompat ke sana dan clock tetap berjalan. Bekukan menghentikan clock di sana."
+      "title": "Atur tanggal & waktu",
+      "description": "Travel melompat ke sana dan clock tetap berjalan. Bekukan menghentikan clock di sana.",
+      "descriptionLegacy": "Lompat ke tanggal dan waktu yang dipilih. Clock tetap berjalan dari sana."
     },
     "travel": {
       "title": "Travel",
-      "description": "Lompat ke tanggal dan waktu yang dipilih. Clock tetap berjalan dari sana.",
       "submit": "Travel",
       "submitting": "Memproses…",
       "confirm": "Travel ke {dateTime}? Clock akan tetap berjalan dari sana.",

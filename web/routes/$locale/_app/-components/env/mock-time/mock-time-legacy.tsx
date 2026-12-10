@@ -212,8 +212,8 @@ export function MockTimeLegacy({
 
       <Card>
         <CardHeader>
-          <CardTitle>{t("travel.title")}</CardTitle>
-          <CardDescription>{t("travel.description")}</CardDescription>
+          <CardTitle>{t("target.title")}</CardTitle>
+          <CardDescription>{t("target.descriptionLegacy")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <Alert>
@@ -231,6 +231,7 @@ export function MockTimeLegacy({
                 setMinute(m);
               }}
               idPrefix="mock-time-legacy"
+              fit
             />
             <Button onClick={onTravel} disabled={anyPending}>
               <CalendarClock data-icon="inline-start" />

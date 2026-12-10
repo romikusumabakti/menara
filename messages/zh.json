@@ -986,12 +986,12 @@
       "inSync": "与真实时间一致"
     },
     "target": {
-      "title": "目标日期和时间",
-      "description": "时间旅行会跳转到该时间并继续运行；冻结会让时钟停在该时间。"
+      "title": "设置日期和时间",
+      "description": "时间旅行会跳转到该时间并继续运行；冻结会让时钟停在该时间。",
+      "descriptionLegacy": "跳转到所选日期和时间。时钟将从该时间继续运行。"
     },
     "travel": {
       "title": "时间旅行",
-      "description": "跳转到所选日期和时间。时钟将从该时间继续运行。",
       "submit": "旅行",
       "submitting": "处理中…",
       "confirm": "旅行到 {dateTime}？时钟将从那里继续运行。",

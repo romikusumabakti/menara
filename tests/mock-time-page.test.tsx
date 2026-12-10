@@ -340,6 +340,21 @@ describe("mock-time clock forms", () => {
       ]);
     });
 
+    it(`set date card title is shared (${mode})`, async () => {
+      const el = await renderClock(mode);
+      expect(
+        cards(el)[1]?.querySelector("[data-slot=card-title]")?.textContent
+      ).toBe(messages.mockTime.target.title);
+    });
+
+    it(`the date field is not stretched (${mode})`, async () => {
+      const el = await renderClock(mode);
+      const field = el
+        .querySelector("[id$=-date]")
+        ?.closest("[data-slot=field]");
+      expect(field?.className).not.toContain("flex-1");
+    });
+
     it(`step row disabled without clock control (${mode})`, async () => {
       clockApi.clock.frozen = true;
       const el = await renderClock(mode, "viewer");

@@ -1001,9 +1001,8 @@
     },
     "freeze": {
       "title": "Freeze",
-      "description": "Stop the clock where it is right now.",
-      "submitAt": "Freeze",
-      "submitNow": "Freeze at current time",
+      "submitAt": "Freeze at",
+      "submitNow": "Freeze",
       "submitting": "Freezing…",
       "confirmAt": "Freeze the clock at {dateTime}?",
       "confirmNow": "Freeze the clock at its current time?",
@@ -1013,8 +1012,6 @@
     },
     "advance": {
       "title": "Advance",
-      "description": "Shift the frozen clock forward or backward. Only available while frozen.",
-      "descriptionLegacy": "Shift the backend server clock forward (or backward) relative to its current time. Restarts the backend.",
       "amountLabel": "Amount",
       "unitLabel": "Unit",
       "forward": "Forward",
@@ -1029,7 +1026,6 @@
       "confirmLegacy": "Advance the backend server clock by {duration} and restart the backend service? Anything else running on that server will also see the new time.",
       "successTitle": "Clock advanced",
       "successDescription": "Clock is now at {dateTime}.",
-      "notFrozen": "The clock must be frozen first before you can advance it.",
       "amountInvalid": "Enter a positive amount."
     },
     "reset": {
@@ -1053,8 +1049,14 @@
       "title": "Time Mocking API",
       "description": "REST API reference for controlling system time in testing environments."
     },
-    "advancedOptions": "Advanced options",
-    "via": "via {mode}"
+    "via": "via {mode}",
+    "resume": {
+      "title": "Resume",
+      "submit": "Resume",
+      "submitting": "Resuming…",
+      "confirm": "Resume the clock from {dateTime}? It keeps running from there.",
+      "successTitle": "Clock resumed"
+    }
   },
   "dateTime": {
     "dateLabel": "Date",

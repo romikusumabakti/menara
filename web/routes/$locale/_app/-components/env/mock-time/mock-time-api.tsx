@@ -1,4 +1,4 @@
-import { Clock, Snowflake } from "lucide-react";
+import { CalendarClock, Play, Snowflake } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -14,12 +14,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  FieldDescription,
-  FieldLegend,
-  FieldSeparator,
-  FieldSet,
-} from "@/components/ui/field";
-import {
   browserTimeZone,
   DATE_TIME,
   DATE_TIME_SECONDS,
@@ -34,7 +28,6 @@ import {
   travelClock,
 } from "@/web/api/mock-time";
 import { AdvanceFields } from "./advance-fields";
-import { AdvancedCard } from "./advanced-card";
 import { ClockCard } from "./clock-card";
 import {
   type AdvanceDirection,
@@ -69,6 +62,7 @@ export function MockTimeApi({
     | `advance:${AdvanceDirection}`
     | "reset"
     | "refresh"
+    | "resume"
   >(null);
 
   const [advanceAmount, setAdvanceAmount] = React.useState<string>("1");
@@ -199,6 +193,27 @@ export function MockTimeApi({
     }
   }
 
+  // The API has no unfreeze: traveling to the frozen instant resumes the
+  // clock from there.
+  async function onResume() {
+    if (!clock) return;
+    const frozenLabel = format.dateTime(new Date(clock.now), DATE_TIME_SECONDS);
+    const ok = await dialog.confirm({
+      title: t("resume.title"),
+      description: t("resume.confirm", { dateTime: frozenLabel }),
+      confirmText: t("resume.submit"),
+      cancelText: tCommon("cancel"),
+    });
+    if (!ok) return;
+    setPendingAction("resume");
+    try {
+      const result = await travelClock(environment.id, clock.now);
+      handleResult(result, { title: t("resume.successTitle") });
+    } finally {
+      setPendingAction(null);
+    }
+  }
+
   async function onAdvance(direction: AdvanceDirection) {
     const amount = Number(advanceAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -276,6 +291,43 @@ export function MockTimeApi({
         resetting={pendingAction === "reset"}
         onRefresh={() => refreshClock(false)}
         onReset={onReset}
+        controls={
+          isFrozen ? (
+            <>
+              <AdvanceFields
+                idPrefix="api"
+                amount={advanceAmount}
+                unit={advanceUnit}
+                disabled={anyPending}
+                submitting={advancing}
+                onAmountChange={setAdvanceAmount}
+                onUnitChange={setAdvanceUnit}
+                onSubmit={onAdvance}
+              />
+              <Button
+                variant="outline"
+                onClick={onResume}
+                disabled={anyPending}
+              >
+                <Play data-icon="inline-start" />
+                {pendingAction === "resume"
+                  ? t("resume.submitting")
+                  : t("resume.submit")}
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="outline"
+              onClick={onFreezeNow}
+              disabled={anyPending}
+            >
+              <Snowflake data-icon="inline-start" />
+              {pendingAction === "freezeNow"
+                ? t("freeze.submitting")
+                : t("freeze.submitNow")}
+            </Button>
+          )
+        }
       />
 
       <Card>
@@ -298,7 +350,7 @@ export function MockTimeApi({
             />
             <div className="flex gap-2">
               <Button onClick={onTravel} disabled={anyPending}>
-                <Clock data-icon="inline-start" />
+                <CalendarClock data-icon="inline-start" />
                 {pendingAction === "travel"
                   ? t("travel.submitting")
                   : t("travel.submit")}
@@ -318,39 +370,6 @@ export function MockTimeApi({
           <BrowserZoneHint />
         </CardContent>
       </Card>
-
-      <AdvancedCard>
-        <FieldSet className="gap-3">
-          <FieldLegend variant="label">{t("freeze.title")}</FieldLegend>
-          <FieldDescription>{t("freeze.description")}</FieldDescription>
-          <Button
-            variant="outline"
-            className="self-start"
-            onClick={onFreezeNow}
-            disabled={anyPending}
-          >
-            <Snowflake data-icon="inline-start" />
-            {pendingAction === "freezeNow"
-              ? t("freeze.submitting")
-              : t("freeze.submitNow")}
-          </Button>
-        </FieldSet>
-        <FieldSeparator />
-        <AdvanceFields
-          idPrefix="api"
-          description={t("advance.description")}
-          disabledReason={
-            !isFrozen && clock ? t("advance.notFrozen") : undefined
-          }
-          amount={advanceAmount}
-          unit={advanceUnit}
-          disabled={!isFrozen || anyPending}
-          submitting={advancing}
-          onAmountChange={setAdvanceAmount}
-          onUnitChange={setAdvanceUnit}
-          onSubmit={onAdvance}
-        />
-      </AdvancedCard>
     </div>
   );
 }

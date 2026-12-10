@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectRoleProvider } from "@/components/project-role";
+import type { ProjectRole } from "@/lib/permissions";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import messages from "../messages/en.json";
 
@@ -205,7 +206,7 @@ describe("mock-time page", () => {
 type Mode = "api" | "legacy";
 
 // A project role that may control the clock.
-const CLOCK_ROLE = "engineer";
+const CLOCK_ROLE: ProjectRole = "engineer";
 
 const environment = {
   id: ENV,
@@ -214,7 +215,7 @@ const environment = {
   services: [{ role: "backend", serviceName: "acme-api" }],
 } as unknown as EnvironmentWithServers;
 
-async function renderClock(mode: Mode, role: string = CLOCK_ROLE) {
+async function renderClock(mode: Mode, role: ProjectRole = CLOCK_ROLE) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -255,10 +256,6 @@ async function click(button: HTMLElement) {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-}
-
-async function openAdvanced(el: HTMLElement) {
-  await click(buttonNamed(el, messages.mockTime.advancedOptions));
 }
 
 const cards = (el: HTMLElement) =>
@@ -322,30 +319,11 @@ describe("mock-time clock forms", () => {
       );
     });
 
-    it(`no card inside a card (${mode})`, async () => {
+    it(`two cards, no card inside a card (${mode})`, async () => {
       const el = await renderClock(mode);
-      await openAdvanced(el);
       expect(el.querySelector("[data-slot=card] [data-slot=card]")).toBeNull();
-      expect(cards(el)).toHaveLength(3);
-    });
-
-    it(`renders Clock, Travel and Advanced cards in order (${mode})`, async () => {
-      const el = await renderClock(mode);
-      const [clock, travel, advanced] = cards(el);
-      expect(clock?.textContent).toContain(messages.mockTime.clockState.title);
-      expect(clock?.textContent).toContain(
-        mode === "api"
-          ? messages.mockTime.modeApi
-          : messages.mockTime.modeLegacy
-      );
-      expect(travel?.querySelector("[id$=-date]")).not.toBeNull();
-      expect(advanced?.textContent).toContain(
-        messages.mockTime.advancedOptions
-      );
-      // Advanced starts collapsed.
-      expect(advanced?.textContent).not.toContain(
-        messages.mockTime.advance.amountLabel
-      );
+      expect(cards(el)).toHaveLength(2);
+      expect(cards(el)[1]?.querySelector("[id$=-date]")).not.toBeNull();
     });
 
     it(`clock card actions (${mode})`, async () => {
@@ -353,7 +331,6 @@ describe("mock-time clock forms", () => {
       const action = cards(el)[0]?.querySelector<HTMLElement>(
         "[data-slot=card-action]"
       );
-      expect(action).not.toBeNull();
       const names = [...(action?.querySelectorAll("button") ?? [])].map((b) =>
         b.textContent?.trim()
       );
@@ -362,7 +339,57 @@ describe("mock-time clock forms", () => {
         messages.mockTime.reset.submit,
       ]);
     });
+
+    it(`step row disabled without clock control (${mode})`, async () => {
+      clockApi.clock.frozen = true;
+      const el = await renderClock(mode, "viewer");
+      expect(buttonNamed(el, messages.mockTime.advance.forward).disabled).toBe(
+        true
+      );
+    });
   }
+
+  it("running API clock offers Freeze, not Step", async () => {
+    const el = await renderClock("api");
+    const clock = cards(el)[0] as HTMLElement;
+    expect(buttonNamed(clock, messages.mockTime.freeze.submitNow)).toBeTruthy();
+    expect(el.querySelector("#api-advance-amount")).toBeNull();
+    expect(buttonNames(el)).not.toContain(messages.mockTime.resume.submit);
+  });
+
+  it("frozen API clock offers Step and Resume", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    const clock = cards(el)[0] as HTMLElement;
+    expect(
+      clock.querySelector<HTMLInputElement>("#api-advance-amount")?.disabled
+    ).toBe(false);
+    expect(buttonNamed(clock, messages.mockTime.advance.forward).disabled).toBe(
+      false
+    );
+    expect(buttonNamed(clock, messages.mockTime.resume.submit)).toBeTruthy();
+    expect(buttonNames(clock)).not.toContain(
+      messages.mockTime.freeze.submitNow
+    );
+  });
+
+  it("resume travels to the frozen instant", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    await click(buttonNamed(el, messages.mockTime.resume.submit));
+    expect(clockApi.travelClock).toHaveBeenLastCalledWith(
+      ENV,
+      "2026-12-10T08:00:00.000Z"
+    );
+  });
+
+  it("legacy shows Step always and no Freeze", async () => {
+    const el = await renderClock("legacy");
+    const clock = cards(el)[0] as HTMLElement;
+    expect(clock.querySelector("#legacy-advance-amount")).not.toBeNull();
+    expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitAt);
+    expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
+  });
 
   it("legacy notice is not destructive", async () => {
     const el = await renderClock("legacy");
@@ -379,48 +406,7 @@ describe("mock-time clock forms", () => {
     expect(el.querySelector("[data-slot=alert]")).toBeNull();
   });
 
-  it("advance disabled while running", async () => {
-    const el = await renderClock("api");
-    await openAdvanced(el);
-    const amount = el.querySelector<HTMLInputElement>("#api-advance-amount");
-    expect(amount?.disabled).toBe(true);
-    expect(buttonNamed(el, messages.mockTime.advance.forward).disabled).toBe(
-      true
-    );
-    expect(buttonNamed(el, messages.mockTime.advance.backward).disabled).toBe(
-      true
-    );
-    const descriptions = [
-      ...el.querySelectorAll("[data-slot=field-description]"),
-    ].map((d) => d.textContent);
-    expect(descriptions).toContain(messages.mockTime.advance.notFrozen);
-  });
-
-  it("advance enabled while frozen", async () => {
-    clockApi.clock.frozen = true;
-    const el = await renderClock("api");
-    await openAdvanced(el);
-    expect(
-      el.querySelector<HTMLInputElement>("#api-advance-amount")?.disabled
-    ).toBe(false);
-    expect(buttonNamed(el, messages.mockTime.advance.forward).disabled).toBe(
-      false
-    );
-    expect(el.textContent).not.toContain(messages.mockTime.advance.notFrozen);
-  });
-
-  it("legacy has no freeze", async () => {
-    const el = await renderClock("legacy");
-    await openAdvanced(el);
-    const names = [...el.querySelectorAll("button")].map((b) =>
-      b.textContent?.trim()
-    );
-    expect(names).not.toContain(messages.mockTime.freeze.submitAt);
-    expect(names).not.toContain(messages.mockTime.freeze.submitNow);
-  });
-
-  it("API travel, freeze, advance and reset send the same payloads", async () => {
-    clockApi.clock.frozen = true;
+  it("API travel and freeze send the same payloads", async () => {
     const el = await renderClock("api");
     await click(buttonNamed(el, messages.mockTime.travel.submit));
     expect(clockApi.travelClock).toHaveBeenCalledWith(
@@ -432,9 +418,13 @@ describe("mock-time clock forms", () => {
       ENV,
       expect.stringMatching(ISO_MINUTE)
     );
-    await openAdvanced(el);
     await click(buttonNamed(el, messages.mockTime.freeze.submitNow));
     expect(clockApi.freezeClock).toHaveBeenLastCalledWith(ENV, null);
+  });
+
+  it("API step and reset send the same payloads", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
     await click(buttonNamed(el, messages.mockTime.advance.forward));
     expect(clockApi.advanceClock).toHaveBeenLastCalledWith(ENV, "PT1H");
     await click(buttonNamed(el, messages.mockTime.advance.backward));
@@ -459,7 +449,6 @@ describe("mock-time clock forms", () => {
       ENV,
       expect.stringMatching(ISO_MINUTE)
     );
-    await openAdvanced(el);
     await click(buttonNamed(el, messages.mockTime.advance.forward));
     expect(clockApi.advanceClockLegacy).toHaveBeenLastCalledWith(ENV, "PT1H");
     await click(buttonNamed(el, messages.mockTime.advance.backward));

@@ -1001,9 +1001,8 @@
     },
     "freeze": {
       "title": "Bekukan",
-      "description": "Hentikan clock di waktunya saat ini.",
-      "submitAt": "Bekukan",
-      "submitNow": "Bekukan di waktu sekarang",
+      "submitAt": "Bekukan di",
+      "submitNow": "Bekukan",
       "submitting": "Membekukan…",
       "confirmAt": "Bekukan clock di {dateTime}?",
       "confirmNow": "Bekukan clock di waktu sekarang?",
@@ -1013,8 +1012,6 @@
     },
     "advance": {
       "title": "Advance",
-      "description": "Geser clock yang sedang dibekukan maju atau mundur. Hanya tersedia saat dibekukan.",
-      "descriptionLegacy": "Geser jam server backend maju (atau mundur) relatif terhadap waktu saat ini. Akan me-restart backend.",
       "amountLabel": "Jumlah",
       "unitLabel": "Satuan",
       "forward": "Maju",
@@ -1029,7 +1026,6 @@
       "confirmLegacy": "Geser jam server backend sebesar {duration} dan restart service backend? Aplikasi lain di server tersebut juga akan ikut terpengaruh.",
       "successTitle": "Clock digeser",
       "successDescription": "Clock sekarang di {dateTime}.",
-      "notFrozen": "Clock harus dibekukan dulu sebelum bisa di-advance.",
       "amountInvalid": "Masukkan jumlah positif."
     },
     "reset": {
@@ -1053,8 +1049,14 @@
       "title": "Time Mocking API",
       "description": "Referensi REST API untuk mengontrol waktu sistem di lingkungan testing."
     },
-    "advancedOptions": "Opsi lanjutan",
-    "via": "via {mode}"
+    "via": "via {mode}",
+    "resume": {
+      "title": "Lanjutkan",
+      "submit": "Lanjutkan",
+      "submitting": "Melanjutkan…",
+      "confirm": "Lanjutkan clock dari {dateTime}? Clock tetap berjalan dari sana.",
+      "successTitle": "Clock dilanjutkan"
+    }
   },
   "dateTime": {
     "dateLabel": "Tanggal",

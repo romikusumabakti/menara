@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Clock, TriangleExclamationPoint } from "lucide-react";
+import { CalendarClock, TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -25,7 +25,6 @@ import {
   resetClockLegacy,
 } from "@/web/api/mock-time";
 import { AdvanceFields } from "./advance-fields";
-import { AdvancedCard } from "./advanced-card";
 import { ClockCard } from "./clock-card";
 import {
   type AdvanceDirection,
@@ -197,6 +196,18 @@ export function MockTimeLegacy({
         resetting={pendingAction === "reset"}
         onRefresh={() => void refreshClock()}
         onReset={onReset}
+        controls={
+          <AdvanceFields
+            idPrefix="legacy"
+            amount={advanceAmount}
+            unit={advanceUnit}
+            disabled={anyPending}
+            submitting={advancing}
+            onAmountChange={setAdvanceAmount}
+            onUnitChange={setAdvanceUnit}
+            onSubmit={onAdvance}
+          />
+        }
       />
 
       <Card>
@@ -222,7 +233,7 @@ export function MockTimeLegacy({
               idPrefix="mock-time-legacy"
             />
             <Button onClick={onTravel} disabled={anyPending}>
-              <Clock data-icon="inline-start" />
+              <CalendarClock data-icon="inline-start" />
               {pendingAction === "travel"
                 ? t("travel.submitting")
                 : t("travel.submit")}
@@ -231,20 +242,6 @@ export function MockTimeLegacy({
           <BrowserZoneHint />
         </CardContent>
       </Card>
-
-      <AdvancedCard>
-        <AdvanceFields
-          idPrefix="legacy"
-          description={t("advance.descriptionLegacy")}
-          amount={advanceAmount}
-          unit={advanceUnit}
-          disabled={anyPending}
-          submitting={advancing}
-          onAmountChange={setAdvanceAmount}
-          onUnitChange={setAdvanceUnit}
-          onSubmit={onAdvance}
-        />
-      </AdvancedCard>
     </div>
   );
 }

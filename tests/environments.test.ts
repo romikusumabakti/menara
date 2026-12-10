@@ -301,7 +301,7 @@ describe("changedInfraFields", () => {
   const unchanged = {
     projectId: "22222222-2222-2222-2222-222222222222",
     name: "Demo renamed",
-    kind: "qa" as const,
+    kind: "dev" as const,
     ownerId: "66666666-6666-6666-6666-666666666666",
     dbServerId: "db",
     dbServiceType: "docker" as const,

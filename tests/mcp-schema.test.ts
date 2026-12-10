@@ -48,10 +48,8 @@ describe("the MCP schema", () => {
 
   it("adds demo to environment kinds", () => {
     expect(environmentKindEnum.enumValues).toEqual([
-      "qa",
       "dev",
       "release",
-      "sandbox",
       "prod",
       "demo",
     ]);

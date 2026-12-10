@@ -7,7 +7,7 @@ import { byProjectAndSlug, operationAction } from "./operation";
 
 // Service control as an action. A stop takes the service down until someone
 // starts it again, so it interrupts (spec Goal 1 b) and waits for the
-// person's approval; restart and start run without one on dev/qa/sandbox.
+// person's approval; restart and start run without one on dev.
 
 export const SERVICE_ACTIONS: AnyActionDefinition[] = [
   operationAction({

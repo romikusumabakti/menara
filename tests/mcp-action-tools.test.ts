@@ -270,7 +270,7 @@ beforeEach(() => {
   state.tables = new Map<unknown, Row[]>([
     [schema.deployTargets, [{ id: TARGET_ID, componentKey: "acme-api" }]],
   ]);
-  useEnvironment("qa");
+  useEnvironment("dev");
   approvals.rows = [];
   approvals.next = 1;
   invalidateMcpEnabled();
@@ -1220,7 +1220,7 @@ describe("MCP tools from the action registry", () => {
     );
   });
 
-  it("deploys on a qa environment at once, asking nothing", async () => {
+  it("deploys on a dev environment at once, asking nothing", async () => {
     const onElicit = vi.fn(async () => "accept" as const);
     const client = await connect("modern-url", onElicit);
     const result = await client.callTool(DEPLOY);
@@ -1375,7 +1375,7 @@ describe("MCP tools from the action registry", () => {
     useEnvironment("prod");
     const client = await connect("modern-plain");
     const prod = await client.callTool(DEPLOY);
-    useEnvironment("qa");
+    useEnvironment("dev");
     const unknown = await client.callTool({
       ...DEPLOY,
       arguments: { ...DEPLOY.arguments, projectKey: "NOPE" },

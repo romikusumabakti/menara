@@ -215,7 +215,7 @@ beforeEach(() => {
   state.activity = [];
   state.tables = new Map<unknown, Row[]>([
     [schema.runs, [{ kind: "backup", projectKey: "ACME", slug: "qa" }]],
-    [schema.environments, [environmentRow("qa")]],
+    [schema.environments, [environmentRow("dev")]],
   ]);
   invalidateMcpEnabled();
   resetGrantUsageThrottle();

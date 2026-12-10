@@ -12,7 +12,7 @@ import { CodedHTTPException } from "@/server/errors";
 // clients were given before (tests/fixtures/agent-tools-2026-12-07.json,
 // dumped from the MCP server and the Assistant tool set before the
 // migration), and the classification follows the approval rule: only a
-// service stop asks on dev/qa/sandbox. list_tables and query_database have
+// service stop asks on dev. list_tables and query_database have
 // since become DB client actions (Ruling 3): same names, new descriptions,
 // inputs and classification. The cores the actions call are the
 // MCP tools' (their own suites cover them); here they are stubbed where a
@@ -175,7 +175,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.tables = new Map<unknown, Row[]>([
     // One environment row answers both the kind and the project lookups.
-    [schema.environments, [{ kind: "qa", projectId: ACME_ID }]],
+    [schema.environments, [{ kind: "dev", projectId: ACME_ID }]],
   ]);
 });
 
@@ -681,7 +681,7 @@ describe("the classification of the 45 tools", () => {
     expect(action.risk).toBe(expected.risk);
     expect(action.environment).toBe(expected.environment);
     expect(action.strong).toBe(false);
-    for (const kind of ["dev", "qa", "sandbox"] satisfies EnvironmentKind[]) {
+    for (const kind of ["dev"] satisfies EnvironmentKind[]) {
       expect(
         needsApproval(action, inputFor(name), { kind }, engineer),
         `${name} on ${kind}`

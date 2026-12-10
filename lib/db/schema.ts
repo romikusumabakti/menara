@@ -98,13 +98,12 @@ export const jiraSyncStatusEnum = pgEnum("jira_sync_status", [
   "failed",
 ]);
 // Why an environment exists — lets the grid/switcher label the 1..N deployments
-// of a project by purpose (a QA's own copy, a frontend dev's, a devops sandbox)
-// instead of an opaque host suffix.
+// of a project by purpose (a dev copy, a release candidate, production)
+// instead of an opaque host suffix. `dev` covers every disposable copy (the
+// former qa and sandbox kinds).
 export const environmentKindEnum = pgEnum("environment_kind", [
-  "qa",
   "dev",
   "release",
-  "sandbox",
   "prod",
   // A client-facing demo copy. Agents may read it; every agent change to it
   // (a deploy included) waits for the person's approval

@@ -25,7 +25,7 @@ export function agentEnvironmentReadOnly(
   return new CodedHTTPException(
     409,
     "agentEnvironmentReadOnly",
-    "Agents may change only dev, qa, sandbox and (with an approval) demo environments. Use the web UI for this one.",
+    "Agents may change only dev and (with an approval) demo environments. Use the web UI for this one.",
     { kind: kind ?? "unset" }
   );
 }

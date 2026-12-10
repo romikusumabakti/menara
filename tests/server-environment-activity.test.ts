@@ -355,7 +355,7 @@ describe("environment.created", () => {
         id: ENV_ID,
         name: "ACME Staging",
         projectId: PROJECT_A,
-        kind: "qa",
+        kind: "dev",
         ownerId: OWNER_A,
       },
     ]);
@@ -371,7 +371,7 @@ describe("environment.created", () => {
     const result = await createEnvironment({
       projectId: PROJECT_A,
       name: "ACME Staging",
-      kind: "qa",
+      kind: "dev",
       hasDatabase: false,
       hasFrontend: false,
       backendServerId: SERVER_ID,
@@ -390,7 +390,7 @@ describe("environment.created", () => {
         data: {
           environment: "ACME Staging",
           project: "ACME Alpha",
-          kind: "qa",
+          kind: "dev",
           owner: "Rina",
         },
       },

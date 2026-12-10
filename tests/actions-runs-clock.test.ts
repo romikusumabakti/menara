@@ -27,7 +27,7 @@ const SECRET = "s3cr3t-value";
 
 type Row = Record<string, unknown>;
 const state = vi.hoisted(() => ({
-  kind: "qa" as string | null,
+  kind: "dev" as string | null,
   activity: [] as Record<string, unknown>[],
   rows: {} as Record<string, Row[]>,
   updated: [] as string[],
@@ -185,7 +185,7 @@ const fetchMock = vi.fn(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("fetch", fetchMock);
-  state.kind = "qa";
+  state.kind = "dev";
   state.activity = [];
   state.rows = {};
   state.updated = [];
@@ -369,7 +369,7 @@ describe("the run and clock actions", () => {
       expect(actionScope(def)).toBe(
         expected.risk === "read" ? "read" : "issues:write"
       );
-      expect(needsApproval(def, input, { kind: "qa" }, qa)).toEqual({
+      expect(needsApproval(def, input, { kind: "dev" }, qa)).toEqual({
         needed: false,
         reasons: [],
       });
@@ -511,7 +511,7 @@ describe("running the run and clock actions", () => {
     const def = action("clock.get");
     await def.run(viewer, def.input.parse(where), {
       via: VIA,
-      environment: { id: OTHER_ENV_ID, kind: "qa" },
+      environment: { id: OTHER_ENV_ID, kind: "dev" },
     });
     expect(environments.loadEnvironmentWithServers).toHaveBeenCalledWith(
       OTHER_ENV_ID

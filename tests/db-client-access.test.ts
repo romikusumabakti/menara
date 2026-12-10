@@ -37,26 +37,18 @@ function scope(orgRole: OrgRole, member = true): AccessScope {
   };
 }
 
-const KINDS = [
-  "dev",
-  "qa",
-  "sandbox",
-  "demo",
-  "release",
-  "prod",
-  null,
-] as const;
+const KINDS = ["dev", "demo", "release", "prod", null] as const;
 
 // biome-ignore format: one row per role, columns in KINDS order
 const MATRIX: [OrgRole, string[]][] = [
-  ["admin",    ["full", "full", "full", "full", "full", "full", "full"]],
-  ["infra",    ["full", "full", "full", "full", "full", "full", "full"]],
-  ["engineer", ["full", "full", "full", "full", "read", "read", "read"]],
-  ["qa",       ["data", "data", "data", "data", "read", "read", "read"]],
-  ["ba",       ["data", "data", "data", "data", "read", "read", "read"]],
-  ["pm",       ["data", "data", "data", "data", "read", "read", "read"]],
-  ["observer", ["none", "none", "none", "none", "none", "none", "none"]],
-  ["staff",    ["none", "none", "none", "none", "none", "none", "none"]],
+  ["admin",    ["full", "full", "full", "full", "full"]],
+  ["infra",    ["full", "full", "full", "full", "full"]],
+  ["engineer", ["full", "full", "read", "read", "read"]],
+  ["qa",       ["data", "data", "read", "read", "read"]],
+  ["ba",       ["data", "data", "read", "read", "read"]],
+  ["pm",       ["data", "data", "read", "read", "read"]],
+  ["observer", ["none", "none", "none", "none", "none"]],
+  ["staff",    ["none", "none", "none", "none", "none"]],
 ];
 
 describe("dbClientAccess", () => {
@@ -82,9 +74,7 @@ describe("dbClientAccess", () => {
     for (const role of ["admin", "infra"] as const) {
       expect(isAdminInfra(scope(role))).toBe(true);
       for (const kind of KINDS) {
-        const elevated = !["dev", "qa", "sandbox", "demo"].includes(
-          kind as string
-        );
+        const elevated = !["dev", "demo"].includes(kind as string);
         expect(
           isElevated(scope(role), { projectId: PROJECT, kind }),
           `${role} ${kind}`

@@ -485,7 +485,7 @@ describe.skipIf(!scratchDb)("environment setup on scratch", async () => {
   const input = (overrides: Record<string, unknown> = {}) => ({
     projectId: ids.projectA,
     name: "Wiz Staging",
-    kind: "qa",
+    kind: "dev",
     copyFromEnvironmentId: ids.source,
     server: { serverId: ids.server },
     targets: [
@@ -622,7 +622,7 @@ describe.skipIf(!scratchDb)("environment setup on scratch", async () => {
       projectId: ids.projectA,
       // Services model: the environment adopts no app.
       appId: null,
-      kind: "qa",
+      kind: "dev",
       ownerId: ids.maintainer,
       envFileManaged: true,
       entryPort: 8101,

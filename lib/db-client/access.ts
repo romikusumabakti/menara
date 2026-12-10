@@ -15,7 +15,7 @@ import type { DatabaseType } from "@/lib/services";
 // Pure and client-safe: the cores (server/services/db-client) enforce it,
 // the SQL tab shows the same answer before a run.
 //
-// - Disposable kinds (dev, qa, sandbox, demo): `full` (the full login,
+// - Disposable kinds (dev, demo): `full` (the full login,
 //   schema changes) for holders of database:queryFull (the engineer set),
 //   else `data` (the data login: rows only) for holders of database:query
 //   (the qa set: qa, ba, pm).
@@ -31,12 +31,7 @@ import type { DatabaseType } from "@/lib/services";
 export type DbClientLevel = "full" | "data" | "read" | "none";
 export type DbClientLoginKind = "full" | "data" | "read";
 
-const DISPOSABLE_KINDS: ReadonlySet<string> = new Set([
-  "dev",
-  "qa",
-  "sandbox",
-  "demo",
-]);
+const DISPOSABLE_KINDS: ReadonlySet<string> = new Set(["dev", "demo"]);
 
 type ScopeLike = Pick<AccessScope, "orgRole" | "projectRoles">;
 type EnvironmentLike = {

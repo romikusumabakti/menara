@@ -175,14 +175,14 @@ function seedCatalog() {
   queryClient.setQueryData(
     ["environments", "listEnvironments", []],
     [
-      { id: ENV_2, projectId: "p1", name: "UAT", kind: "qa" },
+      { id: ENV_2, projectId: "p1", name: "UAT", kind: "dev" },
       {
         id: ENV_ID,
         projectId: "p1",
         name: "Dev 1",
         kind: "dev",
       },
-      { id: ENV_3, projectId: "p2", name: "Staging", kind: "qa" },
+      { id: ENV_3, projectId: "p2", name: "Staging", kind: "dev" },
     ]
   );
 }

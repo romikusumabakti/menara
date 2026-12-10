@@ -35,7 +35,7 @@ function approval(status: "pending" | "approved") {
     channel: "assistant",
     clientName: null,
     conversationId: CHAT,
-    environment: { id: "e1", name: "ACME QA", kind: "qa" },
+    environment: { id: "e1", name: "ACME QA", kind: "dev" },
     createdAt: new Date(now - 30_000).toISOString(),
     expiresAt: new Date(now + 9 * 60_000).toISOString(),
     decidedAt: status === "pending" ? null : new Date(now).toISOString(),

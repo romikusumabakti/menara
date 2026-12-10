@@ -28,7 +28,7 @@ import { isAdminInfra, isDisposableKind } from "@/lib/db-client/access";
 // A DB client action keeps the DB client's own level rule (docs/db-client.md,
 // spec Goal 5) instead of the agent environment rule: nothing is refused here
 // (the session's login is the barrier), and the approval stands in for the
-// typed confirm: on dev/qa/sandbox/demo a destructive statement asks
+// typed confirm: on dev/demo a destructive statement asks
 // (`statement`), and demo asks for every non-read call (`demo`); on
 // release/prod/unset admin/infra are elevated (`elevated`: every non-read
 // call), everyone else reads with the read-only login, which needs no

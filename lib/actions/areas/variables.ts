@@ -44,7 +44,7 @@ import { definedParams, newValues, writeViaOf } from "./shared";
 // reveal needs the session's strong sign-in, which no agent call carries).
 // A set, a regenerate or a delete answers without a value; an import takes
 // the `.env` text write-only and answers counts. Environment calls follow
-// the agent environment rule (dev/qa/sandbox direct, demo behind an
+// the agent environment rule (dev direct, demo behind an
 // approval, release/prod/unset only for admins and infra, approved). What
 // the UI asks a strong sign-in for — the import, clearing an escrow flag,
 // and the templates (org integration:manage) — is `strong`: a write waits

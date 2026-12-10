@@ -7,7 +7,7 @@ import { ORG_ROLES, type OrgRole } from "@/lib/permissions";
 import { CodedHTTPException } from "@/server/errors";
 
 // The agent environment rule (spec Goal 5): non-read work is open on
-// dev/qa/sandbox, on demo behind an approval, and on release/prod/unset only
+// dev, on demo behind an approval, and on release/prod/unset only
 // for org admin/infra (elevated, behind an approval).
 
 function scope(orgRole: OrgRole): AccessScope {
@@ -25,15 +25,7 @@ const WRITES: ActionRisk[] = ["write", "destructive"];
 
 describe("agentEnvironmentDecision", () => {
   it.each(ORG_ROLES)("reads anywhere as %s", (role) => {
-    for (const kind of [
-      "dev",
-      "qa",
-      "sandbox",
-      "demo",
-      "release",
-      "prod",
-      null,
-    ] as const) {
+    for (const kind of ["dev", "demo", "release", "prod", null] as const) {
       expect(agentEnvironmentDecision(scope(role), { kind }, "read")).toEqual(
         OPEN
       );
@@ -42,7 +34,7 @@ describe("agentEnvironmentDecision", () => {
 
   it.each(
     WRITES.flatMap((risk) =>
-      (["dev", "qa", "sandbox"] as const).map((kind) => [kind, risk] as const)
+      (["dev"] as const).map((kind) => [kind, risk] as const)
     )
   )("allows %s for %s", (kind, risk) => {
     expect(agentEnvironmentDecision(scope("engineer"), { kind }, risk)).toEqual(

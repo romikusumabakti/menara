@@ -104,7 +104,7 @@ An agent call waits for the person's approval when it:
 
 Nothing else asks: deploys, rollbacks, deploy locks, the mock clock,
 restarts, backups and notes, creating databases, and issue and knowledge
-edits run at once on `dev`, `qa` and `sandbox` environments. Reads never ask.
+edits run at once on `dev` environments. Reads never ask.
 
 What an approval is:
 
@@ -212,7 +212,7 @@ agent calls, never to the UI:
 
 | Environment kind | Reads | Changes |
 | --- | --- | --- |
-| `dev`, `qa`, `sandbox` | yes | yes; approval only for the cases above |
+| `dev` | yes | yes; approval only for the cases above |
 | `demo` | yes | every change waits for an approval (demos are client-facing) |
 | `release`, `prod`, not set | yes | refused with `agentEnvironmentReadOnly`; org admins and infra may proceed behind an approval |
 
@@ -379,7 +379,7 @@ copy another environment's variables (secrets included) and, on the New
 environment page, start first builds that deploy wherever their branch
 auto-deploys. So they follow the environment rule on the strictest kind the
 call reaches: the new environment's (without a kind it counts as unset, so an
-engineer's agent gives `dev`, `qa` or `sandbox`), the copy source's, and the
+engineer's agent gives `dev`), the copy source's, and the
 kind of every environment a first build deploys to. The permission stays the
 project's.
 

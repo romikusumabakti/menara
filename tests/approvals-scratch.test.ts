@@ -654,7 +654,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
         projectId: project!.id,
         name: "QA",
         slug: "qa",
-        kind: "qa",
+        kind: "dev",
       })
       .returning();
     const out = await request({ environmentId: env!.id });
@@ -670,7 +670,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
         actionId: "database.drop",
         channel: "mcp",
         clientName: "ACME Agent",
-        environment: { id: env!.id, name: "QA", kind: "qa" },
+        environment: { id: env!.id, name: "QA", kind: "dev" },
       }),
     ]);
     expect(await row(lapsed.id)).toMatchObject({ status: "expired" });

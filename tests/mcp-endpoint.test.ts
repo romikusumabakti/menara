@@ -194,7 +194,7 @@ vi.mock("@/server/services/environments", async (importOriginal) => {
         projectId: ACME_ID,
         name: "QA",
         slug: "qa",
-        kind: "qa",
+        kind: "dev",
         ownerId: null,
         url: null,
         appId: null,

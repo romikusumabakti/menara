@@ -57,7 +57,7 @@ type Template = {
 };
 
 const state = vi.hoisted(() => ({
-  kind: "qa" as string | null,
+  kind: "dev" as string | null,
   activity: [] as Record<string, unknown>[],
   vars: new Map<string, Row>(),
   templates: [] as Template[],
@@ -347,7 +347,7 @@ function approved(strong: boolean) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.kind = "qa";
+  state.kind = "dev";
   state.activity = [];
   state.vars = new Map();
   state.templates = [];
@@ -396,9 +396,9 @@ describe("the variable actions' definitions", () => {
   });
 
   it("classifies per the approval rule on a qa environment", () => {
-    const qa = { kind: "qa" as const };
+    const dev = { kind: "dev" as const };
     const reasons = (id: string, input: unknown = {}) =>
-      needsApproval(action(id), input, qa, engineer).reasons;
+      needsApproval(action(id), input, dev, engineer).reasons;
     expect(reasons("variables.list")).toEqual([]);
     expect(reasons("variables.set", { kind: "secret" })).toEqual([]);
     expect(reasons("variables.regenerate")).toEqual([]);

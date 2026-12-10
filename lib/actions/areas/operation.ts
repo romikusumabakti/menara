@@ -28,7 +28,7 @@ import { WRITE_PERMISSIONS, type WriteToolName } from "./write-permissions";
 // One environment write tool as an action: the agent environment rule
 // (lib/actions/environment-rule, applied by the runner on the environment
 // `environmentOf` resolves) replaces the MCP-only rule the tool registers
-// with, so dev/qa/sandbox run without an approval and demo (or an admin's
+// with, so dev runs without an approval and demo (or an admin's
 // release/prod call) waits for one. The core is the MCP tool's, after the
 // same name resolution.
 

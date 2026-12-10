@@ -825,7 +825,7 @@
       }
     },
     "deploy": {
-      "description": "Deploy a CI build tag of the target's branch to a component of an environment. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Deploy a CI build tag of the target's branch to a component of an environment. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -864,7 +864,7 @@
       }
     },
     "rollback": {
-      "description": "Deploy the component's previous successful tag again. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Deploy the component's previous successful tag again. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1088,7 +1088,7 @@
       }
     },
     "lock_deploys": {
-      "description": "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its expiry, and its reason when one is given: an omitted reason keeps the current one, an empty one clears it. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Hold deploys of an environment until a time: builds that arrive meanwhile wait and deploy on unlock. Locking an environment you already locked changes its expiry, and its reason when one is given: an omitted reason keeps the current one, an empty one clears it. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1123,7 +1123,7 @@
       }
     },
     "unlock_deploys": {
-      "description": "Release the deploy lock of an environment; the newest held build of each target is queued. Only whoever set the lock, or the environment's owner, may. No lock: nothing happens. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Release the deploy lock of an environment; the newest held build of each target is queued. Only whoever set the lock, or the environment's owner, may. No lock: nothing happens. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1148,7 +1148,7 @@
       }
     },
     "create_backup": {
-      "description": "Queue a database backup on an environment. Returns the run to follow with get_run. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Queue a database backup on an environment. Returns the run to follow with get_run. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1189,7 +1189,7 @@
       }
     },
     "set_backup_note": {
-      "description": "Set or clear (empty string) the note of an existing backup file on an environment. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Set or clear (empty string) the note of an existing backup file on an environment. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1227,7 +1227,7 @@
       }
     },
     "create_database": {
-      "description": "Queue the creation of an empty database on an environment's database server. Returns the run to follow with get_run. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Queue the creation of an empty database on an environment's database server. Returns the run to follow with get_run. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1260,7 +1260,7 @@
       }
     },
     "control_service": {
-      "description": "Restart, start or stop the backend, frontend or db service of an environment. Stop takes the service down until someone starts it again, so a stop always waits for the person's approval. Restart is open to QA; start and stop need an engineer (a coded 403 otherwise). Returns the run to follow with get_run. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Restart, start or stop the backend, frontend or db service of an environment. Stop takes the service down until someone starts it again, so a stop always waits for the person's approval. Restart is open to QA; start and stop need an engineer (a coded 403 otherwise). Returns the run to follow with get_run. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1304,7 +1304,7 @@
       }
     },
     "set_mock_time": {
-      "description": "Change the mock clock of an environment: travel (needs to, an ISO-8601 date-time), freeze, advance (needs by) or reset to real time. Durations are ISO-8601 and support only D, H, M and S units (e.g. PT90M, P3D); weeks, months and years are refused. An environment without a clock API cannot freeze. Returns the new clock state, or a run for an environment without a clock API. On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
+      "description": "Change the mock clock of an environment: travel (needs to, an ISO-8601 date-time), freeze, advance (needs by) or reset to real time. Durations are ISO-8601 and support only D, H, M and S units (e.g. PT90M, P3D); weeks, months and years are refused. An environment without a clock API cannot freeze. Returns the new clock state, or a run for an environment without a clock API. On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

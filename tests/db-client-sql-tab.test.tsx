@@ -365,7 +365,7 @@ describe("access badge", () => {
 
   it("explains a read-only fallback on a shared host in a disposable environment", async () => {
     api.access.mockResolvedValue({ ...FULL, level: "data", login: "read" });
-    await render({ environmentKind: "qa" });
+    await render({ environmentKind: "dev" });
     expect(
       document.querySelector('[data-slot="db-access-badge"]')?.textContent
     ).toBe("Read-only");

@@ -236,7 +236,7 @@ beforeEach(() => {
   state.grantScopes = ["read", "issues:write", "deploys:write"];
   state.activity = [];
   state.tables = new Map<unknown, Row[]>([
-    [schema.environments, [environmentRow("qa")]],
+    [schema.environments, [environmentRow("dev")]],
     [schema.deployTargets, [{ id: TARGET_ID, componentKey: "acme-api" }]],
     [
       schema.labels,

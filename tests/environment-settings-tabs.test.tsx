@@ -396,6 +396,21 @@ describe("environment settings tabs", () => {
     ]);
   });
 
+  it("lists exactly Unspecified, Dev, Release, Production, Demo in the Kind select", async () => {
+    await mount();
+    await click(document.querySelector<HTMLElement>("#env-kind"));
+    const options = [...document.querySelectorAll('[role="option"]')].map(
+      (el) => el.textContent?.trim()
+    );
+    expect(options).toEqual([
+      messages.environmentForm.kindNone,
+      "Dev",
+      "Release",
+      "Production",
+      "Demo",
+    ]);
+  });
+
   it("uses line tabs, the page-level navigation look", async () => {
     await mount();
     const list = document.querySelector('[role="tablist"]');

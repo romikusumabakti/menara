@@ -973,7 +973,7 @@
     "failureTitle": "No se pudo simular el tiempo",
     "legacyWarning": "No hay ninguna API de simulación de tiempo configurada; el modo heredado cambia el reloj del servidor y reinicia el backend, así que todo lo demás en ese servidor también verá la hora nueva.",
     "clockState": {
-      "title": "Estado del reloj",
+      "title": "Reloj",
       "mocked": "Simulado",
       "frozen": "Congelado",
       "real": "Tiempo real",
@@ -1053,7 +1053,8 @@
       "title": "API de simulación de tiempo",
       "description": "Referencia de la API REST para controlar la hora del sistema en entornos de prueba."
     },
-    "advancedOptions": "Opciones avanzadas"
+    "advancedOptions": "Opciones avanzadas",
+    "via": "vía {mode}"
   },
   "dateTime": {
     "dateLabel": "Fecha",

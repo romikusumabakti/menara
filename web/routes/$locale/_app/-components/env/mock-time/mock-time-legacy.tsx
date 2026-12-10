@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Clock } from "lucide-react";
+import { Clock, TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -7,6 +7,7 @@ import { BrowserZoneHint, DateTimePicker } from "@/components/date-time-picker";
 import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
 import { useEnvPath, useRunToast } from "@/components/run-toasts";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -204,6 +205,10 @@ export function MockTimeLegacy({
           <CardDescription>{t("travel.description")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          <Alert>
+            <TriangleExclamationPoint />
+            <AlertDescription>{t("legacyWarning")}</AlertDescription>
+          </Alert>
           <div className="flex flex-row items-end gap-2 flex-wrap">
             <DateTimePicker
               date={date}

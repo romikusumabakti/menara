@@ -59,8 +59,10 @@ const clockApi = vi.hoisted(() => {
   };
   const ok = async () => ({ success: true, data: clock }) as const;
   const run = async () => ({ success: true, runId: "run-1" }) as const;
+  const failure = { legacyRead: null as string | null };
   return {
     clock,
+    failure,
     getClockState: vi.fn(ok),
     travelClock: vi.fn(ok),
     freezeClock: vi.fn(ok),
@@ -71,7 +73,10 @@ const clockApi = vi.hoisted(() => {
     resetClockLegacy: vi.fn(run),
     getClockStateLegacyQuery: (id: string) => ({
       queryKey: ["mock-time", "getClockStateLegacy", [id]],
-      queryFn: ok,
+      queryFn: async () =>
+        failure.legacyRead === null
+          ? ok()
+          : ({ success: false, error: failure.legacyRead } as const),
     }),
   };
 });
@@ -209,7 +214,7 @@ const environment = {
   services: [{ role: "backend", serviceName: "acme-api" }],
 } as unknown as EnvironmentWithServers;
 
-async function renderClock(mode: Mode) {
+async function renderClock(mode: Mode, role: string = CLOCK_ROLE) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -221,7 +226,7 @@ async function renderClock(mode: Mode) {
     root?.render(
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ProjectRoleProvider role={CLOCK_ROLE}>
+          <ProjectRoleProvider role={role}>
             <Form environment={environment} />
           </ProjectRoleProvider>
         </IntlProvider>
@@ -267,10 +272,56 @@ describe("mock-time clock forms", () => {
   beforeEach(() => {
     clockApi.clock.mocked = true;
     clockApi.clock.frozen = false;
+    clockApi.failure.legacyRead = null;
     vi.clearAllMocks();
   });
 
+  const buttonNames = (el: HTMLElement) =>
+    [...el.querySelectorAll("button")].map((b) => b.textContent?.trim());
+
+  it("legacy reset hidden when the server clock is real time", async () => {
+    clockApi.clock.mocked = false;
+    const el = await renderClock("legacy");
+    expect(buttonNames(el)).not.toContain(messages.mockTime.reset.submit);
+  });
+
+  it("legacy reset offered when the clock read fails", async () => {
+    clockApi.failure.legacyRead = "ssh";
+    const el = await renderClock("legacy");
+    expect(buttonNames(el)).toContain(messages.mockTime.reset.submit);
+  });
+
+  it("status line for a frozen mocked clock", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    const [clock] = cards(el);
+    const status = clock?.querySelector("[data-slot=clock-status]");
+    expect(status?.textContent).toContain(messages.mockTime.clockState.mocked);
+    expect(status?.textContent).toContain(messages.mockTime.clockState.frozen);
+    expect(clock?.querySelector("[data-slot=badge]")).toBeNull();
+  });
+
+  it("status line for a real clock says only real time", async () => {
+    clockApi.clock.mocked = false;
+    const el = await renderClock("api");
+    const status = cards(el)[0]?.querySelector("[data-slot=clock-status]");
+    expect(status?.textContent).toBe(messages.mockTime.clockState.real);
+  });
+
+  it("the hero clock shows its zone on a 24-hour clock", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    expect(cards(el)[0]?.textContent).toContain("Dec 10, 2026, 08:00:00 UTC");
+  });
+
   for (const mode of ["api", "legacy"] as const) {
+    it(`mode shown as text (${mode})`, async () => {
+      const el = await renderClock(mode);
+      expect(cards(el)[0]?.textContent).toContain(
+        `via ${mode === "api" ? messages.mockTime.modeApi : messages.mockTime.modeLegacy}`
+      );
+    });
+
     it(`no card inside a card (${mode})`, async () => {
       const el = await renderClock(mode);
       await openAdvanced(el);
@@ -315,7 +366,7 @@ describe("mock-time clock forms", () => {
 
   it("legacy notice is not destructive", async () => {
     const el = await renderClock("legacy");
-    const content = cards(el)[0]?.querySelector("[data-slot=card-content]");
+    const content = cards(el)[1]?.querySelector("[data-slot=card-content]");
     const notice = content?.firstElementChild as HTMLElement | null;
     expect(notice?.dataset.slot).toBe("alert");
     expect(notice?.textContent).toContain(messages.mockTime.legacyWarning);

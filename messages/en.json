@@ -973,7 +973,7 @@
     "failureTitle": "Failed to mock time",
     "legacyWarning": "No time-mocking API configured — legacy mode changes the server clock and restarts the backend, so everything else on that server sees the new time too.",
     "clockState": {
-      "title": "Clock state",
+      "title": "Clock",
       "mocked": "Mocked",
       "frozen": "Frozen",
       "real": "Real time",
@@ -1053,7 +1053,8 @@
       "title": "Time Mocking API",
       "description": "REST API reference for controlling system time in testing environments."
     },
-    "advancedOptions": "Advanced options"
+    "advancedOptions": "Advanced options",
+    "via": "via {mode}"
   },
   "dateTime": {
     "dateLabel": "Date",

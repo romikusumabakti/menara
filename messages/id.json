@@ -973,7 +973,7 @@
     "failureTitle": "Gagal mock waktu",
     "legacyWarning": "Tidak ada API mock waktu — mode legacy mengubah jam server dan me-restart backend, jadi semua hal lain di server itu ikut melihat waktu baru.",
     "clockState": {
-      "title": "Status clock",
+      "title": "Clock",
       "mocked": "Di-mock",
       "frozen": "Dibekukan",
       "real": "Waktu real",
@@ -1053,7 +1053,8 @@
       "title": "Time Mocking API",
       "description": "Referensi REST API untuk mengontrol waktu sistem di lingkungan testing."
     },
-    "advancedOptions": "Opsi lanjutan"
+    "advancedOptions": "Opsi lanjutan",
+    "via": "via {mode}"
   },
   "dateTime": {
     "dateLabel": "Tanggal",

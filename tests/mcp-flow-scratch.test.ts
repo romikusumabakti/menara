@@ -203,7 +203,7 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
         projectId,
         name: "Acme QA",
         slug: "qa",
-        kind: "qa",
+        kind: "dev",
       })
       .returning({ id: schema.environments.id });
     await d.insert(schema.environmentServices).values({
@@ -860,7 +860,7 @@ describe.skipIf(!enabled)("MCP OAuth flow on Postgres", () => {
           approvalId
         );
       } finally {
-        await d.update(schema.environments).set({ kind: "qa" }).where(qa);
+        await d.update(schema.environments).set({ kind: "dev" }).where(qa);
       }
     });
 

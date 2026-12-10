@@ -232,7 +232,7 @@ export function VariableFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {variable
@@ -241,134 +241,135 @@ export function VariableFormDialog({
           </DialogTitle>
           <DialogDescription>{tForm("description")}</DialogDescription>
         </DialogHeader>
-        {escrowed && (
-          <Alert>
-            <Lock />
-            <AlertDescription>{t("escrowWarning")}</AlertDescription>
-          </Alert>
-        )}
-        <form
-          onSubmit={form.handleSubmit(onSubmit)}
-          className="flex flex-col gap-4"
-        >
-          <FieldGroup>
-            <Controller
-              name="name"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="variable-name">
-                    {tForm("name")}
-                  </FieldLabel>
-                  <Input
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono"
-                    placeholder="DB_PASSWORD"
-                    disabled={variable !== null}
-                    {...field}
-                    id="variable-name"
-                    aria-invalid={fieldState.invalid}
-                    onPaste={(event) => {
-                      if (!onPasteEnv || variable !== null) return;
-                      const text = event.clipboardData.getData("text");
-                      if (!looksLikeEnvText(text)) return;
-                      event.preventDefault();
-                      onPasteEnv(text);
-                    }}
-                  />
-                  <FieldDescription>{tForm("nameHint")}</FieldDescription>
-                  <FieldError errors={[fieldState.error]} />
-                </Field>
-              )}
-            />
-            <Controller
-              name="kind"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="variable-kind">
-                    {tForm("kind")}
-                  </FieldLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={(value) => field.onChange(value ?? "plain")}
-                    disabled={escrowed}
-                  >
-                    <SelectTrigger
-                      id="variable-kind"
-                      aria-invalid={fieldState.invalid}
-                      className="w-full"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {VARIABLE_KINDS.map((k) => (
-                        <SelectItem key={k} value={k}>
-                          {t(`kind.${k}`)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FieldDescription>
-                    {tForm(`kindHint.${kind}`)}
-                  </FieldDescription>
-                  <FieldError errors={[fieldState.error]} />
-                </Field>
-              )}
-            />
-            <Controller
-              name="value"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="variable-value">
-                    {tForm("value")}
-                  </FieldLabel>
-                  <Input
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono"
-                    type={kind === "plain" ? "text" : "password"}
-                    disabled={escrowed}
-                    {...field}
-                    id="variable-value"
-                    aria-invalid={fieldState.invalid}
-                  />
-                  <FieldDescription>{valueHint}</FieldDescription>
-                  <FieldError errors={[fieldState.error]} />
-                </Field>
-              )}
-            />
-            <Controller
-              name="escrow"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field
-                  orientation="horizontal"
-                  data-invalid={fieldState.invalid}
-                >
-                  <Switch
-                    id="variable-escrow"
-                    aria-invalid={fieldState.invalid}
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                    // Escrow is only ever cleared explicitly (below).
-                    disabled={escrowed}
-                  />
-                  <FieldContent>
-                    <FieldLabel
-                      htmlFor="variable-escrow"
-                      className="font-normal"
-                    >
-                      {tForm("escrow")}
+        <form onSubmit={form.handleSubmit(onSubmit)} className="contents">
+          <div className="-mx-6 flex min-h-0 flex-col gap-6 overflow-y-auto px-6">
+            {escrowed && (
+              <Alert>
+                <Lock />
+                <AlertDescription>{t("escrowWarning")}</AlertDescription>
+              </Alert>
+            )}
+            <FieldGroup>
+              <Controller
+                name="name"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="variable-name">
+                      {tForm("name")}
                     </FieldLabel>
-                    <FieldDescription>{tForm("escrowHint")}</FieldDescription>
-                  </FieldContent>
-                </Field>
-              )}
-            />
-          </FieldGroup>
+                    <Input
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="font-mono"
+                      placeholder="DB_PASSWORD"
+                      disabled={variable !== null}
+                      {...field}
+                      id="variable-name"
+                      aria-invalid={fieldState.invalid}
+                      onPaste={(event) => {
+                        if (!onPasteEnv || variable !== null) return;
+                        const text = event.clipboardData.getData("text");
+                        if (!looksLikeEnvText(text)) return;
+                        event.preventDefault();
+                        onPasteEnv(text);
+                      }}
+                    />
+                    <FieldDescription>{tForm("nameHint")}</FieldDescription>
+                    <FieldError errors={[fieldState.error]} />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="kind"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="variable-kind">
+                      {tForm("kind")}
+                    </FieldLabel>
+                    <Select
+                      value={field.value}
+                      onValueChange={(value) =>
+                        field.onChange(value ?? "plain")
+                      }
+                      disabled={escrowed}
+                    >
+                      <SelectTrigger
+                        id="variable-kind"
+                        aria-invalid={fieldState.invalid}
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {VARIABLE_KINDS.map((k) => (
+                          <SelectItem key={k} value={k}>
+                            {t(`kind.${k}`)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldDescription>
+                      {tForm(`kindHint.${kind}`)}
+                    </FieldDescription>
+                    <FieldError errors={[fieldState.error]} />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="value"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="variable-value">
+                      {tForm("value")}
+                    </FieldLabel>
+                    <Input
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="font-mono"
+                      type={kind === "plain" ? "text" : "password"}
+                      disabled={escrowed}
+                      {...field}
+                      id="variable-value"
+                      aria-invalid={fieldState.invalid}
+                    />
+                    <FieldDescription>{valueHint}</FieldDescription>
+                    <FieldError errors={[fieldState.error]} />
+                  </Field>
+                )}
+              />
+              <Controller
+                name="escrow"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field
+                    orientation="horizontal"
+                    data-invalid={fieldState.invalid}
+                  >
+                    <Switch
+                      id="variable-escrow"
+                      aria-invalid={fieldState.invalid}
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      // Escrow is only ever cleared explicitly (below).
+                      disabled={escrowed}
+                    />
+                    <FieldContent>
+                      <FieldLabel
+                        htmlFor="variable-escrow"
+                        className="font-normal"
+                      >
+                        {tForm("escrow")}
+                      </FieldLabel>
+                      <FieldDescription>{tForm("escrowHint")}</FieldDescription>
+                    </FieldContent>
+                  </Field>
+                )}
+              />
+            </FieldGroup>
+          </div>
           <DialogFooter>
             {escrowed && canClearEscrow && (
               <Button

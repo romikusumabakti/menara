@@ -79,7 +79,7 @@ export const DEMO_PROJECTS: readonly DemoProject[] = [
 // a `release` environment.
 export const DEMO_ENVIRONMENTS = [
   { name: "Dev", slug: "dev", kind: "dev" },
-  { name: "QA", slug: "qa", kind: "qa" },
+  { name: "QA", slug: "qa", kind: "dev" },
   { name: "Demo", slug: "demo", kind: "release" },
 ] as const;
 export type DemoEnvironmentSlug = (typeof DEMO_ENVIRONMENTS)[number]["slug"];

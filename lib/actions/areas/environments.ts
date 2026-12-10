@@ -220,7 +220,7 @@ const url = z
   .describe("Where the app opens in a browser (http or https); empty: none");
 
 const SERVICE_FIELDS_HELP =
-  "Fields: name; kind (dev, qa, sandbox, demo, release, prod); ownerId; url; the backend (backendServerId, backendServiceType docker/systemd/kubernetes, backendServiceName, backendMockTimeApiUrl, backendMockTimeApiKey); the database when hasDatabase (dbServerId, dbServiceType, dbServiceName, dbType postgres/mssql/mysql, dbName, dbUser, dbPassword, dbBackupPath; a shared one: dbKind shared, databaseHostId, dbName, dbRole, dbPasswordVariable); the frontend when hasFrontend (frontendServerId, frontendServiceType, frontendServiceName). Server ids as list_servers returns them. Passwords and the mock-time API key are write-only.";
+  "Fields: name; kind (dev, demo, release, prod); ownerId; url; the backend (backendServerId, backendServiceType docker/systemd/kubernetes, backendServiceName, backendMockTimeApiUrl, backendMockTimeApiKey); the database when hasDatabase (dbServerId, dbServiceType, dbServiceName, dbType postgres/mssql/mysql, dbName, dbUser, dbPassword, dbBackupPath; a shared one: dbKind shared, databaseHostId, dbName, dbRole, dbPasswordVariable); the frontend when hasFrontend (frontendServerId, frontendServiceType, frontendServiceName). Server ids as list_servers returns them. Passwords and the mock-time API key are write-only.";
 
 const createInput = z.object({
   project: environmentTarget.project,

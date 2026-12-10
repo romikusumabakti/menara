@@ -369,6 +369,29 @@ describe("New environment page", () => {
     expect(api.preview).not.toHaveBeenCalled();
   });
 
+  it("lists exactly Unspecified, Dev, Release, Production, Demo in the Kind select", async () => {
+    await mount({ project: projectWithEnvs });
+    await act(async () => type(nameInput(), "Dev 3"));
+    await act(async () =>
+      byText("button", messages.setup.advancedOptions)?.click()
+    );
+    await settle();
+    await act(async () =>
+      document.querySelector<HTMLElement>("#env-kind")?.click()
+    );
+    await settle();
+    const options = [...document.querySelectorAll('[role="option"]')].map(
+      (el) => el.textContent?.trim()
+    );
+    expect(options).toEqual([
+      messages.newEnvironment.kindNone,
+      "Dev",
+      "Release",
+      "Production",
+      "Demo",
+    ]);
+  });
+
   it("warns with the branch when a pipeline file was not committed", async () => {
     api.create.mockResolvedValueOnce({
       environmentId: "env-3",

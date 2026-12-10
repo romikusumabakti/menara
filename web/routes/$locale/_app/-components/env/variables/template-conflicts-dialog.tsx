@@ -57,13 +57,13 @@ export function TemplateConflictsDialog({
 
   return (
     <Dialog open={conflicts !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">{t("escrowNote")}</p>
-        <div className="flex flex-col gap-5">
+        <div className="-mx-6 min-h-0 overflow-y-auto px-6 flex flex-col gap-5">
+          <p className="text-sm text-muted-foreground">{t("escrowNote")}</p>
           {(conflicts ?? []).map((conflict) => (
             <FieldSet key={conflict.name}>
               <FieldLegend variant="label" className="flex items-center gap-2">

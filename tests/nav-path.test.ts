@@ -185,24 +185,22 @@ describe("isProjectReleasable", () => {
 });
 
 describe("compareEnvironments", () => {
-  it("orders by kind (dev, qa, sandbox, release, prod, none), then name", () => {
+  it("orders by kind (dev, release, prod, none), then name", () => {
     const envs = [
       { kind: null, name: "Alpha" },
       { kind: "prod", name: "Prod" },
-      { kind: "qa", name: "core2 (QA Wulan)" },
       { kind: "dev", name: "core3" },
       { kind: "release", name: "Release" },
-      { kind: "qa", name: "core (QA Annisa)" },
-      { kind: "sandbox", name: "Sandbox" },
+      { kind: "demo", name: "Demo" },
+      { kind: "dev", name: "core2" },
     ];
     expect([...envs].sort(compareEnvironments).map((e) => e.name)).toEqual([
+      "core2",
       "core3",
-      "core (QA Annisa)",
-      "core2 (QA Wulan)",
-      "Sandbox",
       "Release",
       "Prod",
       "Alpha",
+      "Demo",
     ]);
   });
 });

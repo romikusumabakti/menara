@@ -14,7 +14,7 @@ import {
 
 // The mock clock as an action: moving an environment's clock is reversible
 // (reset returns it to real time), so it runs without an approval on
-// dev/qa/sandbox. Reading the clock is a read.
+// dev. Reading the clock is a read.
 
 export const CLOCK_ACTIONS: AnyActionDefinition[] = [
   operationAction({

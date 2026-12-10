@@ -1,5 +1,6 @@
 import { ChevronDownIcon } from "lucide-react";
 import * as React from "react";
+import type { Matcher } from "react-day-picker";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -15,6 +16,24 @@ import { browserTimeZone, DATE_ONLY } from "@/lib/format-date";
 
 function pad(n: number) {
   return String(n).padStart(2, "0");
+}
+
+/** Splits a stored "HH:mm" string; an unreadable value reads as 00:00. */
+export function parseTimeOfDay(value: string): {
+  hour: number;
+  minute: number;
+} {
+  const match = /^(\d{1,2}):(\d{2})/.exec(value);
+  if (!match) return { hour: 0, minute: 0 };
+  return {
+    hour: Math.min(Number(match[1]), 23),
+    minute: Math.min(Number(match[2]), 59),
+  };
+}
+
+/** The "HH:mm" string stored for a time of day. */
+export function formatTimeOfDay(hour: number, minute: number): string {
+  return `${pad(hour)}:${pad(minute)}`;
 }
 
 function TimeSegment({
@@ -66,24 +85,27 @@ function TimeSegment({
 }
 
 /**
- * Always 24-hour, unlike `<input type="time">`, which follows the OS locale
- * and can't be forced to match the HH:mm used everywhere else.
+ * Always 24-hour, unlike a native time input, which follows the OS locale
+ * and can't be forced to match the HH:mm used everywhere else. `aria-label`
+ * names the whole field when no visible label points at `id`.
  */
 export function TimeInput({
   id,
   hour,
   minute,
   onChange,
+  "aria-label": ariaLabel,
 }: {
   id?: string;
   hour: number;
   minute: number;
   onChange: (hour: number, minute: number) => void;
+  "aria-label"?: string;
 }) {
-  const t = useTranslations("mockTime");
+  const t = useTranslations("dateTime");
   const minuteRef = React.useRef<HTMLInputElement>(null);
   return (
-    <InputGroup className="w-fit gap-0.5 px-2.5">
+    <InputGroup className="w-fit gap-0.5 px-2.5" aria-label={ariaLabel}>
       <TimeSegment
         id={id}
         value={hour}
@@ -106,7 +128,7 @@ export function TimeInput({
 
 /** Rendered below the whole picker row so it doesn't skew field alignment. */
 export function BrowserZoneHint() {
-  const t = useTranslations("mockTime");
+  const t = useTranslations("dateTime");
   // Resolved after mount: the server can't know the browser's zone.
   const [browserZone, setBrowserZone] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -127,6 +149,7 @@ export function DateTimePicker({
   onDateChange,
   onTimeChange,
   idPrefix,
+  disabled,
 }: {
   date: Date | undefined;
   hour: number;
@@ -134,8 +157,10 @@ export function DateTimePicker({
   onDateChange: (date: Date | undefined) => void;
   onTimeChange: (hour: number, minute: number) => void;
   idPrefix: string;
+  /** Days the calendar refuses; the caller still validates the value. */
+  disabled?: Matcher | Matcher[];
 }) {
-  const t = useTranslations("mockTime");
+  const t = useTranslations("dateTime");
   const locale = useLocale();
   const dateFnsLocale = getDateFnsLocale(locale);
   const format = useFormatter();
@@ -182,6 +207,7 @@ export function DateTimePicker({
               startMonth={startMonth}
               endMonth={endMonth}
               locale={dateFnsLocale}
+              disabled={disabled}
               onSelect={(d) => {
                 onDateChange(d);
                 setOpen(false);

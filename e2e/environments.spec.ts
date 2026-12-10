@@ -161,7 +161,7 @@ test("hovering the activity text explains it in a tooltip", async ({
   );
 });
 
-// Alphabetical order would be Alpha, Beta, Zulu; kind order is dev, qa, prod.
+// Alphabetical order would be Alpha, Beta, Zulu; kind order is dev, release, prod.
 test("project page lists environments as rows in kind order", async ({
   page,
 }) => {
@@ -169,7 +169,7 @@ test("project page lists environments as rows in kind order", async ({
   const host = "alpha-environment.example.com";
   await seedEnvironment(page.request, key, [
     { name: "Alpha Live", kind: "prod", url: `https://${host}/` },
-    { name: "Beta Test", kind: "qa", url: `https://${host}/` },
+    { name: "Beta Test", kind: "release", url: `https://${host}/` },
     { name: "Zulu Build", kind: "dev", url: `https://${host}/` },
   ]);
   const names = ["Zulu Build", "Beta Test", "Alpha Live"];

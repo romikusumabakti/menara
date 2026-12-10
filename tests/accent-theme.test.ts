@@ -153,10 +153,14 @@ describe("accent themes", () => {
             token("primary-foreground"),
             token("primary")
           ),
-          "sidebar-accent-foreground on sidebar-accent": contrastRatio(
-            token("sidebar-accent-foreground"),
-            token("sidebar-accent")
-          ),
+          // --sidebar-accent is translucent now; it composites over the sidebar
+          // to this tint step (e2e/sidebar-motif.spec.ts checks that and the
+          // contrast on the composite in a browser).
+          "sidebar-accent-foreground on the tint the pill composites to":
+            contrastRatio(
+              token("sidebar-accent-foreground"),
+              token(mode === "light" ? "tint-100" : "tint-950")
+            ),
         };
         for (const [pair, ratio] of Object.entries(results)) {
           expect({ pair, ok: ratio >= 4.5 }).toEqual({ pair, ok: true });

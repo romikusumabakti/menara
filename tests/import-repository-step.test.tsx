@@ -322,6 +322,13 @@ describe("import repository step", () => {
     expect(document.body.textContent).toContain(i.noConnections);
   });
 
+  it("keeps the import step outside the target form", async () => {
+    // Enter in the search box would otherwise submit the hidden target form.
+    await openImport();
+    expect(q("#import-search")).not.toBeNull();
+    expect(q("#import-search")?.closest("form")).toBeNull();
+  });
+
   it("marks a repository already deployed here and does not import it", async () => {
     await render(["portal-web"]);
     await click(button(i.sourceImport));
@@ -359,9 +366,9 @@ describe("import repository step", () => {
     await click(button(i.sourceImport));
     await click(button(/acme\/billing-api/));
     expect(q('[role="alert"]')?.textContent).toBe(i.alreadyDeployed);
-    expect(field("sourceBranch")?.closest("form")?.hasAttribute("hidden")).toBe(
-      true
-    );
+    expect(
+      field("sourceBranch")?.closest("form")?.classList.contains("hidden")
+    ).toBe(true);
   });
 
   it("does not print undefined when a refusal carries no params", async () => {

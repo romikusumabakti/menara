@@ -973,11 +973,6 @@
     "modeLegacy": "传统（SSH）",
     "modeApiHint": "将与 {url} 处的时钟 API 通信。",
     "modeLegacyHint": "将更改后端服务器时钟并重启 {name}。",
-    "dateLabel": "日期",
-    "timeLabel": "时间",
-    "hourLabel": "小时",
-    "minuteLabel": "分钟",
-    "selectDate": "选择日期",
     "submit": "应用",
     "submitting": "应用中…",
     "confirmTitle": "应用模拟时间",
@@ -1071,7 +1066,14 @@
       "title": "时间模拟 API",
       "description": "用于在测试环境中控制系统时间的 REST API 参考。"
     },
-    "advancedOptions": "高级选项",
+    "advancedOptions": "高级选项"
+  },
+  "dateTime": {
+    "dateLabel": "日期",
+    "timeLabel": "时间",
+    "selectDate": "选择日期",
+    "hourLabel": "小时",
+    "minuteLabel": "分钟",
     "browserZone": "时间使用您浏览器的时区（{zone}）"
   },
   "history": {
@@ -2170,7 +2172,7 @@
     "restoreNameReserved": "{name} 是还原用于其自身副本的名称。请选择其他名称。",
     "previousCopyNotAdoptable": "{database} 的先前版本以安全转储的形式保存在备份文件夹中，因此没有可登记的数据库。",
     "restoreLocationBusy": "{database} 的另一个还原、撤销或删除操作正在进行。请在其完成后重试。",
-    "agentEnvironmentReadOnly": "智能体只能更改开发、测试和沙盒环境，以及经你批准后的演示环境。此环境{kind, select, release {是发布环境} prod {是生产环境} other {尚未设置类型}}，请改用网页应用操作。",
+    "agentEnvironmentReadOnly": "智能体只能更改开发环境，以及经你批准后的演示环境。此环境{kind, select, release {是发布环境} prod {是生产环境} other {尚未设置类型}}，请改用网页应用操作。",
     "actionNotFound": "没有名为 {name} 的操作。",
     "approvalRequired": "此调用需要你的批准。批准后，智能体即可重复同一调用。",
     "approvalDenied": "此调用已被拒绝。",
@@ -2730,10 +2732,8 @@
     "writeComment": "写评论"
   },
   "environmentKinds": {
-    "qa": "测试",
     "dev": "开发",
     "release": "发布",
-    "sandbox": "沙盒",
     "prod": "生产",
     "demo": "演示"
   },
@@ -5453,11 +5453,11 @@
     "scopeDatabaseRead": "在已开启数据库客户端访问的环境中，按你的数据库客户端访问级别通过数据库客户端读取数据库：表、行和只读查询（query_database）；以及你的 SQL 运行历史和已保存的查询，它可以保存、修改和删除（删除需等待你的批准）",
     "scopeDatabaseReadWarning": "查询结果会发送给此应用使用的 AI 模型。",
     "scopeIssuesWrite": "以你的身份创建、修改和删除问题（评论、状态、测试运行、已保存视图、附件和 Jira 关联），并确认失败的运行；删除和 Jira 关联的更改需你批准",
-    "scopeDeploysWrite": "以你的身份部署和回滚、锁定和解锁部署，并管理部署目标、发布版本和仓库导入：开发、QA 和沙盒环境直接执行（删除和强制解锁需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeDeploysWrite": "以你的身份部署和回滚、锁定和解锁部署，并管理部署目标、发布版本和仓库导入：开发环境直接执行（删除和强制解锁需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeKnowledgeWrite": "以你的身份创建、编辑、发布、移动、恢复和删除知识库文档与集合；删除文档或集合需等待你的批准",
-    "scopeDatabasesWrite": "以你的身份备份、创建、重命名、恢复和删除数据库，以及删除备份：开发、QA 和沙盒环境直接执行（删除数据库、覆盖现有数据库的恢复以及任何删除或撤销都需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准。还可按你的数据库客户端访问级别通过数据库客户端运行 SQL 和编辑表行（execute_sql、apply_table_edits、commit_transaction）；破坏性语句以及使用管理员提升权限所做的任何更改都需你批准",
-    "scopeServicesWrite": "以你的身份重启、启动和停止服务：开发、QA 和沙盒环境直接执行（停止服务始终需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
-    "scopeClockWrite": "以你的身份调整模拟时钟：开发、QA 和沙盒环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeDatabasesWrite": "以你的身份备份、创建、重命名、恢复和删除数据库，以及删除备份：开发环境直接执行（删除数据库、覆盖现有数据库的恢复以及任何删除或撤销都需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准。还可按你的数据库客户端访问级别通过数据库客户端运行 SQL 和编辑表行（execute_sql、apply_table_edits、commit_transaction）；破坏性语句以及使用管理员提升权限所做的任何更改都需你批准",
+    "scopeServicesWrite": "以你的身份重启、启动和停止服务：开发环境直接执行（停止服务始终需你批准），演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
+    "scopeClockWrite": "以你的身份调整模拟时钟：开发环境直接执行，演示环境需你批准后执行，发布和生产环境仅限管理员和基础设施人员，且需你批准",
     "scopeEnvironmentsWrite": "以你的身份创建、修改和移除环境及其域名、存储和数据库访问；移除、拆除和仅限管理员的更改需你批准，演示、发布和生产环境中的更改遵循与部署相同的规则",
     "scopeVariablesWrite": "以你的身份设置、重新生成、导入和删除环境变量及变量模板，但永远不读取它们的值；删除、导入和模板更改需你批准，演示、发布和生产环境中的更改遵循与部署相同的规则",
     "scopeServersWrite": "以你的身份添加、修改和移除服务器、数据库主机、Proxmox 连接、隧道以及 Cloudflare 和 S3 连接；每项需要强登录的更改都需你批准",

@@ -3,7 +3,11 @@ import * as React from "react";
 import { useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DataTable, type DataTableColumnDef } from "@/components/ui/data-table";
+import {
+  DataTable,
+  type DataTableColumnDef,
+  DataTableColumnHeader,
+} from "@/components/ui/data-table";
 import {
   Dialog,
   DialogContent,
@@ -20,6 +24,7 @@ import {
   type DbRunResult,
   fetchMoreDbRows,
 } from "@/web/api/db-client";
+import { CellValue, ColumnHeaderLabel } from "./cell-value";
 import { DbClientAlert } from "./db-client-alert";
 import { unitCount } from "./sql-script";
 import {
@@ -197,29 +202,27 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
         id: `c${c}`,
         accessorFn: (row: Row) => row.cells[c],
         enableSorting: false,
-        header: () => (
-          <span className="flex flex-col leading-tight">
-            <span className="font-medium text-foreground">{column.name}</span>
-            <span className="font-mono text-[0.7rem] font-normal text-muted-foreground">
-              {column.type}
-            </span>
-          </span>
+        // Sorting stays off: the rows are a partial, server-kept result.
+        header: ({ column: col }) => (
+          <ColumnHeaderLabel name={column.name} type={column.type}>
+            <DataTableColumnHeader column={col} title={column.name} />
+          </ColumnHeaderLabel>
         ),
         cell: ({ row }: { row: { original: Row } }) => {
           const value = row.original.cells[c] ?? null;
           const text = cellText(value);
           const isCut = cut.has(`${row.original.index}:${c}`);
           return (
-            <span className="flex max-w-80 items-center gap-1">
+            <span className="flex items-center gap-1">
               <span
-                className={
-                  value === null
-                    ? "font-mono text-xs text-muted-foreground italic"
-                    : "truncate font-mono text-xs"
+                className="flex min-w-0"
+                title={
+                  isBytesCell(value) || text.length > 80
+                    ? text.slice(0, 2000)
+                    : undefined
                 }
-                title={text.length > 80 ? text.slice(0, 2000) : undefined}
               >
-                {text}
+                <CellValue cell={value} />
               </span>
               {isCut ? (
                 <Button
@@ -237,6 +240,7 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
             </span>
           );
         },
+        meta: { cellClassName: "max-w-80" },
       })),
     [result.columns, cut, t]
   );

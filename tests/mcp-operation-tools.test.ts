@@ -296,7 +296,7 @@ beforeEach(() => {
   state.grantScopes = ALL_SCOPES.split(" ");
   state.activity = [];
   state.tables = new Map<unknown, Row[]>([
-    [schema.environments, [environmentRow("qa")]],
+    [schema.environments, [environmentRow("dev")]],
   ]);
   shared.dbKind = null;
   invalidateMcpEnabled();

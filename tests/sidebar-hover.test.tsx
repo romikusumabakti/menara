@@ -53,7 +53,11 @@ describe("sidebar hover", () => {
   it("defines --sidebar-hover neutrally and never in an accent block", () => {
     const defs = [...css.matchAll(/--sidebar-hover:\s*([^;]+);/g)];
     expect(defs).toHaveLength(2);
+    // Translucent, so the motif shows through: a share of the neutral
+    // foreground, never a tint.
     for (const [, value] of defs)
-      expect(value).toMatch(/^oklch\([\d.]+ 0 0\)$/);
+      expect(value).toMatch(
+        /^color-mix\(\s*in oklab,\s*var\(--sidebar-foreground\) [\d.]+%,\s*transparent\s*\)$/
+      );
   });
 });

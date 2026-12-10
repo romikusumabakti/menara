@@ -973,11 +973,6 @@
     "modeLegacy": "Legacy (SSH)",
     "modeApiHint": "Akan menghubungi clock API di {url}.",
     "modeLegacyHint": "Akan mengubah jam server backend lalu me-restart {name}.",
-    "dateLabel": "Tanggal",
-    "timeLabel": "Waktu",
-    "hourLabel": "Jam",
-    "minuteLabel": "Menit",
-    "selectDate": "Pilih tanggal",
     "submit": "Terapkan",
     "submitting": "Memproses…",
     "confirmTitle": "Terapkan mock waktu",
@@ -1071,7 +1066,14 @@
       "title": "Time Mocking API",
       "description": "Referensi REST API untuk mengontrol waktu sistem di lingkungan testing."
     },
-    "advancedOptions": "Opsi lanjutan",
+    "advancedOptions": "Opsi lanjutan"
+  },
+  "dateTime": {
+    "dateLabel": "Tanggal",
+    "timeLabel": "Waktu",
+    "selectDate": "Pilih tanggal",
+    "hourLabel": "Jam",
+    "minuteLabel": "Menit",
     "browserZone": "Waktu mengikuti zona browser Anda ({zone})"
   },
   "history": {
@@ -2170,7 +2172,7 @@
     "restoreNameReserved": "{name} adalah nama yang dipakai restore untuk salinannya sendiri. Pilih nama lain.",
     "previousCopyNotAdoptable": "{database} menyimpan versi sebelumnya sebagai dump pengaman di folder backup, jadi tidak ada database yang bisa dicatat.",
     "restoreLocationBusy": "Restore, pembatalan, atau penghapusan lain untuk {database} sedang berjalan. Coba lagi setelah selesai.",
-    "agentEnvironmentReadOnly": "Agen hanya dapat mengubah lingkungan dev, QA, dan sandbox, serta lingkungan demo dengan persetujuan Anda. Lingkungan ini {kind, select, release {adalah lingkungan rilis} prod {adalah lingkungan produksi} other {belum memiliki jenis}}, jadi gunakan aplikasi web untuknya.",
+    "agentEnvironmentReadOnly": "Agen hanya dapat mengubah lingkungan dev, serta lingkungan demo dengan persetujuan Anda. Lingkungan ini {kind, select, release {adalah lingkungan rilis} prod {adalah lingkungan produksi} other {belum memiliki jenis}}, jadi gunakan aplikasi web untuknya.",
     "actionNotFound": "Tidak ada aksi bernama {name}.",
     "approvalRequired": "Panggilan ini memerlukan persetujuan Anda. Setujui, lalu agen dapat mengulang panggilan yang sama.",
     "approvalDenied": "Panggilan ini ditolak.",
@@ -2730,10 +2732,8 @@
     "writeComment": "Tulis komentar"
   },
   "environmentKinds": {
-    "qa": "QA",
     "dev": "Dev",
     "release": "Rilis",
-    "sandbox": "Sandbox",
     "prod": "Produksi",
     "demo": "Demo"
   },
@@ -5453,11 +5453,11 @@
     "scopeDatabaseRead": "Membaca database lewat DB client di environment yang akses DB client-nya aktif, sesuai level akses DB client Anda: tabel, baris, dan query baca saja (query_database); juga riwayat eksekusi SQL dan query tersimpan Anda, yang dapat disimpan, diubah, dan dihapus (penghapusan menunggu persetujuan Anda)",
     "scopeDatabaseReadWarning": "Hasil query dikirim ke model AI yang dipakai aplikasi ini.",
     "scopeIssuesWrite": "Membuat, mengubah, dan menghapus issue atas nama Anda (komentar, status, test run, tampilan tersimpan, lampiran, dan tautan Jira) serta menandai run gagal sudah ditangani; penghapusan dan perubahan tautan Jira menunggu persetujuan Anda",
-    "scopeDeploysWrite": "Men-deploy dan me-rollback, mengunci dan membuka kunci deploy, serta mengelola target deploy, rilis, dan impor repository atas nama Anda: di environment dev, QA, dan sandbox langsung (penghapusan dan buka kunci paksa menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
+    "scopeDeploysWrite": "Men-deploy dan me-rollback, mengunci dan membuka kunci deploy, serta mengelola target deploy, rilis, dan impor repository atas nama Anda: di environment dev langsung (penghapusan dan buka kunci paksa menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
     "scopeKnowledgeWrite": "Membuat, mengedit, menerbitkan, memindahkan, memulihkan, dan menghapus dokumen serta koleksi basis pengetahuan atas nama Anda; penghapusan dokumen atau koleksi menunggu persetujuan Anda",
-    "scopeDatabasesWrite": "Mem-backup, membuat, mengganti nama, memulihkan, dan menghapus database serta menghapus backup atas nama Anda: di environment dev, QA, dan sandbox langsung (menghapus database, memulihkan yang menimpa database, serta setiap penghapusan atau pembatalan menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui. Juga menjalankan SQL dan mengubah baris tabel lewat DB client (execute_sql, apply_table_edits, commit_transaction) sesuai level akses DB client Anda; perintah yang merusak, dan setiap perubahan dengan akses admin yang dinaikkan, menunggu persetujuan Anda",
-    "scopeServicesWrite": "Me-restart, menyalakan, dan menghentikan service atas nama Anda: di environment dev, QA, dan sandbox langsung (menghentikan service selalu menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
-    "scopeClockWrite": "Mengubah mock waktu atas nama Anda: di environment dev, QA, dan sandbox langsung, di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
+    "scopeDatabasesWrite": "Mem-backup, membuat, mengganti nama, memulihkan, dan menghapus database serta menghapus backup atas nama Anda: di environment dev langsung (menghapus database, memulihkan yang menimpa database, serta setiap penghapusan atau pembatalan menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui. Juga menjalankan SQL dan mengubah baris tabel lewat DB client (execute_sql, apply_table_edits, commit_transaction) sesuai level akses DB client Anda; perintah yang merusak, dan setiap perubahan dengan akses admin yang dinaikkan, menunggu persetujuan Anda",
+    "scopeServicesWrite": "Me-restart, menyalakan, dan menghentikan service atas nama Anda: di environment dev langsung (menghentikan service selalu menunggu persetujuan Anda), di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
+    "scopeClockWrite": "Mengubah mock waktu atas nama Anda: di environment dev langsung, di demo setelah Anda setujui, dan di release serta production hanya untuk admin dan infra, setelah Anda setujui",
     "scopeEnvironmentsWrite": "Membuat, mengubah, dan menghapus environment beserta domain, storage, dan akses database-nya atas nama Anda; penghapusan, teardown, dan perubahan khusus admin menunggu persetujuan Anda, dan perubahan di demo, release, dan production mengikuti aturan yang sama dengan deploy",
     "scopeVariablesWrite": "Mengatur, membuat ulang, mengimpor, dan menghapus variabel environment serta template variabel atas nama Anda, tanpa pernah membaca nilainya; penghapusan, impor, dan perubahan template menunggu persetujuan Anda, dan perubahan di demo, release, dan production mengikuti aturan yang sama dengan deploy",
     "scopeServersWrite": "Menambah, mengubah, dan menghapus server, host database, koneksi Proxmox, tunnel, serta koneksi Cloudflare dan S3 atas nama Anda; setiap perubahan yang memerlukan sign-in yang kuat menunggu persetujuan Anda",

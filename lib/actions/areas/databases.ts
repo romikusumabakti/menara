@@ -69,7 +69,7 @@ import {
 // a drop, a restore over a database, deleting backups or a previous copy,
 // and undoing a restore. Backups, notes, new databases, renames, a restore
 // into a new database and adopting a found copy run without a click on
-// dev/qa/sandbox. Every summary names the database and the environment.
+// dev. Every summary names the database and the environment.
 
 type Where = { project: string; environment: string };
 

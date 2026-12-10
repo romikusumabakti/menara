@@ -67,10 +67,10 @@ called (see Scopes and step-up below). Earlier tool names keep working.
 
 ### The environment rule and approvals
 
-A change on an environment whose kind is `dev`, `qa` or `sandbox` runs at
-once, unless it cannot be taken back (a drop, a delete, a restore over a
-database, an undo, a teardown), stops a service, or is an action the UI
-guards with a strong sign-in: those wait for the person's approval. On a
+A change on an environment whose kind is `dev` runs at once, unless it
+cannot be taken back (a drop, a delete, a restore over a database, an undo, a
+teardown), stops a service, or is an action the UI guards with a strong
+sign-in: those wait for the person's approval. On a
 `demo` environment every change waits for an approval. On `release`, `prod`
 or an environment with no kind set a change is refused with the code
 `agentEnvironmentReadOnly`, before anything is queued or written; for an org

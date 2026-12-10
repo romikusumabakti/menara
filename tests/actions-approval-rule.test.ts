@@ -94,8 +94,6 @@ const cases: Case[] = [
   ["create issue", createIssue, {}, null, "engineer", []],
   ["list issues", listIssues, {}, null, "engineer", []],
   ["deploy on dev", deploy, {}, env("dev"), "engineer", []],
-  ["deploy on qa", deploy, {}, env("qa"), "engineer", []],
-  ["deploy on sandbox", deploy, {}, env("sandbox"), "engineer", []],
   ["deploy on demo", deploy, {}, env("demo"), "engineer", ["demo"]],
   ["deploy on demo as admin", deploy, {}, env("demo"), "admin", ["demo"]],
   ["deploy on prod as admin", deploy, {}, env("prod"), "admin", ["elevated"]],

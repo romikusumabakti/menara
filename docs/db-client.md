@@ -21,7 +21,7 @@ engineer set.
 
 | Environment kind | Org admin or infra | Engineer | QA, BA, PM | Viewer, observer, staff |
 | --- | --- | --- | --- | --- |
-| `dev`, `qa`, `sandbox`, `demo` | **Full** | **Full** | **Data** | **None** |
+| `dev`, `demo` | **Full** | **Full** | **Data** | **None** |
 | `release`, `prod`, no kind | **Full**, elevated | **Read** | **Read** | **None** |
 
 - **Full**: the full login. Reads, writes rows and changes the schema.

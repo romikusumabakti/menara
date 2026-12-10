@@ -45,7 +45,7 @@ const proofed = (actionId: string) => ({
 });
 
 const state = vi.hoisted(() => ({
-  kind: "qa" as string | null,
+  kind: "dev" as string | null,
   activity: [] as Record<string, unknown>[],
 }));
 
@@ -326,7 +326,7 @@ const admin = scopeOf("engineer", "admin");
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.kind = "qa";
+  state.kind = "dev";
   state.activity = [];
   repo.getTarget.mockResolvedValue(target());
   repo.getTargetForComponent.mockImplementation(
@@ -814,7 +814,7 @@ const ACTIONS: Record<
     input: Record<string, unknown>;
     params: Record<string, unknown>;
     /** The approval reasons on a qa environment (engineer, or admin). */
-    onQa: string[];
+    onDev: string[];
   }
 > = {
   "deployTargets.list": {
@@ -825,7 +825,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "deployTargets.create": {
     tool: "create_deploy_target",
@@ -852,7 +852,7 @@ const ACTIONS: Record<
       services: "web",
       preStartCommand: REDACTED_LINE,
     },
-    onQa: [],
+    onDev: [],
   },
   "deployTargets.update": {
     tool: "update_deploy_target",
@@ -872,7 +872,7 @@ const ACTIONS: Record<
       autoDeploy: "true",
       preStartCommand: REDACTED_LINE,
     },
-    onQa: [],
+    onDev: [],
   },
   "deployTargets.delete": {
     tool: "delete_deploy_target",
@@ -882,7 +882,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: { ...where, component: "acme-api" },
     params: { ...where, component: "acme-api" },
-    onQa: ["irreversible"],
+    onDev: ["irreversible"],
   },
   "deploys.forceUnlock": {
     tool: "force_unlock_deploys",
@@ -892,7 +892,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: { ...where, reason: "Release freeze lifted" },
     params: { ...where, reason: "Release freeze lifted" },
-    onQa: ["strong"],
+    onDev: ["strong"],
   },
   "releases.list": {
     tool: "list_releases",
@@ -902,7 +902,7 @@ const ACTIONS: Record<
     environment: "none",
     input: { project: "ACME" },
     params: { project: "ACME" },
-    onQa: [],
+    onDev: [],
   },
   "releases.create": {
     tool: "create_release",
@@ -912,7 +912,7 @@ const ACTIONS: Record<
     environment: "none",
     input: { ...where, deploymentId: DEPLOYMENT_ID, version: "1.4.0" },
     params: { ...where, deploymentId: DEPLOYMENT_ID, version: "1.4.0" },
-    onQa: [],
+    onDev: [],
   },
   "releases.downloadMetadata": {
     tool: "get_release_download",
@@ -922,7 +922,7 @@ const ACTIONS: Record<
     environment: "none",
     input: { releaseId: RELEASE_ID },
     params: { releaseId: RELEASE_ID },
-    onQa: [],
+    onDev: [],
   },
   "repositories.import": {
     tool: "import_repository",
@@ -932,7 +932,7 @@ const ACTIONS: Record<
     environment: "none",
     input: { ...where, repository: "acme/api" },
     params: { ...where, repository: "acme/api" },
-    onQa: [],
+    onDev: [],
   },
   // The remaining deploy routes (Ruling 28).
   "deployTargets.configComponents": {
@@ -943,7 +943,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "deploys.lockState": {
     tool: "get_deploy_lock",
@@ -953,7 +953,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "releases.configEnvironments": {
     tool: "list_release_config_environments",
@@ -963,7 +963,7 @@ const ACTIONS: Record<
     environment: "none",
     input: { ...where, deploymentId: DEPLOYMENT_ID },
     params: { ...where, deploymentId: DEPLOYMENT_ID },
-    onQa: [],
+    onDev: [],
   },
   "releases.updateNotes": {
     tool: "update_release_notes",
@@ -973,7 +973,7 @@ const ACTIONS: Record<
     environment: "none",
     input: { releaseId: RELEASE_ID, notes: SECRET_COMMAND },
     params: { releaseId: RELEASE_ID },
-    onQa: [],
+    onDev: [],
   },
   "releases.delete": {
     tool: "delete_release",
@@ -983,7 +983,7 @@ const ACTIONS: Record<
     environment: "none",
     input: { releaseId: RELEASE_ID },
     params: { releaseId: RELEASE_ID },
-    onQa: ["irreversible", "strong"],
+    onDev: ["irreversible", "strong"],
   },
   "repositories.importOptions": {
     tool: "list_importable_repositories",
@@ -993,7 +993,7 @@ const ACTIONS: Record<
     environment: "none",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
 };
 
@@ -1020,9 +1020,9 @@ describe("the deploy actions", () => {
         expected.risk === "read" ? "read" : "deploys:write"
       );
       const caller = "org" in expected.permission ? admin : engineer;
-      expect(needsApproval(def, input, { kind: "qa" }, caller)).toEqual({
-        needed: expected.onQa.length > 0,
-        reasons: expected.onQa,
+      expect(needsApproval(def, input, { kind: "dev" }, caller)).toEqual({
+        needed: expected.onDev.length > 0,
+        reasons: expected.onDev,
       });
     }
   );
@@ -1117,7 +1117,7 @@ describe("the deploy actions", () => {
         { ...where, component: "acme-api" },
         engineer
       )
-    ).resolves.toEqual({ id: ENV_ID, kind: "qa" });
+    ).resolves.toEqual({ id: ENV_ID, kind: "dev" });
   });
 
   it("resolves the project of a release and of a project key", async () => {
@@ -1142,7 +1142,7 @@ describe("the deploy actions", () => {
 describe("running the deploy actions", () => {
   const ctx = (extra: Partial<ActionContext> = {}): ActionContext => ({
     via: VIA,
-    environment: { id: ENV_ID, kind: "qa" as EnvironmentKind },
+    environment: { id: ENV_ID, kind: "dev" as EnvironmentKind },
     ...extra,
   });
 

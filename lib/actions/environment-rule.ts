@@ -5,7 +5,7 @@ import { isAdminInfra } from "@/lib/db-client/access";
 // Where an agent may change things (spec Goal 5). Applied by the agent
 // adapters before `run`, never to UI calls; DB client actions keep their own
 // level rule. Reads are open everywhere. Non-read calls:
-// - dev, qa, sandbox: open (approval only per the approval rule);
+// - dev: open (approval only per the approval rule);
 // - demo: open behind an approval for every call (client-facing);
 // - release, prod, unset: refused, except for org admin/infra, who proceed
 //   elevated, behind an approval (fail closed for an unclassified kind).
@@ -14,11 +14,7 @@ export type AgentEnvironmentDecision =
   | { allowed: true; elevated: boolean; demo: boolean }
   | { allowed: false; code: "agentEnvironmentReadOnly" };
 
-const OPEN_KINDS: ReadonlySet<EnvironmentKind> = new Set([
-  "dev",
-  "qa",
-  "sandbox",
-]);
+const OPEN_KINDS: ReadonlySet<EnvironmentKind> = new Set(["dev"]);
 
 export function agentEnvironmentDecision(
   scope: Pick<AccessScope, "orgRole">,

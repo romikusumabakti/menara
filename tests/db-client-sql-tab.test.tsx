@@ -365,7 +365,7 @@ describe("access badge", () => {
 
   it("explains a read-only fallback on a shared host in a disposable environment", async () => {
     api.access.mockResolvedValue({ ...FULL, level: "data", login: "read" });
-    await render({ environmentKind: "qa" });
+    await render({ environmentKind: "dev" });
     expect(
       document.querySelector('[data-slot="db-access-badge"]')?.textContent
     ).toBe("Read-only");
@@ -650,6 +650,83 @@ describe("results", () => {
 
     await click(button("Result 2"));
     expect(text()).toContain("4 rows affected");
+  });
+
+  it("sql result cells use the shared renderer", async () => {
+    api.run.mockResolvedValue({
+      runId: "r",
+      inTransaction: false,
+      results: [
+        result({
+          columns: [
+            { name: "id", type: "bigint" },
+            { name: "note", type: "text" },
+          ],
+          rows: [
+            [1, null],
+            [2, { bytes: "00ff" }],
+          ],
+        }),
+      ],
+    });
+    await render();
+    await type(editor(), "SELECT * FROM t");
+    await click(button("Run all"));
+
+    // Data tab look: plain values are not monospace small text (only the
+    // binary short form is).
+    const plain = [...document.querySelectorAll("td span")].find(
+      (el) => el.textContent === "1" && el.children.length === 0
+    );
+    expect(plain).toBeDefined();
+    expect(plain?.className).not.toContain("font-mono");
+    expect(plain?.className).not.toContain("text-xs");
+    const nullCell = [...document.querySelectorAll("td span")].find(
+      (el) => el.textContent === "NULL" && el.children.length === 0
+    );
+    expect(nullCell?.className).toContain("italic");
+    expect(nullCell?.className).toContain("text-muted-foreground");
+    // The header is the name; the type is its title and read out.
+    const header = document.querySelector<HTMLElement>(
+      '[data-slot="data-column-header"][title="id: bigint"]'
+    );
+    expect(header).not.toBeNull();
+    expect(header?.firstElementChild?.textContent).toBe("id");
+    expect(header?.querySelector(".sr-only")?.textContent).toBe("bigint");
+    expect(header?.querySelector("svg")).toBeNull();
+  });
+
+  it("binary and cut cells keep the full text", async () => {
+    const long = "ab".repeat(40);
+    api.run.mockResolvedValue({
+      runId: "r",
+      inTransaction: false,
+      results: [
+        result({
+          columns: [{ name: "blob", type: "bytea" }],
+          rows: [[{ bytes: long }], ["x".repeat(200)]],
+          truncatedCells: [[1, 0]],
+        }),
+      ],
+    });
+    await render();
+    await type(editor(), "SELECT blob FROM t");
+    await click(button("Run all"));
+
+    const short = `0x${long.slice(0, 32)}…`;
+    expect(text()).toContain(short);
+    expect(text()).toContain("(40 bytes)");
+    expect(text()).not.toContain(long);
+    // The full kept text stays in the cell's title.
+    const titled = document.querySelector(`td [title="0x${long}"]`);
+    expect(titled).not.toBeNull();
+    // The cut cell still opens the full kept text.
+    await click(
+      document.querySelector<HTMLElement>(
+        '[data-slot="db-cell-cut"]'
+      ) as HTMLElement
+    );
+    expect(document.querySelector("pre")?.textContent).toBe("x".repeat(200));
   });
 
   it("says why a result was cut", async () => {

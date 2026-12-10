@@ -13,6 +13,11 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { z } from "zod";
+import {
+  formatTimeOfDay,
+  parseTimeOfDay,
+  TimeInput,
+} from "@/components/date-time-picker";
 import { RelativeTime } from "@/components/relative-time";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -287,12 +292,12 @@ function SettingsCard({ data }: { data: InstanceBackupsData }) {
                   <FieldLabel htmlFor="instance-backup-time">
                     {t("time")}
                   </FieldLabel>
-                  <Input
-                    type="time"
-                    className="w-32"
-                    {...field}
+                  <TimeInput
                     id="instance-backup-time"
-                    aria-invalid={fieldState.invalid}
+                    {...parseTimeOfDay(field.value)}
+                    onChange={(hour, minute) =>
+                      field.onChange(formatTimeOfDay(hour, minute))
+                    }
                   />
                   <FieldDescription>
                     {t("timeDescription", { zone: settings.timeZone })}

@@ -41,7 +41,7 @@ const SECRET = "s3cr3t-value";
 
 type Row = Record<string, unknown>;
 const state = vi.hoisted(() => ({
-  kind: "qa" as string | null,
+  kind: "dev" as string | null,
   activity: [] as Record<string, unknown>[],
   rows: {} as Record<string, Row[]>,
   deleted: [] as string[],
@@ -298,7 +298,7 @@ const subject = (extra: Row = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.kind = "qa";
+  state.kind = "dev";
   state.activity = [];
   state.rows = {};
   state.deleted = [];
@@ -628,7 +628,7 @@ describe("what needs a strong sign-in stands on a strong approval only", () => {
       projectId: PROJECT_ID,
       name: "ACME QA",
       slug: "qa",
-      kind: "qa",
+      kind: "dev",
       ownerId: null,
       url: null,
       // An environment made through the form always has a backend.
@@ -881,7 +881,7 @@ const ACTIONS: Record<
     input: Record<string, unknown>;
     params: Record<string, unknown>;
     /** The approval reasons on a qa environment. */
-    onQa: string[];
+    onDev: string[];
   }
 > = {
   "environments.create": {
@@ -893,7 +893,7 @@ const ACTIONS: Record<
     input: {
       project: "ACME",
       name: "ACME QA 2",
-      kind: "qa",
+      kind: "dev",
       backendServerId: SERVER_ID,
       backendServiceType: "docker",
       backendServiceName: "acme-api",
@@ -904,7 +904,7 @@ const ACTIONS: Record<
     params: {
       project: "ACME",
       name: "ACME QA 2",
-      kind: "qa",
+      kind: "dev",
       backendServerId: SERVER_ID,
       backendServiceType: "docker",
       backendServiceName: "acme-api",
@@ -912,7 +912,7 @@ const ACTIONS: Record<
       hasDatabase: "false",
       hasFrontend: "false",
     },
-    onQa: [],
+    onDev: [],
   },
   "environments.update": {
     tool: "update_environment",
@@ -922,7 +922,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: { ...where, name: "ACME QA (old)", url: "https://qa.example.com" },
     params: { ...where, name: "ACME QA (old)", url: "https://qa.example.com" },
-    onQa: [],
+    onDev: [],
   },
   "environments.delete": {
     tool: "delete_environment",
@@ -932,7 +932,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: ["irreversible", "strong"],
+    onDev: ["irreversible", "strong"],
   },
   "teardown.get": {
     tool: "get_teardown",
@@ -942,7 +942,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "teardown.start": {
     tool: "start_teardown",
@@ -953,7 +953,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: ["irreversible"],
+    onDev: ["irreversible"],
   },
   "teardown.retry": {
     tool: "retry_teardown",
@@ -964,7 +964,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "teardown.cancel": {
     tool: "cancel_teardown",
@@ -975,7 +975,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "domains.get": {
     tool: "get_environment_domain",
@@ -985,7 +985,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "domains.accessPolicies": {
     tool: "list_domain_access_policies",
@@ -995,7 +995,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "domains.add": {
     tool: "set_environment_domain",
@@ -1018,7 +1018,7 @@ const ACTIONS: Record<
       hostname: "acme-qa.example.com",
       entryPort: 8100,
     },
-    onQa: [],
+    onDev: [],
   },
   "domains.adopt": {
     tool: "adopt_environment_domain",
@@ -1038,7 +1038,7 @@ const ACTIONS: Record<
       tunnel: "acme-tunnel",
       service: "http://10.0.0.5:8100",
     },
-    onQa: ["strong"],
+    onDev: ["strong"],
   },
   "storage.test": {
     tool: "test_environment_storage",
@@ -1058,7 +1058,7 @@ const ACTIONS: Record<
       secretKey: SUMMARY_SECRET_CHANGED,
       forcePathStyle: "true",
     },
-    onQa: ["strong"],
+    onDev: ["strong"],
   },
   "domains.remove": {
     tool: "remove_environment_domain",
@@ -1068,7 +1068,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: ["irreversible"],
+    onDev: ["irreversible"],
   },
   "storage.get": {
     tool: "get_environment_storage",
@@ -1078,7 +1078,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: [],
+    onDev: [],
   },
   "storage.update": {
     tool: "set_environment_storage",
@@ -1104,7 +1104,7 @@ const ACTIONS: Record<
       secretKey: SUMMARY_SECRET_CHANGED,
       forcePathStyle: "true",
     },
-    onQa: ["strong"],
+    onDev: ["strong"],
   },
   "storage.remove": {
     tool: "remove_environment_storage",
@@ -1114,7 +1114,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: ["irreversible", "strong"],
+    onDev: ["irreversible", "strong"],
   },
   "assistantDb.enable": {
     tool: "enable_assistant_db_access",
@@ -1124,7 +1124,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: ["strong"],
+    onDev: ["strong"],
   },
   "assistantDb.disable": {
     tool: "disable_assistant_db_access",
@@ -1134,7 +1134,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: ["strong"],
+    onDev: ["strong"],
   },
   "dbClient.enableAccess": {
     tool: "enable_db_client_access",
@@ -1144,7 +1144,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: ["strong"],
+    onDev: ["strong"],
   },
   "dbClient.disableAccess": {
     tool: "disable_db_client_access",
@@ -1154,7 +1154,7 @@ const ACTIONS: Record<
     environment: "agentRule",
     input: where,
     params: where,
-    onQa: ["strong"],
+    onDev: ["strong"],
   },
 };
 
@@ -1180,16 +1180,16 @@ describe("the environment actions", () => {
         expect(def.projectOf).toBeTypeOf("function");
       }
       const input = def.input.parse(expected.input);
-      const qa = { id: ENV_ID, kind: "qa" as const };
+      const dev = { id: ENV_ID, kind: "dev" as const };
       const prod = { id: ENV_ID, kind: "prod" as const };
-      expect(permissionFor(def, input, qa)).toEqual(expected.permission);
+      expect(permissionFor(def, input, dev)).toEqual(expected.permission);
       expect(permissionFor(def, input, prod)).toEqual(
         expected.onProd ?? expected.permission
       );
       const risk = typeof def.risk === "function" ? def.risk(input) : def.risk;
       expect(risk).toBe(expected.risk);
       expect([
-        strongOn(def, input, "qa"),
+        strongOn(def, input, "dev"),
         strongOn(def, input, "prod"),
       ]).toEqual(expected.strong);
       expect(actionScope(def)).toBe(
@@ -1197,9 +1197,9 @@ describe("the environment actions", () => {
       );
       const caller =
         "org" in (expected.permission as object) ? admin : engineer;
-      expect(needsApproval(def, input, { kind: "qa" }, caller)).toEqual({
-        needed: expected.onQa.length > 0,
-        reasons: expected.onQa,
+      expect(needsApproval(def, input, { kind: "dev" }, caller)).toEqual({
+        needed: expected.onDev.length > 0,
+        reasons: expected.onDev,
       });
     }
   );
@@ -1288,14 +1288,14 @@ describe("the environment actions", () => {
     const update = action("environments.update");
     const strong = (input: Record<string, unknown>, kind: EnvironmentKind) =>
       strongOn(update, update.input.parse({ ...where, ...input }), kind);
-    expect(strong({ backendServerId: SERVER_ID }, "qa")).toBe(true);
-    expect(strong({ dbPassword: SECRET }, "qa")).toBe(true);
-    expect(strong({ hasFrontend: false }, "qa")).toBe(true);
-    expect(strong({ moveToProject: "OTHER" }, "qa")).toBe(true);
-    expect(strong({ kind: "prod" }, "qa")).toBe(true);
+    expect(strong({ backendServerId: SERVER_ID }, "dev")).toBe(true);
+    expect(strong({ dbPassword: SECRET }, "dev")).toBe(true);
+    expect(strong({ hasFrontend: false }, "dev")).toBe(true);
+    expect(strong({ moveToProject: "OTHER" }, "dev")).toBe(true);
+    expect(strong({ kind: "prod" }, "dev")).toBe(true);
     expect(strong({ kind: "dev" }, "prod")).toBe(true);
-    expect(strong({ kind: "dev" }, "qa")).toBe(false);
-    expect(strong({ slug: "qa-2", ownerId: USER_ID }, "qa")).toBe(false);
+    expect(strong({ kind: "release" }, "dev")).toBe(false);
+    expect(strong({ slug: "qa-2", ownerId: USER_ID }, "dev")).toBe(false);
     // Without the target any kind change could be one.
     expect(
       typeof update.strong === "function" &&
@@ -1310,18 +1310,18 @@ describe("the environment actions", () => {
         id: ENV_ID,
         kind,
       });
-    expect(statement({ dbPassword: SECRET }, "qa")).toEqual(SERVER_MANAGE);
-    expect(statement({ backendServiceName: "acme-api-2" }, "qa")).toEqual(
+    expect(statement({ dbPassword: SECRET }, "dev")).toEqual(SERVER_MANAGE);
+    expect(statement({ backendServiceName: "acme-api-2" }, "dev")).toEqual(
       SERVER_MANAGE
     );
-    expect(statement({ hasFrontend: false }, "qa")).toEqual(SERVER_MANAGE);
-    expect(statement({ kind: "prod" }, "qa")).toEqual(SERVER_MANAGE);
+    expect(statement({ hasFrontend: false }, "dev")).toEqual(SERVER_MANAGE);
+    expect(statement({ kind: "prod" }, "dev")).toEqual(SERVER_MANAGE);
     // An engineer may move a never-deployed environment to other servers,
     // or into a project whose servers admit them (the core decides).
-    expect(statement({ backendServerId: SERVER_ID }, "qa")).toEqual({
+    expect(statement({ backendServerId: SERVER_ID }, "dev")).toEqual({
       project: { environment: ["update"] },
     });
-    expect(statement({ moveToProject: "OTHER" }, "qa")).toEqual({
+    expect(statement({ moveToProject: "OTHER" }, "dev")).toEqual({
       project: { environment: ["update"] },
     });
     const add = action("domains.add");
@@ -1335,7 +1335,7 @@ describe("the environment actions", () => {
     const add = action("domains.add");
     const input = ACTIONS["domains.add"]?.input ?? {};
     const strong = (extra: Record<string, unknown>) =>
-      strongOn(add, add.input.parse({ ...input, ...extra }), "qa");
+      strongOn(add, add.input.parse({ ...input, ...extra }), "dev");
     expect(strong({})).toBe(false);
     expect(strong({ accessPolicyId: null })).toBe(true);
     expect(strong({ entryPort: 443 })).toBe(true);
@@ -1347,10 +1347,10 @@ describe("the environment actions", () => {
       ...where,
       confirmEscrowedDeletion: true,
     });
-    expect(permissionFor(retry, input, { id: ENV_ID, kind: "qa" })).toEqual({
+    expect(permissionFor(retry, input, { id: ENV_ID, kind: "dev" })).toEqual({
       org: { integration: ["manage"] },
     });
-    expect(needsApproval(retry, input, { kind: "qa" }, admin)).toEqual({
+    expect(needsApproval(retry, input, { kind: "dev" }, admin)).toEqual({
       needed: true,
       reasons: ["irreversible", "strong"],
     });
@@ -1375,7 +1375,7 @@ describe("the environment actions", () => {
   it("resolves the target environment and the project of a create", async () => {
     await expect(
       action("teardown.start").environmentOf?.(where, engineer)
-    ).resolves.toEqual({ id: ENV_ID, kind: "qa" });
+    ).resolves.toEqual({ id: ENV_ID, kind: "dev" });
     await expect(
       action("environments.create").projectOf?.(
         ACTIONS["environments.create"]?.input,
@@ -1453,7 +1453,7 @@ describe("running the environment actions", () => {
     );
     expect(created).toMatchObject({
       status: "ok",
-      output: { project: "ACME", name: "ACME QA 2", kind: "qa" },
+      output: { project: "ACME", name: "ACME QA 2", kind: "dev" },
     });
     expect(approvals.requestApproval).not.toHaveBeenCalled();
     expect(state.activity).toEqual([
@@ -1558,7 +1558,7 @@ describe("running the environment actions", () => {
     const def = action("domains.remove");
     const ctx: ActionContext = {
       via: VIA,
-      environment: { id: ENV_ID, kind: "qa" },
+      environment: { id: ENV_ID, kind: "dev" },
     };
     domains.getDomain.mockResolvedValue(null);
     await expect(def.run(engineer, where, ctx)).resolves.toEqual({

@@ -84,6 +84,9 @@ type Props = {
   // Show the stored values without edit, test or save controls (callers
   // without server:manage).
   readOnly?: boolean;
+  // Inside a DialogContent with grid-rows-[auto_minmax(0,1fr)_auto]: the
+  // fields scroll and the actions stay in view.
+  inDialog?: boolean;
 };
 
 type TestState =
@@ -98,6 +101,7 @@ export function ServerForm({
   onSuccess,
   onCancel,
   readOnly = false,
+  inDialog = false,
 }: Props) {
   const t = useTranslations("serverForm");
   const tCommon = useTranslations("common");
@@ -327,252 +331,268 @@ export function ServerForm({
   return (
     <form
       onSubmit={form.handleSubmit(onSubmit)}
-      className="flex flex-col gap-4"
+      className={inDialog ? "contents" : "flex flex-col gap-4"}
     >
-      {/* Read-only callers (no manage permission) see the stored values with
+      <div
+        className={
+          inDialog
+            ? "-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6"
+            : "flex flex-col gap-4"
+        }
+      >
+        {/* Read-only callers (no manage permission) see the stored values with
           every input disabled and no test/save controls. */}
-      <fieldset disabled={readOnly} className="contents">
-        <FieldGroup>
-          <Controller
-            name="name"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="server-form-name">{t("name")}</FieldLabel>
-                <Input
-                  placeholder={t("namePlaceholder")}
-                  {...field}
-                  id="server-form-name"
-                  aria-invalid={fieldState.invalid}
-                />
-                <FieldError errors={[fieldState.error]} />
-              </Field>
-            )}
-          />
-          <Controller
-            name="host"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="server-form-host">{t("host")}</FieldLabel>
-                <Input
-                  placeholder="192.168.x.x"
-                  {...field}
-                  id="server-form-host"
-                  aria-invalid={fieldState.invalid}
-                  onChange={(e) => {
-                    resetTest();
-                    field.onChange(e);
-                  }}
-                />
-                {adopt?.hostGuessed && field.value === adopt.defaults.host ? (
-                  <FieldDescription>{t("hostGuessedNote")}</FieldDescription>
-                ) : null}
-                <FieldError errors={[fieldState.error]} />
-              </Field>
-            )}
-          />
-          <Controller
-            name="username"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="server-form-username">
-                  {t("username")}
-                </FieldLabel>
-                <Input
-                  autoComplete="off"
-                  {...field}
-                  id="server-form-username"
-                  aria-invalid={fieldState.invalid}
-                  onChange={(e) => {
-                    resetTest();
-                    field.onChange(e);
-                  }}
-                />
-                <FieldError errors={[fieldState.error]} />
-              </Field>
-            )}
-          />
-          {creating ? (
-            <>
-              <Controller
-                name="method"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>{t("accessMethod")}</FieldLabel>
-                    <RadioGroup
-                      value={field.value}
-                      onValueChange={(v) => {
-                        resetTest();
-                        // A password typed for the other method is dropped.
-                        form.setValue("password", "");
-                        field.onChange(v as Method);
-                      }}
-                    >
-                      {METHODS.map((method) => (
-                        <FieldLabel key={method} htmlFor={`method-${method}`}>
-                          <Field orientation="horizontal">
-                            <RadioGroupItem
-                              value={method}
-                              id={`method-${method}`}
-                            />
-                            <FieldContent>
-                              <FieldTitle>
-                                {method === "key"
-                                  ? adopt
-                                    ? t("methodKeyAdopt")
-                                    : t("methodKey")
-                                  : t("methodPassword")}
-                              </FieldTitle>
-                              <FieldDescription>
-                                {method === "key"
-                                  ? adopt
-                                    ? t("methodKeyAdoptDescription")
-                                    : t("methodKeyDescription")
-                                  : t("methodPasswordDescription")}
-                              </FieldDescription>
-                            </FieldContent>
-                          </Field>
-                        </FieldLabel>
-                      ))}
-                    </RadioGroup>
-                  </Field>
-                )}
-              />
-              {watched.method === "key" ? (
-                <KeyInstall
-                  sshFrom={
-                    <Controller
-                      name="sshFrom"
-                      control={form.control}
-                      render={({ field, fieldState }) => (
-                        <Field data-invalid={fieldState.invalid}>
-                          <FieldLabel htmlFor="server-form-ssh-from">
-                            {t("sshFrom")}
-                          </FieldLabel>
-                          <Input
-                            autoComplete="off"
-                            placeholder={t("sshFromPlaceholder")}
-                            {...field}
-                            id="server-form-ssh-from"
-                            aria-invalid={fieldState.invalid}
-                          />
-                          <FieldDescription>
-                            {t("sshFromDescription")}
-                          </FieldDescription>
-                          <FieldError errors={[fieldState.error]} />
-                        </Field>
-                      )}
-                    />
-                  }
-                  from={watched.sshFrom.trim()}
-                />
-              ) : (
-                passwordField
-              )}
-            </>
-          ) : null}
-          <Controller
-            name="sftpRoot"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="server-form-sftp-root">
-                  {t("sftpRoot")}
-                </FieldLabel>
-                <Input
-                  placeholder="/"
-                  {...field}
-                  id="server-form-sftp-root"
-                  aria-invalid={fieldState.invalid}
-                />
-                <FieldDescription>{t("sftpRootDescription")}</FieldDescription>
-                <FieldError errors={[fieldState.error]} />
-              </Field>
-            )}
-          />
-          <Controller
-            name="placement"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="server-form-placement">
-                  {t("placement")}
-                </FieldLabel>
-                <Select
-                  value={field.value}
-                  onValueChange={(v) => v && field.onChange(v)}
-                  disabled={readOnly}
-                >
-                  <SelectTrigger
-                    id="server-form-placement"
-                    className="w-full"
-                    aria-invalid={fieldState.invalid}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="restricted">
-                      {t("placementRestricted")}
-                    </SelectItem>
-                    <SelectItem value="open">{t("placementOpen")}</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FieldDescription>{t("placementDescription")}</FieldDescription>
-                <FieldError errors={[fieldState.error]} />
-              </Field>
-            )}
-          />
-          <Controller
-            name="infraOnly"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field
-                orientation="horizontal"
-                data-invalid={fieldState.invalid}
-                className="items-center justify-between gap-4"
-              >
-                <FieldContent>
-                  <FieldLabel htmlFor="server-form-infra-only">
-                    {t("infraOnly")}
+        <fieldset disabled={readOnly} className="contents">
+          <FieldGroup>
+            <Controller
+              name="name"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="server-form-name">
+                    {t("name")}
                   </FieldLabel>
-                  <FieldDescription>
-                    {t("infraOnlyDescription")}
-                  </FieldDescription>
-                </FieldContent>
-                <Switch
-                  id="server-form-infra-only"
-                  checked={field.value}
-                  onCheckedChange={field.onChange}
-                  disabled={readOnly}
-                  aria-invalid={fieldState.invalid}
+                  <Input
+                    placeholder={t("namePlaceholder")}
+                    {...field}
+                    id="server-form-name"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  <FieldError errors={[fieldState.error]} />
+                </Field>
+              )}
+            />
+            <Controller
+              name="host"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="server-form-host">
+                    {t("host")}
+                  </FieldLabel>
+                  <Input
+                    placeholder="192.168.x.x"
+                    {...field}
+                    id="server-form-host"
+                    aria-invalid={fieldState.invalid}
+                    onChange={(e) => {
+                      resetTest();
+                      field.onChange(e);
+                    }}
+                  />
+                  {adopt?.hostGuessed && field.value === adopt.defaults.host ? (
+                    <FieldDescription>{t("hostGuessedNote")}</FieldDescription>
+                  ) : null}
+                  <FieldError errors={[fieldState.error]} />
+                </Field>
+              )}
+            />
+            <Controller
+              name="username"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="server-form-username">
+                    {t("username")}
+                  </FieldLabel>
+                  <Input
+                    autoComplete="off"
+                    {...field}
+                    id="server-form-username"
+                    aria-invalid={fieldState.invalid}
+                    onChange={(e) => {
+                      resetTest();
+                      field.onChange(e);
+                    }}
+                  />
+                  <FieldError errors={[fieldState.error]} />
+                </Field>
+              )}
+            />
+            {creating ? (
+              <>
+                <Controller
+                  name="method"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel>{t("accessMethod")}</FieldLabel>
+                      <RadioGroup
+                        value={field.value}
+                        onValueChange={(v) => {
+                          resetTest();
+                          // A password typed for the other method is dropped.
+                          form.setValue("password", "");
+                          field.onChange(v as Method);
+                        }}
+                      >
+                        {METHODS.map((method) => (
+                          <FieldLabel key={method} htmlFor={`method-${method}`}>
+                            <Field orientation="horizontal">
+                              <RadioGroupItem
+                                value={method}
+                                id={`method-${method}`}
+                              />
+                              <FieldContent>
+                                <FieldTitle>
+                                  {method === "key"
+                                    ? adopt
+                                      ? t("methodKeyAdopt")
+                                      : t("methodKey")
+                                    : t("methodPassword")}
+                                </FieldTitle>
+                                <FieldDescription>
+                                  {method === "key"
+                                    ? adopt
+                                      ? t("methodKeyAdoptDescription")
+                                      : t("methodKeyDescription")
+                                    : t("methodPasswordDescription")}
+                                </FieldDescription>
+                              </FieldContent>
+                            </Field>
+                          </FieldLabel>
+                        ))}
+                      </RadioGroup>
+                    </Field>
+                  )}
                 />
-              </Field>
-            )}
-          />
-          {!creating && initial?.auth === "password" ? (
-            <AdvancedOptions>{passwordField}</AdvancedOptions>
-          ) : null}
-        </FieldGroup>
-      </fieldset>
+                {watched.method === "key" ? (
+                  <KeyInstall
+                    sshFrom={
+                      <Controller
+                        name="sshFrom"
+                        control={form.control}
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid}>
+                            <FieldLabel htmlFor="server-form-ssh-from">
+                              {t("sshFrom")}
+                            </FieldLabel>
+                            <Input
+                              autoComplete="off"
+                              placeholder={t("sshFromPlaceholder")}
+                              {...field}
+                              id="server-form-ssh-from"
+                              aria-invalid={fieldState.invalid}
+                            />
+                            <FieldDescription>
+                              {t("sshFromDescription")}
+                            </FieldDescription>
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+                    }
+                    from={watched.sshFrom.trim()}
+                  />
+                ) : (
+                  passwordField
+                )}
+              </>
+            ) : null}
+            <Controller
+              name="sftpRoot"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="server-form-sftp-root">
+                    {t("sftpRoot")}
+                  </FieldLabel>
+                  <Input
+                    placeholder="/"
+                    {...field}
+                    id="server-form-sftp-root"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  <FieldDescription>
+                    {t("sftpRootDescription")}
+                  </FieldDescription>
+                  <FieldError errors={[fieldState.error]} />
+                </Field>
+              )}
+            />
+            <Controller
+              name="placement"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="server-form-placement">
+                    {t("placement")}
+                  </FieldLabel>
+                  <Select
+                    value={field.value}
+                    onValueChange={(v) => v && field.onChange(v)}
+                    disabled={readOnly}
+                  >
+                    <SelectTrigger
+                      id="server-form-placement"
+                      className="w-full"
+                      aria-invalid={fieldState.invalid}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="restricted">
+                        {t("placementRestricted")}
+                      </SelectItem>
+                      <SelectItem value="open">{t("placementOpen")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>
+                    {t("placementDescription")}
+                  </FieldDescription>
+                  <FieldError errors={[fieldState.error]} />
+                </Field>
+              )}
+            />
+            <Controller
+              name="infraOnly"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field
+                  orientation="horizontal"
+                  data-invalid={fieldState.invalid}
+                  className="items-center justify-between gap-4"
+                >
+                  <FieldContent>
+                    <FieldLabel htmlFor="server-form-infra-only">
+                      {t("infraOnly")}
+                    </FieldLabel>
+                    <FieldDescription>
+                      {t("infraOnlyDescription")}
+                    </FieldDescription>
+                  </FieldContent>
+                  <Switch
+                    id="server-form-infra-only"
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                    disabled={readOnly}
+                    aria-invalid={fieldState.invalid}
+                  />
+                </Field>
+              )}
+            />
+            {!creating && initial?.auth === "password" ? (
+              <AdvancedOptions>{passwordField}</AdvancedOptions>
+            ) : null}
+          </FieldGroup>
+        </fieldset>
 
-      {readOnly ? null : (
-        <div className="flex items-center gap-3 flex-wrap">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onTest}
-            disabled={!canTest}
-          >
-            {testState.kind === "testing" ? <Spinner aria-hidden /> : null}
-            {t("testConnection")}
-          </Button>
-          <TestStatus state={testState} t={t} />
-        </div>
-      )}
+        {readOnly ? null : (
+          <div className="flex items-center gap-3 flex-wrap">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onTest}
+              disabled={!canTest}
+            >
+              {testState.kind === "testing" ? <Spinner aria-hidden /> : null}
+              {t("testConnection")}
+            </Button>
+            <TestStatus state={testState} t={t} />
+          </div>
+        )}
+      </div>
 
       <div className="flex justify-end gap-2 pt-2">
         <Button

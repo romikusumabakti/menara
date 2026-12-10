@@ -101,7 +101,7 @@ test.describe("signed in", () => {
     // Untick one write scope: the grant carries only what stays ticked.
     await page
       .getByRole("checkbox", {
-        name: "Deploy and roll back, lock and unlock deploys, and manage deploy targets, releases and repository imports, as you: on dev, QA and sandbox environments directly (deletes and force-unlocks wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
+        name: "Deploy and roll back, lock and unlock deploys, and manage deploy targets, releases and repository imports, as you: on dev environments directly (deletes and force-unlocks wait for your approval), on demo after your approval, and on release and production only for admins and infra, after your approval",
       })
       .click();
     await page.getByRole("button", { name: "Allow", exact: true }).click();

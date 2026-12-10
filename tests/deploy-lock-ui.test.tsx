@@ -234,3 +234,92 @@ describe("DeployLockControl", () => {
     expect(input.value).toBe("Release freeze");
   });
 });
+
+describe("lock expiry edges", () => {
+  // The calendar is browser-local, so every expectation is built from local
+  // dates; only "now" is pinned.
+  const NOW = new Date("2026-12-10T03:00:00Z");
+  const at = (offset: number) => {
+    const d = new Date(NOW);
+    d.setDate(d.getDate() + offset);
+    return d;
+  };
+  // react-day-picker's `data-day` is the locale-formatted local date.
+  const day = (offset: number) => {
+    const d = at(offset);
+    return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function openCalendar() {
+    await mount({ state: open });
+    await act(async () => named(l.lock)?.click());
+    const trigger = document.body.querySelector("#deploy-lock-expiry-date");
+    await act(async () => (trigger as HTMLElement).click());
+  }
+
+  const dayButton = (offset: number) =>
+    document.body.querySelector<HTMLButtonElement>(
+      `button[data-day="${day(offset)}"]`
+    );
+
+  it("allows today through today + 7 days and nothing outside", async () => {
+    await openCalendar();
+    expect(dayButton(0)?.disabled).toBe(false);
+    expect(dayButton(7)?.disabled).toBe(false);
+    expect(dayButton(8)?.disabled).toBe(true);
+    expect(dayButton(-1)?.disabled).toBe(true);
+  });
+
+  it("day 7 with a time past now + 7 days shows the expiry error and sends nothing", async () => {
+    vi.mocked(lockEnvironment).mockClear();
+    await openCalendar();
+    await act(async () => dayButton(7)?.click());
+    const hour = document.body.querySelector<HTMLInputElement>(
+      "#deploy-lock-expiry-time"
+    );
+    const minute = hour?.parentElement?.querySelectorAll("input")[1];
+    const set = (input: HTMLInputElement | undefined, value: string) => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, value);
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(async () => set(hour ?? undefined, "23"));
+    await act(async () => set(minute, "59"));
+    const submit = [...document.body.querySelectorAll("form button")].find(
+      (b) => (b as HTMLButtonElement).type === "submit"
+    );
+    await act(async () => (submit as HTMLButtonElement).click());
+    expect(lockEnvironment).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      messages.actionErrors.deployLockExpiryInvalid
+    );
+  });
+
+  it("submits the picked local date and time as the same ISO instant", async () => {
+    vi.mocked(lockEnvironment).mockReset();
+    vi.mocked(lockEnvironment).mockResolvedValue(undefined as never);
+    await openCalendar();
+    await act(async () => dayButton(1)?.click());
+    const submit = [...document.body.querySelectorAll("form button")].find(
+      (b) => (b as HTMLButtonElement).type === "submit"
+    );
+    await act(async () => (submit as HTMLButtonElement).click());
+    const sent = vi.mocked(lockEnvironment).mock.calls[0]?.[1];
+    const expected = at(1);
+    const when = new Date(sent?.expiresAt ?? "");
+    // Tomorrow, on the default time of day, with no seconds.
+    expect(when.getSeconds()).toBe(0);
+    expect(when.getFullYear()).toBe(expected.getFullYear());
+    expect(when.getDate()).toBe(expected.getDate());
+  });
+});

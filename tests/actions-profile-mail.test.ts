@@ -42,7 +42,7 @@ type Cond =
   | { op: "and"; cs: (Cond | undefined)[] };
 
 const state = vi.hoisted(() => ({
-  kind: "qa" as string | null,
+  kind: "dev" as string | null,
   activity: [] as Record<string, unknown>[],
   notifications: [] as Row[],
   user: {} as Row,
@@ -353,7 +353,7 @@ function approved() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.kind = "qa";
+  state.kind = "dev";
   state.activity = [];
   state.updates = [];
   state.inserts = [];
@@ -465,9 +465,9 @@ describe("the definitions", () => {
   });
 
   it("asks for an approval only for what cannot be undone", () => {
-    const qa = { kind: "qa" as const };
+    const dev = { kind: "dev" as const };
     const reasons = (id: string, input: unknown = {}, scope = engineer) =>
-      needsApproval(action(id), input, qa, scope).reasons;
+      needsApproval(action(id), input, dev, scope).reasons;
     for (const id of OWN_DATA.filter((id) => id !== "profile.removeAvatar")) {
       expect(reasons(id), id).toEqual([]);
     }

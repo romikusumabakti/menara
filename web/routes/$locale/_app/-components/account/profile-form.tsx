@@ -1,6 +1,11 @@
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useLocale, useTranslations } from "use-intl";
+import {
+  formatTimeOfDay,
+  parseTimeOfDay,
+  TimeInput,
+} from "@/components/date-time-picker";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -306,22 +311,20 @@ export function ProfileForm({
                 })}
               </div>
               <div className="flex items-center gap-2">
-                <Input
-                  type="time"
-                  className="w-32"
+                <TimeInput
                   aria-label={t("start")}
-                  value={hours.start}
-                  onChange={(e) =>
-                    setHours({ ...hours, start: e.target.value })
+                  {...parseTimeOfDay(hours.start)}
+                  onChange={(hour, minute) =>
+                    setHours({ ...hours, start: formatTimeOfDay(hour, minute) })
                   }
                 />
                 <span aria-hidden>–</span>
-                <Input
-                  type="time"
-                  className="w-32"
+                <TimeInput
                   aria-label={t("end")}
-                  value={hours.end}
-                  onChange={(e) => setHours({ ...hours, end: e.target.value })}
+                  {...parseTimeOfDay(hours.end)}
+                  onChange={(hour, minute) =>
+                    setHours({ ...hours, end: formatTimeOfDay(hour, minute) })
+                  }
                 />
               </div>
             </>

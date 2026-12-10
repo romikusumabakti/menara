@@ -185,7 +185,7 @@ async function createReach(
   return { id: null, kind: strictestKind(kinds) ?? null };
 }
 
-/** The kinds an approval names when a create reaches them (not dev/qa/sandbox). */
+/** The kinds an approval names when a create reaches them (not dev). */
 const NAMED_KINDS: ReadonlySet<EnvironmentKind | null> = new Set([
   "release",
   "prod",
@@ -377,7 +377,7 @@ async function newEnvironmentReach(
 }
 
 const CREATE_RULE =
-  "Follows the agent environment rule on the strictest kind the create reaches: the new environment's (an environment without a kind counts as unset, so give dev, qa or sandbox), the copy source's";
+  "Follows the agent environment rule on the strictest kind the create reaches: the new environment's (an environment without a kind counts as unset, so give dev), the copy source's";
 
 const NEW_ENVIRONMENT_INPUT =
   "The New environment page's short input: projectId, name, the registered services (componentKey + branch) and/or CI repositories (ciConnectionId + repoFullName + branch; an unregistered one is registered as a new service) to deploy, needsDatabase, address (null: none; label '' = <project key>-<slug>), and optionally slug, copyFromEnvironmentId, serverId and advanced overrides. advanced.pipelines (a repository's pipeline mode and build spec) needs integration:manage.";

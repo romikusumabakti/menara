@@ -228,4 +228,4 @@ export type ToolSpec<I extends z.ZodType> = {
  * description of every tool that acts on an environment states it.
  */
 export const AGENT_ENVIRONMENT_RULE =
-  "On a dev, qa or sandbox environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.";
+  "On a dev environment it runs at once; on a demo environment it waits for the person's approval. Release and prod environments, and environments without a kind, are refused (agentEnvironmentReadOnly), except for an org admin or infra, whose call waits for an approval.";

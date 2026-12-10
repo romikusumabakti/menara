@@ -657,7 +657,7 @@ describe("updateEnvironment kind and production", () => {
       success: true,
     });
     state.stored.kind = "dev";
-    expect(await updateEnvironment(ENV_ID, { kind: "qa" })).toMatchObject({
+    expect(await updateEnvironment(ENV_ID, { kind: "release" })).toMatchObject({
       success: true,
     });
   });

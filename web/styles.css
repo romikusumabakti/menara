@@ -88,9 +88,17 @@
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent: color-mix(
+    in oklab,
+    var(--sidebar-accent-foreground) 1.9%,
+    transparent
+  );
   --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-hover: oklch(0.97 0 0);
+  --sidebar-hover: color-mix(
+    in oklab,
+    var(--sidebar-foreground) 1.8%,
+    transparent
+  );
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
   /* Logo tower color (components/brand-mark.tsx). Neutral is black/white;
@@ -127,9 +135,17 @@
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.922 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent: color-mix(
+    in oklab,
+    var(--sidebar-accent-foreground) 8.2%,
+    transparent
+  );
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-hover: oklch(0.269 0 0);
+  --sidebar-hover: color-mix(
+    in oklab,
+    var(--sidebar-foreground) 8.2%,
+    transparent
+  );
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
 }
@@ -297,13 +313,29 @@
   --tint-ring-dark: var(--color-rose-400);
 }
 
+/* The sidebar's hover and active pills are translucent so the motif watermark
+   shows through, and composite over --sidebar to the opaque colors they
+   replaced (oklch 0.97 / 0.269 neutral, --tint-100 / --tint-950 per accent).
+   One principle for every block: color-mix(C alpha%, transparent), with C the
+   old color pushed away from --sidebar by 1/alpha so that
+   alpha*C + (1-alpha)*sidebar = old. Neutral C is the sidebar's foreground at
+   1.8-8.2%. A tinted C must stay inside sRGB, so its alpha is higher: 60% in
+   light, 75% in dark (worst accent: ΔE 1.5 light, 3.5 dark; rose 0.8 / 1.7). */
 [data-accent]:not([data-accent="neutral"]):not(.dark) {
   --primary: var(--tint-900);
   --primary-foreground: oklch(1 0 0);
   --ring: var(--tint-ring-light);
   --sidebar-primary: var(--tint-900);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: var(--tint-100);
+  --sidebar-accent: color-mix(
+    in oklab,
+    oklab(
+        from var(--tint-100) calc(0.985 + (l - 0.985) / 0.6) calc(a / 0.6)
+          calc(b / 0.6)
+      )
+      60%,
+    transparent
+  );
   --sidebar-accent-foreground: var(--tint-900);
   --sidebar-ring: var(--tint-ring-light);
   --logo: var(--tint-900);
@@ -319,7 +351,15 @@
   --ring: var(--tint-ring-dark);
   --sidebar-primary: var(--tint-300);
   --sidebar-primary-foreground: oklch(0.145 0 0);
-  --sidebar-accent: var(--tint-950);
+  --sidebar-accent: color-mix(
+    in oklab,
+    oklab(
+        from var(--tint-950) calc(0.205 + (l - 0.205) / 0.75) calc(a / 0.75)
+          calc(b / 0.75)
+      )
+      75%,
+    transparent
+  );
   --sidebar-accent-foreground: var(--tint-200);
   --sidebar-ring: var(--tint-ring-dark);
   --logo: var(--tint-300);
@@ -334,7 +374,11 @@
   --ring: oklch(0.708 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent: color-mix(
+    in oklab,
+    var(--sidebar-accent-foreground) 1.9%,
+    transparent
+  );
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-ring: oklch(0.708 0 0);
   --logo: var(--foreground);
@@ -347,7 +391,11 @@
   --ring: oklch(0.556 0 0);
   --sidebar-primary: oklch(0.922 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent: color-mix(
+    in oklab,
+    var(--sidebar-accent-foreground) 8.2%,
+    transparent
+  );
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-ring: oklch(0.556 0 0);
   --logo: var(--foreground);

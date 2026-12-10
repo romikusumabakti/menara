@@ -111,10 +111,8 @@ export function runHref(envPath: string, runId: string): string {
 // promotion order (prod last) instead of alphabetically shuffled.
 export const KIND_ORDER: Readonly<Record<string, number>> = {
   dev: 0,
-  qa: 1,
-  sandbox: 2,
-  release: 3,
-  prod: 4,
+  release: 1,
+  prod: 2,
 };
 
 export function compareEnvironments(

@@ -34,13 +34,14 @@ export function AdoptDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("adoptTitle", { name: guest.name })}</DialogTitle>
           <DialogDescription>{t("adoptDescription")}</DialogDescription>
         </DialogHeader>
         {defaults.data ? (
           <ServerForm
+            inDialog
             mode={{ type: "create" }}
             adopt={{
               guestId: guest.id,

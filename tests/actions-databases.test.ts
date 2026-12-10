@@ -43,7 +43,7 @@ type CopyRow = {
 };
 
 const state = vi.hoisted(() => ({
-  kind: "qa" as string | null,
+  kind: "dev" as string | null,
   /** The databases the server lists (name → bytes). */
   databases: new Map<string, number>(),
   copy: null as CopyRow | null,
@@ -241,7 +241,7 @@ const swapCopy = (): CopyRow => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.kind = "qa";
+  state.kind = "dev";
   state.databases = new Map([
     ["acme", 100],
     ["acme_copy", 50],
@@ -609,8 +609,8 @@ describe("the database actions", () => {
       expect(actionScope(def)).toBe(
         expected.risk === "read" ? "read" : "databases:write"
       );
-      const onQa = needsApproval(def, input, { kind: "qa" }, engineer);
-      expect(onQa).toEqual(
+      const onDev = needsApproval(def, input, { kind: "dev" }, engineer);
+      expect(onDev).toEqual(
         expected.risk === "destructive"
           ? { needed: true, reasons: ["irreversible"] }
           : { needed: false, reasons: [] }
@@ -665,7 +665,7 @@ describe("the database actions", () => {
       database: "acme_new",
       newDatabase: true,
     });
-    expect(needsApproval(def, input, { kind: "qa" }, engineer)).toEqual({
+    expect(needsApproval(def, input, { kind: "dev" }, engineer)).toEqual({
       needed: false,
       reasons: [],
     });
@@ -726,14 +726,14 @@ describe("the database actions", () => {
         { ...where, database: "acme_copy" },
         engineer
       )
-    ).resolves.toEqual({ id: ENV_ID, kind: "qa" });
+    ).resolves.toEqual({ id: ENV_ID, kind: "dev" });
   });
 });
 
 describe("running the database actions", () => {
   const ctx = (extra: Partial<ActionContext> = {}): ActionContext => ({
     via: VIA,
-    environment: { id: ENV_ID, kind: "qa" as EnvironmentKind },
+    environment: { id: ENV_ID, kind: "dev" as EnvironmentKind },
     ...extra,
   });
 
@@ -819,7 +819,10 @@ describe("running the database actions", () => {
         source: { project: "ACME", environment: "qa" },
       }),
       ctx({
-        environment: { id: "0197f3a0-1b2c-7def-8000-0123456789e2", kind: "qa" },
+        environment: {
+          id: "0197f3a0-1b2c-7def-8000-0123456789e2",
+          kind: "dev",
+        },
       })
     );
     // The target is another environment: the source's backup folder is read.

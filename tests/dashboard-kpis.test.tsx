@@ -120,14 +120,14 @@ describe("DashboardKpis strip", () => {
     await mount();
     const [backup] = items();
     const text = await tooltipOf(backup as HTMLElement);
-    expect(text).toContain("Nov 10, 2026, 8:03 AM");
+    expect(text).toContain("Nov 10, 2026, 08:03");
   });
 
   it("a failed run's tooltip adds the coded error text, not the raw message", async () => {
     await mount();
     const mock = items()[2] as HTMLElement;
     const text = await tooltipOf(mock);
-    expect(text).toContain("Nov 9, 2026, 10:03 AM");
+    expect(text).toContain("Nov 9, 2026, 10:03");
     expect(text).toContain("The disk on db-1 (192.0.2.10) is full");
     expect(text).not.toContain("raw text");
   });

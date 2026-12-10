@@ -1,16 +1,25 @@
 import type { DateTimeFormatOptions } from "use-intl";
 
-// The one set of absolute date formats. Pass to use-intl's
+// The one set of absolute date formats, always on a 24-hour clock. Pass to use-intl's
 // `useFormatter().dateTime(date, DATE_TIME)`; the time zone comes from the
 // IntlProvider, so every surface renders in the reader's zone.
 export const DATE_TIME: DateTimeFormatOptions = {
   dateStyle: "medium",
   timeStyle: "short",
+  hourCycle: "h23",
 };
 export const DATE_ONLY: DateTimeFormatOptions = { dateStyle: "medium" };
 export const DATE_TIME_SECONDS: DateTimeFormatOptions = {
   dateStyle: "medium",
   timeStyle: "medium",
+  hourCycle: "h23",
+};
+// With the zone's short name (`GMT+7`); Intl forbids `timeZoneName` next to
+// `timeStyle`, so the long time style carries it.
+export const DATE_TIME_SECONDS_ZONE: DateTimeFormatOptions = {
+  dateStyle: "medium",
+  timeStyle: "long",
+  hourCycle: "h23",
 };
 
 // Fixed-shape, en-US instant for audit text (run descriptions): always

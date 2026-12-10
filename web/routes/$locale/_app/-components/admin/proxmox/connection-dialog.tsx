@@ -201,8 +201,8 @@ export function ConnectionDialog({
               </Field>
             </>
           )}
-          <FieldError>{error}</FieldError>
         </FieldGroup>
+        <FieldError>{error}</FieldError>
         <DialogFooter>
           <Button
             type="button"

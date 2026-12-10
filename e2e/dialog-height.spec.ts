@@ -120,7 +120,7 @@ test("Proxmox dialog grows with an error and the footer stays visible", async ({
   await page.locator("#proxmox-token-id").fill("menara@pve!menara");
   await page.locator("#proxmox-token-secret").fill("not-a-valid-secret");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toBeInViewport();
   await expectFits(
     page,
     dialog,

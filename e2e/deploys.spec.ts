@@ -401,27 +401,60 @@ test("lock dialog: deciding field first, reason last, first field focused", asyn
   ).toBeFocused();
 });
 
-test("lock dialog: the calendar opens fully, in 24-hour time, up to 7 days ahead", async ({
-  page,
-}) => {
-  await page.goto(tabsUrl());
-  await page.getByRole("button", { name: "Lock deploys" }).click();
-  const dialog = page.getByRole("dialog", { name: "Lock deploys" });
-  const ends = dialog.getByRole("group", { name: "Lock ends" });
-  // No native datetime-local input: hour and minute are plain 24-hour boxes.
-  await expect(dialog.locator('input[type="datetime-local"]')).toHaveCount(0);
-  await expect(ends.getByLabel("Hour")).toHaveValue(/^\d{2}$/);
-  await ends.getByRole("button", { name: "Date" }).click();
-  const calendar = page.locator('[data-slot="calendar"]');
-  await expect(calendar).toBeVisible();
-  const box = await calendar.boundingBox();
-  const viewport = page.viewportSize();
-  expect(box?.y).toBeGreaterThanOrEqual(0);
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
-    viewport?.height ?? 0
-  );
-  // The default expiry is today or later; yesterday is never selectable.
-  const days = calendar.locator("button[data-day]");
-  await expect(days.first()).toBeDisabled();
-  await page.keyboard.press("Escape");
-});
+// The app reads the day limits from the browser clock (startOfToday), so the
+// clock is frozen at local noon on a month start, a mid-month day and a month
+// end; the last one puts today + 7 and today + 8 in the next month.
+const LOCK_CLOCK_DAYS = [
+  { label: "first day of a month", year: 2026, month: 5, day: 1 },
+  { label: "mid-month", year: 2026, month: 5, day: 15 },
+  { label: "last day of a month", year: 2026, month: 5, day: 30 },
+];
+
+for (const frozen of LOCK_CLOCK_DAYS) {
+  test(`lock dialog: the calendar opens fully, in 24-hour time, up to 7 days ahead (${frozen.label})`, async ({
+    page,
+  }) => {
+    const today = new Date(frozen.year, frozen.month, frozen.day, 12);
+    await page.clock.setFixedTime(today);
+    await page.goto(tabsUrl());
+    await page.getByRole("button", { name: "Lock deploys" }).click();
+    const dialog = page.getByRole("dialog", { name: "Lock deploys" });
+    const ends = dialog.getByRole("group", { name: "Lock ends" });
+    // No native datetime-local input: hour and minute are plain 24-hour boxes.
+    await expect(dialog.locator('input[type="datetime-local"]')).toHaveCount(0);
+    await expect(ends.getByLabel("Hour")).toHaveValue(/^\d{2}$/);
+    await ends.getByRole("button", { name: "Date" }).click();
+    const calendar = page.locator('[data-slot="calendar"]');
+    await expect(calendar).toBeVisible();
+    const box = await calendar.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box?.y).toBeGreaterThanOrEqual(0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
+      viewport?.height ?? 0
+    );
+    // Yesterday is closed, today and today + 7 are open, today + 8 is closed.
+    // The grid shows one month, so step to the neighbouring month when needed.
+    const dayButton = async (offset: number) => {
+      const date = new Date(today);
+      date.setDate(date.getDate() + offset);
+      // Same formatting as the calendar's data-day attribute.
+      const stamp = await page.evaluate(
+        (ms) => new Date(ms).toLocaleDateString(),
+        date.getTime()
+      );
+      const button = calendar.locator(`button[data-day="${stamp}"]`);
+      if ((await button.count()) === 0) {
+        const nav = offset < 0 ? "Previous Month" : "Next Month";
+        await calendar
+          .getByRole("button", { name: new RegExp(nav, "i") })
+          .click();
+      }
+      return button;
+    };
+    await expect(await dayButton(-1)).toBeDisabled();
+    await expect(await dayButton(0)).toBeEnabled();
+    await expect(await dayButton(7)).toBeEnabled();
+    await expect(await dayButton(8)).toBeDisabled();
+    await page.keyboard.press("Escape");
+  });
+}

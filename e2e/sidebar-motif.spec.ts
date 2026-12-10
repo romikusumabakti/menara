@@ -2,6 +2,9 @@ import { expect, type Page, test } from "@playwright/test";
 import { ACCENTS } from "../lib/accents";
 import { AUTH_FILE } from "./support";
 
+// Set SIDEBAR_SHOTS_DIR to also save the sidebar screenshots.
+const SHOTS = process.env.SIDEBAR_SHOTS_DIR;
+
 test.use({ storageState: AUTH_FILE });
 
 // The sidebar's hover and active pills must let the motif watermark show
@@ -216,10 +219,12 @@ test.describe("sidebar pill contrast and motif", () => {
         await open(page, theme);
         await expect(page.locator("[data-slot=sidebar-content]")).toBeVisible();
         const { hovered, active } = await check(page, theme, accent);
-        await page.screenshot({
-          path: `${process.env.HOME}/rantara/scratch/batch17-ui/sidebar-${info.project.name}-${theme}-${accent}.png`,
-          clip: { x: 0, y: 0, width: 320, height: 520 },
-        });
+        if (SHOTS) {
+          await page.screenshot({
+            path: `${SHOTS}/sidebar-${info.project.name}-${theme}-${accent}.png`,
+            clip: { x: 0, y: 0, width: 320, height: 520 },
+          });
+        }
         await expectPill(hovered, "hover");
         await expectPill(active, "active");
       });

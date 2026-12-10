@@ -203,9 +203,9 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
         accessorFn: (row: Row) => row.cells[c],
         enableSorting: false,
         // Sorting stays off: the rows are a partial, server-kept result.
-        header: ({ column: c }) => (
+        header: ({ column: col }) => (
           <ColumnHeaderLabel name={column.name} type={column.type}>
-            <DataTableColumnHeader column={c} title={column.name} />
+            <DataTableColumnHeader column={col} title={column.name} />
           </ColumnHeaderLabel>
         ),
         cell: ({ row }: { row: { original: Row } }) => {

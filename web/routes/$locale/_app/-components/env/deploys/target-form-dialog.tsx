@@ -282,6 +282,10 @@ export function useTargetSchema<S extends z.ZodRawShape>(extra?: S) {
   ]);
 }
 
+// The import step sits beside the form, not in it, so Enter in its search box
+// cannot submit the target form; the footer button reaches it by id.
+const FORM_ID = "deploy-target-form";
+
 /**
  * Adds a deploy target. Existing targets are edited on the environment's
  * Settings → Source & Deploy tab. The service is any of the project's
@@ -289,10 +293,6 @@ export function useTargetSchema<S extends z.ZodRawShape>(extra?: S) {
  * preselected when it is the only one, a hint when none is left, an error
  * with Retry when the list fails to load.
  */
-// The import step sits beside the form, not in it, so Enter in its search box
-// cannot submit the target form; the footer button reaches it by id.
-const FORM_ID = "deploy-target-form";
-
 export function TargetFormDialog({
   open,
   onOpenChange,

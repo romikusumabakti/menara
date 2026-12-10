@@ -273,6 +273,34 @@ test("the SQL tab runs a query and asks for the database name before a destructi
   await expect(page.getByText("7 ms")).toBeVisible();
 });
 
+test("SQL and Data cells look the same", async ({ page }) => {
+  const data = await seedDatabaseEnvironment(page);
+  await stubDbClient(page);
+  const style = (locator: ReturnType<Page["getByText"]>) =>
+    locator.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { fontSize: s.fontSize, fontFamily: s.fontFamily };
+    });
+
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=sql`);
+  await typeSql(page, "SELECT id, email, created_at FROM users");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const sqlCell = page.getByText("ada@example.com");
+  await expect(sqlCell).toBeVisible();
+  const sql = await style(sqlCell);
+  // The type is the header's tooltip, not visible text.
+  const header = page.locator('[data-slot="data-column-header"]').first();
+  await expect(header).toHaveAttribute("title", "id: int4");
+  await expect(header.locator(".sr-only")).toHaveText("int4");
+
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
+  const tree = page.getByRole("navigation", { name: "Tables and views" });
+  await tree.getByRole("button", { name: /users/ }).click();
+  const dataCell = page.getByText("ada@example.com");
+  await expect(dataCell).toBeVisible();
+  expect(await style(dataCell)).toEqual(sql);
+});
+
 test("the Data tab browses a table and commits a grid edit", async ({
   page,
 }, testInfo) => {

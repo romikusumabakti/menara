@@ -42,6 +42,7 @@ import type { DatabaseType } from "@/lib/services";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/web/api/client";
 import { applyDbEdits, readDbTable } from "@/web/api/db-client";
+import { CellValue, ColumnHeaderLabel } from "./cell-value";
 import { DataFilters } from "./data-filters";
 import {
   copyText,
@@ -344,11 +345,7 @@ export function DataGrid({
         accessorFn: (row: GridRow) => row.cells[index],
         // The type is the header's tooltip (and read out after the name).
         header: ({ column: c }) => (
-          <span
-            data-slot="data-column-header"
-            title={`${column.name}: ${column.type}`}
-            className="flex min-w-0 items-center gap-1"
-          >
+          <ColumnHeaderLabel name={column.name} type={column.type}>
             {primaryKey.includes(column.name) ? (
               <KeyRound
                 className="size-3.5 shrink-0 text-muted-foreground"
@@ -356,8 +353,7 @@ export function DataGrid({
               />
             ) : null}
             <DataTableColumnHeader column={c} title={column.name} />
-            <span className="sr-only">{column.type}</span>
-          </span>
+          </ColumnHeaderLabel>
         ),
         cell: ({ row }) => <DataCell row={row.original} column={index} />,
         meta: { cellClassName: "max-w-80" },
@@ -794,34 +790,6 @@ const DataCell = React.memo(function DataCell({
     </button>
   );
 });
-
-function CellValue({
-  cell,
-  isNewDefault,
-}: {
-  cell: WireCell;
-  isNewDefault: boolean;
-}) {
-  const t = useTranslations("databases.data");
-  if (isNewDefault) {
-    return <span className="italic text-muted-foreground">{t("default")}</span>;
-  }
-  if (cell === null) {
-    return <span className="italic text-muted-foreground">{t("null")}</span>;
-  }
-  if (isBytesCell(cell)) {
-    return (
-      <span className="truncate font-mono text-xs">
-        0x{cell.bytes.slice(0, 32)}
-        {cell.bytes.length > 32 ? "…" : ""}{" "}
-        <span className="text-muted-foreground">
-          ({t("bytes", { size: cell.bytes.length / 2 })})
-        </span>
-      </span>
-    );
-  }
-  return <span className="truncate">{String(cell)}</span>;
-}
 
 /**
  * The inline editor: Enter or leaving the field keeps the text, Escape

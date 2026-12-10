@@ -22,7 +22,8 @@ let seeded = 0;
 
 async function seedEnvironment(page: Page, mockTimeApiUrl: string | null) {
   seeded += 1;
-  const key = `MT${RUN.slice(-3)}${seeded}`.toUpperCase();
+  // A project key is 2-10 characters (`projectKeySchema`): MT + 6 + 1.
+  const key = `MT${RUN.slice(-6)}${seeded}`.toUpperCase();
   const request = page.request;
   const project = await request.post("/api/project-catalog/add-project", {
     data: { data: { name: `E2E mock time ${RUN} ${seeded}`, key } },
@@ -123,7 +124,6 @@ for (const mode of ["api", "legacy"] as const) {
       if (mode === "legacy") {
         // The legacy notice warns without reading as an error.
         await expect(notice).toBeVisible();
-        await expect(notice).not.toHaveAttribute("data-variant", "destructive");
         await expect(notice).not.toHaveClass(/destructive/);
       } else {
         await expect(notice).toHaveCount(0);

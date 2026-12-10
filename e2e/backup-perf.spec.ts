@@ -101,7 +101,7 @@ const sidebarLink = (page: Page, name: string) =>
 test("backup tab stays responsive with 412 backups", async ({
   page,
   browserName,
-}) => {
+}, testInfo) => {
   const data = await seedDatabaseEnvironment(page);
   await stub(page);
   await observeLongTasks(page);
@@ -126,9 +126,10 @@ test("backup tab stays responsive with 412 backups", async ({
   await expect(page.getByRole("table", { name: "Backups" })).toHaveCount(0);
   const leave = await takeLongTasks(page);
 
-  console.log(
-    `[backup-perf] ${browserName} open ${JSON.stringify(open)} leave ${JSON.stringify(leave)}`
-  );
+  testInfo.annotations.push({
+    type: "perf",
+    description: `${browserName} open ${JSON.stringify(open)} leave ${JSON.stringify(leave)}`,
+  });
   if (browserName !== "chromium") return;
   expect(open.longest).toBeLessThan(MAX_LONG_TASK_MS);
   expect(leave.longest).toBeLessThan(MAX_LONG_TASK_MS);

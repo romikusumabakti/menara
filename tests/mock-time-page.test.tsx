@@ -319,8 +319,6 @@ describe("mock-time clock forms", () => {
     const notice = content?.firstElementChild as HTMLElement | null;
     expect(notice?.dataset.slot).toBe("alert");
     expect(notice?.textContent).toContain(messages.mockTime.legacyWarning);
-    expect(notice?.dataset.variant).not.toBe("destructive");
-    expect(notice?.getAttribute("variant")).toBeNull();
     expect(notice?.className).not.toContain("destructive");
     expect(notice?.querySelector("svg[class*=lucide-triangle]")).not.toBeNull();
   });

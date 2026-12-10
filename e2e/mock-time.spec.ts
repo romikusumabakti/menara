@@ -166,7 +166,8 @@ for (const mode of ["api", "legacy"] as const) {
       ).toBeEnabled();
       await shot("ar-frozen");
     } else {
-      // A server clock in sync with real time offers no Reset.
+      // A server clock that reads real time still offers Reset (only Reset
+      // turns NTP back on), as a plain action rather than a red one.
       await stubClock(page, {
         ...CLOCK,
         now: new Date().toISOString(),
@@ -177,7 +178,7 @@ for (const mode of ["api", "legacy"] as const) {
       await expect(clock).toContainText("Real time");
       await expect(
         clock.getByRole("button", { name: "Reset to real time" })
-      ).toHaveCount(0);
+      ).not.toHaveClass(/(^|\s)text-destructive(\s|$)/);
       await shot("en-real");
     }
   });

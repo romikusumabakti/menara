@@ -276,10 +276,28 @@ describe("mock-time clock forms", () => {
   const buttonNames = (el: HTMLElement) =>
     [...el.querySelectorAll("button")].map((b) => b.textContent?.trim());
 
-  it("legacy reset hidden when the server clock is real time", async () => {
+  it("legacy reset stays offered, subdued, when the server clock reads real time", async () => {
+    // Only Reset turns NTP back on, and a clock within the drift threshold
+    // may still have NTP off (a small step, a failed run).
     clockApi.clock.mocked = false;
     const el = await renderClock("legacy");
-    expect(buttonNames(el)).not.toContain(messages.mockTime.reset.submit);
+    const reset = buttonNamed(el, messages.mockTime.reset.submit);
+    expect(reset.className.split(/\s+/)).not.toContain("text-destructive");
+  });
+
+  it("API resume travels to the freshly read instant", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    // Someone else stepped the shared clock since this tab read it.
+    clockApi.getClockState.mockResolvedValueOnce({
+      success: true,
+      data: { now: "2026-12-11T08:00:00.000Z", mocked: true, frozen: true },
+    });
+    await click(buttonNamed(el, messages.mockTime.resume.submit));
+    expect(clockApi.travelClock).toHaveBeenLastCalledWith(
+      ENV,
+      "2026-12-11T08:00:00.000Z"
+    );
   });
 
   it("legacy reset offered when the clock read fails", async () => {

@@ -194,20 +194,30 @@ export function MockTimeApi({
   }
 
   // The API has no unfreeze: traveling to the frozen instant resumes the
-  // clock from there.
+  // clock from there. Read the clock first: on a shared environment someone
+  // may have stepped it since, and resuming from a stale instant would undo
+  // their change.
   async function onResume() {
-    if (!clock) return;
-    const frozenLabel = format.dateTime(new Date(clock.now), DATE_TIME_SECONDS);
-    const ok = await dialog.confirm({
-      title: t("resume.title"),
-      description: t("resume.confirm", { dateTime: frozenLabel }),
-      confirmText: t("resume.submit"),
-      cancelText: tCommon("cancel"),
-    });
-    if (!ok) return;
     setPendingAction("resume");
     try {
-      const result = await travelClock(environment.id, clock.now);
+      const fresh = await getClockState(environment.id);
+      if (!fresh.success) {
+        toast.error(t("failureTitle"), { description: fresh.error });
+        return;
+      }
+      setClock(fresh.data);
+      if (!fresh.data.frozen) return;
+      const frozenAt = fresh.data.now;
+      const ok = await dialog.confirm({
+        title: t("resume.title"),
+        description: t("resume.confirm", {
+          dateTime: format.dateTime(new Date(frozenAt), DATE_TIME_SECONDS),
+        }),
+        confirmText: t("resume.submit"),
+        cancelText: tCommon("cancel"),
+      });
+      if (!ok) return;
+      const result = await travelClock(environment.id, frozenAt);
       handleResult(result, { title: t("resume.successTitle") });
     } finally {
       setPendingAction(null);

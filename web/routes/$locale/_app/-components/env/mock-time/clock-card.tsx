@@ -19,9 +19,11 @@ import { ClockOffset, LiveClock } from "./live-clock";
 /**
  * The environment's clock: its live time and state on one line, Refresh, Reset
  * to real time, and the controls that fit the clock's state (`controls`).
- * Reset shows only while the clock is mocked or frozen; legacy mode (server
- * clock over SSH) also offers it when the clock can't be read, so a server
- * left in a bad state can still be put back.
+ * In API mode Reset shows only while the clock is mocked or frozen. Legacy
+ * mode (server clock over SSH) always offers it: only Reset turns NTP back on,
+ * and "mocked" there is a drift guess that misses a small step or a run that
+ * failed after turning NTP off. It reads as a plain action while the clock
+ * looks real.
  */
 export function ClockCard({
   mode,
@@ -52,7 +54,8 @@ export function ClockCard({
   const isApi = mode === "api";
   const isMocked = clock?.mocked === true;
   const isFrozen = clock?.frozen === true;
-  const showReset = isMocked || isFrozen || (!isApi && clockError !== null);
+  const overridden = isMocked || isFrozen;
+  const showReset = overridden || !isApi;
 
   return (
     <Card>
@@ -76,7 +79,7 @@ export function ClockCard({
           </Button>
           {showReset ? (
             <Button
-              variant="destructive"
+              variant={overridden ? "destructive" : "outline"}
               size="sm"
               onClick={onReset}
               disabled={disabled}

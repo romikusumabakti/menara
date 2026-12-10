@@ -433,7 +433,7 @@ for (const frozen of LOCK_CLOCK_DAYS) {
       viewport?.height ?? 0
     );
     // Yesterday is closed, today and today + 7 are open, today + 8 is closed.
-    // The grid shows one month, so step to the neighbouring month when needed.
+    // The grid shows one month, so step to the neighboring month when needed.
     const dayButton = async (offset: number) => {
       const date = new Date(today);
       date.setDate(date.getDate() + offset);

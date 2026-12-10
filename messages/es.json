@@ -966,8 +966,6 @@
     "noBackendDescription": "Este entorno no tiene servicio backend, así que no hay reloj que cambiar. Añada su backend en la configuración del entorno.",
     "openSettings": "Abrir configuración",
     "subtitle": "Sobrescribe el reloj que usa {name} para hacer pruebas.",
-    "formTitle": "Fecha y hora simuladas",
-    "formDescription": "Elige la fecha y la hora que el entorno debe creer que es.",
     "modeLabel": "Modo",
     "modeApi": "API del backend",
     "modeLegacy": "Heredado (SSH)",

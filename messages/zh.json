@@ -966,8 +966,6 @@
     "noBackendDescription": "此环境没有后端服务，因此没有可更改的时钟。请在环境设置中添加其后端。",
     "openSettings": "打开设置",
     "subtitle": "覆盖 {name} 用于测试的时钟。",
-    "formTitle": "模拟日期和时间",
-    "formDescription": "选择希望该环境认为的日期和时间。",
     "modeLabel": "模式",
     "modeApi": "后端 API",
     "modeLegacy": "传统（SSH）",

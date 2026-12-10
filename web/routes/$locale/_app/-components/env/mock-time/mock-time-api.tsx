@@ -1,4 +1,4 @@
-import { ChevronDown, Clock, RotateCcw, Snowflake } from "lucide-react";
+import { Clock, Snowflake } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -6,13 +6,24 @@ import { BrowserZoneHint, DateTimePicker } from "@/components/date-time-picker";
 import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  FieldDescription,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+} from "@/components/ui/field";
 import {
   browserTimeZone,
   DATE_TIME,
   DATE_TIME_SECONDS,
 } from "@/lib/format-date";
-import { cn } from "@/lib/utils";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import {
   advanceClock,
@@ -23,7 +34,8 @@ import {
   travelClock,
 } from "@/web/api/mock-time";
 import { AdvanceFields } from "./advance-fields";
-import { ClockStatePanel } from "./clock-state-panel";
+import { AdvancedCard } from "./advanced-card";
+import { ClockCard } from "./clock-card";
 import {
   type AdvanceDirection,
   type AdvanceUnit,
@@ -58,8 +70,6 @@ export function MockTimeApi({
     | "reset"
     | "refresh"
   >(null);
-
-  const [advancedOpen, setAdvancedOpen] = React.useState(false);
 
   const [advanceAmount, setAdvanceAmount] = React.useState<string>("1");
   const [advanceUnit, setAdvanceUnit] = React.useState<AdvanceUnit>("hours");
@@ -248,7 +258,6 @@ export function MockTimeApi({
   const clockUnknown = clockLoading && !clock;
   const anyPending = pendingAction !== null || !canRunOps || clockUnknown;
   const isFrozen = clock?.frozen === true;
-  const isMocked = clock?.mocked === true;
   const advancing =
     pendingAction === "advance:forward"
       ? "forward"
@@ -258,142 +267,92 @@ export function MockTimeApi({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_1fr] lg:items-start">
-        <ClockStatePanel
-          clock={clock}
-          clockError={clockError}
-          clockLoading={clockLoading}
-          disabled={anyPending}
-          showFrozen
-          onRefresh={() => refreshClock(false)}
-        >
-          {isMocked || isFrozen ? (
-            <Button
-              variant="destructive"
-              size="sm"
-              className="self-start"
-              onClick={onReset}
-              disabled={anyPending}
-            >
-              <RotateCcw className="size-4" />
-              {pendingAction === "reset"
-                ? t("reset.submitting")
-                : t("reset.submit")}
-            </Button>
-          ) : null}
-        </ClockStatePanel>
+      <ClockCard
+        mode="api"
+        clock={clock}
+        clockError={clockError}
+        clockLoading={clockLoading}
+        disabled={anyPending}
+        resetting={pendingAction === "reset"}
+        onRefresh={() => refreshClock(false)}
+        onReset={onReset}
+      />
 
-        <div className="flex flex-col gap-6">
-          <section className="flex flex-col gap-3">
-            <header className="flex flex-col gap-1">
-              <h3 className="text-sm font-medium">{t("target.title")}</h3>
-              <p className="text-xs text-muted-foreground">
-                {t("target.description")}
-              </p>
-            </header>
-            <div className="flex flex-row items-end gap-2 flex-wrap">
-              <DateTimePicker
-                date={date}
-                hour={hour}
-                minute={minute}
-                onDateChange={setDate}
-                onTimeChange={(h, m) => {
-                  setHour(h);
-                  setMinute(m);
-                }}
-                idPrefix="mock-time-api"
-              />
-              <div className="flex gap-2">
-                <Button onClick={onTravel} disabled={anyPending}>
-                  <Clock className="size-4" />
-                  {pendingAction === "travel"
-                    ? t("travel.submitting")
-                    : t("travel.submit")}
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={onFreezeAt}
-                  disabled={anyPending}
-                >
-                  <Snowflake className="size-4" />
-                  {pendingAction === "freezeAt"
-                    ? t("freeze.submitting")
-                    : t("freeze.submitAt")}
-                </Button>
-              </div>
-            </div>
-            <BrowserZoneHint />
-          </section>
-
-          <Separator />
-
-          <button
-            type="button"
-            onClick={() => setAdvancedOpen((v) => !v)}
-            aria-expanded={advancedOpen}
-            className="flex items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ChevronDown
-              className={cn(
-                "size-4 transition-transform",
-                advancedOpen && "rotate-180"
-              )}
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("target.title")}</CardTitle>
+          <CardDescription>{t("target.description")}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-row items-end gap-2 flex-wrap">
+            <DateTimePicker
+              date={date}
+              hour={hour}
+              minute={minute}
+              onDateChange={setDate}
+              onTimeChange={(h, m) => {
+                setHour(h);
+                setMinute(m);
+              }}
+              idPrefix="mock-time-api"
             />
-            {t("advancedOptions")}
-          </button>
+            <div className="flex gap-2">
+              <Button onClick={onTravel} disabled={anyPending}>
+                <Clock data-icon="inline-start" />
+                {pendingAction === "travel"
+                  ? t("travel.submitting")
+                  : t("travel.submit")}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={onFreezeAt}
+                disabled={anyPending}
+              >
+                <Snowflake data-icon="inline-start" />
+                {pendingAction === "freezeAt"
+                  ? t("freeze.submitting")
+                  : t("freeze.submitAt")}
+              </Button>
+            </div>
+          </div>
+          <BrowserZoneHint />
+        </CardContent>
+      </Card>
 
-          {advancedOpen && (
-            <>
-              <section className="flex flex-col gap-3">
-                <header className="flex flex-col gap-1">
-                  <h3 className="text-sm font-medium">{t("freeze.title")}</h3>
-                  <p className="text-xs text-muted-foreground">
-                    {t("freeze.description")}
-                  </p>
-                </header>
-                <div>
-                  <Button
-                    variant="outline"
-                    onClick={onFreezeNow}
-                    disabled={anyPending}
-                  >
-                    <Snowflake className="size-4" />
-                    {pendingAction === "freezeNow"
-                      ? t("freeze.submitting")
-                      : t("freeze.submitNow")}
-                  </Button>
-                </div>
-              </section>
-
-              <Separator />
-
-              <section className="flex flex-col gap-3">
-                <header className="flex flex-col gap-1">
-                  <h3 className="text-sm font-medium">{t("advance.title")}</h3>
-                  <p className="text-xs text-muted-foreground">
-                    {t("advance.description")}
-                  </p>
-                </header>
-                {!isFrozen && clock ? (
-                  <p className="text-xs text-muted-foreground italic">
-                    {t("advance.notFrozen")}
-                  </p>
-                ) : null}
-                <AdvanceFields
-                  idPrefix="api"
-                  amount={advanceAmount}
-                  unit={advanceUnit}
-                  disabled={!isFrozen || anyPending}
-                  submitting={advancing}
-                  onAmountChange={setAdvanceAmount}
-                  onUnitChange={setAdvanceUnit}
-                  onSubmit={onAdvance}
-                />
-              </section>
-            </>
-          )}
-        </div>
-      </div>
+      <AdvancedCard>
+        <FieldSet className="gap-3">
+          <FieldLegend variant="label" className="mb-0">
+            {t("freeze.title")}
+          </FieldLegend>
+          <FieldDescription>{t("freeze.description")}</FieldDescription>
+          <Button
+            variant="outline"
+            className="self-start"
+            onClick={onFreezeNow}
+            disabled={anyPending}
+          >
+            <Snowflake data-icon="inline-start" />
+            {pendingAction === "freezeNow"
+              ? t("freeze.submitting")
+              : t("freeze.submitNow")}
+          </Button>
+        </FieldSet>
+        <FieldSeparator />
+        <AdvanceFields
+          idPrefix="api"
+          description={t("advance.description")}
+          disabledReason={
+            !isFrozen && clock ? t("advance.notFrozen") : undefined
+          }
+          amount={advanceAmount}
+          unit={advanceUnit}
+          disabled={!isFrozen || anyPending}
+          submitting={advancing}
+          onAmountChange={setAdvanceAmount}
+          onUnitChange={setAdvanceUnit}
+          onSubmit={onAdvance}
+        />
+      </AdvancedCard>
     </div>
   );
 }

@@ -1,17 +1,9 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Clock, ServerCog } from "lucide-react";
+import { ServerCog } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   Empty,
   EmptyContent,
@@ -98,31 +90,12 @@ function MockTimePage() {
     );
   }
 
-  const hasApi = Boolean(backend.mockTimeApiUrl?.trim());
-
   return (
     <>
       {header}
-
-      <Card className="max-w-4xl w-full">
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <Clock className="size-5 text-muted-foreground" />
-            <CardTitle className="text-base">{t("formTitle")}</CardTitle>
-            <Badge
-              variant={hasApi ? "outline" : "secondary"}
-              className="ml-auto gap-1"
-            >
-              <ServerCog className="size-3" />
-              {hasApi ? t("modeApi") : t("modeLegacy")}
-            </Badge>
-          </div>
-          <CardDescription>{t("formDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <MockTime environment={environment} />
-        </CardContent>
-      </Card>
+      <div className="w-full max-w-4xl">
+        <MockTime environment={environment} />
+      </div>
     </>
   );
 }

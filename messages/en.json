@@ -966,8 +966,6 @@
     "noBackendDescription": "This environment has no backend service, so there is no clock to change. Add its backend in the environment's settings.",
     "openSettings": "Open settings",
     "subtitle": "Override the clock used by {name} for testing.",
-    "formTitle": "Mocked date & time",
-    "formDescription": "Pick the date and time the environment should think it is.",
     "modeLabel": "Mode",
     "modeApi": "Backend API",
     "modeLegacy": "Legacy (SSH)",

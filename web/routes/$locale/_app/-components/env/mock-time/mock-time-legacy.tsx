@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Clock, Info, RotateCcw } from "lucide-react";
+import { Clock } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -8,9 +8,14 @@ import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
 import { useEnvPath, useRunToast } from "@/components/run-toasts";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { browserTimeZone, DATE_TIME } from "@/lib/format-date";
-import { cn } from "@/lib/utils";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import {
   advanceClockLegacy,
@@ -19,7 +24,8 @@ import {
   resetClockLegacy,
 } from "@/web/api/mock-time";
 import { AdvanceFields } from "./advance-fields";
-import { ClockStatePanel } from "./clock-state-panel";
+import { AdvancedCard } from "./advanced-card";
+import { ClockCard } from "./clock-card";
 import {
   type AdvanceDirection,
   type AdvanceUnit,
@@ -69,8 +75,6 @@ export function MockTimeLegacy({
       invalidate: [getClockStateLegacyQuery(environment.id).queryKey],
     });
   }
-
-  const [advancedOpen, setAdvancedOpen] = React.useState(false);
 
   const [advanceAmount, setAdvanceAmount] = React.useState<string>("1");
   const [advanceUnit, setAdvanceUnit] = React.useState<AdvanceUnit>("hours");
@@ -183,104 +187,59 @@ export function MockTimeLegacy({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_1fr] lg:items-start">
-        <div className="flex flex-col gap-3 lg:sticky lg:top-0">
-          <ClockStatePanel
-            clock={clock}
-            clockError={clockError}
-            clockLoading={clockLoading}
-            disabled={anyPending}
-            sticky={false}
-            onRefresh={() => void refreshClock()}
-          >
-            <Button
-              variant="destructive"
-              size="sm"
-              className="self-start"
-              onClick={onReset}
-              disabled={anyPending}
-            >
-              <RotateCcw className="size-4" />
-              {pendingAction === "reset"
-                ? t("reset.submitting")
-                : t("reset.submit")}
-            </Button>
-          </ClockStatePanel>
-          <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-            <Info className="size-4 shrink-0 mt-0.5" />
-            <p>{t("legacyWarning")}</p>
-          </div>
-        </div>
+      <ClockCard
+        mode="legacy"
+        clock={clock}
+        clockError={clockError}
+        clockLoading={clockLoading}
+        disabled={anyPending}
+        resetting={pendingAction === "reset"}
+        onRefresh={() => void refreshClock()}
+        onReset={onReset}
+      />
 
-        <div className="flex flex-col gap-6">
-          <section className="flex flex-col gap-3">
-            <header className="flex flex-col gap-1">
-              <h3 className="text-sm font-medium">{t("travel.title")}</h3>
-              <p className="text-xs text-muted-foreground">
-                {t("travel.description")}
-              </p>
-            </header>
-            <div className="flex flex-row items-end gap-2 flex-wrap">
-              <DateTimePicker
-                date={date}
-                hour={hour}
-                minute={minute}
-                onDateChange={setDate}
-                onTimeChange={(h, m) => {
-                  setHour(h);
-                  setMinute(m);
-                }}
-                idPrefix="mock-time-legacy"
-              />
-              <Button onClick={onTravel} disabled={anyPending}>
-                <Clock className="size-4" />
-                {pendingAction === "travel"
-                  ? t("travel.submitting")
-                  : t("travel.submit")}
-              </Button>
-            </div>
-            <BrowserZoneHint />
-          </section>
-
-          <Separator />
-
-          <button
-            type="button"
-            onClick={() => setAdvancedOpen((v) => !v)}
-            aria-expanded={advancedOpen}
-            className="flex items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ChevronDown
-              className={cn(
-                "size-4 transition-transform",
-                advancedOpen && "rotate-180"
-              )}
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("travel.title")}</CardTitle>
+          <CardDescription>{t("travel.description")}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-row items-end gap-2 flex-wrap">
+            <DateTimePicker
+              date={date}
+              hour={hour}
+              minute={minute}
+              onDateChange={setDate}
+              onTimeChange={(h, m) => {
+                setHour(h);
+                setMinute(m);
+              }}
+              idPrefix="mock-time-legacy"
             />
-            {t("advancedOptions")}
-          </button>
+            <Button onClick={onTravel} disabled={anyPending}>
+              <Clock data-icon="inline-start" />
+              {pendingAction === "travel"
+                ? t("travel.submitting")
+                : t("travel.submit")}
+            </Button>
+          </div>
+          <BrowserZoneHint />
+        </CardContent>
+      </Card>
 
-          {advancedOpen && (
-            <section className="flex flex-col gap-3">
-              <header className="flex flex-col gap-1">
-                <h3 className="text-sm font-medium">{t("advance.title")}</h3>
-                <p className="text-xs text-muted-foreground">
-                  {t("advance.descriptionLegacy")}
-                </p>
-              </header>
-              <AdvanceFields
-                idPrefix="legacy"
-                amount={advanceAmount}
-                unit={advanceUnit}
-                disabled={anyPending}
-                submitting={advancing}
-                onAmountChange={setAdvanceAmount}
-                onUnitChange={setAdvanceUnit}
-                onSubmit={onAdvance}
-              />
-            </section>
-          )}
-        </div>
-      </div>
+      <AdvancedCard>
+        <AdvanceFields
+          idPrefix="legacy"
+          description={t("advance.descriptionLegacy")}
+          amount={advanceAmount}
+          unit={advanceUnit}
+          disabled={anyPending}
+          submitting={advancing}
+          onAmountChange={setAdvanceAmount}
+          onUnitChange={setAdvanceUnit}
+          onSubmit={onAdvance}
+        />
+      </AdvancedCard>
     </div>
   );
 }

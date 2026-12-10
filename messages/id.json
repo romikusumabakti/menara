@@ -966,8 +966,6 @@
     "noBackendDescription": "Environment ini tidak memiliki service backend, jadi tidak ada jam yang bisa diubah. Tambahkan backend-nya di pengaturan environment.",
     "openSettings": "Buka pengaturan",
     "subtitle": "Atur ulang jam yang dipakai {name} untuk keperluan testing.",
-    "formTitle": "Tanggal & waktu mock",
-    "formDescription": "Pilih tanggal dan waktu yang harus dianggap berlaku oleh environment ini.",
     "modeLabel": "Mode",
     "modeApi": "API backend",
     "modeLegacy": "Legacy (SSH)",

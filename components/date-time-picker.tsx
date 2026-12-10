@@ -182,7 +182,10 @@ export function DateTimePicker({
 
   return (
     <FieldGroup
-      className={cn("flex-row items-end gap-2", fit ? "w-fit" : "flex-1")}
+      className={cn(
+        "flex-row items-end gap-2",
+        fit ? "w-fit [container-type:normal]" : "flex-1"
+      )}
     >
       <Field className={fit ? "w-48" : "flex-1"}>
         <FieldLabel htmlFor={`${idPrefix}-date`}>{t("dateLabel")}</FieldLabel>

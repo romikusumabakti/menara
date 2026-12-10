@@ -353,6 +353,10 @@ describe("mock-time clock forms", () => {
         .querySelector("[id$=-date]")
         ?.closest("[data-slot=field]");
       expect(field?.className).not.toContain("flex-1");
+      // A size-contained (`@container`) group would size its content to 0
+      // and let the buttons cover the date.
+      const group = field?.closest("[data-slot=field-group]");
+      expect(group?.className).toContain("[container-type:normal]");
     });
 
     it(`step row disabled without clock control (${mode})`, async () => {

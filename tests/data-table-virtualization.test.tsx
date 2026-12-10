@@ -257,6 +257,31 @@ it("renders every row when there is no page scroller", async () => {
   expect(dataRows()).toHaveLength(500);
 });
 
+it("renders every row outside the page scroller while it exists", async () => {
+  // A table portaled into a dialog or sheet sits outside `<main>`.
+  const outside = document.createElement("div");
+  document.body.append(outside);
+  const outsideRoot = createRoot(outside);
+  await render({ data: rowsOf(500) }, { root: outsideRoot });
+  expect(dataRows(outside)).toHaveLength(500);
+  expect(outside.querySelector("tbody tr[aria-hidden]")).toBeNull();
+  act(() => outsideRoot.unmount());
+  outside.remove();
+});
+
+it("renders every row inside a scroll box within the page scroller", async () => {
+  const box = document.createElement("div");
+  box.style.overflowY = "auto";
+  box.style.maxHeight = "400px";
+  main.append(box);
+  const boxRoot = createRoot(box);
+  await render({ data: rowsOf(500) }, { root: boxRoot });
+  expect(dataRows(box)).toHaveLength(500);
+  expect(box.querySelector("tbody tr[aria-hidden]")).toBeNull();
+  act(() => boxRoot.unmount());
+  box.remove();
+});
+
 it("select all covers rows outside the DOM", async () => {
   await render({ data: rowsOf(500), bulkActions: () => null });
   expect(dataRows().length).toBeLessThan(60);

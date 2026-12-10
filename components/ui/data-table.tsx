@@ -684,12 +684,23 @@ export function DataTable<TData extends RowData>({
   // with the page, so a long one (over `PAGE_VIRTUALIZE_THRESHOLD` rows)
   // virtualizes against the page scroller, offset by whatever sits above it
   // there (`scrollMargin`). A short one, or one outside the app shell, renders
-  // every row.
+  // every row. So does a long one that does not scroll with the page: one
+  // portaled into a dialog or sheet (outside `<main>`), or one inside its own
+  // scroll box within the page. The first render assumes the page scroller
+  // (mounting every row once is the freeze this avoids); a layout effect
+  // checks where the table really sits and turns page mode off before paint.
+  const rootRef = React.useRef<HTMLDivElement>(null);
   const pageScroller = usePageScroller();
-  const pageMode =
+  const pageCandidate =
     !fillHeight &&
     rows.length > PAGE_VIRTUALIZE_THRESHOLD &&
     pageScroller !== null;
+  const [offPageScroller, setOffPageScroller] = React.useState(false);
+  React.useLayoutEffect(() => {
+    if (!pageCandidate || !pageScroller || !rootRef.current) return;
+    setOffPageScroller(!scrollsWith(rootRef.current, pageScroller));
+  }, [pageCandidate, pageScroller]);
+  const pageMode = pageCandidate && !offPageScroller;
   const virtualize = !!fillHeight || pageMode;
   const [scrollElement, setScrollElement] =
     React.useState<HTMLDivElement | null>(null);
@@ -699,19 +710,20 @@ export function DataTable<TData extends RowData>({
     React.useState<HTMLTableSectionElement | null>(null);
   const [cardListElement, setCardListElement] =
     React.useState<HTMLDivElement | null>(null);
-  const rowScrollMargin = useOffsetIn(
-    pageMode ? pageScroller : null,
-    bodyElement
-  );
-  const cardScrollMargin = useOffsetIn(
-    pageMode ? pageScroller : null,
-    cardListElement
-  );
   // Against the page scroller the hidden layout (display: none) would still
   // see a full screen to fill, with every row it measures 0 px tall, until it
   // had mounted the whole list. So only the layout on screen virtualizes
-  // there; the hidden one renders nothing until the breakpoint flips.
+  // there (and measures its offset); the hidden one renders nothing until the
+  // breakpoint flips.
   const showsTable = !hasCardLayout || tableLayout;
+  const rowScrollMargin = useOffsetIn(
+    pageMode && showsTable ? pageScroller : null,
+    bodyElement
+  );
+  const cardScrollMargin = useOffsetIn(
+    pageMode && !showsTable ? pageScroller : null,
+    cardListElement
+  );
   const getItemKey = React.useCallback(
     (index: number) => rows[index]?.id ?? index,
     [rows]
@@ -965,6 +977,7 @@ export function DataTable<TData extends RowData>({
 
   return (
     <div
+      ref={rootRef}
       aria-busy={busy || undefined}
       className={cn("flex flex-col gap-3", fillHeight && "flex-1 min-h-0")}
     >
@@ -1287,6 +1300,30 @@ function usePageScroller(): HTMLElement | null {
     findPageScroller,
     noPageScroller
   );
+}
+
+/**
+ * Whether `el` scrolls with `scroller`: it sits inside it and no scroll box
+ * (`overflow-y: auto | scroll`) comes between them. A box whose content does
+ * not overflow it (an `overflow-x-auto` wrapper, whose overflow-y then also
+ * computes to `auto`, growing with the table) cannot scroll vertically and
+ * does not count.
+ */
+function scrollsWith(el: HTMLElement, scroller: HTMLElement): boolean {
+  if (!scroller.contains(el)) return false;
+  for (
+    let node = el.parentElement;
+    node && node !== scroller;
+    node = node.parentElement
+  ) {
+    const { overflowY } = getComputedStyle(node);
+    if (overflowY !== "auto" && overflowY !== "scroll") continue;
+    if (node.clientHeight > 0 && node.scrollHeight <= node.clientHeight) {
+      continue;
+    }
+    return false;
+  }
+  return true;
 }
 
 /**

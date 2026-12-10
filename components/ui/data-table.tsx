@@ -696,10 +696,14 @@ export function DataTable<TData extends RowData>({
     rows.length > PAGE_VIRTUALIZE_THRESHOLD &&
     pageScroller !== null;
   const [offPageScroller, setOffPageScroller] = React.useState(false);
+  const expectedHeight =
+    rows.length * (dense ? DENSE_ROW_ESTIMATE : ROW_ESTIMATE);
   React.useLayoutEffect(() => {
     if (!pageCandidate || !pageScroller || !rootRef.current) return;
-    setOffPageScroller(!scrollsWith(rootRef.current, pageScroller));
-  }, [pageCandidate, pageScroller]);
+    setOffPageScroller(
+      !scrollsWith(rootRef.current, pageScroller, expectedHeight)
+    );
+  }, [pageCandidate, pageScroller, expectedHeight]);
   const pageMode = pageCandidate && !offPageScroller;
   const virtualize = !!fillHeight || pageMode;
   const [scrollElement, setScrollElement] =
@@ -1304,26 +1308,39 @@ function usePageScroller(): HTMLElement | null {
 
 /**
  * Whether `el` scrolls with `scroller`: it sits inside it and no scroll box
- * (`overflow-y: auto | scroll`) comes between them. A box whose content does
- * not overflow it (an `overflow-x-auto` wrapper, whose overflow-y then also
- * computes to `auto`, growing with the table) cannot scroll vertically and
- * does not count.
+ * (`overflow-y: auto | scroll`) comes between them. On the first commit the
+ * list has no rows yet, so `el` is briefly given the list's expected height
+ * (`expectedHeight`, measured before paint): a box of bounded height then
+ * overflows and counts, while one that grows with its content (an
+ * `overflow-x-auto` wrapper, whose overflow-y also computes to `auto`) grows
+ * with it and does not. With no layout (happy-dom: `clientHeight` 0) every
+ * such box counts.
  */
-function scrollsWith(el: HTMLElement, scroller: HTMLElement): boolean {
+function scrollsWith(
+  el: HTMLElement,
+  scroller: HTMLElement,
+  expectedHeight: number
+): boolean {
   if (!scroller.contains(el)) return false;
-  for (
-    let node = el.parentElement;
-    node && node !== scroller;
-    node = node.parentElement
-  ) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY !== "auto" && overflowY !== "scroll") continue;
-    if (node.clientHeight > 0 && node.scrollHeight <= node.clientHeight) {
-      continue;
+  const minHeight = el.style.minHeight;
+  el.style.minHeight = `${expectedHeight}px`;
+  try {
+    for (
+      let node = el.parentElement;
+      node && node !== scroller;
+      node = node.parentElement
+    ) {
+      const { overflowY } = getComputedStyle(node);
+      if (overflowY !== "auto" && overflowY !== "scroll") continue;
+      if (node.clientHeight > 0 && node.scrollHeight <= node.clientHeight) {
+        continue;
+      }
+      return false;
     }
-    return false;
+    return true;
+  } finally {
+    el.style.minHeight = minHeight;
   }
-  return true;
 }
 
 /**

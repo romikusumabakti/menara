@@ -187,7 +187,10 @@ describe("Admin → Instance → Backups", () => {
     expect(byId("backup-destination-endpoint")?.value).toBe("");
     expect(byId("backup-destination-region")?.value).toBe("auto");
     expect(text).not.toContain(t.destinationCard.remove);
-    expect(input("time")?.value).toBe("02:30");
+    // The 24-hour TimeInput: the hour box carries the label's id.
+    const hour = byId("instance-backup-time");
+    expect(hour?.value).toBe("02");
+    expect(hour?.parentElement?.querySelectorAll("input")[1]?.value).toBe("30");
     expect(input("keepDaily")?.value).toBe("14");
     expect(input("keepWeekly")?.value).toBe("8");
 

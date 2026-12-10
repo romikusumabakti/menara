@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { addDays, startOfToday } from "date-fns";
 import { Ellipsis, Lock, LockOpen, ShieldExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
+import { DateTimePicker } from "@/components/date-time-picker";
 import { useProjectRole } from "@/components/project-role";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,8 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -39,6 +43,7 @@ import {
   defaultLockExpiry,
   LOCK_REASON_MAX,
   lockBannerActions,
+  lockExpirySchema,
 } from "@/lib/deploy/lock";
 import { canOrg } from "@/lib/permissions";
 import { ApiError } from "@/web/api/client";
@@ -58,10 +63,11 @@ export function useDeployLock(environmentId: string) {
   });
 }
 
-// `datetime-local` takes and gives wall-clock time in the browser's zone.
-function toLocalInput(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** The picker works in the browser's zone, to the minute. */
+function toPickerValue(date: Date): Date {
+  const value = new Date(date);
+  value.setSeconds(0, 0);
+  return value;
 }
 
 /** Small badge for the environment dashboard; nothing while unlocked. */
@@ -277,8 +283,9 @@ function LockDialog({
 }) {
   const t = useTranslations("deploys.lock");
   const tCommon = useTranslations("common");
+  const tErrors = useTranslations("actionErrors");
   const [reason, setReason] = React.useState("");
-  const [expiry, setExpiry] = React.useState("");
+  const [expiry, setExpiry] = React.useState<Date | null>(null);
   const [errors, setErrors] = React.useState<{
     expiry?: string;
     form?: string;
@@ -299,7 +306,7 @@ function LockDialog({
     const current = initial.current;
     setReason(current.reason);
     setExpiry(
-      toLocalInput(
+      toPickerValue(
         current.expiry
           ? new Date(current.expiry)
           : defaultLockExpiry(new Date())
@@ -310,9 +317,14 @@ function LockDialog({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const date = new Date(expiry);
-    if (Number.isNaN(date.getTime())) {
+    if (!expiry) {
       setErrors({ expiry: tCommon("required") });
+      return;
+    }
+    // The calendar only limits the day; the same rule as the server judges
+    // the day and time together.
+    if (!lockExpirySchema.safeParse(expiry).success) {
+      setErrors({ expiry: tErrors("deployLockExpiryInvalid") });
       return;
     }
     setErrors({});
@@ -320,7 +332,7 @@ function LockDialog({
     try {
       await lockEnvironment(environmentId, {
         reason: reason.trim(),
-        expiresAt: date.toISOString(),
+        expiresAt: expiry.toISOString(),
       });
       toast.success(t("locked"));
       onOpenChange(false);
@@ -341,23 +353,34 @@ function LockDialog({
         </DialogHeader>
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           <FieldGroup>
-            <Field data-invalid={Boolean(errors.expiry)}>
-              <FieldLabel htmlFor="deploy-lock-expiry">
-                {t("expiry")}
-              </FieldLabel>
-              <Input
-                id="deploy-lock-expiry"
-                type="datetime-local"
-                min={toLocalInput(new Date())}
-                max={toLocalInput(new Date(Date.now() + 7 * 86_400_000))}
-                value={expiry}
-                required
-                aria-invalid={Boolean(errors.expiry)}
-                onChange={(e) => setExpiry(e.target.value)}
-              />
+            <FieldSet className="gap-2" data-invalid={Boolean(errors.expiry)}>
+              <FieldLegend variant="label">{t("expiry")}</FieldLegend>
+              {expiry && (
+                <DateTimePicker
+                  idPrefix="deploy-lock-expiry"
+                  date={expiry}
+                  hour={expiry.getHours()}
+                  minute={expiry.getMinutes()}
+                  disabled={[
+                    { before: startOfToday() },
+                    { after: addDays(startOfToday(), 7) },
+                  ]}
+                  onDateChange={(day) => {
+                    if (!day) return;
+                    const next = new Date(day);
+                    next.setHours(expiry.getHours(), expiry.getMinutes(), 0, 0);
+                    setExpiry(next);
+                  }}
+                  onTimeChange={(hour, minute) => {
+                    const next = new Date(expiry);
+                    next.setHours(hour, minute, 0, 0);
+                    setExpiry(next);
+                  }}
+                />
+              )}
               <FieldDescription>{t("expiryHint")}</FieldDescription>
               <FieldError>{errors.expiry}</FieldError>
-            </Field>
+            </FieldSet>
             <Field>
               <FieldLabel htmlFor="deploy-lock-reason">
                 {t("reason")}

@@ -973,11 +973,6 @@
     "modeLegacy": "传统（SSH）",
     "modeApiHint": "将与 {url} 处的时钟 API 通信。",
     "modeLegacyHint": "将更改后端服务器时钟并重启 {name}。",
-    "dateLabel": "日期",
-    "timeLabel": "时间",
-    "hourLabel": "小时",
-    "minuteLabel": "分钟",
-    "selectDate": "选择日期",
     "submit": "应用",
     "submitting": "应用中…",
     "confirmTitle": "应用模拟时间",
@@ -1071,7 +1066,14 @@
       "title": "时间模拟 API",
       "description": "用于在测试环境中控制系统时间的 REST API 参考。"
     },
-    "advancedOptions": "高级选项",
+    "advancedOptions": "高级选项"
+  },
+  "dateTime": {
+    "dateLabel": "日期",
+    "timeLabel": "时间",
+    "selectDate": "选择日期",
+    "hourLabel": "小时",
+    "minuteLabel": "分钟",
     "browserZone": "时间使用您浏览器的时区（{zone}）"
   },
   "history": {

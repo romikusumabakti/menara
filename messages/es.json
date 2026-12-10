@@ -973,11 +973,6 @@
     "modeLegacy": "Heredado (SSH)",
     "modeApiHint": "Se comunicará con la API de reloj en {url}.",
     "modeLegacyHint": "Cambiará el reloj del servidor backend y reiniciará {name}.",
-    "dateLabel": "Fecha",
-    "timeLabel": "Hora",
-    "hourLabel": "Horas",
-    "minuteLabel": "Minutos",
-    "selectDate": "Selecciona una fecha",
     "submit": "Aplicar",
     "submitting": "Aplicando…",
     "confirmTitle": "Aplicar tiempo simulado",
@@ -1071,7 +1066,14 @@
       "title": "API de simulación de tiempo",
       "description": "Referencia de la API REST para controlar la hora del sistema en entornos de prueba."
     },
-    "advancedOptions": "Opciones avanzadas",
+    "advancedOptions": "Opciones avanzadas"
+  },
+  "dateTime": {
+    "dateLabel": "Fecha",
+    "timeLabel": "Hora",
+    "selectDate": "Selecciona una fecha",
+    "hourLabel": "Horas",
+    "minuteLabel": "Minutos",
     "browserZone": "La hora usa la zona de tu navegador ({zone})"
   },
   "history": {

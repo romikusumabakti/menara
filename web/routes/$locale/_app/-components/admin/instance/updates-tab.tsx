@@ -17,6 +17,11 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useFormatter, useNow, useTranslations } from "use-intl";
 import { z } from "zod";
+import {
+  formatTimeOfDay,
+  parseTimeOfDay,
+  TimeInput,
+} from "@/components/date-time-picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -587,12 +592,12 @@ function SettingsCard({ data }: { data: InstanceUpdatesData }) {
                   <FieldLabel htmlFor="instance-update-window">
                     {t("window")}
                   </FieldLabel>
-                  <Input
-                    type="time"
-                    className="w-32"
-                    {...field}
+                  <TimeInput
                     id="instance-update-window"
-                    aria-invalid={fieldState.invalid}
+                    {...parseTimeOfDay(field.value)}
+                    onChange={(hour, minute) =>
+                      field.onChange(formatTimeOfDay(hour, minute))
+                    }
                   />
                   <FieldDescription>
                     {t("windowDescription", { zone: data.timeZone })}

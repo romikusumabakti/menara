@@ -973,11 +973,6 @@
     "modeLegacy": "Legacy (SSH)",
     "modeApiHint": "Will talk to the clock API at {url}.",
     "modeLegacyHint": "Will change the backend server clock and restart {name}.",
-    "dateLabel": "Date",
-    "timeLabel": "Time",
-    "hourLabel": "Hour",
-    "minuteLabel": "Minute",
-    "selectDate": "Select date",
     "submit": "Apply",
     "submitting": "Applying…",
     "confirmTitle": "Apply mocked time",
@@ -1071,7 +1066,14 @@
       "title": "Time Mocking API",
       "description": "REST API reference for controlling system time in testing environments."
     },
-    "advancedOptions": "Advanced options",
+    "advancedOptions": "Advanced options"
+  },
+  "dateTime": {
+    "dateLabel": "Date",
+    "timeLabel": "Time",
+    "selectDate": "Select date",
+    "hourLabel": "Hour",
+    "minuteLabel": "Minute",
     "browserZone": "Time is in your browser's zone ({zone})"
   },
   "history": {

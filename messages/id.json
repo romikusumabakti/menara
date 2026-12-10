@@ -973,11 +973,6 @@
     "modeLegacy": "Legacy (SSH)",
     "modeApiHint": "Akan menghubungi clock API di {url}.",
     "modeLegacyHint": "Akan mengubah jam server backend lalu me-restart {name}.",
-    "dateLabel": "Tanggal",
-    "timeLabel": "Waktu",
-    "hourLabel": "Jam",
-    "minuteLabel": "Menit",
-    "selectDate": "Pilih tanggal",
     "submit": "Terapkan",
     "submitting": "Memproses…",
     "confirmTitle": "Terapkan mock waktu",
@@ -1071,7 +1066,14 @@
       "title": "Time Mocking API",
       "description": "Referensi REST API untuk mengontrol waktu sistem di lingkungan testing."
     },
-    "advancedOptions": "Opsi lanjutan",
+    "advancedOptions": "Opsi lanjutan"
+  },
+  "dateTime": {
+    "dateLabel": "Tanggal",
+    "timeLabel": "Waktu",
+    "selectDate": "Pilih tanggal",
+    "hourLabel": "Jam",
+    "minuteLabel": "Menit",
     "browserZone": "Waktu mengikuti zona browser Anda ({zone})"
   },
   "history": {

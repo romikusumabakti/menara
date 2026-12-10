@@ -2,6 +2,7 @@ import { ChevronDown, Clock, RotateCcw, Snowflake } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
+import { BrowserZoneHint, DateTimePicker } from "@/components/date-time-picker";
 import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,6 @@ import {
 } from "@/web/api/mock-time";
 import { AdvanceFields } from "./advance-fields";
 import { ClockStatePanel } from "./clock-state-panel";
-import { BrowserZoneHint, DateTimePicker } from "./date-time-picker";
 import {
   type AdvanceDirection,
   type AdvanceUnit,

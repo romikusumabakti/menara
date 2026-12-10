@@ -289,6 +289,10 @@ export function useTargetSchema<S extends z.ZodRawShape>(extra?: S) {
  * preselected when it is the only one, a hint when none is left, an error
  * with Retry when the list fails to load.
  */
+// The import step sits beside the form, not in it, so Enter in its search box
+// cannot submit the target form; the footer button reaches it by id.
+const FORM_ID = "deploy-target-form";
+
 export function TargetFormDialog({
   open,
   onOpenChange,
@@ -507,44 +511,48 @@ export function TargetFormDialog({
           <DialogTitle>{t("createTitle")}</DialogTitle>
           <DialogDescription>{t("createDescription")}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="contents">
-          <div className="-mx-6 min-h-0 overflow-y-auto px-6 flex flex-col gap-4">
-            {canImport && (
-              <div
-                role="group"
-                aria-label={tImport("sourceLabel")}
-                className="flex gap-2"
-              >
-                {(["project", "import"] as const).map((option) => (
-                  <Button
-                    key={option}
-                    type="button"
-                    size="sm"
-                    variant={source === option ? "default" : "outline"}
-                    aria-pressed={source === option}
-                    onClick={() => setSource(option)}
-                  >
-                    {tImport(
-                      option === "project" ? "sourceProjects" : "sourceImport"
-                    )}
-                  </Button>
-                ))}
-              </div>
-            )}
-            {importBlocked && (
-              <p className="text-sm text-muted-foreground">
-                {tImport("noConnections")}
-              </p>
-            )}
-            {importing && (
-              <ImportRepositoryStep
-                environmentId={environment.id}
-                connections={importConnections}
-                targetedKeys={targetedKeys}
-                onImported={continueWith}
-              />
-            )}
-            <FieldGroup className={importing ? "hidden" : undefined}>
+        <div className="-mx-6 min-h-0 overflow-y-auto px-6 flex flex-col gap-4">
+          {canImport && (
+            <div
+              role="group"
+              aria-label={tImport("sourceLabel")}
+              className="flex gap-2"
+            >
+              {(["project", "import"] as const).map((option) => (
+                <Button
+                  key={option}
+                  type="button"
+                  size="sm"
+                  variant={source === option ? "default" : "outline"}
+                  aria-pressed={source === option}
+                  onClick={() => setSource(option)}
+                >
+                  {tImport(
+                    option === "project" ? "sourceProjects" : "sourceImport"
+                  )}
+                </Button>
+              ))}
+            </div>
+          )}
+          {importBlocked && (
+            <p className="text-sm text-muted-foreground">
+              {tImport("noConnections")}
+            </p>
+          )}
+          {importing && (
+            <ImportRepositoryStep
+              environmentId={environment.id}
+              connections={importConnections}
+              targetedKeys={targetedKeys}
+              onImported={continueWith}
+            />
+          )}
+          <form
+            id={FORM_ID}
+            onSubmit={form.handleSubmit(onSubmit)}
+            className={importing ? "hidden" : undefined}
+          >
+            <FieldGroup>
               {failed ? (
                 <div className="flex flex-col items-start gap-2">
                   <p role="alert" className="text-sm text-destructive">
@@ -689,23 +697,24 @@ export function TargetFormDialog({
               {toggle("autoDeploy")}
               {kind === "compose" && toggle("backupBeforeDeploy")}
             </FieldGroup>
-          </div>
-          <DialogFooter className={importing ? "hidden" : undefined}>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              {tCommon("cancel")}
-            </Button>
-            <Button
-              type="submit"
-              disabled={cannotAdd || form.formState.isSubmitting}
-            >
-              {t("create")}
-            </Button>
-          </DialogFooter>
-        </form>
+          </form>
+        </div>
+        <DialogFooter className={importing ? "hidden" : undefined}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
+            {tCommon("cancel")}
+          </Button>
+          <Button
+            type="submit"
+            form={FORM_ID}
+            disabled={cannotAdd || form.formState.isSubmitting}
+          >
+            {t("create")}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

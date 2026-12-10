@@ -139,6 +139,16 @@ const CARD_ESTIMATE = 140;
 const CARD_GAP = 12;
 /** Rows rendered beyond each edge of the viewport, so fast scrolling never shows blank space. */
 const OVERSCAN = 10;
+/**
+ * Above this many rows a table that grows with its content virtualizes them
+ * against the app's page scroller (`#main-content`); at or below it every row
+ * is rendered, exactly as a short table always was.
+ */
+export const PAGE_VIRTUALIZE_THRESHOLD = 100;
+/** The app shell's page scroller (`<main>` in `web/routes/$locale/_app/route.tsx`). */
+const PAGE_SCROLLER_ID = "main-content";
+/** Tailwind's `md`, where the card layout gives way to the table. */
+const TABLE_LAYOUT_QUERY = "(min-width: 48rem)";
 /** Placeholder rows after the last row while the next page loads. */
 const LOADING_ROWS = 3;
 /** Server-mode search waits this long after the last keystroke (as the issues filter bar does). */
@@ -415,6 +425,7 @@ export function DataTable<TData extends RowData>({
   // the breakpoint defaults are layered on at render and never written back.
   const fromXl = useMediaQuery("(min-width: 80rem)");
   const from2xl = useMediaQuery("(min-width: 96rem)");
+  const tableLayout = useMediaQuery(TABLE_LAYOUT_QUERY);
 
   const columnsWithSelect = React.useMemo<
     DataTableColumnDef<TData>[]
@@ -668,34 +679,77 @@ export function DataTable<TData extends RowData>({
     }
   }
 
-  // The list region is the scroller only when the table fills a bounded
-  // height; only then are rows virtualised. A table that grows with its
-  // content (short lists inside a page) renders every row.
-  const virtualize = !!fillHeight;
+  // Rows are virtualized in two ways. A table that fills a bounded height
+  // scrolls its own list region. A table that grows with its content scrolls
+  // with the page, so a long one (over `PAGE_VIRTUALIZE_THRESHOLD` rows)
+  // virtualizes against the page scroller, offset by whatever sits above it
+  // there (`scrollMargin`). A short one, or one outside the app shell, renders
+  // every row. So does a long one that does not scroll with the page: one
+  // portaled into a dialog or sheet (outside `<main>`), or one inside its own
+  // scroll box within the page. The first render assumes the page scroller
+  // (mounting every row once is the freeze this avoids); a layout effect
+  // checks where the table really sits and turns page mode off before paint.
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const pageScroller = usePageScroller();
+  const pageCandidate =
+    !fillHeight &&
+    rows.length > PAGE_VIRTUALIZE_THRESHOLD &&
+    pageScroller !== null;
+  const [offPageScroller, setOffPageScroller] = React.useState(false);
+  const expectedHeight =
+    rows.length * (dense ? DENSE_ROW_ESTIMATE : ROW_ESTIMATE);
+  React.useLayoutEffect(() => {
+    if (!pageCandidate || !pageScroller || !rootRef.current) return;
+    setOffPageScroller(
+      !scrollsWith(rootRef.current, pageScroller, expectedHeight)
+    );
+  }, [pageCandidate, pageScroller, expectedHeight]);
+  const pageMode = pageCandidate && !offPageScroller;
+  const virtualize = !!fillHeight || pageMode;
   const [scrollElement, setScrollElement] =
     React.useState<HTMLDivElement | null>(null);
   const [cardScrollElement, setCardScrollElement] =
     React.useState<HTMLDivElement | null>(null);
+  const [bodyElement, setBodyElement] =
+    React.useState<HTMLTableSectionElement | null>(null);
+  const [cardListElement, setCardListElement] =
+    React.useState<HTMLDivElement | null>(null);
+  // Against the page scroller the hidden layout (display: none) would still
+  // see a full screen to fill, with every row it measures 0 px tall, until it
+  // had mounted the whole list. So only the layout on screen virtualizes
+  // there (and measures its offset); the hidden one renders nothing until the
+  // breakpoint flips.
+  const showsTable = !hasCardLayout || tableLayout;
+  const rowScrollMargin = useOffsetIn(
+    pageMode && showsTable ? pageScroller : null,
+    bodyElement
+  );
+  const cardScrollMargin = useOffsetIn(
+    pageMode && !showsTable ? pageScroller : null,
+    cardListElement
+  );
   const getItemKey = React.useCallback(
     (index: number) => rows[index]?.id ?? index,
     [rows]
   );
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => scrollElement,
+    getScrollElement: () => (pageMode ? pageScroller : scrollElement),
     estimateSize: () => (dense ? DENSE_ROW_ESTIMATE : ROW_ESTIMATE),
     getItemKey,
     overscan: OVERSCAN,
-    enabled: virtualize,
+    scrollMargin: pageMode ? rowScrollMargin : 0,
+    enabled: pageMode ? showsTable : virtualize,
   });
   const cardVirtualizer = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => cardScrollElement,
+    getScrollElement: () => (pageMode ? pageScroller : cardScrollElement),
     estimateSize: () => CARD_ESTIMATE,
     getItemKey,
     gap: CARD_GAP,
     overscan: OVERSCAN,
-    enabled: virtualize && hasCardLayout,
+    scrollMargin: pageMode ? cardScrollMargin : 0,
+    enabled: virtualize && hasCardLayout && (!pageMode || !showsTable),
   });
 
   // The keyboard's active row (`keyboardNavigation`); -1 = none.
@@ -792,11 +846,11 @@ export function DataTable<TData extends RowData>({
   const watchForMore = (infinite?.hasNextPage ?? false) && !loadFailed;
   const tableSentinel = useLoadMore({
     ...loadMore,
-    root: virtualize ? scrollElement : null,
+    root: pageMode ? pageScroller : virtualize ? scrollElement : null,
   });
   const cardSentinel = useLoadMore({
     ...loadMore,
-    root: virtualize ? cardScrollElement : null,
+    root: pageMode ? pageScroller : virtualize ? cardScrollElement : null,
   });
   const loadingMore = infinite?.isFetchingNextPage ?? false;
 
@@ -914,16 +968,20 @@ export function DataTable<TData extends RowData>({
   // Virtualised table rows sit between two spacer rows that stand in for the
   // rows above and below the rendered window, so the table keeps its real
   // scroll height (and the sticky header its place) with only ~a screen of
-  // rows in the DOM.
+  // rows in the DOM. Item offsets count from the scroller's top, so the
+  // scroll margin (the content above the list) comes off them.
   const virtualRows = virtualize ? rowVirtualizer.getVirtualItems() : null;
   const lastVirtualRow = virtualRows?.at(-1);
-  const padTop = virtualRows?.[0]?.start ?? 0;
+  const rowMargin = rowVirtualizer.options.scrollMargin;
+  const padTop = virtualRows?.[0] ? virtualRows[0].start - rowMargin : 0;
   const padBottom = lastVirtualRow
-    ? rowVirtualizer.getTotalSize() - lastVirtualRow.end
+    ? rowVirtualizer.getTotalSize() - (lastVirtualRow.end - rowMargin)
     : 0;
+  const cardMargin = cardVirtualizer.options.scrollMargin;
 
   return (
     <div
+      ref={rootRef}
       aria-busy={busy || undefined}
       className={cn("flex flex-col gap-3", fillHeight && "flex-1 min-h-0")}
     >
@@ -1049,6 +1107,8 @@ export function DataTable<TData extends RowData>({
             <div className="rounded-md border">{emptyContent}</div>
           ) : virtualize ? (
             <div
+              ref={setCardListElement}
+              data-card-list=""
               className="relative w-full shrink-0"
               style={{ height: cardVirtualizer.getTotalSize() }}
             >
@@ -1061,7 +1121,9 @@ export function DataTable<TData extends RowData>({
                     ref={cardVirtualizer.measureElement}
                     data-index={item.index}
                     className="absolute inset-x-0 top-0"
-                    style={{ transform: `translateY(${item.start}px)` }}
+                    style={{
+                      transform: `translateY(${item.start - cardMargin}px)`,
+                    }}
                   >
                     {renderCardItem(row)}
                   </div>
@@ -1158,7 +1220,7 @@ export function DataTable<TData extends RowData>({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>
+          <TableBody ref={setBodyElement}>
             {!hasRows ? (
               <TableRow aria-rowindex={headerGroups.length + 1}>
                 <TableCell colSpan={visibleColumnCount} className="p-0">
@@ -1223,6 +1285,107 @@ export function DataTable<TData extends RowData>({
       )}
     </div>
   );
+}
+
+const noSubscription = () => () => {};
+const findPageScroller = () => document.getElementById(PAGE_SCROLLER_ID);
+const noPageScroller = () => null;
+
+/**
+ * The app shell's page scroller, or `null` outside the shell (public pages,
+ * tests). Read during render, so a long table mounted inside the shell is
+ * virtualized from its first render rather than mounting every row once;
+ * React re-checks it after the commit, which covers a table rendered in the
+ * same commit as the shell itself.
+ */
+function usePageScroller(): HTMLElement | null {
+  return React.useSyncExternalStore(
+    noSubscription,
+    findPageScroller,
+    noPageScroller
+  );
+}
+
+/**
+ * Whether `el` scrolls with `scroller`: it sits inside it and no scroll box
+ * (`overflow-y: auto | scroll`) comes between them. On the first commit the
+ * list has no rows yet, so `el` is briefly given the list's expected height
+ * (`expectedHeight`, measured before paint): a box of bounded height then
+ * overflows and counts, while one that grows with its content (an
+ * `overflow-x-auto` wrapper, whose overflow-y also computes to `auto`) grows
+ * with it and does not. With no layout (happy-dom: `clientHeight` 0) every
+ * such box counts.
+ */
+function scrollsWith(
+  el: HTMLElement,
+  scroller: HTMLElement,
+  expectedHeight: number
+): boolean {
+  if (!scroller.contains(el)) return false;
+  const minHeight = el.style.minHeight;
+  el.style.minHeight = `${expectedHeight}px`;
+  try {
+    for (
+      let node = el.parentElement;
+      node && node !== scroller;
+      node = node.parentElement
+    ) {
+      const { overflowY } = getComputedStyle(node);
+      if (overflowY !== "auto" && overflowY !== "scroll") continue;
+      if (node.clientHeight > 0 && node.scrollHeight <= node.clientHeight) {
+        continue;
+      }
+      return false;
+    }
+    return true;
+  } finally {
+    el.style.minHeight = minHeight;
+  }
+}
+
+/**
+ * How far `target` sits below the top of `scroller`'s content: a
+ * virtualizer's `scrollMargin`. Re-measured whenever the scroller or anything
+ * in it changes size (a banner above the table, a wrapped toolbar), a child
+ * comes or goes, and on window resize. 0 while either is unset.
+ */
+function useOffsetIn(
+  scroller: HTMLElement | null,
+  target: HTMLElement | null
+): number {
+  const [offset, setOffset] = React.useState(0);
+  React.useLayoutEffect(() => {
+    if (!scroller || !target) return;
+    const measure = () => {
+      const next = Math.round(
+        target.getBoundingClientRect().top -
+          scroller.getBoundingClientRect().top -
+          scroller.clientTop +
+          scroller.scrollTop
+      );
+      setOffset((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    const observeContent = () => {
+      observer.observe(scroller);
+      for (const child of scroller.children) observer.observe(child);
+    };
+    observeContent();
+    // A banner mounting above the table is a new child, not a resized one.
+    const children = new MutationObserver(() => {
+      observeContent();
+      measure();
+    });
+    children.observe(scroller, { childList: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      children.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [scroller, target]);
+  return offset;
 }
 
 /** Stands in for the virtualised rows above or below the rendered window. */

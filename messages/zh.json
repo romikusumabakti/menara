@@ -711,6 +711,7 @@
     "subtitle": "在该环境的数据库服务器上备份、恢复和管理数据库。",
     "backupListTitle": "备份",
     "colBackupName": "名称",
+    "copyBackupName": "复制 {file}",
     "colModified": "修改时间",
     "colSize": "大小",
     "colNote": "备注",

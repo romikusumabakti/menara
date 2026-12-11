@@ -271,6 +271,53 @@ for (const viewport of VIEWPORTS) {
       expect(overflow).toBeLessThanOrEqual(0);
     });
 
+    test("a backup name shows in full beside its copy button, and the note's edit button ends its column", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      const name = "app_20261201_080000_before_migration_v42.sql.gz";
+      const nameCell = page.locator("td", { has: page.getByTitle(name) });
+      await expect(nameCell).toBeVisible();
+      const layout = await nameCell.evaluate((td) => {
+        const text = td.querySelector("[data-backup-name]") as HTMLElement;
+        const button = td.querySelector("button") as HTMLElement;
+        return {
+          clamped:
+            text.scrollHeight > text.clientHeight + 1 ||
+            text.scrollWidth > text.clientWidth + 1,
+          textRight: text.getBoundingClientRect().right,
+          buttonLeft: button.getBoundingClientRect().left,
+          buttonRight: button.getBoundingClientRect().right,
+          cellRight: td.getBoundingClientRect().right,
+        };
+      });
+      // Not cut off, and the copy button neither overlaps it nor overflows.
+      expect(layout.clamped).toBe(false);
+      expect(layout.buttonLeft).toBeGreaterThanOrEqual(layout.textRight);
+      expect(layout.buttonRight).toBeLessThanOrEqual(layout.cellRight);
+      await expect(
+        nameCell.getByRole("button", { name: `Copy ${name}` })
+      ).toBeVisible();
+
+      const row = page.getByRole("row").nth(1);
+      const noteCell = row.locator("td", {
+        has: page.getByRole("button", { name: "Edit note" }),
+      });
+      const { gap } = await noteCell.evaluate((td) => {
+        const button = td.querySelector("button") as HTMLElement;
+        const padding = Number.parseFloat(getComputedStyle(td).paddingRight);
+        return {
+          gap:
+            td.getBoundingClientRect().right -
+            padding -
+            button.getBoundingClientRect().right,
+        };
+      });
+      expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+    });
+
     test("a note shows at most 2 lines with the full text on hover", async ({
       page,
     }) => {

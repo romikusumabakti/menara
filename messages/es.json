@@ -711,6 +711,7 @@
     "subtitle": "Respalda, restaura y gestiona bases de datos en el servidor de base de datos del entorno.",
     "backupListTitle": "Copias de seguridad",
     "colBackupName": "Nombre",
+    "copyBackupName": "Copiar {file}",
     "colModified": "Modificado",
     "colSize": "Tamaño",
     "colNote": "Nota",

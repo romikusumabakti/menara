@@ -711,6 +711,7 @@
     "subtitle": "انسخ احتياطيًا واستعد وأدِر قواعد البيانات على خادم قاعدة بيانات البيئة.",
     "backupListTitle": "النسخ الاحتياطية",
     "colBackupName": "الاسم",
+    "copyBackupName": "نسخ {file}",
     "colModified": "آخر تعديل",
     "colSize": "الحجم",
     "colNote": "ملاحظة",

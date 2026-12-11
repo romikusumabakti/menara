@@ -711,6 +711,7 @@
     "subtitle": "Back up, restore and manage databases on the environment's database server.",
     "backupListTitle": "Backups",
     "colBackupName": "Name",
+    "copyBackupName": "Copy {file}",
     "colModified": "Modified",
     "colSize": "Size",
     "colNote": "Note",

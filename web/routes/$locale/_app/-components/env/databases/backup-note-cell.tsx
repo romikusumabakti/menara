@@ -72,7 +72,7 @@ export function BackupNoteCell({
 
   if (editing) {
     return (
-      <div className="flex min-w-60 flex-col gap-2">
+      <div className="flex flex-col gap-2">
         <Textarea
           aria-label={t("noteFor", { file })}
           value={draft}
@@ -108,7 +108,8 @@ export function BackupNoteCell({
   }
 
   // Centered: the text (or its dash) shares the row's vertical center with
-  // the other cells instead of riding the taller edit button's top edge.
+  // the other cells instead of riding the taller edit button's top edge. The
+  // text fills the column so the edit button sits at its end.
   return (
     <div className="flex items-center gap-1">
       {note ? (
@@ -117,7 +118,7 @@ export function BackupNoteCell({
             render={
               <span
                 data-backup-note
-                className="line-clamp-2 min-w-48 max-w-96 whitespace-pre-wrap break-words text-sm"
+                className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap break-words text-sm"
               />
             }
           >
@@ -128,12 +129,13 @@ export function BackupNoteCell({
           </TooltipContent>
         </Tooltip>
       ) : (
-        <span className="min-w-48 text-sm text-muted-foreground">—</span>
+        <span className="min-w-0 flex-1 text-sm text-muted-foreground">—</span>
       )}
       {canEdit ? (
         <Button
           size="icon-sm"
           variant="ghost"
+          className="shrink-0"
           aria-label={t("noteEdit")}
           title={note ? t("noteEdit") : t("noteAdd")}
           onClick={() => {

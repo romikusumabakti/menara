@@ -972,6 +972,8 @@
     "modeLegacy": "Legacy (SSH)",
     "failureTitle": "Failed to mock time",
     "legacyWarning": "No time-mocking API configured — legacy mode changes the server clock and restarts the backend, so everything else on that server sees the new time too.",
+    "legacyTitle": "Legacy mode",
+    "setUpApi": "Set up API",
     "clockState": {
       "title": "Clock",
       "mocked": "Mocked",

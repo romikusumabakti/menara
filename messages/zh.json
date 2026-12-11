@@ -972,6 +972,8 @@
     "modeLegacy": "传统（SSH）",
     "failureTitle": "模拟时间失败",
     "legacyWarning": "未配置时间模拟 API — 旧版模式会更改服务器时钟并重启后端，该服务器上的其他程序也会看到新时间。",
+    "legacyTitle": "旧版模式",
+    "setUpApi": "配置 API",
     "clockState": {
       "title": "时钟",
       "mocked": "已模拟",

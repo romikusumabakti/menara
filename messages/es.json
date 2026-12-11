@@ -972,6 +972,8 @@
     "modeLegacy": "Heredado (SSH)",
     "failureTitle": "No se pudo simular el tiempo",
     "legacyWarning": "No hay ninguna API de simulación de tiempo configurada; el modo heredado cambia el reloj del servidor y reinicia el backend, así que todo lo demás en ese servidor también verá la hora nueva.",
+    "legacyTitle": "Modo heredado",
+    "setUpApi": "Configurar API",
     "clockState": {
       "title": "Reloj",
       "mocked": "Simulado",

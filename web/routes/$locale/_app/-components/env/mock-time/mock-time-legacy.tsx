@@ -7,7 +7,12 @@ import { BrowserZoneHint, DateTimePicker } from "@/components/date-time-picker";
 import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
 import { useEnvPath, useRunToast } from "@/components/run-toasts";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -16,6 +21,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Link } from "@/i18n/navigation";
 import { browserTimeZone, DATE_TIME } from "@/lib/format-date";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import {
@@ -156,10 +162,14 @@ export function MockTimeLegacy({
   }
 
   async function onReset() {
+    // Worded like the button: a clock that reads real time (or can't be
+    // read) gets "Resync with NTP", not "Reset".
+    const label =
+      clock?.mocked || clock?.frozen ? t("reset.title") : t("reset.resync");
     const ok = await dialog.confirm({
-      title: t("reset.title"),
+      title: label,
       description: t("reset.confirmLegacy"),
-      confirmText: t("reset.submit"),
+      confirmText: clock?.mocked || clock?.frozen ? t("reset.submit") : label,
       cancelText: tCommon("cancel"),
     });
     if (!ok) return;
@@ -170,13 +180,14 @@ export function MockTimeLegacy({
         toast.error(t("failureTitle"), { description: result.error });
         return;
       }
-      started(result.runId, t("reset.title"));
+      started(result.runId, label);
     } finally {
       setPendingAction(null);
     }
   }
 
   const canRunOps = useProjectCan({ clock: ["control"] });
+  const canEditEnvironment = useProjectCan({ environment: ["update"] });
   // Don't act on a clock whose state we haven't seen yet.
   // Pending covers a first read paused offline, which isn't fetching.
   const clockUnknown = clockQuery.isPending;
@@ -193,7 +204,21 @@ export function MockTimeLegacy({
       {/* Step and Travel both change the server clock and restart the backend. */}
       <Alert>
         <TriangleExclamationPoint />
+        <AlertTitle>{t("legacyTitle")}</AlertTitle>
         <AlertDescription>{t("legacyWarning")}</AlertDescription>
+        {canEditEnvironment ? (
+          // The way out of legacy mode: set the clock URL in settings.
+          <AlertAction>
+            <Button
+              render={<Link href={`${envPath}/settings?tab=mail`} />}
+              nativeButton={false}
+              variant="outline"
+              size="sm"
+            >
+              {t("setUpApi")}
+            </Button>
+          </AlertAction>
+        ) : null}
       </Alert>
       <ClockCard
         mode="legacy"

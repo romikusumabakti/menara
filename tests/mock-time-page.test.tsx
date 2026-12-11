@@ -209,7 +209,7 @@ describe("mock-time page", () => {
     expect(page?.textContent).toContain(messages.mockTime.noBackend);
   });
 
-  it("the loading skeleton has the page's one column and two cards", async () => {
+  it("the loading skeleton has the page's one column and one card", async () => {
     const { MockTimePending } = await import(
       "@/web/routes/$locale/_app/-components/env/skeletons"
     );
@@ -219,7 +219,7 @@ describe("mock-time page", () => {
     await act(async () => root?.render(<MockTimePending />));
     const page = container.querySelector("[data-slot=mock-time-page]");
     expect(page).not.toBeNull();
-    expect(page?.querySelectorAll(":scope > [data-slot=card]")).toHaveLength(2);
+    expect(page?.querySelectorAll(":scope > [data-slot=card]")).toHaveLength(1);
   });
 
   it("words the NTP resync label in every locale", () => {
@@ -480,11 +480,62 @@ describe("mock-time clock forms", () => {
       );
     });
 
-    it(`two cards, no card inside a card (${mode})`, async () => {
+    it(`one Clock card holds the date field, no card inside a card (${mode})`, async () => {
       const el = await renderClock(mode);
       expect(el.querySelector("[data-slot=card] [data-slot=card]")).toBeNull();
-      expect(cards(el)).toHaveLength(2);
-      expect(cards(el)[1]?.querySelector("[id$=-date]")).not.toBeNull();
+      expect(cards(el)).toHaveLength(1);
+      expect(cards(el)[0]?.querySelector("[id$=-date]")).not.toBeNull();
+    });
+
+    it(`Travel sits in the Clock card, before the step and freeze controls (${mode})`, async () => {
+      // QA travel most: the primary action comes right after the clock's
+      // state, the state-driven controls after it.
+      for (const frozen of [false, true]) {
+        clockApi.clock.frozen = frozen;
+        const el = await renderClock(mode);
+        const [clock] = cards(el);
+        expect(clock?.textContent).toContain(
+          messages.mockTime.clockState.title
+        );
+        const travel = buttonNamed(
+          clock as HTMLElement,
+          messages.mockTime.travel.submit
+        );
+        const step = clock?.querySelector(`#${mode}-advance-amount`);
+        const later =
+          step ??
+          buttonNamed(clock as HTMLElement, messages.mockTime.freeze.submitNow);
+        expect(
+          travel.compareDocumentPosition(later) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        // And after the clock's status line.
+        const status = clock?.querySelector("[data-slot=clock-status]");
+        expect(
+          (status?.compareDocumentPosition(travel) ?? 0) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+        act(() => root?.unmount());
+        container?.remove();
+      }
+    });
+
+    it(`Travel is still offered when the clock read fails (${mode})`, async () => {
+      if (mode === "api") {
+        clockApi.getClockState.mockResolvedValueOnce({
+          success: false,
+          error: "down",
+        } as never);
+      } else {
+        clockApi.failure.legacyRead = "ssh";
+      }
+      const el = await renderClock(mode);
+      const [clock] = cards(el);
+      expect(cards(el)).toHaveLength(1);
+      expect(
+        buttonNamed(clock as HTMLElement, messages.mockTime.travel.submit)
+          .disabled
+      ).toBe(false);
     });
 
     it(`clock card actions (${mode})`, async () => {
@@ -501,11 +552,22 @@ describe("mock-time clock forms", () => {
       ]);
     });
 
-    it(`set date card title is shared (${mode})`, async () => {
+    it(`set date & time is a heading inside the Clock card (${mode})`, async () => {
       const el = await renderClock(mode);
-      expect(
-        cards(el)[1]?.querySelector("[data-slot=card-title]")?.textContent
-      ).toBe(messages.mockTime.target.title);
+      const [clock] = cards(el);
+      const titles = [
+        ...(clock?.querySelectorAll("[data-slot=card-title]") ?? []),
+      ].map((n) => n.textContent);
+      expect(titles).not.toContain(messages.mockTime.target.title);
+      const heading = [...(clock?.querySelectorAll("h3") ?? [])].find(
+        (n) => n.textContent === messages.mockTime.target.title
+      );
+      expect(heading).toBeTruthy();
+      expect(clock?.textContent).toContain(
+        mode === "api"
+          ? messages.mockTime.target.description
+          : messages.mockTime.target.descriptionLegacy
+      );
     });
 
     it(`the date field is not stretched (${mode})`, async () => {
@@ -585,7 +647,7 @@ describe("mock-time clock forms", () => {
     expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
   });
 
-  it("legacy notice sits above both cards", async () => {
+  it("legacy notice sits above the Clock card", async () => {
     // Step and Travel both change the server clock and restart the backend.
     const el = await renderClock("legacy");
     const notice = el.querySelector<HTMLElement>("[data-slot=alert]");

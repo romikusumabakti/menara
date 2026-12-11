@@ -3,7 +3,7 @@ import { CalendarClock, TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
-import { BrowserZoneHint, DateTimePicker } from "@/components/date-time-picker";
+import { DateTimePicker } from "@/components/date-time-picker";
 import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
 import { useEnvPath, useRunToast } from "@/components/run-toasts";
@@ -14,13 +14,6 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Link } from "@/i18n/navigation";
 import { browserTimeZone, DATE_TIME } from "@/lib/format-date";
 import type { EnvironmentWithServers } from "@/web/api/environments";
@@ -31,7 +24,7 @@ import {
   resetClockLegacy,
 } from "@/web/api/mock-time";
 import { AdvanceFields } from "./advance-fields";
-import { ClockCard } from "./clock-card";
+import { ClockCard, SetDateTime } from "./clock-card";
 import {
   type AdvanceDirection,
   type AdvanceUnit,
@@ -229,27 +222,8 @@ export function MockTimeLegacy({
         resetting={pendingAction === "reset"}
         onRefresh={() => void refreshClock()}
         onReset={onReset}
-        controls={
-          <AdvanceFields
-            idPrefix="legacy"
-            amount={advanceAmount}
-            unit={advanceUnit}
-            disabled={anyPending}
-            submitting={advancing}
-            onAmountChange={setAdvanceAmount}
-            onUnitChange={setAdvanceUnit}
-            onSubmit={onAdvance}
-          />
-        }
-      />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("target.title")}</CardTitle>
-          <CardDescription>{t("target.descriptionLegacy")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-row items-end gap-2 flex-wrap">
+        primary={
+          <SetDateTime description={t("target.descriptionLegacy")}>
             <DateTimePicker
               date={date}
               hour={hour}
@@ -268,10 +242,21 @@ export function MockTimeLegacy({
                 ? t("travel.submitting")
                 : t("travel.submit")}
             </Button>
-          </div>
-          <BrowserZoneHint />
-        </CardContent>
-      </Card>
+          </SetDateTime>
+        }
+        controls={
+          <AdvanceFields
+            idPrefix="legacy"
+            amount={advanceAmount}
+            unit={advanceUnit}
+            disabled={anyPending}
+            submitting={advancing}
+            onAmountChange={setAdvanceAmount}
+            onUnitChange={setAdvanceUnit}
+            onSubmit={onAdvance}
+          />
+        }
+      />
     </div>
   );
 }

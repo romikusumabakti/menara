@@ -81,9 +81,12 @@ function topCards(page: Page) {
 }
 
 for (const mode of ["api", "legacy"] as const) {
-  test(`mock time renders the Clock and Set date & time cards (${mode})`, async ({
+  test(`mock time renders one Clock card with Set date & time inside (${mode})`, async ({
     page,
   }, testInfo) => {
+    // A laptop-height window: Travel (what QA use most) must not need a
+    // scroll, the legacy notice above the card included.
+    await page.setViewportSize({ width: 1440, height: 760 });
     const { key, slug } = await seedEnvironment(
       page,
       mode === "api" ? "https://api.example.com/clock" : null
@@ -101,8 +104,11 @@ for (const mode of ["api", "legacy"] as const) {
       await stubClock(page);
       await page.goto(`/${locale}/${key}/${slug}/mock-time`);
       const cards = topCards(page);
-      await expect(cards).toHaveCount(2);
-      const [clock, target] = [cards.nth(0), cards.nth(1)];
+      await expect(cards).toHaveCount(1);
+      const clock = cards.nth(0);
+      const target = clock.getByRole("region", {
+        name: locale === "en" ? "Set date & time" : "Atur tanggal & waktu",
+      });
       await expect(
         page.locator("main [data-slot=card] [data-slot=card]")
       ).toHaveCount(0);
@@ -112,6 +118,24 @@ for (const mode of ["api", "legacy"] as const) {
       const action = clock.locator("[data-slot=card-action]");
       await expect(action.getByRole("button")).toHaveCount(2);
       await expect(target.locator(`#mock-time-${mode}-date`)).toBeVisible();
+      const travel = target.getByRole("button", {
+        name: "Travel",
+        exact: true,
+      });
+      await expect(travel).toBeInViewport({ ratio: 1 });
+      // Set date & time comes before the step row or Freeze.
+      const later =
+        mode === "api"
+          ? clock.getByRole("button", {
+              name: locale === "en" ? "Freeze" : "Bekukan",
+              exact: true,
+            })
+          : clock.locator("#legacy-advance-amount");
+      const [travelBox, laterBox] = [
+        await travel.boundingBox(),
+        await later.boundingBox(),
+      ];
+      expect(travelBox?.y ?? 0).toBeLessThan(laterBox?.y ?? 0);
       // The hero clock: a 24-hour time (`16:30:04`, `16.30.04`) over its date
       // and zone (`Thu, Dec 24, 2026, GMT+7`, `Kam, 24 Des 2026, WIB`).
       await expect(clock.locator("[data-slot=clock-time]")).toHaveText(

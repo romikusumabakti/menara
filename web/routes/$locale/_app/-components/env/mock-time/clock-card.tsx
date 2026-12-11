@@ -21,8 +21,11 @@ import { ClockOffset, LiveClockFace } from "./live-clock";
  * In API mode Reset shows only while the clock is mocked or frozen. Legacy
  * mode (server clock over SSH) always offers it: only Reset turns NTP back on,
  * and "mocked" there is a drift guess that misses a small step or a run that
- * failed after turning NTP off. It reads as a plain action while the clock
- * looks real.
+ * failed after turning NTP off. While the clock looks real (or can't be read)
+ * it reads as a plain "Resync with NTP".
+ *
+ * `controls` show under the clock, and under a read error too: legacy Step
+ * doesn't need the read (API mode passes none without a clock).
  */
 export function ClockCard({
   mode,
@@ -84,7 +87,11 @@ export function ClockCard({
               disabled={disabled}
             >
               <RotateCcw data-icon="inline-start" />
-              {resetting ? t("reset.submitting") : t("reset.submit")}
+              {resetting
+                ? t("reset.submitting")
+                : overridden || isApi
+                  ? t("reset.submit")
+                  : t("reset.resync")}
             </Button>
           ) : null}
         </CardAction>
@@ -100,9 +107,16 @@ export function ClockCard({
             <Skeleton className="h-5 w-48" />
           </div>
         ) : clockError ? (
-          <p className="text-sm text-destructive">
-            {t("clockState.loadError")}: {clockError}
-          </p>
+          <>
+            <p className="text-sm text-destructive">
+              {t("clockState.loadError")}: {clockError}
+            </p>
+            {controls ? (
+              <div className="flex flex-wrap items-end gap-2 border-t pt-4">
+                {controls}
+              </div>
+            ) : null}
+          </>
         ) : clock ? (
           <>
             <div className="flex flex-col gap-2">

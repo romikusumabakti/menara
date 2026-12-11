@@ -1032,6 +1032,7 @@
       "title": "Restablecer",
       "submit": "Restablecer a la hora real",
       "submitting": "Restableciendo…",
+      "resync": "Resincronizar con NTP",
       "confirm": "¿Restablecer el reloj a la hora real? Esto borra cualquier simulación y descongela el reloj.",
       "confirmLegacy": "¿Reactivar NTP en el servidor backend, forzar una sincronización del reloj y reiniciar el servicio backend?",
       "successTitle": "Reloj restablecido",

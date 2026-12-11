@@ -187,6 +187,11 @@ export function MockTimeLegacy({
 
   return (
     <div className="flex flex-col gap-6">
+      {/* Step and Travel both change the server clock and restart the backend. */}
+      <Alert>
+        <TriangleExclamationPoint />
+        <AlertDescription>{t("legacyWarning")}</AlertDescription>
+      </Alert>
       <ClockCard
         mode="legacy"
         clock={clock}
@@ -216,10 +221,6 @@ export function MockTimeLegacy({
           <CardDescription>{t("target.descriptionLegacy")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <Alert>
-            <TriangleExclamationPoint />
-            <AlertDescription>{t("legacyWarning")}</AlertDescription>
-          </Alert>
           <div className="flex flex-row items-end gap-2 flex-wrap">
             <DateTimePicker
               date={date}

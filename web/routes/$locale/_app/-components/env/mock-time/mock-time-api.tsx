@@ -299,7 +299,7 @@ export function MockTimeApi({
         onRefresh={() => void refreshClock()}
         onReset={onReset}
         controls={
-          isFrozen ? (
+          !clock ? undefined : isFrozen ? (
             <>
               <AdvanceFields
                 idPrefix="api"

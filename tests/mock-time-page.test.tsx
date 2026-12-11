@@ -188,6 +188,13 @@ describe("mock-time page", () => {
     expect(el.textContent).not.toContain(messages.mockTime.noBackend);
   });
 
+  it("words the NTP resync label in every locale", () => {
+    for (const locale of ["ar", "en", "es", "id", "zh"]) {
+      const own = JSON.parse(readFileSync(`messages/${locale}.json`, "utf8"));
+      expect(own.mockTime?.reset?.resync, `${locale}`).toMatch(/\S/);
+    }
+  });
+
   it("words the no-backend messages in every locale", () => {
     for (const locale of ["ar", "en", "es", "id", "zh"]) {
       const own = JSON.parse(
@@ -290,7 +297,7 @@ describe("mock-time clock forms", () => {
     // may still have NTP off (a small step, a failed run).
     clockApi.clock.mocked = false;
     const el = await renderClock("legacy");
-    const reset = buttonNamed(el, messages.mockTime.reset.submit);
+    const reset = buttonNamed(el, messages.mockTime.reset.resync);
     expect(reset.className.split(/\s+/)).not.toContain("text-destructive");
   });
 
@@ -357,10 +364,25 @@ describe("mock-time clock forms", () => {
     );
   });
 
-  it("legacy reset offered when the clock read fails", async () => {
+  it("legacy reset and step offered when the clock read fails", async () => {
     clockApi.failure.legacyRead = "ssh";
     const el = await renderClock("legacy");
-    expect(buttonNames(el)).toContain(messages.mockTime.reset.submit);
+    expect(buttonNames(el)).toContain(messages.mockTime.reset.resync);
+    expect(el.querySelector("#legacy-advance-amount")).not.toBeNull();
+  });
+
+  it("API read failure offers no Freeze or Step", async () => {
+    clockApi.getClockState.mockResolvedValueOnce({
+      success: false,
+      error: "down",
+    } as never);
+    const el = await renderClock("api");
+    expect(cards(el)[0]?.textContent).toContain("down");
+    expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
+    expect(el.querySelector("#api-advance-amount")).toBeNull();
+    expect(buttonNamed(el, messages.mockTime.clockState.refresh).disabled).toBe(
+      false
+    );
   });
 
   it("status line for a frozen mocked clock", async () => {
@@ -492,11 +514,16 @@ describe("mock-time clock forms", () => {
     expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
   });
 
-  it("legacy notice is not destructive", async () => {
+  it("legacy notice sits above both cards", async () => {
+    // Step and Travel both change the server clock and restart the backend.
     const el = await renderClock("legacy");
-    const content = cards(el)[1]?.querySelector("[data-slot=card-content]");
-    const notice = content?.firstElementChild as HTMLElement | null;
-    expect(notice?.dataset.slot).toBe("alert");
+    const notice = el.querySelector<HTMLElement>("[data-slot=alert]");
+    expect(notice?.closest("[data-slot=card]")).toBeNull();
+    const first = cards(el)[0] as HTMLElement;
+    expect(
+      (notice?.compareDocumentPosition(first) ?? 0) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(notice?.textContent).toContain(messages.mockTime.legacyWarning);
     expect(notice?.className).not.toContain("destructive");
     expect(notice?.querySelector("svg[class*=lucide-triangle]")).not.toBeNull();

@@ -1032,6 +1032,7 @@
       "title": "Reset",
       "submit": "Reset to real time",
       "submitting": "Resetting…",
+      "resync": "Resync with NTP",
       "confirm": "Reset the clock back to real time? This clears any mock and unfreezes.",
       "confirmLegacy": "Re-enable NTP on the backend server, force a clock sync, and restart the backend service?",
       "successTitle": "Clock reset",

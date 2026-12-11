@@ -757,6 +757,10 @@
     "dropConfirmTypingLabel": "Type the database name to confirm",
     "dropConfirmTypingPlaceholder": "Enter the database name",
     "backupsCount": "{count, plural, one {# backup} other {# backups}}",
+    "backupsSummary": "{count, plural, one {# backup} other {# backups}} · {total} · {free} free",
+    "backupsSummaryNoFree": "{count, plural, one {# backup} other {# backups}} · {total}",
+    "selectOlderBackups": "Select older backups",
+    "selectOlderBackupsHint": "Selects every backup except the newest of each database",
     "previousToggle": "Previous version",
     "previousToggleLabel": "Show the previous version of {database}",
     "previousSummary": "{kind, select, byFileAndPerson {Previous version from {time} ({size}), replaced by a restore of {file} by {person}} byFile {Previous version from {time} ({size}), replaced by a restore of {file}} undo {Previous version from {time} ({size}), replaced by undoing a restore} other {Previous version from {time} ({size}), replaced by a restore}}",
@@ -5566,8 +5570,6 @@
       "timeout": "The server did not answer in time.",
       "probeFailed": "The disk probe failed."
     },
-    "backupFooter": "{count, plural, one {# backup} other {# backups}}, {total} in total",
-    "backupFooterFree": "{count, plural, one {# backup} other {# backups}}, {total} in total · {free} free in {mount} on {server}",
     "notChecked": "Not checked yet"
   },
   "proxmox": {

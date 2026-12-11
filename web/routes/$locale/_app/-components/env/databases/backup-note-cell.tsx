@@ -123,7 +123,7 @@ export function BackupNoteCell({
             render={
               <span
                 data-backup-note
-                className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap break-words text-sm"
+                className="min-w-0 flex-1 truncate text-sm"
               />
             }
           >

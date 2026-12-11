@@ -35,19 +35,26 @@ const NO_BACKUPS = queryOptions({
 
 // The DB client's tabs (Data and SQL) take the database from `db`; the
 // others ignore it.
-const TABS: readonly Tab[] = ["backup", "restore", "data", "sql", "manage"];
+const TABS: readonly Tab[] = ["backup", "data", "sql", "manage"];
 
 type DatabasesSearch = { tab?: Tab; db?: string };
+
+// Restore moved from its own tab into a dialog on the backup list; old
+// `?tab=restore` links open that list.
+function parseTab(tab: unknown): Tab | undefined {
+  if (tab === "restore") return "backup";
+  return TABS.includes(tab as Tab) ? (tab as Tab) : undefined;
+}
 
 export const Route = createFileRoute(
   "/$locale/_app/$projectKey/$envSlug/databases"
 )({
   validateSearch: (search: Record<string, unknown>): DatabasesSearch => ({
-    tab: TABS.includes(search.tab as Tab) ? (search.tab as Tab) : undefined,
+    tab: parseTab(search.tab),
     ...(typeof search.db === "string" && search.db ? { db: search.db } : {}),
   }),
   // Any project role may open the page (the Manage tab lists databases on
-  // project:read); Backup (the list) and Restore only render for roles that may
+  // project:read); Backup (the list) and its Restore action only render for roles that may
   // use them.
   loader: async ({ context: { queryClient, environmentId, role } }) => {
     // The DB/backup lists are synchronous SSH probes to the remote DB host;
@@ -175,7 +182,7 @@ function DatabasesContent({
 }) {
   // Best-effort enumeration; both lists degrade gracefully so a single failing
   // probe never blocks the page from rendering the other tabs. `allProjects`
-  // feeds the restore tab's "source environment" picker (filtered client-side
+  // feeds the restore dialog's "source environment" picker (filtered client-side
   // to ones sharing this environment's DB location).
   const dbResult = useSuspenseQuery(getDatabaseListQuery(environment.id)).data;
   // getBackupList needs database:backup or database:restore and fails without.

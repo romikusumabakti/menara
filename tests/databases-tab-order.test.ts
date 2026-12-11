@@ -5,7 +5,7 @@ describe("databasesTabOrder", () => {
   it("puts Manage last", () => {
     expect(
       databasesTabOrder({ canBackup: true, canRestore: true, canQuery: true })
-    ).toEqual(["backup", "restore", "data", "sql", "manage"]);
+    ).toEqual(["backup", "data", "sql", "manage"]);
   });
 
   it("lands on Data when the role cannot back up or restore", () => {

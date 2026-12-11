@@ -1,21 +1,12 @@
 import {
-  ArchiveArrowUp,
   CircleExclamationPoint,
   DatabaseBackup,
   DatabaseZap,
   SquareTerminal,
   Table2,
-  TriangleExclamationPoint,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { dbService } from "@/lib/services";
 import type { BackupEntry } from "@/lib/types";
@@ -26,11 +17,10 @@ import type {
 } from "@/web/api/environments";
 import { DataTab } from "../db-client/data-tab";
 import { SqlTab } from "../db-client/sql-tab";
-import { RestoreDatabase } from "../restore-database";
 import { BackupList } from "./backup-list";
 import type { DatabasesTab } from "./databases-tab-order";
 import { ManageDatabases } from "./manage-databases";
-import { PreviousVersionNote } from "./previous-copy";
+import { RestoreDialog } from "./restore-dialog";
 
 export type { DatabasesTab };
 
@@ -65,7 +55,7 @@ export function DatabasesTabs({
   database: string | undefined;
   onDatabaseChange: (database: string) => void;
   // The Backup tab (the list) shows for either permission; "Run backup" needs
-  // database:backup and the Restore tab / row action database:restore.
+  // database:backup and the row's Restore action database:restore.
   canBackup: boolean;
   canRestore: boolean;
   // The Data and SQL tabs: database:query.
@@ -76,25 +66,27 @@ export function DatabasesTabs({
 }) {
   const canListBackups = canBackup || canRestore;
   const t = useTranslations("databases");
-  const tRestore = useTranslations("restoreDb");
 
   // Other projects of the same DB engine — the valid sources for a cross-environment
   // restore (the worker reads them in place when on the same server, otherwise
-  // stages the file across hosts). When any exist, the restore tab stays
-  // reachable even with no local backups (a source may have some). `dbType` is
-  // joined into the environment list query, so this needs no per-row lookup.
+  // stages the file across hosts). `dbType` is joined into the environment
+  // list query, so this needs no per-row lookup.
   const dbType = dbService(environment).dbType;
   const sourceEnvironments = allProjects.filter(
     (p) => p.id !== environment.id && p.dbType === dbType
   );
 
-  // Set by a backup row's Restore action; the Restore tab opens with that file
-  // selected. Cleared when the user picks a tab themselves.
-  const [restoreBackup, setRestoreBackup] = React.useState<string>();
+  // Set by a backup row's Restore action, which opens the restore dialog with
+  // that file. The backup stays set while the dialog closes, so its content
+  // does not change during the exit animation.
+  const [restoreBackup, setRestoreBackup] = React.useState<BackupEntry>();
+  const [restoreOpen, setRestoreOpen] = React.useState(false);
 
   function onRestoreRow(name: string) {
-    setRestoreBackup(name);
-    onTabChange("restore");
+    const backup = backups.find((b) => b.name === name);
+    if (!backup) return;
+    setRestoreBackup(backup);
+    setRestoreOpen(true);
   }
 
   // The Data and SQL tabs mount the first time they open (their access
@@ -115,10 +107,7 @@ export function DatabasesTabs({
   return (
     <Tabs
       value={tab}
-      onValueChange={(next) => {
-        setRestoreBackup(undefined);
-        onTabChange(next as DatabasesTab);
-      }}
+      onValueChange={(next) => onTabChange(next as DatabasesTab)}
       className="flex flex-1 min-h-0 flex-col gap-4"
     >
       <TabsList variant="line" className="w-full shrink-0">
@@ -126,12 +115,6 @@ export function DatabasesTabs({
           <TabsTrigger value="backup">
             <DatabaseBackup className="size-4" />
             {t("backupTab")}
-          </TabsTrigger>
-        ) : null}
-        {canRestore ? (
-          <TabsTrigger value="restore">
-            <ArchiveArrowUp className="size-4" />
-            {t("restoreTab")}
           </TabsTrigger>
         ) : null}
         {canQuery ? (
@@ -171,51 +154,17 @@ export function DatabasesTabs({
             canRestore={canRestore}
             onRestore={onRestoreRow}
           />
-        </TabsContent>
-      ) : null}
-
-      {canRestore ? (
-        <TabsContent
-          value="restore"
-          className="flex flex-1 min-h-0 flex-col gap-4"
-        >
-          <p className="text-sm text-muted-foreground">
-            {tRestore("pickerDescription")}
-          </p>
-          {backupListError ? (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-              <CircleExclamationPoint className="size-4 shrink-0 mt-0.5" />
-              <p>{backupListError}</p>
-            </div>
-          ) : backups.length === 0 && sourceEnvironments.length === 0 ? (
-            <Empty className="border border-dashed">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <DatabaseBackup />
-                </EmptyMedia>
-                <EmptyTitle>{tRestore("backupsNotFound")}</EmptyTitle>
-                <EmptyDescription>
-                  {tRestore("backupsNotFoundDescription")}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <>
-              <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                <TriangleExclamationPoint className="size-4 shrink-0 mt-0.5" />
-                <p>{tRestore("dangerNote")}</p>
-              </div>
-              <PreviousVersionNote environment={environment} />
-              <RestoreDatabase
-                environment={environment}
-                backups={backups}
-                databases={databases}
-                key={restoreBackup}
-                initialBackup={restoreBackup}
-                sourceEnvironments={sourceEnvironments}
-              />
-            </>
-          )}
+          {canRestore && restoreBackup ? (
+            <RestoreDialog
+              environment={environment}
+              backups={backups}
+              databases={databases}
+              sourceEnvironments={sourceEnvironments}
+              open={restoreOpen}
+              onOpenChange={setRestoreOpen}
+              backup={restoreBackup}
+            />
+          ) : null}
         </TabsContent>
       ) : null}
 

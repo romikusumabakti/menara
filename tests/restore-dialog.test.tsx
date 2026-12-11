@@ -1,0 +1,261 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { IntlProvider } from "use-intl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import messages from "../messages/en.json";
+
+// The restore dialog is its own confirmation: from a backup row it restores
+// that file into the backup's database; from "another environment" it picks a
+// source and a backup first. The target defaults to the backup's database.
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ENV = "0197f3a0-1b2c-7def-8000-0123456789e1";
+const OTHER_ENV = "0197f3a0-1b2c-7def-8000-0123456789e2";
+const ENGINEER = "engineer" as const;
+
+// Started runs show a toast (components/run-toasts.tsx); recorded here.
+const runToasts = vi.hoisted(() => ({ start: vi.fn() }));
+vi.mock("@/components/run-toasts", () => ({
+  useRunToast: () => runToasts.start,
+  useEnvPath: () => "/ACME/dev",
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const api = vi.hoisted(() => ({
+  getBackupList: vi.fn(),
+  restoreDatabaseBackup: vi.fn(),
+}));
+vi.mock("@/web/api/backups", () => api);
+
+import { ProjectRoleProvider } from "@/components/project-role";
+import type { BackupEntry } from "@/lib/types";
+import type { DatabaseEntry } from "@/web/api/databases";
+import type {
+  EnvironmentListItem,
+  EnvironmentWithServers,
+} from "@/web/api/environments";
+import {
+  RestoreDialog,
+  restoreTarget,
+} from "../web/routes/$locale/_app/-components/env/databases/restore-dialog";
+
+const server = { id: "s1", name: "ACME 1", host: "192.0.2.10", port: 22 };
+const dbService = {
+  role: "db",
+  serverId: "s1",
+  server,
+  serviceType: "docker",
+  serviceName: "acme-postgres",
+  dbType: "postgres",
+  dbName: "demo_dev",
+};
+const backendService = {
+  role: "backend",
+  serverId: "s1",
+  server,
+  serviceType: "systemd",
+  serviceName: "acme-backend",
+};
+
+const environmentWith = (services: object[]) =>
+  ({
+    id: ENV,
+    name: "Sandbox",
+    projectId: "p1",
+    services,
+  }) as unknown as EnvironmentWithServers;
+
+const database = (name: string, isDefault = false): DatabaseEntry => ({
+  name,
+  isDefault,
+  hasPreviousCopy: false,
+  hasUnrecordedPreviousCopy: false,
+});
+const DATABASES = [database("demo_dev", true), database("portal_dev")];
+
+const backup = (name: string, db: string | null): BackupEntry => ({
+  name,
+  size: 2_048,
+  modifiedAt: "2026-12-01T08:00:00.000Z",
+  note: null,
+  createdBy: null,
+  recorded: true,
+  database: db,
+  source: "user",
+});
+
+const SOURCES = [
+  { id: OTHER_ENV, name: "Staging" },
+] as unknown as EnvironmentListItem[];
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+const onOpenChange = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.restoreDatabaseBackup.mockResolvedValue({ runId: "run-1" });
+  api.getBackupList.mockResolvedValue({
+    success: true,
+    data: [backup("staging_dev_2026-12-02.sql", "staging_dev")],
+  });
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+async function settle() {
+  for (let i = 0; i < 4; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  }
+}
+
+async function click(el: Element | null | undefined) {
+  if (!el) throw new Error("element not found");
+  await act(async () => (el as HTMLElement).click());
+  await settle();
+}
+
+const byText = (selector: string, text: string) =>
+  [...document.querySelectorAll(selector)].find((el) =>
+    el.textContent?.includes(text)
+  );
+const restoreButton = () =>
+  [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === messages.restoreDb.restore
+  );
+const pickerText = () =>
+  document.querySelector("#restore-database-picker")?.textContent ?? "";
+
+async function render({
+  services = [dbService],
+  rowBackup,
+  backups = [],
+}: {
+  services?: object[];
+  rowBackup?: BackupEntry;
+  backups?: BackupEntry[];
+}) {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ProjectRoleProvider role={ENGINEER}>
+          <RestoreDialog
+            environment={environmentWith(services)}
+            backups={backups}
+            databases={DATABASES}
+            sourceEnvironments={SOURCES}
+            open
+            onOpenChange={onOpenChange}
+            backup={rowBackup}
+          />
+        </ProjectRoleProvider>
+      </IntlProvider>
+    );
+  });
+  await settle();
+}
+
+describe("RestoreDialog", () => {
+  it("row backup preselects its own database", async () => {
+    await render({
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    expect(pickerText()).toContain("portal_dev");
+    expect(document.querySelector("#restore-backup-picker")).toBeNull();
+    expect(document.querySelector("#restore-source-picker")).toBeNull();
+    expect(document.body.textContent).toContain(
+      "portal_dev_2026-12-01.sql → portal_dev"
+    );
+  });
+
+  it("unknown backup database leaves the target empty", async () => {
+    await render({ rowBackup: backup("gone_db_2026-12-01.sql", "gone_db") });
+    expect(pickerText()).toContain(messages.restoreDb.selectDatabase);
+    expect(restoreButton()?.disabled).toBe(true);
+  });
+
+  it("switching source clears backup and target", async () => {
+    await render({
+      backups: [backup("portal_dev_2026-12-01.sql", "portal_dev")],
+    });
+    await click(document.querySelector("#restore-backup-picker"));
+    await click(byText('[role="option"]', "portal_dev_2026-12-01.sql"));
+    expect(pickerText()).toContain("portal_dev");
+    expect(restoreButton()?.disabled).toBe(false);
+
+    await click(document.querySelector("#restore-source-picker"));
+    await click(byText('[role="option"]', "Staging"));
+    expect(api.getBackupList).toHaveBeenCalledWith(OTHER_ENV);
+    expect(
+      document.querySelector("#restore-backup-picker")?.textContent
+    ).toContain(messages.restoreDb.selectBackup);
+    expect(pickerText()).toContain(messages.restoreDb.selectDatabase);
+    expect(restoreButton()?.disabled).toBe(true);
+  });
+
+  it("restores in one step", async () => {
+    await render({
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    await click(restoreButton());
+    expect(api.restoreDatabaseBackup).toHaveBeenCalledTimes(1);
+    expect(api.restoreDatabaseBackup).toHaveBeenCalledWith(ENV, {
+      filename: "portal_dev_2026-12-01.sql",
+      database: "portal_dev",
+      restartBackend: false,
+      sourceEnvironmentId: undefined,
+    });
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(runToasts.start).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("hides the restart option without a backend", async () => {
+    await render({ rowBackup: backup("demo_dev_2026-12-01.sql", "demo_dev") });
+    expect(pickerText()).toContain("demo_dev");
+    expect(document.querySelector("#restore-restart-backend")).toBeNull();
+  });
+
+  it("offers the restart option when the environment has a backend", async () => {
+    await render({
+      services: [dbService, backendService],
+      rowBackup: backup("demo_dev_2026-12-01.sql", "demo_dev"),
+    });
+    expect(document.querySelector("#restore-restart-backend")).not.toBeNull();
+    expect(document.body.textContent).toContain("acme-backend");
+  });
+});
+
+describe("restoreTarget", () => {
+  it("takes the backup's database when the environment has it", () => {
+    expect(
+      restoreTarget({ database: "portal_dev" }, DATABASES, "demo_dev")
+    ).toBe("portal_dev");
+  });
+
+  it("leaves the target empty when the backup's database is not here", () => {
+    expect(restoreTarget({ database: "gone_db" }, DATABASES, "demo_dev")).toBe(
+      ""
+    );
+  });
+
+  it("falls back to the environment default without a backup or its database", () => {
+    expect(restoreTarget(undefined, DATABASES, "demo_dev")).toBe("demo_dev");
+    expect(restoreTarget({ database: null }, DATABASES, "demo_dev")).toBe(
+      "demo_dev"
+    );
+  });
+});

@@ -74,7 +74,7 @@ function BackupName({ name }: { name: string }) {
 
 // This environment's backup files, newest first. "Run backup" sits at the end
 // of the table toolbar (backup permission only); each row offers "Restore" (restore
-// permission only), which hands the file name to the Restore tab, and
+// permission only), which opens the restore dialog with that file, and
 // "Delete" (backup permission only), which also works on a selection.
 export function BackupList({
   environment,

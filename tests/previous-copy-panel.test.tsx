@@ -496,7 +496,7 @@ describe("previous version section", () => {
   });
 });
 
-describe("restore tab note", () => {
+describe("restore dialog note", () => {
   it("adds nothing where the warning already says the current version is kept", async () => {
     await mount(<PreviousVersionNote environment={env()} />);
     expect(text()).toBe("");

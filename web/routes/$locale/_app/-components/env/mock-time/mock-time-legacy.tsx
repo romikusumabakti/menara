@@ -51,7 +51,9 @@ export function MockTimeLegacy({
   // A query, so a finished run's toast refetches it wherever the user is.
   const clockQuery = useQuery(getClockStateLegacyQuery(environment.id));
   const clockResult = clockQuery.data;
-  const clock = clockResult?.success ? clockResult.data : null;
+  // A read that throws keeps the last good data; don't offer controls for it.
+  const clock =
+    clockResult?.success && !clockQuery.isError ? clockResult.data : null;
   const clockError =
     clockResult && !clockResult.success
       ? clockResult.error
@@ -176,7 +178,8 @@ export function MockTimeLegacy({
 
   const canRunOps = useProjectCan({ clock: ["control"] });
   // Don't act on a clock whose state we haven't seen yet.
-  const clockUnknown = clockLoading && !clock;
+  // Pending covers a first read paused offline, which isn't fetching.
+  const clockUnknown = clockQuery.isPending;
   const anyPending = pendingAction !== null || !canRunOps || clockUnknown;
   const advancing =
     pendingAction === "advance:forward"
@@ -187,6 +190,11 @@ export function MockTimeLegacy({
 
   return (
     <div className="flex flex-col gap-6">
+      {/* Step and Travel both change the server clock and restart the backend. */}
+      <Alert>
+        <TriangleExclamationPoint />
+        <AlertDescription>{t("legacyWarning")}</AlertDescription>
+      </Alert>
       <ClockCard
         mode="legacy"
         clock={clock}
@@ -216,10 +224,6 @@ export function MockTimeLegacy({
           <CardDescription>{t("target.descriptionLegacy")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <Alert>
-            <TriangleExclamationPoint />
-            <AlertDescription>{t("legacyWarning")}</AlertDescription>
-          </Alert>
           <div className="flex flex-row items-end gap-2 flex-wrap">
             <DateTimePicker
               date={date}

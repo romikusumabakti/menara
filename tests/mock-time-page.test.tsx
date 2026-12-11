@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 
 import { readFileSync } from "node:fs";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
@@ -61,10 +66,15 @@ const clockApi = vi.hoisted(() => {
   const ok = async () => ({ success: true, data: clock }) as const;
   const run = async () => ({ success: true, runId: "run-1" }) as const;
   const failure = { legacyRead: null as string | null };
+  const getClockState = vi.fn(ok);
   return {
     clock,
     failure,
-    getClockState: vi.fn(ok),
+    getClockState,
+    getClockStateQuery: (id: string) => ({
+      queryKey: ["mock-time", "getClockState", [id]],
+      queryFn: () => getClockState(),
+    }),
     travelClock: vi.fn(ok),
     freezeClock: vi.fn(ok),
     advanceClock: vi.fn(ok),
@@ -179,6 +189,46 @@ describe("mock-time page", () => {
     expect(el.textContent).not.toContain(messages.mockTime.noBackend);
   });
 
+  it("header and clock share one width", async () => {
+    state.role = "engineer";
+    state.services = [{ role: "backend", serviceName: "acme-api" }];
+    const el = await renderPage();
+    const page = el.querySelector("[data-slot=mock-time-page]");
+    expect(page?.querySelector("h1")?.textContent).toBe(
+      messages.mockTime.title
+    );
+    expect(page?.textContent).toContain("clock-form");
+  });
+
+  it("header and the no-backend notice share one width", async () => {
+    state.role = "engineer";
+    state.services = [];
+    const el = await renderPage();
+    const page = el.querySelector("[data-slot=mock-time-page]");
+    expect(page?.querySelector("h1")).not.toBeNull();
+    expect(page?.textContent).toContain(messages.mockTime.noBackend);
+  });
+
+  it("the loading skeleton has the page's one column and two cards", async () => {
+    const { MockTimePending } = await import(
+      "@/web/routes/$locale/_app/-components/env/skeletons"
+    );
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root?.render(<MockTimePending />));
+    const page = container.querySelector("[data-slot=mock-time-page]");
+    expect(page).not.toBeNull();
+    expect(page?.querySelectorAll(":scope > [data-slot=card]")).toHaveLength(2);
+  });
+
+  it("words the NTP resync label in every locale", () => {
+    for (const locale of ["ar", "en", "es", "id", "zh"]) {
+      const own = JSON.parse(readFileSync(`messages/${locale}.json`, "utf8"));
+      expect(own.mockTime?.reset?.resync, `${locale}`).toMatch(/\S/);
+    }
+  });
+
   it("words the no-backend messages in every locale", () => {
     for (const locale of ["ar", "en", "es", "id", "zh"]) {
       const own = JSON.parse(
@@ -281,8 +331,79 @@ describe("mock-time clock forms", () => {
     // may still have NTP off (a small step, a failed run).
     clockApi.clock.mocked = false;
     const el = await renderClock("legacy");
-    const reset = buttonNamed(el, messages.mockTime.reset.submit);
+    const reset = buttonNamed(el, messages.mockTime.reset.resync);
     expect(reset.className.split(/\s+/)).not.toContain("text-destructive");
+  });
+
+  it("API clock controls stay disabled until the first read lands", async () => {
+    clockApi.clock.mocked = false;
+    let release: () => void = () => {};
+    clockApi.getClockState.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ success: true, data: clockApi.clock });
+        })
+    );
+    const el = await renderClock("api");
+    expect(el.querySelector("[role=status]")).not.toBeNull();
+    expect(buttonNamed(el, messages.mockTime.travel.submit).disabled).toBe(
+      true
+    );
+    expect(buttonNamed(el, messages.mockTime.freeze.submitAt).disabled).toBe(
+      true
+    );
+    await act(async () => {
+      release();
+      // The query cache notifies on a later task than the resolve.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(buttonNamed(el, messages.mockTime.freeze.submitNow).disabled).toBe(
+      false
+    );
+  });
+
+  it("API clock is read again on Refresh", async () => {
+    const el = await renderClock("api");
+    expect(clockApi.getClockState).toHaveBeenCalledTimes(1);
+    await click(buttonNamed(el, messages.mockTime.clockState.refresh));
+    expect(clockApi.getClockState).toHaveBeenCalledTimes(2);
+  });
+
+  it("API clock is read again when the tab regains focus", async () => {
+    // Someone else on the shared environment may have moved the clock.
+    await renderClock("api");
+    expect(clockApi.getClockState).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    focusManager.setFocused(undefined);
+    expect(clockApi.getClockState).toHaveBeenCalledTimes(2);
+  });
+
+  it("API clock that can no longer be read offers no stale controls", async () => {
+    const el = await renderClock("api");
+    expect(buttonNames(el)).toContain(messages.mockTime.freeze.submitNow);
+    // The network drops: the refetch throws (not an API failure result).
+    clockApi.getClockState.mockRejectedValueOnce(new Error("offline"));
+    await click(buttonNamed(el, messages.mockTime.clockState.refresh));
+    expect(cards(el)[0]?.textContent).toContain("offline");
+    expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
+    expect(buttonNames(el)).not.toContain(messages.mockTime.reset.submit);
+  });
+
+  it("API clock controls stay disabled while the first read waits offline", async () => {
+    onlineManager.setOnline(false);
+    try {
+      const el = await renderClock("api");
+      expect(buttonNamed(el, messages.mockTime.travel.submit).disabled).toBe(
+        true
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("API resume travels to the freshly read instant", async () => {
@@ -300,10 +421,25 @@ describe("mock-time clock forms", () => {
     );
   });
 
-  it("legacy reset offered when the clock read fails", async () => {
+  it("legacy reset and step offered when the clock read fails", async () => {
     clockApi.failure.legacyRead = "ssh";
     const el = await renderClock("legacy");
-    expect(buttonNames(el)).toContain(messages.mockTime.reset.submit);
+    expect(buttonNames(el)).toContain(messages.mockTime.reset.resync);
+    expect(el.querySelector("#legacy-advance-amount")).not.toBeNull();
+  });
+
+  it("API read failure offers no Freeze or Step", async () => {
+    clockApi.getClockState.mockResolvedValueOnce({
+      success: false,
+      error: "down",
+    } as never);
+    const el = await renderClock("api");
+    expect(cards(el)[0]?.textContent).toContain("down");
+    expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
+    expect(el.querySelector("#api-advance-amount")).toBeNull();
+    expect(buttonNamed(el, messages.mockTime.clockState.refresh).disabled).toBe(
+      false
+    );
   });
 
   it("status line for a frozen mocked clock", async () => {
@@ -323,10 +459,17 @@ describe("mock-time clock forms", () => {
     expect(status?.textContent).toBe(messages.mockTime.clockState.real);
   });
 
-  it("the hero clock shows its zone on a 24-hour clock", async () => {
+  it("the hero clock shows the time large and the date with its zone below", async () => {
     clockApi.clock.frozen = true;
     const el = await renderClock("api");
-    expect(cards(el)[0]?.textContent).toContain("Dec 10, 2026, 08:00:00 UTC");
+    const clock = cards(el)[0] as HTMLElement;
+    expect(clock.querySelector("[data-slot=clock-time]")?.textContent).toBe(
+      "08:00:00"
+    );
+    const date = clock.querySelector("[data-slot=clock-date]")?.textContent;
+    expect(date).toContain("Dec 10, 2026");
+    expect(date).toContain("UTC");
+    expect(date).toMatch(/^Thu/);
   });
 
   for (const mode of ["api", "legacy"] as const) {
@@ -386,6 +529,20 @@ describe("mock-time clock forms", () => {
     });
   }
 
+  it("step row is one button group in fixed left-to-right order", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    const group = el.querySelector<HTMLElement>("[data-slot=button-group]");
+    expect(group?.closest("fieldset")?.getAttribute("dir")).toBe("ltr");
+    const order = [
+      ...(group?.querySelectorAll<HTMLElement>("button, input") ?? []),
+    ].map((n) => n.id || n.textContent?.trim());
+    expect(order[0]).toBe(messages.mockTime.advance.backward);
+    expect(order).toContain("api-advance-amount");
+    expect(order).toContain("api-advance-unit");
+    expect(order.at(-1)).toBe(messages.mockTime.advance.forward);
+  });
+
   it("running API clock offers Freeze, not Step", async () => {
     const el = await renderClock("api");
     const clock = cards(el)[0] as HTMLElement;
@@ -428,11 +585,16 @@ describe("mock-time clock forms", () => {
     expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
   });
 
-  it("legacy notice is not destructive", async () => {
+  it("legacy notice sits above both cards", async () => {
+    // Step and Travel both change the server clock and restart the backend.
     const el = await renderClock("legacy");
-    const content = cards(el)[1]?.querySelector("[data-slot=card-content]");
-    const notice = content?.firstElementChild as HTMLElement | null;
-    expect(notice?.dataset.slot).toBe("alert");
+    const notice = el.querySelector<HTMLElement>("[data-slot=alert]");
+    expect(notice?.closest("[data-slot=card]")).toBeNull();
+    const first = cards(el)[0] as HTMLElement;
+    expect(
+      (notice?.compareDocumentPosition(first) ?? 0) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(notice?.textContent).toContain(messages.mockTime.legacyWarning);
     expect(notice?.className).not.toContain("destructive");
     expect(notice?.querySelector("svg[class*=lucide-triangle]")).not.toBeNull();

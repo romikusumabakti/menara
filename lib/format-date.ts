@@ -14,12 +14,20 @@ export const DATE_TIME_SECONDS: DateTimeFormatOptions = {
   timeStyle: "medium",
   hourCycle: "h23",
 };
-// With the zone's short name (`GMT+7`); Intl forbids `timeZoneName` next to
-// `timeStyle`, so the long time style carries it.
-export const DATE_TIME_SECONDS_ZONE: DateTimeFormatOptions = {
-  dateStyle: "medium",
-  timeStyle: "long",
+// The clock face: a 24-hour time with seconds, and the date it falls on with
+// the zone's short name (`Thu, Dec 11, 2026, GMT+7`) for the line below it.
+export const TIME_SECONDS: DateTimeFormatOptions = {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
   hourCycle: "h23",
+};
+export const DATE_WEEKDAY_ZONE: DateTimeFormatOptions = {
+  weekday: "short",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZoneName: "short",
 };
 
 // Fixed-shape, en-US instant for audit text (run descriptions): always

@@ -11,10 +11,9 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getDateFnsLocale } from "@/lib/date-fns-locale";
-import { DATE_TIME_SECONDS_ZONE } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import type { ClockState } from "@/web/api/mock-time";
-import { ClockOffset, LiveClock } from "./live-clock";
+import { ClockOffset, LiveClockFace } from "./live-clock";
 
 /**
  * The environment's clock: its live time and state on one line, Refresh, Reset
@@ -22,8 +21,11 @@ import { ClockOffset, LiveClock } from "./live-clock";
  * In API mode Reset shows only while the clock is mocked or frozen. Legacy
  * mode (server clock over SSH) always offers it: only Reset turns NTP back on,
  * and "mocked" there is a drift guess that misses a small step or a run that
- * failed after turning NTP off. It reads as a plain action while the clock
- * looks real.
+ * failed after turning NTP off. While the clock looks real (or can't be read)
+ * it reads as a plain "Resync with NTP".
+ *
+ * `controls` show under the clock, and under a read error too: legacy Step
+ * doesn't need the read (API mode passes none without a clock).
  */
 export function ClockCard({
   mode,
@@ -85,7 +87,11 @@ export function ClockCard({
               disabled={disabled}
             >
               <RotateCcw data-icon="inline-start" />
-              {resetting ? t("reset.submitting") : t("reset.submit")}
+              {resetting
+                ? t("reset.submitting")
+                : overridden || isApi
+                  ? t("reset.submit")
+                  : t("reset.resync")}
             </Button>
           ) : null}
         </CardAction>
@@ -101,19 +107,23 @@ export function ClockCard({
             <Skeleton className="h-5 w-48" />
           </div>
         ) : clockError ? (
-          <p className="text-sm text-destructive">
-            {t("clockState.loadError")}: {clockError}
-          </p>
+          <>
+            <p className="text-sm text-destructive">
+              {t("clockState.loadError")}: {clockError}
+            </p>
+            {controls ? (
+              <div className="flex flex-wrap items-end gap-2 border-t pt-4">
+                {controls}
+              </div>
+            ) : null}
+          </>
         ) : clock ? (
           <>
             <div className="flex flex-col gap-2">
-              <p className="text-2xl font-semibold tabular-nums">
-                <LiveClock
-                  now={clock.now}
-                  frozen={isApi ? clock.frozen : undefined}
-                  options={DATE_TIME_SECONDS_ZONE}
-                />
-              </p>
+              <LiveClockFace
+                now={clock.now}
+                frozen={isApi ? clock.frozen : undefined}
+              />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <p data-slot="clock-status" className="flex items-center gap-2">
                   <span

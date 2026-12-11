@@ -968,8 +968,6 @@
     "subtitle": "Atur ulang jam yang dipakai {name} untuk keperluan testing.",
     "modeApi": "API backend",
     "modeLegacy": "Legacy (SSH)",
-    "submit": "Terapkan",
-    "submitting": "Memproses…",
     "failureTitle": "Gagal mock waktu",
     "legacyWarning": "Tidak ada API mock waktu — mode legacy mengubah jam server dan me-restart backend, jadi semua hal lain di server itu ikut melihat waktu baru.",
     "clockState": {
@@ -1032,6 +1030,7 @@
       "title": "Reset",
       "submit": "Reset ke waktu real",
       "submitting": "Mereset…",
+      "resync": "Sinkronkan ulang NTP",
       "confirm": "Reset clock ke waktu real? Ini akan menghapus mock dan unfreeze.",
       "confirmLegacy": "Aktifkan kembali NTP di server backend, paksa sync jam, dan restart service backend?",
       "successTitle": "Clock direset",

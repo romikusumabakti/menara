@@ -3,8 +3,9 @@ import {
   DATE_ONLY,
   DATE_TIME,
   DATE_TIME_SECONDS,
-  DATE_TIME_SECONDS_ZONE,
+  DATE_WEEKDAY_ZONE,
   formatAuditInstant,
+  TIME_SECONDS,
 } from "@/lib/format-date";
 
 const instant = new Date("2026-10-31T06:00:00Z");
@@ -26,10 +27,11 @@ describe("format-date", () => {
   it("DATE_TIME_SECONDS adds seconds", () => {
     expect(fmt(DATE_TIME_SECONDS)).toMatch(/^Oct 31, 2026,? 13:00:00$/);
   });
-  it("DATE_TIME_SECONDS_ZONE adds the zone", () => {
-    expect(fmt(DATE_TIME_SECONDS_ZONE)).toMatch(
-      /^Oct 31, 2026,? 13:00:00 GMT\+7$/
-    );
+  it("TIME_SECONDS is a 24-hour time with seconds", () => {
+    expect(fmt(TIME_SECONDS)).toBe("13:00:00");
+  });
+  it("DATE_WEEKDAY_ZONE is a weekday date with the zone", () => {
+    expect(fmt(DATE_WEEKDAY_ZONE)).toMatch(/^Sat, Oct 31, 2026,? GMT\+7$/);
   });
 });
 

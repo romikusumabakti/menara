@@ -968,8 +968,6 @@
     "subtitle": "覆盖 {name} 用于测试的时钟。",
     "modeApi": "后端 API",
     "modeLegacy": "传统（SSH）",
-    "submit": "应用",
-    "submitting": "应用中…",
     "failureTitle": "模拟时间失败",
     "legacyWarning": "未配置时间模拟 API — 旧版模式会更改服务器时钟并重启后端，该服务器上的其他程序也会看到新时间。",
     "clockState": {
@@ -1032,6 +1030,7 @@
       "title": "重置",
       "submit": "重置为真实时间",
       "submitting": "重置中…",
+      "resync": "与 NTP 重新同步",
       "confirm": "将时钟重置为真实时间？这将清除所有模拟并解冻。",
       "confirmLegacy": "在后端服务器上重新启用 NTP，强制同步时钟，并重启后端服务？",
       "successTitle": "时钟已重置",

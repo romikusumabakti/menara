@@ -1,7 +1,7 @@
 import { FastForward, Rewind } from "lucide-react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -14,7 +14,9 @@ import type { AdvanceDirection, AdvanceUnit } from "./duration";
 
 /**
  * The clock card's Step row: shift the clock backward or forward by an amount.
- * The field labels are for screen readers; the row reads as one control.
+ * One button group, so it reads as one control; the amount and unit are
+ * labeled for screen readers. Always left-to-right: Backward sits left of
+ * Forward in RTL locales too, matching its icons.
  */
 export function AdvanceFields({
   idPrefix,
@@ -39,45 +41,39 @@ export function AdvanceFields({
   const t = useTranslations("mockTime");
 
   return (
-    <fieldset
-      aria-label={t("advance.title")}
-      className="flex flex-wrap items-center gap-2"
-    >
-      <Button
-        variant="outline"
-        onClick={() => onSubmit("backward")}
-        disabled={disabled}
-      >
-        <Rewind data-icon="inline-start" />
-        {submitting === "backward"
-          ? t("advance.submitting")
-          : t("advance.backward")}
-      </Button>
-      <Field className="w-20">
-        <FieldLabel htmlFor={`${idPrefix}-advance-amount`} className="sr-only">
-          {t("advance.amountLabel")}
-        </FieldLabel>
+    <fieldset dir="ltr" aria-label={t("advance.title")}>
+      <ButtonGroup>
+        <Button
+          variant="outline"
+          onClick={() => onSubmit("backward")}
+          disabled={disabled}
+        >
+          <Rewind data-icon="inline-start" />
+          {submitting === "backward"
+            ? t("advance.submitting")
+            : t("advance.backward")}
+        </Button>
         <Input
           id={`${idPrefix}-advance-amount`}
+          aria-label={t("advance.amountLabel")}
           type="number"
           min={1}
           step={1}
           value={amount}
           onChange={(e) => onAmountChange(e.target.value)}
           disabled={disabled}
-          className="tabular-nums"
+          className="w-20 flex-none tabular-nums"
         />
-      </Field>
-      <Field className="w-28">
-        <FieldLabel htmlFor={`${idPrefix}-advance-unit`} className="sr-only">
-          {t("advance.unitLabel")}
-        </FieldLabel>
         <Select
           value={unit}
           onValueChange={(v) => onUnitChange(v as AdvanceUnit)}
           disabled={disabled}
         >
-          <SelectTrigger id={`${idPrefix}-advance-unit`} className="w-full">
+          <SelectTrigger
+            id={`${idPrefix}-advance-unit`}
+            aria-label={t("advance.unitLabel")}
+            className="w-28"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -88,17 +84,17 @@ export function AdvanceFields({
             <SelectItem value="days">{t("advance.units.days")}</SelectItem>
           </SelectContent>
         </Select>
-      </Field>
-      <Button
-        variant="outline"
-        onClick={() => onSubmit("forward")}
-        disabled={disabled}
-      >
-        {submitting === "forward"
-          ? t("advance.submitting")
-          : t("advance.forward")}
-        <FastForward data-icon="inline-end" />
-      </Button>
+        <Button
+          variant="outline"
+          onClick={() => onSubmit("forward")}
+          disabled={disabled}
+        >
+          {submitting === "forward"
+            ? t("advance.submitting")
+            : t("advance.forward")}
+          <FastForward data-icon="inline-end" />
+        </Button>
+      </ButtonGroup>
     </fieldset>
   );
 }

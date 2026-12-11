@@ -112,11 +112,27 @@ for (const mode of ["api", "legacy"] as const) {
       const action = clock.locator("[data-slot=card-action]");
       await expect(action.getByRole("button")).toHaveCount(2);
       await expect(target.locator(`#mock-time-${mode}-date`)).toBeVisible();
-      // The hero clock is on a 24-hour clock with its zone (`16:30:04 GMT+7`,
-      // `16.30.04 WIB`).
-      await expect(clock.locator("p.text-2xl")).toHaveText(
-        /\b\d{2}[:.]\d{2}[:.]\d{2} \S+$/
+      // The hero clock: a 24-hour time (`16:30:04`, `16.30.04`) over its date
+      // and zone (`Thu, Dec 24, 2026, GMT+7`, `Kam, 24 Des 2026, WIB`).
+      await expect(clock.locator("[data-slot=clock-time]")).toHaveText(
+        /^\d{2}[:.]\d{2}[:.]\d{2}$/
       );
+      await expect(clock.locator("[data-slot=clock-date]")).toHaveText(
+        /2026.*\S$/
+      );
+      // The header's action lines up with the cards' right edge.
+      const docs = await page
+        .getByRole("button", { name: locale === "en" ? "API docs" : /API/ })
+        .boundingBox();
+      const card = await clock.boundingBox();
+      expect(
+        Math.abs(
+          (docs?.x ?? 0) +
+            (docs?.width ?? 0) -
+            (card?.x ?? 0) -
+            (card?.width ?? 0)
+        )
+      ).toBeLessThan(1);
 
       if (locale === "en") {
         await expect(clock).toContainText("Clock");
@@ -143,8 +159,12 @@ for (const mode of ["api", "legacy"] as const) {
 
       const notice = page.locator("main [data-slot=alert]");
       if (mode === "legacy") {
-        // The legacy notice sits with the action it warns about.
-        await expect(target.locator("[data-slot=alert]")).toBeVisible();
+        // The legacy notice sits above both cards: Step and Travel both
+        // change the server clock and restart the backend.
+        await expect(notice).toBeVisible();
+        await expect(
+          page.locator("main [data-slot=card] [data-slot=alert]")
+        ).toHaveCount(0);
         await expect(notice).not.toHaveClass(/destructive/);
       } else {
         await expect(notice).toHaveCount(0);
@@ -167,7 +187,7 @@ for (const mode of ["api", "legacy"] as const) {
       await shot("ar-frozen");
     } else {
       // A server clock that reads real time still offers Reset (only Reset
-      // turns NTP back on), as a plain action rather than a red one.
+      // turns NTP back on), worded as an NTP resync and not red.
       await stubClock(page, {
         ...CLOCK,
         now: new Date().toISOString(),
@@ -177,7 +197,7 @@ for (const mode of ["api", "legacy"] as const) {
       const clock = topCards(page).nth(0);
       await expect(clock).toContainText("Real time");
       await expect(
-        clock.getByRole("button", { name: "Reset to real time" })
+        clock.getByRole("button", { name: "Resync with NTP" })
       ).not.toHaveClass(/(^|\s)text-destructive(\s|$)/);
       await shot("en-real");
     }

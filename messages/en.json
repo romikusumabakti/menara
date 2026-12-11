@@ -968,8 +968,6 @@
     "subtitle": "Override the clock used by {name} for testing.",
     "modeApi": "Backend API",
     "modeLegacy": "Legacy (SSH)",
-    "submit": "Apply",
-    "submitting": "Applying…",
     "failureTitle": "Failed to mock time",
     "legacyWarning": "No time-mocking API configured — legacy mode changes the server clock and restarts the backend, so everything else on that server sees the new time too.",
     "clockState": {
@@ -1032,6 +1030,7 @@
       "title": "Reset",
       "submit": "Reset to real time",
       "submitting": "Resetting…",
+      "resync": "Resync with NTP",
       "confirm": "Reset the clock back to real time? This clears any mock and unfreezes.",
       "confirmLegacy": "Re-enable NTP on the backend server, force a clock sync, and restart the backend service?",
       "successTitle": "Clock reset",

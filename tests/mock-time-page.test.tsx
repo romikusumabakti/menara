@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import {
   focusManager,
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
@@ -380,6 +381,29 @@ describe("mock-time clock forms", () => {
     });
     focusManager.setFocused(undefined);
     expect(clockApi.getClockState).toHaveBeenCalledTimes(2);
+  });
+
+  it("API clock that can no longer be read offers no stale controls", async () => {
+    const el = await renderClock("api");
+    expect(buttonNames(el)).toContain(messages.mockTime.freeze.submitNow);
+    // The network drops: the refetch throws (not an API failure result).
+    clockApi.getClockState.mockRejectedValueOnce(new Error("offline"));
+    await click(buttonNamed(el, messages.mockTime.clockState.refresh));
+    expect(cards(el)[0]?.textContent).toContain("offline");
+    expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
+    expect(buttonNames(el)).not.toContain(messages.mockTime.reset.submit);
+  });
+
+  it("API clock controls stay disabled while the first read waits offline", async () => {
+    onlineManager.setOnline(false);
+    try {
+      const el = await renderClock("api");
+      expect(buttonNamed(el, messages.mockTime.travel.submit).disabled).toBe(
+        true
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("API resume travels to the freshly read instant", async () => {

@@ -61,7 +61,9 @@ export function MockTimeApi({
   const clockQueryOptions = getClockStateQuery(environment.id);
   const clockQuery = useQuery(clockQueryOptions);
   const clockResult = clockQuery.data;
-  const clock = clockResult?.success ? clockResult.data : null;
+  // A read that throws keeps the last good data; don't offer controls for it.
+  const clock =
+    clockResult?.success && !clockQuery.isError ? clockResult.data : null;
   const clockError =
     clockResult && !clockResult.success
       ? clockResult.error
@@ -277,7 +279,8 @@ export function MockTimeApi({
 
   const canRunOps = useProjectCan({ clock: ["control"] });
   // Don't act on a clock whose state we haven't seen yet.
-  const clockUnknown = clockLoading && !clock;
+  // Pending covers a first read paused offline, which isn't fetching.
+  const clockUnknown = clockQuery.isPending;
   const anyPending = pendingAction !== null || !canRunOps || clockUnknown;
   const isFrozen = clock?.frozen === true;
   const advancing =

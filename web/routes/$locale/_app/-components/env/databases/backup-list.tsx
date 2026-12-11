@@ -322,8 +322,9 @@ export function BackupList({
         accessorKey: "modifiedAt",
         meta: {
           label: t("colModified"),
-          headClassName: "w-36",
-          cellClassName: "w-36",
+          // Fits the longest absolute date ("Dec 10, 2026, 15:24").
+          headClassName: "w-44",
+          cellClassName: "w-44",
         },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colModified")} />
@@ -465,8 +466,9 @@ export function BackupList({
         }
         label={t("backupListTitle")}
         // Fixed layout: the sized columns hold and the name gets the rest
-        // instead of every column growing with its widest cell.
-        tableClassName="table-fixed min-w-[56rem]"
+        // instead of every column growing with its widest cell; below 68rem
+        // the table scrolls sideways so the name keeps ~200px.
+        tableClassName="table-fixed min-w-[68rem]"
         countAtStart
         toolbarEnd={
           <>

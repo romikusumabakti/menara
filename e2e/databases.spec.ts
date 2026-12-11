@@ -262,6 +262,45 @@ for (const viewport of VIEWPORTS) {
       });
     });
 
+    test("a long backups list ends above the page's bottom padding", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      await expect(page.getByRole("table")).toBeVisible();
+      const layout = await page.locator("#main-content").evaluate((main) => {
+        main.scrollTop = main.scrollHeight;
+        const tabsRoot = main.querySelector('[data-slot="tabs"]');
+        const rows = main.querySelectorAll("tbody tr");
+        const last = rows[rows.length - 1];
+        if (!(tabsRoot instanceof HTMLElement && last)) return null;
+        // The lowest painted box of the tabs (the footer below the table
+        // included), whether or not it overflows its parents.
+        let contentBottom = 0;
+        for (const el of tabsRoot.querySelectorAll("*")) {
+          contentBottom = Math.max(
+            contentBottom,
+            el.getBoundingClientRect().bottom
+          );
+        }
+        const mainBottom = main.getBoundingClientRect().bottom;
+        return {
+          pageScrolls: main.scrollHeight > main.clientHeight,
+          // The tabs are as tall as their content: nothing spills out.
+          tabsOverflow: tabsRoot.scrollHeight - tabsRoot.clientHeight,
+          gapBelowLastRow: mainBottom - last.getBoundingClientRect().bottom,
+          gapBelowContent: mainBottom - contentBottom,
+        };
+      });
+      if (!layout) throw new Error("backups list not laid out");
+      expect(layout.pageScrolls).toBe(true);
+      expect(layout.tabsOverflow).toBeLessThanOrEqual(1);
+      expect(layout.gapBelowLastRow).toBeGreaterThanOrEqual(20);
+      // The page's 24px bottom padding stays below the content.
+      expect(layout.gapBelowContent).toBeGreaterThanOrEqual(20);
+    });
+
     test("the backups table does not scroll sideways", async ({ page }) => {
       const data = await seedDatabaseEnvironment(page);
       await stub(page);
@@ -381,6 +420,40 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+test("on the Data tab the page is the only vertical scroller", async ({
+  page,
+}) => {
+  // Short enough that the Data tab is taller than the page.
+  await page.setViewportSize({ width: 1440, height: 600 });
+  const data = await seedDatabaseEnvironment(page);
+  await stub(page, { databases: 60, tables: 300 });
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
+  const content = page.locator('[data-slot="tabs-content"]:visible');
+  await expect(content.locator("nav[aria-label] ul").first()).toBeVisible();
+  const result = await content.evaluate((el) => {
+    const main = el.closest("#main-content") as HTMLElement;
+    // Between the tab's content and the page: nothing scrolls vertically.
+    const nestedScrollers: string[] = [];
+    for (
+      let node: HTMLElement | null = el as HTMLElement;
+      node && node !== main;
+    ) {
+      if (node.scrollHeight > node.clientHeight + 1) {
+        const style = getComputedStyle(node);
+        if (/auto|scroll|hidden|clip/.test(style.overflowY)) {
+          nestedScrollers.push(`${node.tagName}.${node.className}`);
+        }
+      }
+      node = node.parentElement;
+    }
+    return {
+      pageScrolls: main.scrollHeight > main.clientHeight,
+      nestedScrollers,
+    };
+  });
+  expect(result).toEqual({ pageScrolls: true, nestedScrollers: [] });
+});
 
 test("starting a backup shows a toast and View log opens the run page", async ({
   page,

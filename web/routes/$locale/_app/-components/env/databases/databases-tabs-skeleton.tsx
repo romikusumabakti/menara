@@ -10,7 +10,7 @@ const TAB_WIDTHS = ["w-24", "w-16", "w-14", "w-20"];
 // before the role is known and draws the full set.
 export function DatabasesTabsSkeleton({ tabs = 4 }: { tabs?: number }) {
   return (
-    <div className="flex flex-1 min-h-0 flex-col gap-4">
+    <div className="flex flex-col gap-4">
       {/* TabsList (line variant): as wide as its tabs, at the start */}
       <div className="shrink-0 flex w-fit gap-1 p-[3px]">
         {TAB_WIDTHS.slice(0, tabs).map((width) => (

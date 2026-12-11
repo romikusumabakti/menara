@@ -94,7 +94,9 @@ export function DatabasesTabs({
     <Tabs
       value={tab}
       onValueChange={(next) => onTabChange(next as DatabasesTab)}
-      className="flex flex-1 min-h-0 flex-col gap-4"
+      // As tall as its content: the page (main) scrolls, so long lists keep
+      // the page's bottom padding and Data/SQL never scroll inside the tab.
+      className="flex flex-col gap-4"
     >
       {/* Page navigation: as wide as its tabs, at the start of the page. */}
       <TabsList variant="line" className="shrink-0">

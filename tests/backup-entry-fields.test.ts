@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { backupDatabase, backupSource } from "@/lib/backups/metadata";
 
 const STAMP = "2026-12-08T16-41-28-885Z";
@@ -33,6 +34,23 @@ describe("backupDatabase", () => {
     expect(backupDatabase(`other_${STAMP}.sql.gz`, null, ["app"])).toBeNull();
     expect(backupDatabase(`apple_${STAMP}.sql.gz`, null, ["app"])).toBeNull();
     expect(backupDatabase(`app_${STAMP}.sql.gz`, "", ["app"])).toBe("app");
+  });
+});
+
+describe("matchBackupDatabase", () => {
+  it("returns the longest name the file starts with, before an underscore", () => {
+    expect(
+      matchBackupDatabase(`app_v2_${STAMP}.sql.gz`, ["app", "app_v2"])
+    ).toBe("app_v2");
+    expect(matchBackupDatabase(`app_${STAMP}.sql.gz`, ["app", "app_v2"])).toBe(
+      "app"
+    );
+  });
+
+  it("returns null without a match", () => {
+    expect(matchBackupDatabase(`apple_${STAMP}.sql.gz`, ["app"])).toBeNull();
+    expect(matchBackupDatabase(`_${STAMP}.sql.gz`, [""])).toBeNull();
+    expect(matchBackupDatabase("app.sql.gz", ["app"])).toBeNull();
   });
 });
 

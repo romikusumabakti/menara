@@ -691,7 +691,7 @@
     "loadingBackups": "正在加载备份…",
     "keptNoteDump": "当前数据库会先保存为备份文件，并作为上一版本保留，直到你下一次恢复。",
     "dialogTitle": "恢复数据库",
-    "dialogSummary": "{filename} → {database}",
+    "dialogSummary": "{filename} → {environment} 的 {database}",
     "restoreFromOther": "从其他环境恢复…"
   },
   "backupRestore": {

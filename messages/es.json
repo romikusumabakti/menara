@@ -691,7 +691,7 @@
     "loadingBackups": "Cargando copias de seguridad…",
     "keptNoteDump": "La base de datos actual se guarda primero como archivo de copia de seguridad y se conserva como versión anterior hasta la próxima restauración.",
     "dialogTitle": "Restaurar base de datos",
-    "dialogSummary": "{filename} → {database}",
+    "dialogSummary": "{filename} → {database} en {environment}",
     "restoreFromOther": "Restaurar desde otro entorno…"
   },
   "backupRestore": {

@@ -691,7 +691,7 @@
     "loadingBackups": "Memuat backup…",
     "keptNoteDump": "Database saat ini disimpan dulu sebagai file backup, lalu dijaga sebagai versi sebelumnya sampai restore berikutnya.",
     "dialogTitle": "Restore database",
-    "dialogSummary": "{filename} → {database}",
+    "dialogSummary": "{filename} → {database} di {environment}",
     "restoreFromOther": "Restore dari environment lain…"
   },
   "backupRestore": {

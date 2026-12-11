@@ -691,7 +691,7 @@
     "loadingBackups": "Loading backups…",
     "keptNoteDump": "The current database is saved as a backup file first, and kept as the previous version until your next restore.",
     "dialogTitle": "Restore database",
-    "dialogSummary": "{filename} → {database}",
+    "dialogSummary": "{filename} → {database} on {environment}",
     "restoreFromOther": "Restore from another environment…"
   },
   "backupRestore": {

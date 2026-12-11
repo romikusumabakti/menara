@@ -691,7 +691,7 @@
     "loadingBackups": "جارٍ تحميل النسخ الاحتياطية…",
     "keptNoteDump": "تُحفظ قاعدة البيانات الحالية أولًا كملف نسخ احتياطي، ثم يُحتفظ بها كنسخة سابقة حتى استعادتك التالية.",
     "dialogTitle": "استعادة قاعدة البيانات",
-    "dialogSummary": "{filename} → {database}",
+    "dialogSummary": "{filename} → {database} في {environment}",
     "restoreFromOther": "الاستعادة من بيئة أخرى…"
   },
   "backupRestore": {

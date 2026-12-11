@@ -151,20 +151,24 @@ const pickerText = () =>
 async function render({
   services = [dbService],
   rowBackup,
+  databases = DATABASES,
 }: {
   services?: object[];
   rowBackup?: BackupEntry;
+  databases?: DatabaseEntry[];
 }) {
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
+  if (!root) {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  }
   await act(async () => {
     root?.render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <ProjectRoleProvider role={ENGINEER}>
           <RestoreDialog
             environment={environmentWith(services)}
-            databases={DATABASES}
+            databases={databases}
             sourceEnvironments={SOURCES}
             open
             onOpenChange={onOpenChange}
@@ -186,7 +190,44 @@ describe("RestoreDialog", () => {
     expect(document.querySelector("#restore-backup-picker")).toBeNull();
     expect(document.querySelector("#restore-source-picker")).toBeNull();
     expect(document.body.textContent).toContain(
-      "portal_dev_2026-12-01.sql → portal_dev"
+      "portal_dev_2026-12-01.sql → portal_dev on Sandbox"
+    );
+  });
+
+  it("an unrecorded file preselects the database its name starts with", async () => {
+    await render({
+      rowBackup: backup("portal_dev_2026-12-01T08-00-00-000Z.sql.gz", null),
+    });
+    expect(pickerText()).toContain("portal_dev");
+    expect(restoreButton()?.disabled).toBe(false);
+  });
+
+  it("an unmatched file leaves the target empty when there are several databases", async () => {
+    await render({ rowBackup: backup("mystery_dump.sql.gz", null) });
+    expect(pickerText()).toContain(messages.restoreDb.selectDatabase);
+    expect(restoreButton()?.disabled).toBe(true);
+  });
+
+  it("an unmatched file targets the only database", async () => {
+    await render({
+      rowBackup: backup("mystery_dump.sql.gz", null),
+      databases: [database("demo_dev", true)],
+    });
+    expect(pickerText()).toContain("demo_dev");
+    expect(restoreButton()?.disabled).toBe(false);
+  });
+
+  it("reopening with another backup starts from that backup's target", async () => {
+    await render({
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    expect(pickerText()).toContain("portal_dev");
+    // Another row's Restore before the form unmounted.
+    await render({ rowBackup: backup("demo_dev_2026-12-01.sql", "demo_dev") });
+    expect(pickerText()).toContain("demo_dev");
+    expect(pickerText()).not.toContain("portal_dev");
+    expect(document.body.textContent).toContain(
+      "demo_dev_2026-12-01.sql → demo_dev on Sandbox"
     );
   });
 
@@ -228,6 +269,10 @@ describe("RestoreDialog", () => {
     await click(document.querySelector("#restore-backup-picker"));
     await click(byText('[role="option"]', "portal_dev_2026-12-03.sql"));
     expect(pickerText()).toContain("portal_dev");
+    // The summary names the environment that is overwritten (this one).
+    expect(document.body.textContent).toContain(
+      "portal_dev_2026-12-03.sql → portal_dev on Sandbox"
+    );
     await click(restoreButton());
     expect(api.restoreDatabaseBackup).toHaveBeenCalledWith(ENV, {
       filename: "portal_dev_2026-12-03.sql",
@@ -288,22 +333,47 @@ describe("RestoreDialog", () => {
 });
 
 describe("restoreTarget", () => {
+  const entry = (name: string, db: string | null) => ({ name, database: db });
+
   it("takes the backup's database when the environment has it", () => {
     expect(
-      restoreTarget({ database: "portal_dev" }, DATABASES, "demo_dev")
+      restoreTarget(entry("x.sql", "portal_dev"), DATABASES, "demo_dev")
     ).toBe("portal_dev");
   });
 
   it("leaves the target empty when the backup's database is not here", () => {
-    expect(restoreTarget({ database: "gone_db" }, DATABASES, "demo_dev")).toBe(
-      ""
-    );
+    expect(
+      restoreTarget(entry("gone_db_1.sql", "gone_db"), DATABASES, "demo_dev")
+    ).toBe("");
   });
 
-  it("falls back to the environment default without a backup or its database", () => {
+  it("falls back to the environment default without a backup", () => {
     expect(restoreTarget(undefined, DATABASES, "demo_dev")).toBe("demo_dev");
-    expect(restoreTarget({ database: null }, DATABASES, "demo_dev")).toBe(
-      "demo_dev"
-    );
+  });
+
+  it("matches an unrecorded file to a database by its name", () => {
+    expect(
+      restoreTarget(
+        entry("portal_dev_2026-12-01T08-00-00-000Z.sql.gz", null),
+        DATABASES,
+        "demo_dev"
+      )
+    ).toBe("portal_dev");
+  });
+
+  it("leaves the target empty for an unmatched file when there are several databases", () => {
+    expect(
+      restoreTarget(entry("mystery_dump.sql.gz", null), DATABASES, "demo_dev")
+    ).toBe("");
+  });
+
+  it("takes the only database for an unmatched file", () => {
+    expect(
+      restoreTarget(
+        entry("mystery_dump.sql.gz", null),
+        [database("demo_dev", true)],
+        "demo_dev"
+      )
+    ).toBe("demo_dev");
   });
 });

@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
+import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { db } from "@/lib/db";
 import { databaseBackups, environments, runs, users } from "@/lib/db/schema";
 import { PRE_DEPLOY_BACKUP_PREFIX } from "@/lib/deploy/run-actor";
@@ -115,18 +116,7 @@ export function backupDatabase(
   recorded: string | null,
   candidates: readonly string[]
 ): string | null {
-  if (recorded) return recorded;
-  let best: string | null = null;
-  for (const c of candidates) {
-    if (
-      c !== "" &&
-      fileName.startsWith(`${c}_`) &&
-      (best === null || c.length > best.length)
-    ) {
-      best = c;
-    }
-  }
-  return best;
+  return recorded || matchBackupDatabase(fileName, candidates);
 }
 
 /** Where a backup came from. */

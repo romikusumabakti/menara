@@ -32,6 +32,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
+import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { dbService, findService } from "@/lib/services";
 import type { BackupEntry } from "@/lib/types";
 import { getBackupList, restoreDatabaseBackup } from "@/web/api/backups";
@@ -44,19 +45,28 @@ import { PreviousVersionNote } from "./previous-copy";
 
 /**
  * The database one of this environment's backups restores into by default:
- * the one it was taken from when this environment has it; none (the operator
- * picks) when it names a database this environment lacks; else the
- * environment's default.
+ * the one it was taken from (recorded, else read from the file name) when this
+ * environment has it; none (the operator picks) when it names a database this
+ * environment lacks, or names none and there are several to choose from; the
+ * only database when there is one; else the environment's default.
  */
 export function restoreTarget(
-  backup: Pick<BackupEntry, "database"> | undefined,
+  backup: Pick<BackupEntry, "name" | "database"> | undefined,
   databases: DatabaseEntry[],
   fallback: string
 ): string {
-  if (!backup || backup.database === null) return fallback;
-  return databases.some((d) => d.name === backup.database)
-    ? backup.database
-    : "";
+  if (!backup) return fallback;
+  const name =
+    backup.database ??
+    matchBackupDatabase(
+      backup.name,
+      databases.map((d) => d.name)
+    );
+  if (name === null) {
+    if (databases.length > 1) return "";
+    return databases[0]?.name ?? fallback;
+  }
+  return databases.some((d) => d.name === name) ? name : "";
 }
 
 /**
@@ -83,6 +93,7 @@ function crossEnvironmentTarget(
 export function RestoreDialog({
   open,
   onOpenChange,
+  backup,
   ...props
 }: {
   environment: EnvironmentWithServers;
@@ -104,8 +115,14 @@ export function RestoreDialog({
           <DialogTitle>{t("dialogTitle")}</DialogTitle>
         </DialogHeader>
         {/* Mounted only while open, so every opening starts from the entry's
-            own backup and target. */}
-        <RestoreForm {...props} onDone={() => onOpenChange(false)} />
+            own backup and target; keyed per backup, so reopening with
+            another one before the closing dialog unmounts starts afresh. */}
+        <RestoreForm
+          key={backup?.name ?? "other"}
+          {...props}
+          backup={backup}
+          onDone={() => onOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -237,7 +254,11 @@ function RestoreForm({
       <div className="-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6">
         {backup && database ? (
           <DialogDescription className="break-all font-mono">
-            {t("dialogSummary", { filename: backup.name, database })}
+            {t("dialogSummary", {
+              filename: backup.name,
+              database,
+              environment: environment.name,
+            })}
           </DialogDescription>
         ) : null}
         <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">

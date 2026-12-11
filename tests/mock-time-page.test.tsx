@@ -323,10 +323,17 @@ describe("mock-time clock forms", () => {
     expect(status?.textContent).toBe(messages.mockTime.clockState.real);
   });
 
-  it("the hero clock shows its zone on a 24-hour clock", async () => {
+  it("the hero clock shows the time large and the date with its zone below", async () => {
     clockApi.clock.frozen = true;
     const el = await renderClock("api");
-    expect(cards(el)[0]?.textContent).toContain("Dec 10, 2026, 08:00:00 UTC");
+    const clock = cards(el)[0] as HTMLElement;
+    expect(clock.querySelector("[data-slot=clock-time]")?.textContent).toBe(
+      "08:00:00"
+    );
+    const date = clock.querySelector("[data-slot=clock-date]")?.textContent;
+    expect(date).toContain("Dec 10, 2026");
+    expect(date).toContain("UTC");
+    expect(date).toMatch(/^Thu/);
   });
 
   for (const mode of ["api", "legacy"] as const) {

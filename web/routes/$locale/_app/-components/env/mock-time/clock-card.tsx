@@ -11,10 +11,9 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getDateFnsLocale } from "@/lib/date-fns-locale";
-import { DATE_TIME_SECONDS_ZONE } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import type { ClockState } from "@/web/api/mock-time";
-import { ClockOffset, LiveClock } from "./live-clock";
+import { ClockOffset, LiveClockFace } from "./live-clock";
 
 /**
  * The environment's clock: its live time and state on one line, Refresh, Reset
@@ -107,13 +106,10 @@ export function ClockCard({
         ) : clock ? (
           <>
             <div className="flex flex-col gap-2">
-              <p className="text-2xl font-semibold tabular-nums">
-                <LiveClock
-                  now={clock.now}
-                  frozen={isApi ? clock.frozen : undefined}
-                  options={DATE_TIME_SECONDS_ZONE}
-                />
-              </p>
+              <LiveClockFace
+                now={clock.now}
+                frozen={isApi ? clock.frozen : undefined}
+              />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <p data-slot="clock-status" className="flex items-center gap-2">
                   <span

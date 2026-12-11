@@ -1,28 +1,23 @@
 import { formatDuration, intervalToDuration, type Locale } from "date-fns";
 import * as React from "react";
-import {
-  type DateTimeFormatOptions,
-  useFormatter,
-  useTranslations,
-} from "use-intl";
-import { DATE_TIME_SECONDS } from "@/lib/format-date";
+import { useFormatter, useTranslations } from "use-intl";
+import { DATE_WEEKDAY_ZONE, TIME_SECONDS } from "@/lib/format-date";
 
 /**
- * Renders a ticking clock label. The per-second state lives here so the tick
- * only re-renders this component — not the parent, which would otherwise close
- * an open date-picker dropdown every second.
+ * The environment's ticking clock: the time large, the date and zone below.
+ * The per-second state lives here so the tick only re-renders this component —
+ * not the parent, which would otherwise close an open dropdown every second.
+ * Both lines come from one instant, so they never disagree across midnight.
  *
  * Anchors on the server's mocked `now` rather than `new Date()`; the environment
  * clock may be time-traveled. Pauses when `frozen`.
  */
-export function LiveClock({
+export function LiveClockFace({
   now,
   frozen = false,
-  options = DATE_TIME_SECONDS,
 }: {
   now: string;
   frozen?: boolean;
-  options?: DateTimeFormatOptions;
 }) {
   const format = useFormatter();
   const [displayed, setDisplayed] = React.useState<Date>(() => new Date(now));
@@ -38,7 +33,19 @@ export function LiveClock({
     return () => clearInterval(id);
   }, [now, frozen]);
 
-  return <>{format.dateTime(displayed, options)}</>;
+  return (
+    <div className="flex flex-col gap-1">
+      <p
+        data-slot="clock-time"
+        className="text-4xl font-semibold tracking-tight tabular-nums"
+      >
+        {format.dateTime(displayed, TIME_SECONDS)}
+      </p>
+      <p data-slot="clock-date" className="text-sm text-muted-foreground">
+        {format.dateTime(displayed, DATE_WEEKDAY_ZONE)}
+      </p>
+    </div>
+  );
 }
 
 const OFFSET_UNITS = ["years", "months", "days", "hours", "minutes"] as const;

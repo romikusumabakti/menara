@@ -8,12 +8,17 @@ export interface Backup {
   modifiedAt: string;
 }
 
+export type BackupSource = "user" | "pre-deploy" | "external" | "unknown";
+
 /** A backup file with what Menara stores about it. */
 export interface BackupEntry extends Backup {
   note: string | null;
   createdBy: UserRef | null;
   /** False for files without a stored row (made outside Menara). */
   recorded: boolean;
+  /** The database the file holds; null when it cannot be told. */
+  database: string | null;
+  source: BackupSource;
 }
 
 /** The minimum needed to render a user as an avatar and a linked name. */

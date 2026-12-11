@@ -127,6 +127,7 @@ vi.mock("@/lib/backups/metadata", async (importOriginal) => ({
       createdBy: { id: USER_ID, name: "Ada", image: null },
     },
   ],
+  recordedDatabaseNames: async () => [],
   deleteBackupRecords: vi.fn(async () => {}),
 }));
 // The SSH probes, answered by what each command asks.

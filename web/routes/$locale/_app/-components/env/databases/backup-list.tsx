@@ -7,11 +7,13 @@ import { CopyButton } from "@/components/copy-button";
 import { useDialog } from "@/components/dialog-provider";
 import { useMountLabel } from "@/components/disk-banner";
 import { RelativeTime } from "@/components/relative-time";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DataTable,
   type DataTableColumnDef,
   DataTableColumnHeader,
+  type DataTableFacet,
 } from "@/components/ui/data-table";
 import {
   Empty,
@@ -23,6 +25,7 @@ import {
 import { RowActions } from "@/components/ui/row-actions";
 import { UserName } from "@/components/user/user-name";
 import { backupFolderMount } from "@/lib/disk/status";
+import { facetFilterFn } from "@/lib/facet-filter";
 import { findService } from "@/lib/services";
 import type { BackupEntry } from "@/lib/types";
 import { formatBytes } from "@/lib/utils";
@@ -31,7 +34,7 @@ import { deleteBackups } from "@/web/api/backups";
 import type { DatabaseEntry } from "@/web/api/databases";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import { BackupDatabase } from "../backup-database";
-import { BackupNoteCell } from "./backup-note-cell";
+import { BackupNoteCell, ROW_TOOL_CLASS } from "./backup-note-cell";
 
 const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
 
@@ -63,6 +66,7 @@ function BackupName({ name }: { name: string }) {
         value={name}
         label={t("copyBackupName", { file: name })}
         size="icon-xs"
+        className={ROW_TOOL_CLASS}
       />
     </span>
   );
@@ -167,6 +171,26 @@ export function BackupList({
         meta: { label: t("colBackupName"), cellClassName: "overflow-hidden" },
       },
       {
+        accessorKey: "database",
+        filterFn: facetFilterFn,
+        meta: {
+          label: t("colDatabase"),
+          headClassName: "w-36",
+          cellClassName: "w-36",
+        },
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title={t("colDatabase")} />
+        ),
+        cell: ({ row }) =>
+          row.original.database ? (
+            <Badge variant="outline" className="max-w-full font-mono">
+              <span className="truncate">{row.original.database}</span>
+            </Badge>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+      },
+      {
         accessorKey: "note",
         meta: {
           label: t("colNote"),
@@ -196,16 +220,32 @@ export function BackupList({
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colBy")} />
         ),
-        cell: ({ row }) =>
-          row.original.createdBy ? (
+        cell: ({ row }) => {
+          const { source, createdBy } = row.original;
+          if (source === "pre-deploy") {
+            return (
+              <span className="text-sm text-muted-foreground">
+                {t("sourcePreDeploy")}
+              </span>
+            );
+          }
+          if (source === "external") {
+            return (
+              <span className="text-sm text-muted-foreground">
+                {t("sourceExternal")}
+              </span>
+            );
+          }
+          return createdBy ? (
             <UserName
-              user={row.original.createdBy}
+              user={createdBy}
               avatar
               className="text-sm text-muted-foreground"
             />
           ) : (
             <span className="text-muted-foreground">—</span>
-          ),
+          );
+        },
       },
       {
         accessorKey: "modifiedAt",
@@ -298,6 +338,24 @@ export function BackupList({
     ]
   );
 
+  // The filter only helps when there is more than one database to tell apart.
+  const facets = React.useMemo<DataTableFacet[] | undefined>(
+    () =>
+      databases.length > 1
+        ? [
+            {
+              columnId: "database",
+              title: t("colDatabase"),
+              options: databases.map((d) => ({
+                value: d.name,
+                label: d.name,
+              })),
+            },
+          ]
+        : undefined,
+    [databases, t]
+  );
+
   return (
     <section aria-label={t("backupListTitle")} className="flex flex-col gap-3">
       <DataTable
@@ -313,6 +371,7 @@ export function BackupList({
           ) : null
         }
         columns={columns}
+        facets={facets}
         data={backups}
         getRowId={(row) => row.name}
         bulkActions={

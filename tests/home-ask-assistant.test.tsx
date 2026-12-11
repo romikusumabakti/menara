@@ -109,30 +109,34 @@ afterEach(() => {
   container.remove();
 });
 
+// Newest first, a minute apart: equal timestamps taken by separate
+// `new Date()` calls could tick over a millisecond and reorder the list.
+const minutesAgo = (n: number) =>
+  new Date(Date.now() - n * 60_000).toISOString();
 const CONVERSATIONS = [
   {
     id: "c1",
     title: "Login flow",
     lastContextLabel: "Acme Shop",
-    updatedAt: new Date().toISOString(),
+    updatedAt: minutesAgo(0),
   },
   {
     id: "c2",
     title: "Deploys",
     lastContextLabel: null,
-    updatedAt: new Date().toISOString(),
+    updatedAt: minutesAgo(1),
   },
   {
     id: "c3",
     title: "Billing",
     lastContextLabel: "Globex",
-    updatedAt: new Date().toISOString(),
+    updatedAt: minutesAgo(2),
   },
   {
     id: "c4",
     title: "Fourth",
     lastContextLabel: null,
-    updatedAt: new Date().toISOString(),
+    updatedAt: minutesAgo(3),
   },
 ];
 

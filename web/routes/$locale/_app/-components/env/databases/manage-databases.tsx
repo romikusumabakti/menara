@@ -168,7 +168,7 @@ export function ManageDatabases({
   return (
     <div className="flex flex-1 min-h-0 flex-col gap-2">
       {/* Create moved into a dialog (the button below) so the list, not an
-          always-open form, owns the card's height. */}
+          always-open form, owns the tab's height. */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium">{t("existingLabel")}</span>
@@ -208,7 +208,7 @@ export function ManageDatabases({
           </EmptyHeader>
         </Empty>
       ) : (
-        // The card grows with its content and the page scrolls, so the list
+        // The tab grows with its content and the page scrolls, so the list
         // bounds itself: it scrolls its own rows past 32rem.
         <ul className="flex max-h-[32rem] flex-col divide-y overflow-y-auto rounded-md border">
           {filtered.map((d) => (

@@ -749,7 +749,7 @@
     "cannotRenameDefault": "لا يمكن إعادة تسمية قاعدة البيانات المُهيّأة لهذه البيئة.",
     "renameTaskTitle": "إعادة تسمية قاعدة البيانات",
     "manageTab": "إدارة",
-    "backupTab": "نسخ احتياطي",
+    "backupTab": "النسخ الاحتياطية",
     "searchPlaceholder": "البحث في قواعد البيانات…",
     "noMatchTitle": "لا توجد قواعد بيانات مطابقة",
     "noMatchDescription": "لا توجد قاعدة بيانات تطابق بحثك.",

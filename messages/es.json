@@ -749,7 +749,7 @@
     "cannotRenameDefault": "La base de datos configurada del entorno no se puede renombrar.",
     "renameTaskTitle": "Renombrar base de datos",
     "manageTab": "Gestionar",
-    "backupTab": "Copia de seguridad",
+    "backupTab": "Copias de seguridad",
     "searchPlaceholder": "Buscar bases de datos…",
     "noMatchTitle": "No hay bases de datos coincidentes",
     "noMatchDescription": "Ninguna base de datos coincide con tu búsqueda.",

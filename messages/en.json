@@ -749,7 +749,7 @@
     "cannotRenameDefault": "The environment's configured database cannot be renamed.",
     "renameTaskTitle": "Rename database",
     "manageTab": "Manage",
-    "backupTab": "Backup",
+    "backupTab": "Backups",
     "searchPlaceholder": "Search databases…",
     "noMatchTitle": "No matching databases",
     "noMatchDescription": "No database matches your search.",

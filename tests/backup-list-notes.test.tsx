@@ -80,7 +80,7 @@ async function render(canBackup: boolean) {
               backups={backups}
               canBackup={canBackup}
               canRestore={false}
-              onRestore={() => {}}
+              sourceEnvironments={[]}
             />
           </DialogProvider>
         </IntlProvider>

@@ -20,7 +20,6 @@ import { SqlTab } from "../db-client/sql-tab";
 import { BackupList } from "./backup-list";
 import type { DatabasesTab } from "./databases-tab-order";
 import { ManageDatabases } from "./manage-databases";
-import { RestoreDialog } from "./restore-dialog";
 
 export type { DatabasesTab };
 
@@ -54,8 +53,8 @@ export function DatabasesTabs({
   onTabChange: (tab: DatabasesTab) => void;
   database: string | undefined;
   onDatabaseChange: (database: string) => void;
-  // The Backup tab (the list) shows for either permission; "Run backup" needs
-  // database:backup and the row's Restore action database:restore.
+  // The Backups tab (the list) shows for either permission; "Run backup"
+  // needs database:backup and the restore entries database:restore.
   canBackup: boolean;
   canRestore: boolean;
   // The Data and SQL tabs: database:query.
@@ -75,19 +74,6 @@ export function DatabasesTabs({
   const sourceEnvironments = allProjects.filter(
     (p) => p.id !== environment.id && p.dbType === dbType
   );
-
-  // Set by a backup row's Restore action, which opens the restore dialog with
-  // that file. The backup stays set while the dialog closes, so its content
-  // does not change during the exit animation.
-  const [restoreBackup, setRestoreBackup] = React.useState<BackupEntry>();
-  const [restoreOpen, setRestoreOpen] = React.useState(false);
-
-  function onRestoreRow(name: string) {
-    const backup = backups.find((b) => b.name === name);
-    if (!backup) return;
-    setRestoreBackup(backup);
-    setRestoreOpen(true);
-  }
 
   // The Data and SQL tabs mount the first time they open (their access
   // and object reads open a database session over SSH), then stay mounted.
@@ -110,7 +96,8 @@ export function DatabasesTabs({
       onValueChange={(next) => onTabChange(next as DatabasesTab)}
       className="flex flex-1 min-h-0 flex-col gap-4"
     >
-      <TabsList variant="line" className="w-full shrink-0">
+      {/* Page navigation: as wide as its tabs, at the start of the page. */}
+      <TabsList variant="line" className="shrink-0">
         {canListBackups ? (
           <TabsTrigger value="backup">
             <DatabaseBackup className="size-4" />
@@ -150,20 +137,10 @@ export function DatabasesTabs({
             environment={environment}
             databases={databases}
             backups={backups}
+            sourceEnvironments={sourceEnvironments}
             canBackup={canBackup}
             canRestore={canRestore}
-            onRestore={onRestoreRow}
           />
-          {canRestore && restoreBackup ? (
-            <RestoreDialog
-              environment={environment}
-              databases={databases}
-              sourceEnvironments={sourceEnvironments}
-              open={restoreOpen}
-              onOpenChange={setRestoreOpen}
-              backup={restoreBackup}
-            />
-          ) : null}
         </TabsContent>
       ) : null}
 

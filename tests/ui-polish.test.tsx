@@ -97,16 +97,16 @@ describe("users table", () => {
 });
 
 describe("databases page width", () => {
-  it("keeps one full-width card on every tab", () => {
+  it("has no card: the tabs are the page's navigation at full width", () => {
     const page = src(`${APP}/$projectKey.$envSlug.databases.tsx`);
-    expect(page).toMatch(/<Card\s+className="w-full flex flex-col"/);
+    expect(page).not.toMatch(/<Card\b/);
     expect(page).not.toContain("data-wide");
     expect(page).not.toContain("max-w-4xl");
   });
 
-  it("the skeleton card is full width too", () => {
+  it("the skeleton has no card either", () => {
     expect(src(`${APP}/-components/env/skeletons.tsx`)).toMatch(
-      /DatabasesPending[\s\S]*?<Card className="w-full flex flex-col">/
+      /DatabasesPending[\s\S]*?<PageHeaderSkeleton withAction=\{false\} \/>\s*<DatabasesTabsSkeleton \/>/
     );
   });
 });

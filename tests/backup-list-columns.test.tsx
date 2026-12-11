@@ -40,6 +40,23 @@ vi.mock("@/components/user/user-name", () => ({
 vi.mock("../web/routes/$locale/_app/-components/env/backup-database", () => ({
   BackupDatabase: () => null,
 }));
+// The dialog itself is covered by restore-dialog.test.tsx; here only which
+// entry opened it matters.
+vi.mock(
+  "../web/routes/$locale/_app/-components/env/databases/restore-dialog",
+  () => ({
+    RestoreDialog: ({
+      open,
+      backup,
+    }: {
+      open: boolean;
+      backup?: { name: string };
+    }) =>
+      open ? (
+        <div data-restore-dialog data-backup={backup?.name ?? ""} />
+      ) : null,
+  })
+);
 
 import { BackupList } from "../web/routes/$locale/_app/-components/env/databases/backup-list";
 
@@ -72,7 +89,14 @@ async function settle() {
   }
 }
 
-async function render(rows: unknown[], databaseNames: string[]) {
+async function render(
+  rows: unknown[],
+  databaseNames: string[],
+  {
+    canRestore = true,
+    sourceEnvironments = [],
+  }: { canRestore?: boolean; sourceEnvironments?: unknown[] } = {}
+) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -85,8 +109,8 @@ async function render(rows: unknown[], databaseNames: string[]) {
             databases={databaseNames.map((name) => ({ name })) as never}
             backups={rows as never}
             canBackup
-            canRestore
-            onRestore={() => {}}
+            canRestore={canRestore}
+            sourceEnvironments={sourceEnvironments as never}
           />
         </IntlProvider>
       </QueryClientProvider>
@@ -190,5 +214,81 @@ describe("row tools", () => {
     expect(restore?.className).not.toContain("opacity-0");
     const menu = row?.querySelector('button[aria-label="Backup actions"]');
     expect(menu?.className ?? "").not.toContain("opacity-0");
+  });
+});
+
+describe("by column sorting", () => {
+  it("sorts by the label it shows, not only the user name", async () => {
+    await render(
+      [
+        entry("a.sql.gz", { source: "pre-deploy" }),
+        entry("b.sql.gz", { source: "external" }),
+        entry("c.sql.gz", {
+          source: "user",
+          createdBy: { id: "u1", name: "Casey Rivera" },
+        }),
+        entry("d.sql.gz", {
+          source: "user",
+          createdBy: { id: "u2", name: "Alex Moore" },
+        }),
+      ],
+      []
+    );
+    const header = [...document.querySelectorAll("thead th button")].find(
+      (b) => b.textContent?.trim() === "By"
+    ) as HTMLButtonElement | undefined;
+    expect(header).toBeTruthy();
+    await act(async () => header?.click());
+    await settle();
+    const names = [...document.querySelectorAll("[data-backup-name]")].map(
+      (n) => n.textContent
+    );
+    expect(names).toEqual(["d.sql.gz", "c.sql.gz", "b.sql.gz", "a.sql.gz"]);
+  });
+});
+
+describe("restore entry points", () => {
+  const sources = [{ id: "e2", name: "Portal QA", dbType: "postgres" }];
+  const otherButton = () =>
+    [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Restore from another environment…"
+    );
+  const dialog = () =>
+    document.querySelector("[data-restore-dialog]") as HTMLElement | null;
+
+  it("a row's Restore opens the dialog with that backup", async () => {
+    await render([entry("portal_dev_1.sql.gz")], [], {
+      sourceEnvironments: sources,
+    });
+    expect(dialog()).toBeNull();
+    const restore = rowOf("portal_dev_1.sql.gz")?.querySelector(
+      'button[aria-label="Restore"]'
+    ) as HTMLButtonElement | null;
+    await act(async () => restore?.click());
+    expect(dialog()?.dataset.backup).toBe("portal_dev_1.sql.gz");
+  });
+
+  it("the toolbar button opens the dialog without a backup", async () => {
+    await render([entry("portal_dev_1.sql.gz")], [], {
+      sourceEnvironments: sources,
+    });
+    const button = otherButton();
+    expect(button).toBeTruthy();
+    await act(async () => button?.click());
+    expect(dialog()).toBeTruthy();
+    expect(dialog()?.dataset.backup).toBe("");
+  });
+
+  it("hides the toolbar button without another environment", async () => {
+    await render([entry("portal_dev_1.sql.gz")], []);
+    expect(otherButton()).toBeUndefined();
+  });
+
+  it("hides the toolbar button without restore permission", async () => {
+    await render([entry("portal_dev_1.sql.gz")], [], {
+      canRestore: false,
+      sourceEnvironments: sources,
+    });
+    expect(otherButton()).toBeUndefined();
   });
 });

@@ -32,9 +32,13 @@ import { formatBytes } from "@/lib/utils";
 import { BACKUP_DELETE_MAX } from "@/lib/validation";
 import { deleteBackups } from "@/web/api/backups";
 import type { DatabaseEntry } from "@/web/api/databases";
-import type { EnvironmentWithServers } from "@/web/api/environments";
+import type {
+  EnvironmentListItem,
+  EnvironmentWithServers,
+} from "@/web/api/environments";
 import { BackupDatabase } from "../backup-database";
 import { BackupNoteCell, ROW_TOOL_CLASS } from "./backup-note-cell";
+import { RestoreDialog } from "./restore-dialog";
 
 const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
 
@@ -72,24 +76,28 @@ function BackupName({ name }: { name: string }) {
   );
 }
 
-// This environment's backup files, newest first. "Run backup" sits at the end
-// of the table toolbar (backup permission only); each row offers "Restore" (restore
-// permission only), which opens the restore dialog with that file, and
-// "Delete" (backup permission only), which also works on a selection.
+// This environment's backup files, newest first. The table toolbar ends with
+// "Restore from another environment…" (restore permission, when another
+// environment shares this one's DB engine) and "Run backup" (backup
+// permission). Each row offers "Restore" (restore permission), which opens the
+// same restore dialog with that file, and "Delete" (backup permission), which
+// also works on a selection.
 export function BackupList({
   environment,
   databases,
   backups,
+  sourceEnvironments,
   canBackup,
   canRestore,
-  onRestore,
 }: {
   environment: EnvironmentWithServers;
   databases: DatabaseEntry[];
   backups: BackupEntry[];
+  // Other environments with this one's DB engine: the sources of the
+  // "another environment" restore.
+  sourceEnvironments: EnvironmentListItem[];
   canBackup: boolean;
   canRestore: boolean;
-  onRestore: (name: string) => void;
 }) {
   const t = useTranslations("databases");
   const tCommon = useTranslations("common");
@@ -103,6 +111,17 @@ export function BackupList({
   const totalBytes = backups.reduce((sum, b) => sum + b.size, 0);
   const db = findService(environment, "db");
   const folderMount = backupFolderMount(db?.server.disk, db?.dbBackupPath);
+
+  // The restore dialog: opened by a row's Restore with that file, or by the
+  // toolbar's "another environment" entry without one. The backup stays set
+  // while the dialog closes, so its content does not change during the exit
+  // animation.
+  const [restoreOpen, setRestoreOpen] = React.useState(false);
+  const [restoreBackup, setRestoreBackup] = React.useState<BackupEntry>();
+  const openRestore = React.useCallback((backup?: BackupEntry) => {
+    setRestoreBackup(backup);
+    setRestoreOpen(true);
+  }, []);
 
   // Confirm with every name listed, delete exactly those, then refetch the
   // folder (a partial delete names the files that stayed).
@@ -211,7 +230,13 @@ export function BackupList({
       },
       {
         id: "createdBy",
-        accessorFn: (b) => b.createdBy?.name ?? "",
+        // Sorts by the label the cell shows.
+        accessorFn: (b) =>
+          b.source === "pre-deploy"
+            ? t("sourcePreDeploy")
+            : b.source === "external"
+              ? t("sourceExternal")
+              : (b.createdBy?.name ?? ""),
         meta: {
           label: t("colBy"),
           headClassName: "w-36",
@@ -314,7 +339,7 @@ export function BackupList({
                       ? {
                           label: tRestore("restore"),
                           icon: ArchiveArrowUp,
-                          onSelect: () => onRestore(row.original.name),
+                          onSelect: () => openRestore(row.original),
                         }
                       : undefined
                   }
@@ -332,7 +357,7 @@ export function BackupList({
       canRestore,
       canBackup,
       environment.id,
-      onRestore,
+      openRestore,
       removeBackups,
       deleting,
     ]
@@ -366,9 +391,17 @@ export function BackupList({
         tableClassName="table-fixed min-w-[56rem]"
         countAtStart
         toolbarEnd={
-          canBackup ? (
-            <BackupDatabase environment={environment} databases={databases} />
-          ) : null
+          <>
+            {canRestore && sourceEnvironments.length > 0 ? (
+              <Button variant="outline" onClick={() => openRestore()}>
+                <ArchiveArrowUp className="size-4" />
+                {tRestore("restoreFromOther")}
+              </Button>
+            ) : null}
+            {canBackup ? (
+              <BackupDatabase environment={environment} databases={databases} />
+            ) : null}
+          </>
         }
         columns={columns}
         facets={facets}
@@ -429,6 +462,16 @@ export function BackupList({
                 total: formatBytes(totalBytes),
               })}
         </p>
+      ) : null}
+      {canRestore ? (
+        <RestoreDialog
+          environment={environment}
+          databases={databases}
+          sourceEnvironments={sourceEnvironments}
+          open={restoreOpen}
+          onOpenChange={setRestoreOpen}
+          backup={restoreBackup}
+        />
       ) : null}
     </section>
   );

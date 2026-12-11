@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { useTranslations } from "use-intl";
 import { DiskBanner } from "@/components/disk-banner";
 import { PageHeader } from "@/components/page-header";
-import { Card, CardContent } from "@/components/ui/card";
 import { canAnyProject, canOrg, canProject } from "@/lib/permissions";
 import { dbService, hasService } from "@/lib/services";
 import { type getBackupList, getBackupListQuery } from "@/web/api/backups";
@@ -54,8 +53,8 @@ export const Route = createFileRoute(
     ...(typeof search.db === "string" && search.db ? { db: search.db } : {}),
   }),
   // Any project role may open the page (the Manage tab lists databases on
-  // project:read); Backup (the list) and its Restore action only render for roles that may
-  // use them.
+  // project:read); Backups (the list) and its restore entries only render
+  // for roles that may use them.
   loader: async ({ context: { queryClient, environmentId, role } }) => {
     // The DB/backup lists are synchronous SSH probes to the remote DB host;
     // they stream behind Suspense so the tab shell paints instantly instead
@@ -121,36 +120,33 @@ function DatabasesPage() {
       />
       <DiskBanner servers={environment.services.map((s) => s.server)} />
 
-      {/* One width on every tab: the card fills the page column, and the
-          page itself scrolls (Manage, Data and SQL scroll their own regions). */}
-      <Card className="w-full flex flex-col">
-        <CardContent className="flex flex-1 min-h-0 flex-col">
-          <Suspense fallback={<DatabasesTabsSkeleton />}>
-            <DatabasesContent
-              environment={environment}
-              tab={currentTab}
-              onTabChange={(next) =>
-                navigate({
-                  search: (prev) => ({ ...prev, tab: next }),
-                  replace: true,
-                })
-              }
-              database={db}
-              onDatabaseChange={(next) =>
-                navigate({
-                  search: (prev) => ({ ...prev, db: next }),
-                  replace: true,
-                })
-              }
-              canBackup={canBackup}
-              canRestore={canRestore}
-              canListBackups={canListBackups}
-              canQuery={canQuery}
-              settingsHref={settingsHref}
-            />
-          </Suspense>
-        </CardContent>
-      </Card>
+      {/* No card: the tabs are the page's navigation and fill the page
+          column, and the page itself scrolls (Manage, Data and SQL scroll
+          their own regions). */}
+      <Suspense fallback={<DatabasesTabsSkeleton tabs={allowedTabs.length} />}>
+        <DatabasesContent
+          environment={environment}
+          tab={currentTab}
+          onTabChange={(next) =>
+            navigate({
+              search: (prev) => ({ ...prev, tab: next }),
+              replace: true,
+            })
+          }
+          database={db}
+          onDatabaseChange={(next) =>
+            navigate({
+              search: (prev) => ({ ...prev, db: next }),
+              replace: true,
+            })
+          }
+          canBackup={canBackup}
+          canRestore={canRestore}
+          canListBackups={canListBackups}
+          canQuery={canQuery}
+          settingsHref={settingsHref}
+        />
+      </Suspense>
     </>
   );
 }

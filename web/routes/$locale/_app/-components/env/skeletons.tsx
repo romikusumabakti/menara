@@ -107,11 +107,7 @@ export function DatabasesPending() {
   return (
     <>
       <PageHeaderSkeleton withAction={false} />
-      <Card className="w-full flex flex-col">
-        <CardContent className="flex flex-1 min-h-0 flex-col">
-          <DatabasesTabsSkeleton />
-        </CardContent>
-      </Card>
+      <DatabasesTabsSkeleton />
     </>
   );
 }

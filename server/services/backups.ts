@@ -15,9 +15,12 @@ import {
   parseBackupListing,
 } from "@/lib/backup-listing";
 import {
+  backupDatabase,
+  backupSource,
   databaseOf,
   deleteBackupRecords,
   listBackupRecords,
+  recordedDatabaseNames,
   setBackupNote as storeBackupNote,
 } from "@/lib/backups/metadata";
 import type {
@@ -114,9 +117,11 @@ async function probeBackupList(
 // are simply not listed. A failed lookup must not hide the files themselves.
 async function withRecords(
   environmentId: string,
-  files: Backup[]
+  files: Backup[],
+  configuredDatabase: string
 ): Promise<BackupEntry[]> {
   let records: Awaited<ReturnType<typeof listBackupRecords>> = [];
+  let recordedNames: string[] = [];
   try {
     records = await listBackupRecords(
       environmentId,
@@ -128,14 +133,35 @@ async function withRecords(
       error
     );
   }
+  try {
+    recordedNames = await recordedDatabaseNames(environmentId);
+  } catch (error) {
+    console.error(
+      `Failed to load recorded database names for environment ${environmentId}:`,
+      error
+    );
+  }
   const byName = new Map(records.map((r) => [r.fileName, r]));
+  const candidates = [...new Set([configuredDatabase, ...recordedNames])];
   return files.map((file) => {
     const record = byName.get(file.name);
+    const createdBy = record?.createdBy ?? null;
+    const recorded = record !== undefined;
     return {
       ...file,
       note: record?.note ?? null,
-      createdBy: record?.createdBy ?? null,
-      recorded: record !== undefined,
+      createdBy,
+      recorded,
+      database: backupDatabase(
+        file.name,
+        record?.databaseName ?? null,
+        candidates
+      ),
+      source: backupSource({
+        recorded,
+        createdBy,
+        runDescription: record?.runDescription ?? null,
+      }),
     };
   });
 }
@@ -230,7 +256,14 @@ async function listBackups(
         await probeBackupList(environment)
       )
     );
-    return { success: true, data: await withRecords(environmentId, files) };
+    return {
+      success: true,
+      data: await withRecords(
+        environmentId,
+        files,
+        dbConfig(environment).dbName
+      ),
+    };
   } catch (error) {
     const message = (error as Error).message;
     if (message === "Environment not found") {

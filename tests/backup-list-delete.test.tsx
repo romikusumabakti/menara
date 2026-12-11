@@ -113,7 +113,7 @@ async function render(
             backups={rows as never}
             canBackup={canBackup}
             canRestore={canRestore}
-            onRestore={() => {}}
+            sourceEnvironments={[]}
           />
         </IntlProvider>
       </QueryClientProvider>

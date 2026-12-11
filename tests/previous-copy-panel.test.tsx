@@ -496,7 +496,7 @@ describe("previous version section", () => {
   });
 });
 
-describe("restore tab note", () => {
+describe("restore dialog note", () => {
   it("adds nothing where the warning already says the current version is kept", async () => {
     await mount(<PreviousVersionNote environment={env()} />);
     expect(text()).toBe("");
@@ -514,15 +514,9 @@ describe("restore tab note", () => {
   });
 
   it("no longer calls a restore final", () => {
-    for (const key of [
-      "dangerNote",
-      "confirmDescription",
-      "confirmDescriptionCrossEnvironment",
-    ] as const) {
-      const note = messages.restoreDb[key];
-      expect(note).not.toContain("cannot be undone");
-      expect(note).toContain("previous version");
-    }
+    const note = messages.restoreDb.dangerNote;
+    expect(note).not.toContain("cannot be undone");
+    expect(note).toContain("previous version");
     expect(messages.restoreDb.dangerNote).toBe(
       "Restoring replaces the current database. The current version is kept as the previous version until your next restore."
     );

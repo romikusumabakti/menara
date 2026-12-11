@@ -367,7 +367,7 @@ describe("Backup tab footer", () => {
     backups,
     canBackup: false,
     canRestore: false,
-    onRestore: () => {},
+    sourceEnvironments: [],
   };
 
   it("adds the sizes and the free space of the folder's mount", async () => {

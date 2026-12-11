@@ -83,6 +83,7 @@ vi.mock("@/lib/ssh", () => ssh);
 
 const metadata = vi.hoisted(() => ({
   listBackupRecords: vi.fn(),
+  recordedDatabaseNames: vi.fn(async () => []),
   setBackupNote: vi.fn(),
 }));
 vi.mock("@/lib/backups/metadata", async (importOriginal) => ({
@@ -119,6 +120,8 @@ describe("getBackupList join", () => {
       {
         fileName: FILE,
         note: "before the ACME migration",
+        databaseName: "acme",
+        runDescription: null,
         createdBy: { id: USER_ID, name: "QA One", image: null },
       },
     ]);
@@ -129,6 +132,8 @@ describe("getBackupList join", () => {
       note: "before the ACME migration",
       createdBy: { name: "QA One" },
       recorded: true,
+      database: "acme",
+      source: "user",
     });
     expect(byName[OTHER]).toMatchObject({
       note: null,

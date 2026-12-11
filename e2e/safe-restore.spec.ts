@@ -337,17 +337,25 @@ test("a dropped database's previous version is offered as a restore", async ({
   expect(mutations).toEqual([]);
 });
 
-test("the restore tab warns that the current version is kept as the previous one", async ({
+test("the restore dialog warns that the current version is kept as the previous one", async ({
   page,
 }) => {
   const data = await seed(page);
-  await stubServer(page, data);
+  const mutations = await stubServer(page, data);
 
-  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=restore`);
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+  await page
+    .getByRole("row")
+    .filter({ hasText: BACKUP })
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Restore database" });
   await expect(
-    page.getByText(
+    dialog.getByText(
       "Restoring replaces the current database. The current version is kept as the previous version until your next restore."
     )
   ).toBeVisible();
-  await expect(page.getByText(/cannot be undone/i)).toHaveCount(0);
+  await expect(dialog.getByText(/cannot be undone/i)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(mutations).toEqual([]);
 });

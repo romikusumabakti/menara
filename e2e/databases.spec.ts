@@ -119,24 +119,24 @@ async function stub(
   });
 }
 
-const card = (page: Page) => page.locator('main [data-slot="card"]').first();
+// The tabs fill the page column; no card wraps them.
+const tabs = (page: Page) => page.locator('main [data-slot="tabs"]').first();
 
 for (const viewport of VIEWPORTS) {
   test.describe(`${viewport.width}x${viewport.height}`, () => {
     test.use({ viewport });
 
-    test("the databases card keeps one width on every tab", async ({
-      page,
-    }) => {
+    test("the tabs keep one width on every tab", async ({ page }) => {
       const data = await seedDatabaseEnvironment(page);
       await stub(page);
       await page.goto(`/en/${data.key}/${data.slug}/databases`);
       await expect(
-        page.getByRole("tab", { name: "Backup", exact: true })
+        page.getByRole("tab", { name: "Backups", exact: true })
       ).toBeVisible();
+      await expect(page.locator('main [data-slot="card"]')).toHaveCount(0);
 
-      // The card fills its container's content box (the page column).
-      const container = await card(page).evaluate((el) => {
+      // The tabs fill their container's content box (the page column).
+      const container = await tabs(page).evaluate((el) => {
         const parent = el.parentElement;
         if (!parent) return 0;
         const style = getComputedStyle(parent);
@@ -147,33 +147,38 @@ for (const viewport of VIEWPORTS) {
         );
       });
       const widths: number[] = [];
-      for (const name of ["Backup", "Restore", "Data", "SQL", "Manage"]) {
+      for (const name of ["Backups", "Data", "SQL", "Manage"]) {
         await page.getByRole("tab", { name, exact: true }).click();
         await expect(
           page.getByRole("tab", { name, exact: true })
         ).toHaveAttribute("aria-selected", "true");
-        widths.push((await card(page).boundingBox())?.width ?? 0);
+        widths.push((await tabs(page).boundingBox())?.width ?? 0);
       }
-      expect(widths).toHaveLength(5);
+      expect(widths).toHaveLength(4);
       for (const width of widths) {
         expect(Math.abs(width - container)).toBeLessThanOrEqual(1);
       }
     });
 
-    test("the tabs run Backup, Restore, Data, SQL, Manage", async ({
-      page,
-    }) => {
+    test("the tabs run Backups, Data, SQL, Manage", async ({ page }) => {
       const data = await seedDatabaseEnvironment(page);
       await stub(page);
       await page.goto(`/en/${data.key}/${data.slug}/databases`);
-      await expect(page.getByRole("tab", { name: "Backup" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Backups" })).toBeVisible();
       await expect(page.getByRole("tab")).toHaveText([
-        "Backup",
-        "Restore",
+        "Backups",
         "Data",
         "SQL",
         "Manage",
       ]);
+      // The tab strip is as wide as its tabs, at the start of the page.
+      const [list, main] = await Promise.all([
+        page.getByRole("tablist").boundingBox(),
+        tabs(page).boundingBox(),
+      ]);
+      if (!(list && main)) throw new Error("tabs not laid out");
+      expect(list.width).toBeLessThan(main.width / 2);
+      expect(Math.abs(list.x - main.x)).toBeLessThanOrEqual(1);
     });
 
     test("the backup count, Columns and Run backup share one toolbar row", async ({
@@ -214,7 +219,7 @@ for (const viewport of VIEWPORTS) {
       const result = await footer.evaluate((el) => {
         const box = el.getBoundingClientRect();
         const clippedBy: string[] = [];
-        // Only the page (main) may scroll; a nested scroller means the card
+        // Only the page (main) may scroll; a nested scroller means the tab
         // scrolls inside itself.
         const nestedScrollers: string[] = [];
         for (
@@ -255,6 +260,45 @@ for (const viewport of VIEWPORTS) {
         clippedBy: [],
         nestedScrollers: [],
       });
+    });
+
+    test("a long backups list ends above the page's bottom padding", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      await expect(page.getByRole("table")).toBeVisible();
+      const layout = await page.locator("#main-content").evaluate((main) => {
+        main.scrollTop = main.scrollHeight;
+        const tabsRoot = main.querySelector('[data-slot="tabs"]');
+        const rows = main.querySelectorAll("tbody tr");
+        const last = rows[rows.length - 1];
+        if (!(tabsRoot instanceof HTMLElement && last)) return null;
+        // The lowest painted box of the tabs (the footer below the table
+        // included), whether or not it overflows its parents.
+        let contentBottom = 0;
+        for (const el of tabsRoot.querySelectorAll("*")) {
+          contentBottom = Math.max(
+            contentBottom,
+            el.getBoundingClientRect().bottom
+          );
+        }
+        const mainBottom = main.getBoundingClientRect().bottom;
+        return {
+          pageScrolls: main.scrollHeight > main.clientHeight,
+          // The tabs are as tall as their content: nothing spills out.
+          tabsOverflow: tabsRoot.scrollHeight - tabsRoot.clientHeight,
+          gapBelowLastRow: mainBottom - last.getBoundingClientRect().bottom,
+          gapBelowContent: mainBottom - contentBottom,
+        };
+      });
+      if (!layout) throw new Error("backups list not laid out");
+      expect(layout.pageScrolls).toBe(true);
+      expect(layout.tabsOverflow).toBeLessThanOrEqual(1);
+      expect(layout.gapBelowLastRow).toBeGreaterThanOrEqual(20);
+      // The page's 24px bottom padding stays below the content.
+      expect(layout.gapBelowContent).toBeGreaterThanOrEqual(20);
     });
 
     test("the backups table does not scroll sideways", async ({ page }) => {
@@ -350,7 +394,7 @@ for (const viewport of VIEWPORTS) {
       );
       for (const [tab, list] of [
         ["data", "nav[aria-label] ul"],
-        ["manage", '[data-slot="card"] ul.divide-y'],
+        ["manage", '[data-slot="tabs-content"] ul.divide-y'],
       ] as const) {
         await page.goto(`/en/${data.key}/${data.slug}/databases?tab=${tab}`);
         const scroller = page
@@ -366,8 +410,8 @@ for (const viewport of VIEWPORTS) {
         }));
         expect(sizes.scrollHeight).toBeGreaterThan(sizes.clientHeight);
         expect(sizes.clientHeight).toBeLessThanOrEqual(32 * rem + 1);
-        // The page itself still reaches the bottom of the card.
-        const reachable = await card(page).evaluate((el) => {
+        // The page itself still reaches the bottom of the tabs.
+        const reachable = await tabs(page).evaluate((el) => {
           el.scrollIntoView({ block: "end" });
           return el.getBoundingClientRect().bottom <= window.innerHeight;
         });
@@ -376,6 +420,40 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+test("on the Data tab the page is the only vertical scroller", async ({
+  page,
+}) => {
+  // Short enough that the Data tab is taller than the page.
+  await page.setViewportSize({ width: 1440, height: 600 });
+  const data = await seedDatabaseEnvironment(page);
+  await stub(page, { databases: 60, tables: 300 });
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
+  const content = page.locator('[data-slot="tabs-content"]:visible');
+  await expect(content.locator("nav[aria-label] ul").first()).toBeVisible();
+  const result = await content.evaluate((el) => {
+    const main = el.closest("#main-content") as HTMLElement;
+    // Between the tab's content and the page: nothing scrolls vertically.
+    const nestedScrollers: string[] = [];
+    for (
+      let node: HTMLElement | null = el as HTMLElement;
+      node && node !== main;
+    ) {
+      if (node.scrollHeight > node.clientHeight + 1) {
+        const style = getComputedStyle(node);
+        if (/auto|scroll|hidden|clip/.test(style.overflowY)) {
+          nestedScrollers.push(`${node.tagName}.${node.className}`);
+        }
+      }
+      node = node.parentElement;
+    }
+    return {
+      pageScrolls: main.scrollHeight > main.clientHeight,
+      nestedScrollers,
+    };
+  });
+  expect(result).toEqual({ pageScrolls: true, nestedScrollers: [] });
+});
 
 test("starting a backup shows a toast and View log opens the run page", async ({
   page,
@@ -437,4 +515,76 @@ test("backup dialog: deciding fields first, note last, first field focused", asy
   expect(database?.y).toBeLessThan(compress?.y ?? Number.NaN);
   expect(compress?.y).toBeLessThan(note?.y ?? Number.NaN);
   await expect(dialog.locator("#backup-database-picker")).toBeFocused();
+});
+
+test("old restore links open Backups", async ({ page }) => {
+  const data = await seedDatabaseEnvironment(page);
+  await stub(page);
+  for (const path of ["restore-database", "databases?tab=restore"]) {
+    await page.goto(`/en/${data.key}/${data.slug}/${path}`);
+    await expect(page).toHaveURL(/\/databases\?tab=backup$/);
+    await expect(
+      page.getByRole("tab", { name: "Backups", exact: true })
+    ).toHaveAttribute("aria-selected", "true");
+  }
+});
+
+test("row Restore opens the dialog with its database", async ({ page }) => {
+  const data = await seedDatabaseEnvironment(page);
+  await stub(page);
+  // Two databases; the backup was taken from the non-default one.
+  const backup = "portal_dev_20261205_093000.sql.gz";
+  await page.route("**/api/databases/get-database-list**", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: ["app", "portal_dev"].map((name, i) => ({
+          name,
+          isDefault: i === 0,
+          sizeBytes: 1024,
+          hasPreviousCopy: false,
+          hasUnrecordedPreviousCopy: false,
+        })),
+        orphanedCopies: [],
+      },
+    })
+  );
+  await page.route("**/api/backups/get-backup-list**", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: [
+          {
+            name: backup,
+            size: 12_345_678,
+            modifiedAt: new Date(Date.now() - 864e5).toISOString(),
+            note: null,
+            createdBy: null,
+            recorded: false,
+            database: "portal_dev",
+            source: "external",
+          },
+        ],
+      },
+    })
+  );
+  const restores: string[] = [];
+  await page.route("**/api/backups/restore-database-backup**", (route) => {
+    restores.push(route.request().url());
+    return route.abort("failed");
+  });
+
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+  const row = page.getByRole("row").filter({ hasText: backup });
+  await row.getByRole("button", { name: "Restore", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Restore database" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#restore-database-picker")).toContainText(
+    "portal_dev"
+  );
+  await expect(dialog.getByText(`${backup} → portal_dev`)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(restores).toEqual([]);
 });

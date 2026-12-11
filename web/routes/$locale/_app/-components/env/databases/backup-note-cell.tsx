@@ -13,6 +13,11 @@ import {
 import { BACKUP_NOTE_MAX } from "@/lib/validation";
 import { setBackupNote } from "@/web/api/backups";
 
+// Row tools appear on row hover or keyboard focus, so a column of them does not
+// clutter the table at rest.
+export const ROW_TOOL_CLASS =
+  "shrink-0 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100";
+
 type ListData = {
   success: boolean;
   data?: { name: string; note: string | null }[];
@@ -135,7 +140,7 @@ export function BackupNoteCell({
         <Button
           size="icon-sm"
           variant="ghost"
-          className="shrink-0"
+          className={ROW_TOOL_CLASS}
           aria-label={t("noteEdit")}
           title={note ? t("noteEdit") : t("noteAdd")}
           onClick={() => {

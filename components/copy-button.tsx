@@ -4,17 +4,20 @@ import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 export function CopyButton({
   value,
   label,
   variant = "ghost",
   size = "icon-sm",
+  className,
 }: {
   value: string;
   label?: string;
   variant?: "ghost" | "outline";
   size?: "icon-sm" | "icon-xs";
+  className?: string;
 }) {
   const t = useTranslations("common");
   const [copied, setCopied] = useState(false);
@@ -38,11 +41,10 @@ export function CopyButton({
         size={size}
         onClick={onCopy}
         aria-label={label ?? t("copy")}
-        className={
-          variant === "ghost"
-            ? "text-muted-foreground hover:text-foreground"
-            : undefined
-        }
+        className={cn(
+          variant === "ghost" && "text-muted-foreground hover:text-foreground",
+          className
+        )}
       >
         {copied ? (
           <Check className="size-3.5" />

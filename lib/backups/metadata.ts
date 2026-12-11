@@ -1,14 +1,19 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { recordActivity } from "@/lib/activity";
+import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { db } from "@/lib/db";
-import { databaseBackups, environments, users } from "@/lib/db/schema";
-import type { UserRef } from "@/lib/types";
+import { databaseBackups, environments, runs, users } from "@/lib/db/schema";
+import { PRE_DEPLOY_BACKUP_PREFIX } from "@/lib/deploy/run-actor";
+import type { BackupSource, UserRef } from "@/lib/types";
 import { BACKUP_NOTE_ACTIVITY_MAX, BACKUP_NOTE_MAX } from "@/lib/validation";
 
 export type BackupRecord = {
   fileName: string;
   note: string | null;
   createdBy: UserRef | null;
+  databaseName: string | null;
+  /** Description of the run that made the backup. */
+  runDescription: string | null;
 };
 
 /**
@@ -60,12 +65,15 @@ export async function listBackupRecords(
     .select({
       fileName: databaseBackups.fileName,
       note: databaseBackups.note,
+      databaseName: databaseBackups.databaseName,
+      runDescription: runs.description,
       userId: users.id,
       userName: users.name,
       userImage: users.image,
     })
     .from(databaseBackups)
     .leftJoin(users, eq(users.id, databaseBackups.createdById))
+    .leftJoin(runs, eq(runs.id, databaseBackups.runId))
     .where(
       and(
         eq(databaseBackups.environmentId, environmentId),
@@ -75,6 +83,8 @@ export async function listBackupRecords(
   return rows.map((r) => ({
     fileName: r.fileName,
     note: r.note,
+    databaseName: r.databaseName || null,
+    runDescription: r.runDescription,
     createdBy: r.userId
       ? { id: r.userId, name: r.userName ?? "", image: r.userImage }
       : null,
@@ -84,6 +94,43 @@ export async function listBackupRecords(
 // "<database>_<ISO timestamp>.sql.gz" -> "<database>"; "" when unrecognised.
 export function databaseOf(fileName: string): string {
   return /^(.+?)_\d{4}-\d{2}-\d{2}T/.exec(fileName)?.[1] ?? "";
+}
+
+/** Every distinct database name recorded for backups of one environment. */
+export async function recordedDatabaseNames(
+  environmentId: string
+): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ name: databaseBackups.databaseName })
+    .from(databaseBackups)
+    .where(eq(databaseBackups.environmentId, environmentId));
+  return rows.map((r) => r.name).filter((n) => n !== "");
+}
+
+/**
+ * The database a backup file holds: the recorded name wins; else the longest
+ * candidate that prefixes the file name ("<database>_..."); else null.
+ */
+export function backupDatabase(
+  fileName: string,
+  recorded: string | null,
+  candidates: readonly string[]
+): string | null {
+  return recorded || matchBackupDatabase(fileName, candidates);
+}
+
+/** Where a backup came from. */
+export function backupSource(entry: {
+  recorded: boolean;
+  createdBy: UserRef | null;
+  runDescription: string | null;
+}): BackupSource {
+  if (entry.createdBy) return "user";
+  if (!entry.recorded) return "external";
+  if (entry.runDescription?.startsWith(PRE_DEPLOY_BACKUP_PREFIX)) {
+    return "pre-deploy";
+  }
+  return "unknown";
 }
 
 /** Remove the rows of deleted files (only those named, in one environment). */

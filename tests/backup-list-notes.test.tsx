@@ -222,8 +222,10 @@ describe("backup names", () => {
     });
     await render(false);
     const name = "acme_2026-12-02.sql.gz";
-    const cell = document.querySelector(`[title="${name}"]`);
-    expect(cell?.textContent).toBe(name);
+    const cell = [...document.querySelectorAll("[data-backup-name]")].find(
+      (el) => el.textContent === name
+    );
+    expect(cell).toBeDefined();
     const copy = document.querySelector(`[aria-label="Copy ${name}"]`);
     await act(async () => {
       (copy as HTMLElement).click();

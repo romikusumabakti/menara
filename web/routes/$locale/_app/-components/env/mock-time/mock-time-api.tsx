@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Play, Snowflake } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
@@ -24,6 +25,7 @@ import {
   type ClockState,
   freezeClock,
   getClockState,
+  getClockStateQuery,
   resetClock,
   travelClock,
 } from "@/web/api/mock-time";
@@ -34,6 +36,8 @@ import {
   type AdvanceUnit,
   buildDuration,
 } from "./duration";
+
+type ClockResult = Awaited<ReturnType<typeof getClockState>>;
 
 export function MockTimeApi({
   environment,
@@ -51,9 +55,24 @@ export function MockTimeApi({
     new Date().getMinutes()
   );
 
-  const [clock, setClock] = React.useState<ClockState | null>(null);
-  const [clockError, setClockError] = React.useState<string | null>(null);
-  const [clockLoading, setClockLoading] = React.useState(true);
+  // A query, so a focused tab reads the shared clock again (someone else may
+  // have moved it) and every action's result lands in one place.
+  const queryClient = useQueryClient();
+  const clockQueryOptions = getClockStateQuery(environment.id);
+  const clockQuery = useQuery(clockQueryOptions);
+  const clockResult = clockQuery.data;
+  const clock = clockResult?.success ? clockResult.data : null;
+  const clockError =
+    clockResult && !clockResult.success
+      ? clockResult.error
+      : clockQuery.error
+        ? clockQuery.error.message || tCommon("errorGeneric")
+        : null;
+  const clockLoading = clockQuery.isFetching;
+  function setClock(data: ClockState) {
+    const result: ClockResult = { success: true, data };
+    queryClient.setQueryData(clockQueryOptions.queryKey, result);
+  }
   const [pendingAction, setPendingAction] = React.useState<
     | null
     | "travel"
@@ -79,37 +98,15 @@ export function MockTimeApi({
     timeZone: browserTimeZone(),
   });
 
-  const refreshClock = React.useCallback(
-    async (silent = false) => {
-      if (!silent) setPendingAction("refresh");
-      setClockLoading(true);
-      setClockError(null);
-      try {
-        const result = await getClockState(environment.id);
-        if (!result.success) {
-          setClock(null);
-          setClockError(result.error);
-          return;
-        }
-        setClock(result.data);
-      } catch (err) {
-        // A thrown action (not an ApiResult failure) must not leave the panel
-        // stuck loading with every control disabled.
-        setClock(null);
-        setClockError(
-          err instanceof Error ? err.message : tCommon("errorGeneric")
-        );
-      } finally {
-        setClockLoading(false);
-        if (!silent) setPendingAction(null);
-      }
-    },
-    [environment, tCommon]
-  );
-
-  React.useEffect(() => {
-    refreshClock(true);
-  }, [refreshClock]);
+  const { refetch: refetchClock } = clockQuery;
+  async function refreshClock() {
+    setPendingAction("refresh");
+    try {
+      await refetchClock();
+    } finally {
+      setPendingAction(null);
+    }
+  }
 
   function handleResult(
     result:
@@ -269,7 +266,7 @@ export function MockTimeApi({
         return;
       }
       // DELETE /clock returns 204, so we need to refresh state explicitly.
-      await refreshClock(true);
+      await refetchClock();
       toast.success(t("reset.successTitle"), {
         description: t("reset.successDescription"),
       });
@@ -299,7 +296,7 @@ export function MockTimeApi({
         clockLoading={clockLoading}
         disabled={anyPending}
         resetting={pendingAction === "reset"}
-        onRefresh={() => refreshClock(false)}
+        onRefresh={() => void refreshClock()}
         onReset={onReset}
         controls={
           isFrozen ? (

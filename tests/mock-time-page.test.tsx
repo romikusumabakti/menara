@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
 
 import { readFileSync } from "node:fs";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
@@ -61,10 +65,15 @@ const clockApi = vi.hoisted(() => {
   const ok = async () => ({ success: true, data: clock }) as const;
   const run = async () => ({ success: true, runId: "run-1" }) as const;
   const failure = { legacyRead: null as string | null };
+  const getClockState = vi.fn(ok);
   return {
     clock,
     failure,
-    getClockState: vi.fn(ok),
+    getClockState,
+    getClockStateQuery: (id: string) => ({
+      queryKey: ["mock-time", "getClockState", [id]],
+      queryFn: () => getClockState(),
+    }),
     travelClock: vi.fn(ok),
     freezeClock: vi.fn(ok),
     advanceClock: vi.fn(ok),
@@ -283,6 +292,54 @@ describe("mock-time clock forms", () => {
     const el = await renderClock("legacy");
     const reset = buttonNamed(el, messages.mockTime.reset.submit);
     expect(reset.className.split(/\s+/)).not.toContain("text-destructive");
+  });
+
+  it("API clock controls stay disabled until the first read lands", async () => {
+    clockApi.clock.mocked = false;
+    let release: () => void = () => {};
+    clockApi.getClockState.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ success: true, data: clockApi.clock });
+        })
+    );
+    const el = await renderClock("api");
+    expect(el.querySelector("[role=status]")).not.toBeNull();
+    expect(buttonNamed(el, messages.mockTime.travel.submit).disabled).toBe(
+      true
+    );
+    expect(buttonNamed(el, messages.mockTime.freeze.submitAt).disabled).toBe(
+      true
+    );
+    await act(async () => {
+      release();
+      // The query cache notifies on a later task than the resolve.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(buttonNamed(el, messages.mockTime.freeze.submitNow).disabled).toBe(
+      false
+    );
+  });
+
+  it("API clock is read again on Refresh", async () => {
+    const el = await renderClock("api");
+    expect(clockApi.getClockState).toHaveBeenCalledTimes(1);
+    await click(buttonNamed(el, messages.mockTime.clockState.refresh));
+    expect(clockApi.getClockState).toHaveBeenCalledTimes(2);
+  });
+
+  it("API clock is read again when the tab regains focus", async () => {
+    // Someone else on the shared environment may have moved the clock.
+    await renderClock("api");
+    expect(clockApi.getClockState).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    focusManager.setFocused(undefined);
+    expect(clockApi.getClockState).toHaveBeenCalledTimes(2);
   });
 
   it("API resume travels to the freshly read instant", async () => {

@@ -452,6 +452,10 @@ describe("Deploy timeline layout", () => {
     const auto = slot("row-meta", rowOf("v1")) as HTMLElement;
     expect(auto.querySelector("svg")).not.toBeNull();
     expect(auto.querySelector("img")?.getAttribute("src")).toContain(autoPhoto);
+    // The matched pusher links to their profile, like a manual deployer.
+    const autoLink = auto.querySelector("a");
+    expect(autoLink?.getAttribute("href")).toContain(`/people/${autoId}`);
+    expect(autoLink?.textContent).toContain("Bot Example");
   });
 
   it("hides the shortened tag when it is just the sha, keeping the full tag for copy and screen readers", async () => {

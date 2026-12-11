@@ -3,6 +3,7 @@ import { ArchiveArrowUp, DatabaseBackup, Trash } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
+import { CopyButton } from "@/components/copy-button";
 import { useDialog } from "@/components/dialog-provider";
 import { useMountLabel } from "@/components/disk-banner";
 import { RelativeTime } from "@/components/relative-time";
@@ -41,6 +42,30 @@ function sizeParts(bytes: number) {
     UNITS.length - 1
   );
   return { value: bytes / 1024 ** i, unit: UNITS[i] ?? "byte" };
+}
+
+// A backup file name, wrapping (up to three lines) rather than cutting off the
+// timestamp that tells rows of one database apart, with a copy button (QA
+// pastes names into restore requests and bug reports).
+function BackupName({ name }: { name: string }) {
+  const t = useTranslations("databases");
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <span
+        dir="ltr"
+        data-backup-name
+        className="line-clamp-3 min-w-0 flex-1 whitespace-normal font-mono text-sm [overflow-wrap:anywhere]"
+        title={name}
+      >
+        {name}
+      </span>
+      <CopyButton
+        value={name}
+        label={t("copyBackupName", { file: name })}
+        size="icon-xs"
+      />
+    </span>
+  );
 }
 
 // This environment's backup files, newest first. "Run backup" sits at the end
@@ -134,22 +159,20 @@ export function BackupList({
     () => [
       {
         accessorKey: "name",
-        meta: { label: t("colBackupName") },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colBackupName")} />
         ),
-        cell: ({ row }) => (
-          <span
-            className="block max-w-72 truncate font-mono text-sm"
-            title={row.original.name}
-          >
-            {row.original.name}
-          </span>
-        ),
+        cell: ({ row }) => <BackupName name={row.original.name} />,
+        // No width of its own: the name takes what the sized columns leave.
+        meta: { label: t("colBackupName"), cellClassName: "overflow-hidden" },
       },
       {
         accessorKey: "note",
-        meta: { label: t("colNote") },
+        meta: {
+          label: t("colNote"),
+          headClassName: "w-[16%]",
+          cellClassName: "w-[16%]",
+        },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colNote")} />
         ),
@@ -165,7 +188,11 @@ export function BackupList({
       {
         id: "createdBy",
         accessorFn: (b) => b.createdBy?.name ?? "",
-        meta: { label: t("colBy") },
+        meta: {
+          label: t("colBy"),
+          headClassName: "w-36",
+          cellClassName: "w-36",
+        },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colBy")} />
         ),
@@ -182,7 +209,11 @@ export function BackupList({
       },
       {
         accessorKey: "modifiedAt",
-        meta: { label: t("colModified") },
+        meta: {
+          label: t("colModified"),
+          headClassName: "w-36",
+          cellClassName: "w-36",
+        },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colModified")} />
         ),
@@ -195,7 +226,11 @@ export function BackupList({
       },
       {
         accessorKey: "size",
-        meta: { label: t("colSize") },
+        meta: {
+          label: t("colSize"),
+          headClassName: "w-28",
+          cellClassName: "w-28",
+        },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colSize")} />
         ),
@@ -268,6 +303,9 @@ export function BackupList({
       <DataTable
         countLabel={(count) => t("backupsCount", { count })}
         label={t("backupListTitle")}
+        // Fixed layout: the sized columns hold and the name gets the rest
+        // instead of every column growing with its widest cell.
+        tableClassName="table-fixed min-w-[56rem]"
         countAtStart
         toolbarEnd={
           canBackup ? (

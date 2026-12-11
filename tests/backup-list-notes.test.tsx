@@ -212,3 +212,22 @@ describe("backup list notes", () => {
     expect(api.setBackupNote).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("backup names", () => {
+  it("keeps the full name in the cell and copies it from the row", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    await render(false);
+    const name = "acme_2026-12-02.sql.gz";
+    const cell = document.querySelector(`[title="${name}"]`);
+    expect(cell?.textContent).toBe(name);
+    const copy = document.querySelector(`[aria-label="Copy ${name}"]`);
+    await act(async () => {
+      (copy as HTMLElement).click();
+    });
+    expect(writeText).toHaveBeenCalledWith(name);
+  });
+});

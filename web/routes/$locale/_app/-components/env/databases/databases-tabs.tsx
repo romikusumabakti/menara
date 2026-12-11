@@ -157,7 +157,6 @@ export function DatabasesTabs({
           {canRestore && restoreBackup ? (
             <RestoreDialog
               environment={environment}
-              backups={backups}
               databases={databases}
               sourceEnvironments={sourceEnvironments}
               open={restoreOpen}

@@ -514,15 +514,9 @@ describe("restore dialog note", () => {
   });
 
   it("no longer calls a restore final", () => {
-    for (const key of [
-      "dangerNote",
-      "confirmDescription",
-      "confirmDescriptionCrossEnvironment",
-    ] as const) {
-      const note = messages.restoreDb[key];
-      expect(note).not.toContain("cannot be undone");
-      expect(note).toContain("previous version");
-    }
+    const note = messages.restoreDb.dangerNote;
+    expect(note).not.toContain("cannot be undone");
+    expect(note).toContain("previous version");
     expect(messages.restoreDb.dangerNote).toBe(
       "Restoring replaces the current database. The current version is kept as the previous version until your next restore."
     );

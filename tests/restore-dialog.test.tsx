@@ -15,6 +15,7 @@ import messages from "../messages/en.json";
 
 const ENV = "0197f3a0-1b2c-7def-8000-0123456789e1";
 const OTHER_ENV = "0197f3a0-1b2c-7def-8000-0123456789e2";
+const THIRD_ENV = "0197f3a0-1b2c-7def-8000-0123456789e3";
 const ENGINEER = "engineer" as const;
 
 // Started runs show a toast (components/run-toasts.tsx); recorded here.
@@ -89,7 +90,18 @@ const backup = (name: string, db: string | null): BackupEntry => ({
 
 const SOURCES = [
   { id: OTHER_ENV, name: "Staging" },
+  { id: THIRD_ENV, name: "Review" },
 ] as unknown as EnvironmentListItem[];
+
+// Each source's backups: Staging has one of a database this environment
+// lacks and one of a database it has; Review has one.
+const SOURCE_BACKUPS: Record<string, BackupEntry[]> = {
+  [OTHER_ENV]: [
+    backup("staging_dev_2026-12-02.sql", "staging_dev"),
+    backup("portal_dev_2026-12-03.sql", "portal_dev"),
+  ],
+  [THIRD_ENV]: [backup("review_dev_2026-12-04.sql", "review_dev")],
+};
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -98,10 +110,10 @@ const onOpenChange = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   api.restoreDatabaseBackup.mockResolvedValue({ runId: "run-1" });
-  api.getBackupList.mockResolvedValue({
+  api.getBackupList.mockImplementation(async (id: string) => ({
     success: true,
-    data: [backup("staging_dev_2026-12-02.sql", "staging_dev")],
-  });
+    data: SOURCE_BACKUPS[id] ?? [],
+  }));
 });
 
 afterEach(() => {
@@ -139,11 +151,9 @@ const pickerText = () =>
 async function render({
   services = [dbService],
   rowBackup,
-  backups = [],
 }: {
   services?: object[];
   rowBackup?: BackupEntry;
-  backups?: BackupEntry[];
 }) {
   container = document.createElement("div");
   document.body.append(container);
@@ -154,7 +164,6 @@ async function render({
         <ProjectRoleProvider role={ENGINEER}>
           <RestoreDialog
             environment={environmentWith(services)}
-            backups={backups}
             databases={DATABASES}
             sourceEnvironments={SOURCES}
             open
@@ -187,18 +196,57 @@ describe("RestoreDialog", () => {
     expect(restoreButton()?.disabled).toBe(true);
   });
 
-  it("switching source clears backup and target", async () => {
-    await render({
-      backups: [backup("portal_dev_2026-12-01.sql", "portal_dev")],
-    });
+  it("preselects the first other environment and loads its backups", async () => {
+    await render({});
+    expect(
+      document.querySelector("#restore-source-picker")?.textContent
+    ).toContain("Staging");
+    expect(api.getBackupList).toHaveBeenCalledTimes(1);
+    expect(api.getBackupList).toHaveBeenCalledWith(OTHER_ENV);
+    await click(document.querySelector("#restore-source-picker"));
+    const sources = [...document.querySelectorAll('[role="option"]')].map(
+      (o) => o.textContent
+    );
+    expect(sources).toEqual(["Staging", "Review"]);
+    await click(byText('[role="option"]', "Staging"));
     await click(document.querySelector("#restore-backup-picker"));
-    await click(byText('[role="option"]', "portal_dev_2026-12-01.sql"));
+    expect(
+      byText('[role="option"]', "staging_dev_2026-12-02.sql")
+    ).toBeTruthy();
+  });
+
+  it("another environment's backup of a database this one lacks targets the default", async () => {
+    await render({});
+    await click(document.querySelector("#restore-backup-picker"));
+    await click(byText('[role="option"]', "staging_dev_2026-12-02.sql"));
+    expect(pickerText()).toContain("demo_dev");
+    expect(restoreButton()?.disabled).toBe(false);
+  });
+
+  it("another environment's backup of a database this one has targets it", async () => {
+    await render({});
+    await click(document.querySelector("#restore-backup-picker"));
+    await click(byText('[role="option"]', "portal_dev_2026-12-03.sql"));
+    expect(pickerText()).toContain("portal_dev");
+    await click(restoreButton());
+    expect(api.restoreDatabaseBackup).toHaveBeenCalledWith(ENV, {
+      filename: "portal_dev_2026-12-03.sql",
+      database: "portal_dev",
+      restartBackend: false,
+      sourceEnvironmentId: OTHER_ENV,
+    });
+  });
+
+  it("switching source clears backup and target", async () => {
+    await render({});
+    await click(document.querySelector("#restore-backup-picker"));
+    await click(byText('[role="option"]', "portal_dev_2026-12-03.sql"));
     expect(pickerText()).toContain("portal_dev");
     expect(restoreButton()?.disabled).toBe(false);
 
     await click(document.querySelector("#restore-source-picker"));
-    await click(byText('[role="option"]', "Staging"));
-    expect(api.getBackupList).toHaveBeenCalledWith(OTHER_ENV);
+    await click(byText('[role="option"]', "Review"));
+    expect(api.getBackupList).toHaveBeenLastCalledWith(THIRD_ENV);
     expect(
       document.querySelector("#restore-backup-picker")?.textContent
     ).toContain(messages.restoreDb.selectBackup);

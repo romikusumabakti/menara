@@ -42,12 +42,11 @@ import type {
 } from "@/web/api/environments";
 import { PreviousVersionNote } from "./previous-copy";
 
-type SourceOption = { id: string; name: string; self: boolean };
-
 /**
- * The database a backup restores into by default: the one it was taken from
- * when this environment has it; none (the operator picks) when it names a
- * database this environment lacks; else the environment's default.
+ * The database one of this environment's backups restores into by default:
+ * the one it was taken from when this environment has it; none (the operator
+ * picks) when it names a database this environment lacks; else the
+ * environment's default.
  */
 export function restoreTarget(
   backup: Pick<BackupEntry, "database"> | undefined,
@@ -58,6 +57,21 @@ export function restoreTarget(
   return databases.some((d) => d.name === backup.database)
     ? backup.database
     : "";
+}
+
+/**
+ * The default target for a backup from another environment: its database
+ * when this environment has one of that name, else this environment's
+ * default (the other environment's database names rarely exist here).
+ */
+function crossEnvironmentTarget(
+  backup: Pick<BackupEntry, "database">,
+  databases: DatabaseEntry[],
+  fallback: string
+): string {
+  return databases.some((d) => d.name === backup.database)
+    ? (backup.database ?? fallback)
+    : fallback;
 }
 
 /**
@@ -72,10 +86,9 @@ export function RestoreDialog({
   ...props
 }: {
   environment: EnvironmentWithServers;
-  backups: BackupEntry[];
   databases: DatabaseEntry[];
-  // Other projects sharing this environment's DB engine, offered as backup
-  // sources in the "another environment" entry.
+  // Other projects sharing this environment's DB engine: the backup sources
+  // of the "another environment" entry, the first one preselected.
   sourceEnvironments: EnvironmentListItem[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -100,14 +113,12 @@ export function RestoreDialog({
 
 function RestoreForm({
   environment,
-  backups,
   databases,
   sourceEnvironments,
   backup: rowBackup,
   onDone,
 }: {
   environment: EnvironmentWithServers;
-  backups: BackupEntry[];
   databases: DatabaseEntry[];
   sourceEnvironments: EnvironmentListItem[];
   backup?: BackupEntry;
@@ -126,26 +137,41 @@ function RestoreForm({
   const envPath = useEnvPath();
   const [submitting, startTransition] = React.useTransition();
 
-  // Backup source (the "another environment" entry only). Defaults to this
-  // environment; switching re-fetches the chosen environment's backup list
-  // and clears the selected file and target.
+  // Backup source (the "another environment" entry only): the other
+  // environments, the first one preselected. Each source's backup list is
+  // fetched when it is chosen; switching clears the selected file and target.
   const [sourceEnvironmentId, setSourceEnvironmentId] = React.useState(
-    environment.id
+    rowBackup ? undefined : sourceEnvironments[0]?.id
   );
-  const [sourceBackups, setSourceBackups] =
-    React.useState<BackupEntry[]>(backups);
-  const [loadingBackups, setLoadingBackups] = React.useState(false);
+  const [sourceBackups, setSourceBackups] = React.useState<BackupEntry[]>([]);
+  const [loadingBackups, setLoadingBackups] = React.useState(
+    sourceEnvironmentId !== undefined
+  );
+  const sourceEnvironment =
+    sourceEnvironments.find((p) => p.id === sourceEnvironmentId) ?? null;
 
-  const isCrossEnvironment = sourceEnvironmentId !== environment.id;
-  const sourceName =
-    sourceEnvironments.find((p) => p.id === sourceEnvironmentId)?.name ??
-    environment.name;
-  const sourceOptions: SourceOption[] = [
-    { id: environment.id, name: environment.name, self: true },
-    ...sourceEnvironments.map((p) => ({ id: p.id, name: p.name, self: false })),
-  ];
-  const sourceOption =
-    sourceOptions.find((o) => o.id === sourceEnvironmentId) ?? null;
+  React.useEffect(() => {
+    if (!sourceEnvironmentId) return;
+    let current = true;
+    setLoadingBackups(true);
+    setSourceBackups([]);
+    void (async () => {
+      try {
+        const res = await getBackupList(sourceEnvironmentId);
+        if (!current) return;
+        setSourceBackups(res.success ? res.data : []);
+        if (!res.success) toast.error(res.error);
+      } catch {
+        if (!current) return;
+        toast.error(tCommon("errorGeneric"));
+      } finally {
+        if (current) setLoadingBackups(false);
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [sourceEnvironmentId, tCommon]);
 
   function onSourceChange(nextId: string) {
     if (nextId === sourceEnvironmentId) return;
@@ -153,24 +179,6 @@ function RestoreForm({
     setValue("");
     setDatabase("");
     setRestartBackend(false);
-    if (nextId === environment.id) {
-      // Reuse the server-rendered list for the current environment — no round-trip.
-      setSourceBackups(backups);
-      return;
-    }
-    setLoadingBackups(true);
-    void (async () => {
-      try {
-        const res = await getBackupList(nextId);
-        setSourceBackups(res.success ? res.data : []);
-        if (!res.success) toast.error(res.error);
-      } catch {
-        setSourceBackups([]);
-        toast.error(tCommon("errorGeneric"));
-      } finally {
-        setLoadingBackups(false);
-      }
-    })();
   }
 
   const backup = rowBackup ?? sourceBackups.find((b) => b.name === value);
@@ -192,7 +200,7 @@ function RestoreForm({
 
   function onBackupChange(next: BackupEntry) {
     setValue(next.name);
-    onDatabaseChange(restoreTarget(next, databases, fallbackDatabase));
+    onDatabaseChange(crossEnvironmentTarget(next, databases, fallbackDatabase));
   }
 
   function onRestore() {
@@ -203,9 +211,7 @@ function RestoreForm({
           filename: backup.name,
           restartBackend,
           database,
-          sourceEnvironmentId: isCrossEnvironment
-            ? sourceEnvironmentId
-            : undefined,
+          sourceEnvironmentId,
         });
         onDone();
         runToast({
@@ -248,8 +254,8 @@ function RestoreForm({
                 </FieldLabel>
                 <Combobox
                   autoHighlight
-                  items={sourceOptions}
-                  value={sourceOption}
+                  items={sourceEnvironments}
+                  value={sourceEnvironment}
                   onValueChange={(option) => {
                     if (option) onSourceChange(option.id);
                   }}
@@ -266,15 +272,7 @@ function RestoreForm({
                       />
                     }
                   >
-                    <span className="truncate">
-                      {sourceName}
-                      {!isCrossEnvironment && (
-                        <span className="text-muted-foreground">
-                          {" "}
-                          {t("sourceSelfSuffix")}
-                        </span>
-                      )}
-                    </span>
+                    <span className="truncate">{sourceEnvironment?.name}</span>
                   </ComboboxTrigger>
                   <ComboboxContent>
                     <ComboboxInput
@@ -283,17 +281,9 @@ function RestoreForm({
                     />
                     <ComboboxEmpty>{t("noEnvironment")}</ComboboxEmpty>
                     <ComboboxList>
-                      {(option: SourceOption) => (
+                      {(option: EnvironmentListItem) => (
                         <ComboboxItem key={option.id} value={option}>
-                          <span className="truncate">
-                            {option.name}
-                            {option.self && (
-                              <span className="text-muted-foreground">
-                                {" "}
-                                {t("sourceSelfSuffix")}
-                              </span>
-                            )}
-                          </span>
+                          <span className="truncate">{option.name}</span>
                         </ComboboxItem>
                       )}
                     </ComboboxList>

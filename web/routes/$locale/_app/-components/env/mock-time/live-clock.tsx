@@ -1,6 +1,10 @@
 import { formatDuration, intervalToDuration, type Locale } from "date-fns";
 import * as React from "react";
-import { useFormatter, useTranslations } from "use-intl";
+import {
+  type DateTimeFormatOptions,
+  useFormatter,
+  useTranslations,
+} from "use-intl";
 import { DATE_TIME_SECONDS } from "@/lib/format-date";
 
 /**
@@ -14,9 +18,11 @@ import { DATE_TIME_SECONDS } from "@/lib/format-date";
 export function LiveClock({
   now,
   frozen = false,
+  options = DATE_TIME_SECONDS,
 }: {
   now: string;
   frozen?: boolean;
+  options?: DateTimeFormatOptions;
 }) {
   const format = useFormatter();
   const [displayed, setDisplayed] = React.useState<Date>(() => new Date(now));
@@ -32,7 +38,7 @@ export function LiveClock({
     return () => clearInterval(id);
   }, [now, frozen]);
 
-  return <>{format.dateTime(displayed, DATE_TIME_SECONDS)}</>;
+  return <>{format.dateTime(displayed, options)}</>;
 }
 
 const OFFSET_UNITS = ["years", "months", "days", "hours", "minutes"] as const;

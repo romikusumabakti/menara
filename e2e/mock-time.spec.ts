@@ -66,9 +66,10 @@ async function seedEnvironment(page: Page, mockTimeApiUrl: string | null) {
   return { key, slug: body.data.slug };
 }
 
-async function stubClock(page: Page) {
+async function stubClock(page: Page, clock: typeof CLOCK = CLOCK) {
+  await page.unrouteAll();
   await page.route("**/api/mock-time/get-clock-state**", (route) =>
-    route.fulfill({ json: { success: true, data: CLOCK } })
+    route.fulfill({ json: { success: true, data: clock } })
   );
 }
 
@@ -80,82 +81,105 @@ function topCards(page: Page) {
 }
 
 for (const mode of ["api", "legacy"] as const) {
-  test(`mock time renders Clock, Travel and Advanced cards (${mode})`, async ({
+  test(`mock time renders the Clock and Set date & time cards (${mode})`, async ({
     page,
   }, testInfo) => {
     const { key, slug } = await seedEnvironment(
       page,
       mode === "api" ? "https://api.example.com/clock" : null
     );
-    await stubClock(page);
+    const shot = async (name: string) => {
+      if (!SHOTS) return;
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: `${SHOTS}/${testInfo.project.name}-${mode}-${name}.png`,
+        fullPage: true,
+      });
+    };
 
     for (const locale of ["en", "id"] as const) {
+      await stubClock(page);
       await page.goto(`/${locale}/${key}/${slug}/mock-time`);
       const cards = topCards(page);
-      await expect(cards).toHaveCount(3);
-      const [clock, travel, advanced] = [
-        cards.nth(0),
-        cards.nth(1),
-        cards.nth(2),
-      ];
+      await expect(cards).toHaveCount(2);
+      const [clock, target] = [cards.nth(0), cards.nth(1)];
+      await expect(
+        page.locator("main [data-slot=card] [data-slot=card]")
+      ).toHaveCount(0);
 
-      // Clock: title, mode badge and the actions in the card header.
+      // Clock: Refresh and Reset (mocked) in the header, the step row or
+      // Freeze under the status line.
       const action = clock.locator("[data-slot=card-action]");
       await expect(action.getByRole("button")).toHaveCount(2);
-      // Travel: the date-time picker.
-      await expect(travel.locator(`#mock-time-${mode}-date`)).toBeVisible();
-      // Advanced: collapsed until opened.
-      await expect(
-        advanced.locator("[data-slot=collapsible-trigger]")
-      ).toHaveAttribute("aria-expanded", "false");
-      await expect(advanced.locator(`#${mode}-advance-amount`)).toHaveCount(0);
+      await expect(target.locator(`#mock-time-${mode}-date`)).toBeVisible();
+      // The hero clock is on a 24-hour clock with its zone (`16:30:04 GMT+7`,
+      // `16.30.04 WIB`).
+      await expect(clock.locator("p.text-2xl")).toHaveText(
+        /\b\d{2}[:.]\d{2}[:.]\d{2} \S+$/
+      );
 
       if (locale === "en") {
-        await expect(clock).toContainText("Clock state");
+        await expect(clock).toContainText("Clock");
         await expect(clock).toContainText(
-          mode === "api" ? "Backend API" : "Legacy (SSH)"
+          mode === "api" ? "via Backend API" : "via Legacy (SSH)"
         );
         await expect(action).toContainText("Refresh");
         await expect(action).toContainText("Reset to real time");
-        await expect(advanced).toContainText("Advanced options");
+        await expect(target).toContainText("Set date & time");
       }
 
-      const notice = clock.locator("[data-slot=alert]");
+      if (mode === "api") {
+        // Running clock: Freeze, no step row.
+        await expect(clock.locator("#api-advance-amount")).toHaveCount(0);
+        await expect(
+          clock.getByRole("button", {
+            name: locale === "en" ? "Freeze" : "Bekukan",
+            exact: true,
+          })
+        ).toBeVisible();
+      } else {
+        await expect(clock.locator("#legacy-advance-amount")).toBeVisible();
+      }
+
+      const notice = page.locator("main [data-slot=alert]");
       if (mode === "legacy") {
-        // The legacy notice warns without reading as an error.
-        await expect(notice).toBeVisible();
+        // The legacy notice sits with the action it warns about.
+        await expect(target.locator("[data-slot=alert]")).toBeVisible();
         await expect(notice).not.toHaveClass(/destructive/);
       } else {
         await expect(notice).toHaveCount(0);
       }
+      await shot(locale);
+    }
 
-      if (SHOTS) {
-        await page.screenshot({
-          path: `${SHOTS}/${testInfo.project.name}-${mode}-${locale}.png`,
-          fullPage: true,
-        });
-      }
-
-      await advanced.locator("[data-slot=collapsible-trigger]").click();
-      await expect(advanced.locator(`#${mode}-advance-amount`)).toBeVisible();
+    if (mode === "api") {
+      // Frozen clock: step row and Resume instead of Freeze.
+      await stubClock(page, { ...CLOCK, frozen: true });
+      await page.goto(`/en/${key}/${slug}/mock-time`);
+      const clock = topCards(page).nth(0);
+      await expect(clock.locator("#api-advance-amount")).toBeEnabled();
+      await expect(clock.getByRole("button", { name: "Resume" })).toBeVisible();
+      await shot("en-frozen");
+      await page.goto(`/ar/${key}/${slug}/mock-time`);
       await expect(
-        page.locator("main [data-slot=card] [data-slot=card]")
-      ).toHaveCount(0);
-      if (mode === "api") {
-        // Running clock: Advance waits for a freeze.
-        await expect(advanced.locator("#api-advance-amount")).toBeDisabled();
-      }
-
-      if (SHOTS) {
-        await page.mouse.move(0, 0);
-        await advanced
-          .locator("[data-slot=collapsible-content]")
-          .scrollIntoViewIfNeeded();
-        await page.screenshot({
-          path: `${SHOTS}/${testInfo.project.name}-${mode}-${locale}-advanced.png`,
-          fullPage: true,
-        });
-      }
+        topCards(page).nth(0).locator("#api-advance-amount")
+      ).toBeEnabled();
+      await shot("ar-frozen");
+    } else {
+      // A server clock that reads real time still offers Reset (only Reset
+      // turns NTP back on), as a plain action rather than a red one.
+      await stubClock(page, {
+        ...CLOCK,
+        now: new Date().toISOString(),
+        mocked: false,
+      });
+      await page.goto(`/en/${key}/${slug}/mock-time`);
+      const clock = topCards(page).nth(0);
+      await expect(clock).toContainText("Real time");
+      await expect(
+        clock.getByRole("button", { name: "Reset to real time" })
+      ).not.toHaveClass(/(^|\s)text-destructive(\s|$)/);
+      await shot("en-real");
     }
   });
 }

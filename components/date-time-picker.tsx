@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/popover";
 import { getDateFnsLocale } from "@/lib/date-fns-locale";
 import { browserTimeZone, DATE_ONLY } from "@/lib/format-date";
+import { cn } from "@/lib/utils";
 
 function pad(n: number) {
   return String(n).padStart(2, "0");
@@ -150,6 +151,7 @@ export function DateTimePicker({
   onTimeChange,
   idPrefix,
   disabled,
+  fit = false,
 }: {
   date: Date | undefined;
   hour: number;
@@ -159,6 +161,8 @@ export function DateTimePicker({
   idPrefix: string;
   /** Days the calendar refuses; the caller still validates the value. */
   disabled?: Matcher | Matcher[];
+  /** Size the date field to its content instead of filling the row. */
+  fit?: boolean;
 }) {
   const t = useTranslations("dateTime");
   const locale = useLocale();
@@ -177,8 +181,13 @@ export function DateTimePicker({
   );
 
   return (
-    <FieldGroup className="flex-1 flex-row items-end gap-2">
-      <Field className="flex-1">
+    <FieldGroup
+      className={cn(
+        "flex-row items-end gap-2",
+        fit ? "w-fit [container-type:normal]" : "flex-1"
+      )}
+    >
+      <Field className={fit ? "w-48" : "flex-1"}>
         <FieldLabel htmlFor={`${idPrefix}-date`}>{t("dateLabel")}</FieldLabel>
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger

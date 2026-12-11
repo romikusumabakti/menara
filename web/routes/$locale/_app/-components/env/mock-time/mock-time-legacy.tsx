@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Clock } from "lucide-react";
+import { CalendarClock, TriangleExclamationPoint } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
@@ -7,6 +7,7 @@ import { BrowserZoneHint, DateTimePicker } from "@/components/date-time-picker";
 import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
 import { useEnvPath, useRunToast } from "@/components/run-toasts";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,7 +25,6 @@ import {
   resetClockLegacy,
 } from "@/web/api/mock-time";
 import { AdvanceFields } from "./advance-fields";
-import { AdvancedCard } from "./advanced-card";
 import { ClockCard } from "./clock-card";
 import {
   type AdvanceDirection,
@@ -196,14 +196,30 @@ export function MockTimeLegacy({
         resetting={pendingAction === "reset"}
         onRefresh={() => void refreshClock()}
         onReset={onReset}
+        controls={
+          <AdvanceFields
+            idPrefix="legacy"
+            amount={advanceAmount}
+            unit={advanceUnit}
+            disabled={anyPending}
+            submitting={advancing}
+            onAmountChange={setAdvanceAmount}
+            onUnitChange={setAdvanceUnit}
+            onSubmit={onAdvance}
+          />
+        }
       />
 
       <Card>
         <CardHeader>
-          <CardTitle>{t("travel.title")}</CardTitle>
-          <CardDescription>{t("travel.description")}</CardDescription>
+          <CardTitle>{t("target.title")}</CardTitle>
+          <CardDescription>{t("target.descriptionLegacy")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          <Alert>
+            <TriangleExclamationPoint />
+            <AlertDescription>{t("legacyWarning")}</AlertDescription>
+          </Alert>
           <div className="flex flex-row items-end gap-2 flex-wrap">
             <DateTimePicker
               date={date}
@@ -215,9 +231,10 @@ export function MockTimeLegacy({
                 setMinute(m);
               }}
               idPrefix="mock-time-legacy"
+              fit
             />
             <Button onClick={onTravel} disabled={anyPending}>
-              <Clock data-icon="inline-start" />
+              <CalendarClock data-icon="inline-start" />
               {pendingAction === "travel"
                 ? t("travel.submitting")
                 : t("travel.submit")}
@@ -226,20 +243,6 @@ export function MockTimeLegacy({
           <BrowserZoneHint />
         </CardContent>
       </Card>
-
-      <AdvancedCard>
-        <AdvanceFields
-          idPrefix="legacy"
-          description={t("advance.descriptionLegacy")}
-          amount={advanceAmount}
-          unit={advanceUnit}
-          disabled={anyPending}
-          submitting={advancing}
-          onAmountChange={setAdvanceAmount}
-          onUnitChange={setAdvanceUnit}
-          onSubmit={onAdvance}
-        />
-      </AdvancedCard>
     </div>
   );
 }

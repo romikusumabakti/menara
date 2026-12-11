@@ -3,6 +3,7 @@ import {
   DATE_ONLY,
   DATE_TIME,
   DATE_TIME_SECONDS,
+  DATE_TIME_SECONDS_ZONE,
   formatAuditInstant,
 } from "@/lib/format-date";
 
@@ -20,10 +21,15 @@ describe("format-date", () => {
     expect(fmt(DATE_ONLY)).toBe("Oct 31, 2026");
   });
   it("DATE_TIME adds a short time", () => {
-    expect(fmt(DATE_TIME)).toMatch(/^Oct 31, 2026,? 1:00\sPM$/);
+    expect(fmt(DATE_TIME)).toMatch(/^Oct 31, 2026,? 13:00$/);
   });
   it("DATE_TIME_SECONDS adds seconds", () => {
-    expect(fmt(DATE_TIME_SECONDS)).toMatch(/^Oct 31, 2026,? 1:00:00\sPM$/);
+    expect(fmt(DATE_TIME_SECONDS)).toMatch(/^Oct 31, 2026,? 13:00:00$/);
+  });
+  it("DATE_TIME_SECONDS_ZONE adds the zone", () => {
+    expect(fmt(DATE_TIME_SECONDS_ZONE)).toMatch(
+      /^Oct 31, 2026,? 13:00:00 GMT\+7$/
+    );
   });
 });
 

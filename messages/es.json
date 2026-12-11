@@ -973,7 +973,7 @@
     "failureTitle": "No se pudo simular el tiempo",
     "legacyWarning": "No hay ninguna API de simulación de tiempo configurada; el modo heredado cambia el reloj del servidor y reinicia el backend, así que todo lo demás en ese servidor también verá la hora nueva.",
     "clockState": {
-      "title": "Estado del reloj",
+      "title": "Reloj",
       "mocked": "Simulado",
       "frozen": "Congelado",
       "real": "Tiempo real",
@@ -986,12 +986,12 @@
       "inSync": "Sincronizado con la hora real"
     },
     "target": {
-      "title": "Fecha y hora objetivo",
-      "description": "Viajar salta allí y el reloj sigue corriendo. Congelar lo detiene allí."
+      "title": "Establecer fecha y hora",
+      "description": "Viajar salta allí y el reloj sigue corriendo. Congelar lo detiene allí.",
+      "descriptionLegacy": "Salta a la fecha y hora seleccionadas. El reloj sigue corriendo desde ahí."
     },
     "travel": {
       "title": "Viajar",
-      "description": "Salta a la fecha y hora seleccionadas. El reloj sigue corriendo desde ahí.",
       "submit": "Viajar",
       "submitting": "Viajando…",
       "confirm": "¿Viajar a {dateTime}? El reloj seguirá corriendo desde ahí.",
@@ -1001,9 +1001,8 @@
     },
     "freeze": {
       "title": "Congelar",
-      "description": "Detén el reloj donde está ahora mismo.",
-      "submitAt": "Congelar",
-      "submitNow": "Congelar en la hora actual",
+      "submitAt": "Congelar en",
+      "submitNow": "Congelar",
       "submitting": "Congelando…",
       "confirmAt": "¿Congelar el reloj en {dateTime}?",
       "confirmNow": "¿Congelar el reloj en su hora actual?",
@@ -1013,8 +1012,6 @@
     },
     "advance": {
       "title": "Avanzar",
-      "description": "Desplaza el reloj congelado hacia delante o hacia atrás. Solo disponible mientras está congelado.",
-      "descriptionLegacy": "Desplaza el reloj del servidor backend hacia delante (o hacia atrás) respecto a su hora actual. Reinicia el backend.",
       "amountLabel": "Cantidad",
       "unitLabel": "Unidad",
       "forward": "Hacia delante",
@@ -1029,7 +1026,6 @@
       "confirmLegacy": "¿Avanzar el reloj del servidor backend en {duration} y reiniciar el servicio backend? Todo lo demás que se ejecute en ese servidor también verá la hora nueva.",
       "successTitle": "Reloj avanzado",
       "successDescription": "El reloj está ahora en {dateTime}.",
-      "notFrozen": "El reloj debe estar congelado antes de poder avanzarlo.",
       "amountInvalid": "Introduce una cantidad positiva."
     },
     "reset": {
@@ -1053,7 +1049,14 @@
       "title": "API de simulación de tiempo",
       "description": "Referencia de la API REST para controlar la hora del sistema en entornos de prueba."
     },
-    "advancedOptions": "Opciones avanzadas"
+    "via": "vía {mode}",
+    "resume": {
+      "title": "Reanudar",
+      "submit": "Reanudar",
+      "submitting": "Reanudando…",
+      "confirm": "¿Reanudar el reloj desde {dateTime}? Seguirá corriendo desde ahí.",
+      "successTitle": "Reloj reanudado"
+    }
   },
   "dateTime": {
     "dateLabel": "Fecha",

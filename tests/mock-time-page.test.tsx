@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectRoleProvider } from "@/components/project-role";
+import type { ProjectRole } from "@/lib/permissions";
 import type { EnvironmentWithServers } from "@/web/api/environments";
 import messages from "../messages/en.json";
 
@@ -59,8 +60,10 @@ const clockApi = vi.hoisted(() => {
   };
   const ok = async () => ({ success: true, data: clock }) as const;
   const run = async () => ({ success: true, runId: "run-1" }) as const;
+  const failure = { legacyRead: null as string | null };
   return {
     clock,
+    failure,
     getClockState: vi.fn(ok),
     travelClock: vi.fn(ok),
     freezeClock: vi.fn(ok),
@@ -71,7 +74,10 @@ const clockApi = vi.hoisted(() => {
     resetClockLegacy: vi.fn(run),
     getClockStateLegacyQuery: (id: string) => ({
       queryKey: ["mock-time", "getClockStateLegacy", [id]],
-      queryFn: ok,
+      queryFn: async () =>
+        failure.legacyRead === null
+          ? ok()
+          : ({ success: false, error: failure.legacyRead } as const),
     }),
   };
 });
@@ -200,7 +206,7 @@ describe("mock-time page", () => {
 type Mode = "api" | "legacy";
 
 // A project role that may control the clock.
-const CLOCK_ROLE = "engineer";
+const CLOCK_ROLE: ProjectRole = "engineer";
 
 const environment = {
   id: ENV,
@@ -209,7 +215,7 @@ const environment = {
   services: [{ role: "backend", serviceName: "acme-api" }],
 } as unknown as EnvironmentWithServers;
 
-async function renderClock(mode: Mode) {
+async function renderClock(mode: Mode, role: ProjectRole = CLOCK_ROLE) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -221,7 +227,7 @@ async function renderClock(mode: Mode) {
     root?.render(
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ProjectRoleProvider role={CLOCK_ROLE}>
+          <ProjectRoleProvider role={role}>
             <Form environment={environment} />
           </ProjectRoleProvider>
         </IntlProvider>
@@ -252,10 +258,6 @@ async function click(button: HTMLElement) {
   });
 }
 
-async function openAdvanced(el: HTMLElement) {
-  await click(buttonNamed(el, messages.mockTime.advancedOptions));
-}
-
 const cards = (el: HTMLElement) =>
   [...el.querySelectorAll<HTMLElement>("[data-slot=card]")].filter(
     (card) => !card.parentElement?.closest("[data-slot=card]")
@@ -267,34 +269,79 @@ describe("mock-time clock forms", () => {
   beforeEach(() => {
     clockApi.clock.mocked = true;
     clockApi.clock.frozen = false;
+    clockApi.failure.legacyRead = null;
     vi.clearAllMocks();
   });
 
+  const buttonNames = (el: HTMLElement) =>
+    [...el.querySelectorAll("button")].map((b) => b.textContent?.trim());
+
+  it("legacy reset stays offered, subdued, when the server clock reads real time", async () => {
+    // Only Reset turns NTP back on, and a clock within the drift threshold
+    // may still have NTP off (a small step, a failed run).
+    clockApi.clock.mocked = false;
+    const el = await renderClock("legacy");
+    const reset = buttonNamed(el, messages.mockTime.reset.submit);
+    expect(reset.className.split(/\s+/)).not.toContain("text-destructive");
+  });
+
+  it("API resume travels to the freshly read instant", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    // Someone else stepped the shared clock since this tab read it.
+    clockApi.getClockState.mockResolvedValueOnce({
+      success: true,
+      data: { now: "2026-12-11T08:00:00.000Z", mocked: true, frozen: true },
+    });
+    await click(buttonNamed(el, messages.mockTime.resume.submit));
+    expect(clockApi.travelClock).toHaveBeenLastCalledWith(
+      ENV,
+      "2026-12-11T08:00:00.000Z"
+    );
+  });
+
+  it("legacy reset offered when the clock read fails", async () => {
+    clockApi.failure.legacyRead = "ssh";
+    const el = await renderClock("legacy");
+    expect(buttonNames(el)).toContain(messages.mockTime.reset.submit);
+  });
+
+  it("status line for a frozen mocked clock", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    const [clock] = cards(el);
+    const status = clock?.querySelector("[data-slot=clock-status]");
+    expect(status?.textContent).toContain(messages.mockTime.clockState.mocked);
+    expect(status?.textContent).toContain(messages.mockTime.clockState.frozen);
+    expect(clock?.querySelector("[data-slot=badge]")).toBeNull();
+  });
+
+  it("status line for a real clock says only real time", async () => {
+    clockApi.clock.mocked = false;
+    const el = await renderClock("api");
+    const status = cards(el)[0]?.querySelector("[data-slot=clock-status]");
+    expect(status?.textContent).toBe(messages.mockTime.clockState.real);
+  });
+
+  it("the hero clock shows its zone on a 24-hour clock", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    expect(cards(el)[0]?.textContent).toContain("Dec 10, 2026, 08:00:00 UTC");
+  });
+
   for (const mode of ["api", "legacy"] as const) {
-    it(`no card inside a card (${mode})`, async () => {
+    it(`mode shown as text (${mode})`, async () => {
       const el = await renderClock(mode);
-      await openAdvanced(el);
-      expect(el.querySelector("[data-slot=card] [data-slot=card]")).toBeNull();
-      expect(cards(el)).toHaveLength(3);
+      expect(cards(el)[0]?.textContent).toContain(
+        `via ${mode === "api" ? messages.mockTime.modeApi : messages.mockTime.modeLegacy}`
+      );
     });
 
-    it(`renders Clock, Travel and Advanced cards in order (${mode})`, async () => {
+    it(`two cards, no card inside a card (${mode})`, async () => {
       const el = await renderClock(mode);
-      const [clock, travel, advanced] = cards(el);
-      expect(clock?.textContent).toContain(messages.mockTime.clockState.title);
-      expect(clock?.textContent).toContain(
-        mode === "api"
-          ? messages.mockTime.modeApi
-          : messages.mockTime.modeLegacy
-      );
-      expect(travel?.querySelector("[id$=-date]")).not.toBeNull();
-      expect(advanced?.textContent).toContain(
-        messages.mockTime.advancedOptions
-      );
-      // Advanced starts collapsed.
-      expect(advanced?.textContent).not.toContain(
-        messages.mockTime.advance.amountLabel
-      );
+      expect(el.querySelector("[data-slot=card] [data-slot=card]")).toBeNull();
+      expect(cards(el)).toHaveLength(2);
+      expect(cards(el)[1]?.querySelector("[id$=-date]")).not.toBeNull();
     });
 
     it(`clock card actions (${mode})`, async () => {
@@ -302,7 +349,6 @@ describe("mock-time clock forms", () => {
       const action = cards(el)[0]?.querySelector<HTMLElement>(
         "[data-slot=card-action]"
       );
-      expect(action).not.toBeNull();
       const names = [...(action?.querySelectorAll("button") ?? [])].map((b) =>
         b.textContent?.trim()
       );
@@ -311,11 +357,80 @@ describe("mock-time clock forms", () => {
         messages.mockTime.reset.submit,
       ]);
     });
+
+    it(`set date card title is shared (${mode})`, async () => {
+      const el = await renderClock(mode);
+      expect(
+        cards(el)[1]?.querySelector("[data-slot=card-title]")?.textContent
+      ).toBe(messages.mockTime.target.title);
+    });
+
+    it(`the date field is not stretched (${mode})`, async () => {
+      const el = await renderClock(mode);
+      const field = el
+        .querySelector("[id$=-date]")
+        ?.closest("[data-slot=field]");
+      expect(field?.className).not.toContain("flex-1");
+      // A size-contained (`@container`) group would size its content to 0
+      // and let the buttons cover the date.
+      const group = field?.closest("[data-slot=field-group]");
+      expect(group?.className).toContain("[container-type:normal]");
+    });
+
+    it(`step row disabled without clock control (${mode})`, async () => {
+      clockApi.clock.frozen = true;
+      const el = await renderClock(mode, "viewer");
+      expect(buttonNamed(el, messages.mockTime.advance.forward).disabled).toBe(
+        true
+      );
+    });
   }
+
+  it("running API clock offers Freeze, not Step", async () => {
+    const el = await renderClock("api");
+    const clock = cards(el)[0] as HTMLElement;
+    expect(buttonNamed(clock, messages.mockTime.freeze.submitNow)).toBeTruthy();
+    expect(el.querySelector("#api-advance-amount")).toBeNull();
+    expect(buttonNames(el)).not.toContain(messages.mockTime.resume.submit);
+  });
+
+  it("frozen API clock offers Step and Resume", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    const clock = cards(el)[0] as HTMLElement;
+    expect(
+      clock.querySelector<HTMLInputElement>("#api-advance-amount")?.disabled
+    ).toBe(false);
+    expect(buttonNamed(clock, messages.mockTime.advance.forward).disabled).toBe(
+      false
+    );
+    expect(buttonNamed(clock, messages.mockTime.resume.submit)).toBeTruthy();
+    expect(buttonNames(clock)).not.toContain(
+      messages.mockTime.freeze.submitNow
+    );
+  });
+
+  it("resume travels to the frozen instant", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    await click(buttonNamed(el, messages.mockTime.resume.submit));
+    expect(clockApi.travelClock).toHaveBeenLastCalledWith(
+      ENV,
+      "2026-12-10T08:00:00.000Z"
+    );
+  });
+
+  it("legacy shows Step always and no Freeze", async () => {
+    const el = await renderClock("legacy");
+    const clock = cards(el)[0] as HTMLElement;
+    expect(clock.querySelector("#legacy-advance-amount")).not.toBeNull();
+    expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitAt);
+    expect(buttonNames(el)).not.toContain(messages.mockTime.freeze.submitNow);
+  });
 
   it("legacy notice is not destructive", async () => {
     const el = await renderClock("legacy");
-    const content = cards(el)[0]?.querySelector("[data-slot=card-content]");
+    const content = cards(el)[1]?.querySelector("[data-slot=card-content]");
     const notice = content?.firstElementChild as HTMLElement | null;
     expect(notice?.dataset.slot).toBe("alert");
     expect(notice?.textContent).toContain(messages.mockTime.legacyWarning);
@@ -328,48 +443,7 @@ describe("mock-time clock forms", () => {
     expect(el.querySelector("[data-slot=alert]")).toBeNull();
   });
 
-  it("advance disabled while running", async () => {
-    const el = await renderClock("api");
-    await openAdvanced(el);
-    const amount = el.querySelector<HTMLInputElement>("#api-advance-amount");
-    expect(amount?.disabled).toBe(true);
-    expect(buttonNamed(el, messages.mockTime.advance.forward).disabled).toBe(
-      true
-    );
-    expect(buttonNamed(el, messages.mockTime.advance.backward).disabled).toBe(
-      true
-    );
-    const descriptions = [
-      ...el.querySelectorAll("[data-slot=field-description]"),
-    ].map((d) => d.textContent);
-    expect(descriptions).toContain(messages.mockTime.advance.notFrozen);
-  });
-
-  it("advance enabled while frozen", async () => {
-    clockApi.clock.frozen = true;
-    const el = await renderClock("api");
-    await openAdvanced(el);
-    expect(
-      el.querySelector<HTMLInputElement>("#api-advance-amount")?.disabled
-    ).toBe(false);
-    expect(buttonNamed(el, messages.mockTime.advance.forward).disabled).toBe(
-      false
-    );
-    expect(el.textContent).not.toContain(messages.mockTime.advance.notFrozen);
-  });
-
-  it("legacy has no freeze", async () => {
-    const el = await renderClock("legacy");
-    await openAdvanced(el);
-    const names = [...el.querySelectorAll("button")].map((b) =>
-      b.textContent?.trim()
-    );
-    expect(names).not.toContain(messages.mockTime.freeze.submitAt);
-    expect(names).not.toContain(messages.mockTime.freeze.submitNow);
-  });
-
-  it("API travel, freeze, advance and reset send the same payloads", async () => {
-    clockApi.clock.frozen = true;
+  it("API travel and freeze send the same payloads", async () => {
     const el = await renderClock("api");
     await click(buttonNamed(el, messages.mockTime.travel.submit));
     expect(clockApi.travelClock).toHaveBeenCalledWith(
@@ -381,9 +455,13 @@ describe("mock-time clock forms", () => {
       ENV,
       expect.stringMatching(ISO_MINUTE)
     );
-    await openAdvanced(el);
     await click(buttonNamed(el, messages.mockTime.freeze.submitNow));
     expect(clockApi.freezeClock).toHaveBeenLastCalledWith(ENV, null);
+  });
+
+  it("API step and reset send the same payloads", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
     await click(buttonNamed(el, messages.mockTime.advance.forward));
     expect(clockApi.advanceClock).toHaveBeenLastCalledWith(ENV, "PT1H");
     await click(buttonNamed(el, messages.mockTime.advance.backward));
@@ -408,7 +486,6 @@ describe("mock-time clock forms", () => {
       ENV,
       expect.stringMatching(ISO_MINUTE)
     );
-    await openAdvanced(el);
     await click(buttonNamed(el, messages.mockTime.advance.forward));
     expect(clockApi.advanceClockLegacy).toHaveBeenLastCalledWith(ENV, "PT1H");
     await click(buttonNamed(el, messages.mockTime.advance.backward));

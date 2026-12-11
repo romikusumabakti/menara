@@ -973,7 +973,7 @@
     "failureTitle": "模拟时间失败",
     "legacyWarning": "未配置时间模拟 API — 旧版模式会更改服务器时钟并重启后端，该服务器上的其他程序也会看到新时间。",
     "clockState": {
-      "title": "时钟状态",
+      "title": "时钟",
       "mocked": "已模拟",
       "frozen": "已冻结",
       "real": "真实时间",
@@ -986,12 +986,12 @@
       "inSync": "与真实时间一致"
     },
     "target": {
-      "title": "目标日期和时间",
-      "description": "时间旅行会跳转到该时间并继续运行；冻结会让时钟停在该时间。"
+      "title": "设置日期和时间",
+      "description": "时间旅行会跳转到该时间并继续运行；冻结会让时钟停在该时间。",
+      "descriptionLegacy": "跳转到所选日期和时间。时钟将从该时间继续运行。"
     },
     "travel": {
       "title": "时间旅行",
-      "description": "跳转到所选日期和时间。时钟将从该时间继续运行。",
       "submit": "旅行",
       "submitting": "处理中…",
       "confirm": "旅行到 {dateTime}？时钟将从那里继续运行。",
@@ -1001,9 +1001,8 @@
     },
     "freeze": {
       "title": "冻结",
-      "description": "让时钟停在当前时间。",
-      "submitAt": "冻结",
-      "submitNow": "在当前时间冻结",
+      "submitAt": "冻结于",
+      "submitNow": "冻结",
       "submitting": "冻结中…",
       "confirmAt": "在 {dateTime} 冻结时钟？",
       "confirmNow": "在当前时间冻结时钟？",
@@ -1013,8 +1012,6 @@
     },
     "advance": {
       "title": "推进",
-      "description": "将冻结的时钟向前或向后移动。仅在冻结时可用。",
-      "descriptionLegacy": "将后端服务器时钟相对于当前时间向前（或向后）移动。将重启后端。",
       "amountLabel": "数量",
       "unitLabel": "单位",
       "forward": "向前",
@@ -1029,7 +1026,6 @@
       "confirmLegacy": "将后端服务器时钟推进 {duration} 并重启后端服务？该服务器上的其他服务也将看到新时间。",
       "successTitle": "时钟已推进",
       "successDescription": "时钟现在在 {dateTime}。",
-      "notFrozen": "时钟必须先冻结才能推进。",
       "amountInvalid": "请输入正数。"
     },
     "reset": {
@@ -1053,7 +1049,14 @@
       "title": "时间模拟 API",
       "description": "用于在测试环境中控制系统时间的 REST API 参考。"
     },
-    "advancedOptions": "高级选项"
+    "via": "通过 {mode}",
+    "resume": {
+      "title": "恢复",
+      "submit": "恢复",
+      "submitting": "正在恢复…",
+      "confirm": "从 {dateTime} 恢复时钟？时钟将从该时间继续运行。",
+      "successTitle": "时钟已恢复"
+    }
   },
   "dateTime": {
     "dateLabel": "日期",

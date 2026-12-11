@@ -487,38 +487,31 @@ describe("mock-time clock forms", () => {
       expect(cards(el)[0]?.querySelector("[id$=-date]")).not.toBeNull();
     });
 
-    it(`Travel sits in the Clock card, before the step and freeze controls (${mode})`, async () => {
-      // QA travel most: the primary action comes right after the clock's
-      // state, the state-driven controls after it.
-      for (const frozen of [false, true]) {
+    // Legacy has no frozen state: its step row always shows.
+    for (const frozen of mode === "api" ? [false, true] : [false]) {
+      it(`Travel sits in the Clock card, before the ${frozen || mode === "legacy" ? "step" : "freeze"} controls (${mode})`, async () => {
+        // QA travel most: the primary action comes right after the clock's
+        // state, the state-driven controls after it.
         clockApi.clock.frozen = frozen;
         const el = await renderClock(mode);
-        const [clock] = cards(el);
-        expect(clock?.textContent).toContain(
-          messages.mockTime.clockState.title
-        );
-        const travel = buttonNamed(
-          clock as HTMLElement,
-          messages.mockTime.travel.submit
-        );
-        const step = clock?.querySelector(`#${mode}-advance-amount`);
+        const clock = cards(el)[0] as HTMLElement;
+        expect(clock.textContent).toContain(messages.mockTime.clockState.title);
+        const travel = buttonNamed(clock, messages.mockTime.travel.submit);
         const later =
-          step ??
-          buttonNamed(clock as HTMLElement, messages.mockTime.freeze.submitNow);
+          clock.querySelector(`#${mode}-advance-amount`) ??
+          buttonNamed(clock, messages.mockTime.freeze.submitNow);
         expect(
           travel.compareDocumentPosition(later) &
             Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy();
         // And after the clock's status line.
-        const status = clock?.querySelector("[data-slot=clock-status]");
+        const status = clock.querySelector("[data-slot=clock-status]");
         expect(
           (status?.compareDocumentPosition(travel) ?? 0) &
             Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy();
-        act(() => root?.unmount());
-        container?.remove();
-      }
-    });
+      });
+    }
 
     it(`Travel is still offered when the clock read fails (${mode})`, async () => {
       if (mode === "api") {
@@ -559,7 +552,7 @@ describe("mock-time clock forms", () => {
         ...(clock?.querySelectorAll("[data-slot=card-title]") ?? []),
       ].map((n) => n.textContent);
       expect(titles).not.toContain(messages.mockTime.target.title);
-      const heading = [...(clock?.querySelectorAll("h3") ?? [])].find(
+      const heading = [...(clock?.querySelectorAll("h2") ?? [])].find(
         (n) => n.textContent === messages.mockTime.target.title
       );
       expect(heading).toBeTruthy();

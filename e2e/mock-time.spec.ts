@@ -118,6 +118,15 @@ for (const mode of ["api", "legacy"] as const) {
       const action = clock.locator("[data-slot=card-action]");
       await expect(action.getByRole("button")).toHaveCount(2);
       await expect(target.locator(`#mock-time-${mode}-date`)).toBeVisible();
+      // The hero clock: a 24-hour time (`16:30:04`, `16.30.04`) over its date
+      // and zone (`Thu, Dec 24, 2026, GMT+7`, `Kam, 24 Des 2026, WIB`).
+      await expect(clock.locator("[data-slot=clock-time]")).toHaveText(
+        /^\d{2}[:.]\d{2}[:.]\d{2}$/
+      );
+      await expect(clock.locator("[data-slot=clock-date]")).toHaveText(
+        /2026.*\S$/
+      );
+      // Measured on the loaded clock, not the skeleton.
       const travel = target.getByRole("button", {
         name: "Travel",
         exact: true,
@@ -136,14 +145,6 @@ for (const mode of ["api", "legacy"] as const) {
         await later.boundingBox(),
       ];
       expect(travelBox?.y ?? 0).toBeLessThan(laterBox?.y ?? 0);
-      // The hero clock: a 24-hour time (`16:30:04`, `16.30.04`) over its date
-      // and zone (`Thu, Dec 24, 2026, GMT+7`, `Kam, 24 Des 2026, WIB`).
-      await expect(clock.locator("[data-slot=clock-time]")).toHaveText(
-        /^\d{2}[:.]\d{2}[:.]\d{2}$/
-      );
-      await expect(clock.locator("[data-slot=clock-date]")).toHaveText(
-        /2026.*\S$/
-      );
       // The header's action lines up with the cards' right edge.
       const docs = await page
         .getByRole("button", {

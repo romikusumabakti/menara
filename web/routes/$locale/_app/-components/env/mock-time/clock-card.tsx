@@ -192,9 +192,9 @@ export function SetDateTime({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 id={headingId} className="text-sm font-medium">
+        <h2 id={headingId} className="text-sm font-medium">
           {t("target.title")}
-        </h3>
+        </h2>
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       <div className="flex flex-row flex-wrap items-end gap-2">{children}</div>

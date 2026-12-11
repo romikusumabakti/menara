@@ -199,6 +199,22 @@ describe("creator labels", () => {
     expect(by("c.sql.gz")).toBe("—");
     expect(by("d.sql.gz")).toBe("Casey Rivera");
   });
+
+  it("gives source labels an avatar-sized icon", async () => {
+    await render(
+      [
+        entry("a.sql.gz", { source: "pre-deploy" }),
+        entry("b.sql.gz", { source: "external" }),
+      ],
+      []
+    );
+    expect(
+      rowOf("a.sql.gz")?.querySelector("[data-source-icon]")
+    ).not.toBeNull();
+    expect(
+      rowOf("b.sql.gz")?.querySelector("[data-source-icon]")
+    ).not.toBeNull();
+  });
 });
 
 describe("row tools", () => {

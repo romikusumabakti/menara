@@ -3,7 +3,9 @@ import type { RowSelectionState } from "@tanstack/react-table";
 import {
   ArchiveArrowUp,
   DatabaseBackup,
+  HardDrive,
   ListChecks,
+  Rocket,
   Trash,
 } from "lucide-react";
 import * as React from "react";
@@ -92,6 +94,28 @@ function BackupName({ name }: { name: string }) {
         size="icon-xs"
         className={ROW_TOOL_CLASS}
       />
+    </span>
+  );
+}
+
+// A creator that is not a person (a deploy, a file made outside Menara): an
+// avatar-sized icon so the label lines up with the user names around it.
+function SourceLabel({
+  icon: Icon,
+  label,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+}) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+      <span
+        data-source-icon
+        className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted"
+      >
+        <Icon className="size-3" />
+      </span>
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -278,18 +302,10 @@ export function BackupList({
         cell: ({ row }) => {
           const { source, createdBy } = row.original;
           if (source === "pre-deploy") {
-            return (
-              <span className="text-sm text-muted-foreground">
-                {t("sourcePreDeploy")}
-              </span>
-            );
+            return <SourceLabel icon={Rocket} label={t("sourcePreDeploy")} />;
           }
           if (source === "external") {
-            return (
-              <span className="text-sm text-muted-foreground">
-                {t("sourceExternal")}
-              </span>
-            );
+            return <SourceLabel icon={HardDrive} label={t("sourceExternal")} />;
           }
           return createdBy ? (
             <UserName

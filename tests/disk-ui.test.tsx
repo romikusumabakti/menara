@@ -221,6 +221,19 @@ describe("DiskBanner Check now", () => {
       b.textContent?.includes(messages.disk.checkNow)
     );
 
+  it("keeps a critical banner's description muted; only the title is red", async () => {
+    await render(
+      <DiskBanner servers={[{ id: "s3", name: "web-3", disk: CRITICAL }]} />
+    );
+    const banner = document.querySelector('[data-disk-banner="critical"]');
+    expect(banner?.className).toContain(
+      "*:data-[slot=alert-description]:text-muted-foreground"
+    );
+    expect(banner?.className).not.toContain(
+      "*:data-[slot=alert-description]:text-destructive/90"
+    );
+  });
+
   it("offers a check per affected server and calls the route", async () => {
     api.checkDisk.mockResolvedValue(OK);
     await render(<DiskBanner servers={servers} />);

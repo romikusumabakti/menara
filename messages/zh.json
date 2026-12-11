@@ -369,6 +369,7 @@
     "buildsEmpty": "尚未收到 {branch} 的构建。",
     "byAuto": "自动",
     "byAutoUser": "自动 · {user}",
+    "byAutoAppUser": "自动 · <user>{name}</user>",
     "userUnknown": "未知",
     "deployDisabled": "部署已禁用：{{APP_NAME}} 未配置部署镜像仓库。",
     "noPreviousDeploy": "没有可回滚的上一次成功部署。",

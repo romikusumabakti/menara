@@ -369,6 +369,7 @@
     "buildsEmpty": "No builds received for {branch} yet.",
     "byAuto": "auto",
     "byAutoUser": "auto · {user}",
+    "byAutoAppUser": "auto · <user>{name}</user>",
     "userUnknown": "Unknown",
     "deployDisabled": "Deploying is disabled: {{APP_NAME}} has no deploy registry configured.",
     "noPreviousDeploy": "There is no previous successful deploy to roll back to.",

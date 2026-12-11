@@ -972,6 +972,8 @@
     "modeLegacy": "Legacy (SSH)",
     "failureTitle": "Gagal mock waktu",
     "legacyWarning": "Tidak ada API mock waktu — mode legacy mengubah jam server dan me-restart backend, jadi semua hal lain di server itu ikut melihat waktu baru.",
+    "legacyTitle": "Mode legacy",
+    "setUpApi": "Siapkan API",
     "clockState": {
       "title": "Clock",
       "mocked": "Di-mock",

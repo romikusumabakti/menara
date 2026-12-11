@@ -122,7 +122,9 @@ for (const mode of ["api", "legacy"] as const) {
       );
       // The header's action lines up with the cards' right edge.
       const docs = await page
-        .getByRole("button", { name: locale === "en" ? "API docs" : /API/ })
+        .getByRole("button", {
+          name: locale === "en" ? "API docs" : "Dokumentasi API",
+        })
         .boundingBox();
       const card = await clock.boundingBox();
       expect(
@@ -166,6 +168,11 @@ for (const mode of ["api", "legacy"] as const) {
           page.locator("main [data-slot=card] [data-slot=alert]")
         ).toHaveCount(0);
         await expect(notice).not.toHaveClass(/destructive/);
+        // Titled, with the way out: set up the clock API in settings.
+        await expect(notice.locator("[data-slot=alert-title]")).toBeVisible();
+        await expect(
+          notice.locator("[data-slot=alert-action] a")
+        ).toHaveAttribute("href", new RegExp(`/${slug}/settings\\?tab=mail$`));
       } else {
         await expect(notice).toHaveCount(0);
       }
@@ -200,6 +207,64 @@ for (const mode of ["api", "legacy"] as const) {
         clock.getByRole("button", { name: "Resync with NTP" })
       ).not.toHaveClass(/(^|\s)text-destructive(\s|$)/);
       await shot("en-real");
+      // Its confirm dialog is worded like the button.
+      await clock.getByRole("button", { name: "Resync with NTP" }).click();
+      const confirm = page.getByRole("alertdialog");
+      await expect(confirm.getByRole("heading")).toHaveText("Resync with NTP");
+      await expect(
+        confirm.getByRole("button", { name: "Resync with NTP" })
+      ).toBeVisible();
+      await confirm.getByRole("button", { name: "Cancel" }).click();
     }
   });
 }
+
+test("API docs open at the top, with the header in view", async ({
+  page,
+}, testInfo) => {
+  const { key, slug } = await seedEnvironment(page, null);
+  await stubClock(page);
+  await page.goto(`/en/${key}/${slug}/mock-time`);
+  const trigger = page.getByRole("button", { name: "API docs" });
+
+  // Mouse and keyboard: opening must not focus the first copy button deep
+  // in the docs, which scrolled them down.
+  for (const open of ["click", "keyboard"] as const) {
+    if (open === "click") await trigger.click();
+    else {
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+    }
+    const sheet = page.getByRole("dialog", { name: "Time Mocking API" });
+    await expect(sheet).toBeVisible();
+    // The title shows once, in the header, not again as the doc's H1.
+    await expect(
+      sheet.getByText("Time Mocking API", { exact: true })
+    ).toHaveCount(1);
+    // Give a late focus or scroll a chance to land before reading it.
+    await page.waitForTimeout(300);
+    const scrolled = await sheet.evaluate((el) =>
+      Math.max(
+        el.scrollTop,
+        ...[...el.querySelectorAll("*")].map((child) => child.scrollTop)
+      )
+    );
+    expect(scrolled).toBe(0);
+    // The docs region takes focus, so the keyboard scrolls it at once.
+    const body = sheet.locator("[data-slot=sheet-body]");
+    await expect(body).toBeFocused();
+    if (SHOTS && open === "click") {
+      await page.screenshot({
+        path: `${SHOTS}/${testInfo.project.name}-docs.png`,
+      });
+    }
+    // Scrolling the docs keeps the title and Close in view.
+    await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(
+      sheet.getByRole("heading", { level: 2 }).first()
+    ).toBeInViewport();
+    await expect(sheet.getByRole("button", { name: "Close" })).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  }
+});

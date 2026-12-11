@@ -472,6 +472,20 @@ describe("mock-time clock forms", () => {
     });
   }
 
+  it("step row is one button group in fixed left-to-right order", async () => {
+    clockApi.clock.frozen = true;
+    const el = await renderClock("api");
+    const group = el.querySelector<HTMLElement>("[data-slot=button-group]");
+    expect(group?.closest("fieldset")?.getAttribute("dir")).toBe("ltr");
+    const order = [
+      ...(group?.querySelectorAll<HTMLElement>("button, input") ?? []),
+    ].map((n) => n.id || n.textContent?.trim());
+    expect(order[0]).toBe(messages.mockTime.advance.backward);
+    expect(order).toContain("api-advance-amount");
+    expect(order).toContain("api-advance-unit");
+    expect(order.at(-1)).toBe(messages.mockTime.advance.forward);
+  });
+
   it("running API clock offers Freeze, not Step", async () => {
     const el = await renderClock("api");
     const clock = cards(el)[0] as HTMLElement;

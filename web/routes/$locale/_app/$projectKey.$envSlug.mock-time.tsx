@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ServerCog } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,7 @@ function MockTimePage() {
   const backend = findService(environment, "backend");
   if (!backend) {
     return (
-      <>
+      <Page>
         {header}
         <Empty className="border border-dashed">
           <EmptyHeader>
@@ -86,16 +87,27 @@ function MockTimePage() {
             ) : undefined}
           </EmptyContent>
         </Empty>
-      </>
+      </Page>
     );
   }
 
   return (
-    <>
+    <Page>
       {header}
-      <div className="w-full max-w-4xl">
-        <MockTime environment={environment} />
-      </div>
-    </>
+      <MockTime environment={environment} />
+    </Page>
+  );
+}
+
+// One column for the header and the content, so the header's action lines up
+// with the cards' right edge.
+function Page({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-slot="mock-time-page"
+      className="flex w-full max-w-4xl flex-col gap-6"
+    >
+      {children}
+    </div>
   );
 }

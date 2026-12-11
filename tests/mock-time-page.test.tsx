@@ -188,6 +188,39 @@ describe("mock-time page", () => {
     expect(el.textContent).not.toContain(messages.mockTime.noBackend);
   });
 
+  it("header and clock share one width", async () => {
+    state.role = "engineer";
+    state.services = [{ role: "backend", serviceName: "acme-api" }];
+    const el = await renderPage();
+    const page = el.querySelector("[data-slot=mock-time-page]");
+    expect(page?.querySelector("h1")?.textContent).toBe(
+      messages.mockTime.title
+    );
+    expect(page?.textContent).toContain("clock-form");
+  });
+
+  it("header and the no-backend notice share one width", async () => {
+    state.role = "engineer";
+    state.services = [];
+    const el = await renderPage();
+    const page = el.querySelector("[data-slot=mock-time-page]");
+    expect(page?.querySelector("h1")).not.toBeNull();
+    expect(page?.textContent).toContain(messages.mockTime.noBackend);
+  });
+
+  it("the loading skeleton has the page's one column and two cards", async () => {
+    const { MockTimePending } = await import(
+      "@/web/routes/$locale/_app/-components/env/skeletons"
+    );
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root?.render(<MockTimePending />));
+    const page = container.querySelector("[data-slot=mock-time-page]");
+    expect(page).not.toBeNull();
+    expect(page?.querySelectorAll(":scope > [data-slot=card]")).toHaveLength(2);
+  });
+
   it("words the NTP resync label in every locale", () => {
     for (const locale of ["ar", "en", "es", "id", "zh"]) {
       const own = JSON.parse(readFileSync(`messages/${locale}.json`, "utf8"));

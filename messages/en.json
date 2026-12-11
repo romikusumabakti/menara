@@ -968,8 +968,6 @@
     "subtitle": "Override the clock used by {name} for testing.",
     "modeApi": "Backend API",
     "modeLegacy": "Legacy (SSH)",
-    "submit": "Apply",
-    "submitting": "Applying…",
     "failureTitle": "Failed to mock time",
     "legacyWarning": "No time-mocking API configured — legacy mode changes the server clock and restarts the backend, so everything else on that server sees the new time too.",
     "clockState": {

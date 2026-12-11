@@ -968,8 +968,6 @@
     "subtitle": "Sobrescribe el reloj que usa {name} para hacer pruebas.",
     "modeApi": "API del backend",
     "modeLegacy": "Heredado (SSH)",
-    "submit": "Aplicar",
-    "submitting": "Aplicando…",
     "failureTitle": "No se pudo simular el tiempo",
     "legacyWarning": "No hay ninguna API de simulación de tiempo configurada; el modo heredado cambia el reloj del servidor y reinicia el backend, así que todo lo demás en ese servidor también verá la hora nueva.",
     "clockState": {

@@ -139,55 +139,46 @@ export function IssuesPending() {
 }
 
 export function MockTimePending() {
-  // The three mock-time cards: Clock, Travel, Advanced (collapsed).
+  // The page's one column: header, then the Clock and Set date & time cards.
   return (
-    <>
+    <div
+      data-slot="mock-time-page"
+      className="flex w-full max-w-4xl flex-col gap-6"
+    >
       <PageHeaderSkeleton />
-      <div className="flex w-full max-w-4xl flex-col gap-6">
-        <Card>
-          <CardHeader className="grid-cols-[1fr_auto]">
-            <div className="flex items-center gap-2">
-              <Skeleton className="size-4 rounded-sm" />
-              <Skeleton className="h-5 w-24" />
-              <Skeleton className="h-5 w-24 rounded-full" />
-            </div>
-            <div className="flex gap-2">
-              <Skeleton className="h-7 w-20" />
-              <Skeleton className="h-7 w-36" />
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <Skeleton className="h-8 w-64" />
-            <div className="flex gap-2">
-              <Skeleton className="h-5 w-16 rounded-full" />
-              <Skeleton className="h-5 w-16 rounded-full" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-4 w-80" />
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex flex-row items-end gap-2 flex-wrap">
-              <Skeleton className="h-8 w-48" />
-              <Skeleton className="h-8 w-24" />
-              <Skeleton className="h-8 w-24" />
-            </div>
-            <Skeleton className="h-4 w-56" />
-          </CardContent>
-        </Card>
-
-        <Card className="gap-0 py-0">
-          <div className="flex items-center gap-2 px-6 py-4">
+      <Card>
+        <CardHeader className="grid-cols-[1fr_auto]">
+          <div className="flex items-center gap-2">
             <Skeleton className="size-4 rounded-sm" />
-            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-5 w-24" />
           </div>
-        </Card>
-      </div>
-    </>
+          <div className="flex gap-2">
+            <Skeleton className="h-7 w-20" />
+            <Skeleton className="h-7 w-36" />
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <Skeleton className="h-10 w-48" />
+          <Skeleton className="h-4 w-56" />
+          <Skeleton className="h-5 w-40" />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-4 w-80" />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-row items-end gap-2 flex-wrap">
+            <Skeleton className="h-8 w-48" />
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-24" />
+          </div>
+          <Skeleton className="h-4 w-56" />
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 

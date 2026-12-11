@@ -98,6 +98,30 @@ function BackupName({ name }: { name: string }) {
   );
 }
 
+// When a backup was written: the absolute time is the data here (which
+// restore point), the relative one rides in the tooltip. Its own component so
+// the relative clock's ticks re-render only these cells, not the whole table.
+function ModifiedTime({ date }: { date: string }) {
+  const format = useFormatter();
+  const relativeTime = useRelativeTimeText();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <time
+            dateTime={date}
+            data-backup-modified
+            className="whitespace-nowrap tabular-nums text-muted-foreground"
+          />
+        }
+      >
+        {format.dateTime(new Date(date), DATE_TIME)}
+      </TooltipTrigger>
+      <TooltipContent>{relativeTime(date)}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 // A creator that is not a person (a deploy, a file made outside Menara): an
 // avatar-sized icon so the label lines up with the user names around it.
 function SourceLabel({
@@ -153,7 +177,6 @@ export function BackupList({
   const totalBytes = backups.reduce((sum, b) => sum + b.size, 0);
   const db = findService(environment, "db");
   const folderMount = backupFolderMount(db?.server.disk, db?.dbBackupPath);
-  const relativeTime = useRelativeTimeText();
 
   // "Select older backups" answers the low-disk alert: it shows while the
   // backup folder's mount is low and picks every file but each database's
@@ -329,26 +352,7 @@ export function BackupList({
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colModified")} />
         ),
-        // The absolute time is the data here (which restore point); the
-        // relative one rides in the tooltip.
-        cell: ({ row }) => (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <time
-                  dateTime={row.original.modifiedAt}
-                  data-backup-modified
-                  className="whitespace-nowrap tabular-nums text-muted-foreground"
-                />
-              }
-            >
-              {format.dateTime(new Date(row.original.modifiedAt), DATE_TIME)}
-            </TooltipTrigger>
-            <TooltipContent>
-              {relativeTime(row.original.modifiedAt)}
-            </TooltipContent>
-          </Tooltip>
-        ),
+        cell: ({ row }) => <ModifiedTime date={row.original.modifiedAt} />,
       },
       {
         accessorKey: "size",
@@ -415,7 +419,6 @@ export function BackupList({
       tCommon,
       tRestore,
       format,
-      relativeTime,
       canRestore,
       canBackup,
       environment.id,

@@ -135,7 +135,8 @@ export function IssuesPending() {
 }
 
 export function MockTimePending() {
-  // The page's one column: header, then the Clock and Set date & time cards.
+  // The page's one column: header, then the Clock card (its state, Set date
+  // & time, then the step row).
   return (
     <div
       data-slot="mock-time-page"
@@ -153,25 +154,27 @@ export function MockTimePending() {
             <Skeleton className="h-7 w-36" />
           </div>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <Skeleton className="h-10 w-48" />
-          <Skeleton className="h-4 w-56" />
-          <Skeleton className="h-5 w-40" />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-5 w-40" />
-          <Skeleton className="h-4 w-80" />
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-row items-end gap-2 flex-wrap">
-            <Skeleton className="h-8 w-48" />
-            <Skeleton className="h-8 w-24" />
-            <Skeleton className="h-8 w-24" />
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-10 w-48" />
+            <Skeleton className="h-4 w-56" />
+            <Skeleton className="h-5 w-40" />
           </div>
-          <Skeleton className="h-4 w-56" />
+          <div className="flex flex-col gap-3 border-t pt-4">
+            <div className="flex flex-col gap-1">
+              <Skeleton className="h-5 w-32" />
+              <Skeleton className="h-4 w-80" />
+            </div>
+            <div className="flex flex-row flex-wrap items-end gap-2">
+              <Skeleton className="h-8 w-48" />
+              <Skeleton className="h-8 w-24" />
+              <Skeleton className="h-8 w-24" />
+            </div>
+            <Skeleton className="h-4 w-56" />
+          </div>
+          <div className="border-t pt-4">
+            <Skeleton className="h-8 w-28" />
+          </div>
         </CardContent>
       </Card>
     </div>

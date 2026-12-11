@@ -1,6 +1,7 @@
 import { Clock, RefreshCw, RotateCcw } from "lucide-react";
-import type * as React from "react";
+import * as React from "react";
 import { useLocale, useTranslations } from "use-intl";
+import { BrowserZoneHint } from "@/components/date-time-picker";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,7 +25,12 @@ import { ClockOffset, LiveClockFace } from "./live-clock";
  * failed after turning NTP off. While the clock looks real (or can't be read)
  * it reads as a plain "Resync with NTP".
  *
- * `controls` show under the clock, and under a read error too: legacy Step
+ * `primary` (Set date & time, see `SetDateTime`) comes right after the
+ * clock's state: Travel is what people use most, so it needs no scroll. It
+ * shows while the clock loads (its buttons wait for the read) and under a read
+ * error too: Travel doesn't need the read.
+ *
+ * `controls` show after it, and under a read error too: legacy Step
  * doesn't need the read (API mode passes none without a clock).
  */
 export function ClockCard({
@@ -36,6 +42,7 @@ export function ClockCard({
   resetting,
   onRefresh,
   onReset,
+  primary,
   controls,
 }: {
   mode: "api" | "legacy";
@@ -46,7 +53,9 @@ export function ClockCard({
   resetting: boolean;
   onRefresh: () => void;
   onReset: () => void;
-  /** The actions that fit the clock's current state, under its status. */
+  /** The card's main action (Set date & time), under the clock's status. */
+  primary?: React.ReactNode;
+  /** The actions that fit the clock's current state, after `primary`. */
   controls?: React.ReactNode;
 }) {
   const t = useTranslations("mockTime");
@@ -58,6 +67,8 @@ export function ClockCard({
   const isFrozen = clock?.frozen === true;
   const overridden = isMocked || isFrozen;
   const showReset = overridden || !isApi;
+  // The first read (or a re-read after an error) has nothing to show yet.
+  const reading = clockLoading && !clock;
 
   return (
     <Card>
@@ -97,7 +108,7 @@ export function ClockCard({
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {clockLoading && !clock ? (
+        {reading ? (
           <div
             role="status"
             aria-label={t("clockState.loading")}
@@ -107,65 +118,87 @@ export function ClockCard({
             <Skeleton className="h-5 w-48" />
           </div>
         ) : clockError ? (
-          <>
-            <p className="text-sm text-destructive">
-              {t("clockState.loadError")}: {clockError}
-            </p>
-            {controls ? (
-              <div className="flex flex-wrap items-end gap-2 border-t pt-4">
-                {controls}
-              </div>
-            ) : null}
-          </>
+          <p className="text-sm text-destructive">
+            {t("clockState.loadError")}: {clockError}
+          </p>
         ) : clock ? (
-          <>
-            <div className="flex flex-col gap-2">
-              <LiveClockFace
-                now={clock.now}
-                frozen={isApi ? clock.frozen : undefined}
-              />
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                <p data-slot="clock-status" className="flex items-center gap-2">
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      isMocked ? "bg-primary" : "bg-muted-foreground/50"
-                    )}
-                  />
-                  <span className="tabular-nums">
-                    {isMocked ? (
-                      <>
-                        {t("clockState.mocked")}
-                        {" · "}
-                        {isFrozen
-                          ? t("clockState.frozen")
-                          : t("clockState.running")}
-                        {" · "}
-                        <ClockOffset
-                          now={clock.now}
-                          frozen={clock.frozen}
-                          dateFnsLocale={dateFnsLocale}
-                        />
-                      </>
-                    ) : (
-                      t("clockState.real")
-                    )}
-                  </span>
-                </p>
-                <span className="text-xs text-muted-foreground">
-                  {t("via", { mode: isApi ? t("modeApi") : t("modeLegacy") })}
+          <div className="flex flex-col gap-2">
+            <LiveClockFace
+              now={clock.now}
+              frozen={isApi ? clock.frozen : undefined}
+            />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <p data-slot="clock-status" className="flex items-center gap-2">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    isMocked ? "bg-primary" : "bg-muted-foreground/50"
+                  )}
+                />
+                <span className="tabular-nums">
+                  {isMocked ? (
+                    <>
+                      {t("clockState.mocked")}
+                      {" · "}
+                      {isFrozen
+                        ? t("clockState.frozen")
+                        : t("clockState.running")}
+                      {" · "}
+                      <ClockOffset
+                        now={clock.now}
+                        frozen={clock.frozen}
+                        dateFnsLocale={dateFnsLocale}
+                      />
+                    </>
+                  ) : (
+                    t("clockState.real")
+                  )}
                 </span>
-              </div>
+              </p>
+              <span className="text-xs text-muted-foreground">
+                {t("via", { mode: isApi ? t("modeApi") : t("modeLegacy") })}
+              </span>
             </div>
-            {controls ? (
-              <div className="flex flex-wrap items-end gap-2 border-t pt-4">
-                {controls}
-              </div>
-            ) : null}
-          </>
+          </div>
+        ) : null}
+        {primary ? (
+          // No divider when nothing precedes it (a first read paused offline).
+          <div className="not-first:border-t not-first:pt-4">{primary}</div>
+        ) : null}
+        {controls && !reading && (clock || clockError) ? (
+          <div className="flex flex-wrap items-end gap-2 border-t pt-4">
+            {controls}
+          </div>
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The Clock card's main action: pick a date and time, then the buttons that
+ * act on it (`children`, the picker included), with the browser's zone below.
+ */
+export function SetDateTime({
+  description,
+  children,
+}: {
+  description: string;
+  children: React.ReactNode;
+}) {
+  const t = useTranslations("mockTime");
+  const headingId = React.useId();
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-sm font-medium">
+          {t("target.title")}
+        </h2>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+      <div className="flex flex-row flex-wrap items-end gap-2">{children}</div>
+      <BrowserZoneHint />
+    </section>
   );
 }

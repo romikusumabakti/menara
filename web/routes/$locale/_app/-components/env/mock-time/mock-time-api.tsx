@@ -3,17 +3,10 @@ import { CalendarClock, Play, Snowflake } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
-import { BrowserZoneHint, DateTimePicker } from "@/components/date-time-picker";
+import { DateTimePicker } from "@/components/date-time-picker";
 import { useDialog } from "@/components/dialog-provider";
 import { useProjectCan } from "@/components/project-role";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   browserTimeZone,
   DATE_TIME,
@@ -30,7 +23,7 @@ import {
   travelClock,
 } from "@/web/api/mock-time";
 import { AdvanceFields } from "./advance-fields";
-import { ClockCard } from "./clock-card";
+import { ClockCard, SetDateTime } from "./clock-card";
 import {
   type AdvanceDirection,
   type AdvanceUnit,
@@ -291,96 +284,78 @@ export function MockTimeApi({
         : null;
 
   return (
-    <div className="flex flex-col gap-6">
-      <ClockCard
-        mode="api"
-        clock={clock}
-        clockError={clockError}
-        clockLoading={clockLoading}
-        disabled={anyPending}
-        resetting={pendingAction === "reset"}
-        onRefresh={() => void refreshClock()}
-        onReset={onReset}
-        controls={
-          !clock ? undefined : isFrozen ? (
-            <>
-              <AdvanceFields
-                idPrefix="api"
-                amount={advanceAmount}
-                unit={advanceUnit}
-                disabled={anyPending}
-                submitting={advancing}
-                onAmountChange={setAdvanceAmount}
-                onUnitChange={setAdvanceUnit}
-                onSubmit={onAdvance}
-              />
-              <Button
-                variant="outline"
-                onClick={onResume}
-                disabled={anyPending}
-              >
-                <Play data-icon="inline-start" />
-                {pendingAction === "resume"
-                  ? t("resume.submitting")
-                  : t("resume.submit")}
-              </Button>
-            </>
-          ) : (
+    <ClockCard
+      mode="api"
+      clock={clock}
+      clockError={clockError}
+      clockLoading={clockLoading}
+      disabled={anyPending}
+      resetting={pendingAction === "reset"}
+      onRefresh={() => void refreshClock()}
+      onReset={onReset}
+      primary={
+        <SetDateTime description={t("target.description")}>
+          <DateTimePicker
+            date={date}
+            hour={hour}
+            minute={minute}
+            onDateChange={setDate}
+            onTimeChange={(h, m) => {
+              setHour(h);
+              setMinute(m);
+            }}
+            idPrefix="mock-time-api"
+            fit
+          />
+          <div className="flex gap-2">
+            <Button onClick={onTravel} disabled={anyPending}>
+              <CalendarClock data-icon="inline-start" />
+              {pendingAction === "travel"
+                ? t("travel.submitting")
+                : t("travel.submit")}
+            </Button>
             <Button
               variant="outline"
-              onClick={onFreezeNow}
+              onClick={onFreezeAt}
               disabled={anyPending}
             >
               <Snowflake data-icon="inline-start" />
-              {pendingAction === "freezeNow"
+              {pendingAction === "freezeAt"
                 ? t("freeze.submitting")
-                : t("freeze.submitNow")}
+                : t("freeze.submitAt")}
             </Button>
-          )
-        }
-      />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("target.title")}</CardTitle>
-          <CardDescription>{t("target.description")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-row items-end gap-2 flex-wrap">
-            <DateTimePicker
-              date={date}
-              hour={hour}
-              minute={minute}
-              onDateChange={setDate}
-              onTimeChange={(h, m) => {
-                setHour(h);
-                setMinute(m);
-              }}
-              idPrefix="mock-time-api"
-              fit
-            />
-            <div className="flex gap-2">
-              <Button onClick={onTravel} disabled={anyPending}>
-                <CalendarClock data-icon="inline-start" />
-                {pendingAction === "travel"
-                  ? t("travel.submitting")
-                  : t("travel.submit")}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={onFreezeAt}
-                disabled={anyPending}
-              >
-                <Snowflake data-icon="inline-start" />
-                {pendingAction === "freezeAt"
-                  ? t("freeze.submitting")
-                  : t("freeze.submitAt")}
-              </Button>
-            </div>
           </div>
-          <BrowserZoneHint />
-        </CardContent>
-      </Card>
-    </div>
+        </SetDateTime>
+      }
+      controls={
+        !clock ? undefined : isFrozen ? (
+          <>
+            <AdvanceFields
+              idPrefix="api"
+              amount={advanceAmount}
+              unit={advanceUnit}
+              disabled={anyPending}
+              submitting={advancing}
+              onAmountChange={setAdvanceAmount}
+              onUnitChange={setAdvanceUnit}
+              onSubmit={onAdvance}
+            />
+            <Button variant="outline" onClick={onResume} disabled={anyPending}>
+              <Play data-icon="inline-start" />
+              {pendingAction === "resume"
+                ? t("resume.submitting")
+                : t("resume.submit")}
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline" onClick={onFreezeNow} disabled={anyPending}>
+            <Snowflake data-icon="inline-start" />
+            {pendingAction === "freezeNow"
+              ? t("freeze.submitting")
+              : t("freeze.submitNow")}
+          </Button>
+        )
+      }
+    />
   );
 }

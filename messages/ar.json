@@ -757,6 +757,10 @@
     "dropConfirmTypingLabel": "اكتب اسم قاعدة البيانات للتأكيد",
     "dropConfirmTypingPlaceholder": "أدخل اسم قاعدة البيانات",
     "backupsCount": "{count, plural, zero {لا نسخ احتياطية} one {نسخة احتياطية واحدة} two {نسختان احتياطيتان} few {# نسخ احتياطية} many {# نسخة احتياطية} other {# نسخة احتياطية}}",
+    "backupsSummary": "{count, plural, zero {لا نسخ احتياطية} one {نسخة احتياطية واحدة} two {نسختان احتياطيتان} few {# نسخ احتياطية} many {# نسخة احتياطية} other {# نسخة احتياطية}} · {total} · {free} متاح",
+    "backupsSummaryNoFree": "{count, plural, zero {لا نسخ احتياطية} one {نسخة احتياطية واحدة} two {نسختان احتياطيتان} few {# نسخ احتياطية} many {# نسخة احتياطية} other {# نسخة احتياطية}} · {total}",
+    "selectOlderBackups": "تحديد النسخ الأقدم",
+    "selectOlderBackupsHint": "يحدد كل النسخ الاحتياطية عدا الأحدث لكل قاعدة بيانات",
     "previousToggle": "النسخة السابقة",
     "previousToggleLabel": "عرض النسخة السابقة من {database}",
     "previousSummary": "{kind, select, byFileAndPerson {النسخة السابقة من {time} ({size})، استُبدلت باستعادة {file} بواسطة {person}} byFile {النسخة السابقة من {time} ({size})، استُبدلت باستعادة {file}} undo {النسخة السابقة من {time} ({size})، استُبدلت عند التراجع عن استعادة} other {النسخة السابقة من {time} ({size})، استُبدلت باستعادة}}",
@@ -5566,8 +5570,6 @@
       "timeout": "لم يستجب الخادم في الوقت المناسب.",
       "probeFailed": "فشل فحص القرص."
     },
-    "backupFooter": "{count, plural, zero {# نسخة} one {نسخة واحدة} two {نسختان} few {# نسخ} many {# نسخة} other {# نسخة}}، الإجمالي {total}",
-    "backupFooterFree": "{count, plural, zero {# نسخة} one {نسخة واحدة} two {نسختان} few {# نسخ} many {# نسخة} other {# نسخة}}، الإجمالي {total} · {free} متاح في {mount} على {server}",
     "notChecked": "لم يُفحص بعد"
   },
   "proxmox": {

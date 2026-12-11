@@ -72,6 +72,9 @@ export function DiskBanner({ servers }: { servers: BannerServer[] }) {
     <Alert
       variant={critical ? "destructive" : "default"}
       data-disk-banner={critical ? "critical" : "warning"}
+      // The title and icon carry the alarm; the explanation stays readable
+      // body text instead of a wall of red.
+      className="*:data-[slot=alert-description]:text-muted-foreground"
     >
       <TriangleExclamationPoint />
       <AlertTitle>

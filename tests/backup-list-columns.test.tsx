@@ -14,8 +14,9 @@ import { stubTableLayout } from "./support/table-layout";
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
+const confirm = vi.fn(async () => false);
 vi.mock("@/components/dialog-provider", () => ({
-  useDialog: () => ({ confirm: vi.fn() }),
+  useDialog: () => ({ confirm }),
 }));
 vi.mock("@/hooks/use-unsaved-changes", () => ({ useUnsavedChanges: () => {} }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
@@ -95,7 +96,14 @@ async function render(
   {
     canRestore = true,
     sourceEnvironments = [],
-  }: { canRestore?: boolean; sourceEnvironments?: unknown[] } = {}
+    environment = { id: "e1", services: [] },
+    timeZone = "UTC",
+  }: {
+    canRestore?: boolean;
+    sourceEnvironments?: unknown[];
+    environment?: unknown;
+    timeZone?: string;
+  } = {}
 ) {
   container = document.createElement("div");
   document.body.append(container);
@@ -103,9 +111,9 @@ async function render(
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <IntlProvider locale="en" messages={messages} timeZone={timeZone}>
           <BackupList
-            environment={{ id: "e1", services: [] } as never}
+            environment={environment as never}
             databases={databaseNames.map((name) => ({ name })) as never}
             backups={rows as never}
             canBackup
@@ -190,6 +198,22 @@ describe("creator labels", () => {
     expect(by("b.sql.gz")).toBe("Outside Menara");
     expect(by("c.sql.gz")).toBe("—");
     expect(by("d.sql.gz")).toBe("Casey Rivera");
+  });
+
+  it("gives source labels an avatar-sized icon", async () => {
+    await render(
+      [
+        entry("a.sql.gz", { source: "pre-deploy" }),
+        entry("b.sql.gz", { source: "external" }),
+      ],
+      []
+    );
+    expect(
+      rowOf("a.sql.gz")?.querySelector("[data-source-icon]")
+    ).not.toBeNull();
+    expect(
+      rowOf("b.sql.gz")?.querySelector("[data-source-icon]")
+    ).not.toBeNull();
   });
 });
 
@@ -290,5 +314,141 @@ describe("restore entry points", () => {
       sourceEnvironments: sources,
     });
     expect(otherButton()).toBeUndefined();
+  });
+});
+
+const GiB = 1024 ** 3;
+// A database server whose backup folder sits on a mount with `freeGiB` of 100.
+const envWithFree = (freeGiB: number) => ({
+  id: "e1",
+  services: [
+    {
+      role: "db",
+      dbBackupPath: "/backups",
+      server: {
+        id: "s1",
+        name: "db-1",
+        disk: {
+          checkedAt: NOW,
+          status: freeGiB < 10 ? "warning" : "ok",
+          mounts: [
+            {
+              mount: "/",
+              paths: ["/backups"],
+              totalBytes: 100 * GiB,
+              freeBytes: freeGiB * GiB,
+              checkedAt: NOW,
+            },
+          ],
+        },
+      },
+    },
+  ],
+});
+const selectOlderButton = () =>
+  [...document.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === messages.databases.selectOlderBackups
+  );
+const selectedText = () =>
+  [...document.querySelectorAll("span")].find((s) =>
+    /\d+ rows? selected/.test(s.textContent ?? "")
+  )?.textContent;
+
+describe("one-line rows", () => {
+  it("renders the name on one line", async () => {
+    await render([entry("app_2026-12-01T00-00-00Z.sql.gz")], []);
+    const name = document.querySelector("[data-backup-name]");
+    expect(name?.className).toContain("truncate");
+    expect(name?.className).not.toContain("line-clamp");
+  });
+
+  it("shows modified as an absolute local time", async () => {
+    await render(
+      [entry("app_1.sql.gz", { modifiedAt: "2026-12-08T16:41:28.000Z" })],
+      [],
+      { timeZone: "Asia/Jakarta" }
+    );
+    const cell = document.querySelector("[data-backup-modified]")?.textContent;
+    expect(cell).toContain("Dec 8, 2026");
+    expect(cell).toContain("23:41");
+  });
+});
+
+describe("select older backups", () => {
+  const rows = [
+    entry("a_1.sql.gz", { database: "a", modifiedAt: "2026-12-01T00:00:00Z" }),
+    entry("a_2.sql.gz", { database: "a", modifiedAt: "2026-12-03T00:00:00Z" }),
+  ];
+
+  it("selects older backups on a low disk", async () => {
+    await render(rows, ["a"], { environment: envWithFree(3) });
+    await act(async () => selectOlderButton()?.click());
+    expect(selectedText()).toBe("1 row selected");
+  });
+
+  it("hides the button on a disk with room", async () => {
+    await render(rows, ["a"], { environment: envWithFree(60) });
+    expect(selectOlderButton()).toBeUndefined();
+  });
+
+  it("hides the button when nothing is older", async () => {
+    await render([rows[1]], ["a"], { environment: envWithFree(3) });
+    expect(selectOlderButton()).toBeUndefined();
+  });
+
+  it("lists every picked file in the delete confirm", async () => {
+    await render(
+      [
+        ...rows,
+        entry("b_1.sql.gz", {
+          database: "b",
+          modifiedAt: "2026-12-01T00:00:00Z",
+        }),
+        entry("b_2.sql.gz", {
+          database: "b",
+          modifiedAt: "2026-12-02T00:00:00Z",
+        }),
+      ],
+      ["a", "b"],
+      { environment: envWithFree(3) }
+    );
+    await act(async () => selectOlderButton()?.click());
+    expect(selectedText()).toBe("2 rows selected");
+    const del = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === messages.common.delete
+    );
+    confirm.mockClear();
+    await act(async () => del?.click());
+    const { description } = (
+      confirm.mock.calls[0] as unknown as [{ description: React.ReactElement }]
+    )[0];
+    const html = document.createElement("div");
+    const r = createRoot(html);
+    await act(async () => r.render(description));
+    expect(html.textContent).toContain("a_1.sql.gz");
+    expect(html.textContent).toContain("b_1.sql.gz");
+    act(() => r.unmount());
+  });
+});
+
+describe("toolbar summary", () => {
+  it("counts, totals and shows the free space", async () => {
+    await render(
+      [entry("a.sql.gz", { size: 2 * GiB }), entry("b.sql.gz", { size: GiB })],
+      [],
+      { environment: envWithFree(8) }
+    );
+    const summary = document.querySelector('[data-slot="table-count"]');
+    expect(summary?.textContent).toContain("2 backups");
+    expect(summary?.textContent).toContain("3 GB");
+    expect(summary?.textContent).toContain("8 GB free");
+    expect(document.querySelector("[data-backup-footer]")).toBeNull();
+  });
+
+  it("only totals when the folder's mount is unknown", async () => {
+    await render([entry("a.sql.gz", { size: GiB })], []);
+    const summary = document.querySelector('[data-slot="table-count"]');
+    expect(summary?.textContent).toContain("1 GB");
+    expect(summary?.textContent).not.toContain("free");
   });
 });

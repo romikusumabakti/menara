@@ -1,12 +1,19 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArchiveArrowUp, DatabaseBackup, Trash } from "lucide-react";
+import type { RowSelectionState } from "@tanstack/react-table";
+import {
+  ArchiveArrowUp,
+  DatabaseBackup,
+  HardDrive,
+  ListChecks,
+  Rocket,
+  Trash,
+} from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useFormatter, useTranslations } from "use-intl";
 import { CopyButton } from "@/components/copy-button";
 import { useDialog } from "@/components/dialog-provider";
-import { useMountLabel } from "@/components/disk-banner";
-import { RelativeTime } from "@/components/relative-time";
+import { useRelativeTimeText } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,9 +30,15 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
-import { backupFolderMount } from "@/lib/disk/status";
+import { backupFolderMount, mountStatus } from "@/lib/disk/status";
 import { facetFilterFn } from "@/lib/facet-filter";
+import { DATE_TIME } from "@/lib/format-date";
 import { findService } from "@/lib/services";
 import type { BackupEntry } from "@/lib/types";
 import { formatBytes } from "@/lib/utils";
@@ -38,6 +51,7 @@ import type {
 } from "@/web/api/environments";
 import { BackupDatabase } from "../backup-database";
 import { BackupNoteCell, ROW_TOOL_CLASS } from "./backup-note-cell";
+import { olderBackupNames } from "./older-backups";
 import { RestoreDialog } from "./restore-dialog";
 
 const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
@@ -51,27 +65,81 @@ function sizeParts(bytes: number) {
   return { value: bytes / 1024 ** i, unit: UNITS[i] ?? "byte" };
 }
 
-// A backup file name, wrapping (up to three lines) rather than cutting off the
-// timestamp that tells rows of one database apart, with a copy button (QA
-// pastes names into restore requests and bug reports).
+// A backup file name on one line, cut at the end (the Modified column tells
+// rows apart), the full name in a tooltip, with a copy button (QA pastes
+// names into restore requests and bug reports).
 function BackupName({ name }: { name: string }) {
   const t = useTranslations("databases");
   return (
     <span className="flex min-w-0 items-center gap-1">
-      <span
-        dir="ltr"
-        data-backup-name
-        className="line-clamp-3 min-w-0 flex-1 whitespace-normal font-mono text-sm [overflow-wrap:anywhere]"
-        title={name}
-      >
-        {name}
-      </span>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span
+              dir="ltr"
+              data-backup-name
+              className="min-w-0 flex-1 truncate font-mono text-sm"
+            />
+          }
+        >
+          {name}
+        </TooltipTrigger>
+        <TooltipContent className="max-w-md break-all font-mono">
+          {name}
+        </TooltipContent>
+      </Tooltip>
       <CopyButton
         value={name}
         label={t("copyBackupName", { file: name })}
         size="icon-xs"
         className={ROW_TOOL_CLASS}
       />
+    </span>
+  );
+}
+
+// When a backup was written: the absolute time is the data here (which
+// restore point), the relative one rides in the tooltip. Its own component so
+// the relative clock's ticks re-render only these cells, not the whole table.
+function ModifiedTime({ date }: { date: string }) {
+  const format = useFormatter();
+  const relativeTime = useRelativeTimeText();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <time
+            dateTime={date}
+            data-backup-modified
+            className="whitespace-nowrap tabular-nums text-muted-foreground"
+          />
+        }
+      >
+        {format.dateTime(new Date(date), DATE_TIME)}
+      </TooltipTrigger>
+      <TooltipContent>{relativeTime(date)}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+// A creator that is not a person (a deploy, a file made outside Menara): an
+// avatar-sized icon so the label lines up with the user names around it.
+function SourceLabel({
+  icon: Icon,
+  label,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+}) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+      <span
+        data-source-icon
+        className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted"
+      >
+        <Icon className="size-3" />
+      </span>
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -106,11 +174,20 @@ export function BackupList({
   const queryClient = useQueryClient();
   const [deleting, setDeleting] = React.useState(false);
   const format = useFormatter();
-  const tDisk = useTranslations("disk");
-  const mountLabel = useMountLabel();
   const totalBytes = backups.reduce((sum, b) => sum + b.size, 0);
   const db = findService(environment, "db");
   const folderMount = backupFolderMount(db?.server.disk, db?.dbBackupPath);
+
+  // "Select older backups" answers the low-disk alert: it shows while the
+  // backup folder's mount is low and picks every file but each database's
+  // newest. It only selects; deleting stays the bulk Delete with its confirm.
+  const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
+  const older = React.useMemo(() => olderBackupNames(backups), [backups]);
+  const showSelectOlder =
+    canBackup &&
+    folderMount != null &&
+    mountStatus(folderMount) !== "ok" &&
+    older.length > 0;
 
   // The restore dialog: opened by a row's Restore with that file, or by the
   // toolbar's "another environment" entry without one. The backup stays set
@@ -248,18 +325,10 @@ export function BackupList({
         cell: ({ row }) => {
           const { source, createdBy } = row.original;
           if (source === "pre-deploy") {
-            return (
-              <span className="text-sm text-muted-foreground">
-                {t("sourcePreDeploy")}
-              </span>
-            );
+            return <SourceLabel icon={Rocket} label={t("sourcePreDeploy")} />;
           }
           if (source === "external") {
-            return (
-              <span className="text-sm text-muted-foreground">
-                {t("sourceExternal")}
-              </span>
-            );
+            return <SourceLabel icon={HardDrive} label={t("sourceExternal")} />;
           }
           return createdBy ? (
             <UserName
@@ -276,18 +345,14 @@ export function BackupList({
         accessorKey: "modifiedAt",
         meta: {
           label: t("colModified"),
-          headClassName: "w-36",
-          cellClassName: "w-36",
+          // Fits the longest absolute date ("Dec 10, 2026, 15:24").
+          headClassName: "w-44",
+          cellClassName: "w-44",
         },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colModified")} />
         ),
-        cell: ({ row }) => (
-          <RelativeTime
-            date={row.original.modifiedAt}
-            className="text-muted-foreground"
-          />
-        ),
+        cell: ({ row }) => <ModifiedTime date={row.original.modifiedAt} />,
       },
       {
         accessorKey: "size",
@@ -384,14 +449,46 @@ export function BackupList({
   return (
     <section aria-label={t("backupListTitle")} className="flex flex-col gap-3">
       <DataTable
-        countLabel={(count) => t("backupsCount", { count })}
+        rowSelection={rowSelection}
+        onRowSelectionChange={setRowSelection}
+        // The whole list: count, total size and the backup folder's free
+        // space; a filtered list shows only its count.
+        countLabel={(count) =>
+          count !== backups.length
+            ? t("backupsCount", { count })
+            : folderMount
+              ? t("backupsSummary", {
+                  count,
+                  total: formatBytes(totalBytes),
+                  free: formatBytes(folderMount.freeBytes),
+                })
+              : t("backupsSummaryNoFree", {
+                  count,
+                  total: formatBytes(totalBytes),
+                })
+        }
         label={t("backupListTitle")}
         // Fixed layout: the sized columns hold and the name gets the rest
-        // instead of every column growing with its widest cell.
-        tableClassName="table-fixed min-w-[56rem]"
+        // instead of every column growing with its widest cell; below 68rem
+        // the table scrolls sideways so the name keeps ~200px.
+        tableClassName="table-fixed min-w-[68rem]"
         countAtStart
         toolbarEnd={
           <>
+            {showSelectOlder ? (
+              <Button
+                variant="outline"
+                title={t("selectOlderBackupsHint")}
+                onClick={() =>
+                  setRowSelection(
+                    Object.fromEntries(older.map((name) => [name, true]))
+                  )
+                }
+              >
+                <ListChecks className="size-4" />
+                {t("selectOlderBackups")}
+              </Button>
+            ) : null}
             {canRestore && sourceEnvironments.length > 0 ? (
               <Button variant="outline" onClick={() => openRestore()}>
                 <ArchiveArrowUp className="size-4" />
@@ -447,22 +544,6 @@ export function BackupList({
           </Empty>
         }
       />
-      {backups.length > 0 ? (
-        <p className="text-sm text-muted-foreground" data-backup-footer>
-          {folderMount && db
-            ? tDisk("backupFooterFree", {
-                count: backups.length,
-                total: formatBytes(totalBytes),
-                free: formatBytes(folderMount.freeBytes),
-                mount: mountLabel(folderMount.mount),
-                server: db.server.name,
-              })
-            : tDisk("backupFooter", {
-                count: backups.length,
-                total: formatBytes(totalBytes),
-              })}
-        </p>
-      ) : null}
       {canRestore ? (
         <RestoreDialog
           environment={environment}

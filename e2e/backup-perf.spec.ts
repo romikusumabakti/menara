@@ -112,7 +112,7 @@ test("backup tab stays responsive with 412 backups", async ({
   // Open: a client-side navigation to Databases, whose first tab is Backup.
   await sidebarLink(page, "Databases").click();
   await expect(page.locator('[data-slot="table-count"]')).toHaveText(
-    `${BACKUPS} backups`
+    new RegExp(`^${BACKUPS} backups · `)
   );
   await expect(page.getByRole("tab", { name: "Backup" })).toHaveAttribute(
     "aria-selected",
@@ -148,7 +148,7 @@ test("a slow backup list shows the skeleton before the rows", async ({
   await expect(card.locator('[data-slot="skeleton"]').first()).toBeVisible();
   await expect(page.locator('[data-slot="table-count"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="table-count"]')).toHaveText(
-    `${BACKUPS} backups`
+    new RegExp(`^${BACKUPS} backups · `)
   );
 });
 
@@ -159,19 +159,18 @@ test("the page scrolls through every backup with only a window mounted", async (
   await stub(page);
   await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
   await expect(page.locator('[data-slot="table-count"]')).toHaveText(
-    `${BACKUPS} backups`
+    new RegExp(`^${BACKUPS} backups · `)
   );
   const rows = page.locator("table tbody tr[aria-rowindex]");
   await expect(rows.first()).toContainText("app_0000.sql.gz");
   expect(await rows.count()).toBeLessThan(80);
 
-  // The oldest backup is the last row; the footer follows the table.
+  // The oldest backup is the last row.
   await page.locator("#main-content").evaluate((main) => {
     main.scrollTop = main.scrollHeight;
   });
   const last = page.getByRole("row").filter({ hasText: "app_0411.sql.gz" });
   await expect(last).toBeInViewport();
-  await expect(page.locator("[data-backup-footer]")).toBeInViewport();
   expect(await rows.count()).toBeLessThan(80);
 
   // Halfway down, the row at the top of the screen is the one the scroll

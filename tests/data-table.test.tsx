@@ -657,3 +657,33 @@ it("a server-mode search writes the URL once per pause, keeping the typed text",
     window.history.replaceState(null, "", "/");
   }
 });
+
+it("shows the bulk bar for a controlled selection", async () => {
+  await render({
+    data: rowsOf(3),
+    rowSelection: { r2: true },
+    bulkActions: (ids: string[]) => <span data-ids>{ids.join(",")}</span>,
+  });
+  expect(container.querySelector("[data-ids]")?.textContent).toBe("r2");
+});
+
+it("reports checkbox changes to onRowSelectionChange", async () => {
+  const onRowSelectionChange = vi.fn();
+  await render({
+    data: rowsOf(3),
+    rowSelection: { r2: true },
+    onRowSelectionChange,
+    bulkActions: () => null,
+  });
+  await selectRow(1);
+  expect(onRowSelectionChange).toHaveBeenCalledWith({ r2: true, r1: true });
+});
+
+it("keeps its own selection without the rowSelection prop", async () => {
+  await render({
+    data: rowsOf(3),
+    bulkActions: (ids: string[]) => <span data-ids>{ids.join(",")}</span>,
+  });
+  await selectRow(1);
+  expect(container.querySelector("[data-ids]")?.textContent).toBe("r1");
+});

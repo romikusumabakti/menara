@@ -30,6 +30,7 @@ async function stub(
       note: LONG_NOTE,
       createdBy: author,
       recorded: true,
+      database: "app",
     },
     {
       name: "app_20261206_220000.sql.gz",
@@ -38,6 +39,7 @@ async function stub(
       note: null,
       createdBy: author,
       recorded: true,
+      database: "app",
     },
     {
       name: "app_20261201_080000_before_migration_v42.sql.gz",
@@ -46,6 +48,7 @@ async function stub(
       note: "before the V42 migration rollout",
       createdBy: null,
       recorded: false,
+      database: "app",
     },
   ];
   // Enough older files that the list is taller than the viewport.
@@ -57,6 +60,7 @@ async function stub(
       note: null,
       createdBy: author,
       recorded: true,
+      database: "app",
     });
   }
   await page.route("**/api/backups/get-backup-list**", (route) =>
@@ -119,8 +123,56 @@ async function stub(
   });
 }
 
+// The environment's database server reports its backup folder almost full.
+async function lowDisk(page: Page) {
+  const GiB = 1024 ** 3;
+  await page.route(
+    "**/api/environments/get-environment-by-id**",
+    async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const service of body.data?.services ?? body.services ?? []) {
+        if (service.role !== "db") continue;
+        service.dbBackupPath = "/backups";
+        service.server.disk = {
+          checkedAt: new Date().toISOString(),
+          status: "critical",
+          mounts: [
+            {
+              mount: "/",
+              paths: ["/backups"],
+              totalBytes: 66 * GiB,
+              freeBytes: 3 * GiB,
+              checkedAt: new Date().toISOString(),
+            },
+          ],
+        };
+      }
+      await route.fulfill({ response, json: body });
+    }
+  );
+}
+
 // The tabs fill the page column; no card wraps them.
 const tabs = (page: Page) => page.locator('main [data-slot="tabs"]').first();
+
+test.describe("900x900", () => {
+  test.use({ viewport: { width: 900, height: 900 } });
+
+  test("a narrow page scrolls the backups table sideways instead of squeezing the name", async ({
+    page,
+  }) => {
+    const data = await seedDatabaseEnvironment(page);
+    await stub(page);
+    await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+    const name = page.locator("[data-backup-name]").first();
+    await expect(name).toBeVisible();
+    const width = await name.evaluate(
+      (el) => (el.closest("td") as HTMLElement).getBoundingClientRect().width
+    );
+    expect(width).toBeGreaterThanOrEqual(200);
+  });
+});
 
 for (const viewport of VIEWPORTS) {
   test.describe(`${viewport.width}x${viewport.height}`, () => {
@@ -190,7 +242,7 @@ for (const viewport of VIEWPORTS) {
       const count = page.locator('[data-slot="table-count"]');
       const columns = page.getByRole("button", { name: "Columns" });
       const run = page.getByRole("button", { name: "Run backup" });
-      await expect(count).toHaveText(/backups$/);
+      await expect(count).toHaveText(/backups · /);
       const [c, col, r] = await Promise.all(
         [count, columns, run].map((l) => l.boundingBox())
       );
@@ -209,11 +261,13 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("region", { name: "Backups" })).toBeVisible();
     });
 
-    test("the backups footer is visible", async ({ page }) => {
+    test("the last backup row is reachable without a nested scroller", async ({
+      page,
+    }) => {
       const data = await seedDatabaseEnvironment(page);
       await stub(page);
       await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
-      const footer = page.locator("[data-backup-footer]");
+      const footer = page.locator("tbody tr").last();
       await footer.scrollIntoViewIfNeeded();
       await expect(footer).toBeVisible();
       const result = await footer.evaluate((el) => {
@@ -275,8 +329,8 @@ for (const viewport of VIEWPORTS) {
         const rows = main.querySelectorAll("tbody tr");
         const last = rows[rows.length - 1];
         if (!(tabsRoot instanceof HTMLElement && last)) return null;
-        // The lowest painted box of the tabs (the footer below the table
-        // included), whether or not it overflows its parents.
+        // The lowest painted box of the tabs, whether or not it overflows
+        // its parents.
         let contentBottom = 0;
         for (const el of tabsRoot.querySelectorAll("*")) {
           contentBottom = Math.max(
@@ -315,35 +369,39 @@ for (const viewport of VIEWPORTS) {
       expect(overflow).toBeLessThanOrEqual(0);
     });
 
-    test("a backup name shows in full beside its copy button, and the note's edit button ends its column", async ({
+    test("a backup name stays on one line, full on hover, beside its copy button; the note's edit button ends its column", async ({
       page,
     }) => {
       const data = await seedDatabaseEnvironment(page);
       await stub(page);
       await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
       const name = "app_20261201_080000_before_migration_v42.sql.gz";
-      const nameCell = page.locator("td", { has: page.getByTitle(name) });
+      const text = page.locator("[data-backup-name]", { hasText: name });
+      const nameCell = page.locator("td", { has: text });
       await expect(nameCell).toBeVisible();
       const layout = await nameCell.evaluate((td) => {
         const text = td.querySelector("[data-backup-name]") as HTMLElement;
         const button = td.querySelector("button") as HTMLElement;
         return {
-          clamped:
-            text.scrollHeight > text.clientHeight + 1 ||
-            text.scrollWidth > text.clientWidth + 1,
+          height: text.getBoundingClientRect().height,
+          lineHeight: Number.parseFloat(getComputedStyle(text).lineHeight),
           textRight: text.getBoundingClientRect().right,
           buttonLeft: button.getBoundingClientRect().left,
           buttonRight: button.getBoundingClientRect().right,
           cellRight: td.getBoundingClientRect().right,
         };
       });
-      // Not cut off, and the copy button neither overlaps it nor overflows.
-      expect(layout.clamped).toBe(false);
+      // One line, and the copy button neither overlaps it nor overflows.
+      expect(layout.height).toBeLessThanOrEqual(layout.lineHeight + 1);
       expect(layout.buttonLeft).toBeGreaterThanOrEqual(layout.textRight);
       expect(layout.buttonRight).toBeLessThanOrEqual(layout.cellRight);
       await expect(
         nameCell.getByRole("button", { name: `Copy ${name}` })
       ).toBeVisible();
+      await text.hover();
+      await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(
+        name
+      );
 
       const row = page.getByRole("row").nth(1);
       const noteCell = row.locator("td", {
@@ -362,7 +420,7 @@ for (const viewport of VIEWPORTS) {
       expect(Math.abs(gap)).toBeLessThanOrEqual(1);
     });
 
-    test("a note shows at most 2 lines with the full text on hover", async ({
+    test("a note shows one line with the full text on hover", async ({
       page,
     }) => {
       const data = await seedDatabaseEnvironment(page);
@@ -374,11 +432,54 @@ for (const viewport of VIEWPORTS) {
         height: el.getBoundingClientRect().height,
         lineHeight: Number.parseFloat(getComputedStyle(el).lineHeight),
       }));
-      expect(height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+      expect(height).toBeLessThanOrEqual(lineHeight + 1);
       await note.hover();
       const tooltip = page.locator('[data-slot="tooltip-content"]');
       await expect(tooltip).toBeVisible();
       await expect(tooltip).toContainText(LONG_NOTE);
+    });
+
+    test("modified shows an absolute 24-hour time", async ({ page }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      await expect(page.locator("[data-backup-modified]").first()).toHaveText(
+        /\d{4}, \d{2}:\d{2}$/
+      );
+      // The longest date fits its column with room before Size.
+      const fit = await page.locator("tbody tr").evaluateAll((rows) =>
+        rows.map((row) => {
+          const time = row.querySelector("[data-backup-modified]");
+          const cell = time?.closest("td");
+          if (!(time && cell)) return 0;
+          const padding = Number.parseFloat(
+            getComputedStyle(cell).paddingRight
+          );
+          return (
+            cell.getBoundingClientRect().right -
+            padding -
+            time.getBoundingClientRect().right
+          );
+        })
+      );
+      expect(Math.min(...fit)).toBeGreaterThanOrEqual(0);
+    });
+
+    test("on a low disk, Select older backups keeps each database's newest", async ({
+      page,
+    }) => {
+      const data = await seedDatabaseEnvironment(page);
+      await stub(page);
+      await lowDisk(page);
+      await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+      await page.getByRole("button", { name: "Select older backups" }).click();
+      // 33 stubbed files of the one database "app": all but the newest.
+      await expect(page.getByText("32 rows selected")).toBeVisible();
+      await expect(
+        page
+          .getByRole("row", { name: /app_20261207_101500/ })
+          .getByRole("checkbox")
+      ).not.toBeChecked();
     });
 
     test("the object tree and the database list scroll on their own", async ({

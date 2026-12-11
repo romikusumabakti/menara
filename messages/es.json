@@ -757,6 +757,10 @@
     "dropConfirmTypingLabel": "Escribe el nombre de la base de datos para confirmar",
     "dropConfirmTypingPlaceholder": "Introduce el nombre de la base de datos",
     "backupsCount": "{count, plural, one {# copia de seguridad} other {# copias de seguridad}}",
+    "backupsSummary": "{count, plural, one {# copia de seguridad} other {# copias de seguridad}} · {total} · {free} libres",
+    "backupsSummaryNoFree": "{count, plural, one {# copia de seguridad} other {# copias de seguridad}} · {total}",
+    "selectOlderBackups": "Seleccionar copias antiguas",
+    "selectOlderBackupsHint": "Selecciona todas las copias excepto la más reciente de cada base de datos",
     "previousToggle": "Versión anterior",
     "previousToggleLabel": "Mostrar la versión anterior de {database}",
     "previousSummary": "{kind, select, byFileAndPerson {Versión anterior de {time} ({size}), reemplazada por una restauración de {file} hecha por {person}} byFile {Versión anterior de {time} ({size}), reemplazada por una restauración de {file}} undo {Versión anterior de {time} ({size}), reemplazada al deshacer una restauración} other {Versión anterior de {time} ({size}), reemplazada por una restauración}}",
@@ -5566,8 +5570,6 @@
       "timeout": "El servidor no respondió a tiempo.",
       "probeFailed": "Falló la sonda de disco."
     },
-    "backupFooter": "{count, plural, one {# copia} other {# copias}}, {total} en total",
-    "backupFooterFree": "{count, plural, one {# copia} other {# copias}}, {total} en total · {free} libres en {mount} de {server}",
     "notChecked": "Aún no comprobado"
   },
   "proxmox": {

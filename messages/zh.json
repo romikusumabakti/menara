@@ -757,6 +757,10 @@
     "dropConfirmTypingLabel": "输入数据库名称以确认",
     "dropConfirmTypingPlaceholder": "输入数据库名称",
     "backupsCount": "{count, plural, other {# 个备份}}",
+    "backupsSummary": "{count, plural, other {# 个备份}} · {total} · 剩余 {free}",
+    "backupsSummaryNoFree": "{count, plural, other {# 个备份}} · {total}",
+    "selectOlderBackups": "选择较旧的备份",
+    "selectOlderBackupsHint": "选择除每个数据库最新备份之外的所有备份",
     "previousToggle": "上一版本",
     "previousToggleLabel": "显示 {database} 的上一版本",
     "previousSummary": "{kind, select, byFileAndPerson {{time}的上一版本（{size}），已被 {person} 恢复 {file} 所替换} byFile {{time}的上一版本（{size}），已被恢复 {file} 所替换} undo {{time}的上一版本（{size}），已因撤销恢复而被替换} other {{time}的上一版本（{size}），已被一次恢复所替换}}",
@@ -5566,8 +5570,6 @@
       "timeout": "服务器响应超时。",
       "probeFailed": "磁盘探测失败。"
     },
-    "backupFooter": "{count, plural, other {# 个备份}}，共 {total}",
-    "backupFooterFree": "{count, plural, other {# 个备份}}，共 {total} · {server} 上 {mount} 剩余 {free}",
     "notChecked": "尚未检查"
   },
   "proxmox": {

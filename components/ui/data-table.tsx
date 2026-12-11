@@ -340,6 +340,14 @@ type DataTableProps<TData extends RowData> = {
   sorting?: SortingState;
   onSortingChange?: (sorting: SortingState) => void;
   /**
+   * Controlled selection (with `bulkActions`): the caller owns the selected
+   * row ids, so it can select rows itself (e.g. "Select older backups").
+   * Checkboxes, Clear and the reset on a sort/filter change report through
+   * `onRowSelectionChange`. Leave unset to let the table hold it.
+   */
+  rowSelection?: RowSelectionState;
+  onRowSelectionChange?: (selection: RowSelectionState) => void;
+  /**
    * Columns kept in view while the table scrolls sideways, by column id, at
    * the logical start or end (right/left in RTL), e.g. `{ end: ["actions"] }`
    * so row actions are never behind a horizontal scroll.
@@ -377,6 +385,8 @@ export function DataTable<TData extends RowData>({
   facets,
   sorting: controlledSorting,
   onSortingChange,
+  rowSelection: controlledRowSelection,
+  onRowSelectionChange,
   columnPinning,
 }: DataTableProps<TData>) {
   const isServer = infinite != null;
@@ -420,7 +430,20 @@ export function DataTable<TData extends RowData>({
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(
     () => initialColumnVisibility ?? {}
   );
-  const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
+  const [ownRowSelection, setOwnRowSelection] =
+    React.useState<RowSelectionState>({});
+  const rowSelection = controlledRowSelection ?? ownRowSelection;
+  const setRowSelection: React.Dispatch<
+    React.SetStateAction<RowSelectionState>
+  > = React.useCallback(
+    (next) => {
+      if (!controlledRowSelection) return setOwnRowSelection(next);
+      onRowSelectionChange?.(
+        typeof next === "function" ? next(controlledRowSelection) : next
+      );
+    },
+    [controlledRowSelection, onRowSelectionChange]
+  );
   // Tailwind's `xl` and `2xl`. The user's own choices stay in `columnVisibility`;
   // the breakpoint defaults are layered on at render and never written back.
   const fromXl = useMediaQuery("(min-width: 80rem)");
@@ -600,7 +623,10 @@ export function DataTable<TData extends RowData>({
       (id) => rowSelection[id] && present.has(id)
     );
   }, [data, getRowId, rowSelection]);
-  const clearSelection = React.useCallback(() => setRowSelection({}), []);
+  const clearSelection = React.useCallback(
+    () => setRowSelection({}),
+    [setRowSelection]
+  );
 
   // Row-click shortcut. Ignore clicks that land on an interactive descendant
   // (kebab menu, selection checkbox, links) so those keep their own behavior;
@@ -829,7 +855,7 @@ export function DataTable<TData extends RowData>({
     setActiveIndex(-1);
     if (scrollElement) scrollElement.scrollTop = 0;
     if (cardScrollElement) cardScrollElement.scrollTop = 0;
-  }, [queryKey, scrollElement, cardScrollElement]);
+  }, [queryKey, scrollElement, cardScrollElement, setRowSelection]);
 
   // One sentinel per layout: the hidden layout's (display: none) never
   // intersects, so only the visible one asks for pages.

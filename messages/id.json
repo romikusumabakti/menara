@@ -757,6 +757,10 @@
     "dropConfirmTypingLabel": "Ketik nama basis data untuk konfirmasi",
     "dropConfirmTypingPlaceholder": "Masukkan nama basis data",
     "backupsCount": "{count, plural, other {# cadangan}}",
+    "backupsSummary": "{count, plural, other {# cadangan}} · {total} · {free} bebas",
+    "backupsSummaryNoFree": "{count, plural, other {# cadangan}} · {total}",
+    "selectOlderBackups": "Pilih cadangan lama",
+    "selectOlderBackupsHint": "Memilih semua cadangan kecuali yang terbaru per database",
     "previousToggle": "Versi sebelumnya",
     "previousToggleLabel": "Tampilkan versi sebelumnya dari {database}",
     "previousSummary": "{kind, select, byFileAndPerson {Versi sebelumnya dari {time} ({size}), digantikan oleh restore {file} oleh {person}} byFile {Versi sebelumnya dari {time} ({size}), digantikan oleh restore {file}} undo {Versi sebelumnya dari {time} ({size}), digantikan oleh pembatalan restore} other {Versi sebelumnya dari {time} ({size}), digantikan oleh sebuah restore}}",
@@ -5566,8 +5570,6 @@
       "timeout": "Server tidak menjawab tepat waktu.",
       "probeFailed": "Pengecekan disk gagal."
     },
-    "backupFooter": "{count, plural, other {# backup}}, total {total}",
-    "backupFooterFree": "{count, plural, other {# backup}}, total {total} · {free} bebas di {mount} pada {server}",
     "notChecked": "Belum dicek"
   },
   "proxmox": {

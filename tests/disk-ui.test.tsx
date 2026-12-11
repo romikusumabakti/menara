@@ -221,6 +221,19 @@ describe("DiskBanner Check now", () => {
       b.textContent?.includes(messages.disk.checkNow)
     );
 
+  it("keeps a critical banner's description muted; only the title is red", async () => {
+    await render(
+      <DiskBanner servers={[{ id: "s3", name: "web-3", disk: CRITICAL }]} />
+    );
+    const banner = document.querySelector('[data-disk-banner="critical"]');
+    expect(banner?.className).toContain(
+      "*:data-[slot=alert-description]:text-muted-foreground"
+    );
+    expect(banner?.className).not.toContain(
+      "*:data-[slot=alert-description]:text-destructive/90"
+    );
+  });
+
   it("offers a check per affected server and calls the route", async () => {
     api.checkDisk.mockResolvedValue(OK);
     await render(<DiskBanner servers={servers} />);
@@ -346,7 +359,7 @@ describe("DiskCard", () => {
   });
 });
 
-describe("Backup tab footer", () => {
+describe("Backup toolbar summary", () => {
   const env = (d: ServerDisk | null, backupPath: string | null) =>
     ({
       id: "e1",
@@ -374,10 +387,12 @@ describe("Backup tab footer", () => {
     await render(
       <BackupList environment={env(WARNING, "/backups")} {...props} />
     );
-    const footer = document.querySelector("[data-backup-footer]")?.textContent;
+    const footer = document.querySelector(
+      '[data-slot="table-count"]'
+    )?.textContent;
     expect(footer).toContain("2 backups");
-    expect(footer).toContain("3 GB in total");
-    expect(footer).toContain("8 GB free in /backups (in db) on db-1");
+    expect(footer).toContain("3 GB");
+    expect(footer).toContain("8 GB free");
   });
 
   it("does not crash for an environment without a database service", async () => {
@@ -388,14 +403,16 @@ describe("Backup tab footer", () => {
       />
     );
     expect(
-      document.querySelector("[data-backup-footer]")?.textContent
-    ).toContain("3 GB in total");
+      document.querySelector('[data-slot="table-count"]')?.textContent
+    ).toContain("3 GB");
   });
 
   it("only totals when the folder's mount is unknown", async () => {
     await render(<BackupList environment={env(OK, "/backups")} {...props} />);
-    const footer = document.querySelector("[data-backup-footer]")?.textContent;
-    expect(footer).toContain("3 GB in total");
-    expect(footer).not.toContain("free in");
+    const footer = document.querySelector(
+      '[data-slot="table-count"]'
+    )?.textContent;
+    expect(footer).toContain("3 GB");
+    expect(footer).not.toContain("free");
   });
 });

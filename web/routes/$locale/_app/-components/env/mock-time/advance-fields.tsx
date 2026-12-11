@@ -15,7 +15,7 @@ import type { AdvanceDirection, AdvanceUnit } from "./duration";
 /**
  * The clock card's Step row: shift the clock backward or forward by an amount.
  * One button group, so it reads as one control; the amount and unit are
- * labelled for screen readers. Always left-to-right: Backward sits left of
+ * labeled for screen readers. Always left-to-right: Backward sits left of
  * Forward in RTL locales too, matching its icons.
  */
 export function AdvanceFields({

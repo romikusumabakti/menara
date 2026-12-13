@@ -689,3 +689,51 @@ test("row Restore opens the dialog with its database", async ({ page }) => {
   await expect(dialog).toHaveCount(0);
   expect(restores).toEqual([]);
 });
+
+test("a pasted file name finds its backup, and Restore shows its note", async ({
+  page,
+}) => {
+  const data = await seedDatabaseEnvironment(page);
+  await stub(page, { databases: 2 });
+  const backup = "app_copy_1_20261205_093000.sql.gz";
+  await page.route("**/api/backups/get-backup-list**", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: [
+          "app_20261207_101500.sql.gz",
+          backup,
+          "app_20261201_080000.sql.gz",
+        ].map((name, i) => ({
+          name,
+          size: 12_345_678,
+          modifiedAt: new Date(Date.now() - (i + 1) * 864e5).toISOString(),
+          note: name === backup ? "UAT round 1 data" : null,
+          createdBy: null,
+          recorded: false,
+          database: name === backup ? "app_copy_1" : "app",
+          source: "external",
+        })),
+      },
+    })
+  );
+
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+  await page.getByPlaceholder("Search backups…").fill(` ${backup} `);
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await rows
+    .first()
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+
+  const dialog = page.getByRole("dialog", { name: "Restore database" });
+  await expect(dialog.locator("[data-restore-note]")).toHaveText(
+    "Note: UAT round 1 data"
+  );
+  // Not the backend's database: the restart option stays, disabled, saying why.
+  await expect(dialog.getByRole("checkbox")).toBeDisabled();
+  await expect(
+    dialog.getByText("Only for app, the database the backend uses.")
+  ).toBeVisible();
+});

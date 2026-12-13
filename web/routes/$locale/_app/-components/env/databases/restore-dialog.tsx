@@ -257,7 +257,7 @@ function RestoreForm({
     <>
       <div className="-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6">
         {backup && database ? (
-          <DialogDescription className="break-all font-mono">
+          <DialogDescription className="font-mono wrap-anywhere">
             {t("dialogSummary", {
               filename: backup.name,
               database,

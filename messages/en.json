@@ -705,7 +705,7 @@
     "noDatabase": "This environment has no database",
     "subtitle": "Back up, restore and manage databases on the environment's database server.",
     "backupListTitle": "Backups",
-    "searchBackups": "Search backups…",
+    "searchBackups": "Search by file name…",
     "colBackupName": "Name",
     "copyBackupName": "Copy {file}",
     "colModified": "Modified",

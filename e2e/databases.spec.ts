@@ -719,7 +719,7 @@ test("a pasted file name finds its backup, and Restore shows its note", async ({
   );
 
   await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
-  await page.getByPlaceholder("Search backups…").fill(` ${backup} `);
+  await page.getByPlaceholder("Search by file name…").fill(` ${backup} `);
   const rows = page.locator("tbody tr");
   await expect(rows).toHaveCount(1);
   await rows

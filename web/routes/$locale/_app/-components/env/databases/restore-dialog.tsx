@@ -208,6 +208,9 @@ function RestoreForm({
     databases.find((d) => d.isDefault)?.name ?? fallbackDatabase;
   const isDefaultDatabase =
     databases.find((d) => d.name === database)?.isDefault ?? false;
+  // Without a known backend database there is nothing to point at: the
+  // option keeps its plain hint.
+  const restartUnavailable = !isDefaultDatabase && backendDatabase !== "";
 
   // Restarting the backend only makes sense when restoring the default
   // database (the one the backend is wired to). Drop a stale checked state
@@ -423,7 +426,7 @@ function RestoreForm({
             // only a restore into the backend's own database can use it.
             <Field
               orientation="horizontal"
-              data-disabled={!isDefaultDatabase || undefined}
+              data-disabled={restartUnavailable || undefined}
             >
               <Checkbox
                 id="restore-restart-backend"
@@ -431,19 +434,20 @@ function RestoreForm({
                 onCheckedChange={(checked) =>
                   setRestartBackend(checked === true)
                 }
-                disabled={submitting || !isDefaultDatabase}
+                disabled={submitting || restartUnavailable}
+                aria-describedby="restore-restart-backend-hint"
               />
               <FieldContent>
                 <FieldLabel htmlFor="restore-restart-backend">
                   {t("restartBackendLabel")}
                 </FieldLabel>
-                <FieldDescription>
-                  {isDefaultDatabase
-                    ? t("restartBackendHint", {
-                        backendName: backend.serviceName,
-                      })
-                    : t("restartBackendUnavailable", {
+                <FieldDescription id="restore-restart-backend-hint">
+                  {restartUnavailable
+                    ? t("restartBackendUnavailable", {
                         database: backendDatabase,
+                      })
+                    : t("restartBackendHint", {
+                        backendName: backend.serviceName,
                       })}
                 </FieldDescription>
               </FieldContent>

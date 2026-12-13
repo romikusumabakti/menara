@@ -162,6 +162,24 @@ describe("database column", () => {
     expect(facetButton()).toBeTruthy();
   });
 
+  it("reads an unrecorded file's database from this environment's databases", async () => {
+    await render(
+      [
+        entry("portal_dev_1.sql.gz", { database: "portal_dev" }),
+        entry("portal_dev_demo_2.sql.gz"),
+        entry("gone_3.sql.gz"),
+      ],
+      ["portal_dev", "portal_dev_demo"]
+    );
+    const dbIndex = [...document.querySelectorAll("thead th")].findIndex(
+      (h) => h.textContent?.trim() === "Database"
+    );
+    const db = (name: string) =>
+      rowOf(name)?.querySelectorAll("td")[dbIndex]?.textContent?.trim();
+    expect(db("portal_dev_demo_2.sql.gz")).toBe("portal_dev_demo");
+    expect(db("gone_3.sql.gz")).toBe("—");
+  });
+
   it("has no filter with a single database but keeps the column", async () => {
     await render(
       [entry("portal_dev_1.sql.gz", { database: "portal_dev" })],

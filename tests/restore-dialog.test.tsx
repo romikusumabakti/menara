@@ -363,6 +363,70 @@ describe("RestoreDialog", () => {
     ).toContain("UAT round 1 data");
   });
 
+  it("shows the note of a backup picked from another environment", async () => {
+    api.getBackupList.mockImplementation(async () => ({
+      success: true,
+      data: [
+        {
+          ...backup("portal_dev_2026-12-03.sql", "portal_dev"),
+          note: "Before the V42 migration",
+        },
+      ],
+    }));
+    await render({});
+    expect(document.querySelector("[data-restore-note]")).toBeNull();
+    await click(document.querySelector("#restore-backup-picker"));
+    await click(byText('[role="option"]', "portal_dev_2026-12-03.sql"));
+    expect(
+      document.querySelector("[data-restore-note]")?.textContent
+    ).toContain("Before the V42 migration");
+  });
+
+  it("does not restart the backend after switching to another database", async () => {
+    await render({
+      services: [dbService, backendService],
+      rowBackup: backup("demo_dev_2026-12-01.sql", "demo_dev"),
+    });
+    await click(document.querySelector('[role="checkbox"]'));
+    expect(
+      document.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")
+    ).toBe("true");
+    await click(document.querySelector("#restore-database-picker"));
+    await click(byText('[role="option"]', "portal_dev"));
+    expect(
+      document.querySelector<HTMLInputElement>("#restore-restart-backend")
+        ?.disabled
+    ).toBe(true);
+    await click(restoreButton());
+    expect(api.restoreDatabaseBackup).toHaveBeenCalledWith(
+      ENV,
+      expect.objectContaining({ database: "portal_dev", restartBackend: false })
+    );
+  });
+
+  it("keeps the plain hint when no database is the backend's", async () => {
+    await render({
+      services: [{ ...dbService, dbName: null }, backendService],
+      databases: [database("demo_dev"), database("portal_dev")],
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    expect(document.body.textContent).not.toContain("Only for ,");
+    expect(document.body.textContent).toContain("acme-backend");
+  });
+
+  it("ties the restart reason to the checkbox", async () => {
+    await render({
+      services: [dbService, backendService],
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    const box = document.querySelector('[role="checkbox"]');
+    const id = box?.getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id ?? "")?.textContent).toContain(
+      "Only for demo_dev"
+    );
+  });
+
   it("shows no note line for a backup without one", async () => {
     await render({
       rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),

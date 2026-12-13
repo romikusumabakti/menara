@@ -36,6 +36,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
+import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { backupFolderMount, mountStatus } from "@/lib/disk/status";
 import { facetFilterFn } from "@/lib/facet-filter";
 import { DATE_TIME } from "@/lib/format-date";
@@ -181,8 +182,18 @@ export function BackupList({
   // "Select older backups" answers the low-disk alert: it shows while the
   // backup folder's mount is low and picks every file but each database's
   // newest. It only selects; deleting stays the bulk Delete with its confirm.
+  // A file Menara has no database for (made outside it) is labeled by its
+  // name against this environment's databases, as the restore dialog
+  // targets it; the page already holds that list, so no extra server call.
+  const labeled = React.useMemo(() => {
+    const names = databases.map((d) => d.name);
+    return backups.map((b) =>
+      b.database ? b : { ...b, database: matchBackupDatabase(b.name, names) }
+    );
+  }, [backups, databases]);
+
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
-  const older = React.useMemo(() => olderBackupNames(backups), [backups]);
+  const older = React.useMemo(() => olderBackupNames(labeled), [labeled]);
   const showSelectOlder =
     canBackup &&
     folderMount != null &&
@@ -511,7 +522,7 @@ export function BackupList({
         }
         columns={columns}
         facets={facets}
-        data={backups}
+        data={labeled}
         getRowId={(row) => row.name}
         bulkActions={
           canBackup

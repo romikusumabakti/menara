@@ -705,7 +705,7 @@
     "noDatabase": "Environment ini tidak memiliki database",
     "subtitle": "Backup, restore, dan kelola database di server database environment ini.",
     "backupListTitle": "Backup",
-    "searchBackups": "Cari backup…",
+    "searchBackups": "Cari nama file…",
     "colBackupName": "Nama",
     "copyBackupName": "Salin {file}",
     "colModified": "Diubah",

@@ -452,3 +452,42 @@ describe("toolbar summary", () => {
     expect(summary?.textContent).not.toContain("free");
   });
 });
+
+describe("search", () => {
+  const search = () =>
+    document.querySelector<HTMLInputElement>(
+      `input[placeholder="${messages.databases.searchBackups}"]`
+    );
+  async function type(value: string) {
+    const input = search();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, value);
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  const names = () =>
+    [...document.querySelectorAll("[data-backup-name]")].map(
+      (n) => n.textContent
+    );
+
+  it("finds a pasted file name, ignoring case and surrounding spaces", async () => {
+    await render(
+      [
+        entry("demo_qa_2026-12-06T17-41-28-900Z.sql.gz"),
+        entry("demo_qa_pre_release_2026-12-08T16-40-05-218Z.sql.gz"),
+        entry("demo_demo_2026-12-08T16-41-29-100Z.sql.gz"),
+      ],
+      []
+    );
+    expect(search()).not.toBeNull();
+    await type("  DEMO_QA_pre_release_2026-12-08T16-40-05-218Z.sql.gz \n");
+    expect(names()).toEqual([
+      "demo_qa_pre_release_2026-12-08T16-40-05-218Z.sql.gz",
+    ]);
+    await type("demo_qa");
+    expect(names()).toHaveLength(2);
+  });
+});

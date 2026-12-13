@@ -263,6 +263,13 @@ export function BackupList({
           <DataTableColumnHeader column={column} title={t("colBackupName")} />
         ),
         cell: ({ row }) => <BackupName name={row.original.name} />,
+        // The search box: a name pasted from someone's notes often carries
+        // stray spaces around it.
+        filterFn: (row, columnId, value: string) =>
+          row
+            .getValue<string>(columnId)
+            .toLowerCase()
+            .includes(value.trim().toLowerCase()),
         // No width of its own: the name takes what the sized columns leave.
         meta: { label: t("colBackupName"), cellClassName: "overflow-hidden" },
       },
@@ -473,6 +480,8 @@ export function BackupList({
         // the table scrolls sideways so the name keeps ~200px.
         tableClassName="table-fixed min-w-[68rem]"
         countAtStart
+        filterColumn="name"
+        filterPlaceholder={t("searchBackups")}
         toolbarEnd={
           <>
             {showSelectOlder ? (

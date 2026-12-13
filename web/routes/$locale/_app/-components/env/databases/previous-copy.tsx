@@ -326,23 +326,16 @@ export function OrphanedCopyRow({
 }
 
 /**
- * Where databases cannot be swapped (MySQL/MariaDB, shared PostgreSQL
- * bindings) the current one is saved as a backup file first; the restore
- * warning covers the swap case.
+ * Whether a restore keeps the current database as a backup file (a safety
+ * dump) rather than swapping it aside: MySQL/MariaDB and shared PostgreSQL
+ * bindings, where databases cannot be swapped.
  */
-export function PreviousVersionNote({
-  environment,
-}: {
-  environment: EnvironmentWithServers;
-}) {
-  const t = useTranslations("restoreDb");
+export function keepsPreviousAsDump(
+  environment: EnvironmentWithServers
+): boolean {
   const db = dbService(environment);
-  const swaps =
+  return !(
     db.dbType === "mssql" ||
-    (db.dbType === "postgres" && db.dbKind !== "shared");
-  // The restore warning already says the current version is kept; where the
-  // database cannot be swapped, say how.
-  return swaps ? null : (
-    <p className="text-sm text-muted-foreground">{t("keptNoteDump")}</p>
+    (db.dbType === "postgres" && db.dbKind !== "shared")
   );
 }

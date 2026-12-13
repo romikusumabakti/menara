@@ -327,8 +327,73 @@ describe("RestoreDialog", () => {
       services: [dbService, backendService],
       rowBackup: backup("demo_dev_2026-12-01.sql", "demo_dev"),
     });
-    expect(document.querySelector("#restore-restart-backend")).not.toBeNull();
+    const box = document.querySelector<HTMLInputElement>(
+      "#restore-restart-backend"
+    );
+    expect(box).not.toBeNull();
+    expect(box?.disabled).toBe(false);
     expect(document.body.textContent).toContain("acme-backend");
+  });
+
+  it("disables the restart option, saying why, for another database", async () => {
+    await render({
+      services: [dbService, backendService],
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    const box = document.querySelector<HTMLInputElement>(
+      "#restore-restart-backend"
+    );
+    expect(box).not.toBeNull();
+    expect(box?.disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      "Only for demo_dev, the database the backend uses."
+    );
+    expect(document.body.textContent).not.toContain("acme-backend so it");
+  });
+
+  it("shows the backup's note", async () => {
+    await render({
+      rowBackup: {
+        ...backup("portal_dev_2026-12-01.sql", "portal_dev"),
+        note: "UAT round 1 data",
+      },
+    });
+    expect(
+      document.querySelector("[data-restore-note]")?.textContent
+    ).toContain("UAT round 1 data");
+  });
+
+  it("shows no note line for a backup without one", async () => {
+    await render({
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    expect(document.querySelector("[data-restore-note]")).toBeNull();
+  });
+
+  it("warns once, saying how the current version is kept", async () => {
+    await render({
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(messages.restoreDb.dangerNote);
+    expect(text).not.toContain(messages.restoreDb.dangerNoteDump);
+    act(() => root?.unmount());
+    root = null;
+    container?.remove();
+    await render({
+      services: [{ ...dbService, dbType: "mysql" }],
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    const dump = document.body.textContent ?? "";
+    expect(dump).toContain(messages.restoreDb.dangerNoteDump);
+    expect(dump).not.toContain(messages.restoreDb.dangerNote);
+    expect(dump.split("previous version").length - 1).toBe(1);
+  });
+
+  it("does not claim the target is the configured database", () => {
+    expect(messages.restoreDb.targetDatabaseHint).not.toContain(
+      "configured database"
+    );
   });
 });
 

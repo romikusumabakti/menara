@@ -180,6 +180,24 @@ describe("database column", () => {
     expect(db("gone_3.sql.gz")).toBe("—");
   });
 
+  it("prefers a longer database for an unrecorded file the server read short", async () => {
+    await render(
+      [
+        entry("app_test_1.sql.gz", { database: "app" }),
+        entry("app_test_2.sql.gz", { database: "app", recorded: true }),
+      ],
+      ["app", "app_test"]
+    );
+    const dbIndex = [...document.querySelectorAll("thead th")].findIndex(
+      (h) => h.textContent?.trim() === "Database"
+    );
+    const db = (name: string) =>
+      rowOf(name)?.querySelectorAll("td")[dbIndex]?.textContent?.trim();
+    expect(db("app_test_1.sql.gz")).toBe("app_test");
+    // A recorded database is what the backup was taken from.
+    expect(db("app_test_2.sql.gz")).toBe("app");
+  });
+
   it("has no filter with a single database but keeps the column", async () => {
     await render(
       [entry("portal_dev_1.sql.gz", { database: "portal_dev" })],

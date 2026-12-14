@@ -168,6 +168,8 @@ describe("run toasts", () => {
       host.querySelector('button[aria-label="Copy file name"]')
     ).not.toBeNull();
     expect(options.action.label).toBe("View log");
+    // Longer than the default, to leave time to copy.
+    expect(options.duration).toBe(15_000);
     act(() => descriptionRoot.unmount());
     host.remove();
   });

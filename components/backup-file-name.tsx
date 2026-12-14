@@ -10,7 +10,9 @@ export function BackupFileName({ file }: { file: string }) {
   const t = useTranslations("history");
   return (
     <span className="flex min-w-0 items-center gap-1" data-backup-file>
-      <span className="min-w-0 font-mono text-xs wrap-anywhere">{file}</span>
+      <span dir="ltr" className="min-w-0 font-mono text-xs wrap-anywhere">
+        {file}
+      </span>
       <CopyButton value={file} label={t("copyBackupFile")} size="icon-xs" />
     </span>
   );

@@ -122,10 +122,12 @@ describe.skipIf(!enabled)("backup metadata on Postgres", () => {
       note: null,
     });
     const rows = await listBackupRecords(environmentId);
-    expect(rows).toMatchObject([
+    expect(rows).toEqual([
       {
         fileName: FILE,
         note: "first",
+        databaseName: "acme",
+        runDescription: "backup",
         createdBy: { id: userId, name: "QA One", image: null },
       },
     ]);

@@ -89,6 +89,8 @@ export function RunToastsProvider({ children }: { children: React.ReactNode }) {
             description: final.backupFile ? (
               <BackupFileName file={final.backupFile} />
             ) : undefined,
+            // Time to copy the file name (hovering also pauses it).
+            duration: final.backupFile ? 15_000 : undefined,
             action: action(run),
           });
         }

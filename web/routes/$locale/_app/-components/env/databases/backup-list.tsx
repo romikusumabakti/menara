@@ -187,8 +187,12 @@ export function BackupList({
   // targets it; the page already holds that list, so no extra server call.
   const labeled = React.useMemo(() => {
     const names = databases.map((d) => d.name);
+    // The server reads an unrecorded file against the configured and
+    // recorded databases only; the full list may hold a longer match.
     return backups.map((b) =>
-      b.database ? b : { ...b, database: matchBackupDatabase(b.name, names) }
+      b.recorded
+        ? b
+        : { ...b, database: matchBackupDatabase(b.name, names) ?? b.database }
     );
   }, [backups, databases]);
 

@@ -424,6 +424,7 @@ function RestoreForm({
           {backend && (
             // Shown for every target so the option does not come and go;
             // only a restore into the backend's own database can use it.
+            // When none is known as the backend's, the operator decides.
             <Field
               orientation="horizontal"
               data-disabled={restartUnavailable || undefined}

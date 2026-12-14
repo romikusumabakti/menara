@@ -512,6 +512,9 @@ export async function getRunSnapshotFor(
     .leftJoinLateral(autoUsers, autoUserOn)
     .leftJoin(databaseBackups, eq(databaseBackups.runId, runs.id))
     .where(eq(runs.id, runId))
+    // A retried backup job can record a second file for the same run: the
+    // newest is the one it ended with.
+    .orderBy(desc(databaseBackups.createdAt))
     .limit(1);
   if (
     !row ||

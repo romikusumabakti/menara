@@ -412,6 +412,11 @@ describe("RestoreDialog", () => {
     });
     expect(document.body.textContent).not.toContain("Only for ,");
     expect(document.body.textContent).toContain("acme-backend");
+    // No known backend database: the operator decides.
+    expect(
+      document.querySelector<HTMLInputElement>("#restore-restart-backend")
+        ?.disabled
+    ).toBe(false);
   });
 
   it("ties the restart reason to the checkbox", async () => {

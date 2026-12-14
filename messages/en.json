@@ -5767,7 +5767,18 @@
     "revoked": "Revoked. The agent has to ask again.",
     "revokeFailed": "Could not revoke the access.",
     "openToReview": "Open the approval to read its {fields} in full before you approve.",
-    "review": "Review"
+    "review": "Review",
+    "batch": {
+      "title": "{count} calls from {client} are waiting",
+      "approve": "Approve {count}",
+      "deny": "Deny {count}",
+      "selectAll": "Select all",
+      "clear": "Clear",
+      "approved": "{count, plural, one {# call approved} other {# calls approved}}",
+      "denied": "{count, plural, one {# call denied} other {# calls denied}}",
+      "someRefused": "{count, plural, one {# couldn't be decided (expired or already decided)} other {# couldn't be decided (expired or already decided)}}",
+      "sealedNotSelectable": "Open this one to review it"
+    }
   },
   "actions": {
     "dbClient": {

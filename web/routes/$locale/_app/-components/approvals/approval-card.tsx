@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Link, useRouter } from "@/i18n/navigation";
 import {
   SUMMARY_SECRET_CHANGED,
@@ -42,6 +43,9 @@ import { signOut } from "@/web/sign-out";
 // A strong-read grant (kind `strongReads`) says what it allows (reads that
 // need a strong sign-in, for 30 minutes, nothing else) and, once approved,
 // how long it stays active, with Revoke while it is.
+//
+// In a batch (`selection`, ApprovalBatch) the card carries a checkbox in
+// its header and no footer: the batch's toolbar decides.
 
 const TICK_MS = 1000;
 
@@ -53,6 +57,12 @@ export type ApprovalCardProps = {
   compact?: boolean;
   /** Makes the title a link (the list links to each approval's page). */
   href?: string;
+  /** A batch's item: a checkbox in the header, the footer left to the batch. */
+  selection?: {
+    checked: boolean;
+    onCheckedChange: (checked: boolean) => void;
+    disabled?: boolean;
+  };
 };
 
 function countdown(ms: number): string {
@@ -67,6 +77,7 @@ export function ApprovalCard({
   onDecided,
   compact = false,
   href,
+  selection,
 }: ApprovalCardProps) {
   const t = useTranslations("approvals");
   const tRoot = useTranslations();
@@ -159,7 +170,16 @@ export function ApprovalCard({
   return (
     <Card size={compact ? "sm" : "default"} data-status={status}>
       <CardHeader>
-        <CardTitle className="break-words">
+        <CardTitle className="flex items-start gap-2 break-words">
+          {selection ? (
+            <Checkbox
+              className="mt-0.5"
+              aria-label={title}
+              checked={selection.checked}
+              disabled={selection.disabled}
+              onCheckedChange={(checked) => selection.onCheckedChange(checked)}
+            />
+          ) : null}
           {href ? (
             <Link href={href} className="hover:underline">
               {title}
@@ -263,11 +283,11 @@ export function ApprovalCard({
             {t("openToReview", { fields: hidden.join(", ") })}
           </p>
         ) : null}
-        {pending && !lapsed && needsStrongSignIn ? (
-          <StrongSignInGuidance approvalId={approval.id} />
+        {!selection && pending && !lapsed && needsStrongSignIn ? (
+          <StrongSignInGuidance redirectPath={`/approvals/${approval.id}`} />
         ) : null}
       </CardContent>
-      {pending ? (
+      {selection ? null : pending ? (
         <CardFooter className="justify-end gap-2">
           <Button
             variant="outline"
@@ -314,16 +334,20 @@ export function ApprovalCard({
 /**
  * The weak-session guidance (the same words the API client shows for a
  * `strong_sign_in_required` refusal), with the two ways out; signing in again
- * comes back to this approval.
+ * comes back to `redirectPath` (the approval's page).
  */
-function StrongSignInGuidance({ approvalId }: { approvalId: string }) {
+export function StrongSignInGuidance({
+  redirectPath,
+}: {
+  redirectPath: string;
+}) {
   const t = useTranslations("strongSignIn");
   const router = useRouter();
 
   async function signInAgain() {
     await signOut();
     await resetSession();
-    const back = encodeURIComponent(`/approvals/${approvalId}`);
+    const back = encodeURIComponent(redirectPath);
     router.push(`/sign-in?redirect=${back}`);
   }
 

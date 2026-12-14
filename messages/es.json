@@ -5767,7 +5767,18 @@
     "revoked": "Revocado. El agente tiene que volver a pedirlo.",
     "revokeFailed": "No se pudo revocar el acceso.",
     "openToReview": "Abre la aprobación para leer su {fields} completo antes de aprobar.",
-    "review": "Revisar"
+    "review": "Revisar",
+    "batch": {
+      "title": "{count, plural, one {# llamada de {client} está esperando} other {# llamadas de {client} están esperando}}",
+      "approve": "Aprobar {count}",
+      "deny": "Denegar {count}",
+      "selectAll": "Seleccionar todo",
+      "clear": "Borrar",
+      "approved": "{count, plural, one {# llamada aprobada} other {# llamadas aprobadas}}",
+      "denied": "{count, plural, one {# llamada denegada} other {# llamadas denegadas}}",
+      "someRefused": "{count, plural, one {# no se pudo decidir (vencida o ya decidida)} other {# no se pudieron decidir (vencidas o ya decididas)}}",
+      "sealedNotSelectable": "Ábrela para revisarla"
+    }
   },
   "actions": {
     "dbClient": {

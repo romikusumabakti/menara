@@ -5767,7 +5767,18 @@
     "revoked": "已撤销。智能体需要重新申请。",
     "revokeFailed": "无法撤销该访问权限。",
     "openToReview": "请打开此审批，完整阅读其 {fields} 后再批准。",
-    "review": "查看"
+    "review": "查看",
+    "batch": {
+      "title": "{client} 有 {count} 个调用正在等待",
+      "approve": "批准 {count} 个",
+      "deny": "拒绝 {count} 个",
+      "selectAll": "全选",
+      "clear": "清除",
+      "approved": "已批准 {count} 个调用",
+      "denied": "已拒绝 {count} 个调用",
+      "someRefused": "{count} 个无法决定（已过期或已被决定）",
+      "sealedNotSelectable": "请打开此项进行审阅"
+    }
   },
   "actions": {
     "dbClient": {

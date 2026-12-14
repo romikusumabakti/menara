@@ -5767,7 +5767,18 @@
     "revoked": "Dicabut. Agen harus meminta lagi.",
     "revokeFailed": "Akses tidak dapat dicabut.",
     "openToReview": "Buka persetujuan ini untuk membaca {fields} selengkapnya sebelum menyetujui.",
-    "review": "Tinjau"
+    "review": "Tinjau",
+    "batch": {
+      "title": "{count} panggilan dari {client} menunggu",
+      "approve": "Setujui {count}",
+      "deny": "Tolak {count}",
+      "selectAll": "Pilih semua",
+      "clear": "Kosongkan",
+      "approved": "{count} panggilan disetujui",
+      "denied": "{count} panggilan ditolak",
+      "someRefused": "{count} tidak bisa diputuskan (kedaluwarsa atau sudah diputuskan)",
+      "sealedNotSelectable": "Buka yang ini untuk meninjaunya"
+    }
   },
   "actions": {
     "dbClient": {

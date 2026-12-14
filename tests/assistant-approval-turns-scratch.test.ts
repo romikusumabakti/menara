@@ -380,6 +380,35 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
     expect(turns.queued).toEqual([]);
   });
 
+  it("a new question ends the earlier answer's pending approvals expired", async () => {
+    const first = await ask("w0");
+    const second = await ask("w1");
+    const answerId = await awaiting([first.id, second.id]);
+    // A newer question was sent meanwhile.
+    await d.insert(schema.assistantMessages).values({
+      conversationId: CONVERSATION,
+      role: "user",
+      status: "done",
+      content: "Never mind.",
+    });
+    const { lapseSupersededApprovals } = await import(
+      "@/lib/assistant/approval-turns"
+    );
+    await lapseSupersededApprovals(CONVERSATION, OWNER);
+
+    const rows = await d.select().from(schema.agentApprovals);
+    expect(rows.map((r) => r.status)).toEqual(["expired", "expired"]);
+    const rowsOfAnswers = await answers();
+    expect(rowsOfAnswers).toHaveLength(1);
+    expect(rowsOfAnswers[0]).toMatchObject({
+      id: answerId,
+      status: "done",
+      pendingTurn: null,
+    });
+    expect(turns.queued).toEqual([]);
+    expect(await store.listOpenApprovals(OWNER, { kind: "call" })).toEqual([]);
+  });
+
   it("continues an answer whose approval was decided while it still streamed", async () => {
     const approval = await ask("w0");
     // Decided before the answer was awaiting: the decision found no row.

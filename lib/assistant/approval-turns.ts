@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { lapseApprovals } from "@/lib/approvals/store";
 import { db } from "@/lib/db";
 import {
   agentApprovals,
@@ -330,5 +331,49 @@ export async function settleAssistantApprovals(
         }
       );
     }
+  }
+}
+
+/**
+ * A new question, retry or edit supersedes the answers before it: the
+ * approvals they still wait for (undecided, not refused at once) lapse now
+ * instead of lingering in the person's list until they expire. Never
+ * throws (logged).
+ */
+export async function lapseSupersededApprovals(
+  conversationId: string,
+  userId: string
+): Promise<void> {
+  try {
+    const latest = await db
+      .select({ id: assistantMessages.id })
+      .from(assistantMessages)
+      .where(eq(assistantMessages.conversationId, conversationId))
+      .orderBy(desc(assistantMessages.id))
+      .limit(1);
+    const rows = await db
+      .select({
+        id: assistantMessages.id,
+        pendingTurn: assistantMessages.pendingTurn,
+      })
+      .from(assistantMessages)
+      .where(
+        and(
+          eq(assistantMessages.conversationId, conversationId),
+          eq(assistantMessages.status, "awaiting_approval")
+        )
+      );
+    const ids = rows
+      .filter((row) => row.id !== latest[0]?.id)
+      .flatMap((row) => row.pendingTurn?.approvals ?? [])
+      .filter(
+        (a) => !a.decision && !a.approvalId.startsWith(REFUSED_APPROVAL_PREFIX)
+      )
+      .map((a) => a.approvalId);
+    await lapseApprovals(userId, [...new Set(ids)]);
+  } catch (error) {
+    console.error(
+      `[assistant] could not lapse the superseded approvals of ${conversationId}: ${errorSummary(error)}`
+    );
   }
 }

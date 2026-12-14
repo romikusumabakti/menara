@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lapseSupersededApprovals } from "@/lib/assistant/approval-turns";
 import {
   ATTACHMENT_ID_PATTERN,
   formatAttachmentRef,
@@ -439,6 +440,7 @@ export async function sendMessage(
   // already, removed, or unknown): 404, and nothing was written.
   if (turn === "files_gone") notFound();
 
+  await lapseSupersededApprovals(conversation.id, userId);
   await enqueueOrFail(turn.assistantMessageId);
   return turn;
 }
@@ -480,6 +482,7 @@ export async function retryAnswer(
   if (result === "nothing_to_retry") {
     throw await refusal(409, "assistant.nothing_to_retry");
   }
+  await lapseSupersededApprovals(conversation.id, userId);
   await enqueueOrFail(result.assistantMessageId);
   return result;
 }
@@ -514,6 +517,7 @@ export async function editQuestion(
   if (result === "nothing_to_edit") {
     throw await refusal(409, "assistant.nothing_to_edit");
   }
+  await lapseSupersededApprovals(conversation.id, userId);
   await enqueueOrFail(result.assistantMessageId);
   return result;
 }

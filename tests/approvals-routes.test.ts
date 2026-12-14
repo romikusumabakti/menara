@@ -351,6 +351,29 @@ describe("POST /api/approvals/decide", () => {
     ]);
   });
 
+  it("continues decided Assistant turns when a later item fails", async () => {
+    const chat = {
+      channel: "assistant" as const,
+      bindingKey: CONVERSATION,
+      clientName: null,
+      conversationId: CONVERSATION,
+    };
+    seed({ ...chat });
+    seed({ ...chat, id: SECOND });
+    store.setApprovalDecision.mockImplementationOnce(async () => {
+      const row = rows.get(APPROVAL);
+      if (!row) return null;
+      row.view = { ...row.view, status: "approved" };
+      return row.view;
+    });
+    store.setApprovalDecision.mockRejectedValueOnce(new Error("db down"));
+    const res = await decideMany([APPROVAL, SECOND]);
+    expect(res.status).toBe(500);
+    expect(store.continueAssistantTurns).toHaveBeenCalledWith([
+      { id: APPROVAL, conversationId: CONVERSATION, status: "approved" },
+    ]);
+  });
+
   it("reports items that lapsed meanwhile and decides the rest", async () => {
     seed({ id: SECOND }, { lapsed: true });
     seed({ id: THIRD });

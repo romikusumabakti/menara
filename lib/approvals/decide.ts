@@ -149,21 +149,26 @@ export async function decideApprovals(
 
   const status = decisionStatus(decision);
   const result: BatchDecision = { decided: [], refused: [] };
-  for (const item of items) {
-    const { id } = item.view;
-    try {
-      await refuseUndecidable(item);
-      result.decided.push(await applyDecision(userId, id, status));
-    } catch (error) {
-      if (!(error instanceof CodedHTTPException)) throw error;
-      result.refused.push({
-        id,
-        code: error.code,
-        ...(error.params ? { params: error.params } : {}),
-      });
+  try {
+    for (const item of items) {
+      const { id } = item.view;
+      try {
+        await refuseUndecidable(item);
+        result.decided.push(await applyDecision(userId, id, status));
+      } catch (error) {
+        if (!(error instanceof CodedHTTPException)) throw error;
+        result.refused.push({
+          id,
+          code: error.code,
+          ...(error.params ? { params: error.params } : {}),
+        });
+      }
     }
+  } finally {
+    // Also when an item fails midway: the chat answers already decided
+    // (committed and audited) still continue.
+    await continueTurns(result.decided, status);
   }
-  await continueTurns(result.decided, status);
   return result;
 }
 

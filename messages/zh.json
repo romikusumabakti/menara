@@ -1102,7 +1102,9 @@
     "runFallbackTitle": "运行",
     "runStarted": "开始时间",
     "runElapsed": "已用时间",
-    "runBackToHistory": "返回历史记录"
+    "runBackToHistory": "返回历史记录",
+    "runBackupFile": "备份文件",
+    "copyBackupFile": "复制文件名"
   },
   "liveTask": {
     "starting": "启动中…",

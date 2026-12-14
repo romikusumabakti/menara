@@ -1102,7 +1102,9 @@
     "runFallbackTitle": "تشغيل",
     "runStarted": "البدء",
     "runElapsed": "المدة المنقضية",
-    "runBackToHistory": "العودة إلى السجل"
+    "runBackToHistory": "العودة إلى السجل",
+    "runBackupFile": "ملف النسخة الاحتياطية",
+    "copyBackupFile": "نسخ اسم الملف"
   },
   "liveTask": {
     "starting": "جارٍ البدء…",

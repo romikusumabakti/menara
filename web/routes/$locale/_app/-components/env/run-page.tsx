@@ -2,6 +2,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import * as React from "react";
 import { useFormatter, useTranslations } from "use-intl";
+import { BackupFileName } from "@/components/backup-file-name";
 import { LiveRunPanel } from "@/components/live-run-panel";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -74,6 +75,12 @@ export function RunPage({
                 {formatDuration(elapsed)}
               </span>
             </span>
+            {run.backupFile ? (
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+                <span className="shrink-0">{t("runBackupFile")}</span>
+                <BackupFileName file={run.backupFile} />
+              </span>
+            ) : null}
           </span>
         }
         action={

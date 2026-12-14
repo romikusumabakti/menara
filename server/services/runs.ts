@@ -22,6 +22,7 @@ import { requireSession } from "@/lib/auth-session";
 import { projectIdsWhere, projectScope, requireProjectPage } from "@/lib/authz";
 import { db } from "@/lib/db";
 import {
+  databaseBackups,
   environments,
   type Run,
   runKindEnum,
@@ -462,7 +463,10 @@ export type RunSnapshot = Pick<
   | "completedAt"
 > &
   // Who ran it, as History's "By" column reads it (lib/deploy/run-actor).
-  Pick<RunWithUser, "user" | "autoUser">;
+  Pick<RunWithUser, "user" | "autoUser"> & {
+    /** The file a backup run made (its database_backups row), else null. */
+    backupFile: string | null;
+  };
 
 export async function getRunSnapshot(
   runId: string
@@ -501,10 +505,12 @@ export async function getRunSnapshotFor(
       userName: users.name,
       userImage: users.image,
       ...autoUserColumns,
+      backupFile: databaseBackups.fileName,
     })
     .from(runs)
     .leftJoin(users, eq(users.id, runs.userId))
     .leftJoinLateral(autoUsers, autoUserOn)
+    .leftJoin(databaseBackups, eq(databaseBackups.runId, runs.id))
     .where(eq(runs.id, runId))
     .limit(1);
   if (
@@ -520,6 +526,7 @@ export async function getRunSnapshotFor(
         ? { id: row.userId, name: row.userName, image: row.userImage }
         : null,
     autoUser: autoUserRef(row),
+    backupFile: row.backupFile,
   };
 }
 

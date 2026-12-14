@@ -3888,6 +3888,8 @@ export const databaseBackups = pgTable(
       t.environmentId,
       t.fileName
     ),
+    // A run's backup file (its page and toast) and the set-null on run prune.
+    index("database_backups_run_id_idx").on(t.runId),
   ]
 );
 

@@ -1102,7 +1102,9 @@
     "runFallbackTitle": "Eksekusi",
     "runStarted": "Dimulai",
     "runElapsed": "Lama berjalan",
-    "runBackToHistory": "Kembali ke Riwayat"
+    "runBackToHistory": "Kembali ke Riwayat",
+    "runBackupFile": "File backup",
+    "copyBackupFile": "Salin nama file"
   },
   "liveTask": {
     "starting": "Memulai…",

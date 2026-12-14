@@ -1102,7 +1102,9 @@
     "runFallbackTitle": "Run",
     "runStarted": "Started",
     "runElapsed": "Elapsed",
-    "runBackToHistory": "Back to History"
+    "runBackToHistory": "Back to History",
+    "runBackupFile": "Backup file",
+    "copyBackupFile": "Copy file name"
   },
   "liveTask": {
     "starting": "Starting…",

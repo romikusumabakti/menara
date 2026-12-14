@@ -3,6 +3,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { useRunSnapshots } from "@/components/active-runs-provider";
+import { BackupFileName } from "@/components/backup-file-name";
 import { useRunErrorText } from "@/hooks/use-run-error-text";
 import { useParams, useRouter } from "@/i18n/navigation";
 import { runHref } from "@/lib/nav-path";
@@ -83,7 +84,13 @@ export function RunToastsProvider({ children }: { children: React.ReactNode }) {
             action: action(run),
           });
         } else {
-          toast.success(run.title, { id: run.id, action: action(run) });
+          toast.success(run.title, {
+            id: run.id,
+            description: final.backupFile ? (
+              <BackupFileName file={final.backupFile} />
+            ) : undefined,
+            action: action(run),
+          });
         }
       } catch (error) {
         // Offline or a server error: keep watching, the next frame retries.

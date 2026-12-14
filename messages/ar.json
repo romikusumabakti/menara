@@ -5771,7 +5771,7 @@
     "openToReview": "افتح الموافقة لتقرأ {fields} كاملًا قبل أن توافق.",
     "review": "مراجعة",
     "batch": {
-      "title": "{count, plural, one {استدعاء واحد من {client} ينتظر} two {استدعاءان من {client} ينتظران} few {# استدعاءات من {client} تنتظر} other {# استدعاءً من {client} ينتظر}}",
+      "title": "{count, plural, one {استدعاء واحد من {channel, select, assistant {المساعد} other {{client}}} ينتظر} two {استدعاءان من {channel, select, assistant {المساعد} other {{client}}} ينتظران} few {# استدعاءات من {channel, select, assistant {المساعد} other {{client}}} تنتظر} other {# استدعاءً من {channel, select, assistant {المساعد} other {{client}}} ينتظر}}",
       "approve": "موافقة ({count})",
       "deny": "رفض ({count})",
       "selectAll": "تحديد الكل",

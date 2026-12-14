@@ -78,15 +78,16 @@ export function ApprovalBatchBar({
         decision
       );
       const outcome = announce(decision, response);
-      if (outcome === "decided") {
+      // A failure midway may still have decided some calls: read them again.
+      if (outcome === "strongSignIn") {
+        setStrongRefused(true);
+      } else {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["approvals"] }),
           queryClient.invalidateQueries({
             queryKey: getConversationQuery(conversationId).queryKey,
           }),
         ]);
-      } else if (outcome === "strongSignIn") {
-        setStrongRefused(true);
       }
     } finally {
       setBusy(false);

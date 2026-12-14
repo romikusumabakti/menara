@@ -20,6 +20,8 @@ import { ApprovalCard, StrongSignInGuidance } from "./approval-card";
 // visible but cannot be selected: the person opens it to read them first.
 // While a selected call needs a strong sign-in on a weak session, the strong
 // sign-in guidance stands in for Approve N (the server refuses it anyway).
+// Once fewer than two calls are live (the others lapsed or were decided
+// meanwhile), the calls show as plain cards, each with its own state.
 
 const TICK_MS = 1000;
 
@@ -27,16 +29,17 @@ export type ApprovalBatchProps = {
   approvals: Approval[];
   /** Where signing in again comes back to (the approval's page). */
   redirectPath: string;
-  /** The chat's smaller cards. */
-  compact?: boolean;
+  /** Links each plain card to its approval's page (the list). */
+  linkCards?: boolean;
 };
 
-/** What a batch decision came to, once its toast is shown. */
+/** What a batch decision came to, once its toasts are shown. */
 export type BatchDecisionOutcome = "decided" | "strongSignIn" | "failed";
 
 /**
- * Words a batch decision's result: a toast with how many were decided (and
- * how many lapsed or were decided meanwhile), or the refusal's coded reason.
+ * Words a batch decision's result: a success toast with how many were
+ * decided (when any were) and a warning with how many lapsed or were decided
+ * meanwhile (when any were), or the refusal's coded reason.
  * A `strong_sign_in_required` refusal gets no toast: the caller shows the
  * strong sign-in guidance instead.
  */
@@ -50,15 +53,16 @@ export function useAnnounceBatchDecision() {
     ): BatchDecisionOutcome => {
       if (response.success) {
         const { decided, refused } = response.result;
-        const done =
-          decision === "deny"
-            ? t("batch.denied", { count: decided.length })
-            : t("batch.approved", { count: decided.length });
-        toast.success(
-          refused.length > 0
-            ? `${done}. ${t("batch.someRefused", { count: refused.length })}`
-            : done
-        );
+        if (decided.length > 0) {
+          toast.success(
+            decision === "deny"
+              ? t("batch.denied", { count: decided.length })
+              : t("batch.approved", { count: decided.length })
+          );
+        }
+        if (refused.length > 0) {
+          toast.warning(t("batch.someRefused", { count: refused.length }));
+        }
         return "decided";
       }
       if (response.code === STRONG_SIGN_IN_CODE) return "strongSignIn";
@@ -76,7 +80,7 @@ export function useAnnounceBatchDecision() {
 export function ApprovalBatch({
   approvals,
   redirectPath,
-  compact = false,
+  linkCards = false,
 }: ApprovalBatchProps) {
   const t = useTranslations("approvals");
   const announce = useAnnounceBatchDecision();
@@ -107,12 +111,6 @@ export function ApprovalBatch({
     (selected.some((approval) => approval.strong) &&
       !isStrongSignIn(me?.session.signInMethod));
   const [first] = items;
-  const client = first
-    ? t("requestedBy", {
-        channel: first.channel,
-        client: first.clientName ?? "",
-      })
-    : "";
 
   function toggle(id: string, checked: boolean) {
     setUnselected((current) => {
@@ -131,21 +129,41 @@ export function ApprovalBatch({
         decision
       );
       const outcome = announce(decision, response);
-      if (outcome === "decided") {
-        await queryClient.invalidateQueries({ queryKey: ["approvals"] });
-      } else if (outcome === "strongSignIn") {
-        setStrongRefused(true);
-      }
+      // A failure midway may still have decided some calls: read them again.
+      if (outcome === "strongSignIn") setStrongRefused(true);
+      else await queryClient.invalidateQueries({ queryKey: ["approvals"] });
     } finally {
       setBusy(false);
     }
+  }
+
+  if (!first || items.length < 2) {
+    return (
+      <ul className="flex flex-col gap-3">
+        {approvals.map((approval) => (
+          <li key={approval.id}>
+            <ApprovalCard
+              approval={approval}
+              href={linkCards ? `/approvals/${approval.id}` : undefined}
+              onDecided={() =>
+                queryClient.invalidateQueries({ queryKey: ["approvals"] })
+              }
+            />
+          </li>
+        ))}
+      </ul>
+    );
   }
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3">
         <h2 className="text-base font-medium text-balance">
-          {t("batch.title", { count: items.length, client })}
+          {t("batch.title", {
+            count: items.length,
+            channel: first.channel,
+            client: first.clientName ?? "",
+          })}
         </h2>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -169,7 +187,6 @@ export function ApprovalBatch({
           <div className="ms-auto flex flex-wrap gap-2">
             <Button
               variant="outline"
-              size={compact ? "sm" : "default"}
               disabled={busy || count === 0}
               onClick={() => decide("deny")}
             >
@@ -177,7 +194,6 @@ export function ApprovalBatch({
             </Button>
             {needsStrongSignIn ? null : (
               <Button
-                size={compact ? "sm" : "default"}
                 disabled={busy || count === 0}
                 onClick={() => decide("approve")}
               >
@@ -201,7 +217,6 @@ export function ApprovalBatch({
             >
               <ApprovalCard
                 approval={approval}
-                compact={compact}
                 selection={{
                   checked: !isSealed && !unselected.has(approval.id),
                   onCheckedChange: (checked) => toggle(approval.id, checked),

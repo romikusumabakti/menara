@@ -5771,7 +5771,7 @@
     "openToReview": "Buka persetujuan ini untuk membaca {fields} selengkapnya sebelum menyetujui.",
     "review": "Tinjau",
     "batch": {
-      "title": "{count} panggilan dari {client} menunggu",
+      "title": "{count} panggilan dari {channel, select, assistant {Asisten} other {{client}}} menunggu",
       "approve": "Setujui {count}",
       "deny": "Tolak {count}",
       "selectAll": "Pilih semua",

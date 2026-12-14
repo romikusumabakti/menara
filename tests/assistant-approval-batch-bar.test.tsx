@@ -36,7 +36,11 @@ vi.mock("@/web/api/session", () => ({
   resetSession: vi.fn(async () => {}),
 }));
 vi.mock("@/web/sign-out", () => ({ signOut: vi.fn(async () => {}) }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+}));
 vi.mock("sonner", () => ({ toast }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("@/i18n/navigation", () => ({
@@ -124,6 +128,7 @@ beforeEach(() => {
   api.approvals.clear();
   toast.success.mockReset();
   toast.error.mockReset();
+  toast.warning.mockReset();
   router.push.mockReset();
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -179,9 +184,54 @@ describe("ApprovalBatchBar", () => {
     );
     await act(async () => button("Deny all 2")?.click());
     expect(api.decideMany).toHaveBeenCalledWith([FIRST, SECOND], "deny");
-    expect(toast.success).toHaveBeenCalledWith(
-      "1 call denied. 1 couldn't be decided (expired or already decided)"
+    expect(toast.success).toHaveBeenCalledWith("1 call denied");
+    expect(toast.warning).toHaveBeenCalledWith(
+      "1 couldn't be decided (expired or already decided)"
     );
+  });
+
+  it("shows no success toast when every approval lapsed meanwhile", async () => {
+    api.approvals.set(FIRST, approval(FIRST));
+    api.approvals.set(SECOND, approval(SECOND));
+    api.decideMany.mockResolvedValue({
+      success: true,
+      result: { decided: [], refused: [approval(FIRST), approval(SECOND)] },
+    });
+    await render(
+      <ApprovalBatchBar
+        conversationId={CONVERSATION}
+        approvalIds={[FIRST, SECOND]}
+      />
+    );
+    await act(async () => button("Approve all 2")?.click());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(
+      "2 couldn't be decided (expired or already decided)"
+    );
+  });
+
+  it("reads the approvals and the chat again after a failed request", async () => {
+    api.approvals.set(FIRST, approval(FIRST));
+    api.approvals.set(SECOND, approval(SECOND));
+    api.decideMany.mockResolvedValue({
+      success: false,
+      message: "boom",
+      code: undefined,
+      params: undefined,
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await render(
+      <ApprovalBatchBar
+        conversationId={CONVERSATION}
+        approvalIds={[FIRST, SECOND]}
+      />
+    );
+    await act(async () => button("Approve all 2")?.click());
+    expect(toast.error).toHaveBeenCalledWith("boom");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["approvals"] });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["assistant", "getConversation", [CONVERSATION]],
+    });
   });
 
   it("shows no bar with one pending approval", async () => {

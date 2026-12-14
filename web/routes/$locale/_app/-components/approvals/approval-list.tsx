@@ -66,7 +66,11 @@ export function ApprovalList({ approvals }: { approvals: Approval[] }) {
         return (
           <li key={key}>
             {grouped.length > 1 ? (
-              <ApprovalBatch approvals={grouped} redirectPath="/approvals" />
+              <ApprovalBatch
+                approvals={grouped}
+                redirectPath="/approvals"
+                linkCards
+              />
             ) : (
               <ApprovalCard
                 approval={approval}

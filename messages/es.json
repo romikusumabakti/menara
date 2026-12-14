@@ -5771,7 +5771,7 @@
     "openToReview": "Abre la aprobación para leer su {fields} completo antes de aprobar.",
     "review": "Revisar",
     "batch": {
-      "title": "{count, plural, one {# llamada de {client} está esperando} other {# llamadas de {client} están esperando}}",
+      "title": "{count, plural, one {# llamada de {channel, select, assistant {Asistente} other {{client}}} está esperando} other {# llamadas de {channel, select, assistant {Asistente} other {{client}}} están esperando}}",
       "approve": "Aprobar {count}",
       "deny": "Denegar {count}",
       "selectAll": "Seleccionar todo",

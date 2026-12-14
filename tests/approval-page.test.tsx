@@ -3,7 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
+import { createTranslator } from "use-intl/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { locales } from "@/i18n/locales";
 import messages from "../messages/en.json";
 
 const api = vi.hoisted(() => ({
@@ -46,7 +48,11 @@ vi.mock("@/web/api/session", () => ({
   resetSession: vi.fn(async () => {}),
 }));
 vi.mock("@/web/sign-out", () => ({ signOut: vi.fn(async () => {}) }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+}));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ href, children, ...rest }: React.ComponentProps<"a">) => (
@@ -103,6 +109,7 @@ beforeEach(() => {
   api.revoke.mockReset();
   toast.success.mockReset();
   toast.error.mockReset();
+  toast.warning.mockReset();
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -512,6 +519,65 @@ describe("ApprovalList", () => {
   });
 });
 
+describe("ApprovalList after a batch's calls lapse", () => {
+  it("shows the group's calls as linked cards once fewer than two are live", async () => {
+    const id = (n: number) => `0193a000-0000-7000-8000-00000000020${n}`;
+    const lapsed = { expiresAt: new Date(Date.now() - 1000).toISOString() };
+    const approvals = [
+      approval({ id: id(1), bindingKey: "client-a" }),
+      approval({ id: id(2), bindingKey: "client-a", ...lapsed }),
+      approval({ id: id(3), bindingKey: "client-a", ...lapsed }),
+    ];
+    await render(<ApprovalList approvals={approvals} />);
+    expect(container.textContent).not.toContain("are waiting");
+    expect(container.querySelector('[role="checkbox"]')).toBeNull();
+    for (const n of [1, 2, 3]) {
+      expect(
+        container.querySelector(`a[href='/approvals/${id(n)}']`)
+      ).not.toBeNull();
+    }
+    expect(container.querySelectorAll('[data-status="expired"]')).toHaveLength(
+      2
+    );
+    expect(button("Approve")).toBeDefined();
+  });
+});
+
+describe("approvals.batch.title", () => {
+  for (const locale of locales) {
+    it(`${locale} words one and several calls, from a client or the Assistant`, async () => {
+      const catalog = (await import(`../messages/${locale}.json`)).default;
+      const t = createTranslator({
+        locale,
+        messages: catalog,
+        namespace: "approvals.batch",
+      });
+      for (const count of [1, 2, 5]) {
+        for (const channel of ["mcp", "assistant"]) {
+          const text = t("title", { count, channel, client: "ACME Agent" });
+          expect(text).not.toContain("{");
+          if (channel === "mcp") expect(text).toContain("ACME Agent");
+          else expect(text).not.toContain("ACME Agent");
+        }
+      }
+    });
+  }
+
+  it("en is singular at one", () => {
+    const t = createTranslator({
+      locale: "en",
+      messages,
+      namespace: "approvals.batch",
+    });
+    expect(t("title", { count: 1, channel: "mcp", client: "ACME Agent" })).toBe(
+      "1 call from ACME Agent is waiting"
+    );
+    expect(t("title", { count: 2, channel: "assistant", client: "" })).toBe(
+      "2 calls from Assistant are waiting"
+    );
+  });
+});
+
 describe("ApprovalBatch", () => {
   const ids = [
     "0193a000-0000-7000-8000-00000000000a",
@@ -615,10 +681,12 @@ describe("ApprovalBatch", () => {
         redirectPath={`/approvals/${ids[0]}`}
       />
     );
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     await act(async () => button("Approve 3")?.click());
     expect(button("Approve 3")).toBeUndefined();
     expect(container.textContent).toContain(messages.strongSignIn.refusal);
     expect(toast.error).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it("keeps sealed items visible but not selectable", async () => {
@@ -651,6 +719,30 @@ describe("ApprovalBatch", () => {
   });
 
   it("leaves out items that are no longer pending or have lapsed", async () => {
+    const fourth = "0193a000-0000-7000-8000-00000000000d";
+    await render(
+      <ApprovalBatch
+        approvals={[
+          ...three([
+            {},
+            { status: "approved" },
+            { expiresAt: new Date(Date.now() - 1000).toISOString() },
+          ]),
+          approval({ id: fourth }),
+        ]}
+        redirectPath={`/approvals/${ids[0]}`}
+      />
+    );
+    expect(
+      container.querySelector(`[data-approval-id='${ids[1]}']`)
+    ).toBeNull();
+    expect(
+      container.querySelector(`[data-approval-id='${ids[2]}']`)
+    ).toBeNull();
+    expect(button("Approve 2")).toBeDefined();
+  });
+
+  it("falls back to plain cards once fewer than two calls are live", async () => {
     await render(
       <ApprovalBatch
         approvals={three([
@@ -661,13 +753,14 @@ describe("ApprovalBatch", () => {
         redirectPath={`/approvals/${ids[0]}`}
       />
     );
-    expect(
-      container.querySelector(`[data-approval-id='${ids[1]}']`)
-    ).toBeNull();
-    expect(
-      container.querySelector(`[data-approval-id='${ids[2]}']`)
-    ).toBeNull();
-    expect(button("Approve 1")).toBeDefined();
+    expect(container.textContent).not.toContain("are waiting");
+    expect(container.querySelector('[role="checkbox"]')).toBeNull();
+    expect(container.querySelectorAll("[data-status]")).toHaveLength(3);
+    expect(container.querySelector('[data-status="expired"]')).not.toBeNull();
+    expect(container.querySelector('[data-status="approved"]')).not.toBeNull();
+    // The one live call keeps its own Approve; the page's cards link nowhere.
+    expect(button("Approve")).toBeDefined();
+    expect(container.querySelector("a[href^='/approvals/']")).toBeNull();
   });
 
   it("reports refused items", async () => {
@@ -686,9 +779,33 @@ describe("ApprovalBatch", () => {
     );
     await act(async () => button("Approve 3")?.click());
     expect(toast.success).toHaveBeenCalledTimes(1);
-    const [message] = toast.success.mock.calls[0] as [string];
-    expect(message).toContain("2 calls approved");
-    expect(message).toContain("1 couldn't be decided");
+    expect(toast.success).toHaveBeenCalledWith("2 calls approved");
+    expect(toast.warning).toHaveBeenCalledWith(
+      "1 couldn't be decided (expired or already decided)"
+    );
+  });
+
+  it("shows no success toast when every item was refused", async () => {
+    api.decideMany.mockResolvedValue({
+      success: true,
+      result: {
+        decided: [],
+        refused: ids.map((id) => ({ id, code: "approvalExpired" })),
+      },
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await render(
+      <ApprovalBatch
+        approvals={three()}
+        redirectPath={`/approvals/${ids[0]}`}
+      />
+    );
+    await act(async () => button("Approve 3")?.click());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(
+      "3 couldn't be decided (expired or already decided)"
+    );
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["approvals"] });
   });
 
   it("words other refusals as an error toast", async () => {
@@ -704,10 +821,13 @@ describe("ApprovalBatch", () => {
         redirectPath={`/approvals/${ids[0]}`}
       />
     );
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     await act(async () => button("Approve 3")?.click());
     expect(toast.error).toHaveBeenCalledWith(
       messages.actionErrors.approvalBatchMixed
     );
+    // A failure midway may have decided some items: read them again.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["approvals"] });
   });
 
   it("the approval page shows the batch when the agent has other pending calls", async () => {
@@ -720,6 +840,30 @@ describe("ApprovalBatch", () => {
     );
     expect(button("Approve 3")).toBeDefined();
     expect(container.querySelectorAll('[role="checkbox"]')).toHaveLength(3);
+  });
+
+  it("the approval page falls back to the cards once its calls lapse", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "setTimeout"] });
+    try {
+      const soon = new Date(Date.now() + 2000).toISOString();
+      const [first, ...rest] = three(ids.map(() => ({ expiresAt: soon })));
+      api.page = { approval: first, related: rest };
+      await render(<ApprovalPage />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(button("Approve 3")).toBeDefined();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(container.textContent).not.toContain("are waiting");
+      expect(button("Approve 0")).toBeUndefined();
+      expect(
+        container.querySelectorAll('[data-status="expired"]')
+      ).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("the approval page shows the single card when it has none", async () => {

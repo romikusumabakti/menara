@@ -264,3 +264,102 @@ test("a strong-read grant states its 30 minutes, is approved, then revoked while
   await expect(card.getByRole("button", { name: "Revoke" })).toHaveCount(0);
   expect(calls).toEqual(["decide", "revoke"]);
 });
+
+test("an agent's pending calls are approved together from one page", async ({
+  page,
+}) => {
+  const ids = [1, 2, 3, 4].map(
+    (n) => `0193a000-0000-7000-8000-00000000010${n}`
+  );
+  const [first, second, third, other] = ids as [string, string, string, string];
+  const store = new Map<string, ReturnType<typeof approval>>();
+  const seed = (id: string, clientName: string, target: string) =>
+    store.set(
+      id,
+      approval("pending", {
+        id,
+        kind: "call",
+        clientName,
+        bindingKey: clientName,
+        summary: {
+          titleKey: "actions.databases.drop",
+          params: { database: target },
+          target,
+        },
+      })
+    );
+  seed(first, "ACME Agent", "acme_one");
+  seed(second, "ACME Agent", "acme_two");
+  seed(third, "ACME Agent", "acme_three");
+  seed(other, "Other Agent", "other_app");
+  const pending = () =>
+    [...store.values()].filter((entry) => entry.status === "pending");
+
+  // The approvals API over one in-memory store, as the routes behave: the
+  // pending list, one approval, its agent's other pending calls, and a
+  // batch decision.
+  await page.route("**/api/approvals**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path === "/api/approvals/decide") {
+      const body = request.postDataJSON() as {
+        ids: string[];
+        decision: string;
+      };
+      const decided = body.ids.map((id) => {
+        const entry = store.get(id);
+        if (!entry) throw new Error(`unknown approval ${id}`);
+        const next = {
+          ...entry,
+          status: body.decision === "deny" ? "denied" : "approved",
+          decidedAt: new Date().toISOString(),
+        } as ReturnType<typeof approval>;
+        store.set(id, next);
+        return next;
+      });
+      return route.fulfill({ json: { decided, refused: [] } });
+    }
+    if (path === "/api/approvals") return route.fulfill({ json: pending() });
+    const [, , , id, suffix] = path.split("/") as [
+      string,
+      string,
+      string,
+      string,
+      string | undefined,
+    ];
+    const entry = store.get(id);
+    if (!entry) return route.fulfill({ status: 404, json: {} });
+    if (suffix === "related") {
+      return route.fulfill({
+        json: pending().filter(
+          (candidate) =>
+            candidate.id !== id &&
+            (candidate as { bindingKey?: string }).bindingKey ===
+              (entry as { bindingKey?: string }).bindingKey
+        ),
+      });
+    }
+    return route.fulfill({ json: entry });
+  });
+
+  await page.goto(`/en/approvals/${first}`);
+  await expect(
+    page.getByRole("button", { name: "Approve 3", exact: true })
+  ).toBeVisible();
+  await expect(page.getByText("other_app")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Approve 3", exact: true }).click();
+  await expect(page.getByText("3 calls approved")).toBeVisible();
+
+  // The list holds only the other agent's call; the three are approved.
+  await page.goto("/en/approvals");
+  await expect(page.getByText("other_app")).toBeVisible();
+  await expect(page.getByText("acme_one")).toHaveCount(0);
+  for (const id of [first, second, third]) {
+    const status = await page.evaluate(async (url) => {
+      const response = await fetch(url);
+      return ((await response.json()) as { status: string }).status;
+    }, `/api/approvals/${id}`);
+    expect(status).toBe("approved");
+  }
+});

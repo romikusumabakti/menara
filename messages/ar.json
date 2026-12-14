@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "تغييرات كثيرة جدًا من هذه المحادثة. حاول مرة أخرى بعد {retryAfterSeconds} ثانية.",
     "approvalNotNeeded": "لا يحتاج هذا التغيير إلى موافقة.",
     "approvalNotRevocable": "لا يمكن إلغاء إلا وصول القراءة النشط.",
+    "approvalBatchMixed": "تعود هذه الموافقات إلى وكلاء مختلفين أو تتضمن منحًا. قرِّر كلًّا منها على حدة.",
     "databaseIsConfigured": "{database} هي قاعدة البيانات المهيأة لهذه البيئة، لذا لا يمكن حذفها أو إعادة تسميتها.",
     "databaseRenameSameName": "يجب أن يختلف الاسم الجديد عن {database}.",
     "restoreTargetExists": "{database} موجودة بالفعل. استعد فوقها، أو اختر اسمًا غير مستخدم لقاعدة بيانات جديدة.",

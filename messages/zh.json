@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "此聊天的更改过多。请在 {retryAfterSeconds} 秒后重试。",
     "approvalNotNeeded": "此更改无需批准。",
     "approvalNotRevocable": "只能撤销仍然有效的读取访问权限。",
+    "approvalBatchMixed": "这些审批属于不同的代理或包含授权。请分别决定。",
     "databaseIsConfigured": "{database} 是该环境配置的数据库，因此不能删除或重命名。",
     "databaseRenameSameName": "新名称必须与 {database} 不同。",
     "restoreTargetExists": "{database} 已存在。请恢复到该数据库，或为新数据库选择一个未被占用的名称。",

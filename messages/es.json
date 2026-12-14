@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "Demasiados cambios desde este chat. Inténtalo de nuevo en {retryAfterSeconds} segundos.",
     "approvalNotNeeded": "Este cambio no necesita aprobación.",
     "approvalNotRevocable": "Solo se puede revocar un acceso de lectura activo.",
+    "approvalBatchMixed": "Estas aprobaciones pertenecen a agentes distintos o incluyen un acceso de lectura. Decídelas por separado.",
     "databaseIsConfigured": "{database} es la base de datos configurada del entorno, así que no se puede eliminar ni renombrar.",
     "databaseRenameSameName": "El nombre nuevo debe ser distinto de {database}.",
     "restoreTargetExists": "{database} ya existe. Restaura sobre ella o elige un nombre libre para una base de datos nueva.",

@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "Terlalu banyak perubahan dari chat ini. Coba lagi dalam {retryAfterSeconds} detik.",
     "approvalNotNeeded": "Perubahan ini tidak memerlukan persetujuan.",
     "approvalNotRevocable": "Hanya akses baca yang masih aktif yang dapat dicabut.",
+    "approvalBatchMixed": "Persetujuan ini berasal dari agen berbeda atau berisi grant. Putuskan secara terpisah.",
     "databaseIsConfigured": "{database} adalah database yang dikonfigurasi untuk environment ini, jadi tidak bisa dihapus atau diganti namanya.",
     "databaseRenameSameName": "Nama baru harus berbeda dari {database}.",
     "restoreTargetExists": "{database} sudah ada. Pulihkan ke database itu, atau pilih nama yang belum dipakai untuk database baru.",

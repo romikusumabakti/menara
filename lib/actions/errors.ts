@@ -16,7 +16,8 @@ export type ActionErrorCode =
   | "approvalStale"
   | "approvalAlreadyDecided"
   | "approvalImpersonation"
-  | "approvalNotRevocable";
+  | "approvalNotRevocable"
+  | "approvalBatchMixed";
 
 /** The environment rule refused an agent's non-read call (spec Goal 5). */
 export function agentEnvironmentReadOnly(
@@ -139,5 +140,17 @@ export function approvalNotRevocable(approvalId: string): CodedHTTPException {
     "approvalNotRevocable",
     "Only an active strong-read grant can be revoked",
     { approvalId }
+  );
+}
+
+/**
+ * A batch decision covers one agent context's pending calls only: approvals
+ * of several agents, or a strong-read grant, are decided one by one.
+ */
+export function approvalBatchMixed(): CodedHTTPException {
+  return new CodedHTTPException(
+    400,
+    "approvalBatchMixed",
+    "These approvals belong to different agents or include a grant; decide them separately"
   );
 }

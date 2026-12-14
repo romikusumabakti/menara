@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "Too many changes from this chat. Try again in {retryAfterSeconds} seconds.",
     "approvalNotNeeded": "This change needs no approval.",
     "approvalNotRevocable": "Only active read access can be revoked.",
+    "approvalBatchMixed": "These approvals belong to different agents or include a grant. Decide them separately.",
     "databaseIsConfigured": "{database} is the environment's configured database, so it cannot be dropped or renamed.",
     "databaseRenameSameName": "The new name must differ from {database}.",
     "restoreTargetExists": "{database} already exists. Restore over it, or choose a name that is not taken for a new database.",

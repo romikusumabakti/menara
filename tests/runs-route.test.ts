@@ -41,7 +41,8 @@ vi.mock("@/lib/db", async () => {
     q.leftJoinLateral = () => self();
     q.where = () => self();
     q.limit = async () => rows().slice(0, 1);
-    q.orderBy = async () => rows();
+    // Awaitable as the end of a chain, or followed by limit().
+    q.orderBy = () => self();
     return self();
   };
   const runRow = (id: string) => {

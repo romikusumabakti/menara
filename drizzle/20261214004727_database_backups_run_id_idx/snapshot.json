@@ -1,0 +1,57 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "69ff8225-2d5d-4049-9986-55358285827f",
+  "prevIds": [
+    "13d75c74-e007-4ff3-900a-6baa64283454"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "database_backups",
+        "database_backups_run_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.database_backups_run_id_idx",
+        "n|idx|public.database_backups_run_id_idx",
+        "e|idx|public.database_backups_run_id_idx",
+        "n|rel|public.database_backups_run_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.database_backups",
+        "n|sch|public",
+        "n|col|public.database_backups.run_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_backups",
+        "name": "database_backups_run_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "run_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

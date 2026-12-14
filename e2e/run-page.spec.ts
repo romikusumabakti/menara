@@ -13,6 +13,7 @@ const RUN = Math.random().toString(36).slice(2, 6);
 const KEY = `RP${RUN.replace(/[0-9]/g, "X").toUpperCase()}`;
 const HIDDEN_KEY = `RH${RUN.replace(/[0-9]/g, "X").toUpperCase()}`;
 const DESCRIPTION = `Backup database app ${RUN}`;
+const BACKUP_FILE = "app_2026-12-14T00-00-00-000Z.sql.gz";
 const HIDDEN_DESCRIPTION = `Backup database hidden ${RUN}`;
 const OUTSIDER_EMAIL = `outsider-${RUN}@example.com`;
 
@@ -101,6 +102,9 @@ test.beforeAll(async ({ request }) => {
             now() - interval '20 minutes', now() - interval '19 minutes')
     returning id`;
   runId = run?.id ?? "";
+  await db`
+    insert into database_backups (environment_id, file_name, database_name, run_id)
+    values (${envId}, ${BACKUP_FILE}, 'app', ${runId})`;
   const [hiddenRun] = await db<{ id: string }[]>`
     insert into runs (environment_id, description, status, kind, output, run_at, completed_at)
     values (${hiddenEnvId}, ${HIDDEN_DESCRIPTION}, 'success', 'backup', 'ok',
@@ -157,6 +161,17 @@ test("run page loads by URL and after reload", async ({ page }) => {
   await expect(title).toBeVisible();
   await expect(main.getByText("Success").first()).toBeVisible();
   await expect(main.getByText("dump started")).toBeVisible();
+});
+
+test("a backup run's page names its file with a copy button", async ({
+  page,
+}) => {
+  await page.goto(runPath());
+  const file = page.locator("main [data-backup-file]");
+  await expect(file).toContainText(BACKUP_FILE);
+  await expect(
+    file.getByRole("button", { name: "Copy file name" })
+  ).toBeVisible();
 });
 
 test("History row opens the run page", async ({ page }) => {

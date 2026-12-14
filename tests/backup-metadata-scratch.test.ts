@@ -126,6 +126,8 @@ describe.skipIf(!enabled)("backup metadata on Postgres", () => {
       {
         fileName: FILE,
         note: "first",
+        databaseName: "acme",
+        runDescription: "backup",
         createdBy: { id: userId, name: "QA One", image: null },
       },
     ]);
@@ -213,5 +215,41 @@ describe.skipIf(!enabled)("backup metadata on Postgres", () => {
       (r) => r.fileName
     );
     expect(names).toEqual([keep]);
+  });
+  it("a backup run's snapshot names the file it made", async () => {
+    const { upsertBackupRecord } = await import("@/lib/backups/metadata");
+    const { getRunSnapshotFor } = await import("@/server/services/runs");
+    const [env] = await client`
+      select project_id from environments where id = ${environmentId}::uuid`;
+    const scope = {
+      userId,
+      orgRole: "admin" as const,
+      projectRoles: { [env?.project_id as string]: "engineer" as const },
+      seesAllProjects: true,
+    };
+    const [made] = await client`
+      insert into runs (environment_id, description, status, output, run_at)
+      values (${environmentId}::uuid, 'backup', 'success', '', now())
+      returning id`;
+    const [other] = await client`
+      insert into runs (environment_id, description, status, output, run_at)
+      values (${environmentId}::uuid, 'deploy', 'success', '', now())
+      returning id`;
+    const file = "acme_2026-12-05T00-00-00-000Z.sql.gz";
+    await upsertBackupRecord({
+      environmentId,
+      fileName: file,
+      databaseName: "acme",
+      sizeBytes: 1,
+      createdById: userId,
+      runId: made?.id as string,
+      note: null,
+    });
+    expect(
+      (await getRunSnapshotFor(scope, made?.id as string))?.backupFile
+    ).toBe(file);
+    expect(
+      (await getRunSnapshotFor(scope, other?.id as string))?.backupFile
+    ).toBeNull();
   });
 });

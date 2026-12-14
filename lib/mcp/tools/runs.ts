@@ -28,7 +28,7 @@ export const getRunSpec = {
   name: "get_run",
   title: "Get run",
   description:
-    "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, the tail of its log (secrets redacted), and runUrl, the run's page in Menara with its live log. Only runs of projects you can see.",
+    "Status of a run queued by a tool such as create_backup, create_database, control_service or set_mock_time: kind, status, start and finish time, the coded error if it failed, the tail of its log (secrets redacted), backupFile (the file a backup run made, for restore_database), and runUrl, the run's page in Menara with its live log. Only runs of projects you can see.",
   input: runInput,
 } as const satisfies ToolSpec<typeof runInput>;
 
@@ -78,6 +78,8 @@ export async function getRunCore(
         : null,
     log: tail.log,
     logTruncated: tail.truncated,
+    // The file a backup run made, for restore_database; null otherwise.
+    backupFile: snapshot.backupFile,
     runUrl: where ? runUrl(where.projectKey, where.slug, snapshot.id) : null,
   };
 }

@@ -676,10 +676,13 @@
     "queuing": "Poniendo en cola…",
     "backupSize": "Tamaño: {sizeMb} MB ({sizeBytes} bytes)",
     "dangerNote": "La restauración reemplaza la base de datos actual. La versión actual se conserva como versión anterior hasta la próxima restauración.",
+    "dangerNoteDump": "La restauración reemplaza la base de datos actual. Primero se guarda como archivo de copia de seguridad y se conserva como versión anterior hasta la próxima restauración.",
+    "backupNote": "<label>Nota:</label> {note}",
     "restartBackendLabel": "Reiniciar el backend tras la restauración",
     "restartBackendHint": "Reinicia {backendName} para que descarte conexiones obsoletas a la BD y limpie las cachés en memoria.",
+    "restartBackendUnavailable": "Solo para {database}, la base de datos que usa el backend.",
     "targetDatabaseLabel": "Base de datos de destino",
-    "targetDatabaseHint": "La base de datos en la que se restaurará la copia. Por defecto es la base de datos configurada del entorno.",
+    "targetDatabaseHint": "La base de datos en la que se restaurará la copia.",
     "defaultSuffix": "(predeterminada)",
     "selectDatabase": "Selecciona una base de datos…",
     "searchDatabase": "Buscar base de datos…",
@@ -689,7 +692,6 @@
     "searchEnvironment": "Buscar entorno…",
     "noEnvironment": "No se encontró ningún entorno.",
     "loadingBackups": "Cargando copias de seguridad…",
-    "keptNoteDump": "La base de datos actual se guarda primero como archivo de copia de seguridad y se conserva como versión anterior hasta la próxima restauración.",
     "dialogTitle": "Restaurar base de datos",
     "dialogSummary": "{filename} → {database} en {environment}",
     "restoreFromOther": "Restaurar desde otro entorno…"
@@ -703,6 +705,7 @@
     "noDatabase": "This environment has no database",
     "subtitle": "Respalda, restaura y gestiona bases de datos en el servidor de base de datos del entorno.",
     "backupListTitle": "Copias de seguridad",
+    "searchBackups": "Buscar por nombre de archivo…",
     "colBackupName": "Nombre",
     "copyBackupName": "Copiar {file}",
     "colModified": "Modificado",
@@ -1099,7 +1102,9 @@
     "runFallbackTitle": "Ejecución",
     "runStarted": "Inicio",
     "runElapsed": "Transcurrido",
-    "runBackToHistory": "Volver al historial"
+    "runBackToHistory": "Volver al historial",
+    "runBackupFile": "Archivo de copia de seguridad",
+    "copyBackupFile": "Copiar nombre del archivo"
   },
   "liveTask": {
     "starting": "Iniciando…",

@@ -144,6 +144,46 @@ describe("run toasts", () => {
     expect(options.action.label).toBe("View log");
   });
 
+  it("a backup's success toast names its file with a copy button", async () => {
+    const file = "acme_2026-12-14T00-00-00-000Z.sql.gz";
+    state.getRun.mockResolvedValue(
+      finished("r1", "success", { backupFile: file })
+    );
+    start("r1");
+    await emit([]);
+    await vi.waitFor(() => expect(state.toast.success).toHaveBeenCalled());
+    const [, options] = state.toast.success.mock.calls[0] ?? [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const descriptionRoot = createRoot(host);
+    act(() =>
+      descriptionRoot.render(
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          {options.description}
+        </IntlProvider>
+      )
+    );
+    expect(host.textContent).toContain(file);
+    expect(
+      host.querySelector('button[aria-label="Copy file name"]')
+    ).not.toBeNull();
+    expect(options.action.label).toBe("View log");
+    // Longer than the default, to leave time to copy.
+    expect(options.duration).toBe(15_000);
+    act(() => descriptionRoot.unmount());
+    host.remove();
+  });
+
+  it("a run without a backup file keeps a plain success toast", async () => {
+    state.getRun.mockResolvedValue(
+      finished("r1", "success", { backupFile: null })
+    );
+    start("r1");
+    await emit([]);
+    await vi.waitFor(() => expect(state.toast.success).toHaveBeenCalled());
+    expect(state.toast.success.mock.calls[0]?.[1].description).toBeUndefined();
+  });
+
   it("tracks two runs independently", async () => {
     state.getRun.mockImplementation(async (id: string) =>
       finished(id, "success")

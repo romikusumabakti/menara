@@ -676,10 +676,13 @@
     "queuing": "Mengantrikan…",
     "backupSize": "Ukuran: {sizeMb} MB ({sizeBytes} bytes)",
     "dangerNote": "Restore akan mengganti database saat ini. Versi saat ini disimpan sebagai versi sebelumnya sampai restore berikutnya.",
+    "dangerNoteDump": "Restore akan mengganti database saat ini. Database saat ini disimpan dulu sebagai file backup, lalu dijaga sebagai versi sebelumnya sampai restore berikutnya.",
+    "backupNote": "<label>Catatan:</label> {note}",
     "restartBackendLabel": "Restart backend setelah restore",
     "restartBackendHint": "Restart {backendName} agar koneksi DB lama diputus dan cache di memory dibersihkan.",
+    "restartBackendUnavailable": "Hanya untuk {database}, database yang dipakai backend.",
     "targetDatabaseLabel": "Database tujuan",
-    "targetDatabaseHint": "Database tujuan restore. Default-nya adalah database yang dikonfigurasi untuk environment ini.",
+    "targetDatabaseHint": "Database tujuan restore.",
     "defaultSuffix": "(default)",
     "selectDatabase": "Pilih database…",
     "searchDatabase": "Cari database…",
@@ -689,7 +692,6 @@
     "searchEnvironment": "Cari environment…",
     "noEnvironment": "Environment tidak ditemukan.",
     "loadingBackups": "Memuat backup…",
-    "keptNoteDump": "Database saat ini disimpan dulu sebagai file backup, lalu dijaga sebagai versi sebelumnya sampai restore berikutnya.",
     "dialogTitle": "Restore database",
     "dialogSummary": "{filename} → {database} di {environment}",
     "restoreFromOther": "Restore dari environment lain…"
@@ -703,6 +705,7 @@
     "noDatabase": "Environment ini tidak memiliki database",
     "subtitle": "Backup, restore, dan kelola database di server database environment ini.",
     "backupListTitle": "Backup",
+    "searchBackups": "Cari nama file…",
     "colBackupName": "Nama",
     "copyBackupName": "Salin {file}",
     "colModified": "Diubah",
@@ -1099,7 +1102,9 @@
     "runFallbackTitle": "Eksekusi",
     "runStarted": "Dimulai",
     "runElapsed": "Lama berjalan",
-    "runBackToHistory": "Kembali ke Riwayat"
+    "runBackToHistory": "Kembali ke Riwayat",
+    "runBackupFile": "File backup",
+    "copyBackupFile": "Salin nama file"
   },
   "liveTask": {
     "starting": "Memulai…",

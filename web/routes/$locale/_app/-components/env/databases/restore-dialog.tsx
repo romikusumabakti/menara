@@ -41,7 +41,7 @@ import type {
   EnvironmentListItem,
   EnvironmentWithServers,
 } from "@/web/api/environments";
-import { PreviousVersionNote } from "./previous-copy";
+import { keepsPreviousAsDump } from "./previous-copy";
 
 /**
  * The database one of this environment's backups restores into by default:
@@ -202,8 +202,15 @@ function RestoreForm({
   // An environment may have no backend service: then there is nothing to
   // restart and the option is not offered.
   const backend = findService(environment, "backend");
+  // The database the backend is wired to: restarting it only helps a
+  // restore into that one.
+  const backendDatabase =
+    databases.find((d) => d.isDefault)?.name ?? fallbackDatabase;
   const isDefaultDatabase =
     databases.find((d) => d.name === database)?.isDefault ?? false;
+  // Without a known backend database there is nothing to point at: the
+  // option keeps its plain hint.
+  const restartUnavailable = !isDefaultDatabase && backendDatabase !== "";
 
   // Restarting the backend only makes sense when restoring the default
   // database (the one the backend is wired to). Drop a stale checked state
@@ -253,7 +260,7 @@ function RestoreForm({
     <>
       <div className="-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6">
         {backup && database ? (
-          <DialogDescription className="break-all font-mono">
+          <DialogDescription className="font-mono wrap-anywhere">
             {t("dialogSummary", {
               filename: backup.name,
               database,
@@ -261,11 +268,24 @@ function RestoreForm({
             })}
           </DialogDescription>
         ) : null}
+        {backup?.note ? (
+          <p data-restore-note className="text-sm text-muted-foreground">
+            {t.rich("backupNote", {
+              note: backup.note,
+              label: (chunks) => (
+                <span className="font-medium text-foreground">{chunks}</span>
+              ),
+            })}
+          </p>
+        ) : null}
         <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
           <TriangleExclamationPoint className="size-4 shrink-0 mt-0.5" />
-          <p>{t("dangerNote")}</p>
+          <p>
+            {keepsPreviousAsDump(environment)
+              ? t("dangerNoteDump")
+              : t("dangerNote")}
+          </p>
         </div>
-        <PreviousVersionNote environment={environment} />
         <FieldGroup>
           {rowBackup ? null : (
             <>
@@ -401,24 +421,35 @@ function RestoreForm({
             />
             <FieldDescription>{t("targetDatabaseHint")}</FieldDescription>
           </Field>
-          {isDefaultDatabase && backend && (
-            <Field orientation="horizontal">
+          {backend && (
+            // Shown for every target so the option does not come and go;
+            // only a restore into the backend's own database can use it.
+            // When none is known as the backend's, the operator decides.
+            <Field
+              orientation="horizontal"
+              data-disabled={restartUnavailable || undefined}
+            >
               <Checkbox
                 id="restore-restart-backend"
                 checked={restartBackend}
                 onCheckedChange={(checked) =>
                   setRestartBackend(checked === true)
                 }
-                disabled={submitting}
+                disabled={submitting || restartUnavailable}
+                aria-describedby="restore-restart-backend-hint"
               />
               <FieldContent>
                 <FieldLabel htmlFor="restore-restart-backend">
                   {t("restartBackendLabel")}
                 </FieldLabel>
-                <FieldDescription>
-                  {t("restartBackendHint", {
-                    backendName: backend.serviceName,
-                  })}
+                <FieldDescription id="restore-restart-backend-hint">
+                  {restartUnavailable
+                    ? t("restartBackendUnavailable", {
+                        database: backendDatabase,
+                      })
+                    : t("restartBackendHint", {
+                        backendName: backend.serviceName,
+                      })}
                 </FieldDescription>
               </FieldContent>
             </Field>

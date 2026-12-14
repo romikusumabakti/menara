@@ -36,6 +36,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
+import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { backupFolderMount, mountStatus } from "@/lib/disk/status";
 import { facetFilterFn } from "@/lib/facet-filter";
 import { DATE_TIME } from "@/lib/format-date";
@@ -181,8 +182,22 @@ export function BackupList({
   // "Select older backups" answers the low-disk alert: it shows while the
   // backup folder's mount is low and picks every file but each database's
   // newest. It only selects; deleting stays the bulk Delete with its confirm.
+  // A file Menara has no database for (made outside it) is labeled by its
+  // name against this environment's databases, as the restore dialog
+  // targets it; the page already holds that list, so no extra server call.
+  const labeled = React.useMemo(() => {
+    const names = databases.map((d) => d.name);
+    // The server reads an unrecorded file against the configured and
+    // recorded databases only; the full list may hold a longer match.
+    return backups.map((b) =>
+      b.recorded
+        ? b
+        : { ...b, database: matchBackupDatabase(b.name, names) ?? b.database }
+    );
+  }, [backups, databases]);
+
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
-  const older = React.useMemo(() => olderBackupNames(backups), [backups]);
+  const older = React.useMemo(() => olderBackupNames(labeled), [labeled]);
   const showSelectOlder =
     canBackup &&
     folderMount != null &&
@@ -263,6 +278,13 @@ export function BackupList({
           <DataTableColumnHeader column={column} title={t("colBackupName")} />
         ),
         cell: ({ row }) => <BackupName name={row.original.name} />,
+        // The search box: a name pasted from someone's notes often carries
+        // stray spaces around it.
+        filterFn: (row, columnId, value: string) =>
+          row
+            .getValue<string>(columnId)
+            .toLowerCase()
+            .includes(value.trim().toLowerCase()),
         // No width of its own: the name takes what the sized columns leave.
         meta: { label: t("colBackupName"), cellClassName: "overflow-hidden" },
       },
@@ -473,6 +495,8 @@ export function BackupList({
         // the table scrolls sideways so the name keeps ~200px.
         tableClassName="table-fixed min-w-[68rem]"
         countAtStart
+        filterColumn="name"
+        filterPlaceholder={t("searchBackups")}
         toolbarEnd={
           <>
             {showSelectOlder ? (
@@ -502,7 +526,7 @@ export function BackupList({
         }
         columns={columns}
         facets={facets}
-        data={backups}
+        data={labeled}
         getRowId={(row) => row.name}
         bulkActions={
           canBackup

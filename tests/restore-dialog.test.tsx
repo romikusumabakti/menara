@@ -327,8 +327,142 @@ describe("RestoreDialog", () => {
       services: [dbService, backendService],
       rowBackup: backup("demo_dev_2026-12-01.sql", "demo_dev"),
     });
-    expect(document.querySelector("#restore-restart-backend")).not.toBeNull();
+    const box = document.querySelector<HTMLInputElement>(
+      "#restore-restart-backend"
+    );
+    expect(box).not.toBeNull();
+    expect(box?.disabled).toBe(false);
     expect(document.body.textContent).toContain("acme-backend");
+  });
+
+  it("disables the restart option, saying why, for another database", async () => {
+    await render({
+      services: [dbService, backendService],
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    const box = document.querySelector<HTMLInputElement>(
+      "#restore-restart-backend"
+    );
+    expect(box).not.toBeNull();
+    expect(box?.disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      "Only for demo_dev, the database the backend uses."
+    );
+    expect(document.body.textContent).not.toContain("acme-backend so it");
+  });
+
+  it("shows the backup's note", async () => {
+    await render({
+      rowBackup: {
+        ...backup("portal_dev_2026-12-01.sql", "portal_dev"),
+        note: "UAT round 1 data",
+      },
+    });
+    expect(
+      document.querySelector("[data-restore-note]")?.textContent
+    ).toContain("UAT round 1 data");
+  });
+
+  it("shows the note of a backup picked from another environment", async () => {
+    api.getBackupList.mockImplementation(async () => ({
+      success: true,
+      data: [
+        {
+          ...backup("portal_dev_2026-12-03.sql", "portal_dev"),
+          note: "Before the V42 migration",
+        },
+      ],
+    }));
+    await render({});
+    expect(document.querySelector("[data-restore-note]")).toBeNull();
+    await click(document.querySelector("#restore-backup-picker"));
+    await click(byText('[role="option"]', "portal_dev_2026-12-03.sql"));
+    expect(
+      document.querySelector("[data-restore-note]")?.textContent
+    ).toContain("Before the V42 migration");
+  });
+
+  it("does not restart the backend after switching to another database", async () => {
+    await render({
+      services: [dbService, backendService],
+      rowBackup: backup("demo_dev_2026-12-01.sql", "demo_dev"),
+    });
+    await click(document.querySelector('[role="checkbox"]'));
+    expect(
+      document.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")
+    ).toBe("true");
+    await click(document.querySelector("#restore-database-picker"));
+    await click(byText('[role="option"]', "portal_dev"));
+    expect(
+      document.querySelector<HTMLInputElement>("#restore-restart-backend")
+        ?.disabled
+    ).toBe(true);
+    await click(restoreButton());
+    expect(api.restoreDatabaseBackup).toHaveBeenCalledWith(
+      ENV,
+      expect.objectContaining({ database: "portal_dev", restartBackend: false })
+    );
+  });
+
+  it("keeps the plain hint when no database is the backend's", async () => {
+    await render({
+      services: [{ ...dbService, dbName: null }, backendService],
+      databases: [database("demo_dev"), database("portal_dev")],
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    expect(document.body.textContent).not.toContain("Only for ,");
+    expect(document.body.textContent).toContain("acme-backend");
+    // No known backend database: the operator decides.
+    expect(
+      document.querySelector<HTMLInputElement>("#restore-restart-backend")
+        ?.disabled
+    ).toBe(false);
+  });
+
+  it("ties the restart reason to the checkbox", async () => {
+    await render({
+      services: [dbService, backendService],
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    const box = document.querySelector('[role="checkbox"]');
+    const id = box?.getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id ?? "")?.textContent).toContain(
+      "Only for demo_dev"
+    );
+  });
+
+  it("shows no note line for a backup without one", async () => {
+    await render({
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    expect(document.querySelector("[data-restore-note]")).toBeNull();
+  });
+
+  it("warns once, saying how the current version is kept", async () => {
+    await render({
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(messages.restoreDb.dangerNote);
+    expect(text).not.toContain(messages.restoreDb.dangerNoteDump);
+    act(() => root?.unmount());
+    root = null;
+    container?.remove();
+    await render({
+      services: [{ ...dbService, dbType: "mysql" }],
+      rowBackup: backup("portal_dev_2026-12-01.sql", "portal_dev"),
+    });
+    const dump = document.body.textContent ?? "";
+    expect(dump).toContain(messages.restoreDb.dangerNoteDump);
+    expect(dump).not.toContain(messages.restoreDb.dangerNote);
+    expect(dump.split("previous version").length - 1).toBe(1);
+  });
+
+  it("does not claim the target is the configured database", () => {
+    expect(messages.restoreDb.targetDatabaseHint).not.toContain(
+      "configured database"
+    );
   });
 });
 

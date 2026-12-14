@@ -70,7 +70,7 @@ vi.mock("@/web/api/databases", () => ({
 }));
 
 import { ManageDatabases } from "../web/routes/$locale/_app/-components/env/databases/manage-databases";
-import { PreviousVersionNote } from "../web/routes/$locale/_app/-components/env/databases/previous-copy";
+import { keepsPreviousAsDump } from "../web/routes/$locale/_app/-components/env/databases/previous-copy";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -496,21 +496,14 @@ describe("previous version section", () => {
   });
 });
 
-describe("restore dialog note", () => {
-  it("adds nothing where the warning already says the current version is kept", async () => {
-    await mount(<PreviousVersionNote environment={env()} />);
-    expect(text()).toBe("");
+describe("restore dialog warning", () => {
+  it("keeps the previous version as a database where it can be swapped", () => {
+    expect(keepsPreviousAsDump(env())).toBe(false);
   });
 
-  it("says a safety dump is saved first where databases cannot be swapped", async () => {
-    await mount(<PreviousVersionNote environment={env("mysql")} />);
-    expect(text()).toContain("saved as a backup file first");
-    act(() => root.unmount());
-    container.remove();
-    await mount(
-      <PreviousVersionNote environment={env("postgres", "shared")} />
-    );
-    expect(text()).toContain("saved as a backup file first");
+  it("keeps it as a backup file where databases cannot be swapped", () => {
+    expect(keepsPreviousAsDump(env("mysql"))).toBe(true);
+    expect(keepsPreviousAsDump(env("postgres", "shared"))).toBe(true);
   });
 
   it("no longer calls a restore final", () => {

@@ -297,6 +297,7 @@ function snapshot(over: Record<string, unknown> = {}) {
     triggeredBy: null,
     user: { id: USER_ID, name: "Ada Lovelace", image: null },
     autoUser: null,
+    backupFile: "cnry_2026-12-04T01-00-00-000Z.sql.gz",
     ...over,
   };
 }
@@ -320,6 +321,7 @@ describe("MCP get_run", () => {
       log: "start\ndone",
       logTruncated: false,
       actor: { kind: "user", name: "Ada Lovelace" },
+      backupFile: "cnry_2026-12-04T01-00-00-000Z.sql.gz",
     });
     // The run's own page, not the History list.
     expect(String(result.structuredContent?.runUrl)).toMatch(

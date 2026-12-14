@@ -1,11 +1,18 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldX } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
+import { Button } from "@/components/ui/button";
 import { REFUSED_APPROVAL_PREFIX } from "@/lib/assistant/turn-approvals";
-import { getApprovalQuery } from "@/web/api/approvals";
+import { isStrongSignIn } from "@/lib/sign-in-method";
+import { decideApprovals, getApprovalQuery } from "@/web/api/approvals";
 import { getConversationQuery } from "@/web/api/assistant";
-import { ApprovalCard } from "@/web/routes/$locale/_app/-components/approvals/approval-card";
+import { useMe } from "@/web/api/session";
+import { useAnnounceBatchDecision } from "@/web/routes/$locale/_app/-components/approvals/approval-batch";
+import {
+  ApprovalCard,
+  StrongSignInGuidance,
+} from "@/web/routes/$locale/_app/-components/approvals/approval-card";
 import type { ToolPart } from "./answer-layout";
 import { toolLabel } from "./tool-label";
 
@@ -24,6 +31,93 @@ export function approvalPartsOf(
   );
 }
 
+/** The approval records behind an answer's approval parts. */
+export function approvalIdsOf(parts: readonly ToolPart[]): string[] {
+  return parts.flatMap((part) => {
+    const id = part.approval?.id ?? "";
+    return id === "" || id.startsWith(REFUSED_APPROVAL_PREFIX) ? [] : [id];
+  });
+}
+
+/**
+ * Approve all / Deny all above an answer's approval cards while two or more
+ * of them are pending, deciding them in one request (spec 2026-12-14
+ * approval batch). No selection: every card is shown right below. While one
+ * of them needs a strong sign-in on a weak session, the strong sign-in
+ * guidance (back to this conversation) stands in for Approve all.
+ */
+export function ApprovalBatchBar({
+  conversationId,
+  approvalIds,
+}: {
+  conversationId: string;
+  approvalIds: string[];
+}) {
+  const t = useTranslations("assistant");
+  const announce = useAnnounceBatchDecision();
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = React.useState(false);
+  const [strongRefused, setStrongRefused] = React.useState(false);
+  // The cards' own queries (they poll while pending): this reads their cache.
+  const pending = useQueries({
+    queries: approvalIds.map((id) => getApprovalQuery(id)),
+  }).flatMap(({ data }) => (data?.status === "pending" ? [data] : []));
+  if (pending.length < 2) return null;
+  const count = pending.length;
+  const needsStrongSignIn =
+    strongRefused ||
+    (pending.some((approval) => approval.strong) &&
+      !isStrongSignIn(me?.session.signInMethod));
+
+  async function decide(decision: "approve" | "deny") {
+    setBusy(true);
+    try {
+      const response = await decideApprovals(
+        pending.map((approval) => approval.id),
+        decision
+      );
+      const outcome = announce(decision, response);
+      // A failure midway may still have decided some calls: read them again.
+      if (outcome === "strongSignIn") {
+        setStrongRefused(true);
+      } else {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["approvals"] }),
+          queryClient.invalidateQueries({
+            queryKey: getConversationQuery(conversationId).queryKey,
+          }),
+        ]);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div data-approval-batch="" className="flex flex-col gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => decide("deny")}
+        >
+          {t("denyAll", { count })}
+        </Button>
+        {needsStrongSignIn ? null : (
+          <Button size="sm" disabled={busy} onClick={() => decide("approve")}>
+            {t("approveAll", { count })}
+          </Button>
+        )}
+      </div>
+      {needsStrongSignIn ? (
+        <StrongSignInGuidance redirectPath={`/assistant?c=${conversationId}`} />
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * One tool call of a chat answer waiting for (or decided by) the person:
  * the approval card of its agent_approvals record, compact, with Approve
@@ -38,10 +132,8 @@ export function ApprovalPart({
   conversationId: string;
   part: ToolPart;
 }) {
-  const id = part.approval?.id ?? "";
-  if (id.startsWith(REFUSED_APPROVAL_PREFIX) || id === "") {
-    return <RefusedRequest part={part} />;
-  }
+  const [id] = approvalIdsOf([part]);
+  if (!id) return <RefusedRequest part={part} />;
   return <ApprovalRecord conversationId={conversationId} approvalId={id} />;
 }
 

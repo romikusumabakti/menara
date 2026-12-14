@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "Terlalu banyak perubahan dari chat ini. Coba lagi dalam {retryAfterSeconds} detik.",
     "approvalNotNeeded": "Perubahan ini tidak memerlukan persetujuan.",
     "approvalNotRevocable": "Hanya akses baca yang masih aktif yang dapat dicabut.",
+    "approvalBatchMixed": "Persetujuan ini berasal dari agen berbeda atau berisi grant. Putuskan secara terpisah.",
     "databaseIsConfigured": "{database} adalah database yang dikonfigurasi untuk environment ini, jadi tidak bisa dihapus atau diganti namanya.",
     "databaseRenameSameName": "Nama baru harus berbeda dari {database}.",
     "restoreTargetExists": "{database} sudah ada. Pulihkan ke database itu, atau pilih nama yang belum dipakai untuk database baru.",
@@ -5436,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}: perubahan ini ditolak.",
-    "awaitingApproval": "Menunggu persetujuan Anda. Jawaban berlanjut setelah Anda menyetujui atau menolak."
+    "awaitingApproval": "Menunggu persetujuan Anda. Jawaban berlanjut setelah Anda menyetujui atau menolak.",
+    "approveAll": "Setujui semua {count}",
+    "denyAll": "Tolak semua {count}"
   },
   "oauthConsent": {
     "title": "Izinkan {client} memakai akun {{APP_NAME}} Anda?",
@@ -5766,7 +5769,18 @@
     "revoked": "Dicabut. Agen harus meminta lagi.",
     "revokeFailed": "Akses tidak dapat dicabut.",
     "openToReview": "Buka persetujuan ini untuk membaca {fields} selengkapnya sebelum menyetujui.",
-    "review": "Tinjau"
+    "review": "Tinjau",
+    "batch": {
+      "title": "{count} panggilan dari {channel, select, assistant {Asisten} other {{client}}} menunggu",
+      "approve": "Setujui {count}",
+      "deny": "Tolak {count}",
+      "selectAll": "Pilih semua",
+      "clear": "Kosongkan",
+      "approved": "{count} panggilan disetujui",
+      "denied": "{count} panggilan ditolak",
+      "someRefused": "{count} tidak bisa diputuskan (kedaluwarsa atau sudah diputuskan)",
+      "sealedNotSelectable": "Buka yang ini untuk meninjaunya"
+    }
   },
   "actions": {
     "dbClient": {

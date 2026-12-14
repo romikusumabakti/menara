@@ -380,6 +380,63 @@ describe.skipIf(!enabled)("the Assistant's approval turns on Postgres", () => {
     expect(turns.queued).toEqual([]);
   });
 
+  it("a new question ends the earlier answer's pending approvals expired", async () => {
+    const first = await ask("w0");
+    const second = await ask("w1");
+    const answerId = await awaiting([first.id, second.id]);
+    // A newer question was sent meanwhile.
+    await d.insert(schema.assistantMessages).values({
+      conversationId: CONVERSATION,
+      role: "user",
+      status: "done",
+      content: "Never mind.",
+    });
+    const { lapseSupersededApprovals } = await import(
+      "@/lib/assistant/approval-turns"
+    );
+    await lapseSupersededApprovals(CONVERSATION, OWNER);
+
+    const rows = await d.select().from(schema.agentApprovals);
+    expect(rows.map((r) => r.status)).toEqual(["expired", "expired"]);
+    const rowsOfAnswers = await answers();
+    expect(rowsOfAnswers).toHaveLength(1);
+    expect(rowsOfAnswers[0]).toMatchObject({
+      id: answerId,
+      status: "done",
+      pendingTurn: null,
+    });
+    expect(turns.queued).toEqual([]);
+    expect(await store.listOpenApprovals(OWNER, { kind: "call" })).toEqual([]);
+  });
+
+  it("a retry or an edit of an awaiting answer ends its approvals expired", async () => {
+    const turnsOf = await import("@/lib/assistant/approval-turns");
+    const store2 = await import("@/lib/assistant/conversation-store");
+    for (const how of ["retry", "edit"] as const) {
+      await d.delete(schema.assistantMessages);
+      await d.delete(schema.agentApprovals);
+      const approval = await ask("w0");
+      await awaiting([approval.id]);
+      const awaited = await turnsOf.awaitedApprovalIds(CONVERSATION, {
+        includeLatest: true,
+      });
+      expect(awaited).toEqual([approval.id]);
+      const result =
+        how === "retry"
+          ? await store2.replaceLastAnswer(CONVERSATION, new Date())
+          : await store2.editLastQuestion(
+              OWNER,
+              CONVERSATION,
+              "Again.",
+              new Date()
+            );
+      expect(typeof result).toBe("object");
+      await turnsOf.lapseSupersededApprovals(CONVERSATION, OWNER, awaited);
+      const [row] = await d.select().from(schema.agentApprovals);
+      expect(row?.status).toBe("expired");
+    }
+  });
+
   it("continues an answer whose approval was decided while it still streamed", async () => {
     const approval = await ask("w0");
     // Decided before the answer was awaiting: the decision found no row.

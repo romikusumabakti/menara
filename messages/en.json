@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "Too many changes from this chat. Try again in {retryAfterSeconds} seconds.",
     "approvalNotNeeded": "This change needs no approval.",
     "approvalNotRevocable": "Only active read access can be revoked.",
+    "approvalBatchMixed": "These approvals belong to different agents or include a grant. Decide them separately.",
     "databaseIsConfigured": "{database} is the environment's configured database, so it cannot be dropped or renamed.",
     "databaseRenameSameName": "The new name must differ from {database}.",
     "restoreTargetExists": "{database} already exists. Restore over it, or choose a name that is not taken for a new database.",
@@ -5436,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}: this change was refused.",
-    "awaitingApproval": "Waiting for your approval. The answer continues once you approve or deny."
+    "awaitingApproval": "Waiting for your approval. The answer continues once you approve or deny.",
+    "approveAll": "Approve all {count}",
+    "denyAll": "Deny all {count}"
   },
   "oauthConsent": {
     "title": "Allow {client} to use your {{APP_NAME}} account?",
@@ -5766,7 +5769,18 @@
     "revoked": "Revoked. The agent has to ask again.",
     "revokeFailed": "Could not revoke the access.",
     "openToReview": "Open the approval to read its {fields} in full before you approve.",
-    "review": "Review"
+    "review": "Review",
+    "batch": {
+      "title": "{count, plural, one {# call from {channel, select, assistant {Assistant} other {{client}}} is waiting} other {# calls from {channel, select, assistant {Assistant} other {{client}}} are waiting}}",
+      "approve": "Approve {count}",
+      "deny": "Deny {count}",
+      "selectAll": "Select all",
+      "clear": "Clear",
+      "approved": "{count, plural, one {# call approved} other {# calls approved}}",
+      "denied": "{count, plural, one {# call denied} other {# calls denied}}",
+      "someRefused": "{count, plural, one {# couldn't be decided (expired or already decided)} other {# couldn't be decided (expired or already decided)}}",
+      "sealedNotSelectable": "Open this one to review it"
+    }
   },
   "actions": {
     "dbClient": {

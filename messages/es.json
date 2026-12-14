@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "Demasiados cambios desde este chat. Inténtalo de nuevo en {retryAfterSeconds} segundos.",
     "approvalNotNeeded": "Este cambio no necesita aprobación.",
     "approvalNotRevocable": "Solo se puede revocar un acceso de lectura activo.",
+    "approvalBatchMixed": "Estas aprobaciones pertenecen a agentes distintos o incluyen un acceso de lectura. Decídelas por separado.",
     "databaseIsConfigured": "{database} es la base de datos configurada del entorno, así que no se puede eliminar ni renombrar.",
     "databaseRenameSameName": "El nombre nuevo debe ser distinto de {database}.",
     "restoreTargetExists": "{database} ya existe. Restaura sobre ella o elige un nombre libre para una base de datos nueva.",
@@ -5436,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}: este cambio fue rechazado.",
-    "awaitingApproval": "Esperando tu aprobación. La respuesta continúa cuando apruebes o rechaces."
+    "awaitingApproval": "Esperando tu aprobación. La respuesta continúa cuando apruebes o rechaces.",
+    "approveAll": "Aprobar todas {count}",
+    "denyAll": "Denegar todas {count}"
   },
   "oauthConsent": {
     "title": "¿Permitir que {client} use tu cuenta de {{APP_NAME}}?",
@@ -5766,7 +5769,18 @@
     "revoked": "Revocado. El agente tiene que volver a pedirlo.",
     "revokeFailed": "No se pudo revocar el acceso.",
     "openToReview": "Abre la aprobación para leer su {fields} completo antes de aprobar.",
-    "review": "Revisar"
+    "review": "Revisar",
+    "batch": {
+      "title": "{count, plural, one {# llamada de {channel, select, assistant {Asistente} other {{client}}} está esperando} other {# llamadas de {channel, select, assistant {Asistente} other {{client}}} están esperando}}",
+      "approve": "Aprobar {count}",
+      "deny": "Denegar {count}",
+      "selectAll": "Seleccionar todo",
+      "clear": "Borrar",
+      "approved": "{count, plural, one {# llamada aprobada} other {# llamadas aprobadas}}",
+      "denied": "{count, plural, one {# llamada denegada} other {# llamadas denegadas}}",
+      "someRefused": "{count, plural, one {# no se pudo decidir (vencida o ya decidida)} other {# no se pudieron decidir (vencidas o ya decididas)}}",
+      "sealedNotSelectable": "Ábrela para revisarla"
+    }
   },
   "actions": {
     "dbClient": {

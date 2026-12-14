@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { lapseApprovals } from "@/lib/approvals/store";
 import { db } from "@/lib/db";
 import {
   agentApprovals,
@@ -330,5 +331,74 @@ export async function settleAssistantApprovals(
         }
       );
     }
+  }
+}
+
+/**
+ * The undecided approvals (not refused at once) the chat's awaiting
+ * answers still wait for: all but the latest answer's, or with
+ * `includeLatest` the latest's too (a retry or edit deletes it). Never
+ * throws: [] on a failure (logged).
+ */
+export async function awaitedApprovalIds(
+  conversationId: string,
+  { includeLatest = false }: { includeLatest?: boolean } = {}
+): Promise<string[]> {
+  try {
+    const [latest] = await db
+      .select({ id: assistantMessages.id })
+      .from(assistantMessages)
+      .where(eq(assistantMessages.conversationId, conversationId))
+      .orderBy(desc(assistantMessages.id))
+      .limit(1);
+    const rows = await db
+      .select({
+        id: assistantMessages.id,
+        pendingTurn: assistantMessages.pendingTurn,
+      })
+      .from(assistantMessages)
+      .where(
+        and(
+          eq(assistantMessages.conversationId, conversationId),
+          eq(assistantMessages.status, "awaiting_approval")
+        )
+      );
+    const ids = rows
+      .filter((row) => includeLatest || row.id !== latest?.id)
+      .flatMap((row) => row.pendingTurn?.approvals ?? [])
+      .filter(
+        (a) => !a.decision && !a.approvalId.startsWith(REFUSED_APPROVAL_PREFIX)
+      )
+      .map((a) => a.approvalId);
+    return [...new Set(ids)];
+  } catch (error) {
+    console.error(
+      `[assistant] could not read the awaited approvals of ${conversationId}: ${errorSummary(error)}`
+    );
+    return [];
+  }
+}
+
+/**
+ * A new question, retry or edit supersedes the answers before it: the
+ * approvals they still wait for lapse now instead of lingering in the
+ * person's list until they expire. `awaited` is what a retry or edit read
+ * before it deleted the answer (awaitedApprovalIds with includeLatest).
+ * Never throws (logged).
+ */
+export async function lapseSupersededApprovals(
+  conversationId: string,
+  userId: string,
+  awaited?: string[]
+): Promise<void> {
+  try {
+    await lapseApprovals(
+      userId,
+      awaited ?? (await awaitedApprovalIds(conversationId))
+    );
+  } catch (error) {
+    console.error(
+      `[assistant] could not lapse the superseded approvals of ${conversationId}: ${errorSummary(error)}`
+    );
   }
 }

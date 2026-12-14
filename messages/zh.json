@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "此聊天的更改过多。请在 {retryAfterSeconds} 秒后重试。",
     "approvalNotNeeded": "此更改无需批准。",
     "approvalNotRevocable": "只能撤销仍然有效的读取访问权限。",
+    "approvalBatchMixed": "这些审批属于不同的代理或包含授权。请分别决定。",
     "databaseIsConfigured": "{database} 是该环境配置的数据库，因此不能删除或重命名。",
     "databaseRenameSameName": "新名称必须与 {database} 不同。",
     "restoreTargetExists": "{database} 已存在。请恢复到该数据库，或为新数据库选择一个未被占用的名称。",
@@ -5436,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}：此更改被拒绝。",
-    "awaitingApproval": "正在等待你的批准。你批准或拒绝后，回答会继续。"
+    "awaitingApproval": "正在等待你的批准。你批准或拒绝后，回答会继续。",
+    "approveAll": "全部批准 {count} 个",
+    "denyAll": "全部拒绝 {count} 个"
   },
   "oauthConsent": {
     "title": "允许 {client} 使用你的 {{APP_NAME}} 账户？",
@@ -5766,7 +5769,18 @@
     "revoked": "已撤销。智能体需要重新申请。",
     "revokeFailed": "无法撤销该访问权限。",
     "openToReview": "请打开此审批，完整阅读其 {fields} 后再批准。",
-    "review": "查看"
+    "review": "查看",
+    "batch": {
+      "title": "{channel, select, assistant {助手} other {{client}}} 有 {count} 个调用正在等待",
+      "approve": "批准 {count} 个",
+      "deny": "拒绝 {count} 个",
+      "selectAll": "全选",
+      "clear": "清除",
+      "approved": "已批准 {count} 个调用",
+      "denied": "已拒绝 {count} 个调用",
+      "someRefused": "{count} 个无法决定（已过期或已被决定）",
+      "sealedNotSelectable": "请打开此项进行审阅"
+    }
   },
   "actions": {
     "dbClient": {

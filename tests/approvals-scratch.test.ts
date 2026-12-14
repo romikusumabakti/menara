@@ -554,10 +554,16 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     const owned = await decisions.getApprovalFor(session(OWNER), out.id);
     expect(owned.summary.params.command).toBe(command);
     expect(owned.summary.sealed).toBeUndefined();
+    // "All approvals" shows its owner every input, as the batch decides them.
     const [listed] = await decisions.listPendingApprovals(session(OWNER));
-    expect(listed?.summary.hidden).toEqual(["command"]);
+    expect(listed?.summary.params.command).toBe(command);
     expect(listed?.summary.sealed).toBeUndefined();
-    expect(JSON.stringify(listed)).not.toContain("psql");
+    const [listedImpersonated] = await decisions.listPendingApprovals(
+      session(OWNER, "passkey", OTHER)
+    );
+    expect(listedImpersonated?.summary.hidden).toEqual(["command"]);
+    expect(listedImpersonated?.summary.sealed).toBeUndefined();
+    expect(JSON.stringify(listedImpersonated)).not.toContain("psql");
     // An admin impersonating the owner is not the owner (Ruling 22).
     const impersonated = await decisions.getApprovalFor(
       session(OWNER, "passkey", OTHER),
@@ -571,7 +577,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
-  it("keeps a file save's content encrypted in the row, whole for its owner only, out of the list", async () => {
+  it("keeps a file save's content encrypted in the row, whole for its owner only, out of an impersonated list", async () => {
     process.env.SECRETS_KEY ??= randomBytes(32).toString("base64");
     const { FILE_ACTIONS } = await import("@/lib/actions/areas/files");
     const save = FILE_ACTIONS.find((def) => def.id === "serverFiles.save");
@@ -604,8 +610,12 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     const owned = await decisions.getApprovalFor(session(OWNER), out.id);
     expect(owned.summary.params.content).toBe(content);
     const [listed] = await decisions.listPendingApprovals(session(OWNER));
-    expect(listed?.summary.hidden).toEqual(["content"]);
-    expect(JSON.stringify(listed)).not.toContain("curl");
+    expect(listed?.summary.params.content).toBe(content);
+    const [listedImpersonated] = await decisions.listPendingApprovals(
+      session(OWNER, "passkey", OTHER)
+    );
+    expect(listedImpersonated?.summary.hidden).toEqual(["content"]);
+    expect(JSON.stringify(listedImpersonated)).not.toContain("curl");
     const impersonated = await decisions.getApprovalFor(
       session(OWNER, "passkey", OTHER),
       out.id
@@ -677,6 +687,72 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     await d.delete(schema.agentApprovals);
     await d.delete(schema.environments);
     await d.delete(schema.projects);
+  });
+
+  it("lists only one binding's pending call approvals when asked", async () => {
+    const clientB = { ...mcp, client: "Other Agent", clientId: "client-2" };
+    const a1 = await request();
+    const a2 = await request({
+      inputHash: canonicalInputHash("database.drop", { other: 1 }),
+    });
+    const b1 = await request({ via: clientB });
+    await store.requestStrongReadGrant({ scope, via: mcp });
+    const listed = await store.listOpenApprovals(OWNER, {
+      binding: { channel: "mcp", bindingKey: "client-1" },
+      kind: "call",
+    });
+    expect(listed.map((view) => view.id).sort()).toEqual([a1.id, a2.id].sort());
+    expect(listed.every((view) => view.bindingKey === "client-1")).toBe(true);
+    const all = await store.listOpenApprovals(OWNER);
+    expect(all).toHaveLength(4);
+    expect(all.find((view) => view.id === b1.id)?.bindingKey).toBe("client-2");
+  });
+
+  it("gives the opened summary when asked", async () => {
+    process.env.SECRETS_KEY ??= randomBytes(32).toString("base64");
+    const { COMMAND_ACTIONS } = await import("@/lib/actions/areas/commands");
+    const run = COMMAND_ACTIONS.find((def) => def.id === "commands.run");
+    if (!run) throw new Error("missing commands.run");
+    const command = "systemctl restart app";
+    const commandInput = {
+      serverId: "0197f3a0-1b2c-7def-8000-0123456789a1",
+      command,
+    };
+    await store.requestApproval({
+      scope,
+      via: mcp,
+      action: run,
+      input: commandInput,
+      inputHash: canonicalInputHash(run.id, commandInput),
+      reasons: ["strong", "command"],
+      strong: true,
+    });
+    const [listed] = await store.listOpenApprovals(OWNER);
+    expect(listed?.summary.hidden).toEqual(["command"]);
+    const [opened] = await store.listOpenApprovals(OWNER, { opened: true });
+    expect(opened?.summary.params.command).toBe(command);
+    expect(opened?.summary.hidden ?? []).toEqual([]);
+  });
+
+  it("lapses the owner's pending approvals and audits them as expired", async () => {
+    const p1 = await request();
+    const decidedOne = await request({
+      inputHash: canonicalInputHash("database.drop", { other: 1 }),
+    });
+    await decisions.decideApproval(session(OWNER), decidedOne.id, "approve");
+    const othersRow = await request({
+      scope: { ...scope, userId: OTHER },
+      inputHash: canonicalInputHash("database.drop", { other: 2 }),
+    });
+    expect(
+      await store.lapseApprovals(OWNER, [p1.id, decidedOne.id, othersRow.id])
+    ).toBe(1);
+    expect(await row(p1.id)).toMatchObject({ status: "expired" });
+    expect(await activity("approval.expired")).toEqual([
+      expect.objectContaining({ actorId: OWNER, entityId: p1.id }),
+    ]);
+    expect(await row(decidedOne.id)).toMatchObject({ status: "approved" });
+    expect(await row(othersRow.id)).toMatchObject({ status: "pending" });
   });
 
   describe("strong-read grants", () => {

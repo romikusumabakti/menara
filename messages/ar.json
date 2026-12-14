@@ -2183,6 +2183,7 @@
     "assistantWriteLimited": "تغييرات كثيرة جدًا من هذه المحادثة. حاول مرة أخرى بعد {retryAfterSeconds} ثانية.",
     "approvalNotNeeded": "لا يحتاج هذا التغيير إلى موافقة.",
     "approvalNotRevocable": "لا يمكن إلغاء إلا وصول القراءة النشط.",
+    "approvalBatchMixed": "تعود هذه الموافقات إلى وكلاء مختلفين أو تتضمن منحًا. قرِّر كلًّا منها على حدة.",
     "databaseIsConfigured": "{database} هي قاعدة البيانات المهيأة لهذه البيئة، لذا لا يمكن حذفها أو إعادة تسميتها.",
     "databaseRenameSameName": "يجب أن يختلف الاسم الجديد عن {database}.",
     "restoreTargetExists": "{database} موجودة بالفعل. استعد فوقها، أو اختر اسمًا غير مستخدم لقاعدة بيانات جديدة.",
@@ -5436,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}: تم رفض هذا التغيير.",
-    "awaitingApproval": "بانتظار موافقتك. يستمر الرد بعد أن توافق أو ترفض."
+    "awaitingApproval": "بانتظار موافقتك. يستمر الرد بعد أن توافق أو ترفض.",
+    "approveAll": "الموافقة على الكل ({count})",
+    "denyAll": "رفض الكل ({count})"
   },
   "oauthConsent": {
     "title": "هل تسمح لـ {client} باستخدام حسابك على {{APP_NAME}}؟",
@@ -5766,7 +5769,18 @@
     "revoked": "تم الإلغاء. على الوكيل أن يطلب مرة أخرى.",
     "revokeFailed": "تعذّر إلغاء الوصول.",
     "openToReview": "افتح الموافقة لتقرأ {fields} كاملًا قبل أن توافق.",
-    "review": "مراجعة"
+    "review": "مراجعة",
+    "batch": {
+      "title": "{count, plural, one {استدعاء واحد من {channel, select, assistant {المساعد} other {{client}}} ينتظر} two {استدعاءان من {channel, select, assistant {المساعد} other {{client}}} ينتظران} few {# استدعاءات من {channel, select, assistant {المساعد} other {{client}}} تنتظر} other {# استدعاءً من {channel, select, assistant {المساعد} other {{client}}} ينتظر}}",
+      "approve": "موافقة ({count})",
+      "deny": "رفض ({count})",
+      "selectAll": "تحديد الكل",
+      "clear": "مسح",
+      "approved": "{count, plural, one {تمت الموافقة على استدعاء واحد} two {تمت الموافقة على استدعاءين} few {تمت الموافقة على # استدعاءات} other {تمت الموافقة على # استدعاءً}}",
+      "denied": "{count, plural, one {تم رفض استدعاء واحد} two {تم رفض استدعاءين} few {تم رفض # استدعاءات} other {تم رفض # استدعاءً}}",
+      "someRefused": "{count, plural, one {تعذّر البتّ في استدعاء واحد (منتهي الصلاحية أو تم البتّ فيه)} other {تعذّر البتّ في # (منتهية الصلاحية أو تم البتّ فيها)}}",
+      "sealedNotSelectable": "افتح هذا الطلب لمراجعته"
+    }
   },
   "actions": {
     "dbClient": {

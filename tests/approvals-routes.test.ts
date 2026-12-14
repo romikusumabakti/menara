@@ -46,7 +46,10 @@ type View = {
   actionId: string;
   strong: boolean;
   channel: "mcp" | "assistant";
+  bindingKey: string;
   clientName: string | null;
+  conversationId: string | null;
+  kind: "call" | "strongReads";
 };
 
 const rows = vi.hoisted(
@@ -61,10 +64,27 @@ const store = vi.hoisted(() => ({
       ? { view: row.view, lapsed: row.lapsed }
       : null;
   }),
-  listOpenApprovals: vi.fn(async (userId: string) =>
-    [...rows.values()]
-      .filter((r) => r.owner === userId && r.view.status === "pending")
-      .map((r) => r.view)
+  listOpenApprovals: vi.fn(
+    async (
+      userId: string,
+      options: {
+        binding?: { channel: string; bindingKey: string };
+        kind?: string;
+        opened?: boolean;
+      } = {}
+    ) =>
+      [...rows.values()]
+        .filter(
+          (r) =>
+            r.owner === userId &&
+            r.view.status === "pending" &&
+            !r.lapsed &&
+            (!options.kind || r.view.kind === options.kind) &&
+            (!options.binding ||
+              (r.view.channel === options.binding.channel &&
+                r.view.bindingKey === options.binding.bindingKey))
+        )
+        .map((r) => r.view)
   ),
   setApprovalDecision: vi.fn(
     async (id: string, _userId: string, status: "approved" | "denied") => {
@@ -74,6 +94,7 @@ const store = vi.hoisted(() => ({
       return row.view;
     }
   ),
+  continueAssistantTurns: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/approvals/store", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -98,14 +119,18 @@ function seed(
   overrides: Partial<View> = {},
   extra: { owner?: string; lapsed?: boolean } = {}
 ) {
-  rows.set(APPROVAL, {
+  const id = overrides.id ?? APPROVAL;
+  rows.set(id, {
     view: {
-      id: APPROVAL,
+      id,
       status: "pending",
       actionId: "database.drop",
       strong: false,
       channel: "mcp",
+      bindingKey: "client-acme",
       clientName: "ACME Agent",
+      conversationId: null,
+      kind: "call",
       ...overrides,
     },
     owner: extra.owner ?? OWNER,
@@ -141,7 +166,22 @@ describe("GET /api/approvals", () => {
       expect.objectContaining({ id: APPROVAL, status: "pending" }),
     ]);
     expect(store.expireStaleApprovals).toHaveBeenCalled();
-    expect(store.listOpenApprovals).toHaveBeenCalledWith(OWNER);
+    expect(store.listOpenApprovals).toHaveBeenCalledWith(OWNER, {
+      opened: true,
+    });
+  });
+
+  it("GET /api/approvals gives the owner opened summaries", async () => {
+    expect((await send("GET", "")).status).toBe(200);
+    expect(store.listOpenApprovals).toHaveBeenLastCalledWith(OWNER, {
+      opened: true,
+    });
+
+    state.impersonatedBy = OTHER;
+    expect((await send("GET", "")).status).toBe(200);
+    expect(store.listOpenApprovals).toHaveBeenLastCalledWith(OWNER, {
+      opened: false,
+    });
   });
 });
 
@@ -279,5 +319,181 @@ describe("POST /api/approvals/:id/decide", () => {
     expect((await decide("maybe")).status).toBe(400);
     expect((await send("POST", `/${APPROVAL}/decide`, {})).status).toBe(400);
     expect(store.setApprovalDecision).not.toHaveBeenCalled();
+  });
+});
+
+const SECOND = "0197f3a0-1b2c-7def-8000-0000000000d2";
+const THIRD = "0197f3a0-1b2c-7def-8000-0000000000d3";
+const CONVERSATION = "0197f3a0-1b2c-7def-8000-0000000000c1";
+
+const decideMany = (ids: unknown, decision: unknown = "approve") =>
+  send("POST", "/decide", { ids, decision });
+
+describe("POST /api/approvals/decide", () => {
+  it("approves every id, audits each, continues Assistant turns once", async () => {
+    seed({ id: SECOND });
+    seed({ id: THIRD });
+    const res = await decideMany([APPROVAL, SECOND, THIRD]);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.decided).toHaveLength(3);
+    expect(body.refused).toEqual([]);
+    expect(store.setApprovalDecision).toHaveBeenCalledTimes(3);
+    expect(activity.recordActivity).toHaveBeenCalledTimes(3);
+    for (const id of [APPROVAL, SECOND, THIRD]) {
+      expect(activity.recordActivity).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "approval.approved", entityId: id })
+      );
+    }
+    expect(store.continueAssistantTurns).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    rows.clear();
+    const chat = {
+      channel: "assistant" as const,
+      bindingKey: CONVERSATION,
+      clientName: null,
+      conversationId: CONVERSATION,
+    };
+    seed({ ...chat });
+    seed({ ...chat, id: SECOND });
+    const chatRes = await decideMany([APPROVAL, SECOND], "deny");
+    expect(chatRes.status).toBe(200);
+    expect(store.continueAssistantTurns).toHaveBeenCalledTimes(1);
+    expect(store.continueAssistantTurns).toHaveBeenCalledWith([
+      { id: APPROVAL, conversationId: CONVERSATION, status: "denied" },
+      { id: SECOND, conversationId: CONVERSATION, status: "denied" },
+    ]);
+  });
+
+  it("continues decided Assistant turns when a later item fails", async () => {
+    const chat = {
+      channel: "assistant" as const,
+      bindingKey: CONVERSATION,
+      clientName: null,
+      conversationId: CONVERSATION,
+    };
+    seed({ ...chat });
+    seed({ ...chat, id: SECOND });
+    store.setApprovalDecision.mockImplementationOnce(async () => {
+      const row = rows.get(APPROVAL);
+      if (!row) return null;
+      row.view = { ...row.view, status: "approved" };
+      return row.view;
+    });
+    store.setApprovalDecision.mockRejectedValueOnce(new Error("db down"));
+    const res = await decideMany([APPROVAL, SECOND]);
+    expect(res.status).toBe(500);
+    expect(store.continueAssistantTurns).toHaveBeenCalledWith([
+      { id: APPROVAL, conversationId: CONVERSATION, status: "approved" },
+    ]);
+  });
+
+  it("reports items that lapsed meanwhile and decides the rest", async () => {
+    seed({ id: SECOND }, { lapsed: true });
+    seed({ id: THIRD });
+    const res = await decideMany([APPROVAL, SECOND, THIRD]);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.decided.map((v: View) => v.id)).toEqual([APPROVAL, THIRD]);
+    expect(body.refused).toEqual([
+      expect.objectContaining({ id: SECOND, code: "approvalExpired" }),
+    ]);
+    expect(activity.recordActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses the whole batch on a weak session when any item is strong", async () => {
+    seed({ id: SECOND, strong: true });
+    state.signInMethod = "magicLink";
+    const res = await decideMany([APPROVAL, SECOND]);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "strong_sign_in_required" });
+    expect(store.setApprovalDecision).not.toHaveBeenCalled();
+  });
+
+  it("refuses mixed bindings and grants with approvalBatchMixed", async () => {
+    seed({ id: SECOND, bindingKey: "client-other", clientName: "Other" });
+    const mixed = await decideMany([APPROVAL, SECOND]);
+    expect(mixed.status).toBe(400);
+    expect(await mixed.json()).toMatchObject({ code: "approvalBatchMixed" });
+
+    seed({ id: SECOND, kind: "strongReads" });
+    const grant = await decideMany([APPROVAL, SECOND]);
+    expect(grant.status).toBe(400);
+    expect(await grant.json()).toMatchObject({ code: "approvalBatchMixed" });
+    expect(store.setApprovalDecision).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 when any id is not the caller's", async () => {
+    seed({ id: SECOND }, { owner: OTHER });
+    expect((await decideMany([APPROVAL, SECOND])).status).toBe(404);
+    expect(store.findOwnedApproval).toHaveBeenCalledWith(OWNER, SECOND);
+    expect(store.setApprovalDecision).not.toHaveBeenCalled();
+  });
+
+  it("refuses an impersonating admin", async () => {
+    seed({ id: SECOND });
+    state.impersonatedBy = OTHER;
+    const res = await decideMany([APPROVAL, SECOND]);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "approvalImpersonation" });
+    expect(store.setApprovalDecision).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty list, duplicate ids or more than 50 ids", async () => {
+    expect((await decideMany([])).status).toBe(400);
+    expect((await decideMany([APPROVAL, APPROVAL])).status).toBe(400);
+    const many = Array.from(
+      { length: 51 },
+      (_, i) => `0197f3a0-1b2c-7def-8000-${String(i).padStart(12, "0")}`
+    );
+    expect((await decideMany(many)).status).toBe(400);
+    expect((await decideMany(["not-a-uuid"])).status).toBe(400);
+    expect((await decideMany([APPROVAL], "maybe")).status).toBe(400);
+    expect(store.setApprovalDecision).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/approvals/:id/related", () => {
+  it("lists the binding's other pending calls, opened for the owner", async () => {
+    seed({ id: SECOND });
+    seed({ id: THIRD, bindingKey: "client-other" });
+    const res = await send("GET", `/${APPROVAL}/related`);
+    expect(res.status).toBe(200);
+    expect((await res.json()).map((v: View) => v.id)).toEqual([SECOND]);
+    expect(store.listOpenApprovals).toHaveBeenCalledWith(OWNER, {
+      binding: { channel: "mcp", bindingKey: "client-acme" },
+      kind: "call",
+      opened: true,
+    });
+
+    state.impersonatedBy = OTHER;
+    expect((await send("GET", `/${APPROVAL}/related`)).status).toBe(200);
+    expect(store.listOpenApprovals).toHaveBeenLastCalledWith(
+      OWNER,
+      expect.objectContaining({ opened: false })
+    );
+  });
+
+  it("lists nothing for an approval that is not a pending call", async () => {
+    seed({ id: SECOND });
+    seed({ kind: "strongReads" });
+    expect(await (await send("GET", `/${APPROVAL}/related`)).json()).toEqual(
+      []
+    );
+    seed({ status: "approved" });
+    expect(await (await send("GET", `/${APPROVAL}/related`)).json()).toEqual(
+      []
+    );
+    expect(store.listOpenApprovals).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 to anyone but the owner", async () => {
+    state.userId = OTHER;
+    expect((await send("GET", `/${APPROVAL}/related`)).status).toBe(404);
+    expect(store.findOwnedApproval).toHaveBeenCalledWith(OTHER, APPROVAL, {
+      listed: false,
+    });
+    expect(store.listOpenApprovals).not.toHaveBeenCalled();
   });
 });

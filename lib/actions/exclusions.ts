@@ -81,6 +81,8 @@ const APPROVALS = excluded(
   [
     "GET /api/approvals",
     "GET /api/approvals/:id",
+    "GET /api/approvals/:id/related",
+    "POST /api/approvals/decide",
     "POST /api/approvals/:id/decide",
     "POST /api/approvals/:id/revoke",
   ]

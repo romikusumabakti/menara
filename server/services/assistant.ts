@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { lapseSupersededApprovals } from "@/lib/assistant/approval-turns";
+import {
+  awaitedApprovalIds,
+  lapseSupersededApprovals,
+} from "@/lib/assistant/approval-turns";
 import {
   ATTACHMENT_ID_PATTERN,
   formatAttachmentRef,
@@ -477,12 +480,15 @@ export async function retryAnswer(
   // again when the turn runs).
   await requireUsableLastContext(conversation.id);
 
+  const awaited = await awaitedApprovalIds(conversation.id, {
+    includeLatest: true,
+  });
   const result = await replaceLastAnswer(conversation.id, now);
   if (result === "busy") throw await refusal(409, "assistant.busy");
   if (result === "nothing_to_retry") {
     throw await refusal(409, "assistant.nothing_to_retry");
   }
-  await lapseSupersededApprovals(conversation.id, userId);
+  await lapseSupersededApprovals(conversation.id, userId, awaited);
   await enqueueOrFail(result.assistantMessageId);
   return result;
 }
@@ -506,6 +512,9 @@ export async function editQuestion(
   await requireAllowance(userId, await requireRuntime(), now);
   await requireUsableLastContext(conversation.id);
 
+  const awaited = await awaitedApprovalIds(conversation.id, {
+    includeLatest: true,
+  });
   const result = await editLastQuestion(
     userId,
     conversation.id,
@@ -517,7 +526,7 @@ export async function editQuestion(
   if (result === "nothing_to_edit") {
     throw await refusal(409, "assistant.nothing_to_edit");
   }
-  await lapseSupersededApprovals(conversation.id, userId);
+  await lapseSupersededApprovals(conversation.id, userId, awaited);
   await enqueueOrFail(result.assistantMessageId);
   return result;
 }

@@ -93,6 +93,8 @@ export type ApprovalView = {
   reasons: string[];
   strong: boolean;
   channel: AgentChannel;
+  /** The MCP client id or the Assistant conversation id the call is bound to. */
+  bindingKey: string;
   /** The MCP client's name; null for the Assistant. */
   clientName: string | null;
   conversationId: string | null;
@@ -670,6 +672,7 @@ const viewFields = {
   reasons: agentApprovals.reasons,
   strong: agentApprovals.strong,
   channel: agentApprovals.channel,
+  bindingKey: sql<string>`coalesce(${agentApprovals.clientId}, ${agentApprovals.conversationId}::text)`,
   clientName: agentApprovals.clientName,
   conversationId: agentApprovals.conversationId,
   createdAt: agentApprovals.createdAt,
@@ -736,18 +739,59 @@ export async function findOwnedApproval(
   };
 }
 
-/** The owner's approvals still waiting for them, newest first. */
+/**
+ * The owner's approvals still waiting for them, newest first. `binding` and
+ * `kind` narrow the list; `opened` gives the opened summary (sealed params
+ * whole) instead of the list form.
+ */
 export async function listOpenApprovals(
-  userId: string
+  userId: string,
+  options: {
+    binding?: { channel: AgentChannel; bindingKey: string };
+    kind?: ApprovalKind;
+    opened?: boolean;
+  } = {}
 ): Promise<ApprovalView[]> {
+  const { binding, kind, opened = false } = options;
   const rows = await selectViews(
     and(
       eq(agentApprovals.userId, userId),
       eq(agentApprovals.status, "pending"),
-      gt(agentApprovals.expiresAt, sql`now()`)
+      gt(agentApprovals.expiresAt, sql`now()`),
+      kind ? eq(agentApprovals.kind, kind) : undefined,
+      binding
+        ? and(
+            eq(agentApprovals.channel, binding.channel),
+            sql`coalesce(${agentApprovals.clientId}, ${agentApprovals.conversationId}::text) = ${binding.bindingKey}`
+          )
+        : undefined
     )
   ).orderBy(desc(agentApprovals.createdAt), desc(agentApprovals.id));
-  return rows.map((row) => toView(row, listedSummary));
+  return rows.map((row) => toView(row, opened ? openedSummary : listedSummary));
+}
+
+/**
+ * Ends the owner's pending approvals among `ids` now (an expiry like any
+ * other: audited, the Assistant's chat answer continues); the number lapsed.
+ */
+export async function lapseApprovals(
+  userId: string,
+  ids: string[]
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const lapsed = await db
+    .update(agentApprovals)
+    .set({ expiresAt: sql`now()` })
+    .where(
+      and(
+        eq(agentApprovals.userId, userId),
+        eq(agentApprovals.status, "pending"),
+        inArray(agentApprovals.id, ids)
+      )
+    )
+    .returning({ id: agentApprovals.id });
+  if (lapsed.length > 0) await expireStaleApprovals();
+  return lapsed.length;
 }
 
 /**

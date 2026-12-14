@@ -706,6 +706,7 @@
     "subtitle": "Back up, restore and manage databases on the environment's database server.",
     "backupListTitle": "Backups",
     "searchBackups": "Search by file name…",
+    "moreBackupActions": "More backup actions",
     "colBackupName": "Name",
     "copyBackupName": "Copy {file}",
     "colModified": "Modified",

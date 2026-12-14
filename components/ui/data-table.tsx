@@ -1034,7 +1034,9 @@ export function DataTable<TData extends RowData>({
               setSearchText(e.target.value);
               if (!isServer) commitSearch(e.target.value);
             }}
-            className="max-w-sm"
+            // Grows into free space up to max-w-sm but gives way first, down
+            // to its basis, before the toolbar wraps a row.
+            className="max-w-sm min-w-40 flex-1 basis-48"
           />
         )}
         {facets?.map((facet) => {

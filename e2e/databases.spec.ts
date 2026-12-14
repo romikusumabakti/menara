@@ -737,3 +737,41 @@ test("a pasted file name finds its backup, and Restore shows its note", async ({
     dialog.getByText("Only for app, the database the backend uses.")
   ).toBeVisible();
 });
+
+test.describe("1254x700", () => {
+  test.use({ viewport: { width: 1254, height: 700 } });
+
+  test("search, filter, count and every toolbar button share one row", async ({
+    page,
+  }) => {
+    // A second environment on the same engine: the ⋯ menu with "Restore
+    // from another environment…" shows.
+    await seedDatabaseEnvironment(page);
+    const data = await seedDatabaseEnvironment(page);
+    await stub(page, { databases: 2 });
+    await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
+    const items = [
+      page.getByPlaceholder("Search by file name…"),
+      page.locator('[data-slot="combobox-trigger"]', { hasText: "Database" }),
+      page.locator('[data-slot="table-count"]'),
+      page.getByRole("button", { name: "Columns" }),
+      page.getByRole("button", { name: "Run backup" }),
+      page.getByRole("button", { name: "More backup actions" }),
+    ];
+    for (const item of items) await expect(item).toBeVisible();
+    const boxes = await Promise.all(items.map((l) => l.boundingBox()));
+    const centers = boxes.map((b) => {
+      if (!b) throw new Error("toolbar item not laid out");
+      return b.y + b.height / 2;
+    });
+    for (const y of centers)
+      expect(Math.abs(y - (centers[0] ?? 0))).toBeLessThan(4);
+    await page.getByRole("button", { name: "More backup actions" }).click();
+    await page
+      .getByRole("menuitem", { name: "Restore from another environment…" })
+      .click();
+    await expect(
+      page.getByRole("dialog", { name: "Restore database" })
+    ).toBeVisible();
+  });
+});

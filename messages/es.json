@@ -706,6 +706,7 @@
     "subtitle": "Respalda, restaura y gestiona bases de datos en el servidor de base de datos del entorno.",
     "backupListTitle": "Copias de seguridad",
     "searchBackups": "Buscar por nombre de archivo…",
+    "moreBackupActions": "Más acciones de copias de seguridad",
     "colBackupName": "Nombre",
     "copyBackupName": "Copiar {file}",
     "colModified": "Modificado",

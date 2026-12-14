@@ -237,7 +237,9 @@ vi.mock("@/lib/ci/forges/bitbucket", () => forge);
 
 process.env.SECRETS_KEY ??= Buffer.alloc(32, 7).toString("base64");
 const { decryptSecret, encryptSecret } = await import("@/lib/secrets");
-const { CiProviderError } = await import("@/lib/ci/types");
+const { CiPipelineFilteredError, CiProviderError } = await import(
+  "@/lib/ci/types"
+);
 const { app } = await import("@/server/app");
 
 const SPEC = {
@@ -1243,6 +1245,20 @@ describe("POST build", () => {
         data: { component: "accounting", branch: "main", number: 12 },
       })
     );
+  });
+
+  it("answers 422 (pipelineFiltered) when the pipeline config filters the branch out", async () => {
+    provider.triggerPipeline.mockRejectedValue(
+      new CiPipelineFilteredError("feature/x")
+    );
+    const res = await send("POST", PATH, { branch: "feature/x" });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: "pipelineFiltered",
+      error: expect.stringContaining("feature/x: the `when` filter"),
+      params: { branch: "feature/x" },
+    });
+    expect(activity.recordActivity).not.toHaveBeenCalled();
   });
 
   it("names the step when Woodpecker refuses", async () => {

@@ -79,6 +79,10 @@ export const REFUSALS: Record<string, [ContentfulStatusCode, string]> = {
   pipelineForbidden: [403, "Choosing a pipeline needs integration:manage"],
   registrationRace: [409, "A service was registered meanwhile"],
   componentNotActivated: [409, "The service has no CI repository"],
+  pipelineFiltered: [
+    422,
+    "The pipeline config's `when` filter excludes this branch",
+  ],
   notifySecretNotRotated: [502, "The notify secret was not rotated"],
   notifySecretOutOfSync: [
     502,

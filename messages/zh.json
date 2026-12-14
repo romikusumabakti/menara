@@ -2269,6 +2269,7 @@
     "pipelineFileExists": "该仓库包含并非由 Menara 生成的流水线文件。",
     "registrationRace": "在此期间已有服务被注册。请在其服务页面轮换通知密钥。",
     "componentNotActivated": "该服务没有 CI 仓库。",
+    "pipelineFiltered": "Woodpecker 未为 {branch} 启动流水线：仓库 Woodpecker 配置中的 `when` 过滤器排除了此分支。请将该分支加入过滤器，然后重新开始构建。",
     "notifySecretNotRotated": "通知密钥未轮换，保持不变。请重试。",
     "notifySecretOutOfSync": "CI 服务器与 Menara 现在持有不同的通知密钥：请再次轮换。",
     "pipelineNotGenerated": "该服务未使用 Menara 生成的流水线。",

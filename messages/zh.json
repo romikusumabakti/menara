@@ -706,6 +706,7 @@
     "subtitle": "在该环境的数据库服务器上备份、恢复和管理数据库。",
     "backupListTitle": "备份",
     "searchBackups": "按文件名搜索…",
+    "moreBackupActions": "更多备份操作",
     "colBackupName": "名称",
     "copyBackupName": "复制 {file}",
     "colModified": "修改时间",

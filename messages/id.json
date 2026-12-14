@@ -706,6 +706,7 @@
     "subtitle": "Backup, restore, dan kelola database di server database environment ini.",
     "backupListTitle": "Backup",
     "searchBackups": "Cari nama file…",
+    "moreBackupActions": "Aksi backup lainnya",
     "colBackupName": "Nama",
     "copyBackupName": "Salin {file}",
     "colModified": "Diubah",

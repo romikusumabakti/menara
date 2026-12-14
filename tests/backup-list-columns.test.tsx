@@ -309,10 +309,15 @@ describe("by column sorting", () => {
 
 describe("restore entry points", () => {
   const sources = [{ id: "e2", name: "Portal QA", dbType: "postgres" }];
+  // "Restore from another environment…" sits in the toolbar's ⋯ menu.
   const otherButton = () =>
-    [...document.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Restore from another environment…"
-    );
+    document.querySelector<HTMLButtonElement>(
+      'button[aria-label="More backup actions"]'
+    ) ?? undefined;
+  const otherItem = () =>
+    [...document.querySelectorAll('[role="menuitem"]')].find(
+      (i) => i.textContent?.trim() === "Restore from another environment…"
+    ) as HTMLElement | undefined;
   const dialog = () =>
     document.querySelector("[data-restore-dialog]") as HTMLElement | null;
 
@@ -328,13 +333,17 @@ describe("restore entry points", () => {
     expect(dialog()?.dataset.backup).toBe("portal_dev_1.sql.gz");
   });
 
-  it("the toolbar button opens the dialog without a backup", async () => {
+  it("the toolbar ⋯ menu's entry opens the dialog without a backup", async () => {
     await render([entry("portal_dev_1.sql.gz")], [], {
       sourceEnvironments: sources,
     });
     const button = otherButton();
     expect(button).toBeTruthy();
     await act(async () => button?.click());
+    await settle();
+    expect(otherItem()).toBeTruthy();
+    await act(async () => otherItem()?.click());
+    await settle();
     expect(dialog()).toBeTruthy();
     expect(dialog()?.dataset.backup).toBe("");
   });

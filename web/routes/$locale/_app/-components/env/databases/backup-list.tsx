@@ -3,6 +3,7 @@ import type { RowSelectionState } from "@tanstack/react-table";
 import {
   ArchiveArrowUp,
   DatabaseBackup,
+  Ellipsis,
   HardDrive,
   ListChecks,
   Rocket,
@@ -22,6 +23,12 @@ import {
   DataTableColumnHeader,
   type DataTableFacet,
 } from "@/components/ui/data-table";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Empty,
   EmptyDescription,
@@ -146,9 +153,9 @@ function SourceLabel({
 }
 
 // This environment's backup files, newest first. The table toolbar ends with
-// "Restore from another environment…" (restore permission, when another
-// environment shares this one's DB engine) and "Run backup" (backup
-// permission). Each row offers "Restore" (restore permission), which opens the
+// "Run backup" (backup permission) and a ⋯ menu holding "Restore from another
+// environment…" (restore permission, when another environment shares this
+// one's DB engine). Each row offers "Restore" (restore permission), which opens the
 // same restore dialog with that file, and "Delete" (backup permission), which
 // also works on a selection.
 export function BackupList({
@@ -293,8 +300,9 @@ export function BackupList({
         filterFn: facetFilterFn,
         meta: {
           label: t("colDatabase"),
-          headClassName: "w-36",
-          cellClassName: "w-36",
+          // Fits a 15-character name like "acme_membership" without truncating.
+          headClassName: "w-40",
+          cellClassName: "w-40",
         },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colDatabase")} />
@@ -380,8 +388,9 @@ export function BackupList({
         accessorKey: "size",
         meta: {
           label: t("colSize"),
-          headClassName: "w-28",
-          cellClassName: "w-28",
+          // "98.5 kB" at most; its 16px went to Database.
+          headClassName: "w-24",
+          cellClassName: "w-24",
         },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title={t("colSize")} />
@@ -513,14 +522,31 @@ export function BackupList({
                 {t("selectOlderBackups")}
               </Button>
             ) : null}
-            {canRestore && sourceEnvironments.length > 0 ? (
-              <Button variant="outline" onClick={() => openRestore()}>
-                <ArchiveArrowUp className="size-4" />
-                {tRestore("restoreFromOther")}
-              </Button>
-            ) : null}
             {canBackup ? (
               <BackupDatabase environment={environment} databases={databases} />
+            ) : null}
+            {canRestore && sourceEnvironments.length > 0 ? (
+              // Rarely used, and the widest label: in an overflow menu, so
+              // the search box, filter, count and buttons keep one row.
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      aria-label={t("moreBackupActions")}
+                    />
+                  }
+                >
+                  <Ellipsis className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => openRestore()}>
+                    <ArchiveArrowUp />
+                    {tRestore("restoreFromOther")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : null}
           </>
         }

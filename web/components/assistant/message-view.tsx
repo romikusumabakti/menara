@@ -29,7 +29,12 @@ import {
 import { listProjectsQuery } from "@/web/api/project-catalog";
 import { layoutAnswer } from "./answer-layout";
 import { AnswerSteps } from "./answer-steps";
-import { ApprovalPart, approvalPartsOf } from "./approval-part";
+import {
+  ApprovalBatchBar,
+  ApprovalPart,
+  approvalIdsOf,
+  approvalPartsOf,
+} from "./approval-part";
 import { shouldSend } from "./composer-keys";
 import { draftResultsOf } from "./draft-results";
 import { useAssistantErrorText } from "./error-text";
@@ -300,6 +305,9 @@ export function MessageView({
   // from before parts, its content.
   const layout = message.parts ? layoutAnswer(message.parts, !pending) : null;
   const answer = layout ? layout.answer : message.content;
+  const approvalParts = approvalPartsOf(
+    message.parts?.filter((part) => part.type === "dynamic-tool")
+  );
   return (
     <div
       data-message-role="assistant"
@@ -314,17 +322,23 @@ export function MessageView({
           renderText={renderStepText}
         />
       )}
-      {!pending &&
-        conversationId &&
-        approvalPartsOf(
-          message.parts?.filter((part) => part.type === "dynamic-tool")
-        ).map((part) => (
-          <ApprovalPart
-            key={part.toolCallId}
-            conversationId={conversationId}
-            part={part}
-          />
-        ))}
+      {!pending && conversationId && approvalParts.length > 0 && (
+        <>
+          {approvalParts.length > 1 && (
+            <ApprovalBatchBar
+              conversationId={conversationId}
+              approvalIds={approvalIdsOf(approvalParts)}
+            />
+          )}
+          {approvalParts.map((part) => (
+            <ApprovalPart
+              key={part.toolCallId}
+              conversationId={conversationId}
+              part={part}
+            />
+          ))}
+        </>
+      )}
       {answer && (
         <Markdown
           mode="streaming"

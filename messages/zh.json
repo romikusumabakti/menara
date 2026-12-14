@@ -5437,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}：此更改被拒绝。",
-    "awaitingApproval": "正在等待你的批准。你批准或拒绝后，回答会继续。"
+    "awaitingApproval": "正在等待你的批准。你批准或拒绝后，回答会继续。",
+    "approveAll": "全部批准 {count} 个",
+    "denyAll": "全部拒绝 {count} 个"
   },
   "oauthConsent": {
     "title": "允许 {client} 使用你的 {{APP_NAME}} 账户？",

@@ -60,7 +60,7 @@ vi.mock("@/i18n/navigation", () => ({
 const { ApprovalCard } = await import(
   "@/web/routes/$locale/_app/-components/approvals/approval-card"
 );
-const { ApprovalList, orderApprovals } = await import(
+const { ApprovalList, groupApprovals, orderApprovals } = await import(
   "@/web/routes/$locale/_app/-components/approvals/approval-list"
 );
 const { ApprovalBatch } = await import(
@@ -470,6 +470,45 @@ describe("ApprovalList", () => {
   it("says so when nothing waits", async () => {
     await render(<ApprovalList approvals={[]} />);
     expect(container.textContent).toContain(messages.approvals.empty);
+  });
+
+  it("groups an agent's pending calls into one batch and keeps grants as cards", async () => {
+    const now = Date.now();
+    const at = (minutesAgo: number) =>
+      new Date(now - minutesAgo * MINUTE).toISOString();
+    const id = (n: number) => `0193a000-0000-7000-8000-00000000010${n}`;
+    const clientA = { bindingKey: "client-a", clientName: "ACME Agent" };
+    const clientB = { bindingKey: "client-b", clientName: "Other Agent" };
+    const approvals = [
+      approval({ id: id(1), ...clientA, createdAt: at(4) }),
+      approval({ id: id(2), ...clientB, createdAt: at(3) }),
+      approval({ id: id(3), ...clientA, createdAt: at(2) }),
+      grant({ id: id(4), ...clientA, createdAt: at(1) }),
+      approval({ id: id(5), ...clientA, createdAt: at(5) }),
+    ];
+
+    const groups = groupApprovals(approvals);
+    expect(groups.map((g) => g.approvals.map((a) => a.id))).toEqual([
+      [id(4)],
+      [id(3), id(1), id(5)],
+      [id(2)],
+    ]);
+    expect(groups[1]?.key).toBe("mcp:client-a");
+
+    await render(<ApprovalList approvals={approvals} />);
+    expect(container.textContent).toContain(
+      "3 calls from ACME Agent are waiting"
+    );
+    expect(button("Approve 3")).toBeDefined();
+    // The batch's items carry checkboxes; the grant and the other client's
+    // single call stay plain cards, linked to their pages.
+    expect(container.querySelectorAll('[role="checkbox"]')).toHaveLength(3);
+    expect(
+      container.querySelector(`a[href='/approvals/${id(4)}']`)
+    ).not.toBeNull();
+    expect(
+      container.querySelector(`a[href='/approvals/${id(2)}']`)
+    ).not.toBeNull();
   });
 });
 

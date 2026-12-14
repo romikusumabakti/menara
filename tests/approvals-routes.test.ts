@@ -166,7 +166,22 @@ describe("GET /api/approvals", () => {
       expect.objectContaining({ id: APPROVAL, status: "pending" }),
     ]);
     expect(store.expireStaleApprovals).toHaveBeenCalled();
-    expect(store.listOpenApprovals).toHaveBeenCalledWith(OWNER);
+    expect(store.listOpenApprovals).toHaveBeenCalledWith(OWNER, {
+      opened: true,
+    });
+  });
+
+  it("GET /api/approvals gives the owner opened summaries", async () => {
+    expect((await send("GET", "")).status).toBe(200);
+    expect(store.listOpenApprovals).toHaveBeenLastCalledWith(OWNER, {
+      opened: true,
+    });
+
+    state.impersonatedBy = OTHER;
+    expect((await send("GET", "")).status).toBe(200);
+    expect(store.listOpenApprovals).toHaveBeenLastCalledWith(OWNER, {
+      opened: false,
+    });
   });
 });
 

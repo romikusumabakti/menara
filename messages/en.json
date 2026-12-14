@@ -5437,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}: this change was refused.",
-    "awaitingApproval": "Waiting for your approval. The answer continues once you approve or deny."
+    "awaitingApproval": "Waiting for your approval. The answer continues once you approve or deny.",
+    "approveAll": "Approve all {count}",
+    "denyAll": "Deny all {count}"
   },
   "oauthConsent": {
     "title": "Allow {client} to use your {{APP_NAME}} account?",

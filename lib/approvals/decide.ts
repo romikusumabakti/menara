@@ -44,11 +44,18 @@ export async function getApprovalFor(
   return found.view;
 }
 
+/**
+ * The person's pending approvals ("All approvals"): the owner sees them
+ * opened (sealed params whole), as the batch they decide them in shows every
+ * input; an impersonating admin gets the list form.
+ */
 export async function listPendingApprovals(
   session: Session
 ): Promise<ApprovalView[]> {
   await expireStaleApprovals();
-  return listOpenApprovals(session.user.id);
+  return listOpenApprovals(session.user.id, {
+    opened: !session.session.impersonatedBy,
+  });
 }
 
 /**

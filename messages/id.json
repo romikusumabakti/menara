@@ -5437,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}: perubahan ini ditolak.",
-    "awaitingApproval": "Menunggu persetujuan Anda. Jawaban berlanjut setelah Anda menyetujui atau menolak."
+    "awaitingApproval": "Menunggu persetujuan Anda. Jawaban berlanjut setelah Anda menyetujui atau menolak.",
+    "approveAll": "Setujui semua {count}",
+    "denyAll": "Tolak semua {count}"
   },
   "oauthConsent": {
     "title": "Izinkan {client} memakai akun {{APP_NAME}} Anda?",

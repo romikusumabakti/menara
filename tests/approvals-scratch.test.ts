@@ -554,10 +554,16 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     const owned = await decisions.getApprovalFor(session(OWNER), out.id);
     expect(owned.summary.params.command).toBe(command);
     expect(owned.summary.sealed).toBeUndefined();
+    // "All approvals" shows its owner every input, as the batch decides them.
     const [listed] = await decisions.listPendingApprovals(session(OWNER));
-    expect(listed?.summary.hidden).toEqual(["command"]);
+    expect(listed?.summary.params.command).toBe(command);
     expect(listed?.summary.sealed).toBeUndefined();
-    expect(JSON.stringify(listed)).not.toContain("psql");
+    const [listedImpersonated] = await decisions.listPendingApprovals(
+      session(OWNER, "passkey", OTHER)
+    );
+    expect(listedImpersonated?.summary.hidden).toEqual(["command"]);
+    expect(listedImpersonated?.summary.sealed).toBeUndefined();
+    expect(JSON.stringify(listedImpersonated)).not.toContain("psql");
     // An admin impersonating the owner is not the owner (Ruling 22).
     const impersonated = await decisions.getApprovalFor(
       session(OWNER, "passkey", OTHER),
@@ -571,7 +577,7 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
-  it("keeps a file save's content encrypted in the row, whole for its owner only, out of the list", async () => {
+  it("keeps a file save's content encrypted in the row, whole for its owner only, out of an impersonated list", async () => {
     process.env.SECRETS_KEY ??= randomBytes(32).toString("base64");
     const { FILE_ACTIONS } = await import("@/lib/actions/areas/files");
     const save = FILE_ACTIONS.find((def) => def.id === "serverFiles.save");
@@ -604,8 +610,12 @@ describe.skipIf(!enabled)("approvals on Postgres", () => {
     const owned = await decisions.getApprovalFor(session(OWNER), out.id);
     expect(owned.summary.params.content).toBe(content);
     const [listed] = await decisions.listPendingApprovals(session(OWNER));
-    expect(listed?.summary.hidden).toEqual(["content"]);
-    expect(JSON.stringify(listed)).not.toContain("curl");
+    expect(listed?.summary.params.content).toBe(content);
+    const [listedImpersonated] = await decisions.listPendingApprovals(
+      session(OWNER, "passkey", OTHER)
+    );
+    expect(listedImpersonated?.summary.hidden).toEqual(["content"]);
+    expect(JSON.stringify(listedImpersonated)).not.toContain("curl");
     const impersonated = await decisions.getApprovalFor(
       session(OWNER, "passkey", OTHER),
       out.id

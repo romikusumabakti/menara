@@ -5437,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}: este cambio fue rechazado.",
-    "awaitingApproval": "Esperando tu aprobación. La respuesta continúa cuando apruebes o rechaces."
+    "awaitingApproval": "Esperando tu aprobación. La respuesta continúa cuando apruebes o rechaces.",
+    "approveAll": "Aprobar todas {count}",
+    "denyAll": "Denegar todas {count}"
   },
   "oauthConsent": {
     "title": "¿Permitir que {client} use tu cuenta de {{APP_NAME}}?",

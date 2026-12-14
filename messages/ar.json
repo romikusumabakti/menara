@@ -5437,7 +5437,9 @@
       }
     },
     "approvalRefused": "{tool}: تم رفض هذا التغيير.",
-    "awaitingApproval": "بانتظار موافقتك. يستمر الرد بعد أن توافق أو ترفض."
+    "awaitingApproval": "بانتظار موافقتك. يستمر الرد بعد أن توافق أو ترفض.",
+    "approveAll": "الموافقة على الكل ({count})",
+    "denyAll": "رفض الكل ({count})"
   },
   "oauthConsent": {
     "title": "هل تسمح لـ {client} باستخدام حسابك على {{APP_NAME}}؟",

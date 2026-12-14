@@ -5,7 +5,11 @@ import { useNow, useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import { isStrongSignIn, STRONG_SIGN_IN_CODE } from "@/lib/sign-in-method";
-import { type Approval, decideApprovals } from "@/web/api/approvals";
+import {
+  type Approval,
+  type DecideApprovalsResult,
+  decideApprovals,
+} from "@/web/api/approvals";
 import { useMe } from "@/web/api/session";
 import { ApprovalCard, StrongSignInGuidance } from "./approval-card";
 
@@ -27,13 +31,55 @@ export type ApprovalBatchProps = {
   compact?: boolean;
 };
 
+/** What a batch decision came to, once its toast is shown. */
+export type BatchDecisionOutcome = "decided" | "strongSignIn" | "failed";
+
+/**
+ * Words a batch decision's result: a toast with how many were decided (and
+ * how many lapsed or were decided meanwhile), or the refusal's coded reason.
+ * A `strong_sign_in_required` refusal gets no toast: the caller shows the
+ * strong sign-in guidance instead.
+ */
+export function useAnnounceBatchDecision() {
+  const t = useTranslations("approvals");
+  const tErrors = useTranslations("actionErrors");
+  return React.useCallback(
+    (
+      decision: "approve" | "deny",
+      response: DecideApprovalsResult
+    ): BatchDecisionOutcome => {
+      if (response.success) {
+        const { decided, refused } = response.result;
+        const done =
+          decision === "deny"
+            ? t("batch.denied", { count: decided.length })
+            : t("batch.approved", { count: decided.length });
+        toast.success(
+          refused.length > 0
+            ? `${done}. ${t("batch.someRefused", { count: refused.length })}`
+            : done
+        );
+        return "decided";
+      }
+      if (response.code === STRONG_SIGN_IN_CODE) return "strongSignIn";
+      toast.error(
+        response.code && tErrors.has(response.code as never)
+          ? tErrors(response.code as never, response.params as never)
+          : response.message || t("decideFailed")
+      );
+      return "failed";
+    },
+    [t, tErrors]
+  );
+}
+
 export function ApprovalBatch({
   approvals,
   redirectPath,
   compact = false,
 }: ApprovalBatchProps) {
   const t = useTranslations("approvals");
-  const tErrors = useTranslations("actionErrors");
+  const announce = useAnnounceBatchDecision();
   const me = useMe();
   const queryClient = useQueryClient();
   const now = useNow({ updateInterval: TICK_MS });
@@ -84,29 +130,12 @@ export function ApprovalBatch({
         selected.map((approval) => approval.id),
         decision
       );
-      if (response.success) {
-        const { decided, refused } = response.result;
-        const done =
-          decision === "deny"
-            ? t("batch.denied", { count: decided.length })
-            : t("batch.approved", { count: decided.length });
-        toast.success(
-          refused.length > 0
-            ? `${done}. ${t("batch.someRefused", { count: refused.length })}`
-            : done
-        );
+      const outcome = announce(decision, response);
+      if (outcome === "decided") {
         await queryClient.invalidateQueries({ queryKey: ["approvals"] });
-        return;
-      }
-      if (response.code === STRONG_SIGN_IN_CODE) {
+      } else if (outcome === "strongSignIn") {
         setStrongRefused(true);
-        return;
       }
-      toast.error(
-        response.code && tErrors.has(response.code as never)
-          ? tErrors(response.code as never, response.params as never)
-          : response.message || t("decideFailed")
-      );
     } finally {
       setBusy(false);
     }

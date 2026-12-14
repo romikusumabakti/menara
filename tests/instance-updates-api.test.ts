@@ -276,9 +276,11 @@ describe("permissions", () => {
 
 describe("GET /api/instance/updates", () => {
   it("returns the version, settings, available release and status", async () => {
+    // One snapshot: a second status() call can land in the next second.
+    const written = status();
     await writeFile(
       join(dirs.updates, "status.json"),
-      `${JSON.stringify(status())}\n`
+      `${JSON.stringify(written)}\n`
     );
     const res = await send("GET", "/api/instance/updates");
     expect(res.status).toBe(200);
@@ -294,7 +296,7 @@ describe("GET /api/instance/updates", () => {
       updaterInstalled: true,
       pending: false,
     });
-    expect(body.status).toEqual(updateStatusSchema.parse(status()));
+    expect(body.status).toEqual(updateStatusSchema.parse(written));
     expect(state.checkCalls).toEqual([
       { channel: "stable", current: "1.2.0", force: undefined },
     ]);

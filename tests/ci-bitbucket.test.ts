@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  BranchLimitError,
   branchExists,
   commitFile,
   downloadArchive,
@@ -365,6 +366,30 @@ describe("bitbucket listBranches", () => {
       expect(m.calls).toHaveLength(1);
     }
   );
+
+  it("throws BranchLimitError past 5000 branches", async () => {
+    const next =
+      "https://api.bitbucket.org/2.0/repositories/acme/widgets/refs/branches?pagelen=100&page=2";
+    const impl = vi.fn(async () =>
+      Response.json({ values: [{ name: "main" }], next })
+    ) as unknown as typeof fetch;
+    const result = listBranches(AUTH, REPO, impl);
+    await expect(result).rejects.toBeInstanceOf(BranchLimitError);
+    await expect(result).rejects.toBeInstanceOf(CiProviderError);
+    expect(impl).toHaveBeenCalledTimes(50);
+  });
+
+  it("listBranches off-API next is not a BranchLimitError", async () => {
+    const m = mockFetch(
+      Response.json({
+        values: [{ name: "main" }],
+        next: "https://evil.example.com/x",
+      })
+    );
+    const result = listBranches(AUTH, REPO, m.impl);
+    await expect(result).rejects.toBeInstanceOf(CiProviderError);
+    await expect(result).rejects.not.toBeInstanceOf(BranchLimitError);
+  });
 
   it("throws on 404 rather than reporting no branches", async () => {
     const m = mockFetch(new Response("{}", { status: 404 }));

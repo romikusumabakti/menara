@@ -328,9 +328,12 @@ type BranchListing = { values?: { name?: unknown }[]; next?: string };
 const BRANCH_PAGE_LENGTH = 100;
 const MAX_BRANCH_PAGES = 50;
 
+/** The repository has more branches than `listBranches` will read. */
+export class BranchLimitError extends CiProviderError {}
+
 /**
  * Every branch of the repository, following the listing's `next` links (at
- * most 5000 branches). Throws CiProviderError on any failure, a 404 included,
+ * most 5000 branches). Throws CiProviderError on any failure (BranchLimitError past the limit), a 404 included,
  * and when a page links outside the API: a caller deciding from the list
  * must never take a partial or failed read for every branch.
  */
@@ -369,7 +372,7 @@ export async function listBranches(
     }
     suffix = listing.next.slice(prefix.length);
   }
-  throw new CiProviderError(
+  throw new BranchLimitError(
     `Bitbucket GET ${repoFullName}/refs/branches has more than ${BRANCH_PAGE_LENGTH * MAX_BRANCH_PAGES} branches`,
     0
   );

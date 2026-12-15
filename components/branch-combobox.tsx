@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { TriangleAlertIcon } from "lucide-react";
+import { TriangleExclamationPoint } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { Button } from "@/components/ui/button";
@@ -349,7 +349,7 @@ function sameList(a: readonly string[], b: readonly string[]) {
 
 function WarningIcon() {
   return (
-    <TriangleAlertIcon
+    <TriangleExclamationPoint
       aria-hidden
       className="size-3.5 shrink-0 text-amber-600 dark:text-amber-500"
     />

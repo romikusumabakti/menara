@@ -5,6 +5,7 @@ import { Controller, type Resolver, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
 import { z } from "zod";
+import { BranchCombobox } from "@/components/branch-combobox";
 import { SearchSelect } from "@/components/search-select";
 import { Button } from "@/components/ui/button";
 import {
@@ -324,6 +325,7 @@ export function TargetFormDialog({
         ? sources.data.map((source) => ({
             componentKey: source.componentKey,
             repoFullName: source.repoFullName,
+            ciConnectionId: source.ciConnectionId,
             buildSpec:
               catalog.data.find((s) => s.key === source.componentKey)
                 ?.buildSpec ?? null,
@@ -446,6 +448,8 @@ export function TargetFormDialog({
   }
 
   const kind = form.watch("kind");
+  const pickedKey = form.watch("componentKey");
+  const pickedComponent = components?.find((c) => c.componentKey === pickedKey);
   const kebab = (name: string) =>
     name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
@@ -666,7 +670,34 @@ export function TargetFormDialog({
                   </Field>
                 )}
               />
-              {text("sourceBranch", { placeholder: "kestrel/development" })}
+              <Controller
+                name="sourceBranch"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="target-source-branch">
+                      {t("sourceBranch")}
+                    </FieldLabel>
+                    <BranchCombobox
+                      id="target-source-branch"
+                      invalid={fieldState.invalid}
+                      source={
+                        pickedComponent
+                          ? {
+                              connectionId: pickedComponent.ciConnectionId,
+                              repoFullName: pickedComponent.repoFullName,
+                              projectId: environment.projectId,
+                            }
+                          : null
+                      }
+                      value={field.value}
+                      onChange={field.onChange}
+                    />
+                    <FieldDescription>{t("sourceBranchHint")}</FieldDescription>
+                    <FieldError errors={[fieldState.error]} />
+                  </Field>
+                )}
+              />
               {text(
                 "deployDir",
                 {

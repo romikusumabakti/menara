@@ -57,6 +57,12 @@ vi.mock("@/web/api/deploys", () => ({
   }),
 }));
 vi.mock("@/web/api/ci-connections", () => ({
+  // The branch pickers list nothing here; no test opens one.
+  repoBranchesQuery: () => ({
+    queryKey: ["branches"],
+    queryFn: async () => ({ branches: [] }),
+    enabled: false,
+  }),
   registrableReposQuery: (id: string | null) => ({
     queryKey: ["repos", id],
     queryFn: async () => {
@@ -195,6 +201,10 @@ const openImport = async () => {
   await click(button(i.sourceImport));
 };
 
+// The source branch is a picker: its trigger shows the value as text.
+const sourceBranchControl = () =>
+  document.getElementById("target-source-branch");
+
 describe("import repository step", () => {
   it("is hidden without canImport", async () => {
     api.options = { canImport: false, connections: [] };
@@ -272,7 +282,7 @@ describe("import repository step", () => {
       "Registered billing-api from acme/billing-api"
     );
     expect(api.toast.warning).toHaveBeenCalled();
-    expect(field("sourceBranch")?.value).toBe("develop");
+    expect(sourceBranchControl()?.textContent).toBe("develop");
     expect(checkedKind()).toBe(f.kindJar);
     expect(document.body.textContent).toContain("billing-api");
   });
@@ -367,7 +377,7 @@ describe("import repository step", () => {
     await click(button(/acme\/billing-api/));
     expect(q('[role="alert"]')?.textContent).toBe(i.alreadyDeployed);
     expect(
-      field("sourceBranch")?.closest("form")?.classList.contains("hidden")
+      sourceBranchControl()?.closest("form")?.classList.contains("hidden")
     ).toBe(true);
   });
 

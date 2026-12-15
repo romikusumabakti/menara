@@ -9,13 +9,19 @@ import messages from "../messages/en.json";
 
 const SERVER = "0197f3a0-1b2c-7def-8000-0123456789c1";
 const ENGINEER = "engineer" as const;
+const CONNECTION = "0197f3a0-1b2c-7def-8000-0123456789c3";
 const ENV = "0197f3a0-1b2c-7def-8000-0123456789e1";
 
 const api = vi.hoisted(() => ({
   createDeployTarget: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
   // The project's services (its Sources) and their build specs.
-  sources: [] as { componentKey: string; repoFullName: string }[],
+  sources: [] as {
+    componentKey: string;
+    repoFullName: string;
+    ciConnectionId: string;
+  }[],
+  branches: ["main", "kestrel/development"],
   services: [] as { key: string; buildSpec: unknown }[],
 }));
 // Started runs show a toast (components/run-toasts.tsx); recorded here.
@@ -53,6 +59,17 @@ vi.mock("@/web/api/project-sources", () => ({
   listProjectSourcesQuery: () => ({
     queryKey: ["project-sources"],
     queryFn: async () => api.sources,
+  }),
+}));
+vi.mock("@/web/api/ci-connections", () => ({
+  repoBranchesQuery: (
+    ref: { connectionId: string; repoFullName: string } | null,
+    enabled: boolean
+  ) => ({
+    queryKey: ["branches", ref?.connectionId, ref?.repoFullName],
+    queryFn: async () => ({ branches: api.branches }),
+    enabled: enabled && ref !== null,
+    retry: false,
   }),
 }));
 vi.mock("@/web/api/variables", () => ({ setEnvFileManaged: vi.fn() }));
@@ -147,6 +164,23 @@ async function type(name: string, value: string) {
   });
 }
 
+const branchTrigger = () =>
+  document.querySelector<HTMLElement>("#target-source-branch");
+
+async function pickBranch(branch: string) {
+  await act(async () => branchTrigger()?.click());
+  await settle();
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  const item = [
+    ...document.querySelectorAll<HTMLElement>('[data-slot="combobox-item"]'),
+  ].find((el) => el.textContent === branch);
+  if (!item) throw new Error(`no branch ${branch}`);
+  await act(async () => item.click());
+  await settle();
+}
+
 async function pickKind(label: string) {
   const radio = [...document.querySelectorAll<HTMLElement>('[role="radio"]')]
     .map((el) => el.closest("label") ?? el)
@@ -161,7 +195,13 @@ const PROJECT = "0197f3a0-1b2c-7def-8000-0123456789a1";
 
 /** The project has one service: the dialog preselects it. */
 function oneService(componentKey = "core-web") {
-  api.sources = [{ componentKey, repoFullName: `acme/${componentKey}` }];
+  api.sources = [
+    {
+      componentKey,
+      repoFullName: `acme/${componentKey}`,
+      ciConnectionId: CONNECTION,
+    },
+  ];
   api.services = [{ key: componentKey, buildSpec: { branches: ["main"] } }];
 }
 
@@ -184,6 +224,7 @@ describe("the kind follows the service", () => {
     api.sources = services.map(({ key }) => ({
       componentKey: key,
       repoFullName: `acme/${key}`,
+      ciConnectionId: CONNECTION,
     }));
     api.services = services.map(({ key, artifact }) => ({
       key,
@@ -276,7 +317,7 @@ describe("target form kinds", () => {
     oneService();
     await render(dialog());
     await pickKind(f.kindJar);
-    await type("sourceBranch", "kestrel/development");
+    await pickBranch("kestrel/development");
     await type("deployDir", "/opt/core-web");
     await type("jarName", "core-web-service.jar");
     await type("systemdUnit", "core-web");
@@ -297,6 +338,36 @@ describe("target form kinds", () => {
     expect(body).not.toHaveProperty("services");
     expect(body).not.toHaveProperty("tagVariable");
     expect(body).not.toHaveProperty("preStartCommand");
+  });
+
+  it("source branch is a branch picker once a service is picked", async () => {
+    // Two services: none is preselected.
+    api.sources = ["core", "core-web"].map((componentKey) => ({
+      componentKey,
+      repoFullName: `acme/${componentKey}`,
+      ciConnectionId: CONNECTION,
+    }));
+    api.services = api.sources.map((s) => ({
+      key: s.componentKey,
+      buildSpec: { branches: ["main"] },
+    }));
+    await render(dialog());
+    const before = branchTrigger();
+    expect(before?.hasAttribute("disabled")).toBe(true);
+    expect(document.body.textContent).toContain(messages.branchCombobox.noRepo);
+    expect(field("sourceBranch")).toBeNull();
+    const component = document.getElementById("target-component");
+    await act(async () => component?.click());
+    await settle();
+    const option = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((o) => o.textContent?.includes("core-web"));
+    await act(async () => option?.click());
+    await settle();
+    expect(branchTrigger()?.hasAttribute("disabled")).toBe(false);
+    expect(document.body.textContent).not.toContain(
+      messages.branchCombobox.noRepo
+    );
   });
 
   it("empty submit marks the required fields", async () => {
@@ -346,7 +417,7 @@ describe("target form kinds", () => {
     oneService();
     await render(dialog());
     await pickKind(f.kindStatic);
-    await type("sourceBranch", "main");
+    await pickBranch("main");
     await type("deployDir", "/var/www/core-web");
     await act(async () => {
       document.querySelector("form")?.requestSubmit();

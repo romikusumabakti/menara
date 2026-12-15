@@ -22,6 +22,8 @@ export type ProjectSourceEnvironment = {
 
 export type ProjectSource = {
   componentKey: string;
+  /** The CI connection that hosts the repository (the branch pickers list it). */
+  ciConnectionId: string;
   repoFullName: string;
   defaultBranch: string | null;
   fallbackBranch: string;
@@ -58,6 +60,7 @@ export async function loadProjectSources(
     db
       .select({
         componentKey: appComponents.componentKey,
+        ciConnectionId: appComponents.ciConnectionId,
         repoFullName: appComponents.repoFullName,
         buildSpec: appComponents.buildSpec,
       })
@@ -104,6 +107,7 @@ export async function loadProjectSources(
       }));
     return {
       componentKey: service.componentKey,
+      ciConnectionId: service.ciConnectionId,
       repoFullName: service.repoFullName,
       defaultBranch: defaultOf.get(service.componentKey) ?? null,
       fallbackBranch: fallbackBranch(service.buildSpec),

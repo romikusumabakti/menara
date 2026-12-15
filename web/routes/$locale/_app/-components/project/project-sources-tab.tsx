@@ -3,6 +3,7 @@ import { Plus, Trash } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
+import { BranchCombobox } from "@/components/branch-combobox";
 import { useDialog } from "@/components/dialog-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -29,7 +30,6 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Input } from "@/components/ui/input";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Link } from "@/i18n/navigation";
 import { branchSchema } from "@/lib/deploy/validation";
@@ -255,13 +255,18 @@ function ComponentRow({
         }}
       >
         <div className="flex items-center gap-2">
-          <Input
+          <BranchCombobox
+            source={{
+              connectionId: component.ciConnectionId,
+              repoFullName: component.repoFullName,
+              projectId: project.id,
+            }}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={setDraft}
             placeholder={component.fallbackBranch}
             aria-label={t("defaultBranch")}
-            aria-invalid={trimmed !== "" && !valid ? true : undefined}
-            className="max-w-xs font-mono"
+            invalid={trimmed !== "" && !valid}
+            className="w-full max-w-xs"
           />
           <Button type="submit" disabled={!canSave}>
             {t("save")}

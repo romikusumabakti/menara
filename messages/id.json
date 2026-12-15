@@ -2251,6 +2251,7 @@
     "repoNotFound": "Server CI tidak mencantumkan repositori ini.",
     "repoUnreadable": "Menara tidak dapat membaca file repositori ini.",
     "ciUnavailable": "Server CI tidak dapat dihubungi.",
+    "branchListUnavailable": "Daftar branch repositori tidak dapat dibaca dari forge.",
     "pipelineNotFound": "Pipeline ini tidak ditemukan di branch ini.",
     "ciForbidden": "Server CI menolak API token {{APP_NAME}}.",
     "pipelineNotActive": "Pipeline ini sudah tidak berjalan.",
@@ -5343,6 +5344,7 @@
       "list_ci_connections": "Daftar koneksi CI",
       "list_ci_connection_options": "Daftar koneksi CI untuk mendaftarkan aplikasi",
       "list_ci_repositories": "Daftar repositori koneksi CI",
+      "list_ci_repo_branches": "Daftar branch repositori",
       "verify_ci_connection": "Verifikasi kredensial koneksi CI",
       "update_ci_connection": "Ubah koneksi CI",
       "list_jira_connections": "Daftar situs Jira",
@@ -6264,6 +6266,7 @@
       "ciConnections": "Daftar koneksi CI",
       "ciConnectionOptions": "Daftar koneksi CI untuk mendaftarkan aplikasi",
       "ciRepos": "Daftar repositori koneksi CI",
+      "ciRepoBranches": "Daftar branch repositori",
       "verifyCiConnection": "Verifikasi kredensial koneksi CI",
       "updateCiConnection": "Ubah koneksi CI",
       "jiraConnections": "Daftar situs Jira",
@@ -6273,5 +6276,14 @@
       "deleteJiraConnection": "Hapus situs Jira",
       "testJiraConnection": "Uji kredensial Jira"
     }
+  },
+  "branchCombobox": {
+    "noMatch": "Tidak ada branch yang cocok",
+    "notFound": "Tidak ditemukan di repositori",
+    "unavailable": "Daftar branch tidak tersedia — nama tidak diperiksa",
+    "noRepo": "Pilih repositori terlebih dahulu",
+    "search": "Cari branch",
+    "placeholder": "Pilih branch",
+    "placeholderMultiple": "Pilih branch"
   }
 }

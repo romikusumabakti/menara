@@ -61,3 +61,41 @@ export const registrableReposQuery = (connectionId: string | null) =>
 export type RegistrableRepoRow = Awaited<
   ReturnType<NonNullable<ReturnType<typeof registrableReposQuery>["queryFn"]>>
 >[number];
+
+/**
+ * A repository's branch names for the branch pickers (main, master and
+ * development first). `projectId` is the page's project, which lets its
+ * members read a registered service's repo.
+ */
+export const repoBranchesQuery = (
+  ref: {
+    connectionId: string;
+    repoFullName: string;
+    projectId?: string;
+  } | null,
+  enabled: boolean
+) =>
+  queryOptions({
+    queryKey: [
+      "ci-connections",
+      "branches",
+      ref?.connectionId ?? null,
+      ref?.repoFullName ?? null,
+      ref?.projectId ?? null,
+    ],
+    queryFn: () => {
+      if (!ref) throw new Error("No repository to list branches of");
+      return parseResponse(
+        routes[":id"].branches.$get({
+          param: { id: ref.connectionId },
+          query: {
+            repo: ref.repoFullName,
+            ...(ref.projectId && { projectId: ref.projectId }),
+          },
+        })
+      );
+    },
+    enabled: enabled && ref !== null,
+    retry: false,
+    staleTime: 60_000,
+  });

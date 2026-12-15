@@ -108,6 +108,8 @@ export type TargetState = DeployTarget &
   TagState & {
     /** The service's repository (null when the service is gone). */
     repoFullName: string | null;
+    /** The CI connection the service builds from (null when it is gone). */
+    ciConnectionId: string | null;
     recentBuilds: Build[];
     recentDeployments: DeploymentEntry[];
   };
@@ -385,6 +387,7 @@ export async function listTargetsForEnvironment(
     .select({
       target: deployTargets,
       repoFullName: appComponents.repoFullName,
+      ciConnectionId: appComponents.ciConnectionId,
     })
     .from(deployTargets)
     .leftJoin(
@@ -395,7 +398,7 @@ export async function listTargetsForEnvironment(
     .orderBy(deployTargets.componentKey);
 
   return Promise.all(
-    rows.map(async ({ target, repoFullName }) => {
+    rows.map(async ({ target, repoFullName, ciConnectionId }) => {
       const [tagState, recentBuilds, recentDeployments] = await Promise.all([
         getTagState(target.id),
         db
@@ -418,6 +421,7 @@ export async function listTargetsForEnvironment(
         ...target,
         ...tagState,
         repoFullName,
+        ciConnectionId,
         recentBuilds,
         recentDeployments: recentDeployments.map(toDeploymentEntry),
       };

@@ -1,6 +1,10 @@
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
+import {
+  BranchCombobox,
+  type BranchSource,
+} from "@/components/branch-combobox";
 import { SearchSelect } from "@/components/search-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +43,7 @@ import {
   type EnvironmentDraft,
   effectiveServices,
   PUBLIC_POLICY,
+  parseRepoKey,
   type TargetDraft,
   type VariableDraft,
   type VariableKind,
@@ -832,6 +837,17 @@ export function DeploySection(
   const tf = useTranslations("deploys.form");
   const { patchTarget } = useSectionPatches(props);
   const key = draftCtx.projectKey;
+  // The repository of a target's service, when the draft knows it.
+  const branchSource = (componentKey: string): BranchSource => {
+    const repoKey = draftCtx.repoOf?.[componentKey];
+    if (!repoKey) return null;
+    const { ciConnectionId, repoFullName } = parseRepoKey(repoKey);
+    return {
+      connectionId: ciConnectionId,
+      repoFullName,
+      projectId: draftCtx.projectId,
+    };
+  };
 
   return (
     <SectionShell
@@ -861,14 +877,11 @@ export function DeploySection(
               projectKey={key}
               htmlFor={id("branch")}
             >
-              <Input
+              <BranchCombobox
                 id={id("branch")}
-                className="font-mono"
-                autoComplete="off"
+                source={branchSource(target.componentKey)}
                 value={target.sourceBranch}
-                onChange={(e) =>
-                  patchTarget(i, { sourceBranch: e.target.value.trim() })
-                }
+                onChange={(sourceBranch) => patchTarget(i, { sourceBranch })}
               />
             </FieldRow>
             <FieldRow

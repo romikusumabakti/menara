@@ -65,6 +65,18 @@ vi.mock("@/web/api/project-sources", () => ({
     queryFn: () => api.listSources(),
   }),
 }));
+// The target's branch picker lists its repository's branches.
+vi.mock("@/web/api/ci-connections", () => ({
+  repoBranchesQuery: (
+    ref: { connectionId: string; repoFullName: string } | null,
+    enabled: boolean
+  ) => ({
+    queryKey: ["branches", ref?.connectionId, ref?.repoFullName],
+    queryFn: async () => ({ branches: ["develop", "release"] }),
+    enabled: enabled && ref !== null,
+    retry: false,
+  }),
+}));
 vi.mock("@/web/api/service-catalog", () => ({
   listServicesQuery: () => ({
     queryKey: ["service-catalog"],
@@ -231,6 +243,7 @@ const target = (deployed: boolean) =>
     environmentId: ENV,
     componentKey: "kmem-api",
     repoFullName: "acme/kmem-api",
+    ciConnectionId: "0197f3a0-1b2c-7def-8000-0123456789c3",
     serverId: SERVER,
     sourceBranch: "develop",
     autoDeploy: true,
@@ -548,10 +561,17 @@ describe("environment settings tabs", () => {
   it("Source & Deploy saves the environment, then only the changed target fields", async () => {
     await mount();
     await openTab(t.tabSourceDeploy);
-    const branch = document.querySelector<HTMLInputElement>(
-      'input[name="targets.0.sourceBranch"]'
-    ) as HTMLInputElement;
-    await act(async () => type(branch, "release"));
+    await click(document.getElementById("env-target-0-source-branch"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await click(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-slot="combobox-item"]'
+        ),
+      ].find((item) => item.textContent === "release")
+    );
     await click(byText("button", messages.environmentForm.saveChanges));
     expect(api.updateEnvironment).toHaveBeenCalledTimes(1);
     expect(api.updateDeployTarget).toHaveBeenCalledWith(TARGET, {

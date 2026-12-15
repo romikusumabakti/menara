@@ -2251,6 +2251,7 @@
     "repoNotFound": "The CI server does not list this repository.",
     "repoUnreadable": "Menara cannot read this repository's files.",
     "ciUnavailable": "The CI server could not be reached.",
+    "branchListUnavailable": "The repository's branches could not be read from the forge.",
     "pipelineNotFound": "This pipeline was not found on this branch.",
     "ciForbidden": "The CI server refused {{APP_NAME}}'s API token.",
     "pipelineNotActive": "The pipeline is no longer running.",
@@ -5343,6 +5344,7 @@
       "list_ci_connections": "List the CI connections",
       "list_ci_connection_options": "List the CI connections to register apps with",
       "list_ci_repositories": "List a CI connection's repositories",
+      "list_ci_repo_branches": "List a repository's branches",
       "verify_ci_connection": "Verify a CI connection's credentials",
       "update_ci_connection": "Change a CI connection",
       "list_jira_connections": "List the Jira sites",
@@ -6264,6 +6266,7 @@
       "ciConnections": "List the CI connections",
       "ciConnectionOptions": "List the CI connections to register apps with",
       "ciRepos": "List a CI connection's repositories",
+      "ciRepoBranches": "List a repository's branches",
       "verifyCiConnection": "Verify a CI connection's credentials",
       "updateCiConnection": "Change a CI connection",
       "jiraConnections": "List the Jira sites",
@@ -6273,5 +6276,14 @@
       "deleteJiraConnection": "Delete a Jira site",
       "testJiraConnection": "Test Jira credentials"
     }
+  },
+  "branchCombobox": {
+    "noMatch": "No branch matches",
+    "notFound": "Not found in the repository",
+    "unavailable": "Branch list unavailable — the name is not checked",
+    "noRepo": "Pick a repository first",
+    "search": "Search branches",
+    "placeholder": "Pick a branch",
+    "placeholderMultiple": "Pick branches"
   }
 }

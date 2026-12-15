@@ -429,7 +429,10 @@ connections and Jira sites. Their reads (`get_instance_backups`,
 `get_jira_connection`, `test_jira_connection`) run under a strong-read grant;
 `get_instance_backup_attention` (Home's card) is a plain read, and
 `list_ci_connection_options` and `list_ci_repositories` are for every role
-that may register an app. Every change waits for a strong approval:
+that may register an app. `list_ci_repo_branches` (a plain read) lists a
+repository's branches for those roles on any repo of the connection, and for
+project members with `environment:update` or `deploy:configure` on the
+`projectId` they pass when a registered service builds that repo. Every change waits for a strong approval:
 `run_instance_backup`, `acknowledge_instance_backup`,
 `save_instance_backup_settings`, `save_backup_destination`,
 `test_backup_destination` (it sends a secret to the endpoint it names),

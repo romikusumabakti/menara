@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { useTranslations } from "use-intl";
 import { AdvancedOptions } from "@/components/advanced-options";
+import { BranchCombobox } from "@/components/branch-combobox";
 import { useProjectCan } from "@/components/project-role";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,7 +34,6 @@ import {
 } from "./settings-form";
 
 type TextField =
-  | "sourceBranch"
   | "deployDir"
   | "jarName"
   | "systemdUnit"
@@ -173,6 +173,39 @@ export function SourceDeployTab({
     />
   );
 
+  // Picked from the target's repository, listed for this environment's project.
+  const targetBranch = (index: number, target: SettingsTarget) => (
+    <Controller
+      name={`targets.${index}.sourceBranch`}
+      control={form.control}
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid}>
+          <FieldLabel htmlFor={`env-target-${index}-source-branch`}>
+            {tTarget("sourceBranch")}
+          </FieldLabel>
+          <BranchCombobox
+            id={`env-target-${index}-source-branch`}
+            invalid={fieldState.invalid}
+            disabled={!canConfigure}
+            source={
+              target.ciConnectionId && target.repoFullName
+                ? {
+                    connectionId: target.ciConnectionId,
+                    repoFullName: target.repoFullName,
+                    projectId: environment.projectId,
+                  }
+                : null
+            }
+            value={field.value}
+            onChange={field.onChange}
+          />
+          <Hint>{tTarget("sourceBranchHint")}</Hint>
+          <FieldError errors={[fieldState.error]} />
+        </Field>
+      )}
+    />
+  );
+
   const targetSwitch = (
     index: number,
     name: "autoDeploy" | "backupBeforeDeploy"
@@ -277,7 +310,7 @@ export function SourceDeployTab({
               targets.map((target, index) => (
                 <section key={target.id} className="flex flex-col gap-4">
                   <TargetHeading target={target} />
-                  {targetText(index, "sourceBranch")}
+                  {targetBranch(index, target)}
                   {targetSwitch(index, "autoDeploy")}
                 </section>
               ))

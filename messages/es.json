@@ -2251,6 +2251,7 @@
     "repoNotFound": "El servidor de CI no incluye este repositorio.",
     "repoUnreadable": "Menara no puede leer los archivos de este repositorio.",
     "ciUnavailable": "No se pudo contactar con el servidor de CI.",
+    "branchListUnavailable": "No se pudieron leer las ramas del repositorio desde el forge.",
     "pipelineNotFound": "No se encontró este pipeline en esta rama.",
     "ciForbidden": "El servidor de CI rechazó el token de API de {{APP_NAME}}.",
     "pipelineNotActive": "El pipeline ya no está en ejecución.",
@@ -5343,6 +5344,7 @@
       "list_ci_connections": "Listar las conexiones de CI",
       "list_ci_connection_options": "Listar las conexiones de CI para registrar aplicaciones",
       "list_ci_repositories": "Listar los repositorios de una conexión de CI",
+      "list_ci_repo_branches": "Listar las ramas de un repositorio",
       "verify_ci_connection": "Verificar las credenciales de una conexión de CI",
       "update_ci_connection": "Cambiar una conexión de CI",
       "list_jira_connections": "Listar los sitios de Jira",
@@ -6264,6 +6266,7 @@
       "ciConnections": "Listar las conexiones de CI",
       "ciConnectionOptions": "Listar las conexiones de CI para registrar aplicaciones",
       "ciRepos": "Listar los repositorios de una conexión de CI",
+      "ciRepoBranches": "Listar las ramas de un repositorio",
       "verifyCiConnection": "Verificar las credenciales de una conexión de CI",
       "updateCiConnection": "Cambiar una conexión de CI",
       "jiraConnections": "Listar los sitios de Jira",
@@ -6273,5 +6276,14 @@
       "deleteJiraConnection": "Eliminar un sitio de Jira",
       "testJiraConnection": "Probar credenciales de Jira"
     }
+  },
+  "branchCombobox": {
+    "noMatch": "Ninguna rama coincide",
+    "notFound": "No se encuentra en el repositorio",
+    "unavailable": "Lista de ramas no disponible: el nombre no se comprueba",
+    "noRepo": "Elige primero un repositorio",
+    "search": "Buscar ramas",
+    "placeholder": "Elige una rama",
+    "placeholderMultiple": "Elige ramas"
   }
 }

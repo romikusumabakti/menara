@@ -93,6 +93,14 @@ vi.mock("@/web/api/service-catalog", () => ({
     queryFn: async () => [],
   }),
 }));
+vi.mock("@/web/api/ci-connections", () => ({
+  // The branch pickers list nothing here; no test opens one.
+  repoBranchesQuery: () => ({
+    queryKey: ["branches"],
+    queryFn: async () => ({ branches: [] }),
+    enabled: false,
+  }),
+}));
 vi.mock("@/web/project-guard", () => ({
   requireProjectRole: vi.fn(),
   projectRoleOf: vi.fn(),

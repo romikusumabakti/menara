@@ -4,6 +4,7 @@ import { GitCommitHorizontal, KeyRound, Play, Plus } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
+import { BranchCombobox } from "@/components/branch-combobox";
 import { PageHeader } from "@/components/page-header";
 import { RelativeTime } from "@/components/relative-time";
 import {
@@ -27,7 +28,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Link } from "@/i18n/navigation";
 import { branchSchema } from "@/lib/deploy/validation";
@@ -274,7 +274,7 @@ function SettingsCard({ service }: { service: ServiceDetail }) {
   );
 }
 
-function BuildCard({ service }: { service: ServiceDetail }) {
+export function BuildCard({ service }: { service: ServiceDetail }) {
   const t = useTranslations("serviceCatalog");
   const initial =
     service.lastBuild?.branch ?? service.buildSpec?.branches[0] ?? "main";
@@ -321,15 +321,16 @@ function BuildCard({ service }: { service: ServiceDetail }) {
               {t("buildBranch")}
             </FieldLabel>
             <div className="flex flex-wrap items-center gap-2">
-              <Input
+              <BranchCombobox
                 id="service-build-branch"
-                className="max-w-xs font-mono"
-                autoComplete="off"
-                spellCheck={false}
+                className="w-full max-w-xs"
+                source={{
+                  connectionId: service.ciConnectionId,
+                  repoFullName: service.repoFullName,
+                }}
                 value={branch}
-                required
-                aria-invalid={valid ? undefined : true}
-                onChange={(e) => setBranch(e.target.value.trim())}
+                invalid={!valid}
+                onChange={setBranch}
               />
               <Button
                 type="submit"

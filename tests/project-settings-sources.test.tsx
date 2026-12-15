@@ -12,6 +12,7 @@ const PROJECT = "0197f3a0-1b2c-7def-8000-0123456789f1";
 function sourceFixture(inUse = true) {
   return {
     componentKey: "acme-membership-backend",
+    ciConnectionId: "0197f3a0-1b2c-7def-8000-0123456789c2",
     repoFullName: "acme/acme-membership",
     defaultBranch: "kestrel/development",
     fallbackBranch: "main",
@@ -36,6 +37,7 @@ function sourceFixture(inUse = true) {
 }
 
 const state = vi.hoisted(() => ({
+  branches: [] as string[] | Error,
   sources: [] as unknown[],
   confirm: vi.fn(async () => true),
 }));
@@ -54,6 +56,20 @@ vi.mock("@/web/api/project-sources", () => ({
   listProjectSourcesQuery: () => ({
     queryKey: ["sources"],
     queryFn: async () => state.sources,
+  }),
+}));
+vi.mock("@/web/api/ci-connections", () => ({
+  repoBranchesQuery: (
+    ref: { connectionId: string; repoFullName: string } | null,
+    enabled: boolean
+  ) => ({
+    queryKey: ["branches", ref?.connectionId, ref?.repoFullName],
+    queryFn: async () => {
+      if (state.branches instanceof Error) throw state.branches;
+      return { branches: state.branches };
+    },
+    enabled: enabled && ref !== null,
+    retry: false,
   }),
 }));
 vi.mock("@/web/api/service-catalog", () => ({
@@ -131,6 +147,14 @@ const input = () =>
   document.querySelector<HTMLInputElement>(
     `input[aria-label="${t.defaultBranch}"]`
   );
+const trigger = () =>
+  document.querySelector<HTMLElement>(
+    `[data-slot="combobox-trigger"][aria-label="${t.defaultBranch}"]`
+  );
+const settle = () =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
 
 async function type(el: HTMLInputElement, value: string) {
   await act(async () => {
@@ -151,12 +175,14 @@ async function click(el: Element | undefined) {
 
 beforeEach(() => {
   state.sources = [sourceFixture()];
+  state.branches = ["kestrel/development", "kestrel/release", "main"];
 });
 
 afterEach(() => {
   const mounted = root;
   if (mounted) act(() => mounted.unmount());
   container?.remove();
+  document.body.innerHTML = "";
   root = undefined;
   container = undefined;
   vi.clearAllMocks();
@@ -207,8 +233,36 @@ describe("Project settings Sources tab", () => {
     });
   });
 
-  it("Save stays disabled for an invalid branch", async () => {
+  it("renders the default branch as a branch picker", async () => {
+    state.sources = [{ ...sourceFixture(), defaultBranch: null }];
     await render();
+    expect(trigger()?.textContent).toBe("main");
+    expect(input()).toBeNull();
+  });
+
+  it("saves a branch picked from the repository", async () => {
+    await render();
+    expect(button(t.save)?.disabled).toBe(true);
+    await click(trigger() ?? undefined);
+    await settle();
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="combobox-item"]'),
+    ].find((el) => el.textContent === "kestrel/release");
+    await click(item);
+    expect(button(t.save)?.disabled).toBe(false);
+    await click(button(t.save));
+    expect(api.setComponentBranch).toHaveBeenCalledWith({
+      projectId: PROJECT,
+      componentKey: "acme-membership-backend",
+      branch: "kestrel/release",
+    });
+  });
+
+  it("Save stays disabled for an invalid branch typed while the list is unavailable", async () => {
+    state.branches = new Error("unavailable");
+    await render();
+    await click(trigger() ?? undefined);
+    await settle();
     const field = input();
     expect(field).toBeTruthy();
     expect(button(t.save)?.disabled).toBe(true);
@@ -229,7 +283,9 @@ describe("Project settings Sources tab", () => {
     await render();
     await click(button(t.addService));
     await click(
-      document.querySelector('[data-slot="combobox-trigger"]') ?? undefined
+      document.querySelector(
+        `[data-slot="combobox-trigger"]:not([aria-label="${t.defaultBranch}"])`
+      ) ?? undefined
     );
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
@@ -259,7 +315,15 @@ describe("Project settings Sources tab", () => {
     await render(false);
     expect(button(t.addService)).toBeUndefined();
     expect(button(t.remove)).toBeUndefined();
-    await type(input() as HTMLInputElement, "kestrel/release");
+    await click(trigger() ?? undefined);
+    await settle();
+    await click(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-slot="combobox-item"]'
+        ),
+      ].find((el) => el.textContent === "kestrel/release")
+    );
     await click(button(t.save));
     expect(api.setComponentBranch).toHaveBeenCalled();
   });

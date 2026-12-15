@@ -1089,6 +1089,16 @@ function adminListing(scope: AccessScope): string[] {
     ...(holds({ assistant: ["manage"] }) ? ADMIN_ASSISTANT_TOOLS : []),
     ...(holds({ integration: ["manage"] }) ? ADMIN_INTEGRATION_TOOLS : []),
     ...(holdsEngineerAnywhere(scope.orgRole) ? ADMIN_REGISTRANT_TOOLS : []),
+    // The branch pickers' list: registrants, or project members who
+    // configure environments or deploys.
+    ...(holdsEngineerAnywhere(scope.orgRole) ||
+    Object.values(scope.projectRoles).some(
+      (role) =>
+        canProject(role, { environment: ["update"] }) ||
+        canProject(role, { deploy: ["configure"] })
+    )
+      ? ["list_ci_repo_branches"]
+      : []),
   ];
 }
 

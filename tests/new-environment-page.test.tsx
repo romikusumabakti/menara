@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   create: vi.fn(),
   copySource: vi.fn(),
   repos: vi.fn(),
+  branches: vi.fn(),
   options: vi.fn(),
   push: vi.fn(),
   checkSlug: vi.fn(),
@@ -37,6 +38,24 @@ vi.mock("@/web/api/service-catalog", async (importOriginal) => ({
     queryKey: ["pipeline-preview", componentKey, buildSpec],
     queryFn: async () => ({ yaml: "steps: []" }),
     enabled: buildSpec !== null,
+  }),
+}));
+vi.mock("@/web/api/ci-connections", () => ({
+  repoBranchesQuery: (
+    ref: {
+      connectionId: string;
+      repoFullName: string;
+      projectId?: string;
+    } | null,
+    enabled: boolean
+  ) => ({
+    queryKey: ["branches", ref?.connectionId, ref?.repoFullName],
+    queryFn: async () => {
+      api.branches(ref);
+      return { branches: ["main", "develop"] };
+    },
+    enabled: enabled && ref !== null,
+    retry: false,
   }),
 }));
 vi.mock("@/web/api/database-hosts", () => ({
@@ -541,6 +560,42 @@ describe("New environment page", () => {
     expect(container.textContent).toContain("acme/kmem-worker");
   });
 
+  it("service and repo rows pick their branch from the repository", async () => {
+    await mount({ initialService: "kmem-api" });
+    await act(async () =>
+      document.querySelector<HTMLElement>("#env-repo-picker")?.click()
+    );
+    await settle();
+    await act(async () =>
+      byText('[role="option"]', "acme/kmem-worker")?.click()
+    );
+    await settle();
+    // The rows hold pickers, not the old free-text branch inputs.
+    expect(document.querySelector("li input#service-0-branch")).toBeNull();
+    expect(document.querySelector("li input#repo-0-branch")).toBeNull();
+    const triggers = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-slot="combobox-trigger"]'
+        ),
+      ].filter((el) => el.closest("li"));
+    expect(triggers()).toHaveLength(2);
+    await act(async () => triggers()[0]?.click());
+    await settle();
+    expect(api.branches).toHaveBeenLastCalledWith({
+      connectionId: CONN,
+      repoFullName: "acme/kmem-api",
+      projectId: PROJECT,
+    });
+    await act(async () => triggers()[1]?.click());
+    await settle();
+    expect(api.branches).toHaveBeenLastCalledWith({
+      connectionId: CONN,
+      repoFullName: "acme/kmem-worker",
+      projectId: PROJECT,
+    });
+  });
+
   it("warns, without blocking, about a custom repo with no pipeline file", async () => {
     api.preview.mockResolvedValue({
       ...cleanPreview,
@@ -782,12 +837,24 @@ describe("New environment page", () => {
         messages.newEnvironment.pipelines
       );
       // The detected spec, in the reused registration editor.
-      const branches = byText(
-        "[data-slot=field]",
-        messages.appForm.branches
-      )?.querySelector("input") as HTMLInputElement;
-      expect(branches.value).toBe("develop");
-      await act(async () => type(branches, "develop, main"));
+      const chips = document.querySelector('[data-slot="combobox-chips"]');
+      expect(chips?.textContent).toContain("develop");
+      const chipsInput = chips?.querySelector("input") as HTMLInputElement;
+      // Base UI opens the chips input's popup on mousedown, not click.
+      await act(async () => {
+        chipsInput.dispatchEvent(
+          new MouseEvent("mousedown", { bubbles: true })
+        );
+        chipsInput.click();
+      });
+      await settle();
+      expect(api.branches).toHaveBeenLastCalledWith({
+        connectionId: CONN,
+        repoFullName: "acme/kmem-worker",
+        projectId: PROJECT,
+      });
+      await act(async () => byText('[role="option"]', "main")?.click());
+      await settle();
       await pressCreate();
       expect(api.preview.mock.calls.at(-1)?.[0].advanced.pipelines).toEqual([
         {

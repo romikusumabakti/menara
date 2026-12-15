@@ -2251,6 +2251,7 @@
     "repoNotFound": "خادم CI لا يدرج هذا المستودع.",
     "repoUnreadable": "لا يستطيع Menara قراءة ملفات هذا المستودع.",
     "ciUnavailable": "تعذر الوصول إلى خادم CI.",
+    "branchListUnavailable": "تعذرت قراءة فروع المستودع من خادم الشيفرة.",
     "pipelineNotFound": "لم يُعثر على خط الأنابيب هذا في هذا الفرع.",
     "ciForbidden": "رفض خادم CI رمز API الخاص بـ {{APP_NAME}}.",
     "pipelineNotActive": "لم يعد خط الأنابيب قيد التشغيل.",
@@ -5343,6 +5344,7 @@
       "list_ci_connections": "عرض اتصالات CI",
       "list_ci_connection_options": "عرض اتصالات CI المتاحة لتسجيل التطبيقات",
       "list_ci_repositories": "عرض مستودعات اتصال CI",
+      "list_ci_repo_branches": "عرض فروع مستودع",
       "verify_ci_connection": "التحقق من بيانات اعتماد اتصال CI",
       "update_ci_connection": "تغيير اتصال CI",
       "list_jira_connections": "عرض مواقع Jira",
@@ -6264,6 +6266,7 @@
       "ciConnections": "عرض اتصالات CI",
       "ciConnectionOptions": "عرض اتصالات CI المتاحة لتسجيل التطبيقات",
       "ciRepos": "عرض مستودعات اتصال CI",
+      "ciRepoBranches": "عرض فروع مستودع",
       "verifyCiConnection": "التحقق من بيانات اعتماد اتصال CI",
       "updateCiConnection": "تغيير اتصال CI",
       "jiraConnections": "عرض مواقع Jira",
@@ -6273,5 +6276,14 @@
       "deleteJiraConnection": "حذف موقع Jira",
       "testJiraConnection": "اختبار بيانات اعتماد Jira"
     }
+  },
+  "branchCombobox": {
+    "noMatch": "لا يوجد فرع مطابق",
+    "notFound": "غير موجود في المستودع",
+    "unavailable": "قائمة الفروع غير متاحة — لا يتم التحقق من الاسم",
+    "noRepo": "اختر مستودعًا أولًا",
+    "search": "البحث في الفروع",
+    "placeholder": "اختر فرعًا",
+    "placeholderMultiple": "اختر الفروع"
   }
 }

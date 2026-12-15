@@ -123,6 +123,19 @@ describe("listRepoBranchesFor", () => {
     ).resolves.toEqual({ branches: ["main"] });
   });
 
+  it("lets a registrant with projectId read an unregistered repo, without the project check", async () => {
+    mocks.listBranches.mockResolvedValue(["main"]);
+    await expect(
+      listRepoBranchesFor(registrant, {
+        connectionId: CONN,
+        repoFullName: REPO,
+        projectId: PROJECT,
+      })
+    ).resolves.toEqual({ branches: ["main"] });
+    expect(mocks.requireAnyProjectPermissionIn).not.toHaveBeenCalled();
+    expect(mocks.linkedCiRepos).not.toHaveBeenCalled();
+  });
+
   it("allows a project engineer for a registered repo of any service", async () => {
     mocks.linkedCiRepos.mockResolvedValue([
       { componentKey: "other-web", ciRepoId: "7", repoFullName: REPO },
@@ -223,6 +236,22 @@ describe("listRepoBranchesFor", () => {
       () =>
         mocks.listBranches.mockRejectedValue(
           new CiProviderError("Bitbucket said no", 403)
+        ),
+      "forge-refused",
+    ],
+    [
+      "a forge auth failure",
+      () =>
+        mocks.listBranches.mockRejectedValue(
+          new CiProviderError("Bitbucket said who", 401)
+        ),
+      "forge-refused",
+    ],
+    [
+      "a repository the forge does not show",
+      () =>
+        mocks.listBranches.mockRejectedValue(
+          new CiProviderError("Bitbucket said not found", 404)
         ),
       "forge-refused",
     ],

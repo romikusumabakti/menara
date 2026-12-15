@@ -327,7 +327,7 @@ function sortBranches(names: string[]): string[] {
   const leading = LEADING_BRANCHES.filter((name) => valid.includes(name));
   const rest = valid
     .filter((name) => !LEADING_BRANCHES.includes(name))
-    .sort((a, b) => a.localeCompare(b));
+    .sort((a, b) => a.localeCompare(b, "en"));
   return [...leading, ...rest];
 }
 

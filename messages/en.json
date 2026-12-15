@@ -6276,5 +6276,14 @@
       "deleteJiraConnection": "Delete a Jira site",
       "testJiraConnection": "Test Jira credentials"
     }
+  },
+  "branchCombobox": {
+    "noMatch": "No branch matches",
+    "notFound": "Not found in the repository",
+    "unavailable": "Branch list unavailable — the name is not checked",
+    "noRepo": "Pick a repository first",
+    "search": "Search branches",
+    "placeholder": "Pick a branch",
+    "placeholderMultiple": "Pick branches"
   }
 }

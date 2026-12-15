@@ -6276,5 +6276,14 @@
       "deleteJiraConnection": "Hapus situs Jira",
       "testJiraConnection": "Uji kredensial Jira"
     }
+  },
+  "branchCombobox": {
+    "noMatch": "Tidak ada branch yang cocok",
+    "notFound": "Tidak ditemukan di repositori",
+    "unavailable": "Daftar branch tidak tersedia — nama tidak diperiksa",
+    "noRepo": "Pilih repositori terlebih dahulu",
+    "search": "Cari branch",
+    "placeholder": "Pilih branch",
+    "placeholderMultiple": "Pilih branch"
   }
 }

@@ -6276,5 +6276,14 @@
       "deleteJiraConnection": "حذف موقع Jira",
       "testJiraConnection": "اختبار بيانات اعتماد Jira"
     }
+  },
+  "branchCombobox": {
+    "noMatch": "لا يوجد فرع مطابق",
+    "notFound": "غير موجود في المستودع",
+    "unavailable": "قائمة الفروع غير متاحة — لا يتم التحقق من الاسم",
+    "noRepo": "اختر مستودعًا أولًا",
+    "search": "البحث في الفروع",
+    "placeholder": "اختر فرعًا",
+    "placeholderMultiple": "اختر الفروع"
   }
 }

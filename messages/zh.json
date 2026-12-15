@@ -6276,5 +6276,14 @@
       "deleteJiraConnection": "删除 Jira 站点",
       "testJiraConnection": "测试 Jira 凭据"
     }
+  },
+  "branchCombobox": {
+    "noMatch": "没有匹配的分支",
+    "notFound": "在仓库中未找到",
+    "unavailable": "分支列表不可用 — 名称未经检查",
+    "noRepo": "请先选择仓库",
+    "search": "搜索分支",
+    "placeholder": "选择分支",
+    "placeholderMultiple": "选择分支"
   }
 }

@@ -52,8 +52,26 @@ function useBranches(source: BranchSource) {
     repoBranchesQuery(source, key !== null && wantedFor === key)
   );
   const branches = query.data?.branches ?? [];
+
+  // Focus moves to the fallback input only in the field whose own open or
+  // focus started the request that failed: not on mount with a cached error,
+  // and not in other fields that share the query.
+  const fallbackRef = useRef<HTMLInputElement>(null);
+  const asked = useRef(false);
+  const settled = query.fetchStatus === "idle";
+  useEffect(() => {
+    if (!settled || wantedFor === null) return;
+    if (asked.current && query.isError) fallbackRef.current?.focus();
+    asked.current = false;
+  }, [settled, query.isError, wantedFor]);
+
   return {
-    want: () => setWantedFor(key),
+    want: () => {
+      if (key === null || wantedFor === key) return;
+      asked.current = true;
+      setWantedFor(key);
+    },
+    fallbackRef,
     branches,
     loading: query.isPending,
     failed: query.isError,
@@ -82,13 +100,12 @@ export function BranchCombobox({
   const t = useTranslations("branchCombobox");
   const hintId = useId();
   const list = useBranches(source);
-  const fallbackRef = useFocusWhenFailed(list.failed);
 
   if (list.failed || (source === null && value !== "")) {
     return (
       <div className={cn("grid gap-1", className)}>
         <Input
-          ref={fallbackRef}
+          ref={list.fallbackRef}
           id={id}
           className="font-mono"
           value={value}
@@ -180,13 +197,12 @@ export function BranchMultiCombobox({
   const hintId = useId();
   const anchor = useComboboxAnchor();
   const list = useBranches(source);
-  const fallbackRef = useFocusWhenFailed(list.failed);
 
   if (list.failed || (source === null && value.length > 0)) {
     return (
       <div className={cn("grid gap-1", className)}>
         <CommaInput
-          inputRef={fallbackRef}
+          inputRef={list.fallbackRef}
           id={id}
           value={value}
           onChange={onChange}
@@ -329,18 +345,6 @@ function parseBranches(text: string): string[] {
 
 function sameList(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((item, i) => item === b[i]);
-}
-
-/**
- * Moves focus to the fallback input when it replaced a picker the person was
- * using (the list failed after an open), so typing can go on.
- */
-function useFocusWhenFailed(failed: boolean) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (failed) ref.current?.focus();
-  }, [failed]);
-  return ref;
 }
 
 function WarningIcon() {

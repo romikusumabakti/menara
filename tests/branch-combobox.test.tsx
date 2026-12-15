@@ -13,6 +13,7 @@ import {
   BranchCombobox,
   BranchMultiCombobox,
 } from "@/components/branch-combobox";
+import { repoBranchesQuery } from "@/web/api/ci-connections";
 import { ApiError } from "@/web/api/client";
 import messages from "../messages/en.json";
 
@@ -90,8 +91,7 @@ async function pressChipsInput() {
   await settle();
 }
 
-async function mount(node: ReactNode) {
-  const client = new QueryClient();
+async function mount(node: ReactNode, client = new QueryClient()) {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
@@ -196,6 +196,71 @@ describe("BranchCombobox", () => {
     await mount(<BranchCombobox source={null} value="" onChange={vi.fn()} />);
     expect(trigger()?.hasAttribute("disabled")).toBe(true);
     expect(container.textContent).toContain("Pick a repository first");
+  });
+});
+
+describe("BranchCombobox focus", () => {
+  const failing = () =>
+    branchesFn.mockRejectedValue(
+      new ApiError(409, "x", "branchListUnavailable")
+    );
+
+  it("starts the fetch when the trigger gets focus", async () => {
+    branchesFn.mockResolvedValue({ branches: ["main"] });
+    await mount(<BranchCombobox source={SOURCE} value="" onChange={vi.fn()} />);
+    expect(branchesFn).not.toHaveBeenCalled();
+    await act(async () => trigger()?.focus());
+    await settle();
+    expect(branchesFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves focus to the fallback of the field that asked", async () => {
+    failing();
+    await mount(
+      <BranchCombobox source={SOURCE} value="main" onChange={vi.fn()} />
+    );
+    await click(trigger());
+    const input = container.querySelector<HTMLInputElement>("input.font-mono");
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("leaves focus alone in another field sharing the failed list", async () => {
+    failing();
+    await mount(
+      <>
+        <BranchCombobox
+          id="first"
+          source={SOURCE}
+          value="main"
+          onChange={vi.fn()}
+        />
+        <BranchCombobox
+          id="second"
+          source={SOURCE}
+          value="release"
+          onChange={vi.fn()}
+        />
+      </>
+    );
+    await click(trigger());
+    expect(container.querySelectorAll("input.font-mono")).toHaveLength(2);
+    expect(document.activeElement?.id).toBe("first");
+  });
+
+  it("does not take focus when mounted with a cached failure", async () => {
+    failing();
+    const client = new QueryClient();
+    await client
+      .fetchQuery(repoBranchesQuery(SOURCE, true))
+      .catch(() => undefined);
+    await mount(
+      <BranchCombobox source={SOURCE} value="main" onChange={vi.fn()} />,
+      client
+    );
+    const input = container.querySelector<HTMLInputElement>("input.font-mono");
+    expect(input).not.toBeNull();
+    expect(document.activeElement).not.toBe(input);
   });
 });
 

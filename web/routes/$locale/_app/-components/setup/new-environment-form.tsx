@@ -808,7 +808,7 @@ export function NewEnvironmentForm({
           mode: registration.pipelineMode,
           spec: registration.buildSpec
             ? specDraftOf(registration.buildSpec)
-            : { ...defaultSpec(componentKey), branches: r.branch },
+            : { ...defaultSpec(componentKey), branches: [r.branch] },
         };
         return [
           {

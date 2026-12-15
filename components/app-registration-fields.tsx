@@ -2,6 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslations } from "use-intl";
+import {
+  BranchMultiCombobox,
+  type BranchSource,
+} from "@/components/branch-combobox";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -32,7 +36,7 @@ type CheckDraft = {
   commands: string;
 };
 export type SpecDraft = {
-  branches: string;
+  branches: string[];
   tagShaLength: string;
   timeoutMinutes: string;
   images: ImageDraft[];
@@ -42,7 +46,7 @@ export type SpecDraft = {
 
 export function defaultSpec(componentKey: string): SpecDraft {
   return {
-    branches: "main",
+    branches: ["main"],
     tagShaLength: "7",
     timeoutMinutes: "60",
     images: [{ name: componentKey, dockerfile: "Dockerfile", context: "." }],
@@ -54,7 +58,7 @@ export function defaultSpec(componentKey: string): SpecDraft {
 /** A stored or suggested build spec as the editor's draft. */
 export function specDraftOf(spec: BuildSpec): SpecDraft {
   return {
-    branches: spec.branches.join(", "),
+    branches: [...spec.branches],
     tagShaLength: String(spec.tagShaLength),
     timeoutMinutes: String(spec.timeoutMinutes),
     images: spec.images.map((image) => ({ ...image })),
@@ -90,10 +94,7 @@ export function useSpecIssues(spec: SpecDraft, path: string): Issues {
 
 export function toSpec(draft: SpecDraft) {
   return {
-    branches: draft.branches
-      .split(",")
-      .map((b) => b.trim())
-      .filter(Boolean),
+    branches: [...new Set(draft.branches.map((b) => b.trim()))].filter(Boolean),
     tagShaLength: Number(draft.tagShaLength),
     timeoutMinutes: Number(draft.timeoutMinutes),
     images: draft.images,
@@ -166,18 +167,53 @@ function TextField({
   );
 }
 
+function BranchesField({
+  label,
+  description,
+  source,
+  value,
+  onChange,
+  error,
+}: {
+  label: string;
+  description: string;
+  source: BranchSource;
+  value: string[];
+  onChange: (branches: string[]) => void;
+  error?: string;
+}) {
+  const id = useId();
+  return (
+    <Field data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <BranchMultiCombobox
+        id={id}
+        source={source}
+        value={value}
+        onChange={onChange}
+        invalid={error ? true : undefined}
+      />
+      <FieldDescription>{description}</FieldDescription>
+      {error && <FieldError>{error}</FieldError>}
+    </Field>
+  );
+}
+
 /** The build spec editor of a generated pipeline, with the YAML preview. */
 export function SpecEditor({
   componentKey,
   spec,
   issues,
   path,
+  branchSource = null,
   onChange,
 }: {
   componentKey: string;
   spec: SpecDraft;
   issues: Issues;
   path: string;
+  /** The repository the branches are picked from; none: a text field. */
+  branchSource?: BranchSource;
   onChange: (change: (spec: SpecDraft) => SpecDraft) => void;
 }) {
   const t = useTranslations("appForm");
@@ -202,13 +238,13 @@ export function SpecEditor({
   return (
     <div className="flex flex-col gap-4 rounded-lg border p-4">
       <div className="grid gap-4 sm:grid-cols-3">
-        <TextField
+        <BranchesField
           label={t("branches")}
           description={t("branchesDescription")}
+          source={branchSource}
           value={spec.branches}
           onChange={(branches) => onChange((s) => ({ ...s, branches }))}
           error={issueAt(issues, `${path}.branches`)}
-          mono
         />
         <TextField
           label={t("tagShaLength")}

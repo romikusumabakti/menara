@@ -10,6 +10,7 @@ import {
   toSpec,
   useSpecIssues,
 } from "@/components/app-registration-fields";
+import type { BranchSource } from "@/components/branch-combobox";
 import { SearchSelect } from "@/components/search-select";
 import { Button } from "@/components/ui/button";
 import {
@@ -274,6 +275,14 @@ export function RegisterServicesDialog({
                     key={index}
                     index={index}
                     draft={draft}
+                    branchSource={
+                      connection
+                        ? {
+                            connectionId: connection,
+                            repoFullName: repo.fullName,
+                          }
+                        : null
+                    }
                     keyIssue={
                       submitted
                         ? keyTaken(draft.key)
@@ -332,6 +341,7 @@ export function RegisterServicesDialog({
 function ServiceDraftFields({
   index,
   draft,
+  branchSource,
   keyIssue,
   issue,
   onChange,
@@ -339,6 +349,7 @@ function ServiceDraftFields({
 }: {
   index: number;
   draft: ServiceDraft;
+  branchSource: BranchSource;
   keyIssue: string | undefined;
   issue: string | undefined;
   onChange: (draft: ServiceDraft) => void;
@@ -420,6 +431,7 @@ function ServiceDraftFields({
           spec={draft.spec}
           issues={specIssues}
           path="spec"
+          branchSource={branchSource}
           onChange={(change) =>
             onChange({ ...draft, spec: change(draft.spec) })
           }

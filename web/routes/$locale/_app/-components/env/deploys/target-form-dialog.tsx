@@ -597,6 +597,11 @@ export function TargetFormDialog({
                           disabled: taken.has(c.componentKey),
                         }))}
                         onChange={(value) => {
+                          // The branch was picked from the previous
+                          // service's repository.
+                          if ((value ?? "") !== field.value) {
+                            form.setValue("sourceBranch", "");
+                          }
                           field.onChange(value ?? "");
                           const picked = components?.find(
                             (c) => c.componentKey === value

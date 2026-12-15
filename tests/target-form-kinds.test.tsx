@@ -376,6 +376,42 @@ describe("target form kinds", () => {
     );
   });
 
+  it("switching the service clears the branch picked for the previous one", async () => {
+    api.sources = ["core", "core-web"].map((componentKey) => ({
+      componentKey,
+      repoFullName: `acme/${componentKey}`,
+      ciConnectionId: CONNECTION,
+    }));
+    api.services = api.sources.map((s) => ({
+      key: s.componentKey,
+      buildSpec: { branches: ["main"] },
+    }));
+    await render(dialog());
+    const pickService = async (key: string) => {
+      await act(async () =>
+        document.getElementById("target-component")?.click()
+      );
+      await settle();
+      const option = [
+        ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find(
+        (o) =>
+          o.textContent?.startsWith(key) &&
+          !o.textContent?.startsWith(`${key}-`)
+      );
+      if (!option) throw new Error(`no service ${key}`);
+      await act(async () => option.click());
+      await settle();
+    };
+    await pickService("core-web");
+    await pickBranch("kestrel/development");
+    expect(branchTrigger()?.textContent).toBe("kestrel/development");
+    await pickService("core");
+    expect(branchTrigger()?.textContent).toBe(
+      messages.branchCombobox.placeholder
+    );
+  });
+
   it("empty submit marks the required fields", async () => {
     oneService();
     await render(

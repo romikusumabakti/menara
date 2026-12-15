@@ -90,6 +90,7 @@ export const REFUSALS: Record<string, [ContentfulStatusCode, string]> = {
     400,
     "Name the environment whose deploy target builds this branch",
   ],
+  branchListUnavailable: [409, "The repository's branches could not be read"],
 };
 
 function refused(code: keyof typeof REFUSALS): never {

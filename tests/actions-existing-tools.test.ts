@@ -494,6 +494,7 @@ const NEW_ADMIN_TOOLS = [
   "list_ci_connections",
   "list_ci_connection_options",
   "list_ci_repositories",
+  "list_ci_repo_branches",
   "verify_ci_connection",
   "update_ci_connection",
   "list_jira_connections",

@@ -430,6 +430,7 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   "GET /api/ci-connections": "admin.ciConnections",
   "GET /api/ci-connections/options": "admin.ciConnectionOptions",
   "GET /api/ci-connections/:id/repos": "admin.ciRepos",
+  "GET /api/ci-connections/:id/branches": "admin.ciRepoBranches",
   "PATCH /api/ci-connections/:id": "admin.updateCiConnection",
   "POST /api/ci-connections/:id/verify": "admin.verifyCiConnection",
   // Without the webhook URL (a credential): hasWebhook instead.

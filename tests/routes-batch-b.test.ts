@@ -55,6 +55,7 @@ const GATED: [method: "GET" | "POST", path: string][] = [
   ["POST", "/api/tunnels/create-tunnel"],
   ["GET", "/api/integrations/jira/get-jira-connections"],
   ["POST", "/api/integrations/jira/create-jira-connection"],
+  ["GET", `/api/ci-connections/${ID}/branches?repo=acme/web`],
   // Handlers ported from app/api keep their paths.
   ["GET", `/api/runs/${ID}/stream`],
   ["GET", "/api/runs/running/stream"],

@@ -8,11 +8,16 @@ export type BitbucketAuth = { username: string; token: string };
 const REPO_PATTERN = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const MAX_DETAIL = 300;
 
+/** `owner/name` this client accepts (no "." or ".." segment). */
+export function isBitbucketRepoName(repoFullName: string): boolean {
+  return (
+    REPO_PATTERN.test(repoFullName) &&
+    !repoFullName.split("/").some((part) => part === "." || part === "..")
+  );
+}
+
 function assertRepo(repoFullName: string): void {
-  if (
-    !REPO_PATTERN.test(repoFullName) ||
-    repoFullName.split("/").some((part) => part === "." || part === "..")
-  ) {
+  if (!isBitbucketRepoName(repoFullName)) {
     throw new Error("Invalid Bitbucket repository name");
   }
 }

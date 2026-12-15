@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
 import {
   type AccessScope,
   accessScopeFromSession,
   can,
   ForbiddenError,
   type OrgScope,
+  requireAnyProjectPermissionIn,
   requireProjectPermissionIn,
 } from "@/lib/access-scope";
 import { recordActivity, type WriteVia } from "@/lib/activity";
@@ -26,9 +28,12 @@ import { requireSession } from "@/lib/auth-session";
 import { type BuildSpec, buildSpecSchema } from "@/lib/ci/build-spec";
 import {
   type BitbucketAuth,
+  BranchLimitError,
   branchExists,
   commitFile,
   FILE_TOO_LARGE,
+  isBitbucketRepoName,
+  listBranches,
   readRepoFileOrLarge,
 } from "@/lib/ci/forges/bitbucket";
 import {
@@ -71,6 +76,7 @@ import {
   forbidden,
   notFound,
 } from "@/server/errors";
+import { getServerTranslator } from "@/server/i18n";
 import {
   getForgeCredentials,
   getProviderForConnection,
@@ -277,6 +283,115 @@ export async function listRegistrableRepos(
           l.repoFullName === repo.fullName
       )?.componentKey ?? null,
   }));
+}
+
+/** A repository of a CI connection, `owner/name` as the forge client takes it. */
+export const repoFullNameSchema = z
+  .string()
+  .max(255)
+  // Looked up per parse: suites that fake the Bitbucket client import this.
+  .refine((name) => isBitbucketRepoName(name), "Repository must be owner/name");
+
+export type RepoBranchesInput = {
+  connectionId: string;
+  repoFullName: string;
+  /** The project of the page asking: lets its members read registered repos. */
+  projectId?: string;
+};
+
+/** Why a repository's branches could not be listed (branchListUnavailable). */
+type BranchListFailure =
+  | "unsupported-forge"
+  | "no-credentials"
+  | "too-many-branches"
+  | "forge-refused"
+  | "forge-unreachable";
+
+/** Listed first, in this order, when the repository has them. */
+const LEADING_BRANCHES = ["main", "master", "development"];
+
+async function branchListUnavailable(
+  reason: BranchListFailure
+): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(
+    409,
+    "branchListUnavailable",
+    t("branchListUnavailable"),
+    { reason }
+  );
+}
+
+function sortBranches(names: string[]): string[] {
+  const valid = names.filter((name) => branchSchema.safeParse(name).success);
+  const leading = LEADING_BRANCHES.filter((name) => valid.includes(name));
+  const rest = valid
+    .filter((name) => !LEADING_BRANCHES.includes(name))
+    .sort((a, b) => a.localeCompare(b));
+  return [...leading, ...rest];
+}
+
+/**
+ * Registrants may read any repository of the connection (one not
+ * registered yet included); anyone else only with `projectId`, holding
+ * environment:update or deploy:configure on it, and only a repository some
+ * registered service builds from this connection.
+ */
+async function requireBranchReader(
+  scope: AccessScope,
+  input: RepoBranchesInput
+): Promise<void> {
+  if (canRegisterApp(scope.orgRole)) return;
+  if (!input.projectId) throw new ForbiddenError();
+  await requireAnyProjectPermissionIn(scope, { projectId: input.projectId }, [
+    { environment: ["update"] },
+    { deploy: ["configure"] },
+  ]);
+  const linked = await linkedCiRepos(input.connectionId);
+  if (!linked.some((repo) => repo.repoFullName === input.repoFullName)) {
+    throw new ForbiddenError();
+  }
+}
+
+/**
+ * A repository's branch names for the branch pickers, read from the forge
+ * (Bitbucket) on every call: main, master and development first, the rest
+ * alphabetical; names branchSchema would refuse are left out. A forge that
+ * cannot be read answers 409 branchListUnavailable with a `reason`, never
+ * the forge's own text.
+ */
+export async function listRepoBranchesFor(
+  scope: AccessScope,
+  input: RepoBranchesInput
+): Promise<{ branches: string[] }> {
+  await requireBranchReader(scope, input);
+  const { forge, auth } = await getForgeCredentials(input.connectionId);
+  if (forge !== "bitbucket") return branchListUnavailable("unsupported-forge");
+  if (!auth) return branchListUnavailable("no-credentials");
+  let names: string[];
+  try {
+    names = await listBranches(auth, input.repoFullName);
+  } catch (error) {
+    if (error instanceof BranchLimitError) {
+      return branchListUnavailable("too-many-branches");
+    }
+    if (error instanceof CiProviderError) {
+      return branchListUnavailable(
+        [401, 403, 404].includes(error.status)
+          ? "forge-refused"
+          : "forge-unreachable"
+      );
+    }
+    throw error;
+  }
+  return { branches: sortBranches(names) };
+}
+
+/** listRepoBranchesFor for the session's person. */
+export async function listRepoBranches(
+  input: RepoBranchesInput
+): Promise<{ branches: string[] }> {
+  return listRepoBranchesFor(await accessScopeFromSession(), input);
 }
 
 /** The YAML a generated component would get, for the form's preview. */

@@ -361,6 +361,7 @@ const WEAK_READS = [
   "admin.backupAttention",
   "admin.ciConnectionOptions",
   "admin.ciRepos",
+  "admin.ciRepoBranches",
 ];
 const STRONG_READS = [
   "admin.backups",
@@ -405,8 +406,8 @@ const REMOVALS = [
 const IDS = [...WEAK_READS, ...STRONG_READS, ...STRONG_WRITES, ...REMOVALS];
 
 describe("the admin actions' definitions", () => {
-  it("registers the thirty-seven actions in the admin area, writes under admin:write", () => {
-    expect(new Set(IDS).size).toBe(37);
+  it("registers the thirty-eight actions in the admin area, writes under admin:write", () => {
+    expect(new Set(IDS).size).toBe(38);
     expect(
       listActions()
         .filter((def) => def.area === "admin" && def.id.startsWith("admin."))
@@ -426,7 +427,7 @@ describe("the admin actions' definitions", () => {
     const mapped = Object.entries(routeActionMap).filter(([, id]) =>
       id.startsWith("admin.")
     );
-    expect(mapped).toHaveLength(37);
+    expect(mapped).toHaveLength(38);
     expect(new Set(mapped.map(([, id]) => id))).toEqual(new Set(IDS));
   });
 

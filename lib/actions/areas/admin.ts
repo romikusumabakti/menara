@@ -1,7 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import type { AccessScope } from "@/lib/access-scope";
+import type { AccessScope, ProjectTarget } from "@/lib/access-scope";
 import { defineAction } from "@/lib/actions/define";
 import type { AnyActionDefinition } from "@/lib/actions/registry";
 import {
@@ -9,6 +9,7 @@ import {
   type ActionPermission,
   type ActionRisk,
   type AgentOutputFilter,
+  type PerInputPermission,
   SUMMARY_SECRET_CHANGED,
   SUMMARY_VALUE_REMOVED,
 } from "@/lib/actions/types";
@@ -24,6 +25,8 @@ import { CodedHTTPException } from "@/server/errors";
 import {
   listRegistrableRepos,
   listRegistrationConnections,
+  listRepoBranchesFor,
+  repoFullNameSchema,
 } from "@/server/services/apps";
 import {
   assistantSettingsInputSchema,
@@ -200,7 +203,12 @@ type AdminSpec<I extends z.ZodType, O> = {
   mcpTitle: string;
   description: string;
   input: I;
-  permission: ActionPermission;
+  permission: ActionPermission | PerInputPermission<z.infer<I>>;
+  /** The project a project statement is checked on (see ActionDefinition). */
+  projectOf?: (
+    input: z.infer<I>,
+    scope: AccessScope
+  ) => Promise<ProjectTarget | null>;
   /** The UI asks a strong sign-in. */
   strong: boolean;
   risk: ActionRisk;
@@ -228,6 +236,7 @@ function adminAction<I extends z.ZodType, O>(
     mcpName: spec.mcpName,
     mcpTitle: spec.mcpTitle,
     ...(spec.idempotent && { idempotent: true }),
+    ...(spec.projectOf && { projectOf: spec.projectOf }),
     ...(spec.writeOnlyInputs && { writeOnlyInputs: spec.writeOnlyInputs }),
     ...(spec.outputFilter && { outputFilter: spec.outputFilter }),
     summary: (input: z.infer<I>) => ({
@@ -829,6 +838,49 @@ const ciRepos = adminAction({
   }),
 });
 
+// The branch pickers' list: registrants read any repo of the connection,
+// project members (environment:update or deploy:configure on projectId) the
+// repos registered services build. The core is the gate.
+const PROJECT_ENVIRONMENT_UPDATE: ActionPermission = {
+  project: { environment: ["update"] },
+};
+const PROJECT_DEPLOY_CONFIGURE: ActionPermission = {
+  project: { deploy: ["configure"] },
+};
+
+const ciRepoBranches = adminAction({
+  id: "admin.ciRepoBranches",
+  mcpName: "list_ci_repo_branches",
+  mcpTitle: "List a repository's branches",
+  description:
+    "A repository's branch names (Bitbucket), main/master/development first. For registrants on any repo of the connection; for project members with environment:update or deploy:configure on projectId when the repo belongs to a registered service. branchListUnavailable (reason) when the forge cannot be read.",
+  input: z.object({
+    connectionId: ciConnectionId,
+    repoFullName: repoFullNameSchema.describe(
+      "The repository as owner/name, from list_ci_repositories or a service's repoFullName"
+    ),
+    projectId: uuidSchema
+      .optional()
+      .describe(
+        "The project you pick a branch for (from list_projects); needed unless you may register apps"
+      ),
+  }),
+  permission: {
+    variants: [
+      REGISTRANT,
+      PROJECT_ENVIRONMENT_UPDATE,
+      PROJECT_DEPLOY_CONFIGURE,
+    ],
+    of: (input: { projectId?: string }) =>
+      input.projectId ? PROJECT_ENVIRONMENT_UPDATE : REGISTRANT,
+  },
+  projectOf: async (input) =>
+    input.projectId ? { projectId: input.projectId } : null,
+  strong: false,
+  risk: "read",
+  run: async (scope, input) => listRepoBranchesFor(scope, input),
+});
+
 const verifyCiConnection = adminAction({
   id: "admin.verifyCiConnection",
   mcpName: "verify_ci_connection",
@@ -1092,6 +1144,7 @@ export const ADMIN_ACTIONS: readonly AnyActionDefinition[] = [
   ciConnections,
   ciConnectionOptions,
   ciRepos,
+  ciRepoBranches,
   verifyCiConnection,
   updateCiConnection,
   jiraConnections,

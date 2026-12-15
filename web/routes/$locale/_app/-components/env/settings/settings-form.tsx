@@ -48,6 +48,7 @@ export type SettingsTarget = TargetValues & {
   id: string;
   componentKey: string;
   repoFullName: string | null;
+  ciConnectionId: string | null;
 };
 
 /**
@@ -185,6 +186,7 @@ export function settingsValues(
       id: target.id,
       componentKey: target.componentKey,
       repoFullName: target.repoFullName,
+      ciConnectionId: target.ciConnectionId,
       ...targetFormValues(target, []),
     })),
   };

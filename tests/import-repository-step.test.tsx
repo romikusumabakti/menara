@@ -149,8 +149,6 @@ async function type(el: HTMLInputElement | null, value: string) {
   });
   await settle();
 }
-const field = (name: string) =>
-  document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
 const checkedKind = () =>
   document
     .querySelector('[role="radio"][aria-checked="true"]')

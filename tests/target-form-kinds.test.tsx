@@ -22,6 +22,8 @@ const api = vi.hoisted(() => ({
     ciConnectionId: string;
   }[],
   branches: ["main", "kestrel/development"],
+  // The repositories the branch pickers asked to list.
+  branchRefs: [] as unknown[],
   services: [] as { key: string; buildSpec: unknown }[],
 }));
 // Started runs show a toast (components/run-toasts.tsx); recorded here.
@@ -67,7 +69,10 @@ vi.mock("@/web/api/ci-connections", () => ({
     enabled: boolean
   ) => ({
     queryKey: ["branches", ref?.connectionId, ref?.repoFullName],
-    queryFn: async () => ({ branches: api.branches }),
+    queryFn: async () => {
+      api.branchRefs.push(ref);
+      return { branches: api.branches };
+    },
     enabled: enabled && ref !== null,
     retry: false,
   }),
@@ -136,6 +141,7 @@ beforeEach(() => {
 afterEach(() => {
   api.sources = [];
   api.services = [];
+  api.branchRefs = [];
   act(() => root.unmount());
   container.remove();
   document.body.innerHTML = "";
@@ -164,11 +170,11 @@ async function type(name: string, value: string) {
   });
 }
 
-const branchTrigger = () =>
-  document.querySelector<HTMLElement>("#target-source-branch");
+const branchTrigger = (id = "target-source-branch") =>
+  document.getElementById(id);
 
-async function pickBranch(branch: string) {
-  await act(async () => branchTrigger()?.click());
+async function pickBranch(branch: string, id?: string) {
+  await act(async () => branchTrigger(id)?.click());
   await settle();
   await act(async () => {
     await new Promise((r) => setTimeout(r, 20));
@@ -448,6 +454,7 @@ function SettingsHarness({ kind }: { kind: "jar" | "compose" }) {
           id: "t1",
           componentKey: "core-web",
           repoFullName: "acme/core-web",
+          ciConnectionId: CONNECTION,
           kind,
           serverId: SERVER,
           sourceBranch: "main",
@@ -468,7 +475,9 @@ function SettingsHarness({ kind }: { kind: "jar" | "compose" }) {
   return (
     <FormProvider {...(form as unknown as FormProps)}>
       <SourceDeployTab
-        environment={{ id: ENV, appId: null, services: [] } as never}
+        environment={
+          { id: ENV, projectId: PROJECT, appId: null, services: [] } as never
+        }
         servers={[{ id: SERVER, name: ".10.129" }]}
         canManageServers
         deployed={false}
@@ -479,6 +488,22 @@ function SettingsHarness({ kind }: { kind: "jar" | "compose" }) {
 }
 
 describe("editing a target", () => {
+  it("the source branch is a picker of the target's repository", async () => {
+    await render(<SettingsHarness kind="compose" />);
+    expect(field("targets.0.sourceBranch")).toBeNull();
+    const id = "env-target-0-source-branch";
+    expect(branchTrigger(id)?.textContent).toBe("main");
+    await pickBranch("kestrel/development", id);
+    expect(api.branchRefs).toEqual([
+      {
+        connectionId: CONNECTION,
+        repoFullName: "acme/core-web",
+        projectId: PROJECT,
+      },
+    ]);
+    expect(branchTrigger(id)?.textContent).toBe("kestrel/development");
+  });
+
   it("shows the kind as text, not a control, and the jar fields", async () => {
     await render(<SettingsHarness kind="jar" />);
     await act(async () => {

@@ -10,6 +10,7 @@ import {
   draftFromSetup,
   emptyDraft,
   PUBLIC_POLICY,
+  parseRepoKey,
   parseSetupInput,
   repoKeyOf,
   variableHandling,
@@ -419,4 +420,14 @@ describe("issue messages", () => {
       expect(typeof at(tree, issueMessagePath("not-a-code"))).toBe("string");
     });
   }
+});
+
+describe("parseRepoKey", () => {
+  it("round-trips repoKeyOf", () => {
+    const id = "0197f3a0-1b2c-7def-8000-0123456789c2";
+    expect(parseRepoKey(repoKeyOf(id, "acme/web"))).toEqual({
+      ciConnectionId: id,
+      repoFullName: "acme/web",
+    });
+  });
 });

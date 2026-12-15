@@ -99,6 +99,8 @@ export type EnvironmentDraft = {
 /** What the draft resolves its defaults from. */
 export type DraftContext = {
   projectKey: string;
+  /** The project's id, for listing branches with its CI scope. */
+  projectId?: string;
   /** The slug the server gave the name, else the local approximation. */
   slug: string;
   suggestedServices: { role: SetupServiceRole; serviceName: string }[];
@@ -132,6 +134,15 @@ export function repoKeyOf(
   repoFullName: string
 ): string {
   return `${ciConnectionId}:${repoFullName}`;
+}
+
+/** The parts of a repoKeyOf key (a connection id holds no `:`). */
+export function parseRepoKey(key: string): {
+  ciConnectionId: string;
+  repoFullName: string;
+} {
+  const at = key.indexOf(":");
+  return { ciConnectionId: key.slice(0, at), repoFullName: key.slice(at + 1) };
 }
 
 /**

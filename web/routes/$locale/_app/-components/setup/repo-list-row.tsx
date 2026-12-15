@@ -1,8 +1,11 @@
 import { TriangleExclamationPoint, X } from "lucide-react";
 import { useTranslations } from "use-intl";
+import {
+  BranchCombobox,
+  type BranchSource,
+} from "@/components/branch-combobox";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import type { NewEnvironmentPlan } from "@/lib/setup/new-environment";
 
 type PlanTarget = NewEnvironmentPlan["setup"]["targets"][number];
@@ -10,10 +13,12 @@ type PlanTarget = NewEnvironmentPlan["setup"]["targets"][number];
 function BranchField({
   id,
   branch,
+  source,
   onBranch,
 }: {
   id: string;
   branch: string;
+  source: BranchSource;
   onBranch: (branch: string) => void;
 }) {
   const t = useTranslations("newEnvironment");
@@ -22,12 +27,11 @@ function BranchField({
       <FieldLabel htmlFor={id} className="shrink-0 flex-none font-normal">
         {t("branch")}
       </FieldLabel>
-      <Input
+      <BranchCombobox
         id={id}
-        className="font-mono"
-        autoComplete="off"
+        source={source}
         value={branch}
-        onChange={(e) => onBranch(e.target.value.trim())}
+        onChange={onBranch}
       />
     </Field>
   );
@@ -66,6 +70,7 @@ export function ServiceListRow({
   componentKey,
   repoFullName,
   branch,
+  source,
   index,
   plan,
   issue,
@@ -76,6 +81,8 @@ export function ServiceListRow({
   componentKey: string;
   repoFullName: string | null;
   branch: string;
+  /** The repository to list the branches of; null when not known. */
+  source: BranchSource;
   index: number;
   /** The last check, when it is about the services listed now. */
   plan: NewEnvironmentPlan | null;
@@ -114,6 +121,7 @@ export function ServiceListRow({
       <BranchField
         id={`service-${index}-branch`}
         branch={branch}
+        source={source}
         onBranch={onBranch}
       />
       {target && <TargetSummary target={target} pipeline={null} />}
@@ -130,6 +138,7 @@ export function ServiceListRow({
 export function RepoListRow({
   repoFullName,
   branch,
+  source,
   index,
   componentKey,
   plan,
@@ -140,6 +149,7 @@ export function RepoListRow({
 }: {
   repoFullName: string;
   branch: string;
+  source: BranchSource;
   index: number;
   /** The registered component, else the one the check would register. */
   componentKey: string | null;
@@ -179,7 +189,12 @@ export function RepoListRow({
           <X />
         </Button>
       </div>
-      <BranchField id={branchId} branch={branch} onBranch={onBranch} />
+      <BranchField
+        id={branchId}
+        branch={branch}
+        source={source}
+        onBranch={onBranch}
+      />
       {target && (
         <TargetSummary
           target={target}

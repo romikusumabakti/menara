@@ -399,6 +399,7 @@ export function NewEnvironmentForm({
       ]),
     ]),
     projectKey: project.key,
+    projectId: project.id,
     slug: slug || defaultSlug,
     suggestedServices: [],
     suggestedEntryPort: plan?.summary.port ?? null,
@@ -813,6 +814,7 @@ export function NewEnvironmentForm({
         return [
           {
             repoFullName: r.repoFullName,
+            ciConnectionId: r.ciConnectionId,
             componentKey,
             choice: pipelines[r.repoFullName] ?? detected,
             index: index === -1 ? null : index,
@@ -975,6 +977,15 @@ export function NewEnvironmentForm({
                         componentKey={service.componentKey}
                         repoFullName={component?.repoFullName ?? null}
                         branch={service.branch}
+                        source={
+                          component?.ciConnectionId && component.repoFullName
+                            ? {
+                                connectionId: component.ciConnectionId,
+                                repoFullName: component.repoFullName,
+                                projectId: project.id,
+                              }
+                            : null
+                        }
                         index={index}
                         plan={detectionPlan}
                         issue={byField[`services.${index}`]}
@@ -1009,6 +1020,11 @@ export function NewEnvironmentForm({
                       key={repo.repoFullName}
                       repoFullName={repo.repoFullName}
                       branch={repo.branch}
+                      source={{
+                        connectionId: repo.ciConnectionId,
+                        repoFullName: repo.repoFullName,
+                        projectId: project.id,
+                      }}
                       index={index}
                       componentKey={null}
                       plan={detectionPlan}
@@ -1195,6 +1211,7 @@ export function NewEnvironmentForm({
               <DeploySection {...sectionsProps} />
               <PipelineChoices
                 repos={pipelineRepos}
+                projectId={project.id}
                 issues={byField}
                 message={message}
                 onChange={(repoFullName, choice) => {

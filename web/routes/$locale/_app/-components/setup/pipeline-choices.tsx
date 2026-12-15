@@ -27,6 +27,7 @@ export type PipelineChoice = {
 
 export type PipelineRepo = {
   repoFullName: string;
+  ciConnectionId: string;
   componentKey: string;
   /** The choice in effect: the admin's, else what detection decided. */
   choice: PipelineChoice;
@@ -41,11 +42,13 @@ export type PipelineRepo = {
  */
 export function PipelineChoices({
   repos,
+  projectId,
   issues,
   message,
   onChange,
 }: {
   repos: PipelineRepo[];
+  projectId: string;
   /** Issue code by field path (`pipelines.<index>...`). */
   issues: Record<string, string>;
   message: (code: string) => string;
@@ -63,6 +66,7 @@ export function PipelineChoices({
           <PipelineChoiceFields
             key={repo.repoFullName}
             repo={repo}
+            projectId={projectId}
             issues={issues}
             message={message}
             onChange={(choice) => onChange(repo.repoFullName, choice)}
@@ -75,11 +79,13 @@ export function PipelineChoices({
 
 function PipelineChoiceFields({
   repo,
+  projectId,
   issues,
   message,
   onChange,
 }: {
   repo: PipelineRepo;
+  projectId: string;
   issues: Record<string, string>;
   message: (code: string) => string;
   onChange: (choice: PipelineChoice) => void;
@@ -137,6 +143,11 @@ function PipelineChoiceFields({
           spec={choice.spec}
           issues={specIssues}
           path="spec"
+          branchSource={{
+            connectionId: repo.ciConnectionId,
+            repoFullName: repo.repoFullName,
+            projectId,
+          }}
           onChange={(change) =>
             onChange({ ...choice, spec: change(choice.spec) })
           }

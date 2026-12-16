@@ -394,7 +394,9 @@ export class JiraClient {
   /**
    * Every comment on an issue, oldest first, each with its HTML rendering
    * (`renderedBody`, which maps the body's media to attachment ids). Pages by
-   * `startAt` until Jira's `total` is reached or a page comes back short.
+   * `startAt` until Jira's `total` is reached or, with no `total`, a page
+   * comes back shorter than the page size Jira applied (`maxResults` in the
+   * response: Jira may cap the size we asked for).
    *
    * `complete` says whether the whole thread was read. The walk stops after
    * MAX_COMMENT_PAGES pages; the caller prunes local mirrors whose remote
@@ -431,7 +433,7 @@ export class JiraClient {
         result.comments.length === 0 ||
         (result.total != null
           ? startAt >= result.total
-          : result.comments.length < PAGE_SIZE);
+          : result.comments.length < (result.maxResults ?? PAGE_SIZE));
       if (done) return { comments, complete: true, total };
     }
     return { comments, complete: false, total };

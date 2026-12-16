@@ -149,6 +149,7 @@ export const jiraCommentPageSchema = z
   .object({
     comments: z.array(jiraCommentSchema).default([]),
     startAt: z.number().nullish(),
+    maxResults: z.number().nullish(),
     total: z.number().nullish(),
   })
   .loose();

@@ -66,6 +66,31 @@ describe("JiraClient.getComments", () => {
     expect(urls).toHaveLength(1);
   });
 
+  it("reads on when Jira caps the page size and sends no total", async () => {
+    // Jira answers 50 per page whatever we ask, and omits total: a 50-comment
+    // page is full, not short.
+    const all = Array.from({ length: 60 }, (_, i) => comment(i));
+    const urls: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = new URL(String(input));
+        urls.push(url);
+        const startAt = Number(url.searchParams.get("startAt"));
+        return Response.json({
+          startAt,
+          maxResults: 50,
+          comments: all.slice(startAt, startAt + 50),
+        });
+      })
+    );
+    const { comments, complete } = await cloud.getComments("9001");
+    expect(complete).toBe(true);
+    expect(comments).toHaveLength(60);
+    expect(urls).toHaveLength(2);
+    expect(urls[1]?.searchParams.get("startAt")).toBe("50");
+  });
+
   it("caps the walk at 50 pages and says the listing is incomplete", async () => {
     const urls = stubComments(PAGE_SIZE * 60);
     const { comments, complete } = await cloud.getComments("9001");

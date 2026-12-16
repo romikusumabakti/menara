@@ -544,7 +544,7 @@ describe("get_issue", () => {
     ]);
   });
 
-  it("gives a comment's reactions as emoji, count and mine, without names", async () => {
+  it("gives a comment's reactions: emoji, count, mine and who reacted", async () => {
     const cores = fakeCores();
     cores.getIssueDetail.mockResolvedValue(
       detail({
@@ -568,7 +568,9 @@ describe("get_issue", () => {
         id: "c1",
         at: "2026-11-03T00:00:00Z",
         body: "Root",
-        reactions: [{ emoji: "👍", count: 2, mine: true }],
+        reactions: [
+          { emoji: "👍", count: 2, mine: true, names: ["Ada", "Bo"] },
+        ],
       },
     ]);
   });

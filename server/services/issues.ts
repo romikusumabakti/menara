@@ -71,7 +71,7 @@ import {
   projects,
   users as userTable,
 } from "@/lib/db/schema";
-import { isSingleEmoji } from "@/lib/emoji";
+import { normalizeEmoji } from "@/lib/emoji";
 import { issueKey, parseIssueKey } from "@/lib/issue-key";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import {
@@ -658,8 +658,9 @@ async function commentNotFound(): Promise<never> {
 }
 
 /**
- * The comment a reaction names, checked: `emoji` is one emoji (else a coded
- * 400), and the comment exists on an issue the scope can read (on `issueId`,
+ * The comment a reaction names, checked, and the emoji's stored form
+ * (lib/emoji normalizeEmoji: `❤` and `❤️` are one reaction). `emoji` must be
+ * one emoji (else a coded 400), and the comment must exist on an issue the scope can read (on `issueId`,
  * when the caller named the issue). A comment the scope cannot see answers
  * exactly like a missing one, so the refusal never tells it exists.
  */
@@ -668,8 +669,9 @@ async function reactableComment(
   commentId: string,
   emoji: string,
   issueId?: string
-): Promise<void> {
-  if (!isSingleEmoji(emoji)) {
+): Promise<string> {
+  const stored = normalizeEmoji(emoji);
+  if (stored === null) {
     const t = await getServerTranslator("actionErrors");
     throw new CodedHTTPException(400, "invalidEmoji", t("invalidEmoji"));
   }
@@ -687,6 +689,7 @@ async function reactableComment(
   ) {
     return commentNotFound();
   }
+  return stored;
 }
 
 export type CommentReactionResult = {
@@ -707,10 +710,10 @@ export async function addCommentReactionFor(
   emoji: string,
   issueId?: string
 ): Promise<CommentReactionResult> {
-  await reactableComment(scope, commentId, emoji, issueId);
+  const stored = await reactableComment(scope, commentId, emoji, issueId);
   await db
     .insert(issueCommentReactions)
-    .values({ commentId, userId: scope.userId, emoji })
+    .values({ commentId, userId: scope.userId, emoji: stored })
     .onConflictDoNothing({
       target: [
         issueCommentReactions.commentId,
@@ -729,14 +732,14 @@ export async function removeCommentReactionFor(
   emoji: string,
   issueId?: string
 ): Promise<CommentReactionResult> {
-  await reactableComment(scope, commentId, emoji, issueId);
+  const stored = await reactableComment(scope, commentId, emoji, issueId);
   await db
     .delete(issueCommentReactions)
     .where(
       and(
         eq(issueCommentReactions.commentId, commentId),
         eq(issueCommentReactions.userId, scope.userId),
-        eq(issueCommentReactions.emoji, emoji)
+        eq(issueCommentReactions.emoji, stored)
       )
     );
   return commentReactions(commentId, scope.userId);

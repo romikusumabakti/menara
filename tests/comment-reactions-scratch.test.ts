@@ -271,12 +271,62 @@ describe.skipIf(!enabled)("comment reactions on Postgres", () => {
     expect(
       await refusal(removeCommentReactionFor(ada, comment.id, "abc"))
     ).toEqual({ status: 400, code: "invalidEmoji" });
-    // Sequences that are one emoji: a flag, a keycap, a family, a skin tone.
-    for (const emoji of ["🇮🇩", "1️⃣", "👨‍👩‍👧", "👍🏽", "❤️"]) {
+    // Sequences that are one emoji: a flag, a keycap, a family, a skin tone,
+    // a tag flag.
+    for (const emoji of ["🇮🇩", "1️⃣", "👨‍👩‍👧", "👍🏽", "❤️", "🏴󠁧󠁢󠁳󠁣󠁴󠁿"]) {
       expect(
         (await addCommentReactionFor(ada, comment.id, emoji)).success,
         emoji
       ).toBe(true);
+    }
+  });
+
+  it("stores one form per emoji: selector variants are the same reaction", async () => {
+    const { addCommentReactionFor, removeCommentReactionFor } = await service();
+    const issue = await seedIssue();
+    const comment = await seedComment(issue.id);
+    const ada = await scope(ADA);
+    const bo = await scope(BO);
+
+    await addCommentReactionFor(ada, comment.id, "👍");
+    await addCommentReactionFor(bo, comment.id, "👍\uFE0F");
+    await addCommentReactionFor(ada, comment.id, "👍\uFE0E");
+    await addCommentReactionFor(ada, comment.id, "❤");
+    const { reactions } = await addCommentReactionFor(bo, comment.id, "❤️");
+    expect(reactions).toEqual([
+      { emoji: "👍", count: 2, mine: true, names: ["Ada", "Bo"] },
+      { emoji: "❤️", count: 2, mine: true, names: ["Ada", "Bo"] },
+    ]);
+
+    // Removing `❤` removes the stored `❤️`.
+    expect(
+      (await removeCommentReactionFor(ada, comment.id, "❤")).reactions
+    ).toEqual([
+      { emoji: "👍", count: 2, mine: true, names: ["Ada", "Bo"] },
+      { emoji: "❤️", count: 1, mine: false, names: ["Bo"] },
+    ]);
+    const stored = await d
+      .select({ emoji: schema.issueCommentReactions.emoji })
+      .from(schema.issueCommentReactions)
+      .where(eq(schema.issueCommentReactions.commentId, comment.id));
+    expect(stored.map((r) => r.emoji).sort()).toEqual(["❤️", "👍", "👍"].sort());
+  });
+
+  it("refuses junk that renders as more than one emoji", async () => {
+    const { addCommentReactionFor } = await service();
+    const issue = await seedIssue();
+    const comment = await seedComment(issue.id);
+    const ada = await scope(ADA);
+    for (const emoji of [
+      "👍\u200d👍",
+      "👍\u0301\u0301\u0301\u0301",
+      "1\u20e3",
+      "👍".repeat(40),
+    ]) {
+      expect(
+        await refusal(addCommentReactionFor(ada, comment.id, emoji)),
+        emoji
+      ).toEqual({ status: 400, code: "invalidEmoji" });
     }
   });
 

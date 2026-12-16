@@ -888,16 +888,25 @@ describe("running the issue actions", () => {
     expect(approvals.requestApproval).not.toHaveBeenCalled();
   });
 
-  it("refuses a reaction that is not one emoji, coded", async () => {
-    state.rows.issue_comments = [{ issueId: ISSUE_ID, projectId: PROJECT_ID }];
-    await expect(
-      runAgentAction(caller(viewer), "issues.removeReaction", {
-        key: "ACME-12",
-        commentId: COMMENT_ID,
-        emoji: "abc",
-      })
-    ).resolves.toMatchObject({ status: "refused", code: "invalidEmoji" });
-  });
+  it.each([
+    ["issues.removeReaction", "abc"],
+    ["issues.addReaction", ""],
+    ["issues.addReaction", "👍".repeat(40)],
+  ])(
+    "%s refuses %j, coded invalidEmoji (not an input error)",
+    async (id, emoji) => {
+      state.rows.issue_comments = [
+        { issueId: ISSUE_ID, projectId: PROJECT_ID },
+      ];
+      await expect(
+        runAgentAction(caller(viewer), id, {
+          key: "ACME-12",
+          commentId: COMMENT_ID,
+          emoji,
+        })
+      ).resolves.toMatchObject({ status: "refused", code: "invalidEmoji" });
+    }
+  );
 
   it("sets a status without an approval", async () => {
     state.rows.issues = [issueRow({ status: "resolved" })];

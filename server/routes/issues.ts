@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_EMOJI_LENGTH } from "@/lib/emoji";
+import { MAX_EMOJI_INPUT_LENGTH } from "@/lib/emoji";
 import { ISSUE_SORTS } from "@/lib/issue-query";
 import {
   issueInputSchema,
@@ -38,10 +38,12 @@ import { json, jsonQuery, query } from "@/server/validation";
 // crafted request from naming the whole table.
 const issueIds = z.array(uuidSchema).max(5000);
 
-// A reaction: the service checks the emoji is exactly one (coded 400).
+// A reaction: the service checks the emoji is exactly one and answers an
+// empty, overlong or junk value with the coded 400 (invalidEmoji), so the
+// cap here only bounds the body.
 const reactionSchema = z.object({
   commentId: uuidSchema,
-  emoji: z.string().max(MAX_EMOJI_LENGTH),
+  emoji: z.string().max(MAX_EMOJI_INPUT_LENGTH),
 });
 
 // Filter values come straight from the issues page URL. The service ignores a

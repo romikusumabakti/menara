@@ -13,7 +13,7 @@ import type {
   AgentOutputFilter,
 } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
-import { MAX_EMOJI_LENGTH } from "@/lib/emoji";
+import { MAX_EMOJI_INPUT_LENGTH } from "@/lib/emoji";
 import { ISSUE_FILTER_KEYS } from "@/lib/issue-query";
 import {
   resolveIssue,
@@ -702,10 +702,11 @@ const reactionInput = z.object({
   commentId: z
     .uuid()
     .describe("The comment's id, from get_issue (a reply's id works too)"),
+  // Loosely capped: the core refuses anything but one emoji, coded
+  // (invalidEmoji), which tells the agent what to fix.
   emoji: z
     .string()
-    .min(1)
-    .max(MAX_EMOJI_LENGTH)
+    .max(MAX_EMOJI_INPUT_LENGTH)
     .describe('Exactly one emoji, e.g. "👍" or "🎉"'),
 });
 

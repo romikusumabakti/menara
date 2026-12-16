@@ -112,6 +112,9 @@ export function CommentReactions({
   );
 
   const toggle = useMutation({
+    // One comment's toggles run one after another, in click order: a quick
+    // second click on a pill must not reach the server before the first.
+    scope: { id: `reactions-${commentId}` },
     mutationFn: ({ emoji, add }: { emoji: string; add: boolean }) =>
       (add ? addCommentReaction : removeCommentReaction)({ commentId, emoji }),
     onMutate: async ({ emoji, add }) => {

@@ -5037,6 +5037,7 @@
       "list_issues": "المشكلات",
       "get_overview": "نظرة عامة",
       "list_environments": "البيئات",
+      "list_favorite_environments": "البيئات المفضلة",
       "get_environment_status": "حالة البيئة",
       "list_deploys": "سجل عمليات النشر",
       "get_deploy": "عملية نشر",
@@ -5138,6 +5139,8 @@
       "update_deploy_target": "تغيير هدف نشر",
       "update_document": "تعديل مستند معرفة",
       "update_environment": "تغيير بيئة",
+      "favorite_environment": "إضافة بيئة إلى المفضلة",
+      "unfavorite_environment": "إزالة بيئة من المفضلة",
       "update_release_notes": "تغيير ملاحظات الإصدار",
       "list_issue_test_runs": "تشغيلات اختبار المشكلة",
       "list_knowledge_collections": "عرض مجموعات المعرفة",
@@ -5851,7 +5854,10 @@
       "create": "إنشاء بيئة",
       "update": "تغيير بيئة",
       "delete": "إزالة بيئة من Menara",
-      "list": "عرض البيئات"
+      "list": "عرض البيئات",
+      "favorite": "إضافة بيئة إلى المفضلة",
+      "unfavorite": "إزالة بيئة من المفضلة",
+      "listFavorites": "البيئات المفضلة"
     },
     "teardown": {
       "get": "عرض الإزالة",

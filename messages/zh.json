@@ -5037,6 +5037,7 @@
       "list_issues": "工单",
       "get_overview": "概览",
       "list_environments": "环境",
+      "list_favorite_environments": "收藏的环境",
       "get_environment_status": "环境状态",
       "list_deploys": "部署历史",
       "get_deploy": "部署",
@@ -5138,6 +5139,8 @@
       "update_deploy_target": "更改部署目标",
       "update_document": "修改知识库文档",
       "update_environment": "更改环境",
+      "favorite_environment": "收藏环境",
+      "unfavorite_environment": "取消收藏环境",
       "update_release_notes": "更改发布版本说明",
       "list_issue_test_runs": "问题测试运行",
       "list_knowledge_collections": "列出知识库集合",
@@ -5851,7 +5854,10 @@
       "create": "创建环境",
       "update": "更改环境",
       "delete": "从 Menara 中移除环境",
-      "list": "列出环境"
+      "list": "列出环境",
+      "favorite": "收藏环境",
+      "unfavorite": "取消收藏环境",
+      "listFavorites": "收藏的环境"
     },
     "teardown": {
       "get": "查看拆除",

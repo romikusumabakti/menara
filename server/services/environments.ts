@@ -48,6 +48,7 @@ import {
   type Environment,
   type EnvironmentListItem,
   environmentAccess,
+  environmentFavorites,
   environmentMailpit,
   environmentServices,
   environmentSlugAliases,
@@ -103,7 +104,7 @@ import {
   sharedDatabaseNameSchema,
   sharedDatabaseNamesOverlap,
 } from "@/lib/validation";
-import { badRequest, CodedHTTPException } from "@/server/errors";
+import { badRequest, CodedHTTPException, notFound } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
 import {
   approvedScopeActor,
@@ -370,6 +371,99 @@ export async function getEnvironmentsLastOpened(): Promise<
     console.error("Failed to fetch environment open times:", error);
     return {};
   }
+}
+
+/** One starred environment, with what the sidebar and the lists need to show it. */
+export type FavoriteEnvironmentItem = {
+  environmentId: string;
+  name: string;
+  slug: string;
+  projectKey: string;
+  projectName: string;
+  kind: Environment["kind"];
+  favoritedAt: Date;
+};
+
+/** The caller's starred environments, in the order they starred them. */
+export async function listFavoriteEnvironments(): Promise<
+  FavoriteEnvironmentItem[]
+> {
+  return listFavoriteEnvironmentsFor(await accessScopeFromSession());
+}
+
+/**
+ * listFavoriteEnvironments for an explicit scope: oldest star first, and only
+ * environments the scope can still read (a person who lost a project no longer
+ * sees its stars; the rows stay, so regaining access restores them).
+ */
+export async function listFavoriteEnvironmentsFor(
+  scope: AccessScope
+): Promise<FavoriteEnvironmentItem[]> {
+  return db
+    .select({
+      environmentId: environments.id,
+      name: environments.name,
+      slug: environments.slug,
+      projectKey: projects.key,
+      projectName: projects.name,
+      kind: environments.kind,
+      favoritedAt: environmentFavorites.createdAt,
+    })
+    .from(environmentFavorites)
+    .innerJoin(
+      environments,
+      eq(environments.id, environmentFavorites.environmentId)
+    )
+    .innerJoin(projects, eq(projects.id, environments.projectId))
+    .where(
+      and(
+        eq(environmentFavorites.userId, scope.userId),
+        scopedProjectFilter(scope, environments.projectId)
+      )
+    )
+    .orderBy(asc(environmentFavorites.createdAt), asc(environments.name));
+}
+
+/** Star or unstar an environment for the caller; see setEnvironmentFavoriteFor. */
+export async function setEnvironmentFavorite(
+  environmentId: string,
+  favorite: boolean
+): Promise<{ favorite: boolean }> {
+  return setEnvironmentFavoriteFor(
+    await accessScopeFromSession(),
+    environmentId,
+    favorite
+  );
+}
+
+/**
+ * Star (or unstar) an environment for the scope's person. Idempotent: starring
+ * twice keeps one row and the first time, unstarring what is not starred is a
+ * no-op. 404 when the person cannot read the environment's project (or it does
+ * not exist), so a star never reveals an environment they cannot see.
+ */
+export async function setEnvironmentFavoriteFor(
+  scope: AccessScope,
+  environmentId: string,
+  favorite: boolean
+): Promise<{ favorite: boolean }> {
+  if (!(await projectRoleIn(scope, { environmentId }))) notFound();
+  if (favorite) {
+    await db
+      .insert(environmentFavorites)
+      .values({ userId: scope.userId, environmentId })
+      .onConflictDoNothing();
+  } else {
+    await db
+      .delete(environmentFavorites)
+      .where(
+        and(
+          eq(environmentFavorites.userId, scope.userId),
+          eq(environmentFavorites.environmentId, environmentId)
+        )
+      );
+  }
+  return { favorite };
 }
 
 /**

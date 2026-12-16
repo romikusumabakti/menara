@@ -5037,6 +5037,7 @@
       "list_issues": "Incidencias",
       "get_overview": "Resumen",
       "list_environments": "Entornos",
+      "list_favorite_environments": "Entornos favoritos",
       "get_environment_status": "Estado del entorno",
       "list_deploys": "Historial de despliegues",
       "get_deploy": "Despliegue",
@@ -5138,6 +5139,8 @@
       "update_deploy_target": "Cambiar un destino de despliegue",
       "update_document": "Cambiar un documento de conocimiento",
       "update_environment": "Cambiar un entorno",
+      "favorite_environment": "Marcar un entorno como favorito",
+      "unfavorite_environment": "Quitar un entorno de favoritos",
       "update_release_notes": "Cambiar las notas de una release",
       "list_issue_test_runs": "Ejecuciones de prueba de la incidencia",
       "list_knowledge_collections": "Listar colecciones de conocimiento",
@@ -5851,7 +5854,10 @@
       "create": "Crear un entorno",
       "update": "Cambiar un entorno",
       "delete": "Quitar un entorno de Menara",
-      "list": "Listar entornos"
+      "list": "Listar entornos",
+      "favorite": "Marcar un entorno como favorito",
+      "unfavorite": "Quitar un entorno de favoritos",
+      "listFavorites": "Entornos favoritos"
     },
     "teardown": {
       "get": "Ver un desmantelamiento",

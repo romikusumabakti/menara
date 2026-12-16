@@ -294,6 +294,9 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   // --- Environments ---------------------------------------------------------
   "GET /api/environments/list-environments": "environments.list",
   "GET /api/environments/get-environment-by-id": "environments.list",
+  "GET /api/environments/list-favorite-environments":
+    "environments.listFavorites",
+  "POST /api/environments/set-environment-favorite": "environments.favorite",
   "GET /api/environments/:id/running": "environmentStatus.get",
   "GET /api/services/get-all-service-statuses": "environmentStatus.get",
   "POST /api/environments/create-environment": "environments.create",

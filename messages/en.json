@@ -5037,6 +5037,7 @@
       "list_issues": "Issues",
       "get_overview": "Overview",
       "list_environments": "Environments",
+      "list_favorite_environments": "Favorite environments",
       "get_environment_status": "Environment status",
       "list_deploys": "Deploy history",
       "get_deploy": "Deploy",
@@ -5138,6 +5139,8 @@
       "update_deploy_target": "Change a deploy target",
       "update_document": "Change a knowledge document",
       "update_environment": "Change an environment",
+      "favorite_environment": "Favorite an environment",
+      "unfavorite_environment": "Unfavorite an environment",
       "update_release_notes": "Change release notes",
       "list_issue_test_runs": "Issue test runs",
       "list_knowledge_collections": "List knowledge collections",
@@ -5851,7 +5854,10 @@
       "create": "Create an environment",
       "update": "Change an environment",
       "delete": "Remove an environment from Menara",
-      "list": "List environments"
+      "list": "List environments",
+      "favorite": "Favorite an environment",
+      "unfavorite": "Unfavorite an environment",
+      "listFavorites": "Favorite environments"
     },
     "teardown": {
       "get": "Get a teardown",

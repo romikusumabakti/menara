@@ -427,6 +427,8 @@ const WRITE_TOOLS = [
   "delete_variable",
   // Batch 12b: the person's own notifications, profile, mail, settings and
   // saved queries.
+  "favorite_environment",
+  "unfavorite_environment",
   "mark_notification_read",
   "mark_all_notifications_read",
   "set_notification_preferences",
@@ -522,6 +524,8 @@ const SIGNED_IN_WRITE_TOOLS = [
   "create_saved_view",
   "delete_saved_view",
   // The person's own notifications and profile (batch 12b).
+  "favorite_environment",
+  "unfavorite_environment",
   "mark_notification_read",
   "mark_all_notifications_read",
   "set_notification_preferences",

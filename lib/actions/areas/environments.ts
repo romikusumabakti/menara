@@ -58,6 +58,8 @@ import {
 import {
   createEnvironmentFor,
   deleteEnvironmentFor,
+  listFavoriteEnvironmentsFor,
+  setEnvironmentFavoriteFor,
   updateEnvironmentFor,
 } from "@/server/services/environments";
 import { byProjectAndSlug, environmentOfCall } from "./operation";
@@ -66,6 +68,7 @@ import {
   environmentKindOf,
   newValues,
   parsedOrRefused,
+  plainSummary,
   refusingCoded,
   type SummaryValue,
   toolRefused,
@@ -609,8 +612,90 @@ function accessToggle(
   });
 }
 
+// --- the person's own favorites ----------------------------------------------
+
+/**
+ * Starring an environment is the person's own preference, not a change to the
+ * environment: it needs only the sign-in (the core refuses an environment the
+ * person cannot read), no environment rule, no approval.
+ */
+function favoriteAction(
+  id: "environments.favorite" | "environments.unfavorite",
+  mcpName: string,
+  mcpTitle: string,
+  description: string,
+  favorite: boolean
+): AnyActionDefinition {
+  return defineAction({
+    id,
+    area: "environments",
+    titleKey: `actions.${id}`,
+    description,
+    input: where,
+    permission: { signedIn: true },
+    strong: false,
+    environment: "none",
+    risk: "write",
+    idempotent: true,
+    mcpName,
+    mcpTitle,
+    summary: (input: Where) => ({
+      titleKey: `actions.${id}`,
+      params: { project: input.project, environment: input.environment },
+      target: target(input),
+    }),
+    run: (scope: AccessScope, input: Where) =>
+      refusingCoded(async () => {
+        const env = await byProjectAndSlug(scope, input);
+        return setEnvironmentFavoriteFor(scope, env.id, favorite);
+      }),
+  });
+}
+
+const listFavorites = defineAction({
+  id: "environments.listFavorites",
+  area: "environments",
+  titleKey: "actions.environments.listFavorites",
+  description:
+    "List the person's own favorite (starred) environments, in the order they starred them: project key, environment slug, names and kind. Environments of a project the person can no longer read are left out.",
+  input: z.object({}),
+  permission: { signedIn: true },
+  strong: false,
+  environment: "none",
+  risk: "read",
+  idempotent: true,
+  mcpName: "list_favorite_environments",
+  mcpTitle: "List my favorite environments",
+  summary: plainSummary("environments.listFavorites"),
+  run: async (scope: AccessScope) => ({
+    favorites: (await listFavoriteEnvironmentsFor(scope)).map((f) => ({
+      project: f.projectKey,
+      environment: f.slug,
+      name: f.name,
+      projectName: f.projectName,
+      kind: f.kind,
+      favoritedAt: f.favoritedAt,
+    })),
+  }),
+});
+
 export const ENVIRONMENT_ACTIONS: AnyActionDefinition[] = [
   createEnvironment,
+  favoriteAction(
+    "environments.favorite",
+    "favorite_environment",
+    "Favorite an environment",
+    "Add an environment (by project key and slug) to the person's own favorites. Only environments the person can read; already a favorite is fine.",
+    true
+  ),
+  favoriteAction(
+    "environments.unfavorite",
+    "unfavorite_environment",
+    "Unfavorite an environment",
+    "Remove an environment (by project key and slug) from the person's own favorites; not a favorite is fine.",
+    false
+  ),
+  listFavorites,
   environmentAction({
     id: "environments.update",
     mcpName: "update_environment",

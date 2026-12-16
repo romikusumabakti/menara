@@ -25,7 +25,9 @@ import {
   getEnvironmentRunning,
   getEnvironmentsLastOpened,
   listEnvironments,
+  listFavoriteEnvironments,
   recordEnvironmentAccess,
+  setEnvironmentFavorite,
   updateEnvironment,
 } from "@/server/services/environments";
 import { json, param, query } from "@/server/validation";
@@ -36,6 +38,9 @@ export const environmentsRouter = sessionRouter()
   .get("/list-environments", async (c) => c.json(await listEnvironments()))
   .get("/get-environments-last-opened", async (c) =>
     c.json(await getEnvironmentsLastOpened())
+  )
+  .get("/list-favorite-environments", async (c) =>
+    c.json(await listFavoriteEnvironments())
   )
   .get(
     "/get-environment-by-id",
@@ -96,6 +101,14 @@ export const environmentsRouter = sessionRouter()
     async (c) => {
       await recordEnvironmentAccess(c.req.valid("json").environmentId);
       return c.json(null);
+    }
+  )
+  .post(
+    "/set-environment-favorite",
+    json(z.object({ environmentId: uuidSchema, favorite: z.boolean() })),
+    async (c) => {
+      const { environmentId, favorite } = c.req.valid("json");
+      return c.json(await setEnvironmentFavorite(environmentId, favorite));
     }
   )
   .post(

@@ -62,6 +62,29 @@ export async function recordEnvironmentAccess(
   );
 }
 
+export async function listFavoriteEnvironments() {
+  return parseResponse(routes["list-favorite-environments"].$get());
+}
+
+/** The caller's starred environments (oldest star first); the sidebar's Favorites. */
+export const favoriteEnvironmentsQuery = () =>
+  queryOptions({
+    queryKey: ["environments", "favorites"],
+    queryFn: listFavoriteEnvironments,
+  });
+
+/**
+ * Stars or unstars an environment for the caller. Like any mutation it
+ * refetches the active queries, the favorites list included.
+ */
+export async function setEnvironmentFavorite(
+  input: Body<"set-environment-favorite">
+) {
+  return parseResponse(
+    routes["set-environment-favorite"].$post({ json: input })
+  );
+}
+
 /** A refused update carries the refusal's `code` (a URL name taken, …). */
 export async function updateEnvironment(
   id: Body<"update-environment">["id"],

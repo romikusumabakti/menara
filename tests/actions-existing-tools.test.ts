@@ -294,6 +294,9 @@ const NEW_VARIABLE_TOOLS = [
   "delete_variable_template",
 ];
 const NEW_PROFILE_MAIL_TOOLS = [
+  "favorite_environment",
+  "unfavorite_environment",
+  "list_favorite_environments",
   "list_notifications",
   "get_unread_notification_count",
   "mark_notification_read",

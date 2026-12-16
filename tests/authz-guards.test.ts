@@ -78,6 +78,14 @@ const SCOPE_CORES: Record<
       check: /projectRoleIn\(scope, \{ environmentId: id \}\)/,
       wrapper: "getEnvironmentById",
     },
+    listFavoriteEnvironmentsFor: {
+      check: /scopedProjectFilter\(scope, environments\.projectId\)/,
+      wrapper: "listFavoriteEnvironments",
+    },
+    setEnvironmentFavoriteFor: {
+      check: /projectRoleIn\(scope, \{ environmentId \}\)/,
+      wrapper: "setEnvironmentFavorite",
+    },
     getEnvironmentRunningFor: {
       check:
         /requireProjectPermissionIn\(\s*scope,\s*\{ environmentId \},\s*\{ project: \["read"\] \}/,

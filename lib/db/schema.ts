@@ -1451,6 +1451,29 @@ export const environmentAccess = pgTable(
   ]
 );
 
+// Per-user starred environments. Separate from environmentAccess, which is a
+// recency log: a favorite is an explicit choice and keeps its own order (time
+// favorited, oldest first). Rows go with the user or the environment.
+export const environmentFavorites = pgTable(
+  "environment_favorites",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    environmentId: uuid("environment_id")
+      .notNull()
+      .references(() => environments.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({
+      name: "environment_favorites_pkey",
+      columns: [t.userId, t.environmentId],
+    }),
+    index("environment_favorites_user_created_idx").on(t.userId, t.createdAt),
+  ]
+);
+
 // =========================
 // Per-project membership (RBAC)
 // =========================

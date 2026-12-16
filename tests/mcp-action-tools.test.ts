@@ -667,6 +667,9 @@ function variableListing(scope: AccessScope): string[] {
 // role too like the other reads) and the DB client's editor data (project
 // database:query, reads also by the org role).
 const OWN_DATA_TOOLS = [
+  "favorite_environment",
+  "unfavorite_environment",
+  "list_favorite_environments",
   "list_notifications",
   "get_unread_notification_count",
   "mark_notification_read",

@@ -5037,6 +5037,7 @@
       "list_issues": "Isu",
       "get_overview": "Ringkasan",
       "list_environments": "Environment",
+      "list_favorite_environments": "Environment favorit",
       "get_environment_status": "Status environment",
       "list_deploys": "Riwayat deploy",
       "get_deploy": "Deploy",
@@ -5138,6 +5139,8 @@
       "update_deploy_target": "Ubah target deploy",
       "update_document": "Ubah dokumen knowledge",
       "update_environment": "Ubah environment",
+      "favorite_environment": "Jadikan environment favorit",
+      "unfavorite_environment": "Hapus environment dari favorit",
       "update_release_notes": "Ubah catatan rilis",
       "list_issue_test_runs": "Test run issue",
       "list_knowledge_collections": "Daftar koleksi knowledge",
@@ -5851,7 +5854,10 @@
       "create": "Buat environment",
       "update": "Ubah environment",
       "delete": "Hapus environment dari Menara",
-      "list": "Daftar environment"
+      "list": "Daftar environment",
+      "favorite": "Jadikan environment favorit",
+      "unfavorite": "Hapus environment dari favorit",
+      "listFavorites": "Environment favorit"
     },
     "teardown": {
       "get": "Lihat pembongkaran",

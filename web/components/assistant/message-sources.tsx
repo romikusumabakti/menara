@@ -22,6 +22,7 @@ const strings = (value: unknown): string[] =>
  */
 export const DATA_READ_TOOLS: ReadonlySet<string> = new Set([
   "list_environments",
+  "list_favorite_environments",
   "get_environment_status",
   "list_deploys",
   "get_deploy",

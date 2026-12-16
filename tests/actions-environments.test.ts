@@ -1567,3 +1567,39 @@ describe("running the environment actions", () => {
     expect(domains.getDomain).toHaveBeenCalledWith(ENV_ID);
   });
 });
+
+describe("the favorite actions (a person's own starred environments)", () => {
+  const FAVORITES = {
+    "environments.favorite": ["favorite_environment", "write"],
+    "environments.unfavorite": ["unfavorite_environment", "write"],
+    "environments.listFavorites": ["list_favorite_environments", "read"],
+  } as const;
+
+  it.each(Object.entries(FAVORITES))(
+    "%s: %s needs only a sign-in, no environment rule, no approval",
+    (id, [tool, risk]) => {
+      const def = action(id);
+      expect(def.mcpName).toBe(tool);
+      expect(def.area).toBe("environments");
+      expect(def.titleKey).toBe(`actions.${id}`);
+      expect(def.environment).toBe("none");
+      expect(def.permission).toEqual({ signedIn: true });
+      expect(def.risk).toBe(risk);
+      const input = def.input.parse(id.endsWith("listFavorites") ? {} : where);
+      expect(needsApproval(def, input, null, engineer)).toEqual({
+        needed: false,
+        reasons: [],
+      });
+    }
+  );
+
+  it("names the environment by project key and slug", () => {
+    expect(action("environments.favorite").input.safeParse(where).success).toBe(
+      true
+    );
+    expect(
+      action("environments.favorite").input.safeParse({ project: "ACME" })
+        .success
+    ).toBe(false);
+  });
+});

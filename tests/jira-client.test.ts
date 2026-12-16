@@ -89,4 +89,30 @@ describe("JiraClient.getComments", () => {
     const { comments } = await cloud.getComments("9001");
     expect(comments[0]?.parentId).toBe("1000");
   });
+
+  it("reports the largest total, so a deletion mid-walk shows as a hole", async () => {
+    // 150 comments; one is deleted after the first page, so page two starts
+    // one comment late and Jira now reports 149.
+    const all = Array.from({ length: PAGE_SIZE + 50 }, (_, i) => comment(i));
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const startAt = Number(
+          new URL(String(input)).searchParams.get("startAt")
+        );
+        const list = calls++ === 0 ? all : all.filter((_, i) => i !== 5);
+        return Response.json({
+          startAt,
+          maxResults: PAGE_SIZE,
+          total: list.length,
+          comments: list.slice(startAt, startAt + PAGE_SIZE),
+        });
+      })
+    );
+    const { comments, complete, total } = await cloud.getComments("9001");
+    expect(complete).toBe(true);
+    expect(comments).toHaveLength(PAGE_SIZE + 49);
+    expect(total).toBe(PAGE_SIZE + 50);
+  });
 });

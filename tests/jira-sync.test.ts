@@ -107,7 +107,7 @@ describe("mapRemoteFields", () => {
         summary: "Sample",
         updated: "2026-01-01T00:00:00.000Z",
         attachment: [
-          { id: "20361", filename: "Plan.pdf", mimeType: "application/pdf" },
+          { id: "10001", filename: "Plan.pdf", mimeType: "application/pdf" },
         ],
         description: {
           type: "doc",
@@ -127,7 +127,7 @@ describe("mapRemoteFields", () => {
       },
       renderedFields: {
         description:
-          '<a href="/rest/api/3/attachment/content/20361" data-media-services-id="m-1">Plan.pdf</a>',
+          '<a href="/rest/api/3/attachment/content/10001" data-media-services-id="m-1">Plan.pdf</a>',
       },
     } as unknown as Parameters<typeof mapRemoteFields>[0];
     expect(
@@ -136,7 +136,7 @@ describe("mapRemoteFields", () => {
         issueId: ISSUE,
       }).description
     ).toBe(
-      `[@Ada](/people/${ADA})\n\n[📎 Plan.pdf](/api/issues/jira-attachments/20361/content?issue=${ISSUE})`
+      `[@Ada](/people/${ADA})\n\n[📎 Plan.pdf](/api/issues/jira-attachments/10001/content?issue=${ISSUE})`
     );
   });
 });

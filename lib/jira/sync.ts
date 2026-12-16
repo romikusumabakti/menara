@@ -487,20 +487,19 @@ export async function syncAttachments(
 
 /**
  * Mirror the remote comment thread. Upsert by `jiraCommentId`, link replies to
- * their root, and delete local mirrors whose remote counterpart is gone — but
- * never touch comments written in Menara and not (yet) pushed (those have a
- * null `jiraCommentId`), which is why the delete is scoped to non-null ids.
+ * their root, and delete Jira-owned mirrors whose remote counterpart is gone.
+ * Comments written in Menara (`origin = 'menara'`) are never pruned: a
+ * deletion in Jira leaves them alone, pushed or not.
  *
  * `origin` decides who owns a row. A row the sync inserts is `jira`. Pull
  * never rewrites the body or the reply link of a `menara` row: Jira's copy is
- * a lossy rendering of ours. Two corrections keep the column honest:
- *  - a remote body that starts with the attribution line was written in
- *    Menara: the row becomes `menara` and keeps its local body;
- *  - a `menara` row without the attribution line whose `created_at` equals
- *    the remote comment's creation time was inserted by a sync (an older
- *    build left the column at its default): it becomes `jira`. A comment
- *    written in Menara is stored before its push, so Jira's creation time is
- *    always later than the local one.
+ * a lossy rendering of ours. On every pull the row's `created_at` settles the
+ * owner: the sync always stores Jira's creation time, while a comment written
+ * in Menara is stored before its push, so Jira's time is later. Equal times
+ * mean `jira`, different ones `menara` — whatever the body says, so a Jira
+ * comment that merely starts like the attribution line (or one another
+ * instance pushed) stays `jira`. Only when Jira sends no creation time does
+ * the attribution line decide (`menara`), else the row keeps its origin.
  */
 async function syncComments(
   ctx: SyncContext,
@@ -508,13 +507,15 @@ async function syncComments(
   remoteIssue: Pick<JiraIssue, "id" | "key">,
   attachments: AttachmentRef[]
 ): Promise<void> {
-  const { comments: remote, complete } = await ctx.client.getComments(
-    remoteIssue.id
-  );
-  const seen: string[] = [];
+  const {
+    comments: remote,
+    complete,
+    total,
+  } = await ctx.client.getComments(remoteIssue.id);
+  const seen = new Set<string>();
 
   for (const comment of remote) {
-    seen.push(comment.id);
+    seen.add(comment.id);
     const markdown = richTextToMarkdown(comment.body, {
       attachments,
       usersByAccount: ctx.usersByAccount,
@@ -522,23 +523,22 @@ async function syncComments(
       issueId,
       jiraCommentUrl: jiraUrl(ctx.client, remoteIssue.key, comment.id),
     });
-    const writtenInMenara = hasAttribution(markdown);
     // A comment pushed from Menara comes back with its attribution line and
     // the token owner as author; drop the line and keep the local author.
     const body = stripAttribution(markdown);
     const authorId = await resolveUser(ctx, comment.author);
-    const createdAt = comment.created ? new Date(comment.created) : new Date();
-    const insertedBySync = sql`(${issueComments.origin} = 'menara' and ${issueComments.createdAt} = excluded.created_at)`;
-    const origin = writtenInMenara
-      ? sql`'menara'`
-      : sql`case when ${insertedBySync} then 'jira' else ${issueComments.origin} end`;
+    const origin = comment.created
+      ? sql`case when ${issueComments.createdAt} = excluded.created_at then 'jira' else 'menara' end`
+      : hasAttribution(markdown)
+        ? sql`'menara'`
+        : sql`${issueComments.origin}`;
     await db
       .insert(issueComments)
       .values({
         issueId,
         authorId,
         body,
-        createdAt,
+        createdAt: comment.created ? new Date(comment.created) : new Date(),
         jiraCommentId: comment.id,
         origin: "jira",
       })
@@ -562,16 +562,20 @@ async function syncComments(
 
   await linkReplies(issueId, remote);
 
-  // Only prune after a complete listing — see JiraClient#getComments.
+  // Only prune after a complete listing — see JiraClient#getComments — and
+  // one without holes: when a comment is deleted mid-walk, offset paging
+  // skips the comment after it, which must not be pruned.
   if (!complete) return;
+  if (total != null && seen.size < total) return;
   await db
     .delete(issueComments)
     .where(
       and(
         eq(issueComments.issueId, issueId),
+        eq(issueComments.origin, "jira"),
         isNotNull(issueComments.jiraCommentId),
-        seen.length > 0
-          ? notInArray(issueComments.jiraCommentId, seen)
+        seen.size > 0
+          ? notInArray(issueComments.jiraCommentId, [...seen])
           : undefined
       )
     );
@@ -580,7 +584,8 @@ async function syncComments(
 /**
  * Point each Jira-owned reply at its local root, after the whole listing is
  * stored, so a reply listed before its root still finds it. `menara` rows keep
- * the reply link Menara gave them.
+ * the reply link Menara gave them. Threads are one level deep: a reply to a
+ * reply lands on the thread's root.
  */
 async function linkReplies(
   issueId: string,
@@ -595,18 +600,39 @@ async function linkReplies(
       parentId: issueComments.parentId,
     })
     .from(issueComments)
-    .where(
-      and(
-        eq(issueComments.issueId, issueId),
-        isNotNull(issueComments.jiraCommentId)
-      )
-    );
-  const byJiraId = new Map(rows.map((row) => [row.jiraCommentId, row]));
-  for (const comment of remote) {
-    const row = byJiraId.get(comment.id);
-    if (row?.origin !== "jira") continue;
-    const root = comment.parentId ? byJiraId.get(comment.parentId) : undefined;
-    const parentId = root && root.id !== row.id ? root.id : null;
+    .where(eq(issueComments.issueId, issueId));
+  const byJiraId = new Map(
+    rows
+      .filter((row) => row.jiraCommentId)
+      .map((row) => [row.jiraCommentId, row])
+  );
+  // Each row's direct parent after this pass: Jira's for `jira` rows, the
+  // stored one for the rest.
+  const parentOf = new Map(rows.map((row) => [row.id, row.parentId]));
+  const remoteParent = new Map(remote.map((c) => [c.id, c.parentId]));
+  for (const row of rows) {
+    if (row.origin !== "jira" || !row.jiraCommentId) continue;
+    if (!remoteParent.has(row.jiraCommentId)) continue;
+    const jiraParent = remoteParent.get(row.jiraCommentId);
+    const parent = jiraParent ? byJiraId.get(jiraParent) : undefined;
+    parentOf.set(row.id, parent && parent.id !== row.id ? parent.id : null);
+  }
+  const rootOf = (id: string) => {
+    const visited = new Set([id]);
+    let current = id;
+    for (;;) {
+      const next = parentOf.get(current);
+      if (!next || visited.has(next)) return current;
+      visited.add(next);
+      current = next;
+    }
+  };
+  for (const row of rows) {
+    if (row.origin !== "jira" || !row.jiraCommentId) continue;
+    if (!remoteParent.has(row.jiraCommentId)) continue;
+    const direct = parentOf.get(row.id);
+    const root = direct ? rootOf(direct) : null;
+    const parentId = root && root !== row.id ? root : null;
     if (parentId === row.parentId) continue;
     await db
       .update(issueComments)

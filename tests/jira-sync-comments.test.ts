@@ -88,6 +88,7 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
   let sync: typeof import("@/lib/jira/sync");
   let remoteComments: RemoteComment[] = [];
   let complete = true;
+  let total: number | undefined;
   let updated = Date.parse("2026-03-01T10:00:00.000Z");
 
   const remote = (attachments: { id: string; filename: string }[] = []) => {
@@ -111,7 +112,11 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
       full: false,
       client: {
         baseUrl: "https://acme.atlassian.net",
-        getComments: async () => ({ comments: remoteComments, complete }),
+        getComments: async () => ({
+          comments: remoteComments,
+          complete,
+          total,
+        }),
       },
       link: { mappingOverrides: null },
       usersByAccount: new Map([["acc-ada", { id: ADA, name: "Ada" }]]),
@@ -190,6 +195,7 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
   beforeEach(async () => {
     remoteComments = [];
     complete = true;
+    total = undefined;
     await client`delete from issue_comments`;
   });
 
@@ -351,19 +357,19 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
             content: [{ type: "media", attrs: { type: "file", id: "gone" } }],
           }
         ),
-        renderedBody: `<a href="/rest/api/3/attachment/content/20361" data-media-services-id="${FILE_MEDIA}">Simulation.xlsx</a>`,
+        renderedBody: `<a href="/rest/api/3/attachment/content/10001" data-media-services-id="${FILE_MEDIA}">report.xlsx</a>`,
         created: "2026-03-01T10:00:00.000+0000",
       },
     ];
     await sync.applyRemoteIssue(
       ctx(),
-      remote([{ id: "20361", filename: "Simulation.xlsx" }])
+      remote([{ id: "10001", filename: "report.xlsx" }])
     );
     const issue = await issueId();
     expect((await byJiraId("19030"))?.body).toBe(
       [
         `cc [@Ada](/people/${ADA})`,
-        `[📎 Simulation.xlsx](/api/issues/jira-attachments/20361/content?issue=${issue})`,
+        `[📎 report.xlsx](/api/issues/jira-attachments/10001/content?issue=${issue})`,
         "_[attachment in Jira](https://acme.atlassian.net/browse/BETA-7?focusedCommentId=19030)_",
       ].join("\n\n")
     );
@@ -381,5 +387,153 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
     complete = true;
     await sync.applyRemoteIssue(ctx(), remote());
     expect(await byJiraId("19040")).toBeUndefined();
+  });
+
+  it("never prunes a Menara-written comment deleted in Jira", async () => {
+    await sync.applyRemoteIssue(ctx(), remote());
+    const issue = await issueId();
+    await client`insert into issue_comments
+        (issue_id, author_id, body, created_at, jira_comment_id, origin)
+      values (${issue}, ${BOT}, 'mine', '2026-03-01 08:00:00', '19050', 'menara'),
+             (${issue}, null, 'theirs', '2026-03-01 08:00:00', '19051', 'jira')`;
+    await sync.applyRemoteIssue(ctx(), remote());
+    expect(await byJiraId("19050")).toMatchObject({
+      body: "mine",
+      origin: "menara",
+    });
+    expect(await byJiraId("19051")).toBeUndefined();
+  });
+
+  it("skips the prune when fewer comments were seen than Jira's total", async () => {
+    await sync.applyRemoteIssue(ctx(), remote());
+    const issue = await issueId();
+    await client`insert into issue_comments
+        (issue_id, body, created_at, jira_comment_id, origin)
+      values (${issue}, 'skipped by paging', '2026-03-01 08:00:00', '19060', 'jira')`;
+    remoteComments = [
+      {
+        id: "19061",
+        body: adf(paragraph("listed")),
+        created: "2026-03-01T10:00:00.000+0000",
+      },
+    ];
+    total = 2;
+    await sync.applyRemoteIssue(ctx(), remote());
+    expect(await byJiraId("19060")).toBeDefined();
+    total = 1;
+    await sync.applyRemoteIssue(ctx(), remote());
+    expect(await byJiraId("19060")).toBeUndefined();
+    expect(await byJiraId("19061")).toBeDefined();
+  });
+
+  it("keeps an attributed comment the sync inserted as jira on every pull", async () => {
+    remoteComments = [
+      {
+        id: "19070",
+        body: attributed("Eve", "pushed by another instance"),
+        author: { accountId: "acc-ada", displayName: "Ada" },
+        created: "2026-03-01T10:00:00.000+0000",
+      },
+    ];
+    await sync.applyRemoteIssue(ctx(), remote());
+    expect(await byJiraId("19070")).toMatchObject({
+      body: "pushed by another instance",
+      origin: "jira",
+    });
+    remoteComments = [
+      {
+        id: "19070",
+        body: attributed("Eve", "pushed by another instance, edited"),
+        author: { accountId: "acc-ada", displayName: "Ada" },
+        created: "2026-03-01T10:00:00.000+0000",
+      },
+    ];
+    await sync.applyRemoteIssue(ctx(), remote());
+    expect(await byJiraId("19070")).toMatchObject({
+      body: "pushed by another instance, edited",
+      origin: "jira",
+    });
+  });
+
+  it("does not freeze a backfilled Jira comment that starts like an attribution line", async () => {
+    await sync.applyRemoteIssue(ctx(), remote());
+    const issue = await issueId();
+    // Backfilled as menara by an older build; Jira's creation time matches.
+    await client`insert into issue_comments
+        (issue_id, author_id, body, created_at, jira_comment_id, origin)
+      values (${issue}, ${ADA}, 'old', '2026-03-01 10:00:00', '19080', 'menara')`;
+    remoteComments = [
+      {
+        id: "19080",
+        body: attributed("Somebody", "quoted text"),
+        author: { accountId: "acc-ada", displayName: "Ada" },
+        created: "2026-03-01T10:00:00.000+0000",
+      },
+    ];
+    await sync.applyRemoteIssue(ctx(), remote());
+    expect(await byJiraId("19080")).toMatchObject({
+      body: "quoted text",
+      origin: "jira",
+    });
+  });
+
+  it("attaches a Jira reply to a reply to the thread's root", async () => {
+    remoteComments = [
+      {
+        id: "19092",
+        body: adf(paragraph("reply to reply")),
+        parentId: "19091",
+        created: "2026-03-01T10:02:00.000+0000",
+      },
+      {
+        id: "19091",
+        body: adf(paragraph("reply")),
+        parentId: "19090",
+        created: "2026-03-01T10:01:00.000+0000",
+      },
+      {
+        id: "19090",
+        body: adf(paragraph("root")),
+        created: "2026-03-01T10:00:00.000+0000",
+      },
+    ];
+    await sync.applyRemoteIssue(ctx(), remote());
+    const root = await byJiraId("19090");
+    expect(root?.parent_id).toBeNull();
+    expect((await byJiraId("19091"))?.parent_id).toBe(root?.id);
+    expect((await byJiraId("19092"))?.parent_id).toBe(root?.id);
+  });
+
+  it("attaches a Jira reply to a Menara reply to that reply's root", async () => {
+    await sync.applyRemoteIssue(ctx(), remote());
+    const issue = await issueId();
+    const [root] = await client`insert into issue_comments
+        (issue_id, body, created_at, jira_comment_id, origin)
+      values (${issue}, 'root', '2026-03-01 09:00:00', '19100', 'jira')
+      returning id`;
+    await client`insert into issue_comments
+        (issue_id, author_id, body, created_at, jira_comment_id, origin, parent_id)
+      values (${issue}, ${BOT}, 'my reply', '2026-03-01 09:59:58', '19101',
+        'menara', ${root?.id})`;
+    remoteComments = [
+      {
+        id: "19100",
+        body: adf(paragraph("root")),
+        created: "2026-03-01T09:00:00.000+0000",
+      },
+      {
+        id: "19101",
+        body: attributed("Bot", "my reply"),
+        created: "2026-03-01T10:00:00.000+0000",
+      },
+      {
+        id: "19102",
+        body: adf(paragraph("answer")),
+        parentId: "19101",
+        created: "2026-03-01T10:05:00.000+0000",
+      },
+    ];
+    await sync.applyRemoteIssue(ctx(), remote());
+    expect((await byJiraId("19102"))?.parent_id).toBe(root?.id);
   });
 });

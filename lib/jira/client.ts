@@ -351,12 +351,17 @@ export class JiraClient {
    * MAX_COMMENT_PAGES pages; the caller prunes local mirrors whose remote
    * counterpart is gone only on a complete listing, or a truncated one would
    * delete every comment past the window on every sweep.
+   *
+   * `total` is the largest `total` any page reported (absent when Jira sent
+   * none). Offset paging skips a comment when an earlier one is deleted
+   * mid-walk, so fewer comments than `total` means the listing has a hole.
    */
   async getComments(
     issueId: string
-  ): Promise<{ comments: JiraComment[]; complete: boolean }> {
+  ): Promise<{ comments: JiraComment[]; complete: boolean; total?: number }> {
     const comments: JiraComment[] = [];
     let startAt = 0;
+    let total: number | undefined;
     for (let page = 0; page < MAX_COMMENT_PAGES; page++) {
       const result = await this.request(
         `/issue/${encodeURIComponent(issueId)}/comment`,
@@ -372,14 +377,15 @@ export class JiraClient {
       );
       comments.push(...result.comments);
       startAt += result.comments.length;
+      if (result.total != null) total = Math.max(total ?? 0, result.total);
       const done =
         result.comments.length === 0 ||
         (result.total != null
           ? startAt >= result.total
           : result.comments.length < PAGE_SIZE);
-      if (done) return { comments, complete: true };
+      if (done) return { comments, complete: true, total };
     }
-    return { comments, complete: false };
+    return { comments, complete: false, total };
   }
 
   /** The issue's attachment list (metadata only), from its `attachment` field. */

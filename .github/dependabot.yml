@@ -1,8 +1,40 @@
 # Keeps the SHA-pinned actions in .github/workflows current (the version
-# comment after each SHA is updated with it).
+# comment after each SHA is updated with it), and the bun dependencies.
+#
+# Container images are not here on purpose: production images come from
+# release/base-images.txt (resolved to digests at release time), and the Bun
+# version is set in mise.toml, the Dockerfile, CI and package.json together. A
+# Dependabot PR would bump only one of those places.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+
+  # Version updates only: Dependabot does not raise security updates for bun.
+  # Run `bun audit` before a release.
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # Exact-pinned families that must move in lockstep.
+      tiptap:
+        patterns: ["@tiptap/*"]
+      better-auth:
+        patterns: ["better-auth", "@better-auth/*"]
+      drizzle:
+        patterns: ["drizzle-orm", "drizzle-kit"]
+      ai-sdk:
+        patterns: ["ai", "@ai-sdk/*"]
+      aws-sdk:
+        patterns: ["@aws-sdk/*"]
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # jsdom 31.1+ calls undici's interceptors.decompress, which Bun's
+      # built-in undici does not have: new JSDOM() throws, and the SVG logo
+      # sanitizer (lib/svg-sanitize.ts) with it.
+      - dependency-name: jsdom
+        versions: [">=31.1.0"]

@@ -1,6 +1,6 @@
 import {
   ImageOff,
-  Link2,
+  LinkHorizontal,
   Pencil,
   ShieldOff,
   Trash,
@@ -45,7 +45,7 @@ export function UserRowActions({
   if (perms.canRename) {
     items.push({
       label: t("jiraAccountAction"),
-      icon: Link2,
+      icon: LinkHorizontal,
       onSelect: () => actions.onEditJiraAccount(user),
     });
     items.push({

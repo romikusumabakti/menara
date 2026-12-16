@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   inserted: [] as Array<{ projectId: string; values: Record<string, unknown> }>,
   linked: [] as Array<{ draftId: string; issueId: string }>,
   activity: [] as Array<Record<string, unknown>>,
+  // Menara user id → Jira account id (users linked to Jira).
+  accounts: new Map<string, string>(),
   // A mirror the webhook sync already stored, by Jira issue id.
   synced: null as null | { id: string; number: number },
   // What the next insert does instead of succeeding.
@@ -113,6 +115,10 @@ vi.mock("@/lib/jira/sync", async (importOriginal) => ({
         }
       : null
   ),
+}));
+
+vi.mock("@/lib/jira/accounts", () => ({
+  loadAccountByUserId: vi.fn(async () => state.accounts),
 }));
 
 vi.mock("@/lib/activity", () => ({
@@ -252,6 +258,7 @@ function adfText(node: unknown): string {
 }
 
 beforeEach(() => {
+  state.accounts = new Map();
   state.synced = null;
   state.insertError = null;
   state.claimed = [];
@@ -390,6 +397,19 @@ describe("createJiraIssueFromDraft", () => {
         data: { key: "KST-901", jiraKey: "KST-901" },
       },
     ]);
+  });
+
+  it("posts a mention of a user linked to Jira as an ADF mention", async () => {
+    const ada = "0197f3a0-1b2c-7def-8000-00000000f002";
+    state.accounts = new Map([[ada, "acc-ada"]]);
+    state.draft = jiraDraft({
+      description: `Please check, [@Ada](/people/${ada}).`,
+    });
+    const calls = mockJira();
+    await createJiraIssueFromDraft(DRAFT, ACTOR, PROJECT);
+    expect(JSON.stringify(postedFields(calls).description)).toContain(
+      '{"type":"mention","attrs":{"id":"acc-ada","text":"@Ada"}}'
+    );
   });
 
   it("fills an Acceptance Criteria field when create-meta offers one", async () => {

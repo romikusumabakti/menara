@@ -19,6 +19,7 @@ import {
   insertIssueWithNextNumber,
   uniqueViolationIndex,
 } from "@/lib/issue-number";
+import { loadAccountByUserId } from "./accounts";
 import { markdownToRichText } from "./adf";
 import { addAttribution } from "./attribution";
 import { JiraClient, JiraError } from "./client";
@@ -133,8 +134,11 @@ export function buildCreateFields(params: {
   instanceName: string;
   flavor: "cloud" | "datacenter";
   criteriaField: JiraCreateMetaField | null;
+  /** Menara user id → Jira account id, so mentions notify in Jira. */
+  accountByUserId?: ReadonlyMap<string, string>;
 }): Record<string, unknown> {
   const { draft, criteriaField, flavor } = params;
+  const rich = { accountByUserId: params.accountByUserId };
   const useField =
     criteriaField !== null && draft.acceptanceCriteria.length > 0;
   const fields: Record<string, unknown> = {
@@ -147,14 +151,15 @@ export function buildCreateFields(params: {
         authorName: params.authorName,
         instanceName: params.instanceName,
       }),
-      flavor
+      flavor,
+      rich
     ),
   };
   if (useField && criteriaField) {
     const list = criteriaMarkdown(draft.acceptanceCriteria);
     const paragraph = criteriaField.schema?.custom?.endsWith(":textarea");
     fields[criteriaField.key ?? criteriaField.fieldId] = paragraph
-      ? markdownToRichText(list, flavor)
+      ? markdownToRichText(list, flavor, rich)
       : draft.acceptanceCriteria.join("; ");
   }
   return fields;
@@ -252,6 +257,7 @@ export async function createJiraIssueFromDraft(
               instanceName: (await getBranding()).name,
               flavor: connection.flavor,
               criteriaField: acceptanceCriteriaField(meta.fields),
+              accountByUserId: await loadAccountByUserId(),
             })
           );
         } catch (error) {

@@ -5,6 +5,7 @@ import { issueComments, issues, projects, users } from "@/lib/db/schema";
 import { getBranding } from "@/lib/instance-branding";
 import { issueKey } from "@/lib/issue-key";
 import { notifyJiraPushFailed } from "@/lib/notifications";
+import { loadAccountByUserId } from "./accounts";
 import { markdownToRichText } from "./adf";
 import { addAttribution } from "./attribution";
 import { JiraClient, JiraError } from "./client";
@@ -125,7 +126,9 @@ export async function pushIssue(
   const payload: Record<string, unknown> = {};
   if (fields.includes("title")) payload.summary = issue.title;
   if (fields.includes("description")) {
-    payload.description = markdownToRichText(issue.description, flavor);
+    payload.description = markdownToRichText(issue.description, flavor, {
+      accountByUserId: await loadAccountByUserId(),
+    });
   }
   if (Object.keys(payload).length > 0) {
     await client.updateIssueFields(issue.jiraIssueId, payload);
@@ -344,7 +347,9 @@ export async function pushComment(commentId: string): Promise<PushResult> {
   const client = new JiraClient(resolved.credentials);
   const created = await client.addComment(
     issue.jiraIssueId,
-    markdownToRichText(body, resolved.connection.flavor)
+    markdownToRichText(body, resolved.connection.flavor, {
+      accountByUserId: await loadAccountByUserId(),
+    })
   );
   await db
     .update(issueComments)

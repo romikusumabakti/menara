@@ -440,7 +440,7 @@ for (const viewport of VIEWPORTS) {
       ).not.toBeChecked();
     });
 
-    test("the object tree and the database list scroll on their own", async ({
+    test("the page stays put; the object tree and the database list scroll on their own", async ({
       page,
     }) => {
       const data = await seedDatabaseEnvironment(page);
@@ -463,27 +463,42 @@ for (const viewport of VIEWPORTS) {
             "xpath=ancestor-or-self::*[contains(@class,'overflow-y-auto')][1]"
           );
         await expect(scroller).toBeVisible();
-        const sizes = await scroller.evaluate((el) => ({
-          scrollHeight: el.scrollHeight,
-          clientHeight: el.clientHeight,
-        }));
-        expect(sizes.scrollHeight).toBeGreaterThan(sizes.clientHeight);
-        expect(sizes.clientHeight).toBeLessThanOrEqual(32 * rem + 1);
-        // The page itself still reaches the bottom of the tabs.
-        const reachable = await tabs(page).evaluate((el) => {
-          el.scrollIntoView({ block: "end" });
-          return el.getBoundingClientRect().bottom <= window.innerHeight;
+        const sizes = await scroller.evaluate((el) => {
+          const main = el.closest("#main-content") as HTMLElement;
+          return {
+            scrollHeight: el.scrollHeight,
+            clientHeight: el.clientHeight,
+            // Free space between the scroller and the page column's end
+            // (the page's bottom padding at most).
+            gapBelow:
+              main.getBoundingClientRect().bottom -
+              el.getBoundingClientRect().bottom,
+            pageScrolls: main.scrollHeight > main.clientHeight + 1,
+          };
         });
-        expect(reachable).toBe(true);
+        const where = `${tab}: ${JSON.stringify(sizes)}`;
+        expect(sizes.scrollHeight, where).toBeGreaterThan(sizes.clientHeight);
+        // Neither tab makes the page scroll (the tree and the list do).
+        expect(sizes.pageScrolls, where).toBe(false);
+        if (tab === "data") {
+          // The object tree takes the height the page leaves it.
+          expect(sizes.gapBelow, where).toBeLessThanOrEqual(64);
+          expect(sizes.clientHeight, where).toBeGreaterThanOrEqual(
+            viewport.height * 0.4
+          );
+        } else {
+          // The database list keeps its own cap (32rem) and scrolls inside it.
+          expect(sizes.clientHeight, where).toBeLessThanOrEqual(32 * rem + 1);
+        }
       }
     });
   });
 }
 
-test("on the Data tab the page is the only vertical scroller", async ({
+test("on the Data tab the page does not scroll; the object tree scrolls on its own", async ({
   page,
 }) => {
-  // Short enough that the Data tab is taller than the page.
+  // Short enough that the 300 stubbed tables overflow any unbounded layout.
   await page.setViewportSize({ width: 1440, height: 600 });
   const data = await seedDatabaseEnvironment(page);
   await stub(page, { databases: 60, tables: 300 });
@@ -492,26 +507,27 @@ test("on the Data tab the page is the only vertical scroller", async ({
   await expect(content.locator("nav[aria-label] ul").first()).toBeVisible();
   const result = await content.evaluate((el) => {
     const main = el.closest("#main-content") as HTMLElement;
-    // Between the tab's content and the page: nothing scrolls vertically.
-    const nestedScrollers: string[] = [];
-    for (
-      let node: HTMLElement | null = el as HTMLElement;
-      node && node !== main;
+    const list = el.querySelector("nav[aria-label] ul") as HTMLElement;
+    let scroller: HTMLElement | null = list;
+    while (
+      scroller &&
+      !/auto|scroll/.test(getComputedStyle(scroller).overflowY)
     ) {
-      if (node.scrollHeight > node.clientHeight + 1) {
-        const style = getComputedStyle(node);
-        if (/auto|scroll|hidden|clip/.test(style.overflowY)) {
-          nestedScrollers.push(`${node.tagName}.${node.className}`);
-        }
-      }
-      node = node.parentElement;
+      scroller = scroller.parentElement;
     }
     return {
-      pageScrolls: main.scrollHeight > main.clientHeight,
-      nestedScrollers,
+      pageScrolls: main.scrollHeight > main.clientHeight + 1,
+      treeScrolls: !!scroller && scroller.scrollHeight > scroller.clientHeight,
+      treeEndsInView:
+        !!scroller &&
+        scroller.getBoundingClientRect().bottom <= window.innerHeight,
     };
   });
-  expect(result).toEqual({ pageScrolls: true, nestedScrollers: [] });
+  expect(result).toEqual({
+    pageScrolls: false,
+    treeScrolls: true,
+    treeEndsInView: true,
+  });
 });
 
 test("starting a backup shows a toast and View log opens the run page", async ({

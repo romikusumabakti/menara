@@ -144,15 +144,16 @@ test("a slow backup list shows the skeleton before the rows", async ({
   await expect(sidebarLink(page, "Databases")).toBeVisible();
 
   await sidebarLink(page, "Databases").click();
-  const card = page.locator('main [data-slot="card"]').first();
-  await expect(card.locator('[data-slot="skeleton"]').first()).toBeVisible();
+  await expect(
+    page.locator('main [data-slot="skeleton"]').first()
+  ).toBeVisible();
   await expect(page.locator('[data-slot="table-count"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="table-count"]')).toHaveText(
     new RegExp(`^${BACKUPS} backups · `)
   );
 });
 
-test("the page scrolls through every backup with only a window mounted", async ({
+test("the table scrolls through every backup with only a window mounted", async ({
   page,
 }) => {
   const data = await seedDatabaseEnvironment(page);
@@ -165,18 +166,21 @@ test("the page scrolls through every backup with only a window mounted", async (
   await expect(rows.first()).toContainText("app_0000.sql.gz");
   expect(await rows.count()).toBeLessThan(80);
 
+  // The table owns the scrolling: its rows region, not the page.
+  const scroller = page.locator('[data-slot="table-container"]').first();
+
   // The oldest backup is the last row.
-  await page.locator("#main-content").evaluate((main) => {
-    main.scrollTop = main.scrollHeight;
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
   });
   const last = page.getByRole("row").filter({ hasText: "app_0411.sql.gz" });
   await expect(last).toBeInViewport();
   expect(await rows.count()).toBeLessThan(80);
 
-  // Halfway down, the row at the top of the screen is the one the scroll
-  // position says, with no gap or overlap from the content above the table.
-  await page.locator("#main-content").evaluate((main) => {
-    main.scrollTop = main.scrollHeight / 2;
+  // Halfway down, the row at the top of the table is the one the scroll
+  // position says, with no gap or overlap between the rows.
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight / 2;
   });
   await expect(rows.first()).not.toContainText("app_0000.sql.gz");
   const gaps = await page.locator("table tbody").evaluate((body) => {
@@ -190,9 +194,9 @@ test("the page scrolls through every backup with only a window mounted", async (
     return out;
   });
   expect(gaps.every((gap) => gap === 0)).toBe(true);
-  // And the screen shows rows, not the blank spacer standing in for them.
-  const covered = await page.locator("#main-content").evaluate((main) => {
-    const box = main.getBoundingClientRect();
+  // And the table shows rows, not the blank spacer standing in for them.
+  const covered = await scroller.evaluate((el) => {
+    const box = el.getBoundingClientRect();
     const probe = (y: number) =>
       document
         .elementFromPoint(box.left + box.width / 2, y)

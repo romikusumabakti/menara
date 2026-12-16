@@ -121,8 +121,9 @@ function DatabasesPage() {
       <DiskBanner servers={environment.services.map((s) => s.server)} />
 
       {/* No card: the tabs are the page's navigation and fill the page
-          column, and the page itself scrolls (Manage, Data and SQL scroll
-          their own regions). */}
+          column. From md up the column is bounded (the tabs take what the
+          header and banner leave) and each tab scrolls its own region, the
+          Backups table its rows; below md the page scrolls. */}
       <Suspense fallback={<DatabasesTabsSkeleton tabs={allowedTabs.length} />}>
         <DatabasesContent
           environment={environment}

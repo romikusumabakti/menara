@@ -221,3 +221,15 @@ export async function seedDatabaseEnvironment(
   const body = (await env.json()) as { data: { slug: string } };
   return { key, slug: body.data.slug };
 }
+
+/**
+ * The app's page scroller (`#main-content`) has nothing to scroll: a bounded
+ * page keeps its header and toolbar in view while only the table's rows move.
+ * One pixel of slack covers sub-pixel rounding.
+ */
+export async function expectNoPageScroll(page: Page) {
+  const overflow = await page
+    .locator("#main-content")
+    .evaluate((main) => main.scrollHeight - main.clientHeight);
+  expect(overflow).toBeLessThanOrEqual(1);
+}

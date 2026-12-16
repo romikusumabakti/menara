@@ -261,59 +261,30 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("region", { name: "Backups" })).toBeVisible();
     });
 
-    test("the last backup row is reachable without a nested scroller", async ({
+    test("the last backup row is reachable by scrolling the table", async ({
       page,
     }) => {
       const data = await seedDatabaseEnvironment(page);
       await stub(page);
       await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
-      const footer = page.locator("tbody tr").last();
-      await footer.scrollIntoViewIfNeeded();
-      await expect(footer).toBeVisible();
-      const result = await footer.evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        const clippedBy: string[] = [];
-        // Only the page (main) may scroll; a nested scroller means the tab
-        // scrolls inside itself.
-        const nestedScrollers: string[] = [];
-        for (
-          let parent = el.parentElement;
-          parent;
-          parent = parent.parentElement
-        ) {
-          const style = getComputedStyle(parent);
-          if (
-            /auto|scroll/.test(style.overflowY) &&
-            parent.scrollHeight > parent.clientHeight &&
-            parent.tagName !== "MAIN"
-          ) {
-            nestedScrollers.push(`${parent.tagName}.${parent.className}`);
-          }
-          if (style.overflowX === "visible" && style.overflowY === "visible") {
-            continue;
-          }
-          const bounds = parent.getBoundingClientRect();
-          if (box.bottom > bounds.bottom + 0.5 || box.top < bounds.top - 0.5) {
-            clippedBy.push(`${parent.tagName}.${parent.className}`);
-          }
-        }
+      await expect(page.getByRole("table")).toBeVisible();
+      // The table's rows region is the only scroller: the page stays put.
+      const scroller = page.locator('[data-slot="table-container"]').first();
+      await scroller.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const last = page
+        .getByRole("row")
+        .filter({ hasText: "app_20261101_000000.sql.gz" });
+      await expect(last).toBeInViewport();
+      const result = await last.evaluate((el) => {
+        const main = document.querySelector("#main-content");
         return {
           visible: el.checkVisibility(),
-          inViewport:
-            box.top >= 0 &&
-            box.bottom <= window.innerHeight &&
-            box.left >= 0 &&
-            box.right <= window.innerWidth,
-          clippedBy,
-          nestedScrollers,
+          pageScrolls: main ? main.scrollHeight > main.clientHeight + 1 : null,
         };
       });
-      expect(result).toEqual({
-        visible: true,
-        inViewport: true,
-        clippedBy: [],
-        nestedScrollers: [],
-      });
+      expect(result).toEqual({ visible: true, pageScrolls: false });
     });
 
     test("a long backups list ends above the page's bottom padding", async ({
@@ -324,33 +295,20 @@ for (const viewport of VIEWPORTS) {
       await page.goto(`/en/${data.key}/${data.slug}/databases?tab=backup`);
       await expect(page.getByRole("table")).toBeVisible();
       const layout = await page.locator("#main-content").evaluate((main) => {
-        main.scrollTop = main.scrollHeight;
         const tabsRoot = main.querySelector('[data-slot="tabs"]');
-        const rows = main.querySelectorAll("tbody tr");
-        const last = rows[rows.length - 1];
-        if (!(tabsRoot instanceof HTMLElement && last)) return null;
-        // The lowest painted box of the tabs, whether or not it overflows
-        // its parents.
-        let contentBottom = 0;
-        for (const el of tabsRoot.querySelectorAll("*")) {
-          contentBottom = Math.max(
-            contentBottom,
-            el.getBoundingClientRect().bottom
-          );
-        }
-        const mainBottom = main.getBoundingClientRect().bottom;
+        if (!(tabsRoot instanceof HTMLElement)) return null;
         return {
-          pageScrolls: main.scrollHeight > main.clientHeight,
-          // The tabs are as tall as their content: nothing spills out.
+          pageScrolls: main.scrollHeight > main.clientHeight + 1,
+          // The tabs fill the column: nothing spills out of them.
           tabsOverflow: tabsRoot.scrollHeight - tabsRoot.clientHeight,
-          gapBelowLastRow: mainBottom - last.getBoundingClientRect().bottom,
-          gapBelowContent: mainBottom - contentBottom,
+          gapBelowContent:
+            main.getBoundingClientRect().bottom -
+            tabsRoot.getBoundingClientRect().bottom,
         };
       });
       if (!layout) throw new Error("backups list not laid out");
-      expect(layout.pageScrolls).toBe(true);
+      expect(layout.pageScrolls).toBe(false);
       expect(layout.tabsOverflow).toBeLessThanOrEqual(1);
-      expect(layout.gapBelowLastRow).toBeGreaterThanOrEqual(20);
       // The page's 24px bottom padding stays below the content.
       expect(layout.gapBelowContent).toBeGreaterThanOrEqual(20);
     });

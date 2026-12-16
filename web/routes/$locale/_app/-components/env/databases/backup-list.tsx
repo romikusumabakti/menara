@@ -43,6 +43,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { backupFolderMount, mountStatus } from "@/lib/disk/status";
 import { facetFilterFn } from "@/lib/facet-filter";
@@ -178,6 +179,8 @@ export function BackupList({
   const t = useTranslations("databases");
   const tCommon = useTranslations("common");
   const tRestore = useTranslations("restoreDb");
+  // The `md` breakpoint: from there the page column is bounded (see the section).
+  const bounded = useMediaQuery("(min-width: 48rem)");
   const dialog = useDialog();
   const queryClient = useQueryClient();
   const [deleting, setDeleting] = React.useState(false);
@@ -478,8 +481,14 @@ export function BackupList({
   );
 
   return (
-    <section aria-label={t("backupListTitle")} className="flex flex-col gap-3">
+    <section
+      aria-label={t("backupListTitle")}
+      className="flex flex-col gap-3 md:min-h-0 md:flex-1"
+    >
       <DataTable
+        // From md up the section is bounded: the toolbar and header stay put
+        // and the rows scroll. Below md the page scrolls and the table grows.
+        fillHeight={bounded}
         rowSelection={rowSelection}
         onRowSelectionChange={setRowSelection}
         // The whole list: count, total size and the backup folder's free

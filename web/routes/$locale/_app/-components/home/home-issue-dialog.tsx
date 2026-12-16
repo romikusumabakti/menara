@@ -58,11 +58,9 @@ export function HomeIssueDialogProvider({
           : null;
       const pid = requested ?? defaultTarget?.projectId ?? projects[0]?.id;
       if (!pid) return;
-      const environmentId = requested
-        ? (prefill.environmentId ?? null)
-        : pid === defaultTarget?.projectId
-          ? defaultTarget.environmentId
-          : null;
+      // Only an explicit context (a failed run's environment) names one: the
+      // last-opened environment says nothing about what this issue is about.
+      const environmentId = requested ? (prefill.environmentId ?? null) : null;
       setState({
         open: true,
         projectId: pid,

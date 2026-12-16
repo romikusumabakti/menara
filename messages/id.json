@@ -2655,6 +2655,8 @@
     "createdSuccess": "Isu dibuat",
     "createFailed": "Gagal membuat isu",
     "createMore": "Buat lagi",
+    "expand": "Perbesar",
+    "collapse": "Perkecil",
     "optionsLoadFailed": "Gagal memuat opsi project.",
     "properties": "Properti",
     "updateFailed": "Gagal memperbarui isu",

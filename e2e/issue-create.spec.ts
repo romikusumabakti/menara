@@ -203,3 +203,137 @@ test("new issue button sits in the page header", async ({ page }) => {
   await button.click();
   await expect(page.getByRole("dialog", { name: "New issue" })).toBeVisible();
 });
+
+const RUN = Math.random().toString(36).slice(2, 6);
+
+/** A project with one environment named `name`; returns ids and paths. */
+async function createProjectWithEnvironment(
+  page: Page,
+  key: string,
+  name: string
+) {
+  const projectId = await createProject(page, key);
+  const server = await page.request.post("/api/servers/create-server", {
+    data: {
+      data: {
+        name: `Prefill ${RUN} ${key}`,
+        host: "192.0.2.21",
+        username: "ops",
+        password: "secret",
+      },
+    },
+  });
+  const serverId = ((await server.json()) as { data: { id: string } }).data.id;
+  const env = await page.request.post("/api/environments/create-environment", {
+    data: {
+      data: {
+        projectId,
+        name,
+        host: "192.0.2.21:8080",
+        url: "https://staging.example.com",
+        dbServerId: serverId,
+        dbServiceType: "docker",
+        dbServiceName: "db",
+        dbType: "postgres",
+        dbName: "app",
+        dbBackupPath: "/backups",
+        backendServerId: serverId,
+        backendServiceType: "docker",
+        backendServiceName: "api",
+        frontendServerId: serverId,
+        frontendServiceType: "docker",
+        frontendServiceName: "web",
+      },
+    },
+  });
+  expect(env.ok()).toBe(true);
+  const body = (await env.json()) as { data: { id: string; slug: string } };
+  return { projectId, envId: body.data.id, slug: body.data.slug };
+}
+
+test("New issue from Home never guesses the environment; a failure's Issue button keeps it", async ({
+  page,
+}) => {
+  const key = `P${Date.now().toString(36).slice(-6).toUpperCase()}`;
+  const envName = `Prefill ${RUN}`;
+  const { envId, slug } = await createProjectWithEnvironment(
+    page,
+    key,
+    envName
+  );
+  // Opening the environment makes it the most recently used one, which Home
+  // used to turn into the New issue default.
+  await page.goto(`/en/${key}/${slug}`);
+  await expect(page.getByText(envName).first()).toBeVisible();
+
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set");
+  const sql = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    await sql`insert into runs (environment_id, description, status, kind, output, run_at, completed_at)
+      values (${envId}, 'Deploy v1', 'failed', 'deploy', 'boom', now(), now())`;
+  } finally {
+    await sql.end();
+  }
+
+  await page.goto("/en");
+  await page.getByRole("button", { name: "New issue" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New issue" });
+  await expect(dialog.getByLabel("Title")).toBeVisible();
+  // The project still defaults to the last-used one; the environment does not.
+  await expect(chip(dialog, "Project")).toContainText(`E2E ${key}`);
+  await expect(chip(dialog, "Environment")).not.toContainText(envName);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // An explicit context (the failed run's environment) is kept.
+  const row = page.getByRole("listitem").filter({ hasText: envName });
+  await row.getByRole("button", { name: "Issue" }).click();
+  await expect(chip(dialog, "Environment")).toContainText(envName);
+});
+
+test("New issue expands, keeps the form and remembers the size", async ({
+  page,
+}) => {
+  const key = `X${Date.now().toString(36).slice(-6).toUpperCase()}`;
+  await createProject(page, key);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/en/${key}/issues`);
+
+  await page.getByRole("button", { name: "New issue" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New issue" });
+  const title = dialog.getByLabel("Title");
+  await title.fill("Wide dialog keeps what was typed");
+  await dialog.locator(".ProseMirror").click();
+  await page.keyboard.type("Body text typed before expanding");
+  const width = async () => (await dialog.boundingBox())?.width ?? 0;
+  expect(await width()).toBeLessThan(800);
+
+  await dialog.getByRole("button", { name: "Expand" }).click();
+  await expect.poll(width).toBeGreaterThanOrEqual(1000);
+  await expect(title).toHaveValue("Wide dialog keeps what was typed");
+  await expect(dialog.locator(".ProseMirror")).toContainText(
+    "Body text typed before expanding"
+  );
+  const create = dialog.getByRole("button", { name: "Create issue" });
+  await expect(create).toBeInViewport();
+  const main = page.locator("#main-content");
+  expect(
+    await main.evaluate((el) => el.scrollHeight - el.clientHeight)
+  ).toBeLessThanOrEqual(0);
+
+  // Reopen: still expanded, with a fresh form.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "New issue" }).first().click();
+  await expect(dialog).toBeVisible();
+  await expect.poll(width).toBeGreaterThanOrEqual(1000);
+  await expect(create).toBeInViewport();
+
+  await dialog.getByRole("button", { name: "Collapse" }).click();
+  await expect.poll(width).toBeLessThan(800);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "New issue" }).first().click();
+  await expect(dialog).toBeVisible();
+  expect(await width()).toBeLessThan(800);
+});

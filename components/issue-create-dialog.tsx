@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Maximize2, Minimize2 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { useTranslations } from "use-intl";
@@ -24,14 +25,28 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { createIssue, getIssueFormOptionsQuery } from "@/web/api/issues";
 import { listTreeNodesQuery } from "@/web/api/knowledge";
+import { meQuery } from "@/web/api/session";
 
 export type IssueDefaults = {
   title?: string;
   description?: string;
   type?: IssueType;
 };
+
+const expandedKey = (userId: string) =>
+  `menara:issue-create:expanded:${userId}`;
+
+function readExpanded(userId: string | undefined): boolean {
+  if (!userId) return false;
+  try {
+    return localStorage.getItem(expandedKey(userId)) === "1";
+  } catch {
+    return false;
+  }
+}
 
 /** The Project chip (Home and global entry points only). */
 export type ProjectChoice = {
@@ -73,6 +88,20 @@ export function IssueCreateDialog({
   // Stays on for the page's life, as the switch was left.
   const [createMore, setCreateMore] = React.useState(false);
 
+  // The size is a per-user preference; the form below stays mounted while
+  // it changes, so nothing typed is lost.
+  const userId = useQuery(meQuery()).data?.user?.id;
+  const [expanded, setExpanded] = React.useState(() => readExpanded(userId));
+  function onExpandedChange(next: boolean) {
+    setExpanded(next);
+    if (!userId) return;
+    try {
+      localStorage.setItem(expandedKey(userId), next ? "1" : "0");
+    } catch {
+      // Private mode or a full quota: the choice just does not persist.
+    }
+  }
+
   // A new prefill (Home's buttons) restarts the form even while it is open;
   // a project change alone does not.
   const [formKey, setFormKey] = React.useState(0);
@@ -89,7 +118,13 @@ export function IssueCreateDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Capped to the viewport with the title and description scrolling
           inside, so the chips and Create stay on screen. */}
-      <DialogContent className="flex max-h-[calc(100dvh-4rem)] flex-col gap-0 p-0 sm:max-w-2xl">
+      <DialogContent
+        className={cn(
+          "flex max-h-[calc(100dvh-4rem)] flex-col gap-0 p-0 sm:max-w-2xl",
+          expanded &&
+            "h-[calc(100dvh-4rem)] sm:max-w-[min(72rem,calc(100vw-4rem))]"
+        )}
+      >
         {/* Mounted only while open: each open starts a fresh form. */}
         <IssueCreateForm
           key={formKey}
@@ -103,6 +138,8 @@ export function IssueCreateDialog({
           projectChoice={projectChoice}
           createMore={createMore}
           onCreateMoreChange={setCreateMore}
+          expanded={expanded}
+          onExpandedChange={onExpandedChange}
           onCreated={() => {
             onCreated?.();
             if (!createMore) onOpenChange(false);
@@ -121,6 +158,8 @@ function IssueCreateForm({
   projectChoice,
   createMore,
   onCreateMoreChange,
+  expanded,
+  onExpandedChange,
   onCreated,
 }: {
   projectId: string;
@@ -130,6 +169,8 @@ function IssueCreateForm({
   projectChoice?: ProjectChoice;
   createMore: boolean;
   onCreateMoreChange: (on: boolean) => void;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
   onCreated: () => void;
 }) {
   const t = useTranslations("issues");
@@ -236,10 +277,22 @@ function IssueCreateForm({
       className="flex min-h-0 flex-1 flex-col"
       onKeyDownCapture={onKeyDownCapture}
     >
-      <DialogHeader className="ps-8 pt-4 pe-12">
+      <DialogHeader className="relative ps-8 pt-4 pe-20">
         <DialogTitle className="text-sm font-medium text-muted-foreground">
           {t("createTitle")}
         </DialogTitle>
+        {/* Beside the dialog's own close button (top-4 right-4). */}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="absolute top-4 right-12"
+          aria-label={expanded ? t("collapse") : t("expand")}
+          title={expanded ? t("collapse") : t("expand")}
+          onClick={() => onExpandedChange(!expanded)}
+        >
+          {expanded ? <Minimize2 /> : <Maximize2 />}
+        </Button>
       </DialogHeader>
       {/* ps-8 on the header, this scroll body and the chips keeps one text
           column and leaves the editor's block handle (32px) room in the
@@ -260,7 +313,7 @@ function IssueCreateForm({
           value={description}
           onChange={setDescription}
           linkableDocs={linkableDocs}
-          contentClassName="min-h-[6rem]"
+          contentClassName={expanded ? "min-h-[50dvh]" : "min-h-[6rem]"}
         />
       </div>
       <div

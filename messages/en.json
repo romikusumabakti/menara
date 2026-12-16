@@ -2655,6 +2655,8 @@
     "createdSuccess": "Issue created",
     "createFailed": "Failed to create issue",
     "createMore": "Create more",
+    "expand": "Expand",
+    "collapse": "Collapse",
     "optionsLoadFailed": "Couldn't load the project's options.",
     "properties": "Properties",
     "updateFailed": "Failed to update issue",

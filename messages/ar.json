@@ -2655,6 +2655,8 @@
     "createdSuccess": "تم إنشاء المشكلة",
     "createFailed": "فشل إنشاء المشكلة",
     "createMore": "إنشاء المزيد",
+    "expand": "تكبير",
+    "collapse": "تصغير",
     "optionsLoadFailed": "تعذّر تحميل خيارات المشروع.",
     "properties": "الخصائص",
     "updateFailed": "فشل تحديث المشكلة",

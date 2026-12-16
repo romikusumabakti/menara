@@ -2655,6 +2655,8 @@
     "createdSuccess": "Incidencia creada",
     "createFailed": "No se pudo crear la incidencia",
     "createMore": "Crear más",
+    "expand": "Ampliar",
+    "collapse": "Reducir",
     "optionsLoadFailed": "No se pudieron cargar las opciones del proyecto.",
     "properties": "Propiedades",
     "updateFailed": "No se pudo actualizar la incidencia",

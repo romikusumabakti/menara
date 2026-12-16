@@ -99,7 +99,7 @@
     "drizzle-orm": "1.0.0-rc.6",
     "exceljs": "^4.4.0",
     "fractional-indexing": "^4.0.0",
-    "hono": "^4.13.27",
+    "hono": "^5.0.2",
     "intl-messageformat": "12.2.1",
     "ioredis": "^6.2.0",
     "jsdom": "31.0.1",

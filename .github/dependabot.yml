@@ -38,3 +38,14 @@ updates:
       # sanitizer (lib/svg-sanitize.ts) with it.
       - dependency-name: jsdom
         versions: [">=31.1.0"]
+      # drizzle-kit 1.0.0-rc.6 rejects the existing migration snapshots ("not of
+      # the latest version, please run drizzle-kit up"), so `drizzle-kit
+      # migrate` (e2e/reset-db.ts) and `db:generate` fail. Moving on means
+      # rewriting released snapshots with `drizzle-kit up`, a deliberate step.
+      - dependency-name: drizzle-orm
+        versions: [">=1.0.0-rc.6"]
+      - dependency-name: drizzle-kit
+        versions: [">=1.0.0-rc.6"]
+      # Hono 5 waits for @modelcontextprotocol/hono, which peers on hono ^4.
+      - dependency-name: hono
+        update-types: ["version-update:semver-major"]

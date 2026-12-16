@@ -120,7 +120,8 @@ async function issueItems(
   projectId: string,
   { issueId, ids }: { issueId: string; ids: string[] }
 ): Promise<RemarkItem[]> {
-  // One read covers the issue's latest comments; older ones are read alone.
+  // One paged listing covers the whole thread; a comment past its page cap
+  // (or deleted meanwhile) is read alone.
   const page = new Map(
     (await client.getComments(issueId)).comments.map((c) => [c.id, c])
   );

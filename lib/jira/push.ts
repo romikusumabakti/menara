@@ -309,7 +309,6 @@ async function pushStatus(
   return false;
 }
 
-/** Post a Menara comment to Jira and remember the remote id it got. */
 /**
  * How a Menara reply reaches Jira. `push-threaded` posts it with Jira Cloud's
  * undocumented `parentId` (the root's remote id), so Jira shows the thread;
@@ -395,6 +394,7 @@ function flatReplyBody(
   return parts.join("\n\n");
 }
 
+/** Post a Menara comment to Jira and remember the remote id it got. */
 export async function pushComment(
   commentId: string,
   replyMode: ReplyPushMode = REPLY_PUSH_MODE

@@ -267,6 +267,8 @@ const NEW_ISSUE_AREA_TOOLS = [
   "acknowledge_failed_runs",
   "unacknowledge_runs",
   "get_mock_time",
+  "add_comment_reaction",
+  "remove_comment_reaction",
 ];
 const NEW_KNOWLEDGE_TOOLS = [
   "list_knowledge_collections",

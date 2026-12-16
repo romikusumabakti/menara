@@ -598,6 +598,9 @@ const ISSUE_AREA_WRITES: Record<string, ProjectPermissions | "signedIn"> = {
   delete_issue_attachment: { issue: ["write"] },
   acknowledge_failed_runs: { run: ["acknowledge"] },
   unacknowledge_runs: { run: ["acknowledge"] },
+  // Reacting to a comment needs only read access to the issue.
+  add_comment_reaction: { project: ["read"] },
+  remove_comment_reaction: { project: ["read"] },
 };
 
 // Batch 12b's knowledge tools: each listed where the role holds the org

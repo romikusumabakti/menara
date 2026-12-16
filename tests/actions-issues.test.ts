@@ -23,6 +23,7 @@ const ATTACHMENT_ID = "0197f3a0-1b2c-7def-8000-0123456789d2";
 const CONNECTION_ID = "0197f3a0-1b2c-7def-8000-0123456789d3";
 const PROJECT_2_ID = "0197f3a0-1b2c-7def-8000-0123456789f2";
 const ISSUE_3_ID = "0197f3a0-1b2c-7def-8000-0123456789b3";
+const COMMENT_ID = "0197f3a0-1b2c-7def-8000-0123456789c1";
 const VIA = {
   channel: "mcp" as const,
   client: "ACME Agent",
@@ -67,6 +68,7 @@ vi.mock("@/lib/db", async () => {
       "leftJoinLateral",
       "returning",
       "onConflictDoUpdate",
+      "onConflictDoNothing",
     ]) {
       q[m] = () => q;
     }
@@ -677,6 +679,20 @@ const ACTIONS: Record<string, Expected> = {
     input: { key: "ACME-12", attachmentId: ATTACHMENT_ID },
     params: { issue: "ACME-12" },
   },
+  "issues.addReaction": {
+    tool: "add_comment_reaction",
+    permission: PROJECT_READ,
+    risk: "write",
+    input: { key: "ACME-12", commentId: COMMENT_ID, emoji: "👍" },
+    params: { issue: "ACME-12", emoji: "👍" },
+  },
+  "issues.removeReaction": {
+    tool: "remove_comment_reaction",
+    permission: PROJECT_READ,
+    risk: "write",
+    input: { key: "ACME-12", commentId: COMMENT_ID, emoji: "👍" },
+    params: { issue: "ACME-12", emoji: "👍" },
+  },
   "attachments.delete": {
     tool: "delete_issue_attachment",
     permission: ISSUE_WRITE,
@@ -836,6 +852,51 @@ describe("running the issue actions", () => {
     await expect(
       issuesTestRuns.listIssueTestRunsFor(scopeOf(null), ISSUE_ID)
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("reacts to a comment for a viewer, without an approval or a notification", async () => {
+    state.rows.issue_comments = [{ issueId: ISSUE_ID, projectId: PROJECT_ID }];
+    state.rows.issue_comment_reactions = [
+      {
+        commentId: COMMENT_ID,
+        emoji: "👍",
+        userId: USER_ID,
+        userName: "Ada",
+        displayName: null,
+      },
+    ];
+    await expect(
+      runAgentAction(caller(viewer), "issues.addReaction", {
+        key: "ACME-12",
+        commentId: COMMENT_ID,
+        emoji: "👍",
+      })
+    ).resolves.toEqual({
+      status: "ok",
+      output: {
+        issue: "ACME-12",
+        commentId: COMMENT_ID,
+        reactions: [{ emoji: "👍", count: 1, mine: true, names: ["Ada"] }],
+      },
+    });
+    expect(state.inserted).toEqual([
+      {
+        table: "issue_comment_reactions",
+        values: { commentId: COMMENT_ID, userId: USER_ID, emoji: "👍" },
+      },
+    ]);
+    expect(approvals.requestApproval).not.toHaveBeenCalled();
+  });
+
+  it("refuses a reaction that is not one emoji, coded", async () => {
+    state.rows.issue_comments = [{ issueId: ISSUE_ID, projectId: PROJECT_ID }];
+    await expect(
+      runAgentAction(caller(viewer), "issues.removeReaction", {
+        key: "ACME-12",
+        commentId: COMMENT_ID,
+        emoji: "abc",
+      })
+    ).resolves.toMatchObject({ status: "refused", code: "invalidEmoji" });
   });
 
   it("sets a status without an approval", async () => {

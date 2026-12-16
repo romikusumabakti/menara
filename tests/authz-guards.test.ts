@@ -396,6 +396,14 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
     createIssue: /return createIssueFor\(await accessScopeFromSession\(\)/,
     updateIssue: /return updateIssueFor\(await accessScopeFromSession\(\)/,
     addCommentFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
+    // Reactions need only read access; reactableComment owns the check.
+    addCommentReaction:
+      /return addCommentReactionFor\(\s*await accessScopeFromSession\(\)/,
+    removeCommentReaction:
+      /return removeCommentReactionFor\(\s*await accessScopeFromSession\(\)/,
+    addCommentReactionFor: /await reactableComment\(scope,/,
+    removeCommentReactionFor: /await reactableComment\(scope,/,
+    reactableComment: /can\(scope, row\.projectId, \{ project: \["read"\] \}\)/,
     createIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
     updateIssueFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,
     // setIssueStatus delegates to updateIssue, which owns the guard.

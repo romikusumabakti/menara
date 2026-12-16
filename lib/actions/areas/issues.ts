@@ -13,6 +13,7 @@ import type {
   AgentOutputFilter,
 } from "@/lib/actions/types";
 import type { WriteVia } from "@/lib/activity";
+import { MAX_EMOJI_LENGTH } from "@/lib/emoji";
 import { ISSUE_FILTER_KEYS } from "@/lib/issue-query";
 import {
   resolveIssue,
@@ -45,8 +46,10 @@ import {
   readIssueAttachmentTextFor,
 } from "@/server/services/issue-attachments";
 import {
+  addCommentReactionFor,
   bulkDeleteIssuesFor,
   deleteIssueFor,
+  removeCommentReactionFor,
   setIssueStatusFor,
 } from "@/server/services/issues";
 import {
@@ -692,6 +695,69 @@ const jiraActions = [
   }),
 ];
 
+// Emoji reactions on a comment: anyone who reads the issue may react, as on
+// the issue page. Idempotent both ways; Menara-only, no notification.
+const reactionInput = z.object({
+  key: issueKey,
+  commentId: z
+    .uuid()
+    .describe("The comment's id, from get_issue (a reply's id works too)"),
+  emoji: z
+    .string()
+    .min(1)
+    .max(MAX_EMOJI_LENGTH)
+    .describe('Exactly one emoji, e.g. "👍" or "🎉"'),
+});
+
+const reactionActions = [
+  issueAreaAction({
+    id: "issues.addReaction",
+    mcpName: "add_comment_reaction",
+    mcpTitle: "React to a comment",
+    description:
+      "Add the person's emoji reaction to a comment on an issue (one emoji, e.g. 👍). Adding one they already gave changes nothing. Answers the comment's reactions: each emoji with its count, whether the person reacted and who did. Anyone who can read the issue may react; nobody is notified.",
+    input: reactionInput,
+    permission: PROJECT_READ,
+    risk: "write",
+    idempotent: true,
+    target: issueTarget,
+    params: (input) => ({ issue: input.key, emoji: input.emoji }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      const { reactions } = await addCommentReactionFor(
+        scope,
+        input.commentId,
+        input.emoji,
+        issue.id
+      );
+      return { issue: issue.key, commentId: input.commentId, reactions };
+    },
+  }),
+  issueAreaAction({
+    id: "issues.removeReaction",
+    mcpName: "remove_comment_reaction",
+    mcpTitle: "Remove a comment reaction",
+    description:
+      "Take back the person's own emoji reaction from a comment on an issue. Removing one they never gave changes nothing. Answers the comment's reactions after the change.",
+    input: reactionInput,
+    permission: PROJECT_READ,
+    risk: "write",
+    idempotent: true,
+    target: issueTarget,
+    params: (input) => ({ issue: input.key, emoji: input.emoji }),
+    run: async (scope, input) => {
+      const issue = await issueOf(scope, input.key);
+      const { reactions } = await removeCommentReactionFor(
+        scope,
+        input.commentId,
+        input.emoji,
+        issue.id
+      );
+      return { issue: issue.key, commentId: input.commentId, reactions };
+    },
+  }),
+];
+
 const attachmentId = z
   .uuid()
   .describe("The attachment's id, from list_issue_attachments");
@@ -815,4 +881,5 @@ export const ISSUE_ACTIONS: AnyActionDefinition[] = [
   listLabelsAction,
   ...jiraActions,
   ...attachmentActions,
+  ...reactionActions,
 ];

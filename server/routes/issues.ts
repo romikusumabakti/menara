@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_EMOJI_LENGTH } from "@/lib/emoji";
 import { ISSUE_SORTS } from "@/lib/issue-query";
 import {
   issueInputSchema,
@@ -10,6 +11,7 @@ import { notFound } from "@/server/errors";
 import { sessionRouter } from "@/server/router";
 import {
   addComment,
+  addCommentReaction,
   bulkDeleteIssues,
   bulkSetAssignee,
   bulkSetStatus,
@@ -23,6 +25,7 @@ import {
   listAllIssues,
   listIssueKeyPrefixes,
   listIssues,
+  removeCommentReaction,
   resolveIssueKey,
   setIssueStatus,
   updateIssue,
@@ -34,6 +37,12 @@ import { json, jsonQuery, query } from "@/server/validation";
 // cap sits far below Postgres' 65535 bind parameters while still keeping a
 // crafted request from naming the whole table.
 const issueIds = z.array(uuidSchema).max(5000);
+
+// A reaction: the service checks the emoji is exactly one (coded 400).
+const reactionSchema = z.object({
+  commentId: uuidSchema,
+  emoji: z.string().max(MAX_EMOJI_LENGTH),
+});
 
 // Filter values come straight from the issues page URL. The service ignores a
 // junk status/priority/id rather than failing the page, so those stay loose
@@ -135,6 +144,14 @@ export const issuesRouter = sessionRouter()
       return c.json(await addComment(issueId, body, parentCommentId));
     }
   )
+  .post("/add-comment-reaction", json(reactionSchema), async (c) => {
+    const { commentId, emoji } = c.req.valid("json");
+    return c.json(await addCommentReaction(commentId, emoji));
+  })
+  .post("/remove-comment-reaction", json(reactionSchema), async (c) => {
+    const { commentId, emoji } = c.req.valid("json");
+    return c.json(await removeCommentReaction(commentId, emoji));
+  })
   .post(
     "/create-issue",
     json(z.object({ data: issueInputSchema })),

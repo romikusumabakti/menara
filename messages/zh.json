@@ -2334,7 +2334,8 @@
     "jiraNotConnected": "请先连接 Jira：没有可用于核对此 ID 的 Jira 连接。",
     "jiraAccountUnknown": "Jira 中没有此 ID 的账户。",
     "jiraAccountCheckFailed": "无法连接 Jira 核对此 ID，请重试。",
-    "jiraAccountUpdated": "Jira 账户已更新"
+    "jiraAccountUpdated": "Jira 账户已更新",
+    "invalidEmoji": "回应必须是一个表情符号。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -2749,7 +2750,11 @@
     "replyTo": "回复 {name}",
     "replies": "{count, plural, other {# 条回复}}",
     "showReplies": "{count, plural, other {显示另外 # 条回复}}",
-    "replyPlaceholder": "写回复…"
+    "replyPlaceholder": "写回复…",
+    "addReaction": "添加回应",
+    "reactedBy": "{names} 回应了 {emoji}",
+    "reactions": "回应",
+    "reactionFailed": "无法保存回应。"
   },
   "environmentKinds": {
     "dev": "开发",
@@ -5375,7 +5380,9 @@
       "create_jira_connection": "添加 Jira 站点",
       "update_jira_connection": "更改 Jira 站点",
       "delete_jira_connection": "删除 Jira 站点",
-      "test_jira_connection": "测试 Jira 凭据"
+      "test_jira_connection": "测试 Jira 凭据",
+      "add_comment_reaction": "回应评论",
+      "remove_comment_reaction": "移除评论回应"
     },
     "withheld": "{count, plural, other {已隐藏 # 个文件（机密）}}",
     "drafts": "草稿（{count}）",
@@ -5906,7 +5913,9 @@
       "bulkDelete": "批量删除问题",
       "setStatus": "设置问题状态",
       "list": "列出问题",
-      "bulkUpdate": "批量修改问题"
+      "bulkUpdate": "批量修改问题",
+      "addReaction": "回应评论",
+      "removeReaction": "移除评论回应"
     },
     "savedViews": {
       "list": "列出已保存的视图",
@@ -6316,5 +6325,10 @@
     "addFavorite": "添加到收藏",
     "removeFavorite": "从收藏中移除",
     "favoriteFailed": "无法更新你的收藏。"
+  },
+  "emojiPicker": {
+    "search": "搜索表情",
+    "empty": "未找到表情。",
+    "hint": "选择一个表情…"
   }
 }

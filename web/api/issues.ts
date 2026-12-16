@@ -298,6 +298,25 @@ export async function addComment(
   );
 }
 
+/**
+ * React to a comment, or take the reaction back. No refetch of every query:
+ * the caller writes the answer (the comment's reactions) into the issue's
+ * cache entry itself. A refusal rejects (ApiError, with its code).
+ */
+export async function addCommentReaction(body: Body<"add-comment-reaction">) {
+  return parseResponse(
+    routes["add-comment-reaction"].$post({ json: body }, NO_REFETCH)
+  );
+}
+
+export async function removeCommentReaction(
+  body: Body<"remove-comment-reaction">
+) {
+  return parseResponse(
+    routes["remove-comment-reaction"].$post({ json: body }, NO_REFETCH)
+  );
+}
+
 export async function createIssue(data: Body<"create-issue">["data"]) {
   return orFailure(
     () => parseResponse(routes["create-issue"].$post({ json: { data } })),

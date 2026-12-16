@@ -2334,7 +2334,8 @@
     "jiraNotConnected": "اربط Jira أولًا: لا يوجد اتصال بـ Jira للتحقق من هذا المعرّف.",
     "jiraAccountUnknown": "لا يوجد في Jira حساب بهذا المعرّف.",
     "jiraAccountCheckFailed": "تعذّر الوصول إلى Jira للتحقق من هذا المعرّف. حاول مرة أخرى.",
-    "jiraAccountUpdated": "تم تحديث حساب Jira"
+    "jiraAccountUpdated": "تم تحديث حساب Jira",
+    "invalidEmoji": "يجب أن يكون التفاعل رمزًا تعبيريًا واحدًا بالضبط."
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -2749,7 +2750,11 @@
     "replyTo": "الرد على {name}",
     "replies": "{count, plural, zero {لا ردود} one {رد واحد} two {ردّان} few {# ردود} many {# ردًا} other {# رد}}",
     "showReplies": "{count, plural, zero {لا ردود أخرى} one {عرض رد واحد آخر} two {عرض ردّين آخرين} few {عرض # ردود أخرى} many {عرض # ردًا آخر} other {عرض # رد آخر}}",
-    "replyPlaceholder": "اكتب ردًا…"
+    "replyPlaceholder": "اكتب ردًا…",
+    "addReaction": "إضافة تفاعل",
+    "reactedBy": "تفاعل {names} بـ {emoji}",
+    "reactions": "التفاعلات",
+    "reactionFailed": "تعذّر حفظ التفاعل."
   },
   "environmentKinds": {
     "dev": "تطوير",
@@ -5375,7 +5380,9 @@
       "create_jira_connection": "إضافة موقع Jira",
       "update_jira_connection": "تغيير موقع Jira",
       "delete_jira_connection": "حذف موقع Jira",
-      "test_jira_connection": "اختبار بيانات اعتماد Jira"
+      "test_jira_connection": "اختبار بيانات اعتماد Jira",
+      "add_comment_reaction": "التفاعل مع تعليق",
+      "remove_comment_reaction": "إزالة تفاعل من تعليق"
     },
     "withheld": "{count, plural, zero {لم يُحجب أي ملف} one {حُجب ملف واحد (سري)} two {حُجب ملفان (سريان)} few {حُجبت # ملفات (سرية)} many {حُجب # ملفًا (سريًا)} other {حُجب # ملف (سري)}}",
     "drafts": "المسودات ({count})",
@@ -5906,7 +5913,9 @@
       "bulkDelete": "حذف مشكلات",
       "setStatus": "تغيير حالة مشكلة",
       "list": "عرض المشكلات",
-      "bulkUpdate": "تعديل مشكلات دفعة واحدة"
+      "bulkUpdate": "تعديل مشكلات دفعة واحدة",
+      "addReaction": "التفاعل مع تعليق",
+      "removeReaction": "إزالة تفاعل من تعليق"
     },
     "savedViews": {
       "list": "عرض طرق العرض المحفوظة",
@@ -6316,5 +6325,10 @@
     "addFavorite": "إضافة إلى المفضلة",
     "removeFavorite": "إزالة من المفضلة",
     "favoriteFailed": "تعذّر تحديث المفضلة."
+  },
+  "emojiPicker": {
+    "search": "ابحث عن رمز تعبيري",
+    "empty": "لم يُعثر على رموز تعبيرية.",
+    "hint": "اختر رمزًا تعبيريًا…"
   }
 }

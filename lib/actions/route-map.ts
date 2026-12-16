@@ -48,6 +48,8 @@ export const routeActionMap: Readonly<Record<string, string>> = {
   // Labels are set through update_issue's labels field.
   "POST /api/labels/set-issue-labels": "issue.update",
   "POST /api/issues/add-comment": "issueComment.add",
+  "POST /api/issues/add-comment-reaction": "issues.addReaction",
+  "POST /api/issues/remove-comment-reaction": "issues.removeReaction",
   "POST /api/issues/set-issue-status": "issues.setStatus",
   "POST /api/issues/bulk-set-status": "issues.bulkUpdate",
   "POST /api/issues/bulk-set-assignee": "issues.bulkUpdate",

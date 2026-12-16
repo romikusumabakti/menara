@@ -276,6 +276,10 @@ function detailData(
       author: c.author ? personRef(c.author) : null,
       at: iso(c.createdAt),
       body: text(c.body, MAX_ISSUE_COMMENT_BYTES),
+      // Emoji with counts; `mine` = the person already reacted.
+      reactions: c.reactions?.length
+        ? c.reactions.map(({ emoji, count, mine }) => ({ emoji, count, mine }))
+        : null,
     })
   );
   const key = issueKey({

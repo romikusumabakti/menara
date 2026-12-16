@@ -2334,7 +2334,8 @@
     "jiraNotConnected": "Conecta Jira primero: no hay ninguna conexión de Jira con la que comprobar este ID.",
     "jiraAccountUnknown": "Jira no tiene ninguna cuenta con este ID.",
     "jiraAccountCheckFailed": "No se pudo contactar con Jira para comprobar este ID. Inténtalo de nuevo.",
-    "jiraAccountUpdated": "Cuenta de Jira actualizada"
+    "jiraAccountUpdated": "Cuenta de Jira actualizada",
+    "invalidEmoji": "Una reacción debe ser exactamente un emoji."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -2749,7 +2750,11 @@
     "replyTo": "Responder a {name}",
     "replies": "{count, plural, one {# respuesta} other {# respuestas}}",
     "showReplies": "{count, plural, one {Mostrar # respuesta más} other {Mostrar # respuestas más}}",
-    "replyPlaceholder": "Escribe una respuesta…"
+    "replyPlaceholder": "Escribe una respuesta…",
+    "addReaction": "Añadir reacción",
+    "reactedBy": "{count, plural, one {{names} reaccionó con {emoji}} other {{names} reaccionaron con {emoji}}}",
+    "reactions": "Reacciones",
+    "reactionFailed": "No se pudo guardar la reacción."
   },
   "environmentKinds": {
     "dev": "Dev",
@@ -5375,7 +5380,9 @@
       "create_jira_connection": "Añadir un sitio de Jira",
       "update_jira_connection": "Cambiar un sitio de Jira",
       "delete_jira_connection": "Eliminar un sitio de Jira",
-      "test_jira_connection": "Probar credenciales de Jira"
+      "test_jira_connection": "Probar credenciales de Jira",
+      "add_comment_reaction": "Reaccionar a un comentario",
+      "remove_comment_reaction": "Quitar una reacción de un comentario"
     },
     "withheld": "{count, plural, one {# archivo ocultado (secreto)} other {# archivos ocultados (secretos)}}",
     "drafts": "Borradores ({count})",
@@ -5906,7 +5913,9 @@
       "bulkDelete": "Eliminar incidencias",
       "setStatus": "Cambiar el estado de una incidencia",
       "list": "Listar incidencias",
-      "bulkUpdate": "Cambiar incidencias en bloque"
+      "bulkUpdate": "Cambiar incidencias en bloque",
+      "addReaction": "Reaccionar a un comentario",
+      "removeReaction": "Quitar una reacción de un comentario"
     },
     "savedViews": {
       "list": "Listar vistas guardadas",
@@ -6316,5 +6325,10 @@
     "addFavorite": "Añadir a favoritos",
     "removeFavorite": "Quitar de favoritos",
     "favoriteFailed": "No se pudieron actualizar tus favoritos."
+  },
+  "emojiPicker": {
+    "search": "Buscar emoji",
+    "empty": "No se encontraron emojis.",
+    "hint": "Elige un emoji…"
   }
 }

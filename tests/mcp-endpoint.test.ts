@@ -413,6 +413,8 @@ const WRITE_TOOLS = [
   "create_issue",
   "update_issue",
   "add_issue_comment",
+  "add_comment_reaction",
+  "remove_comment_reaction",
   "bulk_update_issues",
   "record_test_run",
   "create_document",
@@ -540,7 +542,12 @@ const SIGNED_IN_WRITE_TOOLS = [
 ];
 // What any role on a visible project may do (a viewer included): a disk
 // check of a server the project uses.
-const ANY_PROJECT_ROLE_WRITE_TOOLS = ["check_server_disk"];
+const ANY_PROJECT_ROLE_WRITE_TOOLS = [
+  "check_server_disk",
+  // A comment reaction needs only read access to the issue.
+  "add_comment_reaction",
+  "remove_comment_reaction",
+];
 // The org admins' strong writes: not in WRITE_TOOLS, which the
 // default engineer must be listed (they need integration:manage or
 // server:manage); checked for an admin below.

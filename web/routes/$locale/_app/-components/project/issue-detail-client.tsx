@@ -57,6 +57,7 @@ import { listTreeNodesQuery } from "@/web/api/knowledge";
 import { setIssueLabels } from "@/web/api/labels";
 import { recordTestRun, type TestRunRow } from "@/web/api/test-runs";
 import { CollapsibleDescription } from "./collapsible-description";
+import { CommentReactions } from "./comment-reactions";
 import { IssueCompactHeader } from "./issue-compact-header";
 import {
   IssueDatesLine,
@@ -1089,11 +1090,16 @@ function commentThreads(
   return roots.map((root) => ({ root, replies: replies.get(root.id) ?? [] }));
 }
 
-/** One comment: avatar, then a card with author, time, body and `action`. */
+/**
+ * One comment: avatar, then a card with author, time, body, `action` and
+ * the reactions row.
+ */
 function CommentItem({
+  issueId,
   comment,
   action,
 }: {
+  issueId: string;
   comment: IssueComment;
   action?: React.ReactNode;
 }) {
@@ -1128,6 +1134,11 @@ function CommentItem({
           lineBreaks
           content={comment.body}
           className="text-sm"
+        />
+        <CommentReactions
+          issueId={issueId}
+          commentId={comment.id}
+          reactions={comment.reactions}
         />
       </Card>
     </div>
@@ -1173,6 +1184,7 @@ function CommentThread({
   return (
     <li data-slot="comment-thread" className="flex flex-col gap-2">
       <CommentItem
+        issueId={issueId}
         comment={root}
         action={
           canEdit ? (
@@ -1214,7 +1226,7 @@ function CommentThread({
             >
               {shown.map((reply) => (
                 <li key={reply.id}>
-                  <CommentItem comment={reply} />
+                  <CommentItem issueId={issueId} comment={reply} />
                 </li>
               ))}
             </ul>

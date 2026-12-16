@@ -544,6 +544,35 @@ describe("get_issue", () => {
     ]);
   });
 
+  it("gives a comment's reactions as emoji, count and mine, without names", async () => {
+    const cores = fakeCores();
+    cores.getIssueDetail.mockResolvedValue(
+      detail({
+        comments: [
+          {
+            id: "c1",
+            parentId: null,
+            author: null,
+            createdAt: new Date("2026-11-03T00:00:00Z"),
+            body: "Root",
+            reactions: [
+              { emoji: "👍", count: 2, mine: true, names: ["Ada", "Bo"] },
+            ],
+          },
+        ],
+      })
+    );
+    const result = await getIssueTool(contextFor(cores), "BETA-45", null);
+    expect(result.ok && result.data.comments).toEqual([
+      {
+        id: "c1",
+        at: "2026-11-03T00:00:00Z",
+        body: "Root",
+        reactions: [{ emoji: "👍", count: 2, mine: true }],
+      },
+    ]);
+  });
+
   it("a Menara-only issue has no attachments", async () => {
     const cores = fakeCores();
     cores.getIssueDetail.mockResolvedValue(detail({ jiraKey: null }));

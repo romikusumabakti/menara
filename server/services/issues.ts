@@ -24,6 +24,7 @@ import { z } from "zod";
 import {
   type AccessScope,
   accessScopeFromSession,
+  can,
   requireProjectPermissionForAllIn,
   requireProjectPermissionIn,
   roleOn,
@@ -56,6 +57,7 @@ import {
   type IssuePriority,
   type IssueStatus,
   type IssueType,
+  issueCommentReactions,
   issueComments,
   issueLabels,
   issuePriorityEnum,
@@ -69,6 +71,7 @@ import {
   projects,
   users as userTable,
 } from "@/lib/db/schema";
+import { isSingleEmoji } from "@/lib/emoji";
 import { issueKey, parseIssueKey } from "@/lib/issue-key";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import {
@@ -106,6 +109,7 @@ import {
   issueStatusSchema,
   issueTypeSchema,
   issueUpdateSchema,
+  uuidSchema,
 } from "@/lib/validation";
 import { badRequest, CodedHTTPException } from "@/server/errors";
 import { getServerTranslator } from "@/server/i18n";
@@ -322,6 +326,57 @@ export type ReactionSummary = {
   names: string[];
 };
 
+/**
+ * The reactions on the comments `where` selects, per comment id, in one
+ * query: grouped by emoji in the order each emoji first appeared, reactors
+ * oldest first. A Menara user is named by their current name, a reactor
+ * mirrored from Jira (no user) by the display name kept with the row.
+ */
+async function reactionSummaries(
+  where: SQL,
+  viewerId: string
+): Promise<Map<string, ReactionSummary[]>> {
+  const rows = await db
+    .select({
+      commentId: issueCommentReactions.commentId,
+      emoji: issueCommentReactions.emoji,
+      userId: issueCommentReactions.userId,
+      userName: userTable.name,
+      displayName: issueCommentReactions.displayName,
+    })
+    .from(issueCommentReactions)
+    .innerJoin(
+      issueComments,
+      eq(issueComments.id, issueCommentReactions.commentId)
+    )
+    .leftJoin(userTable, eq(userTable.id, issueCommentReactions.userId))
+    .where(where)
+    .orderBy(
+      asc(issueCommentReactions.createdAt),
+      asc(issueCommentReactions.id)
+    );
+  const byComment = new Map<string, Map<string, ReactionSummary>>();
+  for (const row of rows) {
+    const byEmoji =
+      byComment.get(row.commentId) ?? new Map<string, ReactionSummary>();
+    byComment.set(row.commentId, byEmoji);
+    const summary = byEmoji.get(row.emoji) ?? {
+      emoji: row.emoji,
+      count: 0,
+      mine: false,
+      names: [],
+    };
+    byEmoji.set(row.emoji, summary);
+    summary.count += 1;
+    if (row.userId !== null && row.userId === viewerId) summary.mine = true;
+    const name = row.userName ?? row.displayName;
+    if (name) summary.names.push(name);
+  }
+  return new Map(
+    [...byComment].map(([id, byEmoji]) => [id, [...byEmoji.values()]])
+  );
+}
+
 /** Resolve a single issue by its human key (`CMEM` + number) with its thread. */
 export async function getIssueDetail(
   projectKey: string,
@@ -409,11 +464,15 @@ export async function getIssueDetailFor(
         jiraStatusMap = link.statusMap;
       }
     }
+    const reactions = await reactionSummaries(
+      eq(issueComments.issueId, issue.id),
+      scope.userId
+    );
     return {
       ...withLabels,
       comments: issue.comments.map((c) => ({
         ...c,
-        reactions: [] as ReactionSummary[],
+        reactions: reactions.get(c.id) ?? [],
       })),
       parent,
       children,
@@ -590,6 +649,130 @@ async function replyRootId(
     throw new CodedHTTPException(404, "commentNotFound", t("commentNotFound"));
   }
   return parent.parentId ?? parent.id;
+}
+
+/** A refusal for a comment that is missing or the scope cannot see. */
+async function commentNotFound(): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(404, "commentNotFound", t("commentNotFound"));
+}
+
+/**
+ * The comment a reaction names, checked: `emoji` is one emoji (else a coded
+ * 400), and the comment exists on an issue the scope can read (on `issueId`,
+ * when the caller named the issue). A comment the scope cannot see answers
+ * exactly like a missing one, so the refusal never tells it exists.
+ */
+async function reactableComment(
+  scope: AccessScope,
+  commentId: string,
+  emoji: string,
+  issueId?: string
+): Promise<void> {
+  if (!isSingleEmoji(emoji)) {
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(400, "invalidEmoji", t("invalidEmoji"));
+  }
+  if (!uuidSchema.safeParse(commentId).success) return commentNotFound();
+  const [row] = await db
+    .select({ issueId: issueComments.issueId, projectId: issues.projectId })
+    .from(issueComments)
+    .innerJoin(issues, eq(issues.id, issueComments.issueId))
+    .where(eq(issueComments.id, commentId))
+    .limit(1);
+  if (
+    !row ||
+    (issueId !== undefined && row.issueId !== issueId) ||
+    !can(scope, row.projectId, { project: ["read"] })
+  ) {
+    return commentNotFound();
+  }
+}
+
+export type CommentReactionResult = {
+  success: true;
+  /** The comment's reactions after the change, as the viewer sees them. */
+  reactions: ReactionSummary[];
+};
+
+/**
+ * React to a comment with one emoji. Anyone who can read the issue may;
+ * adding the same emoji twice keeps one reaction. Menara-only (not mirrored to
+ * Jira), no notification and no activity row: a reaction is not news.
+ * `issueId` pins the comment to the issue an agent named.
+ */
+export async function addCommentReactionFor(
+  scope: AccessScope,
+  commentId: string,
+  emoji: string,
+  issueId?: string
+): Promise<CommentReactionResult> {
+  await reactableComment(scope, commentId, emoji, issueId);
+  await db
+    .insert(issueCommentReactions)
+    .values({ commentId, userId: scope.userId, emoji })
+    .onConflictDoNothing({
+      target: [
+        issueCommentReactions.commentId,
+        issueCommentReactions.userId,
+        issueCommentReactions.emoji,
+      ],
+      where: sql`${issueCommentReactions.userId} is not null`,
+    });
+  return commentReactions(commentId, scope.userId);
+}
+
+/** Take back one's own reaction; removing one that isn't there is a no-op. */
+export async function removeCommentReactionFor(
+  scope: AccessScope,
+  commentId: string,
+  emoji: string,
+  issueId?: string
+): Promise<CommentReactionResult> {
+  await reactableComment(scope, commentId, emoji, issueId);
+  await db
+    .delete(issueCommentReactions)
+    .where(
+      and(
+        eq(issueCommentReactions.commentId, commentId),
+        eq(issueCommentReactions.userId, scope.userId),
+        eq(issueCommentReactions.emoji, emoji)
+      )
+    );
+  return commentReactions(commentId, scope.userId);
+}
+
+async function commentReactions(
+  commentId: string,
+  viewerId: string
+): Promise<CommentReactionResult> {
+  const summaries = await reactionSummaries(
+    eq(issueCommentReactions.commentId, commentId),
+    viewerId
+  );
+  return { success: true, reactions: summaries.get(commentId) ?? [] };
+}
+
+export async function addCommentReaction(
+  commentId: string,
+  emoji: string
+): Promise<CommentReactionResult> {
+  return addCommentReactionFor(
+    await accessScopeFromSession(),
+    commentId,
+    emoji
+  );
+}
+
+export async function removeCommentReaction(
+  commentId: string,
+  emoji: string
+): Promise<CommentReactionResult> {
+  return removeCommentReactionFor(
+    await accessScopeFromSession(),
+    commentId,
+    emoji
+  );
 }
 
 /**

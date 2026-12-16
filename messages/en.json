@@ -2334,7 +2334,8 @@
     "jiraNotConnected": "Connect Jira first: there is no Jira connection to check this ID against.",
     "jiraAccountUnknown": "Jira has no account with this ID.",
     "jiraAccountCheckFailed": "Jira couldn't be reached to check this ID. Try again.",
-    "jiraAccountUpdated": "Jira account updated"
+    "jiraAccountUpdated": "Jira account updated",
+    "invalidEmoji": "A reaction must be exactly one emoji."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -2749,7 +2750,11 @@
     "replyTo": "Reply to {name}",
     "replies": "{count, plural, one {# reply} other {# replies}}",
     "showReplies": "{count, plural, one {Show # more reply} other {Show # more replies}}",
-    "replyPlaceholder": "Write a reply…"
+    "replyPlaceholder": "Write a reply…",
+    "addReaction": "Add reaction",
+    "reactedBy": "{names} reacted with {emoji}",
+    "reactions": "Reactions",
+    "reactionFailed": "Couldn't save the reaction."
   },
   "environmentKinds": {
     "dev": "Dev",
@@ -5375,7 +5380,9 @@
       "create_jira_connection": "Add a Jira site",
       "update_jira_connection": "Change a Jira site",
       "delete_jira_connection": "Delete a Jira site",
-      "test_jira_connection": "Test Jira credentials"
+      "test_jira_connection": "Test Jira credentials",
+      "add_comment_reaction": "React to a comment",
+      "remove_comment_reaction": "Remove a comment reaction"
     },
     "withheld": "{count, plural, one {# file withheld (secret)} other {# files withheld (secret)}}",
     "drafts": "Drafts ({count})",
@@ -5906,7 +5913,9 @@
       "bulkDelete": "Delete issues",
       "setStatus": "Set an issue status",
       "list": "List issues",
-      "bulkUpdate": "Change issues in bulk"
+      "bulkUpdate": "Change issues in bulk",
+      "addReaction": "React to a comment",
+      "removeReaction": "Remove a comment reaction"
     },
     "savedViews": {
       "list": "List saved views",
@@ -6316,5 +6325,10 @@
     "addFavorite": "Add to favorites",
     "removeFavorite": "Remove from favorites",
     "favoriteFailed": "Couldn't update your favorites."
+  },
+  "emojiPicker": {
+    "search": "Search emoji",
+    "empty": "No emoji found.",
+    "hint": "Select an emoji…"
   }
 }

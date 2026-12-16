@@ -898,6 +898,7 @@ describe("comments", () => {
     body: "**bold** and a [link](https://example.com/doc)\nnext line",
     createdAt: T0,
     jiraCommentId: null,
+    reactions: [],
   };
 
   it("renders a comment as markdown", async () => {

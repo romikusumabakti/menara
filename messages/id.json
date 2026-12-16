@@ -2334,7 +2334,8 @@
     "jiraNotConnected": "Hubungkan Jira dulu: belum ada koneksi Jira untuk memeriksa ID ini.",
     "jiraAccountUnknown": "Jira tidak punya akun dengan ID ini.",
     "jiraAccountCheckFailed": "Jira tidak dapat dihubungi untuk memeriksa ID ini. Coba lagi.",
-    "jiraAccountUpdated": "Akun Jira diperbarui"
+    "jiraAccountUpdated": "Akun Jira diperbarui",
+    "invalidEmoji": "Reaksi harus berupa tepat satu emoji."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -2749,7 +2750,11 @@
     "replyTo": "Balas {name}",
     "replies": "{count, plural, other {# balasan}}",
     "showReplies": "{count, plural, other {Tampilkan # balasan lagi}}",
-    "replyPlaceholder": "Tulis balasan…"
+    "replyPlaceholder": "Tulis balasan…",
+    "addReaction": "Tambah reaksi",
+    "reactedBy": "{names} memberi reaksi {emoji}",
+    "reactions": "Reaksi",
+    "reactionFailed": "Reaksi gagal disimpan."
   },
   "environmentKinds": {
     "dev": "Dev",
@@ -5375,7 +5380,9 @@
       "create_jira_connection": "Tambah situs Jira",
       "update_jira_connection": "Ubah situs Jira",
       "delete_jira_connection": "Hapus situs Jira",
-      "test_jira_connection": "Uji kredensial Jira"
+      "test_jira_connection": "Uji kredensial Jira",
+      "add_comment_reaction": "Beri reaksi pada komentar",
+      "remove_comment_reaction": "Hapus reaksi komentar"
     },
     "withheld": "{count, plural, other {# file disembunyikan (rahasia)}}",
     "drafts": "Draf ({count})",
@@ -5906,7 +5913,9 @@
       "bulkDelete": "Hapus beberapa issue",
       "setStatus": "Ubah status issue",
       "list": "Daftar issue",
-      "bulkUpdate": "Ubah beberapa issue sekaligus"
+      "bulkUpdate": "Ubah beberapa issue sekaligus",
+      "addReaction": "Beri reaksi pada komentar",
+      "removeReaction": "Hapus reaksi komentar"
     },
     "savedViews": {
       "list": "Daftar tampilan tersimpan",
@@ -6316,5 +6325,10 @@
     "addFavorite": "Tambahkan ke favorit",
     "removeFavorite": "Hapus dari favorit",
     "favoriteFailed": "Gagal memperbarui favorit Anda."
+  },
+  "emojiPicker": {
+    "search": "Cari emoji",
+    "empty": "Emoji tidak ditemukan.",
+    "hint": "Pilih emoji…"
   }
 }

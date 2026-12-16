@@ -105,6 +105,7 @@ const comment = (n: number) => ({
   body: `Comment number ${n}`,
   createdAt: T0,
   jiraCommentId: null,
+  reactions: [],
 });
 
 function issueFixture(over: Partial<Record<string, unknown>> = {}) {

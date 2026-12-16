@@ -28,11 +28,7 @@ const ERROR_CODES = new Set([
   "probeFailed",
 ]);
 type ErrorCode =
-  | "authFailed"
-  | "hostKeyMismatch"
-  | "unreachable"
-  | "timeout"
-  | "probeFailed";
+  "authFailed" | "hostKeyMismatch" | "unreachable" | "timeout" | "probeFailed";
 
 /**
  * The server's last disk check: every measured mount with the paths on it.

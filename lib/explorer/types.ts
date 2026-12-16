@@ -20,8 +20,7 @@ export type ExplorerEntry = {
 // S3 backend (browser fetches the store directly); SFTP leaves it undefined and
 // the caller must proxy through a route using readStream/writeStream.
 export type DownloadTarget =
-  | { kind: "presigned"; url: string }
-  | { kind: "proxy" };
+  { kind: "presigned"; url: string } | { kind: "proxy" };
 
 // Backend-neutral file operations. Implementations own credential handling and
 // path confinement (see normalizeS3Key / confineSftpPath). Every method takes a

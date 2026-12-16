@@ -68,8 +68,7 @@ import {
 import { createRunOrRefuse } from "@/server/services/teardown-runs";
 
 type BackupListResult =
-  | { success: true; data: BackupEntry[] }
-  | { success: false; error: string };
+  { success: true; data: BackupEntry[] } | { success: false; error: string };
 
 // Resolve the operation's target database. An omitted target (or one equal to
 // the environment's configured database) means the trusted "default database" and

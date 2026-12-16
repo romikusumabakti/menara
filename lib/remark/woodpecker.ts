@@ -182,9 +182,7 @@ const tokenPattern = (name: string) =>
   );
 
 type PipelineContent =
-  | string
-  | typeof FILE_TOO_LARGE
-  | typeof CUSTOM_UNREADABLE;
+  string | typeof FILE_TOO_LARGE | typeof CUSTOM_UNREADABLE;
 
 /**
  * The custom pipeline path's contents on one branch: a folder (ending in `/`)

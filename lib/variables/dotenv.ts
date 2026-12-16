@@ -39,8 +39,7 @@ export interface DotenvEntry {
 }
 
 export type DotenvResult =
-  | { entries: DotenvEntry[] }
-  | { error: { line: number } };
+  { entries: DotenvEntry[] } | { error: { line: number } };
 
 /** Thrown inside the parser; carries no text so none can leak. */
 class DotenvError extends Error {

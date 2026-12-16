@@ -10,11 +10,7 @@ import type { ServerRow } from "@/web/api/servers";
  * - key / password.
  */
 export type AccessState =
-  | "hostKeyChanged"
-  | "needsSetup"
-  | "keyNotVerified"
-  | "key"
-  | "password";
+  "hostKeyChanged" | "needsSetup" | "keyNotVerified" | "key" | "password";
 
 export function accessState(
   server: Pick<

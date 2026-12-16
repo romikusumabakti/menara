@@ -26,10 +26,7 @@ export type EditTableMeta = {
 export type BuiltEdit = { sql: string; params: unknown[] };
 
 export type GridEditReason =
-  | "noPrimaryKey"
-  | "keyMismatch"
-  | "unknownColumn"
-  | "noValues";
+  "noPrimaryKey" | "keyMismatch" | "unknownColumn" | "noValues";
 
 export class GridEditError extends Error {
   constructor(

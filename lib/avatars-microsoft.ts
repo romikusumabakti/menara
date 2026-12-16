@@ -3,11 +3,7 @@ import { storeAvatar } from "@/lib/avatars";
 import { db } from "@/lib/db";
 
 export type ImportResult =
-  | "imported"
-  | "unchanged"
-  | "skipped"
-  | "no_photo"
-  | "no_account";
+  "imported" | "unchanged" | "skipped" | "no_photo" | "no_account";
 
 const PHOTO_URL = "https://graph.microsoft.com/v1.0/me/photos/240x240/$value";
 

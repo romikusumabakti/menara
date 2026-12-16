@@ -14,10 +14,7 @@ export const MAX_PDF_BYTES = 15 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export type ImageMediaType =
-  | "image/png"
-  | "image/jpeg"
-  | "image/gif"
-  | "image/webp";
+  "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
 export type AttachmentFormat = "pdf" | "image" | "xlsx" | "unsupported";
 

@@ -37,21 +37,14 @@ import { resolveLink } from "./sync";
 
 /** The only fields Menara is allowed to write back. */
 export type PushableField =
-  | "title"
-  | "description"
-  | "status"
-  | "priority"
-  | "assignee";
+  "title" | "description" | "status" | "priority" | "assignee";
 
 export type PushResult =
   | { pushed: true; fields: PushableField[] }
   | { pushed: false; reason: "not-linked" | "push-disabled" | "conflict" };
 
 type PushFailureReason =
-  | "conflict"
-  | "no_transition"
-  | "ambiguous_transition"
-  | "no_matching_value";
+  "conflict" | "no_transition" | "ambiguous_transition" | "no_matching_value";
 
 /** Record a refused push in the activity log and tell the editor. */
 type ReportFailure = (

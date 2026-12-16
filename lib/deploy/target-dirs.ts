@@ -8,8 +8,7 @@ export type TargetDir = { kind: DeployTargetKind; deployDir: string };
 
 /** Why a target's dir may not sit where it is, among the machine's targets. */
 export type StaticRootConflict =
-  | "staticRootContainsTarget"
-  | "targetInsideStaticRoot";
+  "staticRootContainsTarget" | "targetInsideStaticRoot";
 
 /**
  * The conflict of a target's dir with the other targets on the same machine

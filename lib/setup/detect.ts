@@ -30,9 +30,7 @@ export type RepoPipeline =
   | { kind: "custom"; notifiesMenara: boolean };
 
 export type RepoDetectionIssue =
-  | "no_compose"
-  | "no_dockerfile"
-  | "compose_parse_error";
+  "no_compose" | "no_dockerfile" | "compose_parse_error";
 
 export type RepoDetection = {
   composeFile: string | null;

@@ -3,10 +3,7 @@
 // a risky action needs a fresh strong sign-in. A session with no recorded
 // method (null) counts as weak.
 export type SignInMethod =
-  | "password"
-  | "password+totp"
-  | "passkey"
-  | "microsoft";
+  "password" | "password+totp" | "passkey" | "microsoft";
 
 const STRONG: ReadonlySet<string> = new Set<SignInMethod>([
   "password+totp",

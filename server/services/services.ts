@@ -102,8 +102,7 @@ export async function getAllServiceStatusesFor(
 }
 
 export type ServiceLogsResult =
-  | { found: false }
-  | { found: true; output: string };
+  { found: false } | { found: true; output: string };
 
 const LOGS_TIMEOUT_MS = 20_000;
 

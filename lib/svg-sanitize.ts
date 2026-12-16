@@ -12,8 +12,7 @@ import createDOMPurify from "dompurify";
  */
 
 export type SanitizeSvgResult =
-  | { ok: true; svg: string }
-  | { ok: false; error: "invalid_svg" };
+  { ok: true; svg: string } | { ok: false; error: "invalid_svg" };
 
 // XML entity expansion and external entities: refused outright, never parsed.
 const DECLARATION = /<!(?:DOCTYPE|ENTITY)/i;

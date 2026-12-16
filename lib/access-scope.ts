@@ -69,9 +69,7 @@ export type OrgScope = Pick<AccessScope, "orgRole">;
 
 /** What a project-scoped check names: the project, or a row that belongs to one. */
 export type ProjectTarget =
-  | { projectId: string }
-  | { environmentId: string }
-  | { issueId: string };
+  { projectId: string } | { environmentId: string } | { issueId: string };
 
 // An HTTPException, so the app's onError answers it with a 403. Kept as its own
 // class so callers can still tell a denial apart from any other failure.

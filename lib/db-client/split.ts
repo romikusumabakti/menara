@@ -14,13 +14,7 @@ import type { DatabaseType } from "@/lib/services";
 // hold code the server runs, so their content is lexed as code.
 
 export type SqlTokenKind =
-  | "word"
-  | "string"
-  | "quoted"
-  | "comment"
-  | "space"
-  | "punct"
-  | "other";
+  "word" | "string" | "quoted" | "comment" | "space" | "punct" | "other";
 
 export type SqlToken = {
   kind: SqlTokenKind;

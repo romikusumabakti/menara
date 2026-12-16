@@ -30,9 +30,7 @@ function channel(): FakeChannel {
 }
 
 type ForwardAnswer =
-  | { ok: true }
-  | { ok: false; reason: number }
-  | { hang: true };
+  { ok: true } | { ok: false; reason: number } | { hang: true };
 
 function fakeSsh(opts: {
   inspect?: string[];

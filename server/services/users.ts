@@ -782,8 +782,7 @@ export async function bulkDeleteUsers(ids: string[]): Promise<BulkUsersResult> {
 }
 
 export type BulkInvitationsResult =
-  | { success: true; revoked: number }
-  | { success: false; message: string };
+  { success: true; revoked: number } | { success: false; message: string };
 
 export async function bulkRevokeInvitationsFor(
   scope: AccessScope,

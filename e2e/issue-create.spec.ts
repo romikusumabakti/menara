@@ -337,3 +337,40 @@ test("New issue expands, keeps the form and remembers the size", async ({
   await expect(dialog).toBeVisible();
   expect(await width()).toBeLessThan(800);
 });
+
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 1920, height: 1080 },
+]) {
+  test(`expanded New issue: the description editor fills the dialog at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    const key = `X${Date.now().toString(36).slice(-6).toUpperCase()}`;
+    await createProject(page, key);
+    await page.setViewportSize(viewport);
+    await page.goto(`/en/${key}/issues`);
+
+    await page.getByRole("button", { name: "New issue" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "New issue" });
+    await dialog.getByRole("button", { name: "Expand" }).click();
+    const editor = dialog.locator(".ProseMirror");
+    await expect(editor).toBeVisible();
+
+    const gaps = await dialog.evaluate((el) => {
+      const prose = el.querySelector(".ProseMirror") as HTMLElement;
+      const chips = el.querySelector('[role="group"]') as HTMLElement;
+      const body = prose.closest(".overflow-y-auto") as HTMLElement;
+      return {
+        // From the editing surface down to the chip row above the footer.
+        gap:
+          chips.getBoundingClientRect().top -
+          prose.getBoundingClientRect().bottom,
+        // One scrollbar at most: an empty description must not overflow.
+        bodyOverflow: body.scrollHeight - body.clientHeight,
+      };
+    });
+    expect(gaps.gap).toBeGreaterThanOrEqual(0);
+    expect(gaps.gap).toBeLessThanOrEqual(24);
+    expect(gaps.bodyOverflow).toBeLessThanOrEqual(1);
+  });
+}

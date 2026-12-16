@@ -173,7 +173,7 @@ let seedCounter = 0;
  */
 export async function seedDatabaseEnvironment(
   page: Page
-): Promise<{ key: string; slug: string }> {
+): Promise<{ key: string; slug: string; id: string }> {
   seedCounter += 1;
   const key = `DC${SEED_RUN.slice(0, 3)}${seedCounter}`.toUpperCase();
   const request = page.request;
@@ -218,8 +218,8 @@ export async function seedDatabaseEnvironment(
     },
   });
   expect(env.ok()).toBe(true);
-  const body = (await env.json()) as { data: { slug: string } };
-  return { key, slug: body.data.slug };
+  const body = (await env.json()) as { data: { id: string; slug: string } };
+  return { key, slug: body.data.slug, id: body.data.id };
 }
 
 /**

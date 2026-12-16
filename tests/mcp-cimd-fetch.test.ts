@@ -67,19 +67,20 @@ vi.mock("node:https", async (importOriginal) => {
   ) => {
     const req = new EventEmitter() as EventEmitter & { end: () => void };
     req.end = () => {
-      let pinned: Address[] = [];
-      let legacyPinned = "";
-      options.lookup(url.hostname, { all: true }, (_e, addresses) => {
-        pinned = addresses as Address[];
-      });
-      options.lookup(url.hostname, {}, (_e, address) => {
-        legacyPinned = address as string;
-      });
-      net.requests.push({
+      const record = {
         url: url.href,
         servername: options.servername,
-        pinned,
-        legacyPinned,
+        pinned: [] as Address[],
+        legacyPinned: "",
+      };
+      net.requests.push(record);
+      // The pinned lookup answers on a later tick, as dns.lookup does, so the
+      // record is filled in when the callbacks run, before the fetch settles.
+      options.lookup(url.hostname, { all: true }, (_e, addresses) => {
+        record.pinned = addresses as Address[];
+      });
+      options.lookup(url.hostname, {}, (_e, address) => {
+        record.legacyPinned = address as string;
       });
       const abort = () => req.emit("error", new Error("aborted"));
       options.signal?.addEventListener("abort", abort, { once: true });
@@ -187,6 +188,8 @@ describe("fetchClientMetadataSafely", () => {
       .mockResolvedValueOnce([PUBLIC])
       .mockResolvedValueOnce([{ address: "127.0.0.1", family: 4 }]);
     await fetchClientMetadataSafely(URL_OK);
+    // Let the pinned lookup's next-tick callbacks run.
+    await new Promise((resolve) => setImmediate(resolve));
     expect(net.lookup).toHaveBeenCalledTimes(1);
     expect(net.requests).toEqual([
       {

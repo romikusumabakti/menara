@@ -15,8 +15,7 @@ export type PdfWorkerRequest = {
   maxPages: number;
 };
 export type PdfWorkerResponse =
-  | { ok: true; text: string; truncated: boolean }
-  | { ok: false };
+  { ok: true; text: string; truncated: boolean } | { ok: false };
 
 self.onmessage = async (event: MessageEvent<PdfWorkerRequest>) => {
   const { bytes, maxChars, maxPages } = event.data;

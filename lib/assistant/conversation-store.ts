@@ -49,11 +49,7 @@ import type { AssistantPart } from "./turn-parts";
  */
 
 export type MessageStatus =
-  | "queued"
-  | "streaming"
-  | "done"
-  | "failed"
-  | "awaiting_approval";
+  "queued" | "streaming" | "done" | "failed" | "awaiting_approval";
 
 /** The longest conversation title, taken from the first message. */
 export const TITLE_MAX_CHARS = 80;

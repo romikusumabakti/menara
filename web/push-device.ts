@@ -159,11 +159,7 @@ function isTaken(error: unknown): boolean {
 export type DevicePushSupport = "supported" | "unsupported" | "ios-install";
 /** What "This device" shows. `off`: can subscribe, is not subscribed. */
 export type DevicePushState =
-  | "unsupported"
-  | "ios-install"
-  | "denied"
-  | "off"
-  | "on";
+  "unsupported" | "ios-install" | "denied" | "off" | "on";
 
 /**
  * iPhone, iPod and iPad, including iPadOS, which reports itself as a Mac but

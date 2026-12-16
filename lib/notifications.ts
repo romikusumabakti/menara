@@ -25,8 +25,7 @@ type RunKind = (typeof runKindEnum.enumValues)[number];
  * (disk) only to a holder of one of the job roles.
  */
 export type NotificationAudience =
-  | { projectId: string }
-  | { orgRoles: readonly OrgRole[] };
+  { projectId: string } | { orgRoles: readonly OrgRole[] };
 
 /** How long the bus and the queue may take before a row is left as is. */
 const DELIVERY_WAIT_MS = 3_000;

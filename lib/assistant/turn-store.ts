@@ -39,11 +39,7 @@ export type TurnHistoryMessage = {
 };
 
 type MessageStatus =
-  | "queued"
-  | "streaming"
-  | "done"
-  | "failed"
-  | "awaiting_approval";
+  "queued" | "streaming" | "done" | "failed" | "awaiting_approval";
 
 export type TurnContext = {
   messageId: string;

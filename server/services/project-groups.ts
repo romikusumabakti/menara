@@ -37,10 +37,7 @@ export type ProjectGroupSummary = Pick<ProjectGroup, "id" | "name" | "rank"> & {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 type GroupRefusal =
-  | "groupNameTaken"
-  | "groupNotFound"
-  | "groupMergeSelf"
-  | "groupReorderInvalid";
+  "groupNameTaken" | "groupNotFound" | "groupMergeSelf" | "groupReorderInvalid";
 
 const STATUS: Record<GroupRefusal, ContentfulStatusCode> = {
   groupNameTaken: 409,

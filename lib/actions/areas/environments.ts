@@ -105,8 +105,7 @@ const ENVIRONMENT_UPDATE = project({ environment: ["update"] });
 const DEPLOY_CONFIGURE = project({ deploy: ["configure"] });
 
 type StrongSpec<In> =
-  | boolean
-  | ((input: In, env?: Pick<TargetEnvironment, "kind">) => boolean);
+  boolean | ((input: In, env?: Pick<TargetEnvironment, "kind">) => boolean);
 
 type EnvSpec<I extends z.ZodType<Where>, O> = {
   id: `${string}.${string}`;

@@ -31,11 +31,7 @@ import { HostKeyMismatchError } from "@/lib/ssh-connect";
  * viewers who may not see how Menara signs in (lib/server-view#toSafeServer).
  */
 export type DiskCheckError =
-  | "authFailed"
-  | "hostKeyMismatch"
-  | "unreachable"
-  | "timeout"
-  | "probeFailed";
+  "authFailed" | "hostKeyMismatch" | "unreachable" | "timeout" | "probeFailed";
 
 const READY_TIMEOUT_MS = 5_000;
 const STEP_TIMEOUT_MS = 30_000;

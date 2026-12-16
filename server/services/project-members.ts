@@ -129,8 +129,7 @@ async function memberNames(projectId: string, userId: string) {
 
 /** What the member cores answer: done, or why not (an actionErrors key). */
 export type MemberOutcome =
-  | { ok: true }
-  | { ok: false; error: "invalidInput" | "errorGeneric" };
+  { ok: true } | { ok: false; error: "invalidInput" | "errorGeneric" };
 
 type MemberInput = { projectId: string; userId: string };
 

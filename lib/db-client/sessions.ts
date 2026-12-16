@@ -73,11 +73,7 @@ export type SessionKey = Pick<
 export type OpenedConnection = { handle: DbHandle; release(): void };
 
 export type TransactionEndReason =
-  | "user"
-  | "idle"
-  | "sessionClosed"
-  | "error"
-  | "connectionLost";
+  "user" | "idle" | "sessionClosed" | "error" | "connectionLost";
 
 /** Rows of a result past its first page, kept for "load more". */
 export type BufferedResult = {

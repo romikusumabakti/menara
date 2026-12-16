@@ -47,9 +47,7 @@ const SNAPSHOT_DIR_PATTERN = /^[0-9a-f]{7,64}$/;
 const TEMP_DIR_PATTERN = /^[0-9a-f]{7,64}\.tmp-[0-9a-f-]+$/;
 
 export type SnapshotUnavailableReason =
-  | "no-connection"
-  | "unsupported-forge"
-  | "no-credentials";
+  "no-connection" | "unsupported-forge" | "no-credentials";
 
 /** The source cannot be downloaded; the agent reports the component as unavailable. */
 export class SnapshotUnavailableError extends Error {

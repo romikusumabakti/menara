@@ -38,8 +38,7 @@ type Own = Pick<AccessScope, "userId">;
 /** Why an own-profile core refused its input; the wrappers word it. */
 export type ProfileRefusal = "invalidInput" | "nameTaken" | "statusExpired";
 export type ProfileOutcome =
-  | { ok: true }
-  | { ok: false; error: ProfileRefusal };
+  { ok: true } | { ok: false; error: ProfileRefusal };
 
 const done: ProfileOutcome = { ok: true };
 const refused = (error: ProfileRefusal): ProfileOutcome => ({

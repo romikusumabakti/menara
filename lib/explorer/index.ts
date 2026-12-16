@@ -15,8 +15,7 @@ export type { ExplorerEntry, StorageBackend } from "./types";
 // (same discipline as JobMap in lib/queue.ts). An S3 source is an
 // environment's one object storage (environment_storage).
 export type ExplorerSource =
-  | { kind: "s3"; environmentId: string }
-  | { kind: "sftp"; serverId: string };
+  { kind: "s3"; environmentId: string } | { kind: "sftp"; serverId: string };
 
 // Resolve a source to a live backend, loading and injecting credentials from
 // the DB. Returns null when the environment has no storage or the server no

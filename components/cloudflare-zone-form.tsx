@@ -29,8 +29,7 @@ import {
 } from "@/web/api/tunnels";
 
 type Mode =
-  | { type: "create" }
-  | { type: "edit"; zone: Serialized<SafeCloudflareZone> };
+  { type: "create" } | { type: "edit"; zone: Serialized<SafeCloudflareZone> };
 
 type TestState =
   | { kind: "idle" }

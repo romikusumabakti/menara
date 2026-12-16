@@ -27,8 +27,7 @@ export function baseEnvSlug(name: string): string {
 }
 
 export type EnvSlugProblem =
-  | "environmentSlugInvalid"
-  | "environmentSlugReserved";
+  "environmentSlugInvalid" | "environmentSlugReserved";
 
 /**
  * Why `slug` can't be an environment's URL name on its own (an actionErrors

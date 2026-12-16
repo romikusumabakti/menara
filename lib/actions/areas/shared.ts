@@ -165,10 +165,7 @@ export function urlForApproval(url: string): string {
  * (a URL without its credentials).
  */
 export type SummaryValue =
-  | "plain"
-  | "text"
-  | "secret"
-  | ((value: string) => string);
+  "plain" | "text" | "secret" | ((value: string) => string);
 
 /**
  * The new value of every listed field the input sets, as an approval shows

@@ -116,8 +116,7 @@ export const teardownStepSpecSchema: z.ZodType<TeardownStepSpec> =
   ]) as z.ZodType<TeardownStepSpec>;
 
 export type TeardownPlan =
-  | { steps: TeardownStepSpec[] }
-  | { refusal: TeardownRefusal };
+  { steps: TeardownStepSpec[] } | { refusal: TeardownRefusal };
 
 /**
  * The ordered steps that delete an environment: check each stack, archive

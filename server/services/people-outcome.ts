@@ -35,8 +35,7 @@ export type PeopleRefused = {
 
 /** A core's answer: its result on success, else the refusal. */
 export type PeopleOutcome<T extends object = object> =
-  | ({ ok: true } & T)
-  | PeopleRefused;
+  ({ ok: true } & T) | PeopleRefused;
 
 export const refusedPeople = (
   error: PeopleRefusal,

@@ -98,9 +98,7 @@ export const provisioningStepSpecSchema: z.ZodType<ProvisioningStepSpec> =
   ]);
 
 export type ProvisioningPlanErrorCode =
-  | "missing_db_fields"
-  | "missing_entry_port"
-  | "no_targets";
+  "missing_db_fields" | "missing_entry_port" | "no_targets";
 
 export class ProvisioningPlanError extends Error {
   constructor(readonly code: ProvisioningPlanErrorCode) {

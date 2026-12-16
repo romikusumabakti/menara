@@ -1,9 +1,5 @@
 export type SectionName =
-  | "server"
-  | "database"
-  | "variables"
-  | "domain"
-  | "deploy";
+  "server" | "database" | "variables" | "domain" | "deploy";
 
 /**
  * The section whose fields a setup issue's path belongs to, if any. Shared by

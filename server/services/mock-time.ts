@@ -731,8 +731,7 @@ export type MockTimeChange =
   | { action: "reset" };
 
 export type MockTimeOutcome =
-  | { mode: "native"; clock: ClockState }
-  | { mode: "legacy"; runId: string };
+  { mode: "native"; clock: ClockState } | { mode: "legacy"; runId: string };
 
 /**
  * Changes an environment's mock time for a scope (an MCP token's). Native or

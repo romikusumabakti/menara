@@ -227,8 +227,7 @@ export async function getDownloadTarget(
 // withheld path is refused before any I/O, the cap is AGENT_MAX_TEXT_BYTES,
 // and credential lines come back replaced (`redacted` counts them).
 type ReadTextResult =
-  | { success: true; content: string; eol: Eol; redacted?: number }
-  | Refusal;
+  { success: true; content: string; eol: Eol; redacted?: number } | Refusal;
 
 export async function readFileTextFor(
   scope: AccessScope,

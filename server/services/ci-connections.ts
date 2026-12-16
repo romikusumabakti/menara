@@ -225,10 +225,7 @@ export type CiConnectionCheck = {
   forgeCode: ForgeCheckCode | null;
 };
 type CiCheckCode =
-  | "ciTokenMissing"
-  | "ciTokenRejected"
-  | "ciUnreachable"
-  | "ciFailed";
+  "ciTokenMissing" | "ciTokenRejected" | "ciUnreachable" | "ciFailed";
 type ForgeCheckCode =
   | "forgeCredentialsRejected"
   | "forgeUnreachable"

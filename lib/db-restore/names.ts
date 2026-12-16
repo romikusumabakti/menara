@@ -143,11 +143,7 @@ export function isReservedFor(
 }
 
 export type RestoreArtifactKind =
-  | "previous"
-  | "restoring"
-  | "swapping"
-  | "retiring"
-  | "safetyDump";
+  "previous" | "restoring" | "swapping" | "retiring" | "safetyDump";
 
 const ARTIFACTS: [RestoreArtifactKind, RegExp][] = [
   ["previous", /^(.+)__previous$/s],

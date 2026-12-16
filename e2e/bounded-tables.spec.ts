@@ -325,12 +325,23 @@ test("SQL tab: the results fill the height and only the rows scroll", async ({
 
   const grid = page.locator('[data-slot="table-container"]').first();
   const small = (await grid.boundingBox())?.height ?? 0;
-  expect(small).toBeGreaterThan(50);
+  expect(small).toBeGreaterThanOrEqual(200);
 
   await page.setViewportSize({ width: 1280, height: 1080 });
   await expect
     .poll(async () => (await grid.boundingBox())?.height ?? 0)
-    .toBeGreaterThan(small + 200);
+    .toBeGreaterThan(small + 100);
+  await expectNoPageScroll(page);
+
+  // The handle between the editor and the results: ArrowDown grows the
+  // editor.
+  const editorBox = page.locator('[data-slot="resizable-panel"]').first();
+  const before = (await editorBox.boundingBox())?.height ?? 0;
+  await page.getByRole("separator", { name: /Resize the editor/ }).focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
+  await expect
+    .poll(async () => (await editorBox.boundingBox())?.height ?? 0)
+    .toBeGreaterThan(before);
   await expectNoPageScroll(page);
 
   // The grid scrolls inside; the page does not.

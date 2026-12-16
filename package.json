@@ -115,6 +115,7 @@
     "react-dom": "19.3.1",
     "react-email": "^6.11.20",
     "react-hook-form": "^7.93.0",
+    "react-resizable-panels": "4.27.4",
     "reflect-metadata": "^0.2.2",
     "rehype-slug": "^6.0.0",
     "remark-breaks": "^4.0.0",

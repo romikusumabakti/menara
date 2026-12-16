@@ -875,6 +875,7 @@
       "cancel": "Batalkan",
       "running": "Sedang berjalan…",
       "shortcutHint": "Ctrl+Enter atau ⌘+Enter menjalankan semua",
+      "resizeEditor": "Ubah ukuran editor dan hasil",
       "transactionOpen": "Ada transaksi terbuka di sesi ini. Akhiri dengan COMMIT atau ROLLBACK; setelah 5 menit tanpa aktivitas transaksi di-rollback.",
       "noResults": "Jalankan kueri untuk melihat hasilnya di sini.",
       "openOverTitle": "Ganti teks editor?",

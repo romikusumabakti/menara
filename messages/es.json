@@ -875,6 +875,7 @@
       "cancel": "Cancelar",
       "running": "Ejecutando…",
       "shortcutHint": "Ctrl+Enter o ⌘+Enter ejecuta todo",
+      "resizeEditor": "Cambiar el tamaño del editor y de los resultados",
       "transactionOpen": "Hay una transacción abierta en esta sesión. Termínala con COMMIT o ROLLBACK; tras 5 minutos de inactividad se revierte.",
       "noResults": "Ejecuta una consulta para ver aquí sus resultados.",
       "openOverTitle": "¿Reemplazar el texto del editor?",

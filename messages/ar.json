@@ -875,6 +875,7 @@
       "cancel": "إلغاء",
       "running": "قيد التشغيل…",
       "shortcutHint": "Ctrl+Enter أو ⌘+Enter لتشغيل الكل",
+      "resizeEditor": "تغيير حجم المحرر والنتائج",
       "transactionOpen": "توجد معاملة مفتوحة في هذه الجلسة. أنهِها بـ COMMIT أو ROLLBACK؛ بعد 5 دقائق من الخمول يُتراجع عنها.",
       "noResults": "شغّل استعلامًا لترى نتائجه هنا.",
       "openOverTitle": "استبدال نص المحرر؟",

@@ -875,6 +875,7 @@
       "cancel": "取消",
       "running": "正在运行…",
       "shortcutHint": "Ctrl+Enter 或 ⌘+Enter 运行全部",
+      "resizeEditor": "调整编辑器和结果的大小",
       "transactionOpen": "此会话中有一个未结束的事务。请用 COMMIT 或 ROLLBACK 结束它；空闲 5 分钟后会自动回滚。",
       "noResults": "运行查询后，结果会显示在这里。",
       "openOverTitle": "替换编辑器中的文本？",

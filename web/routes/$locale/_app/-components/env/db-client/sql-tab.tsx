@@ -8,10 +8,17 @@ import {
   TextCursorInput,
 } from "lucide-react";
 import * as React from "react";
+import { useDefaultLayout } from "react-resizable-panels";
 import { useTranslations } from "use-intl";
 import { DatabasePicker } from "@/components/database-picker";
 import { Button } from "@/components/ui/button";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import type { EnvironmentKind } from "@/lib/actions/types";
 import { dbClientOffersDatabase } from "@/lib/db-client/access";
 import type { DatabaseType } from "@/lib/services";
@@ -116,6 +123,13 @@ function SqlWorkspace({
   access: DbClientAccessView;
 }) {
   const t = useTranslations("databases.sql");
+  // The `md` breakpoint: from there the editor and the results share the
+  // height in a resizable split; below it they stack at fixed heights.
+  const bounded = useMediaQuery("(min-width: 48rem)");
+  const split = useDefaultLayout({
+    id: "menara:sql-split",
+    panelIds: ["editor", "results"],
+  });
   const errorText = useDbClientErrorText();
   const engine = access.engine as DatabaseType;
   const target = React.useMemo(
@@ -274,89 +288,207 @@ function SqlWorkspace({
         </div>
       </div>
 
-      <div className="h-56 min-h-32 shrink-0 resize-y overflow-hidden rounded-lg border">
-        <SqlEditor
-          ref={editor}
-          value={script}
-          onChange={setScript}
-          engine={engine}
-          database={database}
-          schema={schema}
-          onRunAll={runAll}
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          disabled={running || script.trim() === ""}
-          aria-keyshortcuts="Control+Enter Meta+Enter"
-          onClick={runAll}
+      {bounded ? (
+        <ResizablePanelGroup
+          id="menara:sql-split"
+          orientation="vertical"
+          className="min-h-0 flex-1"
+          defaultLayout={split.defaultLayout}
+          onLayoutChanged={split.onLayoutChanged}
         >
-          <Play data-icon="inline-start" />
-          {t("runAll")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={running || script.trim() === ""}
-          onClick={runSelection}
-        >
-          <SquareDashedText data-icon="inline-start" />
-          {t("runSelection")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={running || script.trim() === ""}
-          onClick={runStatement}
-        >
-          <TextCursorInput data-icon="inline-start" />
-          {t("runStatement")}
-        </Button>
-        {running ? (
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            disabled={canceling}
-            onClick={() => void cancel()}
-          >
-            <Square data-icon="inline-start" />
-            {t("cancel")}
-          </Button>
-        ) : null}
-        <span className="ms-auto text-xs text-muted-foreground">
-          {running ? t("running") : t("shortcutHint")}
-        </span>
-      </div>
+          <ResizablePanel id="editor" defaultSize="22%" minSize="20%">
+            <div className="h-full pb-3">
+              <div
+                className={
+                  bounded
+                    ? "h-full overflow-hidden rounded-lg border"
+                    : "h-56 min-h-32 shrink-0 resize-y overflow-hidden rounded-lg border"
+                }
+              >
+                <SqlEditor
+                  ref={editor}
+                  value={script}
+                  onChange={setScript}
+                  engine={engine}
+                  database={database}
+                  schema={schema}
+                  onRunAll={runAll}
+                />
+              </div>
+            </div>
+          </ResizablePanel>
+          <ResizableHandle aria-label={t("resizeEditor")} />
+          <ResizablePanel id="results" defaultSize="78%" minSize="25%">
+            <div className="flex h-full min-h-0 flex-col gap-3 pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={running || script.trim() === ""}
+                  aria-keyshortcuts="Control+Enter Meta+Enter"
+                  onClick={runAll}
+                >
+                  <Play data-icon="inline-start" />
+                  {t("runAll")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={running || script.trim() === ""}
+                  onClick={runSelection}
+                >
+                  <SquareDashedText data-icon="inline-start" />
+                  {t("runSelection")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={running || script.trim() === ""}
+                  onClick={runStatement}
+                >
+                  <TextCursorInput data-icon="inline-start" />
+                  {t("runStatement")}
+                </Button>
+                {running ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={canceling}
+                    onClick={() => void cancel()}
+                  >
+                    <Square data-icon="inline-start" />
+                    {t("cancel")}
+                  </Button>
+                ) : null}
+                <span className="ms-auto text-xs text-muted-foreground">
+                  {running ? t("running") : t("shortcutHint")}
+                </span>
+              </div>
 
-      {refusal ? (
-        <DbClientAlert>
-          <p>{refusal}</p>
-        </DbClientAlert>
-      ) : null}
+              {refusal ? (
+                <DbClientAlert>
+                  <p>{refusal}</p>
+                </DbClientAlert>
+              ) : null}
 
-      {outcome?.run.inTransaction ? (
-        <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          {t("transactionOpen")}
-        </p>
-      ) : null}
+              {outcome?.run.inTransaction ? (
+                <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                  {t("transactionOpen")}
+                </p>
+              ) : null}
 
-      {outcome ? (
-        <SqlResults
-          key={outcome.run.runId}
-          target={target}
-          script={outcome.script}
-          run={outcome.run}
-          login={access.login}
-          engine={engine}
-        />
+              {outcome ? (
+                <SqlResults
+                  key={outcome.run.runId}
+                  target={target}
+                  script={outcome.script}
+                  run={outcome.run}
+                  login={access.login}
+                  engine={engine}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {t("noResults")}
+                </p>
+              )}
+            </div>
+          </ResizablePanel>
+        </ResizablePanelGroup>
       ) : (
-        <p className="text-sm text-muted-foreground">{t("noResults")}</p>
+        <>
+          <div
+            className={
+              bounded
+                ? "h-full overflow-hidden rounded-lg border"
+                : "h-56 min-h-32 shrink-0 resize-y overflow-hidden rounded-lg border"
+            }
+          >
+            <SqlEditor
+              ref={editor}
+              value={script}
+              onChange={setScript}
+              engine={engine}
+              database={database}
+              schema={schema}
+              onRunAll={runAll}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              disabled={running || script.trim() === ""}
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              onClick={runAll}
+            >
+              <Play data-icon="inline-start" />
+              {t("runAll")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={running || script.trim() === ""}
+              onClick={runSelection}
+            >
+              <SquareDashedText data-icon="inline-start" />
+              {t("runSelection")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={running || script.trim() === ""}
+              onClick={runStatement}
+            >
+              <TextCursorInput data-icon="inline-start" />
+              {t("runStatement")}
+            </Button>
+            {running ? (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={canceling}
+                onClick={() => void cancel()}
+              >
+                <Square data-icon="inline-start" />
+                {t("cancel")}
+              </Button>
+            ) : null}
+            <span className="ms-auto text-xs text-muted-foreground">
+              {running ? t("running") : t("shortcutHint")}
+            </span>
+          </div>
+
+          {refusal ? (
+            <DbClientAlert>
+              <p>{refusal}</p>
+            </DbClientAlert>
+          ) : null}
+
+          {outcome?.run.inTransaction ? (
+            <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+              {t("transactionOpen")}
+            </p>
+          ) : null}
+
+          {outcome ? (
+            <SqlResults
+              key={outcome.run.runId}
+              target={target}
+              script={outcome.script}
+              run={outcome.run}
+              login={access.login}
+              engine={engine}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">{t("noResults")}</p>
+          )}
+        </>
       )}
 
       <SqlConfirmDialog

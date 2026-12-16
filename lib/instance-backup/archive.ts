@@ -159,6 +159,10 @@ export interface BackupRecorder {
       status: "succeeded" | "failed";
       location: "s3" | "local";
       objectKey: string | null;
+      /** Where a succeeded `s3` run was written; null otherwise. */
+      s3Endpoint: string | null;
+      s3Bucket: string | null;
+      s3KeyPrefix: string | null;
       sizeBytes: number | null;
       errorCode: string | null;
     }
@@ -666,11 +670,19 @@ async function runLocked(
     );
   }
   let status = outcome.status;
+  // Recorded with the run, so a later prefix or bucket change can't lose it.
+  const writtenTo =
+    outcome.status === "succeeded" && outcome.location === "s3" && destination
+      ? destination
+      : null;
   try {
     await recorder.finish(id, {
       status,
       location: outcome.location,
       objectKey: outcome.objectKey,
+      s3Endpoint: writtenTo?.endpoint ?? null,
+      s3Bucket: writtenTo?.bucket ?? null,
+      s3KeyPrefix: writtenTo?.keyPrefix ?? null,
       sizeBytes: outcome.sizeBytes,
       errorCode,
     });

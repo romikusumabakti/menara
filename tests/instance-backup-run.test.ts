@@ -601,6 +601,54 @@ describe("runInstanceBackup", () => {
     ]);
   });
 
+  describe("records where an s3 run was written", () => {
+    it("stores the destination's endpoint, bucket and key prefix", async () => {
+      const bucket = memoryStore();
+      await runInstanceBackup(
+        "manual",
+        deps({
+          destination: destination(prefixedStore(bucket.store, "acme/"), {
+            keyPrefix: "acme/",
+          }),
+        })
+      );
+      expect(recorded.rows["run-1"]).toMatchObject({
+        status: "succeeded",
+        location: "s3",
+        s3Endpoint: "https://objects.example.test",
+        s3Bucket: "fictional-menara-backups",
+        s3KeyPrefix: "acme/",
+      });
+    });
+
+    it("stores nulls for a local run", async () => {
+      await runInstanceBackup("schedule", deps());
+      expect(recorded.rows["run-1"]).toMatchObject({
+        location: "local",
+        s3Endpoint: null,
+        s3Bucket: null,
+        s3KeyPrefix: null,
+      });
+    });
+
+    it("stores nulls when the upload fails and the copy stays local", async () => {
+      const remote = memoryStore();
+      remote.store.upload = async () => {
+        throw new Error("PutObject rejected");
+      };
+      await runInstanceBackup(
+        "manual",
+        deps({ destination: destination(remote.store) })
+      );
+      expect(recorded.rows["run-1"]).toMatchObject({
+        status: "failed",
+        s3Endpoint: null,
+        s3Bucket: null,
+        s3KeyPrefix: null,
+      });
+    });
+  });
+
   it("still returns the row id and location when recording the end fails", async () => {
     recorded.recorder.finish = async () => {
       throw new Error("connection reset");

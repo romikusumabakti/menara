@@ -1,0 +1,115 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "2c2092ca-f1ee-4f35-9630-792bae1b5508",
+  "prevIds": [
+    "69ff8225-2d5d-4049-9986-55358285827f"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "instance_backups",
+        "s3_endpoint"
+      ],
+      "writes": [
+        "s|col|public.instance_backups.s3_endpoint",
+        "n|col|public.instance_backups.s3_endpoint",
+        "e|col|public.instance_backups.s3_endpoint"
+      ],
+      "reads": [
+        "n|tbl|public.instance_backups",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "instance_backups",
+        "s3_bucket"
+      ],
+      "writes": [
+        "s|col|public.instance_backups.s3_bucket",
+        "n|col|public.instance_backups.s3_bucket",
+        "e|col|public.instance_backups.s3_bucket"
+      ],
+      "reads": [
+        "n|tbl|public.instance_backups",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "instance_backups",
+        "s3_key_prefix"
+      ],
+      "writes": [
+        "s|col|public.instance_backups.s3_key_prefix",
+        "n|col|public.instance_backups.s3_key_prefix",
+        "e|col|public.instance_backups.s3_key_prefix"
+      ],
+      "reads": [
+        "n|tbl|public.instance_backups",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instance_backups",
+        "name": "s3_endpoint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instance_backups",
+        "name": "s3_bucket",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "instance_backups",
+        "name": "s3_key_prefix",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

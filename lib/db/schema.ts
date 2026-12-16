@@ -3441,6 +3441,12 @@ export const instanceBackups = pgTable(
     version: text("version").notNull(),
     location: text("location", { enum: ["s3", "local"] }).notNull(),
     objectKey: text("object_key"),
+    // Where an `s3` run was written (the destination as it was then):
+    // objectKey is relative to s3KeyPrefix (null = the bucket root). Null on
+    // `local` runs, and on `s3` rows whose destination was never recorded.
+    s3Endpoint: text("s3_endpoint"),
+    s3Bucket: text("s3_bucket"),
+    s3KeyPrefix: text("s3_key_prefix"),
     sizeBytes: bigint("size_bytes", { mode: "number" }),
     // Stable code of the failure, never display prose.
     errorCode: text("error_code"),

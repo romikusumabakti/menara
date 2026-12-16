@@ -229,7 +229,12 @@ async function record(
         if (r.location === "s3" && r.objectKey === item.from) {
           await tx
             .update(instanceBackups)
-            .set({ objectKey: item.to })
+            .set({
+              objectKey: item.to,
+              s3Endpoint: place.destination?.endpoint ?? null,
+              s3Bucket: place.destination?.bucket ?? null,
+              s3KeyPrefix: place.destination?.keyPrefix ?? null,
+            })
             .where(eq(instanceBackups.id, r.id));
         }
       }

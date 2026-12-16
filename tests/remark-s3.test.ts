@@ -273,6 +273,12 @@ describe("remark s3", () => {
       NEW_BACKUP,
       `oldtool-beta/${NAME}/`,
     ]);
+    // The moved run records the destination it now sits under.
+    expect(tables.instance_backups?.[0]).toMatchObject({
+      s3Endpoint: "https://objects.example.test",
+      s3Bucket: "fictional-backups",
+      s3KeyPrefix: "acme/",
+    });
     expect(tables.environment_archives?.map((r) => r.keyPrefix)).toEqual([
       `acme/${NEW_ARCHIVE}`,
       NEW_CONN_ARCHIVE,

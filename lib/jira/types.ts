@@ -117,6 +117,12 @@ export const jiraIssueSchema = z
         parent: z.object({ id: z.string(), key: z.string() }).loose().nullish(),
       })
       .loose(),
+    // With `expand=renderedFields` (Cloud): the description as HTML, for its
+    // media ids → attachment ids.
+    renderedFields: z
+      .object({ description: z.string().nullish() })
+      .loose()
+      .nullish(),
   })
   .loose();
 
@@ -126,6 +132,11 @@ export const jiraCommentSchema = z
   .object({
     id: z.string(),
     body: jiraRichTextSchema,
+    // With `expand=renderedBody`: the body as HTML, which is where Jira says
+    // which attachment each media node shows (see adf.ts#mediaMapFromRendered).
+    renderedBody: z.string().nullish(),
+    // Undocumented on Cloud: the root comment a reply belongs to (one level).
+    parentId: z.union([z.string(), z.number()]).transform(String).nullish(),
     author: jiraUserSchema.nullish(),
     created: z.string().nullish(),
     updated: z.string().nullish(),
@@ -135,7 +146,11 @@ export const jiraCommentSchema = z
 export type JiraComment = z.infer<typeof jiraCommentSchema>;
 
 export const jiraCommentPageSchema = z
-  .object({ comments: z.array(jiraCommentSchema).default([]) })
+  .object({
+    comments: z.array(jiraCommentSchema).default([]),
+    startAt: z.number().nullish(),
+    total: z.number().nullish(),
+  })
   .loose();
 
 /** Cloud's `/search/jql`: token cursor. `isLast` is absent on older responses. */

@@ -29,8 +29,13 @@ import {
 } from "@/lib/db/schema";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import { decryptSecret } from "@/lib/secrets";
-import { type AttachmentRef, richTextToMarkdown } from "./adf";
-import { stripAttribution } from "./attribution";
+import {
+  type AttachmentRef,
+  mediaMapFromRendered,
+  type RichTextOptions,
+  richTextToMarkdown,
+} from "./adf";
+import { hasAttribution, stripAttribution } from "./attribution";
 import { JiraClient, type JiraCredentials } from "./client";
 import { buildStatusMap, mapPriority, mapStatus, mapType } from "./mapping";
 import type { JiraIssue } from "./types";
@@ -144,12 +149,15 @@ function toJqlTimestamp(date: Date): string {
  * issues, and the user map is small enough to load once. Scoped to a single
  * sweep so a rename in Jira is picked up on the next one.
  */
+type LocalUser = { id: string; name: string };
+
 type SyncContext = {
   projectId: string;
   client: JiraClient;
   link: JiraProjectLink;
-  usersByAccount: Map<string, string>;
-  usersByEmail: Map<string, string>;
+  /** Jira account id → user; also what turns ADF mentions into person links. */
+  usersByAccount: Map<string, LocalUser>;
+  usersByEmail: Map<string, LocalUser>;
   labelIds: Map<string, string>;
   /** Remote parent id → local child ids, resolved after the sweep. */
   pendingParents: Map<string, string[]>;
@@ -171,15 +179,17 @@ async function createContext(
   const rows = await db
     .select({
       id: users.id,
+      name: users.name,
       email: users.email,
       jiraAccountId: users.jiraAccountId,
     })
     .from(users);
-  const usersByAccount = new Map<string, string>();
-  const usersByEmail = new Map<string, string>();
+  const usersByAccount = new Map<string, LocalUser>();
+  const usersByEmail = new Map<string, LocalUser>();
   for (const row of rows) {
-    if (row.jiraAccountId) usersByAccount.set(row.jiraAccountId, row.id);
-    usersByEmail.set(row.email.toLowerCase(), row.id);
+    const user = { id: row.id, name: row.name };
+    if (row.jiraAccountId) usersByAccount.set(row.jiraAccountId, user);
+    usersByEmail.set(row.email.toLowerCase(), user);
   }
   return {
     projectId,
@@ -216,7 +226,7 @@ async function resolveUser(
   const account = actor.accountId ?? actor.name;
   if (account) {
     const known = ctx.usersByAccount.get(account);
-    if (known) return known;
+    if (known) return known.id;
   }
   const email = actor.emailAddress?.toLowerCase();
   if (!email) return null;
@@ -227,9 +237,9 @@ async function resolveUser(
     await db
       .update(users)
       .set({ jiraAccountId: account })
-      .where(eq(users.id, byEmail));
+      .where(eq(users.id, byEmail.id));
   }
-  return byEmail;
+  return byEmail.id;
 }
 
 /** Get-or-create a workspace label by name (names are unique). */
@@ -272,19 +282,41 @@ type MappedFields = {
   priority: IssuePriority;
 };
 
-/** The id and filename of each attachment, for resolving inline media. */
+/** The issue's attachments, for resolving inline media. */
 function attachmentRefs(remote: JiraIssue): AttachmentRef[] {
-  return (remote.fields.attachment ?? []).map(({ id, filename }) => ({
+  return (remote.fields.attachment ?? []).map(({ id, filename, mimeType }) => ({
     id,
     filename,
+    mimeType,
   }));
 }
 
-/** The local column values of a remote issue under a link's overrides. */
+/** A Jira page of the remote issue, optionally focused on one comment. */
+function jiraUrl(
+  client: Pick<JiraClient, "baseUrl">,
+  key: string,
+  commentId?: string
+): string | undefined {
+  if (!client.baseUrl) return undefined;
+  const url = `${client.baseUrl}/browse/${encodeURIComponent(key)}`;
+  return commentId
+    ? `${url}?focusedCommentId=${encodeURIComponent(commentId)}`
+    : url;
+}
+
+/**
+ * The local column values of a remote issue under a link's overrides. `rich`
+ * renders the description's mentions and media: the account → user map, the
+ * local issue id for attachment URLs and the issue's Jira URL.
+ */
 export function mapRemoteFields(
   remote: JiraIssue,
   overrides: JiraProjectLink["mappingOverrides"],
-  statusMap?: JiraProjectLink["statusMap"]
+  statusMap?: JiraProjectLink["statusMap"],
+  rich: Pick<
+    RichTextOptions,
+    "usersByAccount" | "issueId" | "jiraCommentUrl"
+  > = {}
 ): MappedFields {
   const remoteStatus = remote.fields.status;
   return {
@@ -292,7 +324,11 @@ export function mapRemoteFields(
     // NOT NULL — fall back to the key so the row is still identifiable.
     title: remote.fields.summary?.trim() || remote.key,
     description: richTextToMarkdown(remote.fields.description, {
+      ...rich,
       attachments: attachmentRefs(remote),
+      mediaToAttachment: mediaMapFromRendered(
+        remote.renderedFields?.description
+      ),
     }),
     status: mapStatus(
       {
@@ -311,8 +347,21 @@ export function mapRemoteFields(
   };
 }
 
-function mapFields(remote: JiraIssue, ctx: SyncContext): MappedFields {
-  return mapRemoteFields(remote, ctx.link.mappingOverrides, ctx.link.statusMap);
+function mapFields(
+  remote: JiraIssue,
+  ctx: SyncContext,
+  issueId: string
+): MappedFields {
+  return mapRemoteFields(
+    remote,
+    ctx.link.mappingOverrides,
+    ctx.link.statusMap,
+    {
+      usersByAccount: ctx.usersByAccount,
+      issueId,
+      jiraCommentUrl: jiraUrl(ctx.client, remote.key),
+    }
+  );
 }
 
 /**
@@ -437,33 +486,62 @@ export async function syncAttachments(
 }
 
 /**
- * Mirror the remote comment thread. Upsert by `jiraCommentId`, and delete local
- * mirrors whose remote counterpart is gone — but never touch comments written
- * in Menara (those have a null `jiraCommentId`), which is the whole reason the
- * delete is scoped to non-null ids.
+ * Mirror the remote comment thread. Upsert by `jiraCommentId`, link replies to
+ * their root, and delete local mirrors whose remote counterpart is gone — but
+ * never touch comments written in Menara and not (yet) pushed (those have a
+ * null `jiraCommentId`), which is why the delete is scoped to non-null ids.
+ *
+ * `origin` decides who owns a row. A row the sync inserts is `jira`. Pull
+ * never rewrites the body or the reply link of a `menara` row: Jira's copy is
+ * a lossy rendering of ours. Two corrections keep the column honest:
+ *  - a remote body that starts with the attribution line was written in
+ *    Menara: the row becomes `menara` and keeps its local body;
+ *  - a `menara` row without the attribution line whose `created_at` equals
+ *    the remote comment's creation time was inserted by a sync (an older
+ *    build left the column at its default): it becomes `jira`. A comment
+ *    written in Menara is stored before its push, so Jira's creation time is
+ *    always later than the local one.
  */
 async function syncComments(
   ctx: SyncContext,
   issueId: string,
-  remoteIssueId: string,
+  remoteIssue: Pick<JiraIssue, "id" | "key">,
   attachments: AttachmentRef[]
 ): Promise<void> {
-  const { comments: remote, complete } =
-    await ctx.client.getComments(remoteIssueId);
+  const { comments: remote, complete } = await ctx.client.getComments(
+    remoteIssue.id
+  );
   const seen: string[] = [];
 
   for (const comment of remote) {
     seen.push(comment.id);
+    const markdown = richTextToMarkdown(comment.body, {
+      attachments,
+      usersByAccount: ctx.usersByAccount,
+      mediaToAttachment: mediaMapFromRendered(comment.renderedBody),
+      issueId,
+      jiraCommentUrl: jiraUrl(ctx.client, remoteIssue.key, comment.id),
+    });
+    const writtenInMenara = hasAttribution(markdown);
     // A comment pushed from Menara comes back with its attribution line and
     // the token owner as author; drop the line and keep the local author.
-    const body = stripAttribution(
-      richTextToMarkdown(comment.body, { attachments })
-    );
+    const body = stripAttribution(markdown);
     const authorId = await resolveUser(ctx, comment.author);
     const createdAt = comment.created ? new Date(comment.created) : new Date();
+    const insertedBySync = sql`(${issueComments.origin} = 'menara' and ${issueComments.createdAt} = excluded.created_at)`;
+    const origin = writtenInMenara
+      ? sql`'menara'`
+      : sql`case when ${insertedBySync} then 'jira' else ${issueComments.origin} end`;
     await db
       .insert(issueComments)
-      .values({ issueId, authorId, body, createdAt, jiraCommentId: comment.id })
+      .values({
+        issueId,
+        authorId,
+        body,
+        createdAt,
+        jiraCommentId: comment.id,
+        origin: "jira",
+      })
       .onConflictDoUpdate({
         target: issueComments.jiraCommentId,
         // The unique index is partial, so Postgres only infers it as the
@@ -475,13 +553,16 @@ async function syncComments(
         // existing one is never replaced, or a comment written in Menara
         // would turn into the token owner's after its first round trip.
         set: {
-          body,
+          body: sql`case when (${origin}) = 'menara' then ${issueComments.body} else excluded.body end`,
+          origin,
           authorId: sql`coalesce(${issueComments.authorId}, excluded.author_id)`,
         },
       });
   }
 
-  // Only prune when the whole thread fit in one page — see JiraClient#getComments.
+  await linkReplies(issueId, remote);
+
+  // Only prune after a complete listing — see JiraClient#getComments.
   if (!complete) return;
   await db
     .delete(issueComments)
@@ -494,6 +575,44 @@ async function syncComments(
           : undefined
       )
     );
+}
+
+/**
+ * Point each Jira-owned reply at its local root, after the whole listing is
+ * stored, so a reply listed before its root still finds it. `menara` rows keep
+ * the reply link Menara gave them.
+ */
+async function linkReplies(
+  issueId: string,
+  remote: { id: string; parentId?: string | null }[]
+): Promise<void> {
+  if (remote.length === 0) return;
+  const rows = await db
+    .select({
+      id: issueComments.id,
+      jiraCommentId: issueComments.jiraCommentId,
+      origin: issueComments.origin,
+      parentId: issueComments.parentId,
+    })
+    .from(issueComments)
+    .where(
+      and(
+        eq(issueComments.issueId, issueId),
+        isNotNull(issueComments.jiraCommentId)
+      )
+    );
+  const byJiraId = new Map(rows.map((row) => [row.jiraCommentId, row]));
+  for (const comment of remote) {
+    const row = byJiraId.get(comment.id);
+    if (row?.origin !== "jira") continue;
+    const root = comment.parentId ? byJiraId.get(comment.parentId) : undefined;
+    const parentId = root && root.id !== row.id ? root.id : null;
+    if (parentId === row.parentId) continue;
+    await db
+      .update(issueComments)
+      .set({ parentId })
+      .where(eq(issueComments.id, row.id));
+  }
 }
 
 export type ApplyResult = "applied" | "skipped";
@@ -530,7 +649,10 @@ export async function applyRemoteIssue(
     return "skipped";
   }
 
-  const mapped = mapFields(remote, ctx);
+  // A new mirror's id is chosen here: the description's attachment links
+  // name the local issue.
+  const issueId = existing?.id ?? Bun.randomUUIDv7();
+  const mapped = mapFields(remote, ctx, issueId);
   const assigneeId = await resolveUser(ctx, remote.fields.assignee);
   const createdById = await resolveUser(ctx, remote.fields.reporter);
   const shared = {
@@ -545,20 +667,19 @@ export async function applyRemoteIssue(
     jiraSyncedAt: new Date(),
   };
 
-  let issueId: string;
   if (existing) {
     await db.update(issues).set(shared).where(eq(issues.id, existing.id));
-    issueId = existing.id;
   } else {
-    issueId = await insertMirroredIssue(ctx, remote, {
+    await insertMirroredIssue(ctx, remote, {
       ...shared,
+      id: issueId,
       createdById,
     });
   }
 
   await syncLabels(ctx, issueId, remote.fields.labels ?? []);
   await syncAttachments(issueId, remote.fields.attachment ?? []);
-  await syncComments(ctx, issueId, remote.id, attachmentRefs(remote));
+  await syncComments(ctx, issueId, remote, attachmentRefs(remote));
 
   // Parents are linked after the sweep: a child often arrives before its epic.
   if (remote.fields.parent) {

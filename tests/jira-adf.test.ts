@@ -3,6 +3,7 @@ import {
   adfToMarkdown,
   markdownToAdf,
   markdownToRichText,
+  mediaMapFromRendered,
   richTextToMarkdown,
 } from "@/lib/jira/adf";
 import type { AdfNode } from "@/lib/jira/types";
@@ -524,5 +525,122 @@ describe("markdownToAdf mentions", () => {
         }
       )
     ).toBe("cc @Ada now");
+  });
+});
+
+describe("comment media resolved by media id", () => {
+  const ISSUE = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+  const FILE_MEDIA = "aaaa1111-2222-4333-8444-555566667777";
+  const IMAGE_MEDIA = "bbbb1111-2222-4333-8444-555566667777";
+  const COMMENT_URL =
+    "https://acme.atlassian.net/browse/BETA-7?focusedCommentId=19001";
+  // The shape Jira Cloud returns with expand=renderedBody: the media id and
+  // the attachment content URL sit on the same element.
+  const RENDERED = [
+    `<p><span class="nobr"><a href="/rest/api/3/attachment/content/20361"`,
+    ` data-attachment-name="Simulation.xlsx" data-attachment-type="file"`,
+    ` data-media-services-type="file" data-media-services-id="${FILE_MEDIA}"`,
+    ` rel="noreferrer">Simulation.xlsx</a></span></p>`,
+    `<p><span class="image-wrap"><img`,
+    ` src="/rest/api/3/attachment/content/20362" alt="shot.png"`,
+    ` data-media-services-id="${IMAGE_MEDIA}" /></span></p>`,
+  ].join("");
+  const attachments = [
+    { id: "20361", filename: "Simulation.xlsx" },
+    { id: "20362", filename: "shot.png" },
+  ];
+  const group = (...ids: string[]): AdfNode => ({
+    type: "mediaGroup",
+    content: ids.map((id) => ({
+      type: "media",
+      attrs: { type: "file", id, collection: "" },
+    })),
+  });
+  const options = () => ({
+    attachments,
+    mediaToAttachment: mediaMapFromRendered(RENDERED),
+    issueId: ISSUE,
+    jiraCommentUrl: COMMENT_URL,
+  });
+
+  it("maps media ids to attachment ids from the rendered HTML", () => {
+    expect(mediaMapFromRendered(RENDERED)).toEqual(
+      new Map([
+        [FILE_MEDIA, "20361"],
+        [IMAGE_MEDIA, "20362"],
+      ])
+    );
+    expect(mediaMapFromRendered("")).toEqual(new Map());
+  });
+
+  it("renders a resolved file as an attachment chip link", () => {
+    expect(adfToMarkdown(doc(group(FILE_MEDIA)), options())).toBe(
+      `[📎 Simulation.xlsx](/api/issues/jira-attachments/20361/content?issue=${ISSUE})`
+    );
+  });
+
+  it("renders a resolved image inline", () => {
+    expect(adfToMarkdown(doc(group(IMAGE_MEDIA)), options())).toBe(
+      `![shot.png](/api/issues/jira-attachments/20362/content?issue=${ISSUE}&inline=1)`
+    );
+  });
+
+  it("renders mediaInline inside a paragraph as an inline chip", () => {
+    const paragraph: AdfNode = {
+      type: "paragraph",
+      content: [
+        text("see "),
+        { type: "mediaInline", attrs: { type: "file", id: FILE_MEDIA } },
+        text(" please"),
+      ],
+    };
+    expect(adfToMarkdown(doc(paragraph), options())).toBe(
+      `see [📎 Simulation.xlsx](/api/issues/jira-attachments/20361/content?issue=${ISSUE}) please`
+    );
+  });
+
+  it("links an unresolved media to the comment in Jira", () => {
+    expect(adfToMarkdown(doc(group("cccc-unknown")), options())).toBe(
+      `_[attachment in Jira](${COMMENT_URL})_`
+    );
+    const inline: AdfNode = {
+      type: "paragraph",
+      content: [{ type: "mediaInline", attrs: { id: "cccc-unknown" } }],
+    };
+    expect(adfToMarkdown(doc(inline), options())).toBe(
+      `_[attachment in Jira](${COMMENT_URL})_`
+    );
+  });
+
+  it("ignores a mapped attachment id the issue no longer lists", () => {
+    expect(
+      adfToMarkdown(doc(group(FILE_MEDIA)), {
+        ...options(),
+        attachments: [],
+      })
+    ).toBe(`_[attachment in Jira](${COMMENT_URL})_`);
+  });
+
+  it("still falls back to the alt filename", () => {
+    const node: AdfNode = {
+      type: "mediaSingle",
+      content: [
+        { type: "media", attrs: { id: "dddd-unmapped", alt: "shot.png" } },
+      ],
+    };
+    expect(adfToMarkdown(doc(node), options())).toBe(
+      `![shot.png](/api/issues/jira-attachments/20362/content?issue=${ISSUE}&inline=1)`
+    );
+  });
+
+  it("pushes an attachment chip back as a plain marker", () => {
+    const result = markdownToAdf(
+      `see [📎 Simulation.xlsx](/api/issues/jira-attachments/20361/content?issue=${ISSUE}) here`
+    );
+    expect(result.content?.[0]?.content).toEqual([
+      { type: "text", text: "see " },
+      { type: "text", text: "[attachment: Simulation.xlsx]" },
+      { type: "text", text: " here" },
+    ]);
   });
 });

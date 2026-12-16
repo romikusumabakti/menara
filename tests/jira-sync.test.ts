@@ -96,4 +96,47 @@ describe("mapRemoteFields", () => {
       jiraStatusCategory: "done",
     });
   });
+
+  it("renders the description's mentions and media for the local issue", () => {
+    const ISSUE = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+    const ADA = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c";
+    const remote = {
+      id: "1",
+      key: "BETA-1",
+      fields: {
+        summary: "Sample",
+        updated: "2026-01-01T00:00:00.000Z",
+        attachment: [
+          { id: "20361", filename: "Plan.pdf", mimeType: "application/pdf" },
+        ],
+        description: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                { type: "mention", attrs: { id: "acc-ada", text: "@Ada" } },
+              ],
+            },
+            {
+              type: "mediaGroup",
+              content: [{ type: "media", attrs: { id: "m-1" } }],
+            },
+          ],
+        },
+      },
+      renderedFields: {
+        description:
+          '<a href="/rest/api/3/attachment/content/20361" data-media-services-id="m-1">Plan.pdf</a>',
+      },
+    } as unknown as Parameters<typeof mapRemoteFields>[0];
+    expect(
+      mapRemoteFields(remote, null, null, {
+        usersByAccount: new Map([["acc-ada", { id: ADA, name: "Ada" }]]),
+        issueId: ISSUE,
+      }).description
+    ).toBe(
+      `[@Ada](/people/${ADA})\n\n[📎 Plan.pdf](/api/issues/jira-attachments/20361/content?issue=${ISSUE})`
+    );
+  });
 });

@@ -27,6 +27,11 @@ export function addAttribution(
   return `${attributionLine(authorName, instanceName)}${body}`;
 }
 
+/** Whether `body` starts with the attribution line: Menara wrote it. */
+export function hasAttribution(body: string): boolean {
+  return ATTRIBUTION_PATTERN.test(body);
+}
+
 export function stripAttribution(body: string): string {
   return body.replace(ATTRIBUTION_PATTERN, "");
 }

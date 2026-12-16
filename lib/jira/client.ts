@@ -86,6 +86,8 @@ const MAX_ATTEMPTS = 3;
 const REQUEST_TIMEOUT_MS = 30_000;
 // Jira caps page size at 100 for both search and comments.
 const PAGE_SIZE = 100;
+// A thread longer than this many comment pages is mirrored only in part.
+const MAX_COMMENT_PAGES = 50;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -142,7 +144,8 @@ async function readCapped(
 export type RetryPolicy = "transient" | "rate-limit";
 
 export class JiraClient {
-  private readonly baseUrl: string;
+  /** The site URL without a trailing slash, for links back into Jira. */
+  readonly baseUrl: string;
   private readonly flavor: "cloud" | "datacenter";
   private readonly authHeader: string;
 
@@ -277,7 +280,11 @@ export class JiraClient {
 
   async getIssue(idOrKey: string): Promise<JiraIssue> {
     return this.request(`/issue/${encodeURIComponent(idOrKey)}`, {
-      query: { fields: ISSUE_FIELDS.join(",") },
+      query: {
+        fields: ISSUE_FIELDS.join(","),
+        // The description's HTML says which attachment each media node shows.
+        expand: this.flavor === "cloud" ? "renderedFields" : undefined,
+      },
       schema: jiraIssueSchema,
     });
   }
@@ -300,6 +307,8 @@ export class JiraClient {
           body: {
             jql,
             fields: [...ISSUE_FIELDS],
+            // A comma-separated string on this endpoint, not a list.
+            expand: "renderedFields",
             maxResults: PAGE_SIZE,
             nextPageToken,
           },
@@ -334,30 +343,43 @@ export class JiraClient {
   }
 
   /**
-   * Comments on an issue, oldest-first. Capped at one page: a thread longer
-   * than 100 comments is mirrored up to its most recent 100, which is what the
-   * detail view shows anyway. `orderBy=-created` + reverse keeps the *latest*
-   * ones rather than the oldest.
+   * Every comment on an issue, oldest first, each with its HTML rendering
+   * (`renderedBody`, which maps the body's media to attachment ids). Pages by
+   * `startAt` until Jira's `total` is reached or a page comes back short.
    *
-   * `complete` says whether that cap was hit. The caller needs it: pruning
-   * local mirrors whose remote counterpart is gone is only sound when we have
-   * seen the entire thread, otherwise a truncated page would delete every
-   * comment older than the window on every sweep.
+   * `complete` says whether the whole thread was read. The walk stops after
+   * MAX_COMMENT_PAGES pages; the caller prunes local mirrors whose remote
+   * counterpart is gone only on a complete listing, or a truncated one would
+   * delete every comment past the window on every sweep.
    */
   async getComments(
     issueId: string
   ): Promise<{ comments: JiraComment[]; complete: boolean }> {
-    const page = await this.request(
-      `/issue/${encodeURIComponent(issueId)}/comment`,
-      {
-        query: { maxResults: PAGE_SIZE, orderBy: "-created" },
-        schema: jiraCommentPageSchema,
-      }
-    );
-    return {
-      comments: [...page.comments].reverse(),
-      complete: page.comments.length < PAGE_SIZE,
-    };
+    const comments: JiraComment[] = [];
+    let startAt = 0;
+    for (let page = 0; page < MAX_COMMENT_PAGES; page++) {
+      const result = await this.request(
+        `/issue/${encodeURIComponent(issueId)}/comment`,
+        {
+          query: {
+            startAt,
+            maxResults: PAGE_SIZE,
+            orderBy: "created",
+            expand: "renderedBody",
+          },
+          schema: jiraCommentPageSchema,
+        }
+      );
+      comments.push(...result.comments);
+      startAt += result.comments.length;
+      const done =
+        result.comments.length === 0 ||
+        (result.total != null
+          ? startAt >= result.total
+          : result.comments.length < PAGE_SIZE);
+      if (done) return { comments, complete: true };
+    }
+    return { comments, complete: false };
   }
 
   /** The issue's attachment list (metadata only), from its `attachment` field. */

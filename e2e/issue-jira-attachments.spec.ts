@@ -40,6 +40,15 @@ test.beforeAll(async ({ browser, baseURL }) => {
         (issue_id, jira_attachment_id, filename, mime, size_bytes)
       select id, '910001', 'screenshot.png', 'image/png', 2048
       from issues where project_id = ${projectId} and number = 1`;
+    // A comment the sync mirrored with a file chip and an inline image.
+    await sql`insert into issue_comments (issue_id, body, jira_comment_id, origin)
+      select id,
+        '[📎 notes.xlsx](/api/issues/jira-attachments/910002/content?issue=' || id
+          || ')' || chr(10) || chr(10)
+          || '![screenshot.png](/api/issues/jira-attachments/910001/content?issue='
+          || id || '&inline=1)',
+        ${`${KEY}-c1`}, 'jira'
+      from issues where project_id = ${projectId} and number = 1`;
   } finally {
     await sql.end();
   }
@@ -73,4 +82,23 @@ test("a Jira image that cannot be loaded says so in the preview", async ({
       .getByRole("dialog")
       .getByText("Couldn't load this attachment from Jira.")
   ).toBeVisible();
+});
+
+test("a synced comment shows its Jira file as a chip and its image inline", async ({
+  page,
+}) => {
+  await page.goto(`/en/${KEY}/issues/1`);
+  const chip = page.locator("a[data-attachment-chip]");
+  await expect(chip).toHaveText("notes.xlsx");
+  await expect(chip).toHaveAttribute("download", "");
+  await expect(chip).toHaveAttribute(
+    "href",
+    /\/api\/issues\/jira-attachments\/910002\/content\?issue=/
+  );
+  await expect(
+    page.getByRole("img", { name: "screenshot.png" })
+  ).toHaveAttribute(
+    "src",
+    /\/api\/issues\/jira-attachments\/910001\/content\?issue=.+&inline=1/
+  );
 });

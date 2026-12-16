@@ -1,5 +1,6 @@
 import { code } from "@streamdown/code";
 import type { Element, ElementContent } from "hast";
+import { Paperclip } from "lucide-react";
 import * as React from "react";
 import rehypeSlug from "rehype-slug";
 import remarkBreaks from "remark-breaks";
@@ -102,6 +103,26 @@ const linkClass = "text-primary underline underline-offset-4";
 // The issue a Menara or Jira key names (remark-issue-keys links keys there).
 const ISSUE_KEY_PATH = /^\/issues\/key\/([^/?#]+)$/;
 
+// Menara's proxy for a mirrored issue's Jira attachment (relative only: the
+// sync writes it so, and an image there never leaves this instance).
+const JIRA_ATTACHMENT_PATH =
+  /^\/api\/issues\/jira-attachments\/\d+\/content(?:\?|$)/;
+
+/** A Jira attachment the sync wrote as `[📎 name](…)`: a download chip. */
+function AttachmentChip({ href, name }: { href: string; name: string }) {
+  return (
+    <a
+      href={href}
+      download
+      data-attachment-chip=""
+      className="inline-flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 align-middle text-[0.9em] font-medium hover:bg-muted"
+    >
+      <Paperclip aria-hidden className="size-3.5 shrink-0" />
+      {name}
+    </a>
+  );
+}
+
 /**
  * A link by where it points: a profile on this instance is the person's
  * name (a mention, when the text starts with `@`) with their hover card (built from the link text; the card loads on
@@ -114,6 +135,12 @@ function MarkdownLink({
   node,
 }: React.ComponentProps<"a"> & ExtraProps) {
   if (!href) return <span>{children}</span>;
+  if (JIRA_ATTACHMENT_PATH.test(href)) {
+    const name = textOf((node as Element | undefined)?.children)
+      .replace(/^📎\s*/u, "")
+      .trim();
+    return <AttachmentChip href={href} name={name || href} />;
+  }
   const target = classifyLink(href, window.location.origin);
   if (target.kind === "person") {
     const name = textOf((node as Element | undefined)?.children).trim();
@@ -263,19 +290,15 @@ const COMPONENTS: Components = {
   ),
 };
 
-// Never load an image (an injected `![](https://…?d=<data>)` would leak data
-// without a click); only the alt text stays.
-const NO_IMAGES: Components = {
-  ...COMPONENTS,
-  img: ({ alt }) => (alt ? <span>{alt}</span> : null),
-};
-
-// Images from trusted content (knowledge, issue descriptions): auth-gated
-// `/api/knowledge/asset/<id>` attachments, lazy so many screenshots don't
-// block the first paint.
-const WITH_IMAGES: Components = {
-  ...COMPONENTS,
-  img: ({ node: _node, src, alt, className, ...props }) => (
+// Lazy, so many screenshots don't block the first paint.
+function MarkdownImage({
+  node: _node,
+  src,
+  alt,
+  className,
+  ...props
+}: React.ComponentProps<"img"> & ExtraProps) {
+  return (
     <img
       {...props}
       src={typeof src === "string" ? src : undefined}
@@ -284,7 +307,28 @@ const WITH_IMAGES: Components = {
       decoding="async"
       className={cn("my-4 max-w-full rounded-md border", className)}
     />
-  ),
+  );
+}
+
+// Never load an image from elsewhere (an injected `![](https://…?d=<data>)`
+// would leak data without a click); only the alt text stays. A Jira
+// attachment image through Menara's own proxy (a synced comment's screenshot)
+// stays on this instance, so it shows.
+const NO_IMAGES: Components = {
+  ...COMPONENTS,
+  img: (props) =>
+    typeof props.src === "string" && JIRA_ATTACHMENT_PATH.test(props.src) ? (
+      <MarkdownImage {...props} />
+    ) : props.alt ? (
+      <span>{props.alt}</span>
+    ) : null,
+};
+
+// Images from trusted content (knowledge, issue descriptions): auth-gated
+// `/api/knowledge/asset/<id>` attachments.
+const WITH_IMAGES: Components = {
+  ...COMPONENTS,
+  img: MarkdownImage,
 };
 
 // Spacing lives on the elements (margins collapse between blocks), not on

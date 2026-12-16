@@ -242,6 +242,40 @@ describe("Markdown", () => {
     expect(img?.getAttribute("src")).toContain("/api/knowledge/asset/1");
   });
 
+  it("renders a Jira attachment link as a download chip", async () => {
+    const href =
+      "/api/issues/jira-attachments/20361/content?issue=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+    const el = await render({
+      content: `see [📎 Simulation.xlsx](${href})`,
+      mode: "static",
+    });
+    const chip = el.querySelector("a[data-attachment-chip]");
+    expect(chip?.getAttribute("href")).toBe(href);
+    expect(chip?.hasAttribute("download")).toBe(true);
+    expect(chip?.getAttribute("target")).toBeNull();
+    expect(chip?.textContent).toBe("Simulation.xlsx");
+    expect(chip?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("shows Jira attachment images even without allowImages", async () => {
+    const el = await render({
+      content:
+        "![shot.png](/api/issues/jira-attachments/20362/content?issue=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b&inline=1)",
+      mode: "static",
+    });
+    const img = el.querySelector("img");
+    expect(img?.getAttribute("src")).toContain(
+      "/api/issues/jira-attachments/20362/content"
+    );
+    expect(img?.getAttribute("alt")).toBe("shot.png");
+    // Anywhere else, still only the alt text.
+    const other = await rerender({
+      content: "![x](https://example.com/x.png)",
+      mode: "static",
+    });
+    expect(other.querySelector("img")).toBeNull();
+  });
+
   it("line breaks only when asked", async () => {
     let el = await render({ content: "a\nb", mode: "static" });
     expect(el.querySelectorAll("br")).toHaveLength(0);

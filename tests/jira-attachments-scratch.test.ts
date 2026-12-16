@@ -147,9 +147,9 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
       { id: "1", filename: "a.png", size_bytes: 10 },
       { id: "2", filename: "b.pdf", size_bytes: 10 },
     ]);
-    const [issue] = await client`select description from issues`;
+    const [issue] = await client`select id, description from issues`;
     expect(issue?.description).toBe(
-      "![a.png](/api/issues/jira-attachments/1/content?inline=1)"
+      `![a.png](/api/issues/jira-attachments/1/content?issue=${issue?.id}&inline=1)`
     );
   });
 
@@ -188,7 +188,7 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
         from issue_jira_attachments a join issues i on i.id = a.issue_id
         where i.jira_issue_id = '9002'`;
     const issueOf = async () => {
-      const [row] = await client`select description, jira_updated_at
+      const [row] = await client`select id, description, jira_updated_at
         from issues where jira_issue_id = '9002'`;
       return row;
     };
@@ -210,7 +210,7 @@ describe.skipIf(!enabled)("jira attachment sync on Postgres", () => {
     expect(await attachmentsOf()).toEqual([{ id: "5" }]);
     const after = await issueOf();
     expect(after?.description).toBe(
-      "![a.png](/api/issues/jira-attachments/5/content?inline=1)"
+      `![a.png](/api/issues/jira-attachments/5/content?issue=${after?.id}&inline=1)`
     );
     // Same remote revision stored: a later push sees no false conflict.
     expect(after?.jira_updated_at).toEqual(before?.jira_updated_at);

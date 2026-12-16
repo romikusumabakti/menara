@@ -1,3 +1,4 @@
+import { isInlineImageMime } from "@/lib/inline-image";
 import {
   MENTION_LINK_SOURCE,
   mentionLink,
@@ -84,6 +85,8 @@ function renderInline(nodes: AdfNode[] | undefined, ctx: RenderCtx): string {
           const url = node.attrs?.url;
           return typeof url === "string" ? url : "";
         }
+        case "mediaInline":
+          return renderMediaItem(node, ctx);
         default:
           // Unknown inline node: keep whatever text it carries.
           return renderInline(node.content, ctx) || (node.text ?? "");
@@ -92,20 +95,35 @@ function renderInline(nodes: AdfNode[] | undefined, ctx: RenderCtx): string {
     .join("");
 }
 
-export type AttachmentRef = { id: string; filename: string };
+export type AttachmentRef = {
+  id: string;
+  filename: string;
+  /** Jira's media type; without it the filename extension decides. */
+  mimeType?: string | null;
+};
 
 export type RichTextOptions = {
+  /** The issue's Jira attachments; media resolve only to one of these. */
   attachments?: AttachmentRef[];
   /**
    * Jira account id → Menara user. A mention of a known account becomes a
    * `[@Name](/people/<id>)` link; an unknown one keeps its Jira text.
    */
   usersByAccount?: ReadonlyMap<string, { id: string; name: string }>;
+  /** Media id → Jira attachment id, from the rendered HTML (mediaMapFromRendered). */
+  mediaToAttachment?: ReadonlyMap<string, string>;
+  /** The local issue, named in attachment proxy URLs (`?issue=`). */
+  issueId?: string;
+  /** Where the rich text lives in Jira; unresolved media link there. */
+  jiraCommentUrl?: string;
 };
 
 type RenderCtx = {
   attachments: AttachmentRef[];
   users: NonNullable<RichTextOptions["usersByAccount"]>;
+  media: NonNullable<RichTextOptions["mediaToAttachment"]>;
+  issueId?: string;
+  jiraUrl?: string;
 };
 
 /** Backslash-escape what could end a link label or start emphasis. */
@@ -113,26 +131,108 @@ function escapeLabel(value: string): string {
   return value.replace(/[\\[\]_*`]/g, "\\$&");
 }
 
+const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
+
+/** Whether an attachment can show inline (raster images only, never SVG). */
+function isImage(attachment: AttachmentRef): boolean {
+  return attachment.mimeType
+    ? isInlineImageMime(attachment.mimeType)
+    : IMAGE_EXTENSION.test(attachment.filename);
+}
+
 /**
- * `mediaSingle` / `mediaGroup` hold `media` children; the filename Jira shows
- * is in `attrs.alt`. A match against the issue's attachments becomes an inline
- * image through Menara's proxy (keyed by the Jira attachment id); anything else
- * is named rather than rendered as a broken image.
+ * The attachment a media node shows: by its media id through the rendered
+ * HTML's map, else by `attrs.alt` (the filename Jira sometimes sets). Either
+ * way only an attachment the issue still lists counts.
  */
-function renderMedia(node: AdfNode, attachments: AttachmentRef[]): string {
+function resolveMedia(
+  node: AdfNode,
+  ctx: RenderCtx
+): AttachmentRef | undefined {
+  const mediaId = node.attrs?.id;
+  const attachmentId =
+    typeof mediaId === "string" ? ctx.media.get(mediaId) : undefined;
+  const byId = attachmentId
+    ? ctx.attachments.find((a) => a.id === attachmentId)
+    : undefined;
+  if (byId) return byId;
+  const alt = node.attrs?.alt;
+  return typeof alt === "string" && alt.length > 0
+    ? ctx.attachments.find((a) => a.filename === alt)
+    : undefined;
+}
+
+/**
+ * One `media` / `mediaInline` node. A resolved image is an inline image
+ * through Menara's attachment proxy, any other file a `[📎 name](…)` chip
+ * link to the same proxy; an unresolved one stays a placeholder that links to
+ * the rich text in Jira when its URL is known.
+ */
+function renderMediaItem(node: AdfNode, ctx: RenderCtx): string {
+  const attachment = resolveMedia(node, ctx);
+  if (attachment) {
+    const query = new URLSearchParams();
+    if (ctx.issueId) query.set("issue", ctx.issueId);
+    const href = (inline: boolean) => {
+      if (inline) query.set("inline", "1");
+      const search = query.toString();
+      return `/api/issues/jira-attachments/${encodeURIComponent(attachment.id)}/content${search ? `?${search}` : ""}`;
+    };
+    const name = escapeLabel(attachment.filename);
+    return isImage(attachment)
+      ? `![${name}](${href(true)})`
+      : `[📎 ${name}](${href(false)})`;
+  }
+  const alt = node.attrs?.alt;
+  const label =
+    typeof alt === "string" && alt.length > 0
+      ? `attachment: ${escapeLabel(alt)}`
+      : "attachment in Jira";
+  return ctx.jiraUrl ? `_[${label}](${ctx.jiraUrl})_` : `_[${label}]_`;
+}
+
+/** `mediaSingle` / `mediaGroup` hold `media` children, one block each. */
+function renderMedia(node: AdfNode, ctx: RenderCtx): string {
   const media = (node.content ?? []).filter((child) => child.type === "media");
-  if (media.length === 0) return "_[attachment in Jira]_";
-  return media
-    .map((item) => {
-      const alt = item.attrs?.alt;
-      if (typeof alt !== "string" || alt.length === 0) {
-        return "_[attachment in Jira]_";
-      }
-      const match = attachments.find((a) => a.filename === alt);
-      if (!match) return `_[attachment: ${escapeLabel(alt)}]_`;
-      return `![${escapeLabel(alt)}](/api/issues/jira-attachments/${encodeURIComponent(match.id)}/content?inline=1)`;
-    })
-    .join("\n\n");
+  if (media.length === 0) return renderMediaItem({ type: "media" }, ctx);
+  return media.map((item) => renderMediaItem(item, ctx)).join("\n\n");
+}
+
+/**
+ * Media id → Jira attachment id, read from Jira's HTML rendering of a rich
+ * text (`renderedBody` of a comment, `renderedFields.description` of an
+ * issue). ADF media nodes carry only a Media Services id; the rendered HTML
+ * puts that id (`data-media-services-id`) on the element whose `href`/`src`
+ * is the attachment's `/attachment/content/<id>` URL. Read with patterns
+ * rather than a DOM, since this runs on the server for every synced comment.
+ * When the id and the URL sit on different elements, the id pairs with the
+ * next attachment URL that follows it.
+ */
+export function mediaMapFromRendered(
+  html: string | null | undefined
+): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!html) return map;
+  let pending: string | undefined;
+  for (const [tag] of html.matchAll(/<[a-z][^>]*>/gi)) {
+    const mediaId = /\bdata-media-services-id\s*=\s*["']([^"']+)["']/i.exec(
+      tag
+    )?.[1];
+    const attachmentId =
+      /\/(?:attachment\/(?:content|thumbnail)|secure\/attachment)\/(\d+)/.exec(
+        tag
+      )?.[1];
+    if (mediaId && attachmentId) {
+      if (!map.has(mediaId)) map.set(mediaId, attachmentId);
+      pending = undefined;
+    } else if (mediaId) {
+      pending = mediaId;
+    } else if (attachmentId && pending) {
+      if (!map.has(pending)) map.set(pending, attachmentId);
+      pending = undefined;
+    }
+  }
+  return map;
 }
 
 /** Table cells must stay on one line and not break the pipe delimiters. */
@@ -241,7 +341,7 @@ function renderBlock(node: AdfNode, indent: string, ctx: RenderCtx): string {
       return renderTable(node, ctx);
     case "mediaGroup":
     case "mediaSingle":
-      return renderMedia(node, ctx.attachments);
+      return renderMedia(node, ctx);
     default: {
       // Panels, expands, layouts, and anything Atlassian ships next: keep the
       // content, drop the container.
@@ -255,9 +355,9 @@ function renderBlock(node: AdfNode, indent: string, ctx: RenderCtx): string {
 }
 
 /**
- * Convert an ADF document to Markdown. `attachments` is the issue's attachment
- * list: a media node whose `alt` equals one of the filenames becomes an inline
- * image served by the Jira attachment proxy.
+ * Convert an ADF document to Markdown. Media nodes resolve against the issue's
+ * `attachments` (see renderMediaItem); mentions of known accounts become
+ * person links.
  */
 export function adfToMarkdown(
   doc: AdfNode | null | undefined,
@@ -267,6 +367,9 @@ export function adfToMarkdown(
   const ctx: RenderCtx = {
     attachments: options.attachments ?? [],
     users: options.usersByAccount ?? new Map(),
+    media: options.mediaToAttachment ?? new Map(),
+    issueId: options.issueId,
+    jiraUrl: options.jiraCommentUrl,
   };
   const blocks = doc.type === "doc" ? (doc.content ?? []) : [doc];
   return blocks
@@ -306,7 +409,7 @@ const INLINE_PATTERN = new RegExp(
   [
     "(`[^`]+`)",
     `(${MENTION_LINK_SOURCE})`,
-    String.raw`(!\[(?:\\.|[^\]\\])*\]\(/api/issues/jira-attachments/[^)\s]+\))`,
+    String.raw`(!?\[(?:\\.|[^\]\\])*\]\(/api/issues/jira-attachments/[^)\s]+\))`,
     String.raw`(\[[^\]]*\]\([^)\s]+\))`,
     String.raw`(\*\*[^*]+\*\*)`,
     "(~~[^~]+~~)",
@@ -321,11 +424,11 @@ const INLINE_PATTERN = new RegExp(
  * same way we do; anything else stays literal text, which is what a Markdown
  * reader would show anyway.
  *
- * Order matters: code first (its contents are literal), then images served by
- * the Jira attachment proxy (a Menara-relative URL means nothing in Jira, so
- * they go back as the plain `[attachment: <name>]` marker), then links, then
- * the emphasis marks by decreasing delimiter length so `**` never matches as
- * two `*`.
+ * Order matters: code first (its contents are literal), then images and
+ * `[📎 name]` chips served by the Jira attachment proxy (a Menara-relative URL
+ * means nothing in Jira, so they go back as the plain `[attachment: <name>]`
+ * marker), then links, then the emphasis marks by decreasing delimiter length
+ * so `**` never matches as two `*`.
  */
 function parseInline(text: string, ctx: PushCtx): AdfNode[] {
   // Emphasis wraps whatever it contains, mentions included; ADF allows no
@@ -361,9 +464,11 @@ function parseInline(text: string, ctx: PushCtx): AdfNode[] {
           ? { type: "mention", attrs: { id: account, text: name } }
           : { type: "text", text: name }
       );
-    } else if (token.startsWith("![")) {
+    } else if (token.includes("](/api/issues/jira-attachments/")) {
+      // An image or a `[📎 name]` chip served by the attachment proxy.
       const alt = token
-        .slice(2, token.lastIndexOf("]("))
+        .slice(token.indexOf("[") + 1, token.lastIndexOf("]("))
+        .replace(/^📎 /u, "")
         .replace(/\\(.)/g, "$1");
       nodes.push({ type: "text", text: `[attachment: ${alt}]` });
     } else if (token.startsWith("[")) {

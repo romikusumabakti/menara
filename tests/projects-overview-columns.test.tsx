@@ -28,6 +28,8 @@ vi.mock("@/i18n/navigation", async (importOriginal) => ({
 
 import { ProjectsOverview } from "@/components/projects-overview";
 
+import { favorite, WithFavorites } from "./support/favorites-client";
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,37 +63,47 @@ beforeEach(async () => {
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages}>
-        <ProjectsOverview
-          projects={
-            [
-              {
-                id: "p-AAA",
-                key: "AAA",
-                name: "Proj AAA",
-                groupId: null,
-                client: null,
-                environments: [
-                  env(),
-                  env({
-                    id: "e2",
-                    slug: "bare",
-                    url: null,
-                    dbType: null,
-                    dbName: null,
-                    owner: null,
-                  }),
-                ],
-              },
-            ] as never
-          }
-          groups={[]}
-          userId="u1"
-          openIssueCounts={{}}
-          lastActivity={{}}
-          lastOpened={{}}
-          initialSort="name_asc"
-          projectRoles={{}}
-        />
+        <WithFavorites
+          favorites={[
+            favorite("e2", {
+              name: "Proj AAA Bare",
+              slug: "bare",
+              projectKey: "AAA",
+            }),
+          ]}
+        >
+          <ProjectsOverview
+            projects={
+              [
+                {
+                  id: "p-AAA",
+                  key: "AAA",
+                  name: "Proj AAA",
+                  groupId: null,
+                  client: null,
+                  environments: [
+                    env(),
+                    env({
+                      id: "e2",
+                      slug: "bare",
+                      url: null,
+                      dbType: null,
+                      dbName: null,
+                      owner: null,
+                    }),
+                  ],
+                },
+              ] as never
+            }
+            groups={[]}
+            userId="u1"
+            openIssueCounts={{}}
+            lastActivity={{}}
+            lastOpened={{}}
+            initialSort="name_asc"
+            projectRoles={{}}
+          />
+        </WithFavorites>
       </IntlProvider>
     );
   });
@@ -111,6 +123,15 @@ const rowAt = (i: number) => {
 };
 
 describe("ProjectsOverview columns", () => {
+  it("presses the star only on the starred environment's row", () => {
+    const pressed = rows().map(
+      (r) =>
+        r.querySelector("button[aria-pressed]")?.getAttribute("aria-pressed") ??
+        null
+    );
+    expect(pressed).toEqual(["false", "true"]);
+  });
+
   it("does not lift plain text above the row link", () => {
     const row = rowAt(0);
     const lifted = [...row.querySelectorAll<HTMLElement>(".z-10")];

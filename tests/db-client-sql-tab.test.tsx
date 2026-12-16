@@ -56,6 +56,10 @@ vi.mock("@/components/database-picker", async (importOriginal) => {
 });
 vi.mock("@/web/api/session", () => ({
   useMe: () => ({ orgRole: api.orgRole }),
+  meQuery: () => ({
+    queryKey: ["session", "me"],
+    queryFn: async () => ({ user: { id: "u1" } }),
+  }),
 }));
 vi.mock("@/i18n/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -673,13 +677,14 @@ describe("results", () => {
     await type(editor(), "SELECT * FROM t");
     await click(button("Run all"));
 
-    // Data tab look: plain values are not monospace small text (only the
-    // binary short form is).
+    // Data tab look (shared renderer): plain values are monospace with
+    // tabular figures, at the table's own text size.
     const plain = [...document.querySelectorAll("td span")].find(
       (el) => el.textContent === "1" && el.children.length === 0
     );
     expect(plain).toBeDefined();
-    expect(plain?.className).not.toContain("font-mono");
+    expect(plain?.className).toContain("font-mono");
+    expect(plain?.className).toContain("tabular-nums");
     expect(plain?.className).not.toContain("text-xs");
     const nullCell = [...document.querySelectorAll("td span")].find(
       (el) => el.textContent === "NULL" && el.children.length === 0
@@ -694,6 +699,13 @@ describe("results", () => {
     expect(header?.firstElementChild?.textContent).toBe("id");
     expect(header?.querySelector(".sr-only")?.textContent).toBe("bigint");
     expect(header?.querySelector("svg")).toBeNull();
+  });
+
+  it("saves the editor/results split under a per-user key", async () => {
+    await render();
+    await new Promise((r) => setTimeout(r, 0));
+    const id = document.querySelector("[id^='menara:sql-split']")?.id;
+    expect(id).toBe("menara:sql-split:u1");
   });
 
   it("binary and cut cells keep the full text", async () => {

@@ -3,9 +3,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { IntlProvider } from "use-intl";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { applyBranding } from "@/i18n/branding";
 import enMessages from "../messages/en.json";
+import { stubTableLayout } from "./support/table-layout";
 
 const messages = applyBranding(enMessages, {
   appName: "Menara",
@@ -83,9 +84,16 @@ async function render(count: number) {
   });
 }
 
+// The table is virtualized in a bounded region; happy-dom has no layout, so
+// give the region room for every row (60 rows x 48px).
+let restoreLayout: () => void;
+beforeEach(() => {
+  restoreLayout = stubTableLayout({ regionHeight: () => 4000 });
+});
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  restoreLayout();
 });
 
 const bodyRows = () => [...container.querySelectorAll("tbody tr")];

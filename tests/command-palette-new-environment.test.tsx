@@ -23,6 +23,7 @@ vi.mock("@/lib/auth-client", () => ({ authClient: { signOut: vi.fn() } }));
 vi.mock("@/web/api/session", () => ({ resetSession: vi.fn() }));
 
 import { CommandPalette } from "@/components/command-palette";
+import { WithFavorites } from "./support/favorites-client";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -39,12 +40,14 @@ async function openPalette(role: "engineer" | "qa") {
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages}>
-        <CommandPalette
-          environments={[]}
-          projects={[{ id: PROJECT, key: "KMEM", name: "KMEM" }]}
-          orgRole={role}
-          projectRoles={{ [PROJECT]: role }}
-        />
+        <WithFavorites>
+          <CommandPalette
+            environments={[]}
+            projects={[{ id: PROJECT, key: "KMEM", name: "KMEM" }]}
+            orgRole={role}
+            projectRoles={{ [PROJECT]: role }}
+          />
+        </WithFavorites>
       </IntlProvider>
     );
   });

@@ -40,6 +40,8 @@ vi.mock("@/components/ui/tooltip", async (importOriginal) => ({
 
 import { EnvironmentRow } from "@/components/environment-row";
 
+import { favorite, WithFavorites } from "./support/favorites-client";
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -58,18 +60,23 @@ const env = {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-function render(activity: unknown) {
+function render(
+  activity: unknown,
+  favorites: ReturnType<typeof favorite>[] = []
+) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   act(() => {
     root?.render(
       <IntlProvider locale="en" timeZone="UTC" messages={messages}>
-        <EnvironmentRow
-          env={env as never}
-          projectKey="ACME"
-          activity={activity as never}
-        />
+        <WithFavorites favorites={favorites}>
+          <EnvironmentRow
+            env={env as never}
+            projectKey="ACME"
+            activity={activity as never}
+          />
+        </WithFavorites>
       </IntlProvider>
     );
   });
@@ -94,8 +101,11 @@ describe("EnvironmentRow activity", () => {
     expect(time?.getAttribute("datetime")).toBe("2026-12-01T10:00:00.000Z");
     expect(time?.getAttribute("title")).toContain("Dec 1, 2026");
     // the tooltip carries the absolute time, not the visible relative text
-    const hint = c.querySelector("[data-testid=hint]")?.textContent ?? "";
-    expect(hint).toMatch(/^Last run Dec 1, 2026/);
+    // (the favorite star's tooltip is also a hint, so look through all of them)
+    const hints = [...c.querySelectorAll("[data-testid=hint]")].map(
+      (h) => h.textContent ?? ""
+    );
+    expect(hints.some((h) => /^Last run Dec 1, 2026/.test(h))).toBe(true);
   });
 
   it("shows the no-runs text when there is no activity", () => {
@@ -105,8 +115,23 @@ describe("EnvironmentRow activity", () => {
     );
     expect(link).toBeDefined();
     expect(c.querySelector("time")).toBeNull();
-    expect(c.querySelector("[data-testid=hint]")?.textContent).toBe(
-      messages.home.noRuns
+    expect(
+      [...c.querySelectorAll("[data-testid=hint]")].map((h) => h.textContent)
+    ).toContain(messages.home.noRuns);
+  });
+
+  it("shows the star pressed for a starred environment and unpressed otherwise", () => {
+    const starred = render(null, [favorite("e1")]);
+    const pressed = starred.querySelector(
+      `button[aria-label="${messages.environments.removeFavorite}"]`
     );
+    expect(pressed?.getAttribute("aria-pressed")).toBe("true");
+    act(() => root?.unmount());
+    container?.remove();
+    const plain = render(null);
+    const star = plain.querySelector(
+      `button[aria-label="${messages.environments.addFavorite}"]`
+    );
+    expect(star?.getAttribute("aria-pressed")).toBe("false");
   });
 });

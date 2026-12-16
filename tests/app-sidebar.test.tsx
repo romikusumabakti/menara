@@ -62,6 +62,19 @@ vi.mock("@/components/ui/sidebar", () => {
     SidebarMenuItem: ({ children }: { children?: React.ReactNode }) => (
       <li>{children}</li>
     ),
+    SidebarMenuAction: ({
+      children,
+      onClick,
+      "aria-label": label,
+    }: {
+      children?: React.ReactNode;
+      onClick?: () => void;
+      "aria-label"?: string;
+    }) => (
+      <button type="button" aria-label={label} onClick={onClick}>
+        {children}
+      </button>
+    ),
     SidebarMenuButton: ({
       render,
       children,
@@ -82,6 +95,8 @@ vi.mock("@/components/ui/sidebar", () => {
 import { AppSidebar } from "@/components/app-sidebar";
 import { ORG_ROLES, type OrgRole } from "@/lib/permissions";
 
+import { favorite, WithFavorites } from "./support/favorites-client";
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -97,6 +112,7 @@ async function renderSidebar(
     projects?: unknown[];
     projectRoles?: Record<string, string>;
     assistantEnabled?: boolean;
+    favorites?: ReturnType<typeof favorite>[];
   } = {}
 ) {
   nav.pathname = pathname;
@@ -106,23 +122,25 @@ async function renderSidebar(
   await act(async () => {
     root.render(
       <IntlProvider locale="en" messages={messages}>
-        <AppSidebar
-          environments={(scope.environments ?? []) as never}
-          projects={(scope.projects ?? []) as never}
-          orgRole={orgRole}
-          projectRoles={(scope.projectRoles ?? {}) as never}
-          issueCounts={{ total: 0 } as never}
-          openCounts={{}}
-          user={
-            {
-              id: "u",
-              name: "U",
-              email: "u@example.com",
-              image: null,
-            } as never
-          }
-          assistantEnabled={scope.assistantEnabled}
-        />
+        <WithFavorites favorites={scope.favorites}>
+          <AppSidebar
+            environments={(scope.environments ?? []) as never}
+            projects={(scope.projects ?? []) as never}
+            orgRole={orgRole}
+            projectRoles={(scope.projectRoles ?? {}) as never}
+            issueCounts={{ total: 0 } as never}
+            openCounts={{}}
+            user={
+              {
+                id: "u",
+                name: "U",
+                email: "u@example.com",
+                image: null,
+              } as never
+            }
+            assistantEnabled={scope.assistantEnabled}
+          />
+        </WithFavorites>
       </IntlProvider>
     );
   });
@@ -148,6 +166,22 @@ afterEach(() => {
 });
 
 describe("app sidebar", () => {
+  it("shows a Favorites group with the starred environments", async () => {
+    await renderSidebar("engineer", "/", {
+      favorites: [favorite("e1", { name: "ACME Dev" })],
+    });
+    expect(groupRows(messages.nav.favorites)).toEqual(["ACME DevACME"]);
+    expect(hrefs()).toContain("/ACME/dev");
+  });
+
+  it("hides the Favorites group when nothing is starred", async () => {
+    await renderSidebar("engineer", "/");
+    const headings = [
+      ...container.querySelectorAll("h2, [data-slot=sidebar-group-label]"),
+    ].map((h) => h.textContent);
+    expect(headings).not.toContain(messages.nav.favorites);
+  });
+
   it.each(ORG_ROLES)("has no Apps entry for %s", async (role) => {
     await renderSidebar(role, "/");
     expect(hrefs().some((h) => h === "/apps" || h?.startsWith("/apps/"))).toBe(

@@ -32,6 +32,16 @@ vi.mock("@/web/api/assistant", () => ({
   }),
 }));
 
+// The caller's favorites (none unless a test sets some).
+const favorites = vi.hoisted(() => ({ list: [] as unknown[] }));
+vi.mock("@/web/api/environments", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  favoriteEnvironmentsQuery: () => ({
+    queryKey: ["environments", "favorites"],
+    queryFn: async () => favorites.list,
+  }),
+}));
+
 import { CommandPalette } from "@/components/command-palette";
 import type { OrgRole, ProjectRole } from "@/lib/permissions";
 
@@ -89,6 +99,7 @@ afterEach(() => {
   container.remove();
   push.mockClear();
   chats.fetch.mockReset();
+  favorites.list = [];
   nav.pathname = "/";
 });
 
@@ -114,6 +125,43 @@ describe("command palette chats", () => {
     act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
+
+  it("lists starred environments under Favorites and opens one", async () => {
+    favorites.list = [
+      {
+        environmentId: "e1",
+        name: "ACME Dev",
+        slug: "dev",
+        projectKey: "ACME",
+        projectName: "ACME",
+        kind: "dev",
+        favoritedAt: "2026-12-01T10:00:00.000Z",
+      },
+    ];
+    await openPalette("engineer", "engineer");
+    await settle();
+    const group = [
+      ...document.querySelectorAll<HTMLElement>("[cmdk-group]"),
+    ].find(
+      (g) =>
+        g.querySelector("[cmdk-group-heading]")?.textContent ===
+        messages.commandPalette.favorites
+    );
+    const items = group?.querySelectorAll<HTMLElement>("[cmdk-item]");
+    expect([...(items ?? [])].map((el) => el.textContent)).toEqual([
+      "ACME DevACMEDev",
+    ]);
+    await act(async () => items?.[0]?.click());
+    expect(push).toHaveBeenCalledWith("/ACME/dev");
+  });
+
+  it("has no Favorites group while nothing is starred", async () => {
+    await openPalette("engineer", "engineer");
+    await settle();
+    expect(document.body.textContent).not.toContain(
+      messages.commandPalette.favorites
+    );
+  });
 
   it("lists the caller's chats by title, pinned first, and opens one", async () => {
     chats.fetch.mockResolvedValue({

@@ -1776,6 +1776,16 @@ export const issueComments = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
     // Remote comment id, when this comment mirrors (or was pushed to) Jira.
     jiraCommentId: text("jira_comment_id"),
+    // The comment this one replies to. Jira has one reply level, so a reply
+    // points at a root; the parent's deletion keeps the reply as a root.
+    parentId: uuid("parent_id").references(
+      (): AnyPgColumn => issueComments.id,
+      {
+        onDelete: "set null",
+      }
+    ),
+    // Where the comment was written: Menara, or Jira (mirrored by sync).
+    origin: text("origin").notNull().default("menara"),
   },
   (t) => [
     // The detail page lists a thread oldest-first.
@@ -1785,6 +1795,46 @@ export const issueComments = pgTable(
     uniqueIndex("issue_comments_jira_id_idx")
       .on(t.jiraCommentId)
       .where(sql`${t.jiraCommentId} is not null`),
+    // Replies of a comment.
+    index("issue_comments_parent_idx").on(t.parentId),
+    check(
+      "issue_comments_origin_check",
+      sql`${t.origin} in ('menara', 'jira')`
+    ),
+  ]
+);
+
+// Emoji reactions on a comment. A reaction is by a Menara user, or by a Jira
+// account with no Menara user (mirrored from Jira; display name kept for
+// rendering). Uniqueness is per reactor and emoji, split by reactor kind.
+export const issueCommentReactions = pgTable(
+  "issue_comment_reactions",
+  {
+    id: uuid("id").primaryKey().default(sql`uuidv7()`),
+    commentId: uuid("comment_id")
+      .notNull()
+      .references(() => issueComments.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    jiraAccountId: text("jira_account_id"),
+    displayName: text("display_name"),
+    emoji: text("emoji").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "issue_comment_reactions_reactor_check",
+      sql`${t.userId} is not null or ${t.jiraAccountId} is not null`
+    ),
+    uniqueIndex("issue_comment_reactions_user_idx")
+      .on(t.commentId, t.userId, t.emoji)
+      .where(sql`${t.userId} is not null`),
+    uniqueIndex("issue_comment_reactions_external_idx")
+      .on(t.commentId, t.jiraAccountId, t.emoji)
+      .where(sql`${t.userId} is null`),
+    // FK index: user deletion cascades by user.
+    index("issue_comment_reactions_user_fk_idx").on(t.userId),
   ]
 );
 
@@ -2043,6 +2093,9 @@ export const users = pgTable(
     // by email match on first sync; an admin can correct it. Not unique — a stale
     // duplicate must not be able to block a user row from saving.
     jiraAccountId: text("jira_account_id"),
+    // When the Jira account lookup last ran for this user (found or not), so a
+    // user with no Jira account is not looked up on every sync.
+    jiraAccountCheckedAt: timestamp("jira_account_checked_at"),
     // --- Profile (self-managed; see actions/profile.ts) ---
     title: text("title"),
     bio: text("bio"),

@@ -159,6 +159,10 @@ stack.
 | `--restore <backup> --secrets-key-file <file>` | Disaster recovery from a local or S3 backup |
 | `--dry-run` | Check and print every action without changing anything |
 
+For `--restore`, copy the run's `restoreArg` from `get_instance_backups`
+(`GET /api/instance/backups`): an S3 backup needs its full key in the bucket,
+including the destination's key prefix.
+
 `sh install.sh --help` and the header of
 [`ops/install/install.sh`](ops/install/install.sh) describe the full contract.
 

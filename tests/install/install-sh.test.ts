@@ -1644,6 +1644,27 @@ describe("install.sh --restore --dry-run", () => {
       expect(r.stderr).toContain(
         "cannot download menara-backups/menara/missing/manifest.json"
       );
+      expect(r.stderr).toContain("key prefix");
+      expect(r.stderr).toContain("restoreArg");
+    });
+
+    it("names the key prefix when the s3 key is malformed", () => {
+      const { ctx, keyFile, s3Env } = s3Setup();
+      const r = install(ctx, [
+        "--dry-run",
+        "--dir",
+        ctx.dir,
+        ...HOST,
+        "--restore",
+        "s3://bad key/",
+        "--s3-env-file",
+        s3Env,
+        "--secrets-key-file",
+        keyFile,
+      ]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("key prefix");
+      expect(r.stderr).toContain("restoreArg");
     });
   });
 

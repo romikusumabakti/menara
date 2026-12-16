@@ -27,7 +27,9 @@
 #           stack first (`docker compose down`, without -v).
 # --restore installs the backup's version and restores it before the first
 #           start (disaster recovery): a backup folder on this host (with
-#           manifest.json), or s3://<key>/ with the bucket and keys in
+#           manifest.json), or s3://<key>/ (the full key in the bucket,
+#           including the destination's key prefix: restoreArg in
+#           get_instance_backups) with the bucket and keys in
 #           --s3-env-file (0600: MENARA_RESTORE_S3_ENDPOINT, _REGION,
 #           _BUCKET, _ACCESS_KEY_ID, _SECRET_ACCESS_KEY, _FORCE_PATH_STYLE).
 #           The SECRETS_KEY it was taken with is read from --secrets-key-file.
@@ -825,13 +827,13 @@ main() {
         case $restore_key in */) ;; *) restore_key=$restore_key/ ;; esac
         case $restore_key in *..*) die "--restore: no .. in an object key" ;; esac
         if [ "${#restore_key}" -gt 511 ] || ! matches "$restore_key" "$OBJECT_KEY_RE"; then
-          die "--restore: s3://<key>/ is the backup's folder key, e.g. s3://menara-backups/menara/<name>/"
+          die "--restore: s3://<key>/ is the backup's full folder key in the bucket, including the destination's key prefix, e.g. s3://<prefix>menara-backups/<instance>/<name>/ (restoreArg in get_instance_backups)"
         fi
         load_s3_env "$s3_env_file"
         mkdir "$work/s3-backup"
         restore_src=$work/s3-backup
         s3_get "${restore_key}manifest.json" "$restore_src/manifest.json" ||
-          die "--restore: cannot download ${restore_key}manifest.json from the --s3-env-file bucket"
+          die "--restore: cannot download ${restore_key}manifest.json from the --s3-env-file bucket; the key must include the destination's key prefix (restoreArg in get_instance_backups)"
         ;;
       local:*)
         path=${restore#local:}

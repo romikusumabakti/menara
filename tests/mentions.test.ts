@@ -43,31 +43,46 @@ describe("resolveMentions", () => {
 });
 
 describe("mentionedUserIds", () => {
+  it("ignores a person link whose id is not a UUID", () => {
+    expect(mentionedUserIds("[@A](/people/u1)")).toEqual([]);
+  });
   it("returns unique ids in document order", () => {
     expect(
       mentionedUserIds(
-        "hi [@A](/people/u1) and [@B](/people/u2) [@A](/people/u1)"
+        "hi [@A](/people/00000000-0000-4000-8000-000000000001) and [@B](/people/00000000-0000-4000-8000-000000000002) [@A](/people/00000000-0000-4000-8000-000000000001)"
       )
-    ).toEqual(["u1", "u2"]);
+    ).toEqual([
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+    ]);
   });
   it("ignores plain @text and ordinary links", () => {
     expect(
-      mentionedUserIds("@Ana [docs](/people/u1) [x](https://e.com)")
+      mentionedUserIds(
+        "@Ana [docs](/people/00000000-0000-4000-8000-000000000001) [x](https://e.com)"
+      )
     ).toEqual([]);
   });
   it("reads a label with escaped brackets", () => {
-    expect(mentionedUserIds(mentionLink("u9", "A [b] c"))).toEqual(["u9"]);
+    expect(
+      mentionedUserIds(
+        mentionLink("00000000-0000-4000-8000-000000000009", "A [b] c")
+      )
+    ).toEqual(["00000000-0000-4000-8000-000000000009"]);
   });
 });
 
 describe("mentionedUsers", () => {
+  const BUDI = "00000000-0000-4000-8000-000000000003";
+  const GHOST = "00000000-0000-4000-8000-000000000009";
+  const all = [ana, ana2, { ...budi, id: BUDI }];
   it("unions link ids with legacy name matches, only for known candidates", () => {
-    const text = "[@Old Name](/people/3) @Ana and [@Ghost](/people/9)";
-    expect(mentionedUsers(text, all).map((u) => u.id)).toEqual(["1", "3"]);
+    const text = `[@Old Name](/people/${BUDI}) @Ana and [@Ghost](/people/${GHOST})`;
+    expect(mentionedUsers(text, all).map((u) => u.id)).toEqual(["1", BUDI]);
   });
   it("does not match a stale link label by name", () => {
-    expect(mentionedUsers("[@Ana](/people/3)", all).map((u) => u.id)).toEqual([
-      "3",
-    ]);
+    expect(
+      mentionedUsers(`[@Ana](/people/${BUDI})`, all).map((u) => u.id)
+    ).toEqual([BUDI]);
   });
 });

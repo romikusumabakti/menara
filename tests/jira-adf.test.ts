@@ -195,9 +195,19 @@ describe("adfToMarkdown", () => {
       adfToMarkdown(doc({ type: "paragraph", content: [mention] }), {
         usersByAccount: users,
       });
-    expect(md(new Map([["acc-1", { id: "u1", name: "Ada Lovelace" }]]))).toBe(
-      "[@Ada Lovelace](/people/u1)"
-    );
+    expect(
+      md(
+        new Map([
+          [
+            "acc-1",
+            {
+              id: "00000000-0000-4000-8000-000000000001",
+              name: "Ada Lovelace",
+            },
+          ],
+        ])
+      )
+    ).toBe("[@Ada Lovelace](/people/00000000-0000-4000-8000-000000000001)");
     expect(md(new Map())).toBe("@Ada");
     expect(md()).toBe("@Ada");
   });
@@ -440,12 +450,15 @@ describe("markdownToAdf proxied images", () => {
 });
 
 describe("markdownToAdf mentions", () => {
-  const accounts = new Map([["u1", "acc-1"]]);
+  const accounts = new Map([["00000000-0000-4000-8000-000000000001", "acc-1"]]);
 
   it("turns a mention link of a mapped user into an ADF mention", () => {
-    const result = markdownToAdf("Hi [@Ada](/people/u1) ok", {
-      accountByUserId: accounts,
-    });
+    const result = markdownToAdf(
+      "Hi [@Ada](/people/00000000-0000-4000-8000-000000000001) ok",
+      {
+        accountByUserId: accounts,
+      }
+    );
     expect(result.content?.[0]?.content).toEqual([
       { type: "text", text: "Hi " },
       { type: "mention", attrs: { id: "acc-1", text: "@Ada" } },
@@ -454,27 +467,62 @@ describe("markdownToAdf mentions", () => {
   });
 
   it("falls back to plain @Name without a mapping", () => {
-    expect(markdownToAdf("[@Ada](/people/u1)").content?.[0]?.content).toEqual([
-      { type: "text", text: "@Ada" },
-    ]);
     expect(
-      markdownToAdf("[@Ada](/people/u2)", { accountByUserId: accounts })
+      markdownToAdf("[@Ada](/people/00000000-0000-4000-8000-000000000001)")
         .content?.[0]?.content
+    ).toEqual([{ type: "text", text: "@Ada" }]);
+    expect(
+      markdownToAdf("[@Ada](/people/00000000-0000-4000-8000-000000000002)", {
+        accountByUserId: accounts,
+      }).content?.[0]?.content
     ).toEqual([{ type: "text", text: "@Ada" }]);
   });
 
   it("unescapes brackets in the label", () => {
     expect(
-      markdownToAdf("[@A \\[x\\]](/people/u1)", { accountByUserId: accounts })
-        .content?.[0]?.content
+      markdownToAdf(
+        "[@A \\[x\\]](/people/00000000-0000-4000-8000-000000000001)",
+        { accountByUserId: accounts }
+      ).content?.[0]?.content
     ).toEqual([{ type: "mention", attrs: { id: "acc-1", text: "@A [x]" } }]);
+  });
+
+  const U1 = "00000000-0000-4000-8000-000000000001";
+  const content = (md: string) =>
+    markdownToAdf(md, { accountByUserId: accounts }).content?.[0]?.content;
+
+  it("keeps a mention inside strong as a bare mention", () => {
+    expect(content(`**cc [@Ada](/people/${U1})**`)).toEqual([
+      { type: "text", text: "cc ", marks: [{ type: "strong" }] },
+      { type: "mention", attrs: { id: "acc-1", text: "@Ada" } },
+    ]);
+  });
+
+  it("keeps a mention inside underscore emphasis", () => {
+    expect(content(`_see [@Ada](/people/${U1}) now_`)).toEqual([
+      { type: "text", text: "see ", marks: [{ type: "em" }] },
+      { type: "mention", attrs: { id: "acc-1", text: "@Ada" } },
+      { type: "text", text: " now", marks: [{ type: "em" }] },
+    ]);
+  });
+
+  it("does not treat snake_case underscores as emphasis around a mention", () => {
+    expect(content(`user_id [@Ada](/people/${U1}) iuran_amount`)).toEqual([
+      { type: "text", text: "user_id " },
+      { type: "mention", attrs: { id: "acc-1", text: "@Ada" } },
+      { type: "text", text: " iuran_amount" },
+    ]);
   });
 
   it("leaves Data Center text as plain @Name", () => {
     expect(
-      markdownToRichText("cc [@Ada](/people/u1) now", "datacenter", {
-        accountByUserId: accounts,
-      })
+      markdownToRichText(
+        "cc [@Ada](/people/00000000-0000-4000-8000-000000000001) now",
+        "datacenter",
+        {
+          accountByUserId: accounts,
+        }
+      )
     ).toBe("cc @Ada now");
   });
 });

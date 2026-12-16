@@ -37,12 +37,21 @@ export function resolveMentions<T extends { name: string }>(
   return candidates.filter((c) => found.has(c));
 }
 
-/** Source of one mention link; the label allows backslash escapes. */
-const MENTION_LINK_SOURCE = String.raw`\[@((?:\\.|[^\]\\])*)\]\(/people/([^)\s/?#]+)\)`;
+const UUID_SOURCE =
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/**
+ * Source of one mention link: the label allows backslash escapes and the id
+ * is a UUID, as the renderer's person links require (compile with `i`).
+ */
+export const MENTION_LINK_SOURCE = String.raw`\[@((?:\\.|[^\]\\])*)\]\(/people/(${UUID_SOURCE})\)`;
 
 /** A fresh global regex over mention links: group 1 label, group 2 user id. */
 export function mentionLinkPattern(flags = "g"): RegExp {
-  return new RegExp(MENTION_LINK_SOURCE, flags);
+  return new RegExp(
+    MENTION_LINK_SOURCE,
+    flags.includes("i") ? flags : `${flags}i`
+  );
 }
 
 /** Escapes what would end a link label early. */

@@ -1,4 +1,5 @@
 import {
+  MENTION_LINK_SOURCE,
   mentionLink,
   mentionLinkPattern,
   unescapeMentionLabel,
@@ -299,6 +300,22 @@ const ORDERED = /^(\s*)\d+[.)]\s+(.*)$/;
 const QUOTE = /^>\s?(.*)$/;
 const RULE = /^(-{3,}|\*{3,}|_{3,})\s*$/;
 
+// `_` follows CommonMark: it opens and closes emphasis only at a word edge,
+// so snake_case identifiers never become an emphasis run.
+const INLINE_PATTERN = new RegExp(
+  [
+    "(`[^`]+`)",
+    `(${MENTION_LINK_SOURCE})`,
+    String.raw`(!\[(?:\\.|[^\]\\])*\]\(/api/issues/jira-attachments/[^)\s]+\))`,
+    String.raw`(\[[^\]]*\]\([^)\s]+\))`,
+    String.raw`(\*\*[^*]+\*\*)`,
+    "(~~[^~]+~~)",
+    String.raw`(\*[^*]+\*)`,
+    String.raw`((?<![\p{L}\p{N}])_[^_]+_(?![\p{L}\p{N}]))`,
+  ].join("|"),
+  "iu"
+);
+
 /**
  * Inline Markdown → ADF text nodes. Handles the four marks Jira renders the
  * same way we do; anything else stays literal text, which is what a Markdown
@@ -311,13 +328,19 @@ const RULE = /^(-{3,}|\*{3,}|_{3,})\s*$/;
  * two `*`.
  */
 function parseInline(text: string, ctx: PushCtx): AdfNode[] {
-  const pattern =
-    /(`[^`]+`)|(\[@(?:\\.|[^\]\\])*\]\(\/people\/[^)\s/?#]+\))|(!\[(?:\\.|[^\]\\])*\]\(\/api\/issues\/jira-attachments\/[^)\s]+\))|(\[[^\]]*\]\([^)\s]+\))|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*]+\*)|(_[^_]+_)/;
+  // Emphasis wraps whatever it contains, mentions included; ADF allows no
+  // marks on a mention node, so those stay bare.
+  const emphasize = (inner: string, mark: string): AdfNode[] =>
+    parseInline(inner, ctx).map((n) =>
+      n.type !== "text" || n.marks?.some((m) => m.type === "code")
+        ? n
+        : { ...n, marks: [...(n.marks ?? []), { type: mark }] }
+    );
   const nodes: AdfNode[] = [];
   let rest = text;
 
   while (rest.length > 0) {
-    const match = pattern.exec(rest);
+    const match = INLINE_PATTERN.exec(rest);
     if (!match || match.index === undefined) break;
     if (match.index > 0) {
       nodes.push({ type: "text", text: rest.slice(0, match.index) });
@@ -353,23 +376,11 @@ function parseInline(text: string, ctx: PushCtx): AdfNode[] {
         marks: [{ type: "link", attrs: { href } }],
       });
     } else if (token.startsWith("**")) {
-      nodes.push({
-        type: "text",
-        text: token.slice(2, -2),
-        marks: [{ type: "strong" }],
-      });
+      nodes.push(...emphasize(token.slice(2, -2), "strong"));
     } else if (token.startsWith("~~")) {
-      nodes.push({
-        type: "text",
-        text: token.slice(2, -2),
-        marks: [{ type: "strike" }],
-      });
+      nodes.push(...emphasize(token.slice(2, -2), "strike"));
     } else {
-      nodes.push({
-        type: "text",
-        text: token.slice(1, -1),
-        marks: [{ type: "em" }],
-      });
+      nodes.push(...emphasize(token.slice(1, -1), "em"));
     }
     rest = rest.slice(match.index + token.length);
   }

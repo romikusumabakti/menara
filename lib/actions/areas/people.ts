@@ -73,6 +73,9 @@ export const REFUSALS: Record<PeopleRefusal, [ContentfulStatusCode, string]> = {
   unknownUser: [404, "No such user"],
   cannotOffboardSelf: [409, "You cannot offboard yourself"],
   cannotOffboardLastAdmin: [409, "The last admin cannot be offboarded"],
+  jiraNotConnected: [409, "No Jira connection is set up"],
+  jiraAccountUnknown: [422, "Jira has no account with this id"],
+  jiraAccountCheckFailed: [502, "Jira could not be asked about this account"],
 };
 
 /** A core's answer: its result, or its refusal as a coded one. */
@@ -152,7 +155,7 @@ const listUsers = peopleAction({
   mcpName: "list_users",
   mcpTitle: "List the people with an account",
   description:
-    "List everyone with an account (the admin's user list): id, name, email, job role, title, whether banned, whether two-factor is on, when they last signed in, how many projects they are a member of and when the account was created.",
+    "List everyone with an account (the admin's user list): id, name, email, job role, title, whether banned, whether two-factor is on, their linked Jira account id (null when unlinked), when they last signed in, how many projects they are a member of and when the account was created.",
   input: z.object({}),
   permission: USER_LIST,
   strong: false,
@@ -166,6 +169,7 @@ const listUsers = peopleAction({
       role: u.role,
       banned: u.banned === true,
       twoFactorEnabled: u.twoFactorEnabled === true,
+      jiraAccountId: u.jiraAccountId,
       lastActiveAt: u.lastActiveAt,
       projectCount: u.projectCount,
       createdAt: u.createdAt,
@@ -312,18 +316,33 @@ const updateRole = peopleAction({
 const adminUpdateProfile = peopleAction({
   id: "people.adminUpdateProfile",
   mcpName: "update_user_profile",
-  mcpTitle: "Change another person's name and title",
+  mcpTitle: "Change another person's name, title or Jira account",
   description:
-    "Change another person's display name and job title. Refused when another active person already has the name. Waits for a strong approval.",
+    "Change another person's display name, job title or linked Jira account id (what turns a mention of them into a Jira mention and maps Jira assignees to them). Leave out a field to keep it. A Jira account id is checked against the instance's Jira first: refused when no Jira connection is set up or Jira has no such account. Refused when another active person already has the name. Waits for a strong approval.",
   input: z.object({
     userId,
-    name: z.string().trim().max(200).describe("The new display name"),
+    name: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .describe("The new display name; leave out to keep it"),
     title: z
       .string()
       .trim()
       .max(200)
       .nullable()
-      .describe("The new job title; null clears it"),
+      .optional()
+      .describe("The new job title; null clears it, leave out to keep it"),
+    jiraAccountId: z
+      .string()
+      .trim()
+      .max(128)
+      .nullable()
+      .optional()
+      .describe(
+        "Their Jira account id (Cloud accountId, Data Center username); null or an empty string unlinks, leave out to keep it"
+      ),
   }),
   permission: USER_UPDATE,
   strong: true,
@@ -331,7 +350,11 @@ const adminUpdateProfile = peopleAction({
   idempotent: true,
   params: (input) => ({
     userId: input.userId,
-    ...newValues(input, { name: "plain", title: "plain" }),
+    ...newValues(input, {
+      name: "plain",
+      title: "plain",
+      jiraAccountId: "plain",
+    }),
   }),
   run: async (scope, input, ctx) =>
     unwrap(await adminUpdateProfileFor(scope, input, writeViaOf(ctx))),

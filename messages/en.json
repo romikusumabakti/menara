@@ -1904,7 +1904,12 @@
     "resetTwoFactorSuccess": "Two-factor reset for {name}.",
     "cannotResetOwnTwoFactor": "You can't reset your own two-factor. Turn it off from Account > Security.",
     "usersCount": "{count, plural, one {# user} other {# users}}",
-    "invitationsCount": "{count, plural, one {# invitation} other {# invitations}}"
+    "invitationsCount": "{count, plural, one {# invitation} other {# invitations}}",
+    "jiraAccountAction": "Jira account",
+    "jiraAccountTitle": "Jira account",
+    "jiraAccountDescription": "Link {name} to their Jira account, so mentions of them notify them in Jira and Jira assignees map to them.",
+    "jiraAccountLabel": "Jira account ID",
+    "jiraAccountHint": "In Jira, open their profile: the ID is the last part of its address. Leave empty to unlink."
   },
   "setup": {
     "title": "Initial setup",
@@ -2324,7 +2329,11 @@
     "editNoMatch": "An edit matches no text in the document. Nothing was changed.",
     "editAmbiguous": "An edit matches more than one place: quote more text. Nothing was changed.",
     "editEmpty": "An edit has no text to replace. Nothing was changed.",
-    "assistantSettingsSaveFailed": "The Assistant settings could not be saved. Nothing was changed."
+    "assistantSettingsSaveFailed": "The Assistant settings could not be saved. Nothing was changed.",
+    "jiraNotConnected": "Connect Jira first: there is no Jira connection to check this ID against.",
+    "jiraAccountUnknown": "Jira has no account with this ID.",
+    "jiraAccountCheckFailed": "Jira couldn't be reached to check this ID. Try again.",
+    "jiraAccountUpdated": "Jira account updated"
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",
@@ -5991,7 +6000,7 @@
       "revokeInvitation": "Revoke an invitation",
       "bulkRevokeInvitations": "Revoke several invitations",
       "updateRole": "Change a person's job role",
-      "adminUpdateProfile": "Change another person's name and title",
+      "adminUpdateProfile": "Change another person's name, title or Jira account",
       "adminRemoveAvatar": "Remove another person's avatar",
       "offboard": "Offboard a person",
       "delete": "Delete a person's account",

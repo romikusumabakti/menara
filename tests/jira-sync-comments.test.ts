@@ -49,6 +49,7 @@ function psql(db: string, args: string[]) {
 const ACME = "00000000-0000-7000-8000-0000000000a1";
 const ADA = "00000000-0000-7000-8000-0000000000b1";
 const BOT = "00000000-0000-7000-8000-0000000000b2";
+const CLEO = "00000000-0000-7000-8000-0000000000b3";
 const REMOTE_ISSUE = "9001";
 const FILE_MEDIA = "aaaa1111-2222-4333-8444-555566667777";
 
@@ -373,6 +374,73 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
         "_[attachment in Jira](https://acme.atlassian.net/browse/BETA-7?focusedCommentId=19030)_",
       ].join("\n\n")
     );
+  });
+
+  it("links a user by email before the pull, so their Jira mention is a link in the same sync", async () => {
+    await client`insert into users (id, name, email, email_verified)
+      values (${CLEO}::uuid, 'Cleo', 'cleo@example.com', true)`;
+    const searched: string[] = [];
+    const stub = {
+      baseUrl: "https://acme.atlassian.net",
+      flavor: "cloud" as const,
+      findUsersByEmail: async (email: string) => {
+        searched.push(email);
+        return email === "cleo@example.com"
+          ? [
+              {
+                accountId: "acc-cleo",
+                emailAddress: "Cleo@example.com",
+                active: true,
+              },
+            ]
+          : [];
+      },
+      getComments: async () => ({ comments: remoteComments, complete: true }),
+    };
+    remoteComments = [
+      {
+        id: "19040",
+        body: adf({
+          type: "paragraph",
+          content: [
+            { type: "text", text: "ping " },
+            { type: "mention", attrs: { id: "acc-cleo", text: "@Cleo" } },
+          ],
+        }),
+        created: "2026-03-01T10:00:00.000+0000",
+      },
+    ];
+    const context = await sync.createContext(
+      ACME,
+      { mappingOverrides: null } as never,
+      stub as never
+    );
+    // Ada is linked already; Bot and Cleo are looked up.
+    expect(searched.sort()).toEqual(["bot@example.com", "cleo@example.com"]);
+    await sync.applyRemoteIssue(context, remote());
+    expect((await byJiraId("19040"))?.body).toBe(
+      `ping [@Cleo](/people/${CLEO})`
+    );
+    const rows = await client<
+      { email: string; jira_account_id: string | null; checked: boolean }[]
+    >`select email, jira_account_id, jira_account_checked_at is not null as checked
+      from users order by email`;
+    expect(rows).toEqual([
+      { email: "ada@example.com", jira_account_id: "acc-ada", checked: false },
+      { email: "bot@example.com", jira_account_id: null, checked: true },
+      { email: "cleo@example.com", jira_account_id: "acc-cleo", checked: true },
+    ]);
+
+    // Checked a moment ago: the next sync asks Jira nothing.
+    searched.length = 0;
+    await sync.createContext(
+      ACME,
+      { mappingOverrides: null } as never,
+      stub as never
+    );
+    expect(searched).toEqual([]);
+    await client`delete from users where id = ${CLEO}::uuid`;
+    await client`update users set jira_account_checked_at = null`;
   });
 
   it("prunes only after a complete listing", async () => {

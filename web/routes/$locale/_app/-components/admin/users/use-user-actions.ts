@@ -91,6 +91,40 @@ export function useUserActions({
     [dialog, t, tCommon, applyOptimistic]
   );
 
+  const onEditJiraAccount = React.useCallback(
+    async (user: UserRow) => {
+      const next = await dialog.prompt({
+        title: t("jiraAccountTitle"),
+        description: t("jiraAccountDescription", { name: user.name }),
+        label: t("jiraAccountLabel"),
+        hint: t("jiraAccountHint"),
+        defaultValue: user.jiraAccountId ?? "",
+        confirmText: tCommon("save"),
+        cancelText: tCommon("cancel"),
+      });
+      if (next === null) return;
+      const jiraAccountId = next.trim() || null;
+      if (jiraAccountId === (user.jiraAccountId ?? null)) return;
+      startTransition(async () => {
+        applyOptimistic({
+          type: "updateJiraAccount",
+          id: user.id,
+          jiraAccountId,
+        });
+        const result = await adminUpdateProfile({
+          userId: user.id,
+          jiraAccountId,
+        });
+        if (!result.success) {
+          toast.error(result.message);
+          return;
+        }
+        toast.success(result.message);
+      });
+    },
+    [dialog, t, tCommon, applyOptimistic]
+  );
+
   const onRemoveAvatar = React.useCallback(
     async (user: UserRow) => {
       const ok = await dialog.confirm({
@@ -237,6 +271,7 @@ export function useUserActions({
       isPending,
       onDelete,
       onRename,
+      onEditJiraAccount,
       onRemoveAvatar,
       onChangeRole,
       onOffboard,
@@ -247,6 +282,7 @@ export function useUserActions({
       isPending,
       onDelete,
       onRename,
+      onEditJiraAccount,
       onRemoveAvatar,
       onChangeRole,
       onOffboard,

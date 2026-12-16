@@ -15,6 +15,7 @@ export type UserAction =
   | { type: "remove"; ids: string[] }
   | { type: "updateRole"; id: string; role: OrgRole }
   | { type: "updateName"; id: string; name: string }
+  | { type: "updateJiraAccount"; id: string; jiraAccountId: string | null }
   | { type: "removeImage"; id: string }
   | { type: "offboard"; id: string };
 

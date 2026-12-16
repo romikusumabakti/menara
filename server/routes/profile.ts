@@ -50,14 +50,15 @@ export const profileRouter = sessionRouter()
   .post("/clear-status", async (c) => c.json(await clearStatus()))
   .post(
     "/admin-update-profile",
-    // Name and title rules live in the service, which answers with the
+    // Name, title and Jira account rules live in the service, which answers with the
     // translated message the dialog shows.
     json(
       z.object({
         input: z.object({
           userId: uuidSchema,
-          name: z.string().max(1000),
-          title: z.string().max(1000).nullable(),
+          name: z.string().max(1000).optional(),
+          title: z.string().max(1000).nullable().optional(),
+          jiraAccountId: z.string().max(1000).nullable().optional(),
         }),
       })
     ),

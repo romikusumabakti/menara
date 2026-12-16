@@ -5,6 +5,8 @@ import {
   type JiraComment,
   type JiraCreateMetaField,
   type JiraIssue,
+  jiraAccountListSchema,
+  jiraAccountSchema,
   jiraCommentPageSchema,
   jiraCommentSchema,
   jiraCreatedIssueSchema,
@@ -146,7 +148,7 @@ export type RetryPolicy = "transient" | "rate-limit";
 export class JiraClient {
   /** The site URL without a trailing slash, for links back into Jira. */
   readonly baseUrl: string;
-  private readonly flavor: "cloud" | "datacenter";
+  readonly flavor: "cloud" | "datacenter";
   private readonly authHeader: string;
 
   constructor(credentials: JiraCredentials) {
@@ -240,6 +242,53 @@ export class JiraClient {
   /** Credential probe — also the source of "Connected as …" in the UI. */
   async getMyself() {
     return this.request("/myself", { schema: jiraMyselfSchema });
+  }
+
+  /**
+   * The users whose name or email matches `email` (`GET /user/search`). On
+   * Cloud a user's email is only present when their privacy setting shows
+   * it, so a caller matching by email must treat a missing one as no match.
+   */
+  async findUsersByEmail(
+    email: string
+  ): Promise<
+    Array<{ accountId: string; emailAddress?: string; active?: boolean }>
+  > {
+    const found = await this.request("/user/search", {
+      query:
+        this.flavor === "cloud"
+          ? { query: email, maxResults: 10 }
+          : { username: email, maxResults: 10 },
+      schema: jiraAccountListSchema,
+    });
+    return found.flatMap((user) => {
+      const accountId = user.accountId ?? user.name;
+      if (!accountId) return [];
+      return [
+        {
+          accountId,
+          ...(user.emailAddress && { emailAddress: user.emailAddress }),
+          ...(user.active !== undefined && { active: user.active }),
+        },
+      ];
+    });
+  }
+
+  /**
+   * One user by account id (`GET /user`; Data Center: by username). A
+   * JiraError with status 404 means no such account.
+   */
+  async getUser(
+    accountId: string
+  ): Promise<{ accountId: string; displayName: string | null }> {
+    const user = await this.request("/user", {
+      query: this.flavor === "cloud" ? { accountId } : { username: accountId },
+      schema: jiraAccountSchema,
+    });
+    return {
+      accountId: user.accountId ?? user.name ?? accountId,
+      displayName: user.displayName ?? null,
+    };
   }
 
   /** Verify a project key exists and is visible to these credentials. */

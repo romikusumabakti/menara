@@ -29,6 +29,7 @@ import {
 } from "@/lib/db/schema";
 import { insertIssueWithNextNumber } from "@/lib/issue-number";
 import { decryptSecret } from "@/lib/secrets";
+import { lookupJiraAccounts } from "./account-lookup";
 import {
   type AttachmentRef,
   mediaMapFromRendered,
@@ -170,7 +171,7 @@ type SyncContext = {
   full?: boolean;
 };
 
-async function createContext(
+export async function createContext(
   projectId: string,
   link: JiraProjectLink,
   client: JiraClient,
@@ -181,9 +182,18 @@ async function createContext(
       id: users.id,
       name: users.name,
       email: users.email,
+      banned: users.banned,
       jiraAccountId: users.jiraAccountId,
+      jiraAccountCheckedAt: users.jiraAccountCheckedAt,
     })
     .from(users);
+  // Link users found by email before the maps are built, so a person linked
+  // now is mentioned and resolved as themselves in this very sync.
+  const linked = await lookupJiraAccounts(client, rows);
+  for (const row of rows) {
+    const accountId = linked.get(row.id);
+    if (accountId && !row.jiraAccountId) row.jiraAccountId = accountId;
+  }
   const usersByAccount = new Map<string, LocalUser>();
   const usersByEmail = new Map<string, LocalUser>();
   for (const row of rows) {

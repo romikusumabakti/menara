@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { buttonVariants } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +23,8 @@ interface DialogOptions {
   cancelText?: string;
   defaultValue?: string; // For prompt only
   placeholder?: string; // For prompt only
+  label?: React.ReactNode; // For prompt only: names the input
+  hint?: React.ReactNode; // For prompt only: help under the input
   destructive?: boolean; // Styles confirm button as destructive
   // confirmTyping only:
   phrase?: string;
@@ -187,15 +189,29 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
           </AlertDialogHeader>
 
           {dialogState.type === "prompt" && (
-            <div className="py-2">
+            <Field className="py-2">
+              {dialogState.options.label && (
+                <FieldLabel htmlFor="dialog-prompt-input">
+                  {dialogState.options.label}
+                </FieldLabel>
+              )}
               <Input
+                id="dialog-prompt-input"
                 autoFocus
                 value={promptValue}
                 onChange={(e) => setPromptValue(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={dialogState.options.placeholder}
+                aria-describedby={
+                  dialogState.options.hint ? "dialog-prompt-hint" : undefined
+                }
               />
-            </div>
+              {dialogState.options.hint && (
+                <FieldDescription id="dialog-prompt-hint">
+                  {dialogState.options.hint}
+                </FieldDescription>
+              )}
+            </Field>
           )}
 
           {dialogState.type === "confirmTyping" && (

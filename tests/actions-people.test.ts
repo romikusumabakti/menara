@@ -39,6 +39,11 @@ const state = vi.hoisted(() => ({
   mails: [] as { to: string; url: string; inviter: string }[],
   mailFails: false,
   removedAvatars: [] as string[],
+  /** What each update wrote, in call order. */
+  sets: [] as { table: string; values: Record<string, unknown> }[],
+  /** What Jira answers about an account id (lib/jira/accounts verifyJiraAccount). */
+  jiraVerdict: "found" as "found" | "notConnected" | "unknown" | "checkFailed",
+  jiraChecked: [] as string[],
 }));
 
 vi.mock("@/lib/auth-session", () => ({
@@ -88,7 +93,10 @@ vi.mock("@/lib/db", async () => {
   const write = (op: string) => (table: unknown) => {
     state.writes.push({ op, table: nameOf(table as never) });
     const q: Record<string, unknown> = {};
-    q.set = () => q;
+    q.set = (values: Record<string, unknown>) => {
+      state.sets.push({ table: nameOf(table as never), values });
+      return q;
+    };
     q.values = async () => undefined;
     q.where = () => q;
     q.returning = async () =>
@@ -148,6 +156,12 @@ vi.mock("@/lib/email/send", () => ({
       state.mails.push({ to, url: data.inviteUrl, inviter: data.inviterName });
     }
   ),
+}));
+vi.mock("@/lib/jira/accounts", () => ({
+  verifyJiraAccount: vi.fn(async (accountId: string) => {
+    state.jiraChecked.push(accountId);
+    return state.jiraVerdict;
+  }),
 }));
 vi.mock("@/lib/avatars", () => ({
   removeAvatar: vi.fn(async (userId: string) => {
@@ -283,6 +297,9 @@ beforeEach(() => {
   state.mails = [];
   state.mailFails = false;
   state.removedAvatars = [];
+  state.sets = [];
+  state.jiraVerdict = "found";
+  state.jiraChecked = [];
   approvals.consumeApproval.mockResolvedValue({ status: "none" });
   approvals.activeStrongReadGrant.mockResolvedValue(null);
   consumed.consumedApproval.mockResolvedValue(null);
@@ -826,6 +843,110 @@ describe("another person's profile", () => {
     ).toMatchObject({ ok: true });
     await expect(
       profile.adminRemoveAvatarFor(weakAdminUi, { userId: ANA })
+    ).rejects.toMatchObject({ code: "strong_sign_in_required" });
+  });
+});
+
+describe("another person's Jira account", () => {
+  const JIRA_ID = "5f0c0ffee0ddba11ac0ffee1";
+  const userSets = () =>
+    state.sets.filter((w) => w.table === "users").map((w) => w.values);
+
+  it("saves an id Jira knows after a strong approval, and audits the field", async () => {
+    const input = { userId: ANA, jiraAccountId: ` ${JIRA_ID} ` };
+    expect(
+      await runAgentAction(caller(admin), "people.adminUpdateProfile", input)
+    ).toMatchObject({ status: "approvalRequired" });
+    expect(state.jiraChecked).toEqual([]);
+    approved(true);
+    expect(
+      await runAgentAction(caller(admin), "people.adminUpdateProfile", input)
+    ).toMatchObject({ status: "ok", output: { jiraAccountId: JIRA_ID } });
+    expect(state.jiraChecked).toEqual([JIRA_ID]);
+    expect(userSets()).toEqual([
+      expect.objectContaining({ jiraAccountId: JIRA_ID }),
+    ]);
+    expect(userSets()[0]).not.toHaveProperty("name");
+    expect(userSets()[0]).not.toHaveProperty("title");
+    expect(state.activity[0]).toMatchObject({
+      action: "profile.updated",
+      entityId: ANA,
+      data: expect.objectContaining({
+        fields: "jiraAccountId",
+        viaChannel: "mcp",
+      }),
+    });
+  });
+
+  it.each([
+    ["unknown", "jiraAccountUnknown"],
+    ["notConnected", "jiraNotConnected"],
+    ["checkFailed", "jiraAccountCheckFailed"],
+  ] as const)(
+    "refuses an id Jira answers %s for with %s and saves nothing",
+    async (verdict, code) => {
+      approved(true);
+      state.jiraVerdict = verdict;
+      expect(
+        await runAgentAction(caller(admin), "people.adminUpdateProfile", {
+          userId: ANA,
+          jiraAccountId: "nobody",
+        })
+      ).toMatchObject({ status: "refused", code });
+      expect(userSets()).toEqual([]);
+      expect(state.activity).toEqual([]);
+    }
+  );
+
+  it("unlinks on an empty string or null without asking Jira", async () => {
+    approved(true);
+    for (const jiraAccountId of ["  ", null]) {
+      expect(
+        await runAgentAction(caller(admin), "people.adminUpdateProfile", {
+          userId: ANA,
+          jiraAccountId,
+        })
+      ).toMatchObject({ status: "ok", output: { jiraAccountId: null } });
+    }
+    expect(state.jiraChecked).toEqual([]);
+    expect(userSets()).toEqual([
+      expect.objectContaining({ jiraAccountId: null }),
+      expect.objectContaining({ jiraAccountId: null }),
+    ]);
+  });
+
+  it("refuses an engineer (no user:update) before Jira is asked", async () => {
+    expect(
+      await runAgentAction(caller(engineer), "people.adminUpdateProfile", {
+        userId: ANA,
+        jiraAccountId: JIRA_ID,
+      })
+    ).toMatchObject({ status: "refused", code: "forbidden" });
+    expect(state.jiraChecked).toEqual([]);
+    expect(userSets()).toEqual([]);
+  });
+
+  it("refuses an update that changes nothing", async () => {
+    approved(true);
+    expect(
+      await runAgentAction(caller(admin), "people.adminUpdateProfile", {
+        userId: ANA,
+      })
+    ).toMatchObject({ status: "refused", code: "invalidInput" });
+  });
+
+  it("serves the UI's strong scope the same core, and refuses a weak one", async () => {
+    expect(
+      await profile.adminUpdateProfileFor(strongAdminUi, {
+        userId: ANA,
+        jiraAccountId: JIRA_ID,
+      })
+    ).toMatchObject({ ok: true, jiraAccountId: JIRA_ID });
+    await expect(
+      profile.adminUpdateProfileFor(weakAdminUi, {
+        userId: ANA,
+        jiraAccountId: JIRA_ID,
+      })
     ).rejects.toMatchObject({ code: "strong_sign_in_required" });
   });
 });

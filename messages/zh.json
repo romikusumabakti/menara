@@ -1904,7 +1904,12 @@
     "resetTwoFactorSuccess": "已重置 {name} 的双重验证。",
     "cannotResetOwnTwoFactor": "不能重置自己的双重验证。请在“账户 > 安全”中关闭。",
     "usersCount": "{count, plural, other {# 位用户}}",
-    "invitationsCount": "{count, plural, other {# 个邀请}}"
+    "invitationsCount": "{count, plural, other {# 个邀请}}",
+    "jiraAccountAction": "Jira 账户",
+    "jiraAccountTitle": "Jira 账户",
+    "jiraAccountDescription": "将 {name} 关联到其 Jira 账户，这样提及此人时会在 Jira 中通知对方，Jira 经办人也会对应到此人。",
+    "jiraAccountLabel": "Jira 账户 ID",
+    "jiraAccountHint": "在 Jira 中打开此人的个人资料：ID 是地址的最后一段。留空即取消关联。"
   },
   "setup": {
     "title": "初始设置",
@@ -2324,7 +2329,11 @@
     "editNoMatch": "有一处编辑与文档中的任何文本都不匹配。未作任何更改。",
     "editAmbiguous": "有一处编辑匹配多个位置：请引用更多文本。未作任何更改。",
     "editEmpty": "有一处编辑没有要替换的文本。未作任何更改。",
-    "assistantSettingsSaveFailed": "无法保存助手设置。未作任何更改。"
+    "assistantSettingsSaveFailed": "无法保存助手设置。未作任何更改。",
+    "jiraNotConnected": "请先连接 Jira：没有可用于核对此 ID 的 Jira 连接。",
+    "jiraAccountUnknown": "Jira 中没有此 ID 的账户。",
+    "jiraAccountCheckFailed": "无法连接 Jira 核对此 ID，请重试。",
+    "jiraAccountUpdated": "Jira 账户已更新"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
@@ -5991,7 +6000,7 @@
       "revokeInvitation": "撤销邀请",
       "bulkRevokeInvitations": "撤销多个邀请",
       "updateRole": "更改某人的职务角色",
-      "adminUpdateProfile": "更改他人的姓名和职称",
+      "adminUpdateProfile": "更改他人的姓名、职称或 Jira 账户",
       "adminRemoveAvatar": "移除他人的头像",
       "offboard": "为某人办理离职",
       "delete": "删除某人的账号",

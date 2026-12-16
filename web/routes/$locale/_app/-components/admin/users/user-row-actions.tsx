@@ -1,5 +1,6 @@
 import {
   ImageOff,
+  Link2,
   Pencil,
   ShieldOff,
   Trash,
@@ -42,6 +43,11 @@ export function UserRowActions({
   const items: RowAction[] = [];
   // Same permission as rename (user:update).
   if (perms.canRename) {
+    items.push({
+      label: t("jiraAccountAction"),
+      icon: Link2,
+      onSelect: () => actions.onEditJiraAccount(user),
+    });
     items.push({
       label: t("removeAvatarAction"),
       icon: ImageOff,

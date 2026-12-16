@@ -280,6 +280,7 @@ export async function listUsersFor(scope: AccessScope) {
       role: userTable.role,
       banned: userTable.banned,
       twoFactorEnabled: userTable.twoFactorEnabled,
+      jiraAccountId: userTable.jiraAccountId,
       createdAt: userTable.createdAt,
       lastActiveAt: max(sessions.updatedAt),
       projectCount: countDistinct(projectMembers.projectId),

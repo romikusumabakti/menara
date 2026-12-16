@@ -1904,7 +1904,12 @@
     "resetTwoFactorSuccess": "Verificación en dos pasos restablecida para {name}.",
     "cannotResetOwnTwoFactor": "No puedes restablecer tu propia verificación en dos pasos. Desactívala desde Cuenta > Seguridad.",
     "usersCount": "{count, plural, one {# usuario} other {# usuarios}}",
-    "invitationsCount": "{count, plural, one {# invitación} other {# invitaciones}}"
+    "invitationsCount": "{count, plural, one {# invitación} other {# invitaciones}}",
+    "jiraAccountAction": "Cuenta de Jira",
+    "jiraAccountTitle": "Cuenta de Jira",
+    "jiraAccountDescription": "Vincula a {name} con su cuenta de Jira para que sus menciones le avisen en Jira y los responsables de Jira se asignen a esta persona.",
+    "jiraAccountLabel": "ID de cuenta de Jira",
+    "jiraAccountHint": "En Jira, abre su perfil: el ID es la última parte de la dirección. Déjalo vacío para desvincular."
   },
   "setup": {
     "title": "Configuración inicial",
@@ -2324,7 +2329,11 @@
     "editNoMatch": "Una edición no coincide con ningún texto del documento. No se cambió nada.",
     "editAmbiguous": "Una edición coincide con más de un lugar: cita más texto. No se cambió nada.",
     "editEmpty": "Una edición no tiene texto que reemplazar. No se cambió nada.",
-    "assistantSettingsSaveFailed": "No se pudo guardar la configuración del Asistente. No se cambió nada."
+    "assistantSettingsSaveFailed": "No se pudo guardar la configuración del Asistente. No se cambió nada.",
+    "jiraNotConnected": "Conecta Jira primero: no hay ninguna conexión de Jira con la que comprobar este ID.",
+    "jiraAccountUnknown": "Jira no tiene ninguna cuenta con este ID.",
+    "jiraAccountCheckFailed": "No se pudo contactar con Jira para comprobar este ID. Inténtalo de nuevo.",
+    "jiraAccountUpdated": "Cuenta de Jira actualizada"
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",
@@ -5991,7 +6000,7 @@
       "revokeInvitation": "Revocar una invitación",
       "bulkRevokeInvitations": "Revocar varias invitaciones",
       "updateRole": "Cambiar el rol laboral de una persona",
-      "adminUpdateProfile": "Cambiar el nombre y el cargo de otra persona",
+      "adminUpdateProfile": "Cambiar el nombre, el cargo o la cuenta de Jira de otra persona",
       "adminRemoveAvatar": "Quitar el avatar de otra persona",
       "offboard": "Dar de baja a una persona",
       "delete": "Eliminar la cuenta de una persona",

@@ -25,7 +25,11 @@ export type PeopleRefusal =
   // Offboarding.
   | "unknownUser"
   | "cannotOffboardSelf"
-  | "cannotOffboardLastAdmin";
+  | "cannotOffboardLastAdmin"
+  // Linking a person to a Jira account.
+  | "jiraNotConnected"
+  | "jiraAccountUnknown"
+  | "jiraAccountCheckFailed";
 
 export type PeopleRefused = {
   ok: false;

@@ -1904,7 +1904,12 @@
     "resetTwoFactorSuccess": "Autentikasi dua faktor {name} telah direset.",
     "cannotResetOwnTwoFactor": "Anda tidak dapat mereset autentikasi dua faktor sendiri. Matikan dari Akun > Keamanan.",
     "usersCount": "{count, plural, other {# pengguna}}",
-    "invitationsCount": "{count, plural, other {# undangan}}"
+    "invitationsCount": "{count, plural, other {# undangan}}",
+    "jiraAccountAction": "Akun Jira",
+    "jiraAccountTitle": "Akun Jira",
+    "jiraAccountDescription": "Tautkan {name} ke akun Jira-nya agar mention untuknya sampai ke Jira dan assignee Jira terpetakan kepadanya.",
+    "jiraAccountLabel": "ID akun Jira",
+    "jiraAccountHint": "Di Jira, buka profilnya: ID adalah bagian terakhir alamatnya. Kosongkan untuk melepas tautan."
   },
   "setup": {
     "title": "Pengaturan awal",
@@ -2324,7 +2329,11 @@
     "editNoMatch": "Sebuah suntingan tidak cocok dengan teks apa pun di dokumen. Tidak ada yang berubah.",
     "editAmbiguous": "Sebuah suntingan cocok dengan lebih dari satu tempat: kutip teks lebih banyak. Tidak ada yang berubah.",
     "editEmpty": "Sebuah suntingan tidak punya teks yang diganti. Tidak ada yang berubah.",
-    "assistantSettingsSaveFailed": "Pengaturan Asisten tidak dapat disimpan. Tidak ada yang berubah."
+    "assistantSettingsSaveFailed": "Pengaturan Asisten tidak dapat disimpan. Tidak ada yang berubah.",
+    "jiraNotConnected": "Hubungkan Jira dulu: belum ada koneksi Jira untuk memeriksa ID ini.",
+    "jiraAccountUnknown": "Jira tidak punya akun dengan ID ini.",
+    "jiraAccountCheckFailed": "Jira tidak dapat dihubungi untuk memeriksa ID ini. Coba lagi.",
+    "jiraAccountUpdated": "Akun Jira diperbarui"
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",
@@ -5991,7 +6000,7 @@
       "revokeInvitation": "Batalkan undangan",
       "bulkRevokeInvitations": "Batalkan beberapa undangan",
       "updateRole": "Ubah peran kerja seseorang",
-      "adminUpdateProfile": "Ubah nama dan jabatan orang lain",
+      "adminUpdateProfile": "Ubah nama, jabatan, atau akun Jira orang lain",
       "adminRemoveAvatar": "Hapus avatar orang lain",
       "offboard": "Offboard seseorang",
       "delete": "Hapus akun seseorang",

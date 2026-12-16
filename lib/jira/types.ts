@@ -175,6 +175,20 @@ export const jiraMyselfSchema = z
   })
   .loose();
 
+/** One user of `GET /user/search` or `GET /user` (Cloud hides emails by privacy setting). */
+export const jiraAccountSchema = z
+  .object({
+    accountId: z.string().optional(),
+    // Data Center has no accountId; `name` (username) is its stable handle.
+    name: z.string().optional(),
+    emailAddress: z.string().nullish(),
+    displayName: z.string().nullish(),
+    active: z.boolean().optional(),
+  })
+  .loose();
+
+export const jiraAccountListSchema = z.array(jiraAccountSchema);
+
 export const jiraProjectSchema = z
   .object({ id: z.string(), key: z.string(), name: z.string() })
   .loose();

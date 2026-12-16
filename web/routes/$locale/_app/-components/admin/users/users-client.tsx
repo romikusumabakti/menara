@@ -32,6 +32,8 @@ function reduceUsers(state: UserRow[], action: UserAction): UserRow[] {
         return { ...u, role: action.role };
       case "updateName":
         return { ...u, name: action.name };
+      case "updateJiraAccount":
+        return { ...u, jiraAccountId: action.jiraAccountId };
       case "removeImage":
         return { ...u, image: null };
       default:

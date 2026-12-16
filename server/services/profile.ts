@@ -8,6 +8,7 @@ import { requireSession } from "@/lib/auth-session";
 import { removeAvatar } from "@/lib/avatars";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
+import { verifyJiraAccount } from "@/lib/jira/accounts";
 import { motifPreferenceSchema, storedMotif } from "@/lib/motifs";
 import { isUniqueViolation } from "@/lib/people/names";
 import type { ActionResponse } from "@/lib/types";
@@ -235,54 +236,120 @@ export async function clearStatus(): Promise<ActionResponse> {
   return respond(await clearStatusFor(await ownOf()), "statusCleared");
 }
 
+/** What an admin may change on another person's profile; an absent field stays. */
+export type AdminProfileInput = {
+  userId: string;
+  name?: string;
+  title?: string | null;
+  /** Their Jira account id, checked against Jira; null or "" unlinks. */
+  jiraAccountId?: string | null;
+};
+
+/** A Jira account id: Cloud's are 24-128 characters, Data Center's a username. */
+const JIRA_ACCOUNT_ID_MAX = 128;
+
 export async function adminUpdateProfileFor(
   scope: AccessScope,
-  input: { userId: string; name: string; title: string | null },
+  input: AdminProfileInput,
   via?: WriteVia
-): Promise<PeopleOutcome<{ name: string; title: string | null }>> {
+): Promise<
+  PeopleOutcome<{
+    name: string;
+    title: string | null;
+    jiraAccountId: string | null;
+  }>
+> {
   await requireStrongOrgPermissionIn(scope, { user: ["update"] }, via, "write");
   if (!uuidSchema.safeParse(input.userId).success) {
     return refusedPeople("invalidInput");
   }
-  const name = normalizeDisplayName(input.name);
-  const title = input.title?.trim() || null;
-  if (!name) return refusedPeople("nameRequired");
-  if (name.length > PROFILE_LIMITS.name) return refusedPeople("nameTooLong");
-  if (title && title.length > PROFILE_LIMITS.title) {
-    return refusedPeople("invalidInput");
+  const set: Partial<
+    Pick<typeof users.$inferInsert, "name" | "title" | "jiraAccountId">
+  > = {};
+  if (input.name !== undefined) {
+    const name = normalizeDisplayName(input.name);
+    if (!name) return refusedPeople("nameRequired");
+    if (name.length > PROFILE_LIMITS.name) return refusedPeople("nameTooLong");
+    set.name = name;
   }
+  if (input.title !== undefined) {
+    const title = input.title?.trim() || null;
+    if (title && title.length > PROFILE_LIMITS.title) {
+      return refusedPeople("invalidInput");
+    }
+    set.title = title;
+  }
+  if (input.jiraAccountId !== undefined) {
+    const jiraAccountId = input.jiraAccountId?.trim() || null;
+    if (jiraAccountId) {
+      if (jiraAccountId.length > JIRA_ACCOUNT_ID_MAX) {
+        return refusedPeople("invalidInput");
+      }
+      const verdict = await verifyJiraAccount(jiraAccountId);
+      if (verdict === "notConnected") return refusedPeople("jiraNotConnected");
+      if (verdict === "unknown") return refusedPeople("jiraAccountUnknown");
+      if (verdict === "checkFailed") {
+        return refusedPeople("jiraAccountCheckFailed");
+      }
+    }
+    set.jiraAccountId = jiraAccountId;
+  }
+  const fields = Object.keys(set);
+  if (fields.length === 0) return refusedPeople("invalidInput");
 
-  let result: { id: string }[];
+  let result: {
+    id: string;
+    name: string;
+    title: string | null;
+    jiraAccountId: string | null;
+  }[];
   try {
     result = await db
       .update(users)
-      .set({ name, title, updatedAt: new Date() })
+      .set({ ...set, updatedAt: new Date() })
       .where(eq(users.id, input.userId))
-      .returning({ id: users.id });
+      .returning({
+        id: users.id,
+        name: users.name,
+        title: users.title,
+        jiraAccountId: users.jiraAccountId,
+      });
   } catch (error) {
     if (isUniqueViolation(error)) return refusedPeople("nameTaken");
     throw error;
   }
-  if (result.length === 0) return refusedPeople("errorGeneric");
+  const [row] = result;
+  if (!row) return refusedPeople("errorGeneric");
+  const name = set.name ?? row.name;
 
   await recordActivity({
     actorId: scope.userId,
     action: "profile.updated",
     entityType: "user",
     entityId: input.userId,
-    data: { user: name, ...viaActivityData(via) },
+    data: { user: name, fields: fields.join(","), ...viaActivityData(via) },
   });
-  return { ok: true, name, title };
+  return {
+    ok: true,
+    name,
+    title: set.title !== undefined ? set.title : (row.title ?? null),
+    jiraAccountId:
+      set.jiraAccountId !== undefined
+        ? set.jiraAccountId
+        : (row.jiraAccountId ?? null),
+  };
 }
 
-export async function adminUpdateProfile(input: {
-  userId: string;
-  name: string;
-  title: string | null;
-}): Promise<ActionResponse> {
+export async function adminUpdateProfile(
+  input: AdminProfileInput
+): Promise<ActionResponse> {
+  const onlyJira =
+    input.jiraAccountId !== undefined &&
+    input.name === undefined &&
+    input.title === undefined;
   return respondPeople(
     await adminUpdateProfileFor(await accessScopeFromSession(), input),
-    "nameUpdated"
+    onlyJira ? "jiraAccountUpdated" : "nameUpdated"
   );
 }
 

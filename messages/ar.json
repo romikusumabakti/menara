@@ -1904,7 +1904,12 @@
     "resetTwoFactorSuccess": "تمت إعادة تعيين المصادقة الثنائية لـ {name}.",
     "cannotResetOwnTwoFactor": "لا يمكنك إعادة تعيين المصادقة الثنائية الخاصة بك. أوقفها من الحساب > الأمان.",
     "usersCount": "{count, plural, zero {لا مستخدمين} one {مستخدم واحد} two {مستخدمان} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}}",
-    "invitationsCount": "{count, plural, zero {لا دعوات} one {دعوة واحدة} two {دعوتان} few {# دعوات} many {# دعوة} other {# دعوة}}"
+    "invitationsCount": "{count, plural, zero {لا دعوات} one {دعوة واحدة} two {دعوتان} few {# دعوات} many {# دعوة} other {# دعوة}}",
+    "jiraAccountAction": "حساب Jira",
+    "jiraAccountTitle": "حساب Jira",
+    "jiraAccountDescription": "اربط {name} بحسابه في Jira، لكي تصله الإشارات إليه في Jira وتُربط به المهام المسندة في Jira.",
+    "jiraAccountLabel": "معرّف حساب Jira",
+    "jiraAccountHint": "في Jira، افتح ملفه الشخصي: المعرّف هو الجزء الأخير من عنوانه. اتركه فارغًا لإلغاء الربط."
   },
   "setup": {
     "title": "الإعداد الأولي",
@@ -2324,7 +2329,11 @@
     "editNoMatch": "أحد التعديلات لا يطابق أي نص في المستند. لم يتغيّر شيء.",
     "editAmbiguous": "أحد التعديلات يطابق أكثر من موضع: اقتبس نصًا أطول. لم يتغيّر شيء.",
     "editEmpty": "أحد التعديلات لا يحتوي على نص للاستبدال. لم يتغيّر شيء.",
-    "assistantSettingsSaveFailed": "تعذّر حفظ إعدادات المساعد. لم يتغيّر شيء."
+    "assistantSettingsSaveFailed": "تعذّر حفظ إعدادات المساعد. لم يتغيّر شيء.",
+    "jiraNotConnected": "اربط Jira أولًا: لا يوجد اتصال بـ Jira للتحقق من هذا المعرّف.",
+    "jiraAccountUnknown": "لا يوجد في Jira حساب بهذا المعرّف.",
+    "jiraAccountCheckFailed": "تعذّر الوصول إلى Jira للتحقق من هذا المعرّف. حاول مرة أخرى.",
+    "jiraAccountUpdated": "تم تحديث حساب Jira"
   },
   "unsavedChanges": {
     "title": "تجاهل التغييرات غير المحفوظة؟",
@@ -5991,7 +6000,7 @@
       "revokeInvitation": "إلغاء دعوة",
       "bulkRevokeInvitations": "إلغاء عدة دعوات",
       "updateRole": "تغيير الدور الوظيفي لشخص",
-      "adminUpdateProfile": "تغيير اسم شخص آخر ومسماه الوظيفي",
+      "adminUpdateProfile": "تغيير اسم شخص آخر أو مسماه الوظيفي أو حسابه في Jira",
       "adminRemoveAvatar": "إزالة الصورة الرمزية لشخص آخر",
       "offboard": "إنهاء وصول شخص",
       "delete": "حذف حساب شخص",

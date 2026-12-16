@@ -420,7 +420,9 @@ function ObjectTree({
                         onClick={() => onPick({ schema: schema.name, object })}
                       >
                         <Icon className="size-4 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 truncate">{object.name}</span>
+                        <span className="min-w-0 truncate font-mono">
+                          {object.name}
+                        </span>
                         {object.rowEstimate !== null ? (
                           <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                             {t("rowEstimate", { count: object.rowEstimate })}

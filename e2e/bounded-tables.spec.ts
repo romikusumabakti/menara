@@ -268,3 +268,99 @@ test.describe("Data tab on 1280x600", () => {
     await expectNoPageScroll(page);
   });
 });
+
+// The SQL tab: the results fill the space below the editor, so a taller
+// window shows more rows and the page itself never scrolls.
+async function stubSqlRun(page: Page) {
+  await stubDataTab(page);
+  await page.route("**/api/db-client/run", (route) =>
+    route.fulfill({
+      json: {
+        runId: "run-1",
+        inTransaction: false,
+        results: [
+          {
+            index: 0,
+            kind: "read",
+            start: 0,
+            end: 22,
+            batch: 0,
+            columns: [
+              { name: "id", type: "int4" },
+              { name: "email", type: "text" },
+            ],
+            rows: Array.from({ length: 200 }, (_, i) => [
+              i + 1,
+              `u${i}@example.com`,
+            ]),
+            rowCount: 200,
+            rowsAffected: null,
+            truncated: false,
+            truncatedBy: null,
+            moreResultSets: false,
+            durationMs: 7,
+            cursorId: null,
+            truncatedCells: [],
+          },
+        ],
+      },
+    })
+  );
+}
+
+test("SQL tab: the results fill the height and only the rows scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const data = await seedDatabaseEnvironment(page);
+  await stubSqlRun(page);
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=sql`);
+
+  const content = page.locator(".cm-content");
+  await content.click();
+  await page.keyboard.insertText("SELECT id, email FROM users");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByText("u0@example.com")).toBeVisible();
+  await expectNoPageScroll(page);
+
+  const grid = page.locator('[data-slot="table-container"]').first();
+  const small = (await grid.boundingBox())?.height ?? 0;
+  expect(small).toBeGreaterThan(50);
+
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  await expect
+    .poll(async () => (await grid.boundingBox())?.height ?? 0)
+    .toBeGreaterThan(small + 200);
+  await expectNoPageScroll(page);
+
+  // The grid scrolls inside; the page does not.
+  await grid.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect
+    .poll(() => grid.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  expect(
+    await page.locator("#main-content").evaluate((main) => main.scrollTop)
+  ).toBe(0);
+});
+
+test("Data tab: data values, column names and table names are mono", async ({
+  page,
+}) => {
+  const data = await seedDatabaseEnvironment(page);
+  await stubDataTab(page);
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
+  const tree = page.getByRole("navigation", { name: "Tables and views" });
+  const mono = (el: Element) => /mono/i.test(getComputedStyle(el).fontFamily);
+  await expect(tree.getByText("users", { exact: true })).toBeVisible();
+  expect(await tree.getByText("users", { exact: true }).evaluate(mono)).toBe(
+    true
+  );
+  await tree.getByRole("button", { name: /users/ }).click();
+  const cell = page.getByText("u0@example.com");
+  await expect(cell).toBeVisible();
+  expect(await cell.evaluate(mono)).toBe(true);
+  const header = page.locator('[data-slot="data-column-header"]').first();
+  expect(await header.evaluate(mono)).toBe(true);
+});

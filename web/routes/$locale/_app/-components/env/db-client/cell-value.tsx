@@ -33,7 +33,9 @@ export function CellValue({
       </span>
     );
   }
-  return <span className="truncate">{String(cell)}</span>;
+  return (
+    <span className="truncate font-mono tabular-nums">{String(cell)}</span>
+  );
 }
 
 /**
@@ -54,7 +56,7 @@ export function ColumnHeaderLabel({
     <span
       data-slot="data-column-header"
       title={`${name}: ${type}`}
-      className="flex min-w-0 items-center gap-1"
+      className="flex min-w-0 items-center gap-1 font-mono"
     >
       {children}
       <span className="sr-only">{type}</span>

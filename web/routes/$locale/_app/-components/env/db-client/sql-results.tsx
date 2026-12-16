@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { CELL_LIMIT, RESULT_ROWS } from "@/lib/db-client/limits";
 import { isBytesCell, type WireCell } from "@/lib/db-client/wire";
 import type { DatabaseType } from "@/lib/services";
@@ -86,7 +87,7 @@ export function SqlResults({
     <Tabs
       value={tab}
       onValueChange={(next) => setTab(String(next))}
-      className="flex flex-col gap-2"
+      className="flex min-h-0 flex-1 flex-col gap-2"
     >
       <TabsList className="max-w-full shrink-0 justify-start overflow-x-auto">
         {results.map((result, i) => (
@@ -107,7 +108,7 @@ export function SqlResults({
         <TabsContent
           key={result.index}
           value={String(i)}
-          className="flex flex-col gap-2"
+          className="flex min-h-0 flex-1 flex-col gap-2"
         >
           {"error" in result ? (
             <StatementError result={result} login={login} skipped={skipped} />
@@ -147,6 +148,9 @@ function StatementError({
 
 function ResultTable({ target, result }: { target: Target; result: OkResult }) {
   const t = useTranslations("databases.sql");
+  // The `md` breakpoint: from there the results fill the tab's height and
+  // their rows scroll; below it the table keeps a fixed height.
+  const bounded = useMediaQuery("(min-width: 48rem)");
   const errorText = useDbClientErrorText();
   const [rows, setRows] = React.useState<Row[]>(() =>
     (result.rows as WireCell[][]).map((cells, index) => ({ index, cells }))
@@ -253,7 +257,7 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
   ].join(" · ");
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {result.truncated ? (
         <p className="text-xs text-muted-foreground">
           {result.truncatedBy === "memory"
@@ -277,12 +281,12 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
           {summary}
         </p>
       ) : (
-        <div className="flex h-96 shrink-0 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col max-md:h-96 max-md:flex-none">
           <DataTable
             columns={columns}
             data={rows}
             dense
-            fillHeight
+            fillHeight={bounded}
             label={t("resultsLabel")}
             emptyMessage={t("noRows")}
             getRowId={(row) => String(row.index)}

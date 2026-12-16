@@ -175,7 +175,14 @@ export async function createContext(
   projectId: string,
   link: JiraProjectLink,
   client: JiraClient,
-  options: { full?: boolean } = {}
+  options: {
+    full?: boolean;
+    /**
+     * Link users to Jira accounts by email first. Sweeps only: the webhook
+     * path skips it, so event bursts cost Jira no user searches.
+     */
+    lookupAccounts?: boolean;
+  } = {}
 ): Promise<SyncContext> {
   const rows = await db
     .select({
@@ -189,7 +196,9 @@ export async function createContext(
     .from(users);
   // Link users found by email before the maps are built, so a person linked
   // now is mentioned and resolved as themselves in this very sync.
-  const linked = await lookupJiraAccounts(client, rows);
+  const linked = options.lookupAccounts
+    ? await lookupJiraAccounts(client, rows)
+    : new Map<string, string>();
   for (const row of rows) {
     const accountId = linked.get(row.id);
     if (accountId && !row.jiraAccountId) row.jiraAccountId = accountId;
@@ -882,6 +891,7 @@ export async function pullProject(
   const client = new JiraClient(credentials);
   const ctx = await createContext(projectId, link, client, {
     full: options.full,
+    lookupAccounts: true,
   });
   const outcome: SyncOutcome = {
     scanned: 0,

@@ -413,7 +413,8 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
     const context = await sync.createContext(
       ACME,
       { mappingOverrides: null } as never,
-      stub as never
+      stub as never,
+      { lookupAccounts: true }
     );
     // Ada is linked already; Bot and Cleo are looked up.
     expect(searched.sort()).toEqual(["bot@example.com", "cleo@example.com"]);
@@ -436,11 +437,57 @@ describe.skipIf(!enabled)("jira comment sync on Postgres", () => {
     await sync.createContext(
       ACME,
       { mappingOverrides: null } as never,
-      stub as never
+      stub as never,
+      { lookupAccounts: true }
     );
     expect(searched).toEqual([]);
     await client`delete from users where id = ${CLEO}::uuid`;
     await client`update users set jira_account_checked_at = null`;
+  });
+
+  it("looks nobody up on the webhook path", async () => {
+    const CONNECTION = "00000000-0000-7000-8000-0000000000c1";
+    await client`insert into jira_connections
+        (id, name, base_url, flavor, email, api_token, webhook_secret)
+      values (${CONNECTION}::uuid, 'ACME Jira', 'https://acme.atlassian.net',
+        'cloud', 'bot@example.com', 'plain-token', 'hook-secret')`;
+    await client`insert into jira_project_links
+        (project_id, connection_id, jira_project_key)
+      values (${ACME}::uuid, ${CONNECTION}::uuid, 'BETA')`;
+    const paths: string[] = [];
+    const issue = remote();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const { pathname } = new URL(String(input));
+        paths.push(pathname);
+        if (pathname.endsWith(`/issue/${REMOTE_ISSUE}`))
+          return Response.json(issue);
+        if (pathname.endsWith(`/issue/${REMOTE_ISSUE}/comment`))
+          return Response.json({
+            comments: [],
+            startAt: 0,
+            maxResults: 50,
+            total: 0,
+          });
+        return Response.json([]);
+      })
+    );
+    try {
+      // Bot is unlinked and never checked: a sweep would look him up.
+      expect(await sync.syncIssueById(CONNECTION, REMOTE_ISSUE)).toBe(
+        "applied"
+      );
+      expect(paths).toContain(`/rest/api/3/issue/${REMOTE_ISSUE}`);
+      expect(paths.filter((p) => p.endsWith("/user/search"))).toEqual([]);
+      const [bot] = await client<{ checked: boolean }[]>`
+        select jira_account_checked_at is not null as checked
+        from users where id = ${BOT}::uuid`;
+      expect(bot?.checked).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      await client`delete from jira_connections where id = ${CONNECTION}::uuid`;
+    }
   });
 
   it("prunes only after a complete listing", async () => {

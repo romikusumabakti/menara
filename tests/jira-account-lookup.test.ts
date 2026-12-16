@@ -135,6 +135,16 @@ describe("dueForLookup", () => {
     );
     expect(dueForLookup(rows, NOW)).toHaveLength(LOOKUPS_PER_RUN);
   });
+
+  it("keeps the never-checked users when the cap cuts the list", () => {
+    const rows = [
+      candidate("checked", "x@example.com", {
+        jiraAccountCheckedAt: new Date(NOW.getTime() - 48 * HOUR),
+      }),
+      candidate("never", "y@example.com"),
+    ];
+    expect(dueForLookup(rows, NOW, 1).map((r) => r.id)).toEqual(["never"]);
+  });
 });
 
 describe("lookupJiraAccounts", () => {
@@ -185,10 +195,11 @@ describe("lookupJiraAccounts", () => {
       { now: NOW, save }
     );
     expect(linked.size).toBe(0);
+    // Never-checked users go in id order.
     expect(saved).toEqual([
-      { userId: "two", accountId: null, at: NOW },
       { userId: "off", accountId: null, at: NOW },
       { userId: "other", accountId: null, at: NOW },
+      { userId: "two", accountId: null, at: NOW },
     ]);
   });
 
@@ -219,22 +230,60 @@ describe("lookupJiraAccounts", () => {
     expect(saved).toEqual([]);
   });
 
-  it("logs a failed lookup, leaves that user unchecked and goes on", async () => {
-    const { client } = stubClient({
-      "ada@example.com": new Error("403 Forbidden"),
-      "ben@example.com": [
-        { accountId: "acc-ben", emailAddress: "ben@example.com", active: true },
+  it("stops the run at the first failed lookup, logs once and leaves the rest unchecked", async () => {
+    const CLEO = "00000000-0000-7000-8000-0000000000b3";
+    const { client, asked } = stubClient({
+      "ada@example.com": [
+        { accountId: "acc-ada", emailAddress: "ada@example.com", active: true },
+      ],
+      "ben@example.com": new Error("503 Service Unavailable"),
+      "cleo@example.com": [
+        {
+          accountId: "acc-cleo",
+          emailAddress: "cleo@example.com",
+          active: true,
+        },
       ],
     });
     const { saved, save } = saveSpy();
     const linked = await lookupJiraAccounts(
       client,
-      [candidate(ADA, "ada@example.com"), candidate(BEN, "ben@example.com")],
+      [
+        candidate(ADA, "ada@example.com"),
+        candidate(BEN, "ben@example.com"),
+        candidate(CLEO, "cleo@example.com"),
+      ],
       { now: NOW, save }
     );
-    expect(linked).toEqual(new Map([[BEN, "acc-ben"]]));
-    expect(saved).toEqual([{ userId: BEN, accountId: "acc-ben", at: NOW }]);
+    expect(asked).toEqual(["ada@example.com", "ben@example.com"]);
+    expect(linked).toEqual(new Map([[ADA, "acc-ada"]]));
+    expect(saved).toEqual([{ userId: ADA, accountId: "acc-ada", at: NOW }]);
     expect(console.error).toHaveBeenCalledOnce();
+  });
+
+  it("looks users up never-checked first, then oldest check, ties by id", async () => {
+    const { client, asked } = stubClient({});
+    const { save } = saveSpy();
+    await lookupJiraAccounts(
+      client,
+      [
+        candidate("c-new", "c-new@example.com", {
+          jiraAccountCheckedAt: new Date(NOW.getTime() - 25 * HOUR),
+        }),
+        candidate("b-never", "b-never@example.com"),
+        candidate("d-old", "d-old@example.com", {
+          jiraAccountCheckedAt: new Date(NOW.getTime() - 72 * HOUR),
+        }),
+        candidate("a-never", "a-never@example.com"),
+      ],
+      { now: NOW, save }
+    );
+    expect(asked).toEqual([
+      "a-never@example.com",
+      "b-never@example.com",
+      "d-old@example.com",
+      "c-new@example.com",
+    ]);
   });
 });
 

@@ -297,6 +297,7 @@ export async function adminUpdateProfileFor(
   const fields = Object.keys(set);
   if (fields.length === 0) return refusedPeople("invalidInput");
 
+  const now = new Date();
   let result: {
     id: string;
     name: string;
@@ -306,7 +307,13 @@ export async function adminUpdateProfileFor(
   try {
     result = await db
       .update(users)
-      .set({ ...set, updatedAt: new Date() })
+      .set({
+        ...set,
+        // An admin's choice counts as this user's lookup, so the next sweep
+        // neither overrides nor immediately re-links a cleared account.
+        ...("jiraAccountId" in set && { jiraAccountCheckedAt: now }),
+        updatedAt: now,
+      })
       .where(eq(users.id, input.userId))
       .returning({
         id: users.id,

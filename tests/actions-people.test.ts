@@ -864,7 +864,10 @@ describe("another person's Jira account", () => {
     ).toMatchObject({ status: "ok", output: { jiraAccountId: JIRA_ID } });
     expect(state.jiraChecked).toEqual([JIRA_ID]);
     expect(userSets()).toEqual([
-      expect.objectContaining({ jiraAccountId: JIRA_ID }),
+      expect.objectContaining({
+        jiraAccountId: JIRA_ID,
+        jiraAccountCheckedAt: expect.any(Date),
+      }),
     ]);
     expect(userSets()[0]).not.toHaveProperty("name");
     expect(userSets()[0]).not.toHaveProperty("title");
@@ -909,10 +912,28 @@ describe("another person's Jira account", () => {
       ).toMatchObject({ status: "ok", output: { jiraAccountId: null } });
     }
     expect(state.jiraChecked).toEqual([]);
+    // Marked checked, so the next sweep does not re-link it by email at once.
     expect(userSets()).toEqual([
-      expect.objectContaining({ jiraAccountId: null }),
-      expect.objectContaining({ jiraAccountId: null }),
+      expect.objectContaining({
+        jiraAccountId: null,
+        jiraAccountCheckedAt: expect.any(Date),
+      }),
+      expect.objectContaining({
+        jiraAccountId: null,
+        jiraAccountCheckedAt: expect.any(Date),
+      }),
     ]);
+  });
+
+  it("leaves the lookup mark alone when only the name changes", async () => {
+    approved(true);
+    expect(
+      await runAgentAction(caller(admin), "people.adminUpdateProfile", {
+        userId: ANA,
+        name: "Ana Maria",
+      })
+    ).toMatchObject({ status: "ok" });
+    expect(userSets()[0]).not.toHaveProperty("jiraAccountCheckedAt");
   });
 
   it("refuses an engineer (no user:update) before Jira is asked", async () => {

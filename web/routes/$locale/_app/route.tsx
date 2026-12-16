@@ -26,7 +26,10 @@ import { effectiveAccent } from "@/lib/accents";
 import { dailyMotif, effectiveMotifPreference } from "@/lib/motifs";
 import { activeStatus } from "@/lib/user-display";
 import { getAllowanceQuery } from "@/web/api/assistant";
-import { listEnvironmentsQuery } from "@/web/api/environments";
+import {
+  favoriteEnvironmentsQuery,
+  listEnvironmentsQuery,
+} from "@/web/api/environments";
 import {
   getAssignedIssueCountsQuery,
   getOpenIssueCountsQuery,
@@ -59,6 +62,7 @@ export const Route = createFileRoute("/$locale/_app")({
   loader: async ({ context: { queryClient } }) => {
     await Promise.all([
       loaderQuery(queryClient, listEnvironmentsQuery()),
+      loaderQuery(queryClient, favoriteEnvironmentsQuery()),
       loaderQuery(queryClient, listProjectsQuery()),
       loaderQuery(queryClient, listNotificationsQuery()),
       loaderQuery(queryClient, getUnreadNotificationCountQuery()),

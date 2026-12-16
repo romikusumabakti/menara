@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Plus } from "lucide-react";
+import { Check, ChevronDown, Plus, Star } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "use-intl";
 import { EnvironmentHost, urlHost } from "@/components/nav/environment-host";
@@ -18,6 +18,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  useFavoriteEnvironments,
+  useSetEnvironmentFavorite,
+} from "@/hooks/use-environment-favorites";
 import { useRouter } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import type { EnvironmentListItem } from "@/web/api/environments";
@@ -36,6 +40,12 @@ export function EnvironmentSwitcher({
   onSelect: (env: EnvironmentListItem) => void;
 }) {
   const t = useTranslations("header");
+  const tEnv = useTranslations("environments");
+  const favorites = useFavoriteEnvironments();
+  const { mutate: setFavorite } = useSetEnvironmentFavorite();
+  const activeIsFavorite =
+    activeEnvironment !== null &&
+    favorites.some((f) => f.environmentId === activeEnvironment.id);
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
 
@@ -120,6 +130,33 @@ export function EnvironmentSwitcher({
               <p className="py-6 text-center text-sm text-muted-foreground">
                 {t("noEnvironmentInProject")}
               </p>
+            )}
+            {activeEnvironment && (
+              <>
+                <CommandSeparator />
+                <CommandGroup>
+                  <CommandItem
+                    value="__toggle-favorite"
+                    onSelect={() => {
+                      setOpen(false);
+                      setFavorite({
+                        environmentId: activeEnvironment.id,
+                        favorite: !activeIsFavorite,
+                      });
+                    }}
+                  >
+                    <Star
+                      className={cn(
+                        "size-4",
+                        activeIsFavorite && "fill-current"
+                      )}
+                    />
+                    {activeIsFavorite
+                      ? tEnv("removeFavorite")
+                      : tEnv("addFavorite")}
+                  </CommandItem>
+                </CommandGroup>
+              </>
             )}
             {createHref && (
               <>

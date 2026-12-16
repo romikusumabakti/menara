@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useFormatter, useTranslations } from "use-intl";
+import { EnvironmentFavoriteButton } from "@/components/environment-favorite-button";
 import {
   EnvironmentHostLink,
   urlHost,
@@ -9,6 +10,7 @@ import { EnvironmentStatusDot } from "@/components/nav/environment-status-dot";
 import { RelativeTime } from "@/components/relative-time";
 import { Badge } from "@/components/ui/badge";
 import { TooltipHint } from "@/components/ui/tooltip";
+import { useFavoriteEnvironments } from "@/hooks/use-environment-favorites";
 import { Link } from "@/i18n/navigation";
 import type { EnvironmentSummaryWithOwner } from "@/lib/db/schema";
 import { DATE_TIME } from "@/lib/format-date";
@@ -61,6 +63,9 @@ export function EnvironmentRow({
   const tDash = useTranslations("dashboard");
   const tKinds = useTranslations("environmentKinds");
   const format = useFormatter();
+  const favorite = useFavoriteEnvironments().some(
+    (f) => f.environmentId === env.id
+  );
 
   // The name link stretches over the whole row (after:inset-0), so the row is
   // one click target; the host link, the status dot and the activity text sit above it
@@ -130,6 +135,7 @@ export function EnvironmentRow({
         </span>
       </span>
       <span className="contents xl:flex xl:items-center xl:justify-end xl:gap-3">
+        <EnvironmentFavoriteButton environmentId={env.id} favorite={favorite} />
         <TooltipHint
           label={
             activity

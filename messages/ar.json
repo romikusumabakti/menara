@@ -113,7 +113,8 @@
     "projects": "المشاريع",
     "askAssistant": "اسأل المساعد",
     "openIssueKey": "فتح {key}",
-    "chats": "الدردشات"
+    "chats": "الدردشات",
+    "favorites": "المفضلة"
   },
   "nav": {
     "dashboard": "لوحة التحكم",
@@ -154,7 +155,8 @@
     "releases": "Releases",
     "assistant": "المساعد",
     "serviceCatalog": "الخدمات",
-    "proxmox": "Proxmox"
+    "proxmox": "Proxmox",
+    "favorites": "المفضلة"
   },
   "header": {
     "searchEnvironment": "ابحث عن بيئة…",
@@ -6292,5 +6294,9 @@
     "search": "البحث في الفروع",
     "placeholder": "اختر فرعًا",
     "placeholderMultiple": "اختر الفروع"
+  },
+  "environments": {
+    "addFavorite": "إضافة إلى المفضلة",
+    "removeFavorite": "إزالة من المفضلة"
   }
 }

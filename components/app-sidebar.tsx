@@ -23,9 +23,11 @@ import {
   Server,
   Settings,
   ShieldUser,
+  Star,
   Users,
   UsersRound,
   Workflow,
+  X,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 import {
@@ -45,10 +47,15 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { UserMenu, type UserSummary } from "@/components/user-menu";
+import {
+  useFavoriteEnvironments,
+  useSetEnvironmentFavorite,
+} from "@/hooks/use-environment-favorites";
 import { Link, usePathname } from "@/i18n/navigation";
 import { type EnvSection, visibleEnvSections } from "@/lib/env-sections";
 import {
@@ -248,6 +255,9 @@ export function AppSidebar({
 }) {
   const tApp = useTranslations("app");
   const tNav = useTranslations("nav");
+  const tEnv = useTranslations("environments");
+  const favorites = useFavoriteEnvironments();
+  const { mutate: setFavorite } = useSetEnvironmentFavorite();
   const pathname = usePathname();
 
   const canSeeServers = canOrgAccess(orgRole, { server: ["read"] });
@@ -434,6 +444,49 @@ export function AppSidebar({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+
+          {favorites.length > 0 && (
+            <SidebarGroup>
+              <SidebarGroupLabel>{tNav("favorites")}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {favorites.map((fav) => {
+                    const href = `/${fav.projectKey}/${fav.slug}`;
+                    return (
+                      <SidebarMenuItem key={fav.environmentId}>
+                        <SidebarMenuButton
+                          render={<Link href={href} />}
+                          isActive={
+                            pathname === href || pathname.startsWith(`${href}/`)
+                          }
+                          tooltip={`${fav.name} · ${fav.projectKey}`}
+                        >
+                          <Star />
+                          <span className="truncate">{fav.name}</span>
+                          <span className="ms-auto shrink-0 font-mono text-xs text-muted-foreground group-hover/menu-item:opacity-0 group-focus-within/menu-item:opacity-0">
+                            {fav.projectKey}
+                          </span>
+                        </SidebarMenuButton>
+                        <SidebarMenuAction
+                          showOnHover
+                          aria-label={tEnv("removeFavorite")}
+                          title={tEnv("removeFavorite")}
+                          onClick={() =>
+                            setFavorite({
+                              environmentId: fav.environmentId,
+                              favorite: false,
+                            })
+                          }
+                        >
+                          <X />
+                        </SidebarMenuAction>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
 
           {/* The admin sections only appear once you're inside /admin, the same
             way the environment sections appear inside an environment. */}

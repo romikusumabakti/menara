@@ -25,6 +25,7 @@ import {
   Search,
   Server,
   Shapes,
+  Star,
   Sun,
   UserRound,
   Users,
@@ -50,6 +51,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
+import { useFavoriteEnvironments } from "@/hooks/use-environment-favorites";
 import { useModKey } from "@/hooks/use-is-mac";
 import { persistLocale } from "@/i18n/locale-preference";
 import { type Locale, locales } from "@/i18n/locales";
@@ -198,6 +200,7 @@ export function CommandPalette({
   const canOpenVariables =
     hereProject !== undefined &&
     canProject(projectRoles[hereProject.id] ?? null, SECTION_PERMS.variables);
+  const favorites = useFavoriteEnvironments();
   const environmentGroups = useMemo(
     () => groupEnvironmentsByProject(projects, environments),
     [projects, environments]
@@ -288,6 +291,32 @@ export function CommandPalette({
         />
         <CommandList>
           <CommandEmpty>{t("noResults")}</CommandEmpty>
+
+          {favorites.length > 0 && (
+            <>
+              <CommandGroup heading={t("favorites")}>
+                {favorites.map((fav) => (
+                  <CommandItem
+                    key={fav.environmentId}
+                    // Qualified like the environment entries below, so
+                    // same-named environments stay distinct.
+                    value={`favorite ${fav.projectName} ${fav.projectKey} ${fav.name}`}
+                    onSelect={() =>
+                      run(() => router.push(`/${fav.projectKey}/${fav.slug}`))
+                    }
+                  >
+                    <Star />
+                    <span className="flex-1 min-w-0 truncate">{fav.name}</span>
+                    <CommandShortcut className="font-mono text-sm">
+                      {fav.projectKey}
+                    </CommandShortcut>
+                    <EnvironmentKindBadge kind={fav.kind} />
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+              <CommandSeparator />
+            </>
+          )}
 
           {typedKey && (
             <CommandGroup>

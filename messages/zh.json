@@ -113,7 +113,8 @@
     "projects": "项目",
     "askAssistant": "询问助手",
     "openIssueKey": "打开 {key}",
-    "chats": "聊天"
+    "chats": "聊天",
+    "favorites": "收藏"
   },
   "nav": {
     "dashboard": "仪表板",
@@ -154,7 +155,8 @@
     "releases": "Releases",
     "assistant": "助手",
     "serviceCatalog": "服务",
-    "proxmox": "Proxmox"
+    "proxmox": "Proxmox",
+    "favorites": "收藏"
   },
   "header": {
     "searchEnvironment": "搜索环境…",
@@ -6292,5 +6294,9 @@
     "search": "搜索分支",
     "placeholder": "选择分支",
     "placeholderMultiple": "选择分支"
+  },
+  "environments": {
+    "addFavorite": "添加到收藏",
+    "removeFavorite": "从收藏中移除"
   }
 }

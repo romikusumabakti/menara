@@ -113,7 +113,8 @@
     "projects": "Proyectos",
     "askAssistant": "Preguntar al asistente",
     "openIssueKey": "Abrir {key}",
-    "chats": "Chats"
+    "chats": "Chats",
+    "favorites": "Favoritos"
   },
   "nav": {
     "dashboard": "Panel",
@@ -154,7 +155,8 @@
     "releases": "Releases",
     "assistant": "Asistente",
     "serviceCatalog": "Servicios",
-    "proxmox": "Proxmox"
+    "proxmox": "Proxmox",
+    "favorites": "Favoritos"
   },
   "header": {
     "searchEnvironment": "Buscar entorno…",
@@ -6292,5 +6294,9 @@
     "search": "Buscar ramas",
     "placeholder": "Elige una rama",
     "placeholderMultiple": "Elige ramas"
+  },
+  "environments": {
+    "addFavorite": "Añadir a favoritos",
+    "removeFavorite": "Quitar de favoritos"
   }
 }

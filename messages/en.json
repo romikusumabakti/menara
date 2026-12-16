@@ -113,7 +113,8 @@
     "projects": "Projects",
     "askAssistant": "Ask the assistant",
     "openIssueKey": "Open {key}",
-    "chats": "Chats"
+    "chats": "Chats",
+    "favorites": "Favorites"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -154,7 +155,8 @@
     "releases": "Releases",
     "assistant": "Assistant",
     "serviceCatalog": "Services",
-    "proxmox": "Proxmox"
+    "proxmox": "Proxmox",
+    "favorites": "Favorites"
   },
   "header": {
     "searchEnvironment": "Search environment…",
@@ -6292,5 +6294,9 @@
     "search": "Search branches",
     "placeholder": "Pick a branch",
     "placeholderMultiple": "Pick branches"
+  },
+  "environments": {
+    "addFavorite": "Add to favorites",
+    "removeFavorite": "Remove from favorites"
   }
 }

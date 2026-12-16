@@ -113,7 +113,8 @@
     "projects": "Proyek",
     "askAssistant": "Tanya asisten",
     "openIssueKey": "Buka {key}",
-    "chats": "Chat"
+    "chats": "Chat",
+    "favorites": "Favorit"
   },
   "nav": {
     "dashboard": "Dasbor",
@@ -154,7 +155,8 @@
     "releases": "Rilis",
     "assistant": "Asisten",
     "serviceCatalog": "Service",
-    "proxmox": "Proxmox"
+    "proxmox": "Proxmox",
+    "favorites": "Favorit"
   },
   "header": {
     "searchEnvironment": "Cari environment…",
@@ -6292,5 +6294,9 @@
     "search": "Cari branch",
     "placeholder": "Pilih branch",
     "placeholderMultiple": "Pilih branch"
+  },
+  "environments": {
+    "addFavorite": "Tambahkan ke favorit",
+    "removeFavorite": "Hapus dari favorit"
   }
 }

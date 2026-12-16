@@ -249,10 +249,8 @@ function SqlWorkspace({
             emptyText={t("noDatabaseMatch")}
           />
         </div>
-        <div className="min-w-0 flex-1">
-          <AccessBadge access={access} environmentKind={environmentKind} />
-        </div>
-        <div className="flex items-center gap-2">
+        <AccessBadge access={access} environmentKind={environmentKind} />
+        <div className="ms-auto flex items-center gap-2">
           <Button
             type="button"
             variant="outline"

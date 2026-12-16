@@ -30,6 +30,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { RowActions } from "@/components/ui/row-actions";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import type { DbColumn, DbObject } from "@/lib/db-client/catalog";
 import { CELL_LIMIT, RESULT_ROWS } from "@/lib/db-client/limits";
 import type {
@@ -167,6 +168,7 @@ export function DataGrid({
   canChange,
   transactionOpen,
   onStagedChange,
+  toolbarStart,
 }: {
   target: Target;
   engine: DatabaseType;
@@ -177,8 +179,13 @@ export function DataGrid({
   // A transaction is open on the session (an earlier Apply not committed).
   transactionOpen: boolean;
   onStagedChange: (count: number) => void;
+  // Leads the toolbar row (the table name and the access badge).
+  toolbarStart?: React.ReactNode;
 }) {
   const t = useTranslations("databases.data");
+  // The `md` breakpoint: from there the tab is bounded (the grid fills the
+  // height and its rows scroll); below it the page scrolls.
+  const bounded = useMediaQuery("(min-width: 48rem)");
   const errorText = useDbClientErrorText();
   const queryClient = useQueryClient();
   const [sorting, setSorting] = React.useState<SortingState>([]);
@@ -519,15 +526,17 @@ export function DataGrid({
             <p>{errorText(failureOf(pages.error))}</p>
           </DbClientAlert>
         ) : null}
-        <div className="flex h-[32rem] min-h-0 shrink-0 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col">
           <DataTable
             columns={tableColumns}
             data={rows}
             dense
-            fillHeight
+            fillHeight={bounded}
             label={`${schema}.${object.name}`}
             emptyMessage={t("noRows")}
             getRowId={(row) => row.id}
+            // `infinite.total` is null (no server total), so DataTable shows
+            // no count of its own: the toolbar's loaded count is the only one.
             countLabel={(n) => t("loaded", { count: n })}
             sorting={sorting}
             onSortingChange={(next) => {
@@ -546,6 +555,7 @@ export function DataGrid({
             }}
             toolbar={
               <>
+                {toolbarStart}
                 <DataFilters
                   columns={columns ?? []}
                   filters={filters}

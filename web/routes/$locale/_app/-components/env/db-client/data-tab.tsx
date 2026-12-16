@@ -183,32 +183,6 @@ function DataWorkspace({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="w-64 shrink-0">
-          <DatabasePicker
-            id="db-client-data-database"
-            // Never another environment's database on the same server.
-            databases={databases.filter((entry) =>
-              dbClientOffersDatabase(
-                access.engine,
-                entry.name,
-                access.databaseScope
-              )
-            )}
-            value={database}
-            onChange={(next) => guard(() => onDatabaseChange(next))}
-            disabled={deadline !== null}
-            defaultSuffix={tSql("defaultSuffix")}
-            placeholder={tSql("pickDatabase")}
-            searchPlaceholder={tSql("searchDatabases")}
-            emptyText={tSql("noDatabaseMatch")}
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          <AccessBadge access={access} environmentKind={environmentKind} />
-        </div>
-      </div>
-
       {deadline !== null ? (
         <TransactionBanner
           deadline={deadline}
@@ -233,8 +207,38 @@ function DataWorkspace({
         </DbClientAlert>
       ) : null}
 
-      <div className="flex items-start gap-3">
+      <div className="flex min-h-0 flex-1 items-stretch gap-3 max-md:flex-col">
         <ObjectTree
+          head={
+            <>
+              <DatabasePicker
+                id="db-client-data-database"
+                // Never another environment's database on the same server.
+                databases={databases.filter((entry) =>
+                  dbClientOffersDatabase(
+                    access.engine,
+                    entry.name,
+                    access.databaseScope
+                  )
+                )}
+                value={database}
+                onChange={(next) => guard(() => onDatabaseChange(next))}
+                disabled={deadline !== null}
+                defaultSuffix={tSql("defaultSuffix")}
+                placeholder={tSql("pickDatabase")}
+                searchPlaceholder={tSql("searchDatabases")}
+                emptyText={tSql("noDatabaseMatch")}
+              />
+              {picked ? null : (
+                <div>
+                  <AccessBadge
+                    access={access}
+                    environmentKind={environmentKind}
+                  />
+                </div>
+              )}
+            </>
+          }
           target={target}
           picked={picked}
           onPick={(next) => {
@@ -248,32 +252,38 @@ function DataWorkspace({
             guard(() => setPicked(next));
           }}
         />
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
           {picked ? (
-            <>
-              <h3 className="flex items-center gap-2 text-sm font-medium">
-                {picked.object.type === "view" ? (
-                  <Eye className="size-4 text-muted-foreground" />
-                ) : (
-                  <Table2 className="size-4 text-muted-foreground" />
-                )}
-                <span className="truncate">
-                  {picked.schema}.{picked.object.name}
-                </span>
-              </h3>
-              <DataGrid
-                key={`${picked.schema}\u0000${picked.object.name}`}
-                target={target}
-                engine={access.engine as DatabaseType}
-                schema={picked.schema}
-                object={picked.object}
-                canChange={access.login !== "read"}
-                transactionOpen={open}
-                onStagedChange={setStaged}
-              />
-            </>
+            <DataGrid
+              toolbarStart={
+                <>
+                  <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                    {picked.object.type === "view" ? (
+                      <Eye className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <Table2 className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="truncate">
+                      {picked.schema}.{picked.object.name}
+                    </span>
+                  </h3>
+                  <AccessBadge
+                    access={access}
+                    environmentKind={environmentKind}
+                  />
+                </>
+              }
+              key={`${picked.schema}\u0000${picked.object.name}`}
+              target={target}
+              engine={access.engine as DatabaseType}
+              schema={picked.schema}
+              object={picked.object}
+              canChange={access.login !== "read"}
+              transactionOpen={open}
+              onStagedChange={setStaged}
+            />
           ) : (
-            <Empty className="border border-dashed">
+            <Empty className="flex-1 border border-dashed">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <Table2 />
@@ -321,10 +331,13 @@ function DataWorkspace({
 
 /** Schemas with their tables and views (row estimates), searchable. */
 function ObjectTree({
+  head,
   target,
   picked,
   onPick,
 }: {
+  // The database picker (and, with no table picked, the access badge).
+  head: React.ReactNode;
   target: Target;
   picked: Picked | null;
   onPick: (picked: Picked) => void;
@@ -348,8 +361,9 @@ function ObjectTree({
   return (
     <nav
       aria-label={t("objectsLabel")}
-      className="flex h-[32rem] w-64 shrink-0 flex-col gap-2 overflow-hidden rounded-lg border p-2"
+      className="flex min-h-0 w-64 shrink-0 flex-col gap-2 self-stretch overflow-hidden rounded-lg border p-2 max-md:h-[32rem] max-md:w-full"
     >
+      {head}
       <Input
         type="search"
         aria-label={t("searchObjects")}

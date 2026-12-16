@@ -135,3 +135,136 @@ test.describe("1280x600", () => {
     await expectOnlyTableScrolls(page);
   });
 });
+
+// The Data tab's DB client calls are stubbed as in db-client.spec.ts. The
+// stub there is local to that file, so a minimal copy answers what the grid
+// needs: access, objects, table pages.
+async function stubDataTab(page: Page) {
+  await stubBackups(page);
+  await page.route("**/api/db-client/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.endsWith("/access")) {
+      return route.fulfill({
+        json: {
+          level: "full",
+          login: "full",
+          elevated: false,
+          engine: "postgres",
+          database: "app",
+          databaseScope: { only: null, others: [] },
+        },
+      });
+    }
+    if (path.endsWith("/objects")) {
+      return route.fulfill({
+        json: {
+          schemas: [
+            {
+              name: "public",
+              objects: [
+                {
+                  name: "users",
+                  type: "table",
+                  rowEstimate: 2,
+                  columns: [{ name: "id", type: "int4", nullable: false }],
+                  primaryKey: ["id"],
+                },
+              ],
+            },
+          ],
+          truncated: false,
+        },
+      });
+    }
+    if (path.endsWith("/table")) {
+      return route.fulfill({
+        json: {
+          columns: [
+            { name: "id", type: "integer", nullable: false },
+            { name: "email", type: "text", nullable: true },
+          ],
+          primaryKey: ["id"],
+          paging: "keyset",
+          rows: Array.from({ length: 80 }, (_, i) => [
+            i + 1,
+            `u${i}@example.com`,
+          ]),
+          truncatedCells: [],
+          next: null,
+          inTransaction: false,
+        },
+      });
+    }
+    return route.fulfill({ json: [] });
+  });
+}
+
+const ROLE_SENTENCE = "Your role may change the schema and the data.";
+
+test("Data tab: one toolbar row and full-height panes", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const data = await seedDatabaseEnvironment(page);
+  await stubDataTab(page);
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
+
+  // No table picked: the picker and the badge sit in the sidebar head.
+  const tree = page.getByRole("navigation", { name: "Tables and views" });
+  await expect(tree.locator("#db-client-data-database")).toBeVisible();
+  await expect(tree.locator('[data-slot="db-access-badge"]')).toBeVisible();
+
+  await tree.getByRole("button", { name: /users/ }).click();
+  await expect(page.getByText("u0@example.com")).toBeVisible();
+  await expectNoPageScroll(page);
+
+  const grid = page.locator('[data-slot="table-container"]').first();
+  expect((await grid.boundingBox())?.height).toBeGreaterThanOrEqual(700);
+
+  // Table name, Filters, Refresh, Add row and the badge share one row (same
+  // vertical center: their heights differ).
+  const badge = page.locator('[data-slot="db-access-badge"]');
+  await expect(badge).toHaveCount(1);
+  const ys = await Promise.all(
+    [
+      page.getByRole("heading", { name: "public.users" }),
+      page.getByRole("button", { name: /Filters/ }),
+      page.getByRole("button", { name: "Refresh" }),
+      page.getByRole("button", { name: "Add row" }),
+      badge,
+    ].map(async (locator) => {
+      const box = await locator.boundingBox();
+      return box ? box.y + box.height / 2 : Number.NaN;
+    })
+  );
+  for (const y of ys) expect(Math.abs(y - ys[0]!)).toBeLessThanOrEqual(4);
+
+  // The sentence lives in a tooltip, not on the page.
+  await expect(page.getByText(ROLE_SENTENCE)).toBeHidden();
+  await badge.hover();
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText(
+    ROLE_SENTENCE
+  );
+
+  await expect(page.getByText(/rows? loaded/)).toHaveCount(1);
+});
+
+test.describe("Data tab on 1280x600", () => {
+  test.use({ viewport: { width: 1280, height: 600 } });
+
+  test("keeps the sidebar search and the first row in view", async ({
+    page,
+  }) => {
+    const data = await seedDatabaseEnvironment(page);
+    await stubDataTab(page);
+    await page.goto(`/en/${data.key}/${data.slug}/databases?tab=data`);
+    const tree = page.getByRole("navigation", { name: "Tables and views" });
+    await expect(tree.locator("#db-client-data-database")).toBeInViewport();
+    await expect(
+      tree.locator('[data-slot="db-access-badge"]')
+    ).toBeInViewport();
+    await tree.getByRole("button", { name: /users/ }).click();
+    await expect(tree.getByRole("searchbox")).toBeInViewport();
+    await expect(page.getByText("u0@example.com")).toBeInViewport();
+    await expectNoPageScroll(page);
+  });
+});

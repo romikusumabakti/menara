@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ADA = "0197f3a0-1b2c-7def-8000-00000000f002";
 const BOB = "0197f3a0-1b2c-7def-8000-00000000f003";
+const BEA = "0197f3a0-1b2c-7def-8000-00000000f004";
 
 const state = vi.hoisted(() => ({
   // Rows the next `select … limit()` calls return, in order.
@@ -32,7 +33,11 @@ vi.mock("@/lib/instance-branding", () => ({
   getBranding: async () => ({ name: "Acme Cloud" }),
 }));
 vi.mock("@/lib/jira/accounts", () => ({
-  loadAccountByUserId: async () => new Map([[ADA, "acc-ada"]]),
+  loadAccountByUserId: async () =>
+    new Map([
+      [ADA, "acc-ada"],
+      [BEA, "acc-bea"],
+    ]),
 }));
 vi.mock("@/lib/jira/sync", () => ({
   resolveLink: async () => ({
@@ -83,6 +88,11 @@ function replySelects(
 }
 
 const text = (body: unknown) => JSON.stringify(body);
+type Node = { type: string; content?: Node[] };
+/** The inline nodes of the ADF body's blockquote paragraph. */
+const quoteOf = (body: unknown) =>
+  (body as Node).content?.find((n) => n.type === "blockquote")?.content?.[0]
+    ?.content;
 const MENTION = '{"type":"mention","attrs":{"id":"acc-ada","text":"@Ada"}}';
 
 beforeEach(() => {
@@ -161,6 +171,60 @@ describe("push a reply", () => {
     const body = text(state.posted[0]?.body);
     expect(body).toContain(`${"x".repeat(119)}…`);
     expect(body).not.toContain("x".repeat(120));
+  });
+
+  it("quotes a root's mention as plain @Name, never a Jira mention", async () => {
+    state.selects = replySelects("18001");
+    state.selects[3] = [
+      {
+        ...root(null),
+        body: `[@Bea Example](/people/${BEA}) please check **the total** and \`sum()\``,
+      },
+    ];
+    await pushComment("c2", "push-flat");
+    const body = text(state.posted[0]?.body);
+    expect(quoteOf(state.posted[0]?.body)).toEqual([
+      { type: "text", text: "@Bea Example please check the total and sum()" },
+    ]);
+    expect(body).not.toContain("acc-bea");
+    expect(body).not.toContain("/people/");
+    // Only the root author's own mention is a mention node.
+    expect(body.split('"type":"mention"')).toHaveLength(2);
+  });
+
+  it("cuts the quote after converting to text, so no link syntax or id leaks", async () => {
+    state.selects = replySelects("18001");
+    state.selects[3] = [
+      {
+        ...root(null),
+        body: `${"x".repeat(100)} [the docs](https://example.com/guide) and [@Bea Example](/people/${BEA}) too`,
+      },
+    ];
+    await pushComment("c2", "push-flat");
+    const body = text(state.posted[0]?.body);
+    expect(body).toContain("the docs and @Bea…");
+    expect(body).not.toContain("example.com/guide");
+    expect(body).not.toContain("/people/");
+    expect(body).not.toContain("](");
+    expect(body).not.toContain('"type":"link"');
+  });
+
+  it("plain-text quote cannot turn back into markup", async () => {
+    state.selects = replySelects("18001");
+    state.selects[3] = [
+      {
+        ...root(null),
+        body: "Use snake_case and a_b_c, not \\*stars\\* or [brackets]",
+      },
+    ];
+    await pushComment("c2", "push-flat");
+    // The quote is one unmarked text node.
+    expect(quoteOf(state.posted[0]?.body)).toEqual([
+      {
+        type: "text",
+        text: "Use snake_case and a_b_c, not stars or (brackets)",
+      },
+    ]);
   });
 
   it("a root comment posts as before, without options", async () => {

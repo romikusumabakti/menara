@@ -200,6 +200,8 @@ type IssueDetailProps = {
   jiraUrl?: string | null;
   /** Loads the issue's current server version (Reload after a conflict). */
   onReload: () => Promise<IssueDetail | null>;
+  /** The signed-in user: a reply to their own comment mentions nobody. */
+  viewerId?: string | null;
 };
 
 function IssueDetailView({
@@ -213,6 +215,7 @@ function IssueDetailView({
   canEdit,
   jiraUrl = null,
   onReload,
+  viewerId = null,
 }: IssueDetailProps) {
   const t = useTranslations("issueDetail");
   const tIssues = useTranslations("issues");
@@ -1010,6 +1013,7 @@ function IssueDetailView({
                     replies={replies}
                     canEdit={canEdit}
                     users={users}
+                    viewerId={viewerId}
                   />
                 ))}
               </ul>
@@ -1143,12 +1147,14 @@ function CommentThread({
   replies,
   canEdit,
   users,
+  viewerId,
 }: {
   issueId: string;
   root: IssueComment;
   replies: IssueComment[];
   canEdit: boolean;
   users: AssignableUser[];
+  viewerId: string | null;
 }) {
   const t = useTranslations("issues");
   const [expanded, setExpanded] = React.useState(false);
@@ -1219,6 +1225,7 @@ function CommentThread({
               issueId={issueId}
               root={root}
               users={users}
+              viewerId={viewerId}
               onClose={closeComposer}
             />
           ) : null}
@@ -1234,18 +1241,24 @@ function ReplyComposer({
   issueId,
   root,
   users,
+  viewerId,
   onClose,
 }: {
   id: string;
   issueId: string;
   root: IssueComment;
   users: AssignableUser[];
+  viewerId: string | null;
   onClose: () => void;
 }) {
   const t = useTranslations("issues");
   const tDetail = useTranslations("issueDetail");
+  // Mentions the root's author, as Jira does, unless that is the viewer:
+  // Jira would tell them about their own mention.
   const [initial] = React.useState(() =>
-    root.author ? `${mentionLink(root.author.id, root.author.name)} ` : ""
+    root.author && root.author.id !== viewerId
+      ? `${mentionLink(root.author.id, root.author.name)} `
+      : ""
   );
   const [text, setText] = React.useState(initial);
   const [posting, setPosting] = React.useState(false);

@@ -17,6 +17,7 @@ import {
   getMyProjectAccessQuery,
   getProjectWithEnvironmentsQuery,
 } from "@/web/api/project-catalog";
+import { useMe } from "@/web/api/session";
 import { listIssueTestRunsQuery } from "@/web/api/test-runs";
 import { listAssignableUsersQuery } from "@/web/api/users";
 import { loaderQuery } from "@/web/query-client";
@@ -65,6 +66,7 @@ function IssueDetailPage() {
   const t = useTranslations("issueDetail");
   const tIssues = useTranslations("issues");
   const queryClient = useQueryClient();
+  const me = useMe();
   const detailQuery = getIssueDetailQuery(projectKey, issueNumber(number) ?? 0);
   const issue = useSuspenseQuery(detailQuery).data;
   if (!issue) throw notFound();
@@ -151,6 +153,7 @@ function IssueDetailPage() {
         allLabels={allLabels}
         canEdit={canEdit}
         jiraUrl={jiraUrl}
+        viewerId={me?.user.id ?? null}
         // Always from the server, bypassing the cache's freshness.
         onReload={() =>
           queryClient.fetchQuery({ ...detailQuery, staleTime: 0 })

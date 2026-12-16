@@ -4,7 +4,12 @@ import { db } from "@/lib/db";
 import { issueComments, issues, projects, users } from "@/lib/db/schema";
 import { getBranding } from "@/lib/instance-branding";
 import { issueKey } from "@/lib/issue-key";
-import { mentionedUserIds, mentionLink } from "@/lib/mentions";
+import {
+  mentionedUserIds,
+  mentionLink,
+  mentionLinkPattern,
+  unescapeMentionLabel,
+} from "@/lib/mentions";
 import { notifyJiraPushFailed } from "@/lib/notifications";
 import { loadAccountByUserId } from "./accounts";
 import { markdownToRichText } from "./adf";
@@ -319,16 +324,47 @@ export const REPLY_PUSH_MODE: ReplyPushMode = "push-flat";
 /** Longest root line a flat reply quotes, ellipsis included. */
 const QUOTE_MAX_CHARS = 120;
 
-/** The root's first non-blank line, capped at QUOTE_MAX_CHARS. */
+/**
+ * One line of Markdown as plain text that markdownToAdf (and Jira wiki
+ * text) reads back as plain text: mention links become `@Name`, links and
+ * images their text, code and emphasis lose their delimiters, and what is
+ * left of the syntax characters is dropped or swapped (`[`/`]` → `(`/`)`).
+ * Underscores inside words (`snake_case`) stay; edge ones could start
+ * emphasis and go.
+ */
+export function plainQuoteText(line: string): string {
+  return line
+    .replace(mentionLinkPattern(), (_m, label: string) => {
+      return `@${unescapeMentionLabel(label)}`;
+    })
+    .replace(/!?\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/, "")
+    .replace(/\\(.)/g, "$1")
+    .replace(/[`*~]/g, "")
+    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
+    .replace(/\[/g, "(")
+    .replace(/\]/g, ")")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The root's first non-blank line as plain text (plainQuoteText), then
+ * capped at QUOTE_MAX_CHARS code points: cut after the conversion, so a cut
+ * never splits a link or leaks a person id.
+ */
 function quotedFirstLine(body: string): string {
   const line =
     body
       .split("\n")
-      .map((l) => l.trim())
+      .map((l) => plainQuoteText(l))
       .find((l) => l.length > 0) ?? "";
   const chars = [...line];
   return chars.length > QUOTE_MAX_CHARS
-    ? `${chars.slice(0, QUOTE_MAX_CHARS - 1).join("")}…`
+    ? `${chars
+        .slice(0, QUOTE_MAX_CHARS - 1)
+        .join("")
+        .trimEnd()}…`
     : line;
 }
 

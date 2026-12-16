@@ -5,8 +5,10 @@ test.use({ storageState: AUTH_FILE });
 
 // Comment replies on the issue page: replies sit indented under their root,
 // more than three collapse behind "Show N more replies", and Reply is a
-// keyboard-reachable button opening a composer prefilled with the root
-// author's mention.
+// keyboard-reachable button opening a composer. The composer mentions the
+// root's author, except when that is the viewer (as here: the admin wrote
+// the roots); the prefill for someone else is covered in
+// tests/issue-detail-page.test.tsx.
 
 const KEY = `R${Date.now().toString(36).slice(-5).toUpperCase()}`;
 
@@ -85,7 +87,7 @@ test("replies indent under their root, collapse past three, and Reply opens a co
   await expect(page.getByRole("button", { name: /^Reply to / })).toHaveCount(2);
 
   // Reply is a real button reached by keyboard; Enter opens the composer
-  // with focus in it and the root author mentioned.
+  // with focus in it, and no mention of the viewer's own comment.
   const reply = quiet.getByRole("button", { name: `Reply to ${ADMIN.name}` });
   await reply.focus();
   await expect(reply).toBeFocused();
@@ -94,7 +96,7 @@ test("replies indent under their root, collapse past three, and Reply opens a co
   await expect(reply).toHaveAttribute("aria-expanded", "true");
   const composer = quiet.locator('[data-slot="reply-composer"] .ProseMirror');
   await expect(composer).toBeFocused();
-  await expect(composer).toContainText(`@${ADMIN.name}`);
+  await expect(composer).not.toContainText(`@${ADMIN.name}`);
 
   // Escape closes it and gives focus back to Reply.
   await page.keyboard.press("Escape");
@@ -112,9 +114,8 @@ test("replies indent under their root, collapse past three, and Reply opens a co
   const quietReplies = quiet.locator('[data-slot="comment-replies"] > li');
   await expect(quietReplies).toHaveCount(1);
   await expect(quietReplies).toContainText("Looks fixed on staging");
-  // The prefilled mention went out as a person link.
   await expect(
     quietReplies.getByRole("link", { name: `@${ADMIN.name}` })
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(composer).toBeHidden();
 });

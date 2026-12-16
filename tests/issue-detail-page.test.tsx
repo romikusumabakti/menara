@@ -965,6 +965,55 @@ describe("comment composer", () => {
   });
 });
 
+describe("reply composer", () => {
+  const ROOT = "00000000-0000-4000-8000-0000000000c9";
+  const withRoot = () =>
+    issueFixture({
+      comments: [
+        {
+          id: ROOT,
+          issueId: ISSUE_ID,
+          parentId: null,
+          authorId: OTHER,
+          author: { id: OTHER, name: "Bea Example", image: null },
+          body: "Total is wrong",
+          createdAt: T0,
+          jiraCommentId: null,
+          origin: "menara",
+          reactions: [],
+        },
+      ],
+    });
+
+  async function openReply() {
+    await act(async () => {
+      (
+        document.querySelector(
+          'button[aria-label="Reply to Bea Example"]'
+        ) as HTMLElement
+      ).click();
+    });
+    let dom: (HTMLElement & { editor: Editor }) | null = null;
+    await vi.waitFor(() => {
+      dom = document.querySelector('[data-slot="reply-composer"] .ProseMirror');
+      if (!dom?.editor) throw new Error("no reply editor");
+    });
+    return (dom as unknown as HTMLElement & { editor: Editor }).editor;
+  }
+
+  it("prefills a mention of the root's author", async () => {
+    await mount({ issue: withRoot(), viewerId: USER });
+    const editor = await openReply();
+    expect(editor.getText()).toContain("@Bea Example");
+  });
+
+  it("leaves the reply empty when the viewer wrote the root", async () => {
+    await mount({ issue: withRoot(), viewerId: OTHER });
+    const editor = await openReply();
+    expect(editor.getText().trim()).toBe("");
+  });
+});
+
 describe("attachments", () => {
   const attachment = (over: Record<string, unknown>) => ({
     id: "a1",

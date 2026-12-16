@@ -70,10 +70,17 @@ test("replies indent under their root, collapse past three, and Reply opens a co
   await expect(replies).toContainText("Reply 5");
   const more = busy.getByRole("button", { name: "Show 4 more replies" });
   await expect(more).toBeVisible();
-  await more.click();
+  // By keyboard: the button unmounts once pressed, so focus must move to the
+  // first reply it revealed rather than drop to the page (WCAG 2.4.3).
+  await more.focus();
+  await page.keyboard.press("Enter");
   await expect(replies).toHaveCount(5);
   await expect(replies.first()).toContainText("Reply 1");
   await expect(more).toBeHidden();
+  await expect(replies.first()).toBeFocused();
+  expect(
+    await busy.evaluate((thread) => thread.contains(document.activeElement))
+  ).toBe(true);
 
   // Indented: a reply starts right of its root.
   const rootCard = busy.locator('[data-slot="comment"]').first();

@@ -1171,9 +1171,19 @@ function CommentThread({
   const [expanded, setExpanded] = React.useState(false);
   const [replying, setReplying] = React.useState(false);
   const replyButtonRef = React.useRef<HTMLButtonElement>(null);
+  const firstReplyRef = React.useRef<HTMLLIElement>(null);
+  const focusFirstReply = React.useRef(false);
   const composerId = React.useId();
   const collapsed = !expanded && replies.length > REPLIES_SHOWN;
   const shown = collapsed ? replies.slice(-1) : replies;
+
+  // "Show N more replies" unmounts once pressed; focus moves to the first
+  // reply it revealed instead of falling back to the page (WCAG 2.4.3).
+  React.useEffect(() => {
+    if (!expanded || !focusFirstReply.current) return;
+    focusFirstReply.current = false;
+    firstReplyRef.current?.focus();
+  }, [expanded]);
 
   function closeComposer() {
     setReplying(false);
@@ -1213,7 +1223,10 @@ function CommentThread({
               size="xs"
               variant="ghost"
               className="self-start"
-              onClick={() => setExpanded(true)}
+              onClick={() => {
+                focusFirstReply.current = true;
+                setExpanded(true);
+              }}
             >
               {t("showReplies", { count: replies.length - shown.length })}
             </Button>
@@ -1224,8 +1237,13 @@ function CommentThread({
               aria-label={t("replies", { count: replies.length })}
               className="flex flex-col gap-2"
             >
-              {shown.map((reply) => (
-                <li key={reply.id}>
+              {shown.map((reply, index) => (
+                <li
+                  key={reply.id}
+                  ref={index === 0 ? firstReplyRef : undefined}
+                  tabIndex={index === 0 && expanded ? -1 : undefined}
+                  className="rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
                   <CommentItem issueId={issueId} comment={reply} />
                 </li>
               ))}

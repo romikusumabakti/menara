@@ -240,6 +240,94 @@ function SqlWorkspace({
     }
   }
 
+  const editorNode = (
+    <SqlEditor
+      ref={editor}
+      value={script}
+      onChange={setScript}
+      engine={engine}
+      database={database}
+      schema={schema}
+      onRunAll={runAll}
+    />
+  );
+  const resultsNode = (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          disabled={running || script.trim() === ""}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          onClick={runAll}
+        >
+          <Play data-icon="inline-start" />
+          {t("runAll")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={running || script.trim() === ""}
+          onClick={runSelection}
+        >
+          <SquareDashedText data-icon="inline-start" />
+          {t("runSelection")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={running || script.trim() === ""}
+          onClick={runStatement}
+        >
+          <TextCursorInput data-icon="inline-start" />
+          {t("runStatement")}
+        </Button>
+        {running ? (
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={canceling}
+            onClick={() => void cancel()}
+          >
+            <Square data-icon="inline-start" />
+            {t("cancel")}
+          </Button>
+        ) : null}
+        <span className="ms-auto text-xs text-muted-foreground">
+          {running ? t("running") : t("shortcutHint")}
+        </span>
+      </div>
+
+      {refusal ? (
+        <DbClientAlert>
+          <p>{refusal}</p>
+        </DbClientAlert>
+      ) : null}
+
+      {outcome?.run.inTransaction ? (
+        <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          {t("transactionOpen")}
+        </p>
+      ) : null}
+
+      {outcome ? (
+        <SqlResults
+          key={outcome.run.runId}
+          target={target}
+          script={outcome.script}
+          run={outcome.run}
+          login={access.login}
+          engine={engine}
+        />
+      ) : (
+        <p className="text-sm text-muted-foreground">{t("noResults")}</p>
+      )}
+    </>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -298,196 +386,24 @@ function SqlWorkspace({
         >
           <ResizablePanel id="editor" defaultSize="30%" minSize="20%">
             <div className="h-full pb-3">
-              <div
-                className={
-                  bounded
-                    ? "h-full overflow-hidden rounded-lg border"
-                    : "h-56 min-h-32 shrink-0 resize-y overflow-hidden rounded-lg border"
-                }
-              >
-                <SqlEditor
-                  ref={editor}
-                  value={script}
-                  onChange={setScript}
-                  engine={engine}
-                  database={database}
-                  schema={schema}
-                  onRunAll={runAll}
-                />
+              <div className="h-full overflow-hidden rounded-lg border">
+                {editorNode}
               </div>
             </div>
           </ResizablePanel>
           <ResizableHandle aria-label={t("resizeEditor")} />
           <ResizablePanel id="results" defaultSize="70%" minSize="25%">
             <div className="flex h-full min-h-0 flex-col gap-3 pt-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={running || script.trim() === ""}
-                  aria-keyshortcuts="Control+Enter Meta+Enter"
-                  onClick={runAll}
-                >
-                  <Play data-icon="inline-start" />
-                  {t("runAll")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={running || script.trim() === ""}
-                  onClick={runSelection}
-                >
-                  <SquareDashedText data-icon="inline-start" />
-                  {t("runSelection")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={running || script.trim() === ""}
-                  onClick={runStatement}
-                >
-                  <TextCursorInput data-icon="inline-start" />
-                  {t("runStatement")}
-                </Button>
-                {running ? (
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    disabled={canceling}
-                    onClick={() => void cancel()}
-                  >
-                    <Square data-icon="inline-start" />
-                    {t("cancel")}
-                  </Button>
-                ) : null}
-                <span className="ms-auto text-xs text-muted-foreground">
-                  {running ? t("running") : t("shortcutHint")}
-                </span>
-              </div>
-
-              {refusal ? (
-                <DbClientAlert>
-                  <p>{refusal}</p>
-                </DbClientAlert>
-              ) : null}
-
-              {outcome?.run.inTransaction ? (
-                <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-                  {t("transactionOpen")}
-                </p>
-              ) : null}
-
-              {outcome ? (
-                <SqlResults
-                  key={outcome.run.runId}
-                  target={target}
-                  script={outcome.script}
-                  run={outcome.run}
-                  login={access.login}
-                  engine={engine}
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {t("noResults")}
-                </p>
-              )}
+              {resultsNode}
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
       ) : (
         <>
-          <div
-            className={
-              bounded
-                ? "h-full overflow-hidden rounded-lg border"
-                : "h-56 min-h-32 shrink-0 resize-y overflow-hidden rounded-lg border"
-            }
-          >
-            <SqlEditor
-              ref={editor}
-              value={script}
-              onChange={setScript}
-              engine={engine}
-              database={database}
-              schema={schema}
-              onRunAll={runAll}
-            />
+          <div className="h-56 min-h-32 shrink-0 resize-y overflow-hidden rounded-lg border">
+            {editorNode}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={running || script.trim() === ""}
-              aria-keyshortcuts="Control+Enter Meta+Enter"
-              onClick={runAll}
-            >
-              <Play data-icon="inline-start" />
-              {t("runAll")}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={running || script.trim() === ""}
-              onClick={runSelection}
-            >
-              <SquareDashedText data-icon="inline-start" />
-              {t("runSelection")}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={running || script.trim() === ""}
-              onClick={runStatement}
-            >
-              <TextCursorInput data-icon="inline-start" />
-              {t("runStatement")}
-            </Button>
-            {running ? (
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                disabled={canceling}
-                onClick={() => void cancel()}
-              >
-                <Square data-icon="inline-start" />
-                {t("cancel")}
-              </Button>
-            ) : null}
-            <span className="ms-auto text-xs text-muted-foreground">
-              {running ? t("running") : t("shortcutHint")}
-            </span>
-          </div>
-
-          {refusal ? (
-            <DbClientAlert>
-              <p>{refusal}</p>
-            </DbClientAlert>
-          ) : null}
-
-          {outcome?.run.inTransaction ? (
-            <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-              {t("transactionOpen")}
-            </p>
-          ) : null}
-
-          {outcome ? (
-            <SqlResults
-              key={outcome.run.runId}
-              target={target}
-              script={outcome.script}
-              run={outcome.run}
-              login={access.login}
-              engine={engine}
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">{t("noResults")}</p>
-          )}
+          {resultsNode}
         </>
       )}
 

@@ -13,6 +13,7 @@ import { PageHeaderSkeleton } from "@/components/skeletons/page-header-skeleton"
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { canCreateProject, canManageProjectGroups } from "@/lib/permissions";
+import { DEFAULT_PROJECT_SORT } from "@/lib/projects-sort";
 import { getEnvironmentsLastOpenedQuery } from "@/web/api/environments";
 import { getOpenIssueCountsQuery } from "@/web/api/issues";
 import {
@@ -114,7 +115,7 @@ function ProjectsPage() {
         openIssueCounts={openIssueCounts}
         lastActivity={lastActivity}
         lastOpened={lastOpened}
-        initialSort={sort ?? "recent"}
+        initialSort={sort ?? DEFAULT_PROJECT_SORT}
         projectRoles={access.roles}
         groups={groups}
         userId={me?.user.id ?? ""}

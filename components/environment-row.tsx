@@ -18,19 +18,25 @@ import { compareEnvironments } from "@/lib/nav-path";
 import { cn } from "@/lib/utils";
 import type { EnvironmentActivity } from "@/web/api/runs";
 
-/** One project's environments as aligned rows, in kind order. */
+/** One project's environments as aligned rows, in kind order unless `presorted`. */
 export function EnvironmentRowList({
   environments,
   projectKey,
   lastActivity,
+  presorted = false,
 }: {
   environments: readonly EnvironmentSummaryWithOwner[];
   projectKey: string;
   lastActivity: Record<string, EnvironmentActivity | null>;
+  /** Render in the given order instead of kind order. */
+  presorted?: boolean;
 }) {
   return (
     <ul className="flex flex-col divide-y">
-      {[...environments].sort(compareEnvironments).map((env) => (
+      {(presorted
+        ? environments
+        : [...environments].sort(compareEnvironments)
+      ).map((env) => (
         <li key={env.id}>
           <EnvironmentRow
             env={env}

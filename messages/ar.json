@@ -216,7 +216,7 @@
     "searchPlaceholder": "ابحث في المشاريع أو البيئات…",
     "sortLabel": "ترتيب",
     "sortRecent": "أحدث نشاط",
-    "sortOpened": "المفتوحة مؤخرًا",
+    "sortOpened": "فتحتها مؤخرًا",
     "sortNameAsc": "الاسم (أ–ي)",
     "sortNameDesc": "الاسم (ي–أ)",
     "noMatch": "لا توجد نتائج مطابقة لـ \"{query}\".",

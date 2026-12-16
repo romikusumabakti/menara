@@ -33,11 +33,16 @@ import {
   type ProjectRole,
   SETUP_PERMISSIONS,
 } from "@/lib/permissions";
+import {
+  DEFAULT_PROJECT_SORT,
+  type SortKey,
+  sortProjectsForUser,
+} from "@/lib/projects-sort";
 import type { ProjectWithEnvironments } from "@/web/api/project-catalog";
 import type { ProjectGroupSummary } from "@/web/api/project-groups";
 import type { EnvironmentActivity } from "@/web/api/runs";
 
-export type SortKey = "recent" | "opened" | "name_asc" | "name_desc";
+export type { SortKey };
 
 // Filter and collapse key of the projects that belong to no group. Group ids
 // are UUIDs, so it cannot collide.
@@ -116,32 +121,14 @@ export function ProjectsOverview({
   }
 
   // Persist the sort in the URL (?sort=) so it survives reload, back/forward,
-  // and is shareable. `recent` is the default, so keep it out of the URL to
+  // and is shareable. `opened` is the default, so keep it out of the URL to
   // leave the canonical /projects link clean.
   function changeSort(next: SortKey) {
     setSort(next);
-    router.replace(next === "recent" ? pathname : `${pathname}?sort=${next}`);
+    router.replace(
+      next === DEFAULT_PROJECT_SORT ? pathname : `${pathname}?sort=${next}`
+    );
   }
-
-  // A project's recency is its most recently touched environment; same for
-  // "recently opened". Projects with no environments fall to the bottom of
-  // both activity sorts but stay visible (they still need a first deployment).
-  const activityOf = React.useCallback(
-    (p: ProjectWithEnvironments) =>
-      Math.max(
-        0,
-        ...p.environments.map((env) => {
-          const a = lastActivity[env.id];
-          return a ? new Date(a.runAt).getTime() : 0;
-        })
-      ),
-    [lastActivity]
-  );
-  const openedOf = React.useCallback(
-    (p: ProjectWithEnvironments) =>
-      Math.max(0, ...p.environments.map((env) => lastOpened[env.id] ?? 0)),
-    [lastOpened]
-  );
 
   // Search spans both levels: a project matches on its own name/key/group (and
   // keeps all its environments), otherwise it survives only through the
@@ -177,28 +164,13 @@ export function ProjectsOverview({
       );
       if (envs.length > 0) filtered.push({ ...p, environments: envs });
     }
-    const sorted = [...filtered];
-    switch (sort) {
-      case "recent":
-        sorted.sort((a, b) => activityOf(b) - activityOf(a));
-        break;
-      case "opened":
-        sorted.sort((a, b) => openedOf(b) - openedOf(a));
-        break;
-      case "name_asc":
-        sorted.sort((a, b) => a.name.localeCompare(b.name));
-        break;
-      case "name_desc":
-        sorted.sort((a, b) => b.name.localeCompare(a.name));
-        break;
-    }
-    return sorted;
+    return sortProjectsForUser(filtered, sort, lastOpened, lastActivity);
   }, [
     projects,
     query,
     sort,
-    activityOf,
-    openedOf,
+    lastActivity,
+    lastOpened,
     groupName,
     groupFilter,
     sectioned,
@@ -247,6 +219,7 @@ export function ProjectsOverview({
           project={project}
           openIssues={openIssueCounts[project.id] ?? 0}
           lastActivity={lastActivity}
+          envsSorted={sort === "opened"}
           role={projectRoles[project.id] ?? null}
           groupLabel={
             sectioned ? null : (groupName.get(project.groupId ?? "") ?? null)
@@ -356,12 +329,15 @@ function ProjectCard({
   project,
   openIssues,
   lastActivity,
+  envsSorted,
   role,
   groupLabel,
 }: {
   project: ProjectWithEnvironments;
   openIssues: number;
   lastActivity: Record<string, EnvironmentActivity | null>;
+  /** The environments already follow the user's recency: keep their order. */
+  envsSorted: boolean;
   role: ProjectRole | null;
   /** The group name, shown only where no section header already names it. */
   groupLabel: string | null;
@@ -442,6 +418,7 @@ function ProjectCard({
             environments={project.environments}
             projectKey={project.key}
             lastActivity={lastActivity}
+            presorted={envsSorted}
           />
         )}
       </CardContent>

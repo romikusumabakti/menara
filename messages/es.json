@@ -216,7 +216,7 @@
     "searchPlaceholder": "Buscar proyectos o entornos…",
     "sortLabel": "Ordenar",
     "sortRecent": "Actividad más reciente",
-    "sortOpened": "Abiertos recientemente",
+    "sortOpened": "Abiertos recientemente por ti",
     "sortNameAsc": "Nombre (A–Z)",
     "sortNameDesc": "Nombre (Z–A)",
     "noMatch": "Nada coincide con \"{query}\".",

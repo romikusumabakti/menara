@@ -2074,6 +2074,7 @@
     "deployLockExpiryInvalid": "اختر وقت انتهاء في المستقبل، خلال 7 أيام على الأكثر.",
     "deployLockChanged": "تغيّر قفل النشر في الأثناء. أعد التحميل وحاول مرة أخرى.",
     "issueChanged": "غيّر شخص آخر هذه المشكلة في الأثناء. أعد التحميل لرؤية نسخته.",
+    "commentNotFound": "لم يُعثر على التعليق في هذه المشكلة.",
     "deployForceUnlockReasonRequired": "اكتب سببًا لفك القفل بالقوة.",
     "preflightFailed": "تعذر الاتصال بالخادم عبر SSH لتشغيل الفحص المسبق",
     "placementDatabaseName": "على الخادم المفتوح، سمِّ قاعدة البيانات المشتركة ودورها بحيث يبدأ الاسم بـ {prefix} (مفتاح هذا المشروع)؛ اطلب المساعدة من مسؤول لأسماء أخرى.",
@@ -2743,7 +2744,12 @@
     "addComment": "تعليق",
     "showMore": "عرض المزيد",
     "showLess": "عرض أقل",
-    "writeComment": "اكتب تعليقًا"
+    "writeComment": "اكتب تعليقًا",
+    "reply": "رد",
+    "replyTo": "الرد على {name}",
+    "replies": "{count, plural, zero {لا ردود} one {رد واحد} two {ردّان} few {# ردود} many {# ردًا} other {# رد}}",
+    "showReplies": "{count, plural, zero {لا ردود أخرى} one {عرض رد واحد آخر} two {عرض ردّين آخرين} few {عرض # ردود أخرى} many {عرض # ردًا آخر} other {عرض # رد آخر}}",
+    "replyPlaceholder": "اكتب ردًا…"
   },
   "environmentKinds": {
     "dev": "تطوير",

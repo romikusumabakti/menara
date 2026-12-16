@@ -43,6 +43,7 @@ import type { LabelLite } from "@/lib/db/schema";
 import { isInlineImageMime } from "@/lib/inline-image";
 import { issueKey } from "@/lib/issue-key";
 import { MAX_ATTACHMENT_BYTES } from "@/lib/jira/client";
+import { mentionLink } from "@/lib/mentions";
 import { isPageShortcutTarget } from "@/lib/page-shortcut";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { cn, formatBytes } from "@/lib/utils";
@@ -248,6 +249,10 @@ function IssueDetailView({
   const commentEditorRef = React.useRef<EditorHandle>(null);
   const [composerKey, setComposerKey] = React.useState(0);
   const [posting, setPosting] = React.useState(false);
+  const threads = React.useMemo(
+    () => commentThreads(issue.comments),
+    [issue.comments]
+  );
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [testNote, setTestNote] = React.useState("");
@@ -997,39 +1002,15 @@ function IssueDetailView({
               <p className="text-sm text-muted-foreground">{t("noComments")}</p>
             ) : (
               <ul className="flex flex-col gap-3">
-                {issue.comments.map((c) => (
-                  <li key={c.id} className="flex gap-3">
-                    {c.author ? (
-                      <UserAvatar
-                        user={c.author}
-                        size="md"
-                        className="mt-0.5 shrink-0"
-                      />
-                    ) : (
-                      <span className="mt-0.5 size-7 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold">
-                        ?
-                      </span>
-                    )}
-                    <Card size="sm" className="flex-1 min-w-0 gap-0 p-3">
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-                        <UserName
-                          user={c.author}
-                          className="font-medium text-foreground"
-                        />
-                        <span>
-                          <RelativeTime date={c.createdAt} />
-                        </span>
-                      </div>
-                      {/* Markdown like the description; a single newline stays
-                        a line break, as the comment box's text always did. */}
-                      <Markdown
-                        mode="static"
-                        lineBreaks
-                        content={c.body}
-                        className="text-sm"
-                      />
-                    </Card>
-                  </li>
+                {threads.map(({ root, replies }) => (
+                  <CommentThread
+                    key={root.id}
+                    issueId={issue.id}
+                    root={root}
+                    replies={replies}
+                    canEdit={canEdit}
+                    users={users}
+                  />
                 ))}
               </ul>
             )}
@@ -1067,6 +1048,270 @@ function IssueDetailView({
         <IssuePropertiesSidebar {...properties} />
       </div>
     </>
+  );
+}
+
+type IssueComment = IssueDetail["comments"][number];
+
+/** Replies past this many collapse to the newest one and "Show N more". */
+const REPLIES_SHOWN = 3;
+
+/**
+ * The comments as threads, roots oldest first, each with its replies oldest
+ * first. Threads are one level deep; a reply whose root is not in the list
+ * (a stale parent) shows as a root.
+ */
+function commentThreads(
+  comments: readonly IssueComment[]
+): { root: IssueComment; replies: IssueComment[] }[] {
+  const byId = new Map(comments.map((c) => [c.id, c]));
+  const rootOf = (c: IssueComment): IssueComment | null => {
+    const parent = c.parentId ? byId.get(c.parentId) : undefined;
+    if (!parent) return null;
+    return (parent.parentId && byId.get(parent.parentId)) || parent;
+  };
+  const replies = new Map<string, IssueComment[]>();
+  const roots: IssueComment[] = [];
+  for (const c of comments) {
+    const root = rootOf(c);
+    if (!root) {
+      roots.push(c);
+      continue;
+    }
+    const list = replies.get(root.id) ?? [];
+    list.push(c);
+    replies.set(root.id, list);
+  }
+  return roots.map((root) => ({ root, replies: replies.get(root.id) ?? [] }));
+}
+
+/** One comment: avatar, then a card with author, time, body and `action`. */
+function CommentItem({
+  comment,
+  action,
+}: {
+  comment: IssueComment;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div data-slot="comment" className="flex gap-3">
+      {comment.author ? (
+        <UserAvatar
+          user={comment.author}
+          size="md"
+          className="mt-0.5 shrink-0"
+        />
+      ) : (
+        <span className="mt-0.5 size-7 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold">
+          ?
+        </span>
+      )}
+      <Card size="sm" className="flex-1 min-w-0 gap-0 p-3">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
+          <UserName
+            user={comment.author}
+            className="font-medium text-foreground"
+          />
+          <span>
+            <RelativeTime date={comment.createdAt} />
+          </span>
+          {action ? <span className="ms-auto">{action}</span> : null}
+        </div>
+        {/* Markdown like the description; a single newline stays
+          a line break, as the comment box's text always did. */}
+        <Markdown
+          mode="static"
+          lineBreaks
+          content={comment.body}
+          className="text-sm"
+        />
+      </Card>
+    </div>
+  );
+}
+
+/**
+ * A root comment with its replies indented under it (Linear-style). More
+ * than REPLIES_SHOWN replies collapse to the newest one behind "Show N more
+ * replies". Reply (writers only) opens an inline composer prefilled with a
+ * mention of the root's author; Escape or Cancel closes it and focus goes
+ * back to Reply.
+ */
+function CommentThread({
+  issueId,
+  root,
+  replies,
+  canEdit,
+  users,
+}: {
+  issueId: string;
+  root: IssueComment;
+  replies: IssueComment[];
+  canEdit: boolean;
+  users: AssignableUser[];
+}) {
+  const t = useTranslations("issues");
+  const [expanded, setExpanded] = React.useState(false);
+  const [replying, setReplying] = React.useState(false);
+  const replyButtonRef = React.useRef<HTMLButtonElement>(null);
+  const composerId = React.useId();
+  const collapsed = !expanded && replies.length > REPLIES_SHOWN;
+  const shown = collapsed ? replies.slice(-1) : replies;
+
+  function closeComposer() {
+    setReplying(false);
+    // After the composer unmounts, so focus has somewhere to land.
+    requestAnimationFrame(() => replyButtonRef.current?.focus());
+  }
+
+  return (
+    <li data-slot="comment-thread" className="flex flex-col gap-2">
+      <CommentItem
+        comment={root}
+        action={
+          canEdit ? (
+            <Button
+              ref={replyButtonRef}
+              size="xs"
+              variant="ghost"
+              aria-label={
+                root.author
+                  ? t("replyTo", { name: root.author.name })
+                  : undefined
+              }
+              aria-expanded={replying}
+              aria-controls={replying ? composerId : undefined}
+              onClick={() => (replying ? closeComposer() : setReplying(true))}
+            >
+              {t("reply")}
+            </Button>
+          ) : null
+        }
+      />
+      {replies.length > 0 || replying ? (
+        <div className="ms-10 flex flex-col gap-2">
+          {collapsed ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              className="self-start"
+              onClick={() => setExpanded(true)}
+            >
+              {t("showReplies", { count: replies.length - shown.length })}
+            </Button>
+          ) : null}
+          {replies.length > 0 ? (
+            <ul
+              data-slot="comment-replies"
+              aria-label={t("replies", { count: replies.length })}
+              className="flex flex-col gap-2"
+            >
+              {shown.map((reply) => (
+                <li key={reply.id}>
+                  <CommentItem comment={reply} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {replying ? (
+            <ReplyComposer
+              id={composerId}
+              issueId={issueId}
+              root={root}
+              users={users}
+              onClose={closeComposer}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** The inline reply box: focused on open, Ctrl/⌘+Enter posts. */
+function ReplyComposer({
+  id,
+  issueId,
+  root,
+  users,
+  onClose,
+}: {
+  id: string;
+  issueId: string;
+  root: IssueComment;
+  users: AssignableUser[];
+  onClose: () => void;
+}) {
+  const t = useTranslations("issues");
+  const tDetail = useTranslations("issueDetail");
+  const [initial] = React.useState(() =>
+    root.author ? `${mentionLink(root.author.id, root.author.name)} ` : ""
+  );
+  const [text, setText] = React.useState(initial);
+  const [posting, setPosting] = React.useState(false);
+  const editorRef = React.useRef<EditorHandle>(null);
+
+  // The editor is created after mount; focus it once it exists.
+  React.useEffect(() => {
+    let frame = 0;
+    let tries = 0;
+    const tryFocus = () => {
+      if (editorRef.current?.focus("end") || ++tries > 60) return;
+      frame = requestAnimationFrame(tryFocus);
+    };
+    tryFocus();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  async function post() {
+    const body = (editorRef.current?.flush() ?? text).trim();
+    if (!body || posting) return;
+    setPosting(true);
+    const result = await addComment(issueId, body, root.id);
+    setPosting(false);
+    if (!result.success) {
+      toast.error(tDetail("commentFailed"));
+      return;
+    }
+    toast.success(tDetail("commentAdded"));
+    onClose();
+  }
+
+  return (
+    // Escape from the editor closes the composer. An open `@` or `/` menu
+    // stops the key (it closes only itself), and the editor's popovers
+    // portal out of this DOM, so their Escape is theirs.
+    // biome-ignore lint/a11y/noStaticElementInteractions: a keyboard shortcut for the editor inside, not a control
+    <div
+      id={id}
+      data-slot="reply-composer"
+      className="flex flex-col gap-2"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && e.currentTarget.contains(e.target as Node)) {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      <MarkdownEditor
+        ref={editorRef}
+        compact
+        value={initial}
+        onChange={setText}
+        mentionPeople={users}
+        onSubmit={post}
+        placeholder={t("replyPlaceholder")}
+        ariaLabel={t("replyPlaceholder")}
+      />
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          {t("cancel")}
+        </Button>
+        <Button size="sm" onClick={post} disabled={posting || !text.trim()}>
+          {t("reply")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

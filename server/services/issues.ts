@@ -306,9 +306,20 @@ export type IssueDetail = Issue & {
   /** The project link's status map, for a synced issue whose link pushes
    *  edits back; null otherwise (the four Menara statuses apply). */
   jiraStatusMap: JiraStatusMapEntry[] | null;
+  /** Oldest first; a reply's `parentId` names its root (one level). */
   comments: (IssueComment & {
     author: UserRef | null;
+    reactions: ReactionSummary[];
   })[];
+};
+
+/** One emoji's reactions on a comment, as the viewer sees them. */
+export type ReactionSummary = {
+  emoji: string;
+  count: number;
+  /** The viewer is among the reactors. */
+  mine: boolean;
+  names: string[];
 };
 
 /** Resolve a single issue by its human key (`CMEM` + number) with its thread. */
@@ -400,6 +411,10 @@ export async function getIssueDetailFor(
     }
     return {
       ...withLabels,
+      comments: issue.comments.map((c) => ({
+        ...c,
+        reactions: [] as ReactionSummary[],
+      })),
       parent,
       children,
       jiraStatusMap,
@@ -539,20 +554,55 @@ export async function resolveIssueKey(
 
 export async function addComment(
   issueId: string,
-  body: string
+  body: string,
+  parentCommentId?: string
 ): Promise<{ success: boolean; message?: string }> {
-  return addCommentFor(await accessScopeFromSession(), issueId, body);
+  return addCommentFor(
+    await accessScopeFromSession(),
+    issueId,
+    body,
+    undefined,
+    parentCommentId
+  );
+}
+
+/**
+ * The root a reply to `parentCommentId` belongs under: threads are one level
+ * deep (Jira's model), so a reply to a reply goes under that reply's root. A
+ * parent missing or on another issue is a 404.
+ */
+async function replyRootId(
+  issueId: string,
+  parentCommentId: string
+): Promise<string> {
+  const [parent] = await db
+    .select({ id: issueComments.id, parentId: issueComments.parentId })
+    .from(issueComments)
+    .where(
+      and(
+        eq(issueComments.id, parentCommentId),
+        eq(issueComments.issueId, issueId)
+      )
+    )
+    .limit(1);
+  if (!parent) {
+    const t = await getServerTranslator("actionErrors");
+    throw new CodedHTTPException(404, "commentNotFound", t("commentNotFound"));
+  }
+  return parent.parentId ?? parent.id;
 }
 
 /**
  * addComment for a scope (the session's, or an MCP token's): the same checks,
- * Jira push and mention notifications, plus an `issue.commented` row.
+ * Jira push and mention notifications, plus an `issue.commented` row. With
+ * `parentCommentId` the comment is a reply, stored under the thread's root.
  */
 export async function addCommentFor(
   scope: AccessScope,
   issueId: string,
   body: string,
-  via?: WriteVia
+  via?: WriteVia,
+  parentCommentId?: string
 ): Promise<{ success: boolean; message?: string }> {
   await requireProjectPermissionIn(scope, { issueId }, { issue: ["write"] });
   const actorId = scope.userId;
@@ -561,6 +611,9 @@ export async function addCommentFor(
   if (trimmed.length > 20_000) {
     return { success: false, message: "Comment too long" };
   }
+  const parentId = parentCommentId
+    ? await replyRootId(issueId, parentCommentId)
+    : null;
   try {
     const created = one(
       await db
@@ -569,6 +622,7 @@ export async function addCommentFor(
           issueId,
           authorId: actorId,
           body: trimmed,
+          parentId,
         })
         .returning({ id: issueComments.id }),
       "issue comment"
@@ -617,6 +671,8 @@ export async function addCommentFor(
       }
       // Everyone else following the issue: its reporter, assignee and earlier
       // commenters, minus the author and whoever the mention already told.
+      // For a reply that already takes in the root's author and everyone in
+      // its thread (they all commented on this issue).
       const earlier = await db
         .selectDistinct({ authorId: issueComments.authorId })
         .from(issueComments)

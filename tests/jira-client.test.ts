@@ -116,3 +116,30 @@ describe("JiraClient.getComments", () => {
     expect(total).toBe(PAGE_SIZE + 50);
   });
 });
+
+describe("JiraClient.addComment", () => {
+  function stubPost() {
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json(comment(1));
+      })
+    );
+    return bodies;
+  }
+  const doc = { type: "doc", version: 1, content: [] };
+
+  it("sends only the body for a root comment", async () => {
+    const bodies = stubPost();
+    await cloud.addComment("9001", doc);
+    expect(bodies).toEqual([{ body: doc }]);
+  });
+
+  it("sends parentId for a threaded reply", async () => {
+    const bodies = stubPost();
+    await cloud.addComment("9001", doc, { parentId: "18001" });
+    expect(bodies).toEqual([{ body: doc, parentId: "18001" }]);
+  });
+});

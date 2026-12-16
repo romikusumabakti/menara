@@ -565,11 +565,19 @@ export class JiraClient {
     });
   }
 
-  /** Post a comment. `body` is already in the flavor's rich-text shape. */
-  async addComment(idOrKey: string, body: unknown): Promise<JiraComment> {
+  /**
+   * Post a comment. `body` is already in the flavor's rich-text shape.
+   * `parentId` (a root comment's id) posts it as a threaded reply: Jira
+   * Cloud only, and undocumented, so callers send it only when told to.
+   */
+  async addComment(
+    idOrKey: string,
+    body: unknown,
+    options: { parentId?: string } = {}
+  ): Promise<JiraComment> {
     return this.request(`/issue/${encodeURIComponent(idOrKey)}/comment`, {
       method: "POST",
-      body: { body },
+      body: options.parentId ? { body, parentId: options.parentId } : { body },
       schema: jiraCommentSchema,
     });
   }

@@ -2074,6 +2074,7 @@
     "deployLockExpiryInvalid": "请选择未来的到期时间，最多 7 天后。",
     "deployLockChanged": "部署锁在此期间已更改。请重新加载后再试。",
     "issueChanged": "其他人在此期间修改了此问题。请重新加载以查看其版本。",
+    "commentNotFound": "在此问题中找不到该评论。",
     "deployForceUnlockReasonRequired": "请填写强制解锁的原因。",
     "preflightFailed": "无法通过 SSH 连接服务器以运行预检",
     "placementDatabaseName": "在开放的服务器上，共享数据库及其角色的名称必须以 {prefix}（本项目的键）开头；其他名称请联系管理员。",
@@ -2743,7 +2744,12 @@
     "addComment": "评论",
     "showMore": "展开",
     "showLess": "收起",
-    "writeComment": "写评论"
+    "writeComment": "写评论",
+    "reply": "回复",
+    "replyTo": "回复 {name}",
+    "replies": "{count, plural, other {# 条回复}}",
+    "showReplies": "{count, plural, other {显示另外 # 条回复}}",
+    "replyPlaceholder": "写回复…"
   },
   "environmentKinds": {
     "dev": "开发",

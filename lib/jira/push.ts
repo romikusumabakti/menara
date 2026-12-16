@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { issueComments, issues, projects, users } from "@/lib/db/schema";
 import { getBranding } from "@/lib/instance-branding";
 import { issueKey } from "@/lib/issue-key";
+import { mentionedUserIds, mentionLink } from "@/lib/mentions";
 import { notifyJiraPushFailed } from "@/lib/notifications";
 import { loadAccountByUserId } from "./accounts";
 import { markdownToRichText } from "./adf";
@@ -304,7 +305,60 @@ async function pushStatus(
 }
 
 /** Post a Menara comment to Jira and remember the remote id it got. */
-export async function pushComment(commentId: string): Promise<PushResult> {
+/**
+ * How a Menara reply reaches Jira. `push-threaded` posts it with Jira Cloud's
+ * undocumented `parentId` (the root's remote id), so Jira shows the thread;
+ * `push-flat` posts a plain comment that opens with a mention of the root's
+ * author and a quote of its first line. Flat until a live check proves that
+ * Jira threads a `parentId` post. Data Center, and a reply whose root has no
+ * remote id yet, always go flat. Either way the Menara thread is kept.
+ */
+export type ReplyPushMode = "push-threaded" | "push-flat";
+export const REPLY_PUSH_MODE: ReplyPushMode = "push-flat";
+
+/** Longest root line a flat reply quotes, ellipsis included. */
+const QUOTE_MAX_CHARS = 120;
+
+/** The root's first non-blank line, capped at QUOTE_MAX_CHARS. */
+function quotedFirstLine(body: string): string {
+  const line =
+    body
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l.length > 0) ?? "";
+  const chars = [...line];
+  return chars.length > QUOTE_MAX_CHARS
+    ? `${chars.slice(0, QUOTE_MAX_CHARS - 1).join("")}…`
+    : line;
+}
+
+/**
+ * A flat reply's body: a mention of the root's author (unless the reply
+ * already mentions them), then the root's first line as a quote.
+ */
+function flatReplyBody(
+  body: string,
+  root: { body: string; authorId: string | null },
+  rootAuthorName: string | null
+): string {
+  const parts: string[] = [];
+  if (
+    root.authorId &&
+    rootAuthorName &&
+    !mentionedUserIds(body).includes(root.authorId)
+  ) {
+    parts.push(mentionLink(root.authorId, rootAuthorName));
+  }
+  const quote = quotedFirstLine(root.body);
+  if (quote) parts.push(`> ${quote}`);
+  parts.push(body);
+  return parts.join("\n\n");
+}
+
+export async function pushComment(
+  commentId: string,
+  replyMode: ReplyPushMode = REPLY_PUSH_MODE
+): Promise<PushResult> {
   const [comment] = await db
     .select()
     .from(issueComments)
@@ -332,25 +386,56 @@ export async function pushComment(commentId: string): Promise<PushResult> {
     return { pushed: false, reason: "push-disabled" };
   }
 
+  const authorName = async (userId: string | null) => {
+    if (!userId) return null;
+    const [row] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return row?.name ?? null;
+  };
   // The connection posts as its token's owner, so name the real author.
-  const [author] = comment.authorId
-    ? await db
-        .select({ name: users.name })
-        .from(users)
-        .where(eq(users.id, comment.authorId))
-        .limit(1)
-    : [];
+  const author = await authorName(comment.authorId);
+
+  // A reply: threaded under its root's remote id when the mode and the
+  // connection allow and the root is in Jira already, else flat.
+  let text = comment.body;
+  let parentId: string | undefined;
+  if (comment.parentId) {
+    const [root] = await db
+      .select({
+        body: issueComments.body,
+        authorId: issueComments.authorId,
+        jiraCommentId: issueComments.jiraCommentId,
+      })
+      .from(issueComments)
+      .where(eq(issueComments.id, comment.parentId))
+      .limit(1);
+    if (root) {
+      if (
+        replyMode === "push-threaded" &&
+        resolved.connection.flavor === "cloud" &&
+        root.jiraCommentId
+      ) {
+        parentId = root.jiraCommentId;
+      } else {
+        text = flatReplyBody(text, root, await authorName(root.authorId));
+      }
+    }
+  }
+
   const body = author
-    ? addAttribution(comment.body, author.name, (await getBranding()).name)
-    : comment.body;
+    ? addAttribution(text, author, (await getBranding()).name)
+    : text;
 
   const client = new JiraClient(resolved.credentials);
-  const created = await client.addComment(
-    issue.jiraIssueId,
-    markdownToRichText(body, resolved.connection.flavor, {
-      accountByUserId: await loadAccountByUserId(),
-    })
-  );
+  const richText = markdownToRichText(body, resolved.connection.flavor, {
+    accountByUserId: await loadAccountByUserId(),
+  });
+  const created = parentId
+    ? await client.addComment(issue.jiraIssueId, richText, { parentId })
+    : await client.addComment(issue.jiraIssueId, richText);
   await db
     .update(issueComments)
     .set({ jiraCommentId: created.id })

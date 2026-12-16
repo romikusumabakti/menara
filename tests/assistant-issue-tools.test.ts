@@ -510,6 +510,40 @@ describe("get_issue", () => {
     });
   });
 
+  it("gives each comment its id and a reply its parentId", async () => {
+    const cores = fakeCores();
+    cores.getIssueDetail.mockResolvedValue(
+      detail({
+        comments: [
+          {
+            id: "c1",
+            parentId: null,
+            author: null,
+            createdAt: new Date("2026-11-03T00:00:00Z"),
+            body: "Root",
+          },
+          {
+            id: "c2",
+            parentId: "c1",
+            author: null,
+            createdAt: new Date("2026-11-04T00:00:00Z"),
+            body: "Reply",
+          },
+        ],
+      })
+    );
+    const result = await getIssueTool(contextFor(cores), "BETA-45", null);
+    expect(result.ok && result.data.comments).toEqual([
+      { id: "c1", at: "2026-11-03T00:00:00Z", body: "Root" },
+      {
+        id: "c2",
+        parentId: "c1",
+        at: "2026-11-04T00:00:00Z",
+        body: "Reply",
+      },
+    ]);
+  });
+
   it("a Menara-only issue has no attachments", async () => {
     const cores = fakeCores();
     cores.getIssueDetail.mockResolvedValue(detail({ jiraKey: null }));

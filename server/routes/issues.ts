@@ -122,10 +122,17 @@ export const issuesRouter = sessionRouter()
   .post(
     "/add-comment",
     // Length is the service's call: it answers with a message the form shows.
-    json(z.object({ issueId: uuidSchema, body: z.string().max(100_000) })),
+    json(
+      z.object({
+        issueId: uuidSchema,
+        body: z.string().max(100_000),
+        // A reply: the comment it answers (stored under that thread's root).
+        parentCommentId: uuidSchema.optional(),
+      })
+    ),
     async (c) => {
-      const { issueId, body } = c.req.valid("json");
-      return c.json(await addComment(issueId, body));
+      const { issueId, body, parentCommentId } = c.req.valid("json");
+      return c.json(await addComment(issueId, body, parentCommentId));
     }
   )
   .post(

@@ -2074,6 +2074,7 @@
     "deployLockExpiryInvalid": "Pick an expiry in the future, at most 7 days ahead.",
     "deployLockChanged": "The deploy lock changed in the meantime. Reload and try again.",
     "issueChanged": "Someone else changed this issue in the meantime. Reload to see their version.",
+    "commentNotFound": "The comment was not found on this issue.",
     "deployForceUnlockReasonRequired": "Give a reason for the force unlock.",
     "preflightFailed": "Could not reach the server over SSH to run the preflight",
     "placementDatabaseName": "On an open server, name a shared database and its role starting with {prefix} (this project's key); ask an admin for other names.",
@@ -2743,7 +2744,12 @@
     "addComment": "Comment",
     "showMore": "Show more",
     "showLess": "Show less",
-    "writeComment": "Write a comment"
+    "writeComment": "Write a comment",
+    "reply": "Reply",
+    "replyTo": "Reply to {name}",
+    "replies": "{count, plural, one {# reply} other {# replies}}",
+    "showReplies": "{count, plural, one {Show # more reply} other {Show # more replies}}",
+    "replyPlaceholder": "Write a reply…"
   },
   "environmentKinds": {
     "dev": "Dev",

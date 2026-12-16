@@ -147,6 +147,12 @@ export const updateIssueInput = z.object({
 export const addCommentInput = z.object({
   key: issueKeyInput,
   body: z.string().min(1).max(20_000).describe("Markdown, 1–20,000 characters"),
+  parentCommentId: z
+    .uuid()
+    .optional()
+    .describe(
+      "Reply to this comment (an id from get_issue's comments); a reply to a reply goes under its root"
+    ),
 });
 
 export const deployInput = z.object({
@@ -286,7 +292,8 @@ export async function updateIssueCore(
 export const addCommentSpec = {
   name: "add_issue_comment",
   title: "Comment on issue",
-  description: "Add a comment (Markdown) to an issue.",
+  description:
+    "Add a comment (Markdown) to an issue, or a reply to one of its comments with parentCommentId.",
   input: addCommentInput,
 } as const satisfies ToolSpec<typeof addCommentInput>;
 
@@ -300,7 +307,8 @@ export async function addCommentCore(
     who.viewer.scope,
     issue.id,
     input.body,
-    via
+    via,
+    input.parentCommentId
   );
   if (!response.success) {
     refuseAction({ message: response.message ?? "Comment not added" });

@@ -270,6 +270,9 @@ function detailData(
   };
   const comments = issue.comments.slice(-MAX_ISSUE_COMMENTS).map((c) =>
     compact({
+      // The id a reply names (add_issue_comment parentCommentId).
+      id: c.id,
+      parentId: c.parentId,
       author: c.author ? personRef(c.author) : null,
       at: iso(c.createdAt),
       body: text(c.body, MAX_ISSUE_COMMENT_BYTES),

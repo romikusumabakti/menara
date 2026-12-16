@@ -800,7 +800,7 @@
       }
     },
     "add_issue_comment": {
-      "description": "Add a comment (Markdown) to an issue.",
+      "description": "Add a comment (Markdown) to an issue, or a reply to one of its comments with parentCommentId.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -816,6 +816,12 @@
             "minLength": 1,
             "maxLength": 20000,
             "description": "Markdown, 1–20,000 characters"
+          },
+          "parentCommentId": {
+            "description": "Reply to this comment (an id from get_issue's comments); a reply to a reply goes under its root",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           }
         },
         "required": [

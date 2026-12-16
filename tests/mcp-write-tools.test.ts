@@ -810,6 +810,23 @@ describe("MCP write tools", () => {
     expect(issueCores.addCommentFor).not.toHaveBeenCalled();
   });
 
+  it("add_issue_comment replies under parentCommentId", async () => {
+    const parent = "0197f3a0-1b2c-7def-8000-00000000c001";
+    const result = await call("add_issue_comment", {
+      key: "ACME-12",
+      body: "Confirmed",
+      parentCommentId: parent,
+    });
+    expect(result.isError).toBeFalsy();
+    expect(issueCores.addCommentFor).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID }),
+      ISSUE_ID,
+      "Confirmed",
+      { channel: "mcp" as const, client: "Acme Agent", clientId: CLIENT_ID },
+      parent
+    );
+  });
+
   it("unknown label name lists valid names", async () => {
     const result = await call("create_issue", {
       projectKey: "ACME",

@@ -284,11 +284,16 @@ export const getIssueFormOptionsQuery = (
 
 export async function addComment(
   issueId: Body<"add-comment">["issueId"],
-  body: Body<"add-comment">["body"]
+  body: Body<"add-comment">["body"],
+  parentCommentId?: Body<"add-comment">["parentCommentId"]
 ) {
   return orFailure(
     () =>
-      parseResponse(routes["add-comment"].$post({ json: { issueId, body } })),
+      parseResponse(
+        routes["add-comment"].$post({
+          json: { issueId, body, parentCommentId },
+        })
+      ),
     (message) => ({ success: false, message }) as const
   );
 }

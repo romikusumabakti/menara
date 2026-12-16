@@ -392,7 +392,7 @@ const SCOPED_WRITES: Record<string, Record<string, RegExp>> = {
   "server/services/issues.ts": {
     // The session wrappers hand the caller's scope to the scope-taking cores
     // (the MCP tools call the cores directly), which own the guard.
-    addComment: /return addCommentFor\(await accessScopeFromSession\(\)/,
+    addComment: /return addCommentFor\(\s*await accessScopeFromSession\(\)/,
     createIssue: /return createIssueFor\(await accessScopeFromSession\(\)/,
     updateIssue: /return updateIssueFor\(await accessScopeFromSession\(\)/,
     addCommentFor: /requireProjectPermissionIn\([\s\S]*issue: \["write"\]/,

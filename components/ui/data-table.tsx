@@ -34,7 +34,7 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { useFromMd, useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -147,8 +147,6 @@ const OVERSCAN = 10;
 export const PAGE_VIRTUALIZE_THRESHOLD = 100;
 /** The app shell's page scroller (`<main>` in `web/routes/$locale/_app/route.tsx`). */
 const PAGE_SCROLLER_ID = "main-content";
-/** Tailwind's `md`, where the card layout gives way to the table. */
-const TABLE_LAYOUT_QUERY = "(min-width: 48rem)";
 /** Placeholder rows after the last row while the next page loads. */
 const LOADING_ROWS = 3;
 /** Server-mode search waits this long after the last keystroke (as the issues filter bar does). */
@@ -448,7 +446,7 @@ export function DataTable<TData extends RowData>({
   // the breakpoint defaults are layered on at render and never written back.
   const fromXl = useMediaQuery("(min-width: 80rem)");
   const from2xl = useMediaQuery("(min-width: 96rem)");
-  const tableLayout = useMediaQuery(TABLE_LAYOUT_QUERY);
+  const tableLayout = useFromMd();
 
   const columnsWithSelect = React.useMemo<
     DataTableColumnDef<TData>[]

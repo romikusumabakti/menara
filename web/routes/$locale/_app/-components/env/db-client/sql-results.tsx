@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-media-query";
 import { CELL_LIMIT, RESULT_ROWS } from "@/lib/db-client/limits";
 import { isBytesCell, type WireCell } from "@/lib/db-client/wire";
 import type { DatabaseType } from "@/lib/services";
@@ -161,7 +161,7 @@ function ResultTable({ target, result }: { target: Target; result: OkResult }) {
   const t = useTranslations("databases.sql");
   // The `md` breakpoint: from there the results fill the tab's height and
   // their rows scroll; below it the table keeps a fixed height.
-  const bounded = useMediaQuery("(min-width: 48rem)");
+  const bounded = useFromMd();
   const errorText = useDbClientErrorText();
   const [rows, setRows] = React.useState<Row[]>(() =>
     (result.rows as WireCell[][]).map((cells, index) => ({ index, cells }))

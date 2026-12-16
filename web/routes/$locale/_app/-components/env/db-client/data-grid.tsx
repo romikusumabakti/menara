@@ -30,7 +30,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { RowActions } from "@/components/ui/row-actions";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-media-query";
 import type { DbColumn, DbObject } from "@/lib/db-client/catalog";
 import { CELL_LIMIT, RESULT_ROWS } from "@/lib/db-client/limits";
 import type {
@@ -185,7 +185,7 @@ export function DataGrid({
   const t = useTranslations("databases.data");
   // The `md` breakpoint: from there the tab is bounded (the grid fills the
   // height and its rows scroll); below it the page scrolls.
-  const bounded = useMediaQuery("(min-width: 48rem)");
+  const bounded = useFromMd();
   const errorText = useDbClientErrorText();
   const queryClient = useQueryClient();
   const [sorting, setSorting] = React.useState<SortingState>([]);

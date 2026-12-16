@@ -6299,6 +6299,7 @@
   },
   "environments": {
     "addFavorite": "Tambahkan ke favorit",
-    "removeFavorite": "Hapus dari favorit"
+    "removeFavorite": "Hapus dari favorit",
+    "favoriteFailed": "Gagal memperbarui favorit Anda."
   }
 }

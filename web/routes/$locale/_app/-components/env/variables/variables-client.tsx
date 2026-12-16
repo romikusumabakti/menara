@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
 import { Spinner } from "@/components/ui/spinner";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-media-query";
 import { facetFilterFn } from "@/lib/facet-filter";
 import { canOrg } from "@/lib/permissions";
 import { useMe } from "@/web/api/session";
@@ -73,7 +73,7 @@ export function VariablesClient({
   const tCommon = useTranslations("common");
   const dialog = useDialog();
   // The `md` breakpoint: from there the settings column is bounded.
-  const bounded = useMediaQuery("(min-width: 48rem)");
+  const bounded = useFromMd();
   const errorText = useVariableErrorText();
   const canWrite = useProjectCan({ variable: ["write"] });
   const canImport = useProjectCan({ variable: ["read", "write"] });

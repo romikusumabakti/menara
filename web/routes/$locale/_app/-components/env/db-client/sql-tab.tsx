@@ -18,7 +18,7 @@ import {
   ResizablePane,
 } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-media-query";
 import type { EnvironmentKind } from "@/lib/actions/types";
 import { dbClientOffersDatabase } from "@/lib/db-client/access";
 import type { DatabaseType } from "@/lib/services";
@@ -31,6 +31,7 @@ import {
   dbObjectsQuery,
   runDbQuery,
 } from "@/web/api/db-client";
+import { meQuery } from "@/web/api/session";
 import { AccessBadge, type DbClientAccessView } from "./access-badge";
 import { DbClientAlert } from "./db-client-alert";
 import { DbClientUnavailable } from "./db-client-unavailable";
@@ -125,9 +126,12 @@ function SqlWorkspace({
   const t = useTranslations("databases.sql");
   // The `md` breakpoint: from there the editor and the results share the
   // height in a resizable split; below it they stack at fixed heights.
-  const bounded = useMediaQuery("(min-width: 48rem)");
+  const bounded = useFromMd();
+  // The split is a per-user preference, like the other saved layouts.
+  const userId = useQuery(meQuery()).data?.user?.id;
+  const splitId = `menara:sql-split:${userId ?? "anonymous"}`;
   const split = useDefaultLayout({
-    id: "menara:sql-split",
+    id: splitId,
     panelIds: ["editor", "results"],
   });
   const errorText = useDbClientErrorText();
@@ -378,7 +382,7 @@ function SqlWorkspace({
 
       {bounded ? (
         <ResizableGroup
-          id="menara:sql-split"
+          id={splitId}
           orientation="vertical"
           className="min-h-0 flex-1"
           defaultLayout={split.defaultLayout}

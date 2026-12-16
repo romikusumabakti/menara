@@ -6299,6 +6299,7 @@
   },
   "environments": {
     "addFavorite": "Añadir a favoritos",
-    "removeFavorite": "Quitar de favoritos"
+    "removeFavorite": "Quitar de favoritos",
+    "favoriteFailed": "No se pudieron actualizar tus favoritos."
   }
 }

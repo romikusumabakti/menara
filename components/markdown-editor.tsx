@@ -25,6 +25,7 @@ export function MarkdownEditor({
   placeholder,
   linkableDocs = [],
   contentClassName,
+  fill,
   borderless = false,
   compact = false,
   mentionPeople,
@@ -38,6 +39,8 @@ export function MarkdownEditor({
   placeholder?: string;
   linkableDocs?: LinkableDoc[];
   contentClassName?: string;
+  /** Grow to fill a flex-column parent (see KnowledgeEditor). */
+  fill?: boolean;
   borderless?: boolean;
   /** A short form (a comment box): no block handle, no images. */
   compact?: boolean;
@@ -62,6 +65,7 @@ export function MarkdownEditor({
       lineHint={t("editorPlaceholder")}
       linkableDocs={linkableDocs}
       contentClassName={contentClassName}
+      fill={fill}
       borderless={borderless}
       compact={compact}
       mentionPeople={mentionPeople}

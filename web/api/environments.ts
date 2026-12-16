@@ -74,14 +74,14 @@ export const favoriteEnvironmentsQuery = () =>
   });
 
 /**
- * Stars or unstars an environment for the caller. Like any mutation it
- * refetches the active queries, the favorites list included.
+ * Stars or unstars an environment for the caller. Skips the blanket refetch
+ * of every active query; the caller invalidates just the favorites list.
  */
 export async function setEnvironmentFavorite(
   input: Body<"set-environment-favorite">
 ) {
   return parseResponse(
-    routes["set-environment-favorite"].$post({ json: input })
+    routes["set-environment-favorite"].$post({ json: input }, NO_REFETCH)
   );
 }
 

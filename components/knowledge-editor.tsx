@@ -113,6 +113,7 @@ export function KnowledgeEditor({
   slashLabels,
   blockHandleLabels,
   contentClassName,
+  fill = false,
   borderless = false,
   compact = false,
   mentionPeople,
@@ -140,6 +141,9 @@ export function KnowledgeEditor({
   // Extra classes on the editing surface — merged last, so a min-h/height
   // utility here overrides the default (cn dedupes conflicting classes).
   contentClassName?: string;
+  /** Grow to fill a flex-column parent; pair with a `flex-1` on
+   *  `contentClassName` so the editing surface itself takes the room. */
+  fill?: boolean;
   /** No frame (border, radius, background, inline padding) — for surfaces
    *  that sit directly in a page, like an issue description. */
   borderless?: boolean;
@@ -524,7 +528,7 @@ export function KnowledgeEditor({
     // popover or the document picker for elsewhere arrives here.
     // biome-ignore lint/a11y/noStaticElementInteractions: a focusout listener for the editor's own portaled menus, not an interactive element
     <div
-      className="flex flex-col"
+      className={cn("flex flex-col", fill && "min-h-0 flex-1")}
       onBlur={(event) => {
         if (!blurPendingRef.current) return;
         const next = event.relatedTarget;
@@ -534,7 +538,10 @@ export function KnowledgeEditor({
         onBlurRef.current?.(lastEmittedRef.current);
       }}
     >
-      <EditorContent editor={editor} />
+      <EditorContent
+        editor={editor}
+        className={fill ? "flex min-h-0 flex-1 flex-col" : undefined}
+      />
       {compact ? null : (
         <BlockHandle
           editor={editor}

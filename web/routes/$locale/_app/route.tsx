@@ -62,7 +62,8 @@ export const Route = createFileRoute("/$locale/_app")({
   loader: async ({ context: { queryClient } }) => {
     await Promise.all([
       loaderQuery(queryClient, listEnvironmentsQuery()),
-      loaderQuery(queryClient, favoriteEnvironmentsQuery()),
+      // Favorites only decorate the shell; a failure must not block it.
+      loaderQuery(queryClient, favoriteEnvironmentsQuery()).catch(() => {}),
       loaderQuery(queryClient, listProjectsQuery()),
       loaderQuery(queryClient, listNotificationsQuery()),
       loaderQuery(queryClient, getUnreadNotificationCountQuery()),

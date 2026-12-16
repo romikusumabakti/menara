@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { createIssue, getIssueFormOptionsQuery } from "@/web/api/issues";
 import { listTreeNodesQuery } from "@/web/api/knowledge";
@@ -282,17 +283,18 @@ function IssueCreateForm({
           {t("createTitle")}
         </DialogTitle>
         {/* Beside the dialog's own close button (top-4 right-4). */}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="absolute top-4 right-12"
-          aria-label={expanded ? t("collapse") : t("expand")}
-          title={expanded ? t("collapse") : t("expand")}
-          onClick={() => onExpandedChange(!expanded)}
-        >
-          {expanded ? <Minimize2 /> : <Maximize2 />}
-        </Button>
+        <TooltipHint label={expanded ? t("collapse") : t("expand")}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="absolute top-4 right-12"
+            aria-label={expanded ? t("collapse") : t("expand")}
+            onClick={() => onExpandedChange(!expanded)}
+          >
+            {expanded ? <Minimize2 /> : <Maximize2 />}
+          </Button>
+        </TooltipHint>
       </DialogHeader>
       {/* ps-8 on the header, this scroll body and the chips keeps one text
           column and leaves the editor's block handle (32px) room in the
@@ -313,7 +315,8 @@ function IssueCreateForm({
           value={description}
           onChange={setDescription}
           linkableDocs={linkableDocs}
-          contentClassName={expanded ? "min-h-[50dvh]" : "min-h-[6rem]"}
+          fill={expanded}
+          contentClassName={expanded ? "min-h-[6rem] flex-1" : "min-h-[6rem]"}
         />
       </div>
       <div

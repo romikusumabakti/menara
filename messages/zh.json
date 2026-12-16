@@ -6299,6 +6299,7 @@
   },
   "environments": {
     "addFavorite": "添加到收藏",
-    "removeFavorite": "从收藏中移除"
+    "removeFavorite": "从收藏中移除",
+    "favoriteFailed": "无法更新你的收藏。"
   }
 }

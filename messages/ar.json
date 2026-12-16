@@ -6299,6 +6299,7 @@
   },
   "environments": {
     "addFavorite": "إضافة إلى المفضلة",
-    "removeFavorite": "إزالة من المفضلة"
+    "removeFavorite": "إزالة من المفضلة",
+    "favoriteFailed": "تعذّر تحديث المفضلة."
   }
 }

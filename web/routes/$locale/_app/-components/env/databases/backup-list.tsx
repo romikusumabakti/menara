@@ -43,7 +43,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { UserName } from "@/components/user/user-name";
-import { useMediaQuery } from "@/hooks/use-media-query";
+import { useFromMd } from "@/hooks/use-media-query";
 import { matchBackupDatabase } from "@/lib/backups/match-database";
 import { backupFolderMount, mountStatus } from "@/lib/disk/status";
 import { facetFilterFn } from "@/lib/facet-filter";
@@ -180,7 +180,7 @@ export function BackupList({
   const tCommon = useTranslations("common");
   const tRestore = useTranslations("restoreDb");
   // The `md` breakpoint: from there the page column is bounded (see the section).
-  const bounded = useMediaQuery("(min-width: 48rem)");
+  const bounded = useFromMd();
   const dialog = useDialog();
   const queryClient = useQueryClient();
   const [deleting, setDeleting] = React.useState(false);

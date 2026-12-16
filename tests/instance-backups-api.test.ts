@@ -230,12 +230,13 @@ describe("GET /api/instance/backups", () => {
     expect(body).not.toHaveProperty("destinations");
   });
 
-  it("gives an s3 run no restoreArg while no destination is set", async () => {
+  it("gives an s3 run whose location was never recorded no restoreArg", async () => {
     const body = await (await send("GET", "/api/instance/backups")).json();
     expect(body.backups[0].restoreArg).toBeNull();
   });
 
-  it("gives each run the install.sh --restore value, key prefix included", async () => {
+  it("gives each run the install.sh --restore value under the prefix it was written to", async () => {
+    // Today's destination says new/, the older run was written under old/.
     state.results[`select:${T.settings}`] = [
       settingsRow({
         backupS3Endpoint: "https://objects.example.test",
@@ -244,22 +245,19 @@ describe("GET /api/instance/backups", () => {
         backupS3AccessKeyId: "AKFICTIONAL",
         backupS3SecretKey: "ciphertext",
         backupS3ForcePathStyle: true,
-        backupS3KeyPrefix: "menara/",
+        backupS3KeyPrefix: "new/",
       }),
     ];
     state.results[`select:${T.backups}`] = [
-      backupRow(),
+      backupRow({ s3Bucket: "fictional-menara-backups", s3KeyPrefix: "old/" }),
       backupRow({ location: "local", objectKey: "menara/y/" }),
       backupRow({ status: "failed", objectKey: null }),
     ];
     const body = await (await send("GET", "/api/instance/backups")).json();
     expect(
       body.backups.map((b: { restoreArg: string | null }) => b.restoreArg)
-    ).toEqual([
-      "s3://menara/menara-backups/menara/x/",
-      "local:menara/y/",
-      null,
-    ]);
+    ).toEqual(["s3://old/menara-backups/menara/x/", "local:menara/y/", null]);
+    expect(body.backups[0].s3Bucket).toBe("fictional-menara-backups");
   });
 });
 

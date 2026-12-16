@@ -190,7 +190,7 @@ export async function getInstanceBackupsFor(
     },
     backups: backups.map((b) => ({
       ...b,
-      restoreArg: restoreArgOf(b, destination),
+      restoreArg: restoreArgOf(b),
     })),
     destination,
   };

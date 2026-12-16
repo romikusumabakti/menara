@@ -199,21 +199,23 @@ export function s3BackupSource(store: ObjectStore, key: string): BackupSource {
 
 /**
  * The `install.sh --restore` value of a backup run: `local:<key>` for a
- * backup kept on this server, `s3://<keyPrefix><key>` for one on the
- * destination. A fresh install reads the raw bucket, so it needs the full key;
- * the stored key is relative to the destination's current prefix (a prefix
- * change re-marks every row), so today's prefix is the right one. Null when
- * the run did not succeed, has no key, or is on S3 while no destination is
- * set (its prefix is then unknown).
+ * backup kept on this server, `s3://<s3KeyPrefix><key>` for one on S3. A fresh
+ * install reads the raw bucket, so it needs the full key, under the prefix the
+ * run was written to (recorded with it; today's destination may have moved).
+ * Null when the run did not succeed, has no key, or is an `s3` run whose
+ * location was never recorded.
  */
-export function restoreArgOf(
-  run: { status: string; location: string | null; objectKey: string | null },
-  destination: { keyPrefix: string | null } | null
-): string | null {
+export function restoreArgOf(run: {
+  status: string;
+  location: string | null;
+  objectKey: string | null;
+  s3Bucket: string | null;
+  s3KeyPrefix: string | null;
+}): string | null {
   if (run.status !== "succeeded" || !run.objectKey) return null;
   if (run.location === "local") return `local:${run.objectKey}`;
-  if (run.location !== "s3" || !destination) return null;
-  return `s3://${destination.keyPrefix ?? ""}${run.objectKey}`;
+  if (run.location !== "s3" || !run.s3Bucket) return null;
+  return `s3://${run.s3KeyPrefix ?? ""}${run.objectKey}`;
 }
 
 /**

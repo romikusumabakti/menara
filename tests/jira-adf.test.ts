@@ -186,6 +186,22 @@ describe("adfToMarkdown", () => {
     ).toBe("@Budi please look");
   });
 
+  it("renders a mention of a known account as a person link", () => {
+    const mention: AdfNode = {
+      type: "mention",
+      attrs: { id: "acc-1", text: "@Ada" },
+    };
+    const md = (users?: Map<string, { id: string; name: string }>) =>
+      adfToMarkdown(doc({ type: "paragraph", content: [mention] }), {
+        usersByAccount: users,
+      });
+    expect(md(new Map([["acc-1", { id: "u1", name: "Ada Lovelace" }]]))).toBe(
+      "[@Ada Lovelace](/people/u1)"
+    );
+    expect(md(new Map())).toBe("@Ada");
+    expect(md()).toBe("@Ada");
+  });
+
   it("treats a missing document as empty", () => {
     expect(adfToMarkdown(null)).toBe("");
     expect(adfToMarkdown(undefined)).toBe("");
@@ -420,5 +436,45 @@ describe("markdownToAdf proxied images", () => {
         marks: [{ type: "link", attrs: { href: "https://x.test/logo.png" } }],
       },
     ]);
+  });
+});
+
+describe("markdownToAdf mentions", () => {
+  const accounts = new Map([["u1", "acc-1"]]);
+
+  it("turns a mention link of a mapped user into an ADF mention", () => {
+    const result = markdownToAdf("Hi [@Ada](/people/u1) ok", {
+      accountByUserId: accounts,
+    });
+    expect(result.content?.[0]?.content).toEqual([
+      { type: "text", text: "Hi " },
+      { type: "mention", attrs: { id: "acc-1", text: "@Ada" } },
+      { type: "text", text: " ok" },
+    ]);
+  });
+
+  it("falls back to plain @Name without a mapping", () => {
+    expect(markdownToAdf("[@Ada](/people/u1)").content?.[0]?.content).toEqual([
+      { type: "text", text: "@Ada" },
+    ]);
+    expect(
+      markdownToAdf("[@Ada](/people/u2)", { accountByUserId: accounts })
+        .content?.[0]?.content
+    ).toEqual([{ type: "text", text: "@Ada" }]);
+  });
+
+  it("unescapes brackets in the label", () => {
+    expect(
+      markdownToAdf("[@A \\[x\\]](/people/u1)", { accountByUserId: accounts })
+        .content?.[0]?.content
+    ).toEqual([{ type: "mention", attrs: { id: "acc-1", text: "@A [x]" } }]);
+  });
+
+  it("leaves Data Center text as plain @Name", () => {
+    expect(
+      markdownToRichText("cc [@Ada](/people/u1) now", "datacenter", {
+        accountByUserId: accounts,
+      })
+    ).toBe("cc @Ada now");
   });
 });

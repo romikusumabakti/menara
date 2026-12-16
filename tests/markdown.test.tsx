@@ -154,6 +154,19 @@ describe("Markdown", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("renders a mention link as an accent chip without the underline", async () => {
+    const el = await render({
+      content: `Thanks [@Ana Example](/people/${ID}) for this.`,
+      mode: "static",
+    });
+    const a = el.querySelector("a");
+    expect(a?.getAttribute("href")).toMatch(new RegExp(`/people/${ID}$`));
+    expect(a?.textContent).toBe("@Ana Example");
+    expect(a?.className).toContain("font-medium");
+    expect(a?.className).toContain("text-primary");
+    expect(a?.className).not.toContain("underline-offset-4");
+  });
+
   it("issue key links carry the issue hover card and fetch it on hover", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(

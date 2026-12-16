@@ -1,6 +1,11 @@
 import Mention from "@tiptap/extension-mention";
 import { PluginKey } from "@tiptap/pm/state";
 import type { SlashSession, SlashStore } from "@/components/editor/slash-menu";
+import {
+  mentionLink,
+  mentionLinkPattern,
+  unescapeMentionLabel,
+} from "@/lib/mentions";
 
 export const mentionPluginKey = new PluginKey("commentMention");
 
@@ -10,11 +15,11 @@ export type MentionOptions = {
 };
 
 /**
- * `@` mentions for the comment editor. The node is stored as plain
- * `@Display Name` markdown — what the server's mention notifications
- * (lib/mentions.ts) and the Jira push read — instead of Tiptap's
- * `[@ id="…" label="…"]` shortcode. Stored text loads back as text, which is
- * all a posted comment needs.
+ * `@` mentions for the comment editor. The node is stored as a person link,
+ * `[@Display Name](/people/<user id>)`, so the id survives renames and the
+ * server's notifications and the Jira push read it (lib/mentions.ts), instead
+ * of Tiptap's `[@ id="…" label="…"]` shortcode. The same link loads back as
+ * a mention node.
  */
 export function commentMention({ store }: MentionOptions) {
   const toSession = (p: {
@@ -27,7 +32,30 @@ export function commentMention({ store }: MentionOptions) {
     clientRect: p.clientRect ?? null,
   });
   return Mention.extend({
-    renderMarkdown: (node) => `@${node.attrs?.label ?? ""}`,
+    renderMarkdown: (node) =>
+      node.attrs?.id
+        ? mentionLink(String(node.attrs.id), String(node.attrs.label ?? ""))
+        : `@${node.attrs?.label ?? ""}`,
+    markdownTokenizer: {
+      name: "mention",
+      level: "inline",
+      start: (src) => src.search(/\[@/),
+      tokenize: (src) => {
+        const match = mentionLinkPattern("y").exec(src);
+        if (!match) return undefined;
+        return {
+          type: "mention",
+          raw: match[0],
+          id: match[2],
+          label: unescapeMentionLabel(match[1] ?? ""),
+        };
+      },
+    },
+    parseMarkdown: (token, helpers) =>
+      helpers.createNode("mention", {
+        id: token.id,
+        label: token.label,
+      }),
   }).configure({
     HTMLAttributes: { class: "font-medium text-primary" },
     renderText: ({ node }) => `@${node.attrs.label ?? ""}`,

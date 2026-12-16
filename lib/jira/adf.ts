@@ -1,3 +1,8 @@
+import {
+  mentionLink,
+  mentionLinkPattern,
+  unescapeMentionLabel,
+} from "@/lib/mentions";
 import type { AdfNode } from "./types";
 
 /**
@@ -51,7 +56,7 @@ function renderText(node: AdfNode): string {
 }
 
 /** Flatten a node's children to a single inline string. */
-function renderInline(nodes: AdfNode[] | undefined): string {
+function renderInline(nodes: AdfNode[] | undefined, ctx: RenderCtx): string {
   if (!nodes) return "";
   return nodes
     .map((node) => {
@@ -62,6 +67,10 @@ function renderInline(nodes: AdfNode[] | undefined): string {
           return "  \n";
         case "mention": {
           const label = node.attrs?.text;
+          const account = node.attrs?.id;
+          const user =
+            typeof account === "string" ? ctx.users.get(account) : undefined;
+          if (user) return mentionLink(user.id, user.name);
           return typeof label === "string" ? label : "@unknown";
         }
         case "emoji": {
@@ -76,7 +85,7 @@ function renderInline(nodes: AdfNode[] | undefined): string {
         }
         default:
           // Unknown inline node: keep whatever text it carries.
-          return renderInline(node.content) || (node.text ?? "");
+          return renderInline(node.content, ctx) || (node.text ?? "");
       }
     })
     .join("");
@@ -84,7 +93,19 @@ function renderInline(nodes: AdfNode[] | undefined): string {
 
 export type AttachmentRef = { id: string; filename: string };
 
-export type RichTextOptions = { attachments?: AttachmentRef[] };
+export type RichTextOptions = {
+  attachments?: AttachmentRef[];
+  /**
+   * Jira account id → Menara user. A mention of a known account becomes a
+   * `[@Name](/people/<id>)` link; an unknown one keeps its Jira text.
+   */
+  usersByAccount?: ReadonlyMap<string, { id: string; name: string }>;
+};
+
+type RenderCtx = {
+  attachments: AttachmentRef[];
+  users: NonNullable<RichTextOptions["usersByAccount"]>;
+};
 
 /** Backslash-escape what could end a link label or start emphasis. */
 function escapeLabel(value: string): string {
@@ -114,19 +135,21 @@ function renderMedia(node: AdfNode, attachments: AttachmentRef[]): string {
 }
 
 /** Table cells must stay on one line and not break the pipe delimiters. */
-function renderCell(node: AdfNode): string {
+function renderCell(node: AdfNode, ctx: RenderCtx): string {
   return (node.content ?? [])
-    .map((child) => renderInline(child.content))
+    .map((child) => renderInline(child.content, ctx))
     .join(" ")
     .replace(/\|/g, "\\|")
     .replace(/\n/g, " ")
     .trim();
 }
 
-function renderTable(node: AdfNode): string {
+function renderTable(node: AdfNode, ctx: RenderCtx): string {
   const rows = (node.content ?? []).filter((r) => r.type === "tableRow");
   if (rows.length === 0) return "";
-  const cells = rows.map((row) => (row.content ?? []).map(renderCell));
+  const cells = rows.map((row) =>
+    (row.content ?? []).map((cell) => renderCell(cell, ctx))
+  );
   const width = Math.max(...cells.map((r) => r.length));
   const pad = (row: string[]) =>
     `| ${Array.from({ length: width }, (_, i) => row[i] ?? "").join(" | ")} |`;
@@ -151,7 +174,7 @@ function renderList(
   node: AdfNode,
   ordered: boolean,
   indent: string,
-  attachments: AttachmentRef[]
+  ctx: RenderCtx
 ): string {
   const items = (node.content ?? []).filter((n) => n.type === "listItem");
   return items
@@ -166,12 +189,12 @@ function renderList(
               child,
               child.type === "orderedList",
               `${indent}${" ".repeat(marker.length)}`,
-              attachments
+              ctx
             )
           );
           continue;
         }
-        const rendered = renderBlock(child, indent, attachments);
+        const rendered = renderBlock(child, indent, ctx);
         if (rendered.length > 0) lines.push(rendered);
       }
       const [first = "", ...rest] = lines.join("\n").split("\n");
@@ -185,23 +208,19 @@ function renderList(
     .join("\n");
 }
 
-function renderBlock(
-  node: AdfNode,
-  indent: string,
-  attachments: AttachmentRef[]
-): string {
+function renderBlock(node: AdfNode, indent: string, ctx: RenderCtx): string {
   switch (node.type) {
     case "paragraph":
-      return indent + renderInline(node.content);
+      return indent + renderInline(node.content, ctx);
     case "heading": {
       const level = Number(node.attrs?.level ?? 1);
       const hashes = "#".repeat(Math.min(Math.max(level, 1), 6));
-      return `${hashes} ${renderInline(node.content)}`;
+      return `${hashes} ${renderInline(node.content, ctx)}`;
     }
     case "bulletList":
-      return renderList(node, false, indent, attachments);
+      return renderList(node, false, indent, ctx);
     case "orderedList":
-      return renderList(node, true, indent, attachments);
+      return renderList(node, true, indent, ctx);
     case "codeBlock": {
       const language = node.attrs?.language;
       const lang = typeof language === "string" ? language : "";
@@ -210,7 +229,7 @@ function renderBlock(
     }
     case "blockquote":
       return (node.content ?? [])
-        .map((child) => renderBlock(child, "", attachments))
+        .map((child) => renderBlock(child, "", ctx))
         .join("\n")
         .split("\n")
         .map((line) => `> ${line}`.trimEnd())
@@ -218,17 +237,17 @@ function renderBlock(
     case "rule":
       return "---";
     case "table":
-      return renderTable(node);
+      return renderTable(node, ctx);
     case "mediaGroup":
     case "mediaSingle":
-      return renderMedia(node, attachments);
+      return renderMedia(node, ctx.attachments);
     default: {
       // Panels, expands, layouts, and anything Atlassian ships next: keep the
       // content, drop the container.
       const children = node.content ?? [];
       if (children.length === 0) return node.text ?? "";
       return children
-        .map((child) => renderBlock(child, indent, attachments))
+        .map((child) => renderBlock(child, indent, ctx))
         .join("\n\n");
     }
   }
@@ -244,10 +263,13 @@ export function adfToMarkdown(
   options: RichTextOptions = {}
 ): string {
   if (!doc) return "";
-  const attachments = options.attachments ?? [];
+  const ctx: RenderCtx = {
+    attachments: options.attachments ?? [],
+    users: options.usersByAccount ?? new Map(),
+  };
   const blocks = doc.type === "doc" ? (doc.content ?? []) : [doc];
   return blocks
-    .map((block) => renderBlock(block, "", attachments))
+    .map((block) => renderBlock(block, "", ctx))
     .filter((text) => text.length > 0)
     .join("\n\n")
     .trim();
@@ -288,9 +310,9 @@ const RULE = /^(-{3,}|\*{3,}|_{3,})\s*$/;
  * the emphasis marks by decreasing delimiter length so `**` never matches as
  * two `*`.
  */
-function parseInline(text: string): AdfNode[] {
+function parseInline(text: string, ctx: PushCtx): AdfNode[] {
   const pattern =
-    /(`[^`]+`)|(!\[(?:\\.|[^\]\\])*\]\(\/api\/issues\/jira-attachments\/[^)\s]+\))|(\[[^\]]*\]\([^)\s]+\))|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*]+\*)|(_[^_]+_)/;
+    /(`[^`]+`)|(\[@(?:\\.|[^\]\\])*\]\(\/people\/[^)\s/?#]+\))|(!\[(?:\\.|[^\]\\])*\]\(\/api\/issues\/jira-attachments\/[^)\s]+\))|(\[[^\]]*\]\([^)\s]+\))|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*]+\*)|(_[^_]+_)/;
   const nodes: AdfNode[] = [];
   let rest = text;
 
@@ -307,6 +329,15 @@ function parseInline(text: string): AdfNode[] {
         text: token.slice(1, -1),
         marks: [{ type: "code" }],
       });
+    } else if (token.startsWith("[@")) {
+      const link = mentionLinkPattern("").exec(token);
+      const name = `@${unescapeMentionLabel(link?.[1] ?? "")}`;
+      const account = link?.[2] ? ctx.accounts.get(link[2]) : undefined;
+      nodes.push(
+        account
+          ? { type: "mention", attrs: { id: account, text: name } }
+          : { type: "text", text: name }
+      );
     } else if (token.startsWith("![")) {
       const alt = token
         .slice(2, token.lastIndexOf("]("))
@@ -349,8 +380,10 @@ function parseInline(text: string): AdfNode[] {
   return nodes;
 }
 
-function paragraph(text: string): AdfNode {
-  return { type: "paragraph", content: parseInline(text) };
+type PushCtx = { accounts: ReadonlyMap<string, string> };
+
+function paragraph(text: string, ctx: PushCtx): AdfNode {
+  return { type: "paragraph", content: parseInline(text, ctx) };
 }
 
 /**
@@ -361,14 +394,21 @@ function paragraph(text: string): AdfNode {
  * survives as paragraph text, so the worst case is a lost bold, never a lost
  * sentence.
  */
-export function markdownToAdf(markdown: string): AdfNode {
+export function markdownToAdf(
+  markdown: string,
+  options: {
+    /** Menara user id → Jira account id, so mentions notify in Jira. */
+    accountByUserId?: ReadonlyMap<string, string>;
+  } = {}
+): AdfNode {
+  const ctx: PushCtx = { accounts: options.accountByUserId ?? new Map() };
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const content: AdfNode[] = [];
   let paragraphBuffer: string[] = [];
 
   const flushParagraph = () => {
     if (paragraphBuffer.length === 0) return;
-    content.push(paragraph(paragraphBuffer.join(" ").trim()));
+    content.push(paragraph(paragraphBuffer.join(" ").trim(), ctx));
     paragraphBuffer = [];
   };
 
@@ -420,7 +460,7 @@ export function markdownToAdf(markdown: string): AdfNode {
         // Both groups in HEADING are unconditional, so these fall back only if
         // the pattern itself changes. Level 1 is the safest such default.
         attrs: { level: heading[1]?.length ?? 1 },
-        content: parseInline(heading[2] ?? ""),
+        content: parseInline(heading[2] ?? "", ctx),
       });
       continue;
     }
@@ -437,7 +477,7 @@ export function markdownToAdf(markdown: string): AdfNode {
       i--;
       content.push({
         type: "blockquote",
-        content: [paragraph(quoted.join(" ").trim())],
+        content: [paragraph(quoted.join(" ").trim(), ctx)],
       });
       continue;
     }
@@ -452,7 +492,7 @@ export function markdownToAdf(markdown: string): AdfNode {
         if (!m) break;
         items.push({
           type: "listItem",
-          content: [paragraph(m[2] ?? "")],
+          content: [paragraph(m[2] ?? "", ctx)],
         });
         i++;
       }
@@ -484,7 +524,13 @@ export function markdownToAdf(markdown: string): AdfNode {
  */
 export function markdownToRichText(
   markdown: string,
-  flavor: "cloud" | "datacenter"
+  flavor: "cloud" | "datacenter",
+  options: { accountByUserId?: ReadonlyMap<string, string> } = {}
 ): unknown {
-  return flavor === "cloud" ? markdownToAdf(markdown) : markdown;
+  if (flavor === "cloud") return markdownToAdf(markdown, options);
+  // Data Center wiki text has no mention link: send the plain `@Name`.
+  return markdown.replace(
+    mentionLinkPattern(),
+    (_m, label: string) => `@${unescapeMentionLabel(label)}`
+  );
 }

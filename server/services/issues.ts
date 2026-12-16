@@ -88,7 +88,7 @@ import {
   keysetOrderBy,
   keysetPosition,
 } from "@/lib/keyset";
-import { resolveMentions } from "@/lib/mentions";
+import { mentionedUsers } from "@/lib/mentions";
 import {
   createBulkNotifications,
   issueNotification,
@@ -578,7 +578,7 @@ export async function addCommentFor(
     // enqueuing unconditionally is safe and keeps this action free of Jira
     // knowledge.
     await enqueueJiraPush("jira/push.comment", { commentId: created.id });
-    // Notify mentioned users (see lib/mentions for how `@name` resolves). Only
+    // Notify mentioned users (see lib/mentions: person links by id, legacy `@name` by name). Only
     // users who can see the project are candidates: the notification carries
     // the issue's key and title.
     const issue = await db.query.issues.findFirst({
@@ -610,7 +610,7 @@ export async function addCommentFor(
         title: issue.title,
       };
       const mentioned = new Set<string>();
-      for (const u of resolveMentions(trimmed, users)) {
+      for (const u of mentionedUsers(trimmed, users)) {
         mentioned.add(u.id);
         if (u.id === actorId) continue;
         await notifyIssueMention({ ...ref, userId: u.id, actorId });

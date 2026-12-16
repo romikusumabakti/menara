@@ -1,5 +1,8 @@
-// The comment box inserts exact display names after `@`, so mentions resolve
-// by name without a username scheme. Names are unique among active users, but
+// A mention is stored as a person link, `[@Display Name](/people/<user id>)`,
+// so the id survives renames and notifications need no name matching. Older
+// comments and Jira text carry plain `@Display Name`: the comment box inserted
+// exact display names, so `resolveMentions` still resolves those by name
+// without a username scheme. Names are unique among active users, but
 // one can contain another ("Ana" and "Ana (ana2)"), so longer names claim
 // their text first and a match must end at a word boundary.
 
@@ -32,4 +35,52 @@ export function resolveMentions<T extends { name: string }>(
     }
   }
   return candidates.filter((c) => found.has(c));
+}
+
+/** Source of one mention link; the label allows backslash escapes. */
+const MENTION_LINK_SOURCE = String.raw`\[@((?:\\.|[^\]\\])*)\]\(/people/([^)\s/?#]+)\)`;
+
+/** A fresh global regex over mention links: group 1 label, group 2 user id. */
+export function mentionLinkPattern(flags = "g"): RegExp {
+  return new RegExp(MENTION_LINK_SOURCE, flags);
+}
+
+/** Escapes what would end a link label early. */
+export function escapeMentionLabel(label: string): string {
+  return label.replace(/[\\[\]]/g, "\\$&");
+}
+
+export function unescapeMentionLabel(label: string): string {
+  return label.replace(/\\(.)/g, "$1");
+}
+
+/** `[@Name](/people/<id>)`, the stored form of a mention. */
+export function mentionLink(id: string, name: string): string {
+  return `[@${escapeMentionLabel(name)}](/people/${id})`;
+}
+
+/** The user ids mentioned by person links in `markdown`, each once, in order. */
+export function mentionedUserIds(markdown: string): string[] {
+  const ids = new Set<string>();
+  for (const m of markdown.matchAll(mentionLinkPattern())) {
+    if (m[2]) ids.add(m[2]);
+  }
+  return [...ids];
+}
+
+/**
+ * The candidates `markdown` mentions: those a person link names by id, plus
+ * those a legacy plain `@Name` resolves to. Links are removed before the name
+ * pass, so a renamed user's old label never notifies whoever holds that name
+ * now. Each candidate once, in candidate order.
+ */
+export function mentionedUsers<T extends { id: string; name: string }>(
+  markdown: string,
+  candidates: readonly T[]
+): T[] {
+  const ids = new Set(mentionedUserIds(markdown));
+  const legacy = new Set(
+    resolveMentions(markdown.replace(mentionLinkPattern(), ""), candidates)
+  );
+  return candidates.filter((c) => ids.has(c.id) || legacy.has(c));
 }

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveMentions } from "@/lib/mentions";
+import {
+  mentionedUserIds,
+  mentionedUsers,
+  mentionLink,
+  resolveMentions,
+} from "@/lib/mentions";
 
 const ana = { id: "1", name: "Ana" };
 const ana2 = { id: "2", name: "Ana (ana2)" };
@@ -34,5 +39,35 @@ describe("resolveMentions", () => {
   });
   it("ignores text without mentions", () => {
     expect(ids("Ana and Budi Santoso")).toEqual([]);
+  });
+});
+
+describe("mentionedUserIds", () => {
+  it("returns unique ids in document order", () => {
+    expect(
+      mentionedUserIds(
+        "hi [@A](/people/u1) and [@B](/people/u2) [@A](/people/u1)"
+      )
+    ).toEqual(["u1", "u2"]);
+  });
+  it("ignores plain @text and ordinary links", () => {
+    expect(
+      mentionedUserIds("@Ana [docs](/people/u1) [x](https://e.com)")
+    ).toEqual([]);
+  });
+  it("reads a label with escaped brackets", () => {
+    expect(mentionedUserIds(mentionLink("u9", "A [b] c"))).toEqual(["u9"]);
+  });
+});
+
+describe("mentionedUsers", () => {
+  it("unions link ids with legacy name matches, only for known candidates", () => {
+    const text = "[@Old Name](/people/3) @Ana and [@Ghost](/people/9)";
+    expect(mentionedUsers(text, all).map((u) => u.id)).toEqual(["1", "3"]);
+  });
+  it("does not match a stale link label by name", () => {
+    expect(mentionedUsers("[@Ana](/people/3)", all).map((u) => u.id)).toEqual([
+      "3",
+    ]);
   });
 });

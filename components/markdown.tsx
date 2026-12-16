@@ -104,7 +104,7 @@ const ISSUE_KEY_PATH = /^\/issues\/key\/([^/?#]+)$/;
 
 /**
  * A link by where it points: a profile on this instance is the person's
- * name with their hover card (built from the link text; the card loads on
+ * name (a mention, when the text starts with `@`) with their hover card (built from the link text; the card loads on
  * hover), another path on this instance an in-app link in the same tab, and
  * anything else a new tab without access to this page.
  */
@@ -117,12 +117,17 @@ function MarkdownLink({
   const target = classifyLink(href, window.location.origin);
   if (target.kind === "person") {
     const name = textOf((node as Element | undefined)?.children).trim();
+    // `[@Name](/people/<id>)` is a mention: the same person link, as an
+    // accent-colored chip without the underline.
     if (name)
       return (
         <UserName
           user={{ id: target.id, name, image: null }}
           avatar={false}
-          className={cn("inline", linkClass)}
+          className={cn(
+            "inline",
+            name.startsWith("@") ? "font-medium text-primary" : linkClass
+          )}
         />
       );
     return (

@@ -164,6 +164,17 @@ describe("push a reply", () => {
     expect(body).toContain("Checkout total is wrong");
   });
 
+  it("flat: no mention of the root author when they wrote the reply", async () => {
+    state.selects = replySelects("18001");
+    state.selects[0] = [{ ...reply(), authorId: ADA }];
+    state.selects[2] = [{ name: "Ada" }];
+    await pushComment("c2", "push-flat");
+    const body = text(state.posted[0]?.body);
+    expect(body).not.toContain('"type":"mention"');
+    expect(body).toContain("Checkout total is wrong");
+    expect(body).toContain("Confirmed on staging");
+  });
+
   it("caps the quoted line at 120 characters", async () => {
     state.selects = replySelects("18001");
     state.selects[3] = [{ ...root(null), body: "x".repeat(300) }];

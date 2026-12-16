@@ -354,11 +354,12 @@ export function plainQuoteText(line: string): string {
  * never splits a link or leaks a person id.
  */
 function quotedFirstLine(body: string): string {
-  const line =
-    body
-      .split("\n")
-      .map((l) => plainQuoteText(l))
-      .find((l) => l.length > 0) ?? "";
+  // Converts line by line and stops at the first with text.
+  let line = "";
+  for (const raw of body.split("\n")) {
+    line = plainQuoteText(raw);
+    if (line) break;
+  }
   const chars = [...line];
   return chars.length > QUOTE_MAX_CHARS
     ? `${chars
@@ -370,10 +371,12 @@ function quotedFirstLine(body: string): string {
 
 /**
  * A flat reply's body: a mention of the root's author (unless the reply
- * already mentions them), then the root's first line as a quote.
+ * already mentions them, or they wrote the reply: Jira would tell them about
+ * their own mention), then the root's first line as a quote.
  */
 function flatReplyBody(
   body: string,
+  replyAuthorId: string | null,
   root: { body: string; authorId: string | null },
   rootAuthorName: string | null
 ): string {
@@ -381,6 +384,7 @@ function flatReplyBody(
   if (
     root.authorId &&
     rootAuthorName &&
+    root.authorId !== replyAuthorId &&
     !mentionedUserIds(body).includes(root.authorId)
   ) {
     parts.push(mentionLink(root.authorId, rootAuthorName));
@@ -456,7 +460,12 @@ export async function pushComment(
       ) {
         parentId = root.jiraCommentId;
       } else {
-        text = flatReplyBody(text, root, await authorName(root.authorId));
+        text = flatReplyBody(
+          text,
+          comment.authorId,
+          root,
+          await authorName(root.authorId)
+        );
       }
     }
   }

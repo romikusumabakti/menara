@@ -25,7 +25,7 @@ import {
   parseManifest,
   secretsKeyFingerprint,
 } from "@/lib/instance-backup/manifest";
-import { openBackupSource } from "@/lib/instance-backup/restore";
+import { openBackupSource, restoreArgOf } from "@/lib/instance-backup/restore";
 import {
   enqueue,
   INSTANCE_BACKUP_MANUAL_JOB_ID,
@@ -82,7 +82,8 @@ export type InstanceBackupsPage = {
   /** What a restore's confirmation must be typed as. */
   instance: string;
   settings: InstanceBackupSettings;
-  backups: InstanceBackup[];
+  /** restoreArg: the exact `install.sh --restore` value (see restoreArgOf). */
+  backups: (InstanceBackup & { restoreArg: string | null })[];
   /** Where backups go (no secret); null = they stay on this server. */
   destination: BackupDestinationView | null;
 };
@@ -177,6 +178,7 @@ export async function getInstanceBackupsFor(
       .orderBy(desc(instanceBackups.startedAt))
       .limit(BACKUP_HISTORY_LIMIT),
   ]);
+  const destination = backupDestinationView(row);
   return {
     instance: instanceName(),
     settings: {
@@ -186,8 +188,11 @@ export async function getInstanceBackupsFor(
       timeZone: APP_TIMEZONE,
       secretsKeyFingerprint: row.secretsKeyFingerprint ?? liveFingerprint(),
     },
-    backups,
-    destination: backupDestinationView(row),
+    backups: backups.map((b) => ({
+      ...b,
+      restoreArg: restoreArgOf(b, destination),
+    })),
+    destination,
   };
 }
 

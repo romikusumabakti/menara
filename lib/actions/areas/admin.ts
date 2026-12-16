@@ -283,7 +283,7 @@ const backups = adminAction({
   mcpName: "get_instance_backups",
   mcpTitle: "Get the instance backups",
   description:
-    "Menara's own backups: the schedule (time, time zone, daily and weekly retention), the secrets key's fingerprint (never the key), the last 50 runs (status, trigger, version, location, object key, size, error code, acknowledgement) and the backup destination without its secret (secretSet only). Reads under your strong-read grant; needs instance:manage.",
+    "Menara's own backups: the schedule (time, time zone, daily and weekly retention), the secrets key's fingerprint (never the key), the last 50 runs (status, trigger, version, location, object key, restoreArg: the exact install.sh --restore value with the key prefix, size, error code, acknowledgement) and the backup destination without its secret (secretSet only). Reads under your strong-read grant; needs instance:manage.",
   input: z.object({}),
   permission: INSTANCE_MANAGE,
   strong: true,

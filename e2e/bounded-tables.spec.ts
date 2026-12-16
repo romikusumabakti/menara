@@ -337,7 +337,7 @@ test("SQL tab: the results fill the height and only the rows scroll", async ({
 
   // The handle between the editor and the results: ArrowDown grows the
   // editor.
-  const editorBox = page.locator('[data-slot="resizable-panel"]').first();
+  const editorBox = page.locator('[data-slot="resizable-pane"]').first();
   const before = (await editorBox.boundingBox())?.height ?? 0;
   await page.getByRole("separator", { name: /Resize the editor/ }).focus();
   for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");

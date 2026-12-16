@@ -13,9 +13,9 @@ import { useTranslations } from "use-intl";
 import { DatabasePicker } from "@/components/database-picker";
 import { Button } from "@/components/ui/button";
 import {
+  ResizableGroup,
   ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
+  ResizablePane,
 } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -377,27 +377,27 @@ function SqlWorkspace({
       </div>
 
       {bounded ? (
-        <ResizablePanelGroup
+        <ResizableGroup
           id="menara:sql-split"
           orientation="vertical"
           className="min-h-0 flex-1"
           defaultLayout={split.defaultLayout}
           onLayoutChanged={split.onLayoutChanged}
         >
-          <ResizablePanel id="editor" defaultSize="30%" minSize="20%">
+          <ResizablePane id="editor" defaultSize="30%" minSize="20%">
             <div className="h-full pb-3">
               <div className="h-full overflow-hidden rounded-lg border">
                 {editorNode}
               </div>
             </div>
-          </ResizablePanel>
+          </ResizablePane>
           <ResizableHandle aria-label={t("resizeEditor")} />
-          <ResizablePanel id="results" defaultSize="70%" minSize="25%">
+          <ResizablePane id="results" defaultSize="70%" minSize="25%">
             <div className="flex h-full min-h-0 flex-col gap-3 pt-3">
               {resultsNode}
             </div>
-          </ResizablePanel>
-        </ResizablePanelGroup>
+          </ResizablePane>
+        </ResizableGroup>
       ) : (
         <>
           <div className="h-56 min-h-32 shrink-0 resize-y overflow-hidden rounded-lg border">

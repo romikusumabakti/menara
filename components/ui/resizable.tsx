@@ -1,13 +1,13 @@
 import { cn } from "cn"
 import * as ResizablePrimitive from "react-resizable-panels"
 
-function ResizablePanelGroup({
+function ResizableGroup({
   className,
   ...props
 }: ResizablePrimitive.GroupProps) {
   return (
     <ResizablePrimitive.Group
-      data-slot="resizable-panel-group"
+      data-slot="resizable-group"
       className={cn(
         "flex h-full w-full aria-[orientation=vertical]:flex-col",
         className
@@ -17,8 +17,8 @@ function ResizablePanelGroup({
   )
 }
 
-function ResizablePanel({ ...props }: ResizablePrimitive.PanelProps) {
-  return <ResizablePrimitive.Panel data-slot="resizable-panel" {...props} />
+function ResizablePane({ ...props }: ResizablePrimitive.PanelProps) {
+  return <ResizablePrimitive.Panel data-slot="resizable-pane" {...props} />
 }
 
 function ResizableHandle({
@@ -44,4 +44,4 @@ function ResizableHandle({
   )
 }
 
-export { ResizableHandle, ResizablePanel, ResizablePanelGroup }
+export { ResizableHandle, ResizablePane, ResizableGroup }

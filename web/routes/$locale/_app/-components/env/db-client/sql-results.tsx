@@ -83,6 +83,17 @@ export function SqlResults({
     return <p className="text-sm text-muted-foreground">{t("noStatements")}</p>;
   }
 
+  // One successful result needs no tab strip: show it directly. A failed
+  // statement keeps its tab (the error marker and the "skipped" note).
+  const only = results.length === 1 ? results[0] : undefined;
+  if (only && !("error" in only)) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ResultTable target={target} result={only} />
+      </div>
+    );
+  }
+
   return (
     <Tabs
       value={tab}

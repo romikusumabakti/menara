@@ -215,6 +215,8 @@ test("Data tab: one toolbar row and full-height panes", async ({ page }) => {
 
   await tree.getByRole("button", { name: /users/ }).click();
   await expect(page.getByText("u0@example.com")).toBeVisible();
+  // One result: no tab strip.
+  await expect(page.getByRole("tab", { name: "Result 1" })).toHaveCount(0);
   await expectNoPageScroll(page);
 
   const grid = page.locator('[data-slot="table-container"]').first();
@@ -273,39 +275,39 @@ test.describe("Data tab on 1280x600", () => {
 // window shows more rows and the page itself never scrolls.
 async function stubSqlRun(page: Page) {
   await stubDataTab(page);
-  await page.route("**/api/db-client/run", (route) =>
-    route.fulfill({
+  await page.route("**/api/db-client/run", (route) => {
+    const { script } = route.request().postDataJSON() as { script: string };
+    const statements = script.split(";").filter((part) => part.trim() !== "");
+    return route.fulfill({
       json: {
         runId: "run-1",
         inTransaction: false,
-        results: [
-          {
-            index: 0,
-            kind: "read",
-            start: 0,
-            end: 22,
-            batch: 0,
-            columns: [
-              { name: "id", type: "int4" },
-              { name: "email", type: "text" },
-            ],
-            rows: Array.from({ length: 200 }, (_, i) => [
-              i + 1,
-              `u${i}@example.com`,
-            ]),
-            rowCount: 200,
-            rowsAffected: null,
-            truncated: false,
-            truncatedBy: null,
-            moreResultSets: false,
-            durationMs: 7,
-            cursorId: null,
-            truncatedCells: [],
-          },
-        ],
+        results: statements.map((_, index) => ({
+          index,
+          kind: "read",
+          start: 0,
+          end: 22,
+          batch: 0,
+          columns: [
+            { name: "id", type: "int4" },
+            { name: "email", type: "text" },
+          ],
+          rows: Array.from({ length: 200 }, (_, i) => [
+            i + 1,
+            `u${i}@example.com`,
+          ]),
+          rowCount: 200,
+          rowsAffected: null,
+          truncated: false,
+          truncatedBy: null,
+          moreResultSets: false,
+          durationMs: 7,
+          cursorId: null,
+          truncatedCells: [],
+        })),
       },
-    })
-  );
+    });
+  });
 }
 
 test("SQL tab: the results fill the height and only the rows scroll", async ({
@@ -374,4 +376,18 @@ test("Data tab: data values, column names and table names are mono", async ({
   expect(await cell.evaluate(mono)).toBe(true);
   const header = page.locator('[data-slot="data-column-header"]').first();
   expect(await header.evaluate(mono)).toBe(true);
+});
+
+test("SQL tab: two statements keep their result tabs", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const data = await seedDatabaseEnvironment(page);
+  await stubSqlRun(page);
+  await page.goto(`/en/${data.key}/${data.slug}/databases?tab=sql`);
+  await page.locator(".cm-content").click();
+  await page.keyboard.insertText("SELECT 1; SELECT 2");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByRole("tab", { name: "Result 1" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Result 2" })).toBeVisible();
+  await expect(page.getByText("u0@example.com")).toBeVisible();
+  await expectNoPageScroll(page);
 });

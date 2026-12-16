@@ -296,7 +296,7 @@ function SqlWorkspace({
           defaultLayout={split.defaultLayout}
           onLayoutChanged={split.onLayoutChanged}
         >
-          <ResizablePanel id="editor" defaultSize="22%" minSize="20%">
+          <ResizablePanel id="editor" defaultSize="30%" minSize="20%">
             <div className="h-full pb-3">
               <div
                 className={
@@ -318,7 +318,7 @@ function SqlWorkspace({
             </div>
           </ResizablePanel>
           <ResizableHandle aria-label={t("resizeEditor")} />
-          <ResizablePanel id="results" defaultSize="78%" minSize="25%">
+          <ResizablePanel id="results" defaultSize="70%" minSize="25%">
             <div className="flex h-full min-h-0 flex-col gap-3 pt-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Button

@@ -198,6 +198,25 @@ export function s3BackupSource(store: ObjectStore, key: string): BackupSource {
 }
 
 /**
+ * The `install.sh --restore` value of a backup run: `local:<key>` for a
+ * backup kept on this server, `s3://<keyPrefix><key>` for one on the
+ * destination. A fresh install reads the raw bucket, so it needs the full key;
+ * the stored key is relative to the destination's current prefix (a prefix
+ * change re-marks every row), so today's prefix is the right one. Null when
+ * the run did not succeed, has no key, or is on S3 while no destination is
+ * set (its prefix is then unknown).
+ */
+export function restoreArgOf(
+  run: { status: string; location: string | null; objectKey: string | null },
+  destination: { keyPrefix: string | null } | null
+): string | null {
+  if (run.status !== "succeeded" || !run.objectKey) return null;
+  if (run.location === "local") return `local:${run.objectKey}`;
+  if (run.location !== "s3" || !destination) return null;
+  return `s3://${destination.keyPrefix ?? ""}${run.objectKey}`;
+}
+
+/**
  * The source of a restore key: `local:<instance>/<name>/` in the local
  * backups dir; anything else on the S3 store from MENARA_RESTORE_S3_* when
  * set (a fresh install, whose database has no destination yet), else on the

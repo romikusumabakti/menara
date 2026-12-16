@@ -5,13 +5,13 @@ import {
   type Page,
   test,
 } from "@playwright/test";
-import { AUTH_FILE } from "./support";
+import { AUTH_FILE, expectNoPageScroll } from "./support";
 
 test.use({ storageState: AUTH_FILE, viewport: { width: 1280, height: 800 } });
 
 // An environment on a placeholder server (nothing connects to it) with
 // variables whose names and values are long.
-async function seed(request: APIRequestContext, key: string) {
+async function seed(request: APIRequestContext, key: string, count = 30) {
   const project = await request.post("/api/project-catalog/add-project", {
     data: { data: { name: `E2E Vars ${key}`, key } },
   });
@@ -56,7 +56,7 @@ async function seed(request: APIRequestContext, key: string) {
   const { data } = (await env.json()) as {
     data: { id: string; slug: string };
   };
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < count; i++) {
     const name = `A_RATHER_LONG_VARIABLE_NAME_FOR_TESTING_${i}`;
     const put = await request.put(
       `/api/environments/${data.id}/variables/${name}`,
@@ -79,10 +79,14 @@ test("every variable's actions are on screen without scrolling sideways", async 
   const slug = await seed(page.request, key);
   await page.goto(`/en/${key}/${slug}/settings?tab=variables`);
   const table = page.getByRole("table");
-  await expect(table.getByRole("row")).toHaveCount(31);
+  // Bounded, so only the rows in view are rendered (virtualized).
+  await expect(table.getByRole("row").nth(5)).toBeVisible();
 
+  await page.locator('[data-slot="table-container"]').evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   const lastActions = table.getByRole("row").last().getByRole("button").last();
-  await lastActions.scrollIntoViewIfNeeded();
+  await expect(lastActions).toBeVisible();
   const box = await lastActions.boundingBox();
   expect(box).not.toBeNull();
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(1280);
@@ -147,7 +151,8 @@ test("hovering a row colors the pinned actions cell", async ({ page }) => {
   const slug = await seed(page.request, key);
   await page.goto(`/en/${key}/${slug}/settings?tab=variables`);
   const table = page.getByRole("table");
-  await expect(table.getByRole("row")).toHaveCount(31);
+  // Bounded, so only the rows in view are rendered (virtualized).
+  await expect(table.getByRole("row").nth(5)).toBeVisible();
   // Keep the mouse off the table until the hover under test.
   await page.mouse.move(0, 0);
 
@@ -243,4 +248,39 @@ test("scrolled content never shows through the pinned actions cell", async ({
       );
     })
     .toBe(true);
+});
+
+test("Variables: only the table scrolls; General keeps page scroll", async ({
+  page,
+}) => {
+  const key = `VB${Date.now().toString(36).slice(-4).toUpperCase()}`;
+  const slug = await seed(page.request, key, 60);
+  await page.goto(`/en/${key}/${slug}/settings?tab=variables`);
+  const table = page.getByRole("table");
+  await expect(table).toBeVisible();
+  await expectNoPageScroll(page);
+
+  // The table's own region scrolls, and the pinned actions stay on screen.
+  const region = page.locator('[data-slot="table-container"]');
+  const scrolls = await region.evaluate(
+    (el) => el.scrollHeight - el.clientHeight
+  );
+  expect(scrolls).toBeGreaterThan(100);
+  await region.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expectNoPageScroll(page);
+  const lastActions = table.getByRole("row").last().getByRole("button").last();
+  await expect(lastActions).toBeVisible();
+  const box = await lastActions.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(1280);
+
+  // Forms keep normal page scroll: a short viewport makes General overflow.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.goto(`/en/${key}/${slug}/settings`);
+  await expect(page.getByRole("tab", { name: "General" })).toBeVisible();
+  const overflow = await page
+    .locator("#main-content")
+    .evaluate((main) => main.scrollHeight - main.clientHeight);
+  expect(overflow).toBeGreaterThan(50);
 });

@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/empty";
 import { RowActions } from "@/components/ui/row-actions";
 import { Spinner } from "@/components/ui/spinner";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { facetFilterFn } from "@/lib/facet-filter";
 import { canOrg } from "@/lib/permissions";
 import { useMe } from "@/web/api/session";
@@ -71,6 +72,8 @@ export function VariablesClient({
   const t = useTranslations("variables");
   const tCommon = useTranslations("common");
   const dialog = useDialog();
+  // The `md` breakpoint: from there the settings column is bounded.
+  const bounded = useMediaQuery("(min-width: 48rem)");
   const errorText = useVariableErrorText();
   const canWrite = useProjectCan({ variable: ["write"] });
   const canImport = useProjectCan({ variable: ["read", "write"] });
@@ -274,7 +277,7 @@ export function VariablesClient({
   );
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-2 mb-4">
         <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
         <div className="flex flex-wrap justify-end gap-2">
           {hasMasked && (
@@ -327,7 +330,7 @@ export function VariablesClient({
         </div>
       </div>
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 md:min-h-0 md:flex-1">
         {!listing.envFileManaged && canPreview && (
           <Alert>
             <FileText />
@@ -374,6 +377,9 @@ export function VariablesClient({
             tableClassName="table-fixed min-w-[640px]"
             // Row actions never sit behind a horizontal scroll.
             columnPinning={{ end: ["actions"] }}
+            // From md up the rows scroll inside the table; the header and
+            // toolbar stay put. Below md the page scrolls.
+            fillHeight={bounded}
           />
         )}
       </div>

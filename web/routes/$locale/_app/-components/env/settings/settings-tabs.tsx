@@ -12,6 +12,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRouter } from "@/i18n/navigation";
 import { domainUrl } from "@/lib/domains/validation";
+import { cn } from "@/lib/utils";
 import type { DeployTargetState } from "@/web/api/deploys";
 import type { EnvironmentDomain } from "@/web/api/environment-domains";
 import type { MailpitSettings } from "@/web/api/mailpit-settings";
@@ -174,7 +175,12 @@ export function EnvironmentSettingsTabs({
           setOwnTab(value);
           onTabChange?.(value);
         }}
-        className="w-full max-w-4xl"
+        // The Variables tab is bounded from md up (only its table scrolls);
+        // the form tabs keep normal page scroll.
+        className={cn(
+          "w-full max-w-4xl",
+          tab === "variables" && "md:flex md:min-h-0 md:flex-1 md:flex-col"
+        )}
       >
         <TabsList variant="line" className="h-auto flex-wrap">
           {SETTINGS_TABS.filter(
@@ -219,7 +225,10 @@ export function EnvironmentSettingsTabs({
         </TabsContent>
 
         {canReadVariables && (
-          <TabsContent value="variables">
+          <TabsContent
+            value="variables"
+            className="md:flex md:min-h-0 md:flex-1 md:flex-col"
+          >
             <VariablesTab environmentId={environment.id} />
           </TabsContent>
         )}

@@ -15,7 +15,8 @@ import type { JiraChangelogEntry, JiraChangelogItem } from "./types";
  * The author is the Menara user linked to the Jira account when there is one;
  * the display name is kept either way, for when that user is deleted.
  *
- * Idempotent by `(jira_changelog_id, field)`: rows are inserted with
+ * Idempotent by `(issue_id, jira_changelog_id, field)` (changelog ids are per
+ * Jira site, so the key is scoped to the issue): rows are inserted with
  * `on conflict do nothing`, so a re-read, the sweep and the backfill can
  * overlap freely.
  */
@@ -69,7 +70,7 @@ function accountOf(entry: JiraChangelogEntry): string | null {
 /**
  * Map changelog entries to event rows. Fields Menara does not track are
  * dropped; an entry changing a field twice keeps its first item (the unique
- * key is per entry and field).
+ * key is per issue, entry and field).
  */
 export function mapChangelog(
   entries: readonly JiraChangelogEntry[],
@@ -241,9 +242,16 @@ export type ChangelogContext = {
 };
 
 function tokenOwnerOf(ctx: ChangelogContext): Promise<string | null> {
-  ctx.tokenOwner ??= ctx.client
-    .getMyself()
-    .then((me) => me.accountId ?? me.name ?? null);
+  if (!ctx.tokenOwner) {
+    const pending = ctx.client
+      .getMyself()
+      .then((me) => me.accountId ?? me.name ?? null);
+    ctx.tokenOwner = pending;
+    // A failed read is not kept: the next issue asks again.
+    pending.catch(() => {
+      if (ctx.tokenOwner === pending) ctx.tokenOwner = undefined;
+    });
+  }
   return ctx.tokenOwner;
 }
 
@@ -326,7 +334,11 @@ export async function importIssueChangelog(
     .insert(issueEvents)
     .values(rows)
     .onConflictDoNothing({
-      target: [issueEvents.jiraChangelogId, issueEvents.field],
+      target: [
+        issueEvents.issueId,
+        issueEvents.jiraChangelogId,
+        issueEvents.field,
+      ],
       // The unique index is partial; Postgres infers it as the arbiter only
       // when the conflict target repeats its predicate.
       where: sql`${issueEvents.jiraChangelogId} is not null`,

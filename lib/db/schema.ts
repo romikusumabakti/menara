@@ -1877,8 +1877,10 @@ export const issueEvents = pgTable(
   },
   (t) => [
     index("issue_events_issue_at_idx").on(t.issueId, t.at),
-    uniqueIndex("issue_events_changelog_field_idx")
-      .on(t.jiraChangelogId, t.field)
+    // Changelog ids are per Jira site and several sites may be connected, so
+    // the key is scoped to the issue.
+    uniqueIndex("issue_events_issue_changelog_field_idx")
+      .on(t.issueId, t.jiraChangelogId, t.field)
       .where(sql`${t.jiraChangelogId} is not null`),
     // FK index: user deletion sets null by actor.
     index("issue_events_actor_idx").on(t.actorId),

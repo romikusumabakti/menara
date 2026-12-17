@@ -1,0 +1,167 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "4eb5acea-4684-4753-81d0-d144e96e855c",
+  "prevIds": [
+    "35b036b1-f0c4-4882-81a8-3a5b8f79d259"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "issue_events",
+        "issue_events_changelog_field_idx"
+      ],
+      "writes": [
+        "s|idx|public.issue_events_changelog_field_idx",
+        "n|idx|public.issue_events_changelog_field_idx",
+        "e|idx|public.issue_events_changelog_field_idx",
+        "n|rel|public.issue_events_changelog_field_idx"
+      ],
+      "reads": [
+        "e|tbl|public.issue_events",
+        "n|sch|public",
+        "e|col|public.issue_events.jira_changelog_id",
+        "e|col|public.issue_events.field"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "jira_project_links",
+        "changelog_backfill_cursor"
+      ],
+      "writes": [
+        "s|col|public.jira_project_links.changelog_backfill_cursor",
+        "n|col|public.jira_project_links.changelog_backfill_cursor",
+        "e|col|public.jira_project_links.changelog_backfill_cursor"
+      ],
+      "reads": [
+        "n|tbl|public.jira_project_links",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "jira_project_links",
+        "changelog_backfilled_at"
+      ],
+      "writes": [
+        "s|col|public.jira_project_links.changelog_backfilled_at",
+        "n|col|public.jira_project_links.changelog_backfilled_at",
+        "e|col|public.jira_project_links.changelog_backfilled_at"
+      ],
+      "reads": [
+        "n|tbl|public.jira_project_links",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "issue_events",
+        "issue_events_issue_changelog_field_idx"
+      ],
+      "writes": [
+        "s|idx|public.issue_events_issue_changelog_field_idx",
+        "n|idx|public.issue_events_issue_changelog_field_idx",
+        "e|idx|public.issue_events_issue_changelog_field_idx",
+        "n|rel|public.issue_events_issue_changelog_field_idx"
+      ],
+      "reads": [
+        "n|tbl|public.issue_events",
+        "n|sch|public",
+        "n|col|public.issue_events.issue_id",
+        "n|col|public.issue_events.jira_changelog_id",
+        "n|col|public.issue_events.field"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jira_project_links",
+        "name": "changelog_backfill_cursor",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "jira_project_links",
+        "name": "changelog_backfilled_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "issue_events",
+        "name": "issue_events_issue_changelog_field_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "issue_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "jira_changelog_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "field",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"jira_changelog_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"issue_events_changelog_field_idx\"]"
+    }
+  ]
+}

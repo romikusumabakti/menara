@@ -192,12 +192,41 @@ describe.skipIf(!enabled)("batch C schema on Postgres", () => {
     await expect(event({ source: "other" as "menara" })).rejects.toThrow();
   });
 
-  it("rejects a duplicate (jira_changelog_id, field)", async () => {
+  it("rejects a duplicate (issue_id, jira_changelog_id, field)", async () => {
     await event({ jiraChangelogId: "9001", field: "status", source: "jira" });
     await expect(
       event({ jiraChangelogId: "9001", field: "status", source: "jira" })
     ).rejects.toThrow();
     await event({ jiraChangelogId: "9001", field: "title", source: "jira" });
+  });
+
+  it("keeps the same changelog id on two issues apart", async () => {
+    // Changelog ids are per Jira site; two connections can repeat one.
+    const project = one(await d.select().from(schema.projects));
+    const other = one(
+      await d
+        .insert(schema.issues)
+        .values({
+          projectId: project.id,
+          number: 3,
+          title: "Other site",
+          createdById: ADMIN,
+        })
+        .returning()
+    );
+    await event({ jiraChangelogId: "9100", field: "status", source: "jira" });
+    await event({
+      issueId: other.id,
+      jiraChangelogId: "9100",
+      field: "status",
+      source: "jira",
+    });
+    expect(
+      await d
+        .select()
+        .from(schema.issueEvents)
+        .where(eq(schema.issueEvents.jiraChangelogId, "9100"))
+    ).toHaveLength(2);
   });
 
   it("allows many events without a changelog id", async () => {

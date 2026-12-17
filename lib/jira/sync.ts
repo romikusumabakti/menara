@@ -757,8 +757,16 @@ export async function applyRemoteIssue(
   await syncLabels(ctx, issueId, remote.fields.labels ?? []);
   await syncAttachments(issueId, remote.fields.attachment ?? []);
   await syncComments(ctx, issueId, remote, attachmentRefs(remote));
-  // The changes since the newest stored entry, as activity events.
-  await importIssueChangelog(ctx, issueId, remote.id);
+  // The changes since the newest stored entry, as activity events. Never
+  // fails the issue: its row already carries the new `jiraUpdatedAt`, so a
+  // throw here would leave the parent unlinked until the issue changes again.
+  // Entries missed now come in on the issue's next change (everything newer
+  // than the newest stored id) or with the backfill.
+  try {
+    await importIssueChangelog(ctx, issueId, remote.id);
+  } catch (error) {
+    console.error(`Jira changelog import failed for ${remote.key}:`, error);
+  }
 
   // Parents are linked after the sweep: a child often arrives before its epic.
   if (remote.fields.parent) {

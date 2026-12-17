@@ -90,6 +90,11 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
   let changelogs = new Map<string, RawEntry[]>();
   let failing = new Set<string>();
   let requested: string[] = [];
+  // How many `/myself` calls answer 400 before one succeeds.
+  let myselfFailures = 0;
+  let myselfCalls = 0;
+  // What `/search/jql` returns (the sweep).
+  let searchIssues: unknown[] = [];
 
   const seedIssue = async (jiraIssueId: string) =>
     one(
@@ -118,7 +123,17 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
       vi.fn(async (input: string | URL) => {
         const url = new URL(String(input));
         const path = url.pathname.replace("/rest/api/3", "");
-        if (path === "/myself") return Response.json({ accountId: OWNER });
+        if (path === "/myself") {
+          myselfCalls++;
+          if (myselfFailures > 0) {
+            myselfFailures--;
+            return new Response("bad", { status: 400 });
+          }
+          return Response.json({ accountId: OWNER });
+        }
+        if (path === "/search/jql")
+          return Response.json({ issues: searchIssues, isLast: true });
+        if (path === "/user/search") return Response.json([]);
         const m = /^\/issue\/(\d+)\/(changelog|comment)$/.exec(path);
         if (m?.[2] === "comment")
           return Response.json({ comments: [], total: 0 });
@@ -248,6 +263,9 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
     changelogs = new Map();
     failing = new Set();
     requested = [];
+    myselfFailures = 0;
+    myselfCalls = 0;
+    searchIssues = [];
     stubJira();
     await d.delete(schema.issues);
     await d
@@ -355,6 +373,75 @@ describe.skipIf(!enabled)("Jira changelog import on Postgres", () => {
     expect((await jiraEvents(issue.id)).map((r) => r.source)).toEqual([
       "menara",
       "jira",
+    ]);
+  });
+
+  it("applies the issue and links its parent when the changelog fails", async () => {
+    const sync = await import("@/lib/jira/sync");
+    const parent = await seedIssue("10030");
+    const child = await seedIssue("10031");
+    failing.add("10031");
+    searchIssues = [
+      {
+        id: "10031",
+        key: "ACME-31",
+        fields: {
+          summary: "Child",
+          description: null,
+          updated: "2026-03-02T10:00:00.000+0000",
+          parent: { id: "10030", key: "ACME-30" },
+        },
+      },
+    ];
+
+    const outcome = await sync.pullProject(projectId);
+    expect(outcome).toMatchObject({ applied: 1, failed: 0 });
+    expect(requested).toEqual(["10031"]);
+    const [row] = await d
+      .select()
+      .from(schema.issues)
+      .where(eq(schema.issues.id, child.id));
+    expect(row?.parentId).toBe(parent.id);
+    expect(row?.title).toBe("Child");
+    expect((await link()).lastSyncStatus).toBe("ok");
+  });
+
+  it("asks for the token owner again after a failed read", async () => {
+    const { recordIssueEvents } = await import(
+      "@/server/services/issue-events"
+    );
+    const { importIssueChangelog } = await import("@/lib/jira/changelog");
+    const { db } = await import("@/lib/db");
+    const issue = await seedIssue("10040");
+    await recordIssueEvents(
+      db,
+      issue.id,
+      ADA,
+      [{ field: "status", from: "open", to: "in_progress" }],
+      "menara"
+    );
+    const [menara] = await jiraEvents(issue.id);
+    changelogs.set("10040", [
+      {
+        id: "20040",
+        author: { accountId: OWNER, displayName: "Acme Bot" },
+        created: new Date(
+          (menara?.at ?? new Date()).getTime() + 30_000
+        ).toISOString(),
+        items: [statusItem("3", "In Progress")],
+      },
+    ]);
+    myselfFailures = 1;
+    const ctx = await context();
+
+    await expect(
+      importIssueChangelog(ctx, issue.id, "10040")
+    ).rejects.toThrow();
+    await importIssueChangelog(ctx, issue.id, "10040");
+    expect(myselfCalls).toBe(2);
+    // The owner was read the second time, so the echo is skipped.
+    expect((await jiraEvents(issue.id)).map((r) => r.source)).toEqual([
+      "menara",
     ]);
   });
 

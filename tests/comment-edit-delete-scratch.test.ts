@@ -38,6 +38,8 @@ type JiraCall = {
 const jira = vi.hoisted(() => ({
   calls: [] as JiraCall[],
   fail: null as null | (() => Error),
+  // Runs on each Jira call, before it answers (a push job racing the write).
+  onCall: null as null | (() => Promise<void>),
   deletedObjects: [] as string[],
 }));
 
@@ -80,6 +82,7 @@ vi.mock("@/lib/jira/client", async (importOriginal) => {
           body,
           options,
         });
+        await jira.onCall?.();
         if (jira.fail) throw jira.fail();
       }
       async deleteComment(
@@ -88,6 +91,7 @@ vi.mock("@/lib/jira/client", async (importOriginal) => {
         options?: { timeoutMs?: number }
       ) {
         jira.calls.push({ method: "delete", issueId, commentId, options });
+        await jira.onCall?.();
         if (jira.fail) throw jira.fail();
       }
     },
@@ -309,6 +313,7 @@ describe.skipIf(!enabled)("comment edit and delete on Postgres", () => {
   beforeEach(async () => {
     jira.calls = [];
     jira.fail = null;
+    jira.onCall = null;
     jira.deletedObjects = [];
     await d.delete(schema.notifications);
     await setLink(true);
@@ -464,6 +469,93 @@ describe.skipIf(!enabled)("comment edit and delete on Postgres", () => {
         })
         .from(schema.notifications);
       expect(sent).toEqual([{ userId: BO, type: "issue_mention" }]);
+    });
+  });
+
+  describe("a push job racing the write", () => {
+    // pushComment stores a Jira id after our read: each Jira call here moves
+    // the row to the next id in `ids`, as a racing push would.
+    const raceJiraId = (commentId: string, ids: string[]) => {
+      jira.onCall = async () => {
+        const next = ids.shift();
+        if (!next) return;
+        await d
+          .update(schema.issueComments)
+          .set({ jiraCommentId: next })
+          .where(eq(schema.issueComments.id, commentId));
+      };
+    };
+
+    it("redoes an edit against the Jira id the comment got meanwhile", async () => {
+      const { updateCommentFor } = await service();
+      const issue = await seedIssue(true);
+      const comment = await seedComment(issue.id, { jiraCommentId: "19400" });
+      raceJiraId(comment.id, ["19401"]);
+      await updateCommentFor(await scope(ADA), comment.id, "Fixed");
+      expect(jira.calls.map((c) => [c.method, c.commentId])).toEqual([
+        ["update", "19400"],
+        ["update", "19401"],
+      ]);
+      expect(await commentRow(comment.id)).toMatchObject({
+        body: "Fixed",
+        jiraCommentId: "19401",
+      });
+    });
+
+    it("refuses an edit that keeps racing, coded commentChanged, unchanged", async () => {
+      const { updateCommentFor } = await service();
+      const issue = await seedIssue(true);
+      const comment = await seedComment(issue.id, { jiraCommentId: "19410" });
+      raceJiraId(comment.id, ["19411", "19412"]);
+      expect(
+        await refusal(updateCommentFor(await scope(ADA), comment.id, "Fixed"))
+      ).toEqual({ status: 409, code: "commentChanged" });
+      expect(await commentRow(comment.id)).toMatchObject({
+        body: "Total is wrong",
+        editedAt: null,
+      });
+    });
+
+    it("redoes a delete against the Jira id the comment got meanwhile", async () => {
+      const { deleteCommentFor } = await service();
+      const issue = await seedIssue(true);
+      const comment = await seedComment(issue.id, { jiraCommentId: "19420" });
+      raceJiraId(comment.id, ["19421"]);
+      expect(await deleteCommentFor(await scope(ADA), comment.id)).toEqual({
+        id: comment.id,
+        mode: "deleted",
+      });
+      expect(jira.calls.map((c) => [c.method, c.commentId])).toEqual([
+        ["delete", "19420"],
+        ["delete", "19421"],
+      ]);
+      expect(await commentRow(comment.id)).toBeUndefined();
+    });
+
+    it("refuses a delete that keeps racing, coded commentChanged, kept", async () => {
+      const { deleteCommentFor } = await service();
+      const issue = await seedIssue(true);
+      const root = await seedComment(issue.id, { jiraCommentId: "19430" });
+      await seedComment(issue.id, { parentId: root.id, authorId: BO });
+      await d.insert(schema.issueCommentReactions).values({
+        commentId: root.id,
+        userId: BO,
+        emoji: "👍",
+      });
+      raceJiraId(root.id, ["19431", "19432"]);
+      expect(
+        await refusal(deleteCommentFor(await scope(ADA), root.id))
+      ).toEqual({ status: 409, code: "commentChanged" });
+      expect(await commentRow(root.id)).toMatchObject({
+        body: "Total is wrong",
+        deletedAt: null,
+      });
+      expect(
+        await d
+          .select()
+          .from(schema.issueCommentReactions)
+          .where(eq(schema.issueCommentReactions.commentId, root.id))
+      ).toHaveLength(1);
     });
   });
 

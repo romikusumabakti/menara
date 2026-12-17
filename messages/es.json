@@ -2343,7 +2343,8 @@
     "jiraCommentRefused": "Jira rechazó el cambio, así que no se cambió nada. Edita o elimina el comentario en Jira.",
     "jiraUnavailable": "No se pudo contactar con Jira, así que no se cambió nada. Inténtalo de nuevo o haz el cambio en Jira.",
     "commentEmpty": "Un comentario no puede estar vacío.",
-    "commentTooLong": "El comentario debe tener 20.000 caracteres como máximo."
+    "commentTooLong": "El comentario debe tener 20.000 caracteres como máximo.",
+    "commentChanged": "Este comentario cambió mientras lo guardabas. Recarga e inténtalo de nuevo."
   },
   "unsavedChanges": {
     "title": "¿Descartar los cambios sin guardar?",

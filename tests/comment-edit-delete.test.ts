@@ -116,6 +116,22 @@ describe("JiraClient comment writes", () => {
     ]);
   });
 
+  it("fails at once when a Retry-After would outlast timeoutMs", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response("busy", { status: 429, headers: { "Retry-After": "30" } })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const started = Date.now();
+    const error = await new RealJiraClient(credentials)
+      .updateComment("9001", "19001", { type: "doc" }, { timeoutMs: 10_000 })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(JiraError);
+    expect((error as InstanceType<typeof JiraError>).status).toBe(429);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
   it("gives up after timeoutMs in all, retries included", async () => {
     vi.stubGlobal(
       "fetch",

@@ -190,6 +190,18 @@ export class JiraClient {
       options.timeoutMs === undefined
         ? undefined
         : AbortSignal.timeout(options.timeoutMs);
+    const deadlineAt =
+      options.timeoutMs === undefined
+        ? undefined
+        : Date.now() + options.timeoutMs;
+    // Under a deadline, a retry whose wait (a Retry-After can ask for a
+    // minute) would end past it is not attempted: the call fails now.
+    const retryAfter = async (delayMs: number, error: JiraError) => {
+      if (deadlineAt !== undefined && Date.now() + delayMs >= deadlineAt) {
+        throw error;
+      }
+      await sleep(delayMs);
+    };
     const url = new URL(`${this.baseUrl}${this.apiBase}${path}`);
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));
@@ -233,7 +245,7 @@ export class JiraClient {
         ) {
           throw lastError;
         }
-        await sleep(retryDelayMs(attempt, null));
+        await retryAfter(retryDelayMs(attempt, null), lastError);
         continue;
       }
 
@@ -252,7 +264,10 @@ export class JiraClient {
       if (!retryable || attempt === MAX_ATTEMPTS || deadline?.aborted) {
         throw lastError;
       }
-      await sleep(retryDelayMs(attempt, response.headers.get("Retry-After")));
+      await retryAfter(
+        retryDelayMs(attempt, response.headers.get("Retry-After")),
+        lastError
+      );
     }
     // Unreachable: the loop either returns or throws.
     throw lastError ?? new JiraError(0, "", "Jira request failed");

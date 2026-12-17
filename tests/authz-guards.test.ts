@@ -779,7 +779,10 @@ describe("mention notifications only reach users who can see the project", () =>
     expect(body(source, "notifyMentions")).toMatch(
       /mentionedUsers\(body, context\.users\)[\s\S]*notifyIssueMention\(/
     );
-    for (const fn of ["addCommentFor", "updateCommentFor"]) {
+    expect(body(source, "updateCommentFor")).toMatch(
+      /await notifyNewMentions\(scope, comment, trimmed\)/
+    );
+    for (const fn of ["addCommentFor", "notifyNewMentions"]) {
       expect(body(source, fn), fn).toMatch(
         /await mentionContext\([\s\S]*await notifyMentions\(context,/
       );

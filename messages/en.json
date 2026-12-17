@@ -2343,7 +2343,8 @@
     "jiraCommentRefused": "Jira refused the change, so nothing was changed. Edit or delete the comment in Jira.",
     "jiraUnavailable": "Jira couldn't be reached, so nothing was changed. Try again, or make the change in Jira.",
     "commentEmpty": "A comment can't be empty.",
-    "commentTooLong": "Keep the comment to 20,000 characters or fewer."
+    "commentTooLong": "Keep the comment to 20,000 characters or fewer.",
+    "commentChanged": "This comment changed while you were saving. Reload and try again."
   },
   "unsavedChanges": {
     "title": "Discard unsaved changes?",

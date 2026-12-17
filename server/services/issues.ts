@@ -932,42 +932,70 @@ export async function updateCommentFor(
     const t = await getServerTranslator("actionErrors");
     throw new CodedHTTPException(400, code, t(code));
   }
-  const comment = await writableComment(scope, commentId, issueId);
-  if (trimmed === comment.body) {
-    return {
-      id: comment.id,
-      editedAt: comment.editedAt?.toISOString() ?? null,
-    };
+  // Up to two passes: a push job may give the comment its Jira id between
+  // our read and our write; the write then misses and the pass is redone.
+  for (let pass = 1; ; pass++) {
+    const comment = await writableComment(scope, commentId, issueId);
+    if (trimmed === comment.body) {
+      return {
+        id: comment.id,
+        editedAt: comment.editedAt?.toISOString() ?? null,
+      };
+    }
+    if (comment.jiraCommentId) {
+      await writeToJira(() => pushCommentEdit(comment.id, trimmed));
+    }
+    const editedAt = new Date();
+    const [stored] = await db
+      .update(issueComments)
+      .set({ body: trimmed, editedAt })
+      .where(
+        and(
+          eq(issueComments.id, comment.id),
+          isNull(issueComments.deletedAt),
+          sameJiraCommentId(comment.jiraCommentId)
+        )
+      )
+      .returning({ id: issueComments.id });
+    if (!stored) {
+      // Deleted (the next pass refuses it) or given another Jira id.
+      if (pass < 2) continue;
+      return commentChanged();
+    }
+    await notifyNewMentions(scope, comment, trimmed);
+    return { id: comment.id, editedAt: editedAt.toISOString() };
   }
-  if (comment.jiraCommentId) {
-    await writeToJira(() => pushCommentEdit(comment.id, trimmed));
-  }
-  const editedAt = new Date();
-  const [stored] = await db
-    .update(issueComments)
-    .set({ body: trimmed, editedAt })
-    .where(
-      and(eq(issueComments.id, comment.id), isNull(issueComments.deletedAt))
-    )
-    .returning({ id: issueComments.id });
-  // Deleted in the meantime: nothing left to edit.
-  if (!stored) {
-    const t = await getServerTranslator("actionErrors");
-    throw new CodedHTTPException(409, "commentDeleted", t("commentDeleted"));
-  }
+}
+
+/** The comment still has the Jira id `jiraCommentId` (null: still none). */
+function sameJiraCommentId(jiraCommentId: string | null): SQL {
+  return sql`${issueComments.jiraCommentId} is not distinct from ${jiraCommentId}`;
+}
+
+/** A comment that kept changing under an edit or a delete (two passes). */
+async function commentChanged(): Promise<never> {
+  const t = await getServerTranslator("actionErrors");
+  throw new CodedHTTPException(409, "commentChanged", t("commentChanged"));
+}
+
+/** After an edit: notify the people the new body mentions and the old not. */
+async function notifyNewMentions(
+  scope: AccessScope,
+  comment: { issueId: string; body: string },
+  body: string
+): Promise<void> {
   try {
     const context = await mentionContext(comment.issueId);
     if (context) {
       const before = new Set(
         mentionedUsers(comment.body, context.users).map((u) => u.id)
       );
-      await notifyMentions(context, trimmed, scope.userId, before);
+      await notifyMentions(context, body, scope.userId, before);
     }
   } catch (error) {
     // The edit is stored; a failed notification must not report it failed.
     console.error("Failed to notify mentions of an edited comment:", error);
   }
-  return { id: comment.id, editedAt: editedAt.toISOString() };
 }
 
 /**
@@ -984,41 +1012,70 @@ export async function deleteCommentFor(
   commentId: string,
   issueId?: string
 ): Promise<{ id: string; mode: "tombstone" | "deleted" }> {
-  const comment = await writableComment(scope, commentId, issueId);
-  const [reply] = await db
-    .select({ id: issueComments.id })
-    .from(issueComments)
-    .where(eq(issueComments.parentId, comment.id))
-    .limit(1);
-  if (comment.jiraCommentId) {
-    await writeToJira(() => pushCommentDelete(comment.id));
-  }
-  const mode = reply ? "tombstone" : "deleted";
-  const storageKeys = await db.transaction(async (tx) => {
-    const files = await tx
-      .delete(issueAttachments)
-      .where(eq(issueAttachments.commentId, comment.id))
-      .returning({ storageKey: issueAttachments.storageKey });
-    if (mode === "deleted") {
-      await tx.delete(issueComments).where(eq(issueComments.id, comment.id));
-    } else {
-      await tx
-        .delete(issueCommentReactions)
-        .where(eq(issueCommentReactions.commentId, comment.id));
-      await tx
-        .update(issueComments)
-        // A queued push skips a tombstone (pushComment), so nothing is
-        // pending for it any more.
-        .set({
-          body: "",
-          deletedAt: new Date(),
-          pushState: null,
-          pushError: null,
-        })
-        .where(eq(issueComments.id, comment.id));
+  // Two passes at most, as in updateCommentFor: a write that misses because
+  // the comment got (another) Jira id meanwhile is redone with that id.
+  for (let pass = 1; ; pass++) {
+    const comment = await writableComment(scope, commentId, issueId);
+    const [reply] = await db
+      .select({ id: issueComments.id })
+      .from(issueComments)
+      .where(eq(issueComments.parentId, comment.id))
+      .limit(1);
+    if (comment.jiraCommentId) {
+      await writeToJira(() => pushCommentDelete(comment.id));
     }
-    return files.map((f) => f.storageKey);
-  });
+    const mode = reply ? "tombstone" : "deleted";
+    const unchanged = and(
+      eq(issueComments.id, comment.id),
+      isNull(issueComments.deletedAt),
+      sameJiraCommentId(comment.jiraCommentId)
+    );
+    const storageKeys = await db.transaction(async (tx) => {
+      const files = await tx
+        .select({ storageKey: issueAttachments.storageKey })
+        .from(issueAttachments)
+        .where(eq(issueAttachments.commentId, comment.id));
+      if (mode === "deleted") {
+        // Reactions and files go with the row (cascade).
+        const [gone] = await tx
+          .delete(issueComments)
+          .where(unchanged)
+          .returning({ id: issueComments.id });
+        if (!gone) return null;
+      } else {
+        const [kept] = await tx
+          .update(issueComments)
+          // A queued push skips a tombstone (pushComment), so nothing is
+          // pending for it any more.
+          .set({
+            body: "",
+            deletedAt: new Date(),
+            pushState: null,
+            pushError: null,
+          })
+          .where(unchanged)
+          .returning({ id: issueComments.id });
+        if (!kept) return null;
+        await tx
+          .delete(issueCommentReactions)
+          .where(eq(issueCommentReactions.commentId, comment.id));
+        await tx
+          .delete(issueAttachments)
+          .where(eq(issueAttachments.commentId, comment.id));
+      }
+      return files.map((f) => f.storageKey);
+    });
+    if (storageKeys === null) {
+      if (pass < 2) continue;
+      return commentChanged();
+    }
+    await deleteStoredObjects(storageKeys);
+    return { id: comment.id, mode };
+  }
+}
+
+/** Remove files from object storage, best-effort. */
+async function deleteStoredObjects(storageKeys: string[]): Promise<void> {
   for (const key of storageKeys) {
     try {
       await deleteObject(key);
@@ -1030,7 +1087,6 @@ export async function deleteCommentFor(
       );
     }
   }
-  return { id: comment.id, mode };
 }
 
 export async function updateComment(

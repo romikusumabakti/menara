@@ -2343,7 +2343,8 @@
     "jiraCommentRefused": "Jira menolak perubahan, jadi tidak ada yang berubah. Ubah atau hapus komentar di Jira.",
     "jiraUnavailable": "Jira tidak dapat dihubungi, jadi tidak ada yang berubah. Coba lagi, atau lakukan perubahan di Jira.",
     "commentEmpty": "Komentar tidak boleh kosong.",
-    "commentTooLong": "Komentar maksimal 20.000 karakter."
+    "commentTooLong": "Komentar maksimal 20.000 karakter.",
+    "commentChanged": "Komentar ini berubah saat Anda menyimpan. Muat ulang lalu coba lagi."
   },
   "unsavedChanges": {
     "title": "Buang perubahan yang belum disimpan?",

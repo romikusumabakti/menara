@@ -2343,7 +2343,8 @@
     "jiraCommentRefused": "Jira 拒绝了此更改，因此未做任何更改。请在 Jira 中编辑或删除该评论。",
     "jiraUnavailable": "无法连接 Jira，因此未做任何更改。请重试，或在 Jira 中进行更改。",
     "commentEmpty": "评论不能为空。",
-    "commentTooLong": "评论不能超过 20,000 个字符。"
+    "commentTooLong": "评论不能超过 20,000 个字符。",
+    "commentChanged": "保存时此评论已被更改。请重新加载后重试。"
   },
   "unsavedChanges": {
     "title": "放弃未保存的更改？",
